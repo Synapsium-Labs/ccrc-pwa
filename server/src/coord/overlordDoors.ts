@@ -57,6 +57,7 @@ const HISTORY = 'server/src/coord/overlordHistoryRoutes.ts';
 const SEQUENCE = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD = 'server/src/coord/overlordBoardRoutes.ts';
 const ACTS = 'server/src/coord/overlordActRoutes.ts';
+const READERS = 'server/src/coord/overlordReaderRoutes.ts';
 
 const operator = (method: HttpMethod, path: string, file: string, verbClass: VerbClass): OperatorDoorRow =>
   ({ group: 'operator', method, path, file, verbClass });
@@ -68,6 +69,11 @@ const continuity = (method: HttpMethod, path: string, verbClass: VerbClass, writ
 const timer = (method: HttpMethod, path: string, verbClass: VerbClass, write: boolean): OverlordDoorRow =>
   ({ group: 'overlord', method, path, file: CONTINUITY, verbClass, write, word: 'timers-v1', others: 'hook', ladderClass: 'other', act: null,
     unmeasuredDesignation: 'by-profile' });
+/** A reader door (W2r PR 1, C94): a view, not fenced, others refused, step 10's cell `read`, behind its own server word
+ *  (`overlord-readers-v1`, so a newer client refuses locally against an older server). */
+const reader = (method: HttpMethod, path: string): OverlordDoorRow =>
+  ({ group: 'overlord', method, path, file: READERS, verbClass: 'view', write: false, word: 'overlord-readers-v1', others: 'refuse',
+    ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse' });
 
 export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   designate: operator('POST', '/api/overlord/designate', OVERLORD, 'admin'),
@@ -98,6 +104,8 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   // Confirm the restore (authority journal C): the guard's state for the banner, and the door behind the step-up.
   'restore-read': operator('GET', '/api/overlord/restore', OVERLORD, 'view'),
   'restore-confirm': operator('POST', '/api/overlord/restore/confirm', OVERLORD, 'admin'),
+  // The start consent (auto-start PR 1, §3.2.1): the account gate, with the step-up for `on`; Off and Try again with none.
+  'auto-start': operator('POST', '/api/overlord/auto-start', OVERLORD, 'admin'),
   'portfolio-rank': operator('POST', '/api/portfolio/rank', LEDGERS, 'admin'),
   'goals-ratify': operator('POST', '/api/programmes/:slug/goals/ratify', LEDGERS, 'admin'),
   'private-names-read': operator('GET', '/api/overlord/private-names', 'server/src/operatorModel/nameListRoutes.ts', 'view'),
@@ -154,6 +162,14 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
     group: 'overlord', method: 'GET', path: '/api/overlord/board', file: BOARD, verbClass: 'view', write: false,
     word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse',
   },
+  // The reader doors (W2r PR 1, C94; plan 2026-12-03-overlord-reader-doors.md): five views over readers the console already reads,
+  // each the board's row in every column but its server word, NOT fenced (`write: false`, slug history-and-board-reads-attributed-not-proven), so a reader
+  // reads each through the read tool and each ceiling counts every attributed served read. Others are refused.
+  docs: reader('POST', '/api/overlord/docs'),
+  item: reader('GET', '/api/overlord/items/:id'),
+  'programme-story': reader('GET', '/api/overlord/programmes/:slug/story'),
+  landing: reader('GET', '/api/overlord/landing'),
+  feed: reader('GET', '/api/overlord/feed'),
   // The timer doors (Overlord W1, the Overlord's timers): the set and the cancel are writes (the fence, the witness and the
   // counter, which `DOOR_TOOLS`' fenced rows present); the list is a read.
   'timer-set': timer('POST', '/api/timers', 'operate', true),

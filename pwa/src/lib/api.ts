@@ -29,7 +29,7 @@ import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
 import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
-import type { Character as CharacterName } from '../../../shared/face';
+import type { Character as CharacterName, FaceNames } from '../../../shared/face';
 import { LONG_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
@@ -88,7 +88,15 @@ export type QuizRuleAction = 'confirm' | 'discard';
 /** That door's 200: the run's new state and whether it became the baseline (a ruling that is refused rejects instead). */
 export interface QuizRuleAnswer { readonly ok: true; readonly id: number; readonly state: string; readonly baseline: boolean }
 /** `GET`/`POST /api/face`'s answer. */
-export interface FaceAnswer { readonly character: CharacterName; readonly updatedAt: number }
+export interface FaceAnswer {
+  readonly character: CharacterName;
+  readonly updatedAt: number;
+  /** The saved names, one key per named character (delegated rulings PR 1). Absent from an older server, which the console
+   *  reads as "names not supported" and draws no name field; its one reader is `lib/character.ts`. */
+  readonly names?: FaceNames;
+  /** Whether the one-time "Meet your Overlord" card has ended. Absent with `names`. */
+  readonly nameCardEnded?: boolean;
+}
 
 /** `GET`/`POST /api/coord/roll-idle`'s answer (D-7453). */
 export interface RollIdleView {
@@ -1163,6 +1171,12 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     getFace: () => getJson<FaceAnswer>('/api/face'),
     /** `POST /api/face` `{ character }`: answers the row; a refusal (400 `bad-request`) rejects with `ApiError`. */
     setFace: (character: CharacterName) => postJson<FaceAnswer>('/api/face', { character }),
+    /** `POST /api/face` `{ name: {character, value} }`, and `nameCard: 'ended'` when `endCard` (the card's Save, the Start
+     *  form's success): answers the row; an empty value clears the name; a refusal (400 `bad-request`) rejects with `ApiError`. */
+    setFaceName: (character: CharacterName, value: string, endCard = false) =>
+      postJson<FaceAnswer>('/api/face', { name: { character, value }, ...(endCard ? { nameCard: 'ended' } : {}) }),
+    /** `POST /api/face` `{ nameCard: 'ended' }`: the one-time card's "Not now". */
+    endNameCard: () => postJson<FaceAnswer>('/api/face', { nameCard: 'ended' }),
     /** `GET /api/coord/collect-lane` (path-identity spec 2026-10-12 §5.6, §5.7): the Settings page's Temp root
      *  collector section reads it through `useCollectLaneView`, whose `asCollectLaneView` (`fleet/collectLaneRead.ts`) is the wire guard, so the
      *  type here is what the server promises, not what arrived. `getJson`, as `stallWatch` is: a read changes

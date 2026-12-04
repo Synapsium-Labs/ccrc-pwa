@@ -76,6 +76,7 @@ function fakeStore(over: Partial<Record<keyof BoardStore | 'caps', unknown>> = {
     plainAutoMemorySettings: vi.fn(() => ({ kind: 'row', choice: 'on' }) as unknown),
     coordinatorAdvisorSettings: vi.fn(() => ({ kind: 'row', choice: 'opus', cap: 5, scope: { kind: 'all' } }) as unknown),
     ladderRungRead: vi.fn(() => ({ kind: 'current', current: { kind: 'rung', rung: 'advise' } }) as unknown),
+    consentRead: vi.fn(() => ({ word: 'on', values: { opKey: 'k', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] }, tryAgainAt: null }) as unknown),
   };
   const store = {
     ...base,
@@ -395,7 +396,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
     return b.brakes.settings;
   };
   const readers = ['stallSettings', 'collectLaneRow', 'rollSettings', 'dispatchAbandonSetting', 'runCloseSetting', 'plainAutoMemorySettings',
-    'coordinatorAdvisorSettings', 'ladderRungRead'] as const;
+    'coordinatorAdvisorSettings', 'ladderRungRead', 'consentRead'] as const;
 
   it('the reader table answers exactly the switchboard\'s settings rows, both ways', () => {
     expect([...BOARD_SETTING_ROW_NAMES].sort()).toEqual([...settingSwitchNames].sort());
@@ -417,6 +418,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'plain-auto-memory': { state: 'measured', stored: 'row', value: 'on' },
       'coordinator-advisor': { state: 'measured', stored: 'row', value: 'opus' },
       'overlord-rung': { state: 'measured', stored: 'row', value: 'advise' },
+      'overlord-auto-start': { state: 'measured', stored: 'row', value: 'on' },
     });
     // A second board read reads each reader again, once.
     await gatherBoard(fixturePorts({}, store).ports);
@@ -472,6 +474,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       plainAutoMemorySettings: vi.fn(() => ({ kind: 'unreadable', detail: SENTINEL })),
       coordinatorAdvisorSettings: vi.fn(() => ({ kind: 'absent' })),
       ladderRungRead: vi.fn(() => ({ kind: 'current', current: { kind: 'default' } })),
+      consentRead: vi.fn(() => ({ word: 'unconfirmed', why: 'never' })),
     });
     const b = composeBoard(await gatherBoard(fixturePorts({}, store).ports));
     const rows = settingsOf(b);
@@ -483,6 +486,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'stall-watch-level': absent('follow'), 'collect-lane-choice': failed, 'roll-idle-targets': { state: 'measured', stored: 'seed', value: 'all' },
       'dispatch-abandon-choice': absent(null), 'run-close-never-started-choice': failed, 'run-close-claimant-crashed-choice': failed,
       'run-close-claimant-gone-choice': failed, 'plain-auto-memory': failed, 'coordinator-advisor': absent('off'), 'overlord-rung': absent('chat'),
+      'overlord-auto-start': absent('unconfirmed'),
     });
     // The stall row's own parse reads an unreadable store as unreadable, and the rung reader a store it cannot read as unmeasured.
     const worse = fakeStore({
@@ -561,7 +565,21 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'dispatch-abandon-choice': m('row', 'on'), 'run-close-never-started-choice': m(null, 'shadow'),
       'run-close-claimant-crashed-choice': m(null, 'shadow'), 'run-close-claimant-gone-choice': m(null, 'shadow'),
       'plain-auto-memory': m('row', 'off'), 'coordinator-advisor': m('row', 'off'), 'overlord-rung': m('absent', 'chat'),
+      'overlord-auto-start': m('absent', 'unconfirmed'),
     });
+  });
+
+  it('the auto-start consent row answers unconfirmed (never confirmed, or held), on, off, or read-failed', async () => {
+    const values = { opKey: 'k', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] };
+    const answer = async (read: unknown) => {
+      const store = fakeStore({ consentRead: vi.fn(() => read) });
+      return settingsOf(composeBoard(await gatherBoard(fixturePorts({}, store).ports)))['overlord-auto-start'];
+    };
+    expect(await answer({ word: 'unconfirmed', why: 'never' })).toEqual({ state: 'measured', stored: 'absent', value: 'unconfirmed' });
+    expect(await answer({ word: 'unconfirmed', why: 'held', values })).toEqual({ state: 'measured', stored: 'row', value: 'unconfirmed' });
+    expect(await answer({ word: 'on', values, tryAgainAt: null })).toEqual({ state: 'measured', stored: 'row', value: 'on' });
+    expect(await answer({ word: 'off', values })).toEqual({ state: 'measured', stored: 'row', value: 'off' });
+    expect(await answer({ word: 'unmeasured', detail: SENTINEL })).toEqual({ state: 'unmeasured', reason: 'read-failed' });
   });
 });
 

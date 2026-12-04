@@ -101,7 +101,7 @@ import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/
 import { heldFor } from './coord/heldFor.js';
 import { registerUpdateRoutes } from './update/routes.js';
 import {
-  artifactBytes, composeDocs, pinnedReadOver, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
+  artifactBytes, composeDocs, overlordDocsReadOver, pinnedReadOver, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
   registerDocsReadRoutes, registerDocsRefreshRoute, registerDocsSettingsRoutes,
 } from './docs/routes.js';
 import { registerReviewOpenRoute, registerReviewPageRoutes } from './review/routes.js';
@@ -163,6 +163,7 @@ import { runOverlordRead } from './coord/overlordRead.js';
 import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js';
 import { registerOverlordSequenceRoutes } from './coord/overlordSequenceRoutes.js';
 import { boardPortsOf, registerOverlordBoardRoutes } from './coord/overlordBoardRoutes.js';
+import { readerPortsOf, registerOverlordReaderRoutes } from './coord/overlordReaderRoutes.js';
 import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
@@ -366,6 +367,9 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/overlord/inbox', '/api/overlord/messages/:id',
   // The Overlord's board (W1 PR B2): programme titles, session ids and item titles a session wrote, each marked untrusted.
   '/api/overlord/board',
+  // The Overlord's reader doors (W2r PR 1, C94): an item, a programme's story, the landing line and the feed, each text a session
+  // wrote (the feed is masked inline too, as `GET /api/feed` is). The documents door is a POST, masked by the write-answer rule.
+  '/api/overlord/items/:id', '/api/overlord/programmes/:slug/story', '/api/overlord/landing', '/api/overlord/feed',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
@@ -2401,6 +2405,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   const identity = attributionIdentity({
     attribute: (id, uuid, field) => attributionVerdict(deps.io, deps.cfg, id, uuid, field),
     incarnation: (id) => incarnationOf({ io: deps.io, registryDir: deps.cfg.registryDir }, id),
+    // The start consent's actor (auto-start PR 1, Task 8): minted only while the consent reads `on` and the guard `coherent`.
+    ...(deps.coord === undefined ? {} : {
+      consent: () => ({ read: deps.coord!.consentRead(), authority: deps.overlordAuthorityGuard?.state() ?? { kind: 'unmeasured', why: 'journal' } as const }),
+    }),
   });
   // The console's actor text for the doors that work dark, through the port's console arm and its ONE mapping (gates B,
   // ladder review F4): the device's actor, `unmeasured`, or `flag-off`. The `??` never fires: the port made the answer.
@@ -2689,6 +2697,13 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     notice,
     now: () => deps.time.clock.wall(),
   });
+  // The Overlord's reader doors (W2r PR 1, C94): box-token lanes behind the gate above, each read counted and recorded by the one
+  // runner, over the readers the console's own routes call: the Docs reader's (this node's), the item read's builder, the story,
+  // the landing line's one read with the watcher's control snapshot, and the feed, masked as its route masks it.
+  registerOverlordReaderRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, readers: readerPortsOf({
+    coord: deps.coord, docs: overlordDocsReadOver(docs.readers, docs.lanes), ccrcDir: deps.cfg.ccrcDir, presenceOf,
+    landingControl: (project, now) => watcher?.currentLandingControl(project, now), masker: deps.masker ?? SHAPE_ONLY_MASKER,
+    now: () => deps.time.clock.wall() }) });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

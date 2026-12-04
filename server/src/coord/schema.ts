@@ -2545,8 +2545,9 @@ export const MIGRATIONS: readonly string[] = [
   // D-8274 (worktree economy spec 2026-10-28 R-6): `lane_arm_settings`, Settings › Automation › Shadow lanes. ONE ROW PER
   // LANE, keyed by its `LaneArmLane` name, seeded `shadow` at updatedAt 0 (the seed is what "never written" means to the
   // marker import). `choice` carries NO CHECK, `collect_lane_settings.choice`'s reason: a token a newer build writes reads
-  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called only by
-  // `POST /api/coord/lane-arm`, writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
+  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called by
+  // `POST /api/coord/lane-arm`, by the replay quiz's Live door and by the start lane's arm under the consent
+  // (`CoordStore.armLaneUnderConsent`), writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
   // one-time import, writes `importedAt` and `imported` (and `choice` once, for a never-written row whose marker stood).
   // Its readers go through `CoordStore.laneArmSetting`. A later lane joins with a migration that inserts its seed row.
   //
@@ -5196,6 +5197,65 @@ export const MIGRATIONS: readonly string[] = [
     updated_at   INTEGER NOT NULL
   );
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway-oauth', 'shadow', 0);
+  `,
+
+  // ── 154: user_version 153 -> 154 ──────────────────────────────────────────
+  // The character's name (delegated rulings design 2026-12-02 section 4.4; plan docs/superpowers/plans/2026-12-03-dr-naming.md,
+  // Task 2): `face_names`, one row per named character, keyed by character so a third character is a row, not a column; and
+  // `face_settings.nameCardEndedAt`, the one-time "Meet your Overlord" card's end, NULL until its Save or "Not now". Writers:
+  // `CoordStore.setFaceName` (a clear deletes the row) and `CoordStore.endNameCard` (written once, its first stamp kept), both
+  // behind `POST /api/face`; reader `CoordStore.faceNames`, which drops a row whose character `isCharacter` refuses or whose name
+  // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
+  // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
+  // The slot is POSITIONAL (the coordinator's ruling, 2026-12-03: 155 once #4136's entry lands): whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_names (
+    character TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    actor     TEXT NOT NULL
+  );
+  ALTER TABLE face_settings ADD COLUMN nameCardEndedAt INTEGER;
+  `,
+
+  // ── 155: user_version 154 -> 155 ──────────────────────────────────────────
+  // The Overlord's start consent and the start lane's own row (Overlord spec §3.2.1, C84 to C86; plan
+  // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md`, Task 4). `overlord_consent` is an authority table
+  // (`overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES`): its row carries the last `authority-consent` record's values,
+  // written only after that record by `overlordConsentStore.ts`, and `tryAgainAt` is the Try again flag, never journalled.
+  // `overlord_autostart` holds no authority value: the last boot epoch the lane recorded, the `on` record held after a foreign
+  // boot, and the spent marks of the lanes the consent ticked; its one writer is `overlordAutoStartStore.ts`, and PR 2 and PR 3
+  // add their columns by their own entries (D-9296). Neither is seeded: an absent consent row reads `unconfirmed`, an absent
+  // autostart row "no boot recorded, nothing held, nothing spent". TWO NEW TABLES: an older build opening a file at this
+  // `user_version` takes `db.ts` rule 3 and ignores both (Table 11.5). The slot is POSITIONAL: whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 154 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE overlord_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    opKey TEXT NOT NULL,
+    model TEXT NOT NULL CHECK (model IN ('opus', 'fable')),
+    accountPools TEXT NOT NULL,
+    lanes TEXT NOT NULL,
+    tryAgainAt INTEGER,
+    actor TEXT NOT NULL,
+    actorKind TEXT NOT NULL,
+    actorIssuer TEXT NOT NULL,
+    actorStrength TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE overlord_autostart (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    lastBootEpoch INTEGER,
+    heldOpKey TEXT,
+    lanesSpent TEXT NOT NULL DEFAULT '[]',
+    lanesSpentFor TEXT,
+    updatedAt INTEGER NOT NULL
+  );
   `,
 ];
 

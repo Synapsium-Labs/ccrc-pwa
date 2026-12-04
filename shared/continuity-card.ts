@@ -206,7 +206,14 @@ export interface CardFacts {
    *  card-messages-field-is-optional). The card's one reader of it is `card.ts#messagesFactOf`, which reads an absent field
    *  as unmeasured, never as no messages. */
   readonly messages?: Fact<readonly CardMessage[]>;
+  /** The name the operator saved for the character in force (delegated rulings PR 1), or `name: null` when none is saved.
+   *  Present on the Overlord's card only, as `messages` is, so no other card's snapshot JSON or id moves; its one reader is
+   *  `card.ts#characterNameFactOf`, which reads an absent field as no name saved. Never a rolled or default name. */
+  readonly characterName?: Fact<CardCharacterName>;
 }
+
+/** The Overlord's saved character name, read from the face door's rows (`CoordStore.faceNames`). */
+export interface CardCharacterName { readonly name: string | null }
 
 /** THE ANCHOR (C38; plan `w1a-anchor.md`): the card's short part, which the session hook prints in its first slot at a
  *  start, and once after an automatic compaction that brought no start. Its ceilings, counted in UTF-8 BYTES, so the text

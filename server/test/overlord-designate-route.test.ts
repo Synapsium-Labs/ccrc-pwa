@@ -147,6 +147,10 @@ async function rig(opts: { serial?: 'real' | 'off'; lanes?: 'live' | 'unset'; li
   const coord = new CoordStore(db);
   // The lanes a start needs are live unless a case says otherwise (overlord-v1's guard, call 1887).
   if (opts.lanes !== 'unset') for (const lane of DESIGNATE_LANES) coord.setLaneArm(lane, 'live', 1);
+  // The start consent stands off, so Retire's consent step (auto-start PR 1) writes nothing and these cases read the designation's
+  // own answer; Retire over every consent state is `overlord-consent-retire.test.ts`'s.
+  db.prepare("INSERT INTO overlord_consent (id, state, opKey, model, accountPools, lanes, actor, actorKind, actorIssuer, actorStrength, updatedAt) "
+    + "VALUES (1, 'off', 'op-seed', 'opus', '{\"pools\":[],\"untagged\":false}', '[]', 'device:device-a', 'operator', 'account-gate', 'operator', 1)").run();
   const gate = fakeGate(); const body = new FakeBody(); const journal = fakeJournal(); const host = new FakeHost();
   const time = fakeTime();
   const facts = { ccdWords: [...DESIGNATE_CCD_WORDS] as string[] | null, builds: 'agreed' as 'agreed' | 'skewed' | 'unknown', authority: { kind: 'coherent' } as AuthorityState };

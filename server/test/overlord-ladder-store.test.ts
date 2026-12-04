@@ -25,7 +25,7 @@ import { fakeTime } from './fakeTime.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 // Boot coherence reads the head and each authority table, so each fixture creates all four from their real migrations.
-const fixtureMigrations = ['overlord_authority_head', 'overlord_designation', 'overlord_ladder', 'decision_rows', 'overlord_sequence'].map((table) => {
+const fixtureMigrations = ['overlord_authority_head', 'overlord_designation', 'overlord_ladder', 'decision_rows', 'overlord_sequence', 'overlord_consent'].map((table) => {
   const sql = MIGRATIONS.find((migration) => migration.includes(`CREATE TABLE ${table} (`));
   if (sql === undefined) throw new Error(`migration not found for ${table}`);
   return sql;

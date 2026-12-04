@@ -74,6 +74,10 @@ import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
 import * as designation from './overlordDesignationStore.js';
+import * as consent from './overlordConsentStore.js';
+import * as autostart from './overlordAutoStartStore.js';
+import type { ConsentRead } from './overlordConsent.js';
+import type { RecordedActor } from '../auth/callerIdentity.js';
 import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
@@ -207,7 +211,10 @@ import { incarnationOfMark, type RunLastMovesRead } from './runWire.js';
 import { reviveDec, reviveMeas, reviveObs, type JournalRow } from './journalparse.js';
 import { BRIEF_NOTICE_DETAIL, BRIEF_RETRY_DETAIL, WAVE_BRIEF_SUBJECT, briefTakenStartDetail, type BriefTakenHow, type UnlandedBrief } from './briefwatch.js';
 import { MAIL_REPLAY_CEILING_ERROR } from './delivery.js';
-import { DEFAULT_CHARACTER, isCharacter, type Character } from '../../../shared/face.js';
+import {
+  DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
+} from '../../../shared/face.js';
+import type { FaceChange } from '../face/faceBody.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -5880,6 +5887,19 @@ export class CoordStore {
   stopDone(sessionId: string): designation.StopDoneResult { return designation.stopDone(this.db, sessionId); }
   setModelClass(j: designation.AuthorityAppender, i: Parameters<typeof designation.setModelClass>[2]): designation.SettingResult { return designation.setModelClass(this.db, j, i); }
   setAccountSet(j: designation.AuthorityAppender, i: Parameters<typeof designation.setAccountSet>[2]): designation.SettingResult { return designation.setAccountSet(this.db, j, i); }
+  /** Overlord §3.2.1, C83 to C85 (auto-start PR 1; `overlordConsentStore.ts`, `overlordAutoStartStore.ts`): the start consent's
+   *  read and its one writer module, the start lane's boot record, and the lane's arm under the consent actor. */
+  consentRead(): ConsentRead { return consent.consentRead(this.db); }
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
+  requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
+  recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
+  armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
+    return tx(this.db, () => autostart.armLaneUnderConsentInTx(this.db, {
+      read: (lane) => this.laneArmSetting(lane),
+      write: (lane, choice, at) => { this.setLaneArm(lane, choice, at); },
+      baseline: () => { const b = quizBaselineRead(this.db); return b.ok ? { ok: true, exists: b.exists } : { ok: false, detail: b.detail }; },
+    }, i));
+  }
   /** Overlord §7.5, H25 (`overlordLadderStore.ts`): the ladder's reads and writers; the three door writers open their own `tx()`
    *  through the journal's `txWithAuthorityReceipt`, so a throw after a durable append fences the guard (review 3646 F4). */
   ladderRows(): ladder.LadderRowsRead { return ladder.ladderRows(this.db); }
@@ -6758,6 +6778,52 @@ export class CoordStore {
       'ON CONFLICT(id) DO UPDATE SET character = excluded.character, updatedAt = excluded.updatedAt').run(c, at);
   }
 
+  // ── the character's name (delegated rulings design 2026-12-02 section 4.4; plan `2026-12-03-dr-naming.md` Task 2) ──
+
+  /** The saved names and the one-time card's end. `names` holds one key per named character: a row whose character
+   *  `isCharacter` refuses (a newer build's) or whose name `parseCharacterName` no longer accepts reads as never named.
+   *  `nameCardEnded` is true once the card's Save or "Not now" was recorded, whatever happened to the name since. */
+  faceNames(): { names: FaceNames; nameCardEnded: boolean } {
+    const names: FaceNames = {};
+    const rows = this.db.prepare('SELECT character, name FROM face_names').all() as { character: unknown; name: unknown }[];
+    for (const r of rows) {
+      const parsed = parseCharacterName(r.name);
+      if (isCharacter(r.character) && parsed.kind === 'name') names[r.character] = parsed.value;
+    }
+    const s = this.db.prepare('SELECT nameCardEndedAt FROM face_settings WHERE id = 1').get() as
+      { nameCardEndedAt: unknown } | undefined;
+    return { names, nameCardEnded: s !== undefined && s.nameCardEndedAt !== null };
+  }
+
+  /** The one writer of `face_names`; it validates nothing: the face door's decider has parsed the value. A `clear` deletes
+   *  the row, so a cleared name reads as never named. Called inside `writeFace`'s transaction. */
+  setFaceName(c: Character, parsed: ParsedCharacterName & { kind: 'name' | 'clear' }, actor: string, at: number): void {
+    if (parsed.kind === 'clear') {
+      this.db.prepare('DELETE FROM face_names WHERE character = ?').run(c);
+      return;
+    }
+    this.db.prepare('INSERT INTO face_names (character, name, updatedAt, actor) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(character) DO UPDATE SET name = excluded.name, updatedAt = excluded.updatedAt, actor = excluded.actor')
+      .run(c, parsed.value, at, actor);
+  }
+
+  /** The one writer of `face_settings.nameCardEndedAt`: the first stamp stands (`COALESCE`), so the card never returns. A
+   *  lost row is put back with the default's seed word and `updatedAt` 0, which reads as never chosen. */
+  endNameCard(at: number): void {
+    this.db.prepare("INSERT INTO face_settings (id, character, updatedAt, nameCardEndedAt) VALUES (1, 'orb', 0, ?) " +
+      'ON CONFLICT(id) DO UPDATE SET nameCardEndedAt = COALESCE(face_settings.nameCardEndedAt, excluded.nameCardEndedAt)').run(at);
+  }
+
+  /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
+   *  name and the card's end, each only when the decision carries it. */
+  writeFace(change: FaceChange, actor: string, at: number): void {
+    tx(this.db, () => {
+      if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+      if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+      if (change.nameCard === 'ended') this.endNameCard(at);
+    });
+  }
+
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────
 
   /** Every `claude_builds` row, newest build first (`coord/claudeBuildsStore.ts`). Throws when the table cannot be read. */
@@ -6904,8 +6970,10 @@ export class CoordStore {
     }
   }
 
-  /** A row's one choice writer, called only by `POST /api/coord/lane-arm`: an upsert of the lane's row, in one statement,
-   *  then the read back. The route has validated `lane` and `choice`. The import columns are left as they are. */
+  /** A row's one choice writer: an upsert of the lane's row, in one statement, then the read back. Its callers are
+   *  `POST /api/coord/lane-arm`, the replay quiz's Live door, and the start lane's arm under the consent
+   *  (`armLaneUnderConsent`, through `overlordAutoStartStore.ts#armLaneUnderConsentInTx`); each has validated `lane` and
+   *  `choice`. The import columns are left as they are. */
   setLaneArm(lane: LaneArmLane, choice: LaneArmChoice, at: number): LaneArmRead {
     this.db.prepare(
       'INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES (?, ?, ?) '

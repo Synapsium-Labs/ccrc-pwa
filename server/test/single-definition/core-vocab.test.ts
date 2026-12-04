@@ -925,7 +925,11 @@ describe('Build 7 nouns', () => {
       // Comments on a document section (spec 2026-11-30, SC1): `docCommentsStore.ts` is the comments' SQL, `coordCallsStore.ts`'s
       // idiom: every function takes the store's handle by argument and names it by `import type`. The doors reach it only through
       // the composition root's binding, never by a handle of their own.
-      'docCommentsStore.ts']);
+      'docCommentsStore.ts',
+      // The start consent (auto-start PR 1, §3.2.1): `overlordConsentStore.ts` is `overlord_consent`'s one writer and its reads, and
+      // `overlordAutoStartStore.ts` is `overlord_autostart`'s, in `overlordDesignationStore.ts`' idiom: each takes the handle by
+      // argument and names it by `import type`; the doors reach them through `CoordStore`'s delegates.
+      'overlordConsentStore.ts', 'overlordAutoStartStore.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

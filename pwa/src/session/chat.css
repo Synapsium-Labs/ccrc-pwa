@@ -2041,28 +2041,6 @@ button.metachip:active {
   background: var(--accent-tint);
 }
 
-/* ── HistoryTab (Build 9 wave 9) ─────────────────────────────────────────
-   The journal timeline. The two identity families sit SIDE BY SIDE (R3) —
-   two spans in one row, never merged into a "who". */
-.history-rows { list-style: none; margin: 0; padding: 0; }
-.history-row {
-  display: flex; flex-wrap: wrap; gap: var(--sp-2);
-  padding: var(--sp-2) 0; border-top: 1px solid var(--edge-subtle);
-}
-.history-when { color: var(--ink-tertiary); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
-.history-act { color: var(--ink-primary); }
-.history-verb { color: var(--ink-tertiary); }
-.history-outcome { color: var(--ink-secondary); font-size: var(--fs-meta); }
-.history-obs, .history-dec { flex-basis: 47%; color: var(--ink-secondary); font-family: var(--family-mono); font-size: var(--fs-meta); }
-.history-corr { color: var(--ink-tertiary); font-size: var(--fs-meta); border-radius: var(--r-sm); padding: 0 var(--sp-1); }
-/* `disagrees` in its own colour (spec §2) — the attention pair, because a
-   provenance mismatch is a fact for a human to read, not an error state. */
-.history-corr[data-corr='disagrees'] { color: var(--status-attention-text); background: var(--status-attention-tint); }
-.history-refusal { flex-basis: 100%; color: var(--status-dead-text); font-size: var(--fs-meta); }
-.history-row--gap, .history-gap { color: var(--status-dead-text); font-size: var(--fs-meta); }
-.history-loading, .history-empty, .history-error { color: var(--ink-secondary); padding: var(--sp-3) 0; }
-
-
 /* The ask's tab strip (decision `ask-tab-strip`, `AskParts.tsx`'s `AskTabs`): one chip per question, then ✔ Submit.
    One row at every width: a phone scrolls the chips sideways INSIDE the strip (`overflow-x: auto`, and
    `overscroll-behavior-x: contain` so a fling never drags the sheet or the page), and each chip is 44px tall, the touch
@@ -2164,12 +2142,32 @@ button.metachip:active {
    today (review 1589 F5). `--measure-chat-prose` must be a plain length (90ch,
    900px): a percentage, `none`, `auto` or a calc with a percentage is no
    `<length>`, so the registered property falls back to its initial 0px and
-   every prose child collapses (review 1589 F1). */
+   every prose child collapses (review 1589 F1).
+
+   THE READING EDGE (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B). The
+   prose's measure is the transcript's own, `--chat-reading-edge`: 54ch in the
+   reading face, which sets about 72 to 80 characters a line (measured in both
+   skins at 768, 1280 and 1440, `browser/session-polish.browser.test.ts`; the
+   skin measures above set 106 to 130 at a desk). It holds at every width, so
+   a tablet's pane reads at it too, and is inert in a pane narrower than it
+   (a phone's). It starts at the column's left edge, the header's title's edge.
+   Both skins draw prose in the same face, so one value sets both: `ch` is
+   resolved in the prose's own font, where its size differs. The skin role
+   `--measure-chat-prose` (tokens.css, skins.css) is no longer the chat's: the
+   ledgers' item column still reads it. */
 @property --chat-prose-cap {
   syntax: '<length>';
   inherits: true;
   initial-value: 0px;
 }
+.chat-item { --chat-reading-edge: 54ch; }
+.chat-item .msg-assist { --chat-prose-cap: var(--chat-reading-edge); }
+.chat-item .msg-assist > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr, .callout) {
+  max-width: var(--chat-prose-cap);
+}
+/* An image keeps the column, as a code block does (fix round 1): the renderer draws it inside a paragraph
+   (`markdown.tsx`'s `ImageLink`), which the rule above would cap at the reading edge. */
+.chat-item .msg-assist > p:has(> .msg-img-link, > .msg-img) { max-width: none; }
 @media (min-width: 900px) {
   .chat-item,
   .chat-strips,
@@ -2180,12 +2178,8 @@ button.metachip:active {
     max-width: min(var(--measure-chat), 100%);
     margin-inline: auto;
   }
-  .chat-item .msg-assist { --chat-prose-cap: var(--measure-chat-prose); }
-  .chat-item .msg-assist > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr, .callout) {
-    max-width: var(--chat-prose-cap);
-  }
   .msg-user,
-  .msg-attach { max-width: min(70%, var(--measure-chat-prose)); }
+  .msg-attach { max-width: min(70%, var(--chat-reading-edge)); }
 }
 /* D-5100's 🤖 is `Icon bot` now: drawn at the glyph's own em, so the chip
    keeps the height the emoji gave it. */

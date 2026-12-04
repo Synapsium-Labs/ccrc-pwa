@@ -45,6 +45,7 @@ import {
   renewalSetOf, retireVerdict, routeOf, DESIGNATE_LANES, laneReadingOf, type AccountFacts, type DesignateVerdict, type HistoryAgentFact, type OldBodyState,
   type OverlordBodyState,
 } from './overlordDesignation.js';
+import { consentDoorVerdict, parseConsentBody, retireConsentVerdict } from './overlordConsent.js';
 import { laneArmRowViewOf } from './laneArm.js';
 import { ANCHOR_SLOT_LANE, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ActorRefused, AuthorityAppender, AuthorityRefused, RowUnreadable } from './overlordDesignationStore.js';
@@ -118,6 +119,8 @@ export type OverlordCoord = Pick<CoordStore,
   'designationRead' | 'designatePending' | 'rebindPending' | 'bindPendingGeneration' | 'failPending' | 'retire' | 'stopDone'
   | 'raiseItem' | 'accountPoolEdges' | 'accountHolds'
   | 'setModelClass' | 'setAccountSet'
+  // The start consent (auto-start PR 1): its one reader and its two door writers (`overlordConsentStore.ts`).
+  | 'consentRead' | 'setConsent' | 'requestTryAgain'
   // The store's one reader of a lane-arm row (overlord-v1's guard): the lanes a start needs, read by Start and Rebind, and the
   // anchor slot, read by Restart (call 1941).
   | 'laneArmSetting'>;
@@ -218,6 +221,11 @@ export const NO_OVERLORD_STORE: { readonly coord: OverlordCoord; readonly journa
     designatePending: unreachable, rebindPending: unreachable, bindPendingGeneration: unreachable, failPending: unreachable, retire: unreachable,
     stopDone: unreachable, raiseItem: unreachable,
     setModelClass: unreachable, setAccountSet: unreachable,
+    // The consent door's `on`, and Retire's `off` (which Retire writes before it reads the designation), reach this writer
+    // without a read that could stop them first, so it refuses as the journal here does, never throws.
+    consentRead: () => ({ word: 'unmeasured', detail: 'this server has no coordination store' }),
+    setConsent: () => ({ ok: false, authority: 'authority-unmeasured', detail: 'this server has no authority journal' }),
+    requestTryAgain: unreachable,
   },
   journal: { appendInTx: () => ({ ok: false, error: 'authority-unmeasured', detail: 'this server has no authority journal' }) },
 };
@@ -351,7 +359,7 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
   /** Eight lowercase hex characters from the entropy port: the workspace slug. */
   const shortId = (): string => deps.entropy.uuid().slice(0, 8);
   /** An authority record's operation key, minted by the door (X2). */
-  const opKeyOf = (door: 'designate' | 'retire' | 'model' | 'account-set'): string => `${door}-${deps.entropy.hex(16)}`;
+  const opKeyOf = (door: 'designate' | 'retire' | 'model' | 'account-set' | 'consent'): string => `${door}-${deps.entropy.hex(16)}`;
 
   /** Everything `overlordAccounts` and the placement read, once per request. A read that throws is the caller's 503, never an
    *  empty list. */
@@ -689,6 +697,21 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     if (!g.pass) return reply;
     const actor = deps.identity.operator(g.actor);
     return deps.serial(async () => {
+      // Retire always turns the start consent off (§3.2.1, C84; auto-start PR 1 Task 7), in a transaction of its own BEFORE the
+      // designation's retire, whatever the designation's state; over a consent already off it writes nothing. `off` narrows, so
+      // it lands row-only while the journal is not coherent, and with no consent row it then writes nothing and reads `kept`
+      // (review 4831 F2); a refusal of it still lets the retire go on, named in the answer.
+      const consentWrite = retireConsentVerdict(coord.consentRead(), opKeyOf('consent'));
+      let consent: 'kept' | 'off' | { refused: string } = 'kept';
+      if (consentWrite.act === 'write') {
+        const c = coord.setConsent(deps.journal, { write: consentWrite, actor, at: deps.clock.wall() });
+        consent = c.ok ? (c.changed ? 'off' : 'kept') : { refused: 'authority' in c ? c.authority : c.reason };
+        if (!c.ok) console.warn(`ccrc-server: Retire could not turn the start consent off: ${'authority' in c ? `${c.authority}: ${c.detail}` : c.reason}`);
+      }
+      const answered = await retireDesignation();
+      return typeof answered === 'object' && answered !== null && 'ok' in answered && consent !== 'kept' ? { ...answered, consent } : answered;
+    });
+    async function retireDesignation() {
       const verdict = retireVerdict(coord.designationRead());
       if (verdict.act === 'unmeasured') return refuseRoute(reply, 'unavailable', { detail: UNREADABLE });
       if (verdict.act === 'none') {
@@ -706,6 +729,32 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
       const owedIds = standing.kind === 'unmeasured' || standing.row === null ? r.owed : standing.row.stopsOwed;
       const drained = await drainOwedStops(deps, owedIds);
       return { ok: true, changed: true, term: r.term, stopped: drained.stopped, owed: drained.owed };
+    }
+  });
+
+  // POST: the start consent (§3.2.1, C84; auto-start PR 1 Task 6). Exactly one of three bodies (open choice 4): `on` widens, so
+  // it asks the step-up and records a new `authority-consent` record under a fresh key; `off` narrows and Try again sets a flag,
+  // so neither asks it. The verdict is made on the serialiser over the read made there; the writers check the actor again.
+  app.post('/api/overlord/auto-start', async (req, reply) => {
+    const parsed = parseConsentBody(req.body);
+    const g = deps.gate(req, reply, { cap: null, stepUp: parsed === null || ('state' in parsed && parsed.state === 'on') });
+    if (!g.pass) return reply;
+    if (parsed === null) return refuseRoute(reply, 'bad-request', { detail: 'body' });
+    const actor = deps.identity.operator(g.actor);
+    return deps.serial(async () => {
+      const v = consentDoorVerdict(parsed, coord.consentRead(), opKeyOf('consent'));
+      if (v.act === 'refuse') return refuseRoute(reply, v.word, { detail: v.detail });
+      if (v.act === 'unchanged') return { ok: true, changed: false, state: 'off' };
+      if (v.act === 'try-again') {
+        const t = coord.requestTryAgain({ actor, at: deps.clock.wall() });
+        if (t.ok) return { ok: true, changed: true, tryAgain: true };
+        if (t.reason === 'actor') return writerRefusal(reply, t);
+        return refuseRoute(reply, t.reason, { detail: t.detail });
+      }
+      const r = coord.setConsent(deps.journal, { write: v, actor, at: deps.clock.wall() });
+      if (!r.ok) return writerRefusal(reply, r);
+      if (!r.changed) return { ok: true, changed: false, state: v.state };
+      return { ok: true, changed: true, state: v.state, journalled: r.journalled };
     });
   });
 

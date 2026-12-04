@@ -27,7 +27,7 @@
  */
 import { OUTSTANDING_DELIVERY_STATES, type ChildMark, type ChildReclaimGeneration, type RunKind } from '../../../shared/api.js';
 import {
-  CARD_MAIL_MAX, type CardCheckpoint, type CardClaim, type CardFacts, type CardGoal, type CardHistory, type CardItem, type CardMail,
+  CARD_MAIL_MAX, type CardCharacterName, type CardCheckpoint, type CardClaim, type CardFacts, type CardGoal, type CardHistory, type CardItem, type CardMail,
   type CardMessage, type CardNote, type CardProgramme, type CardRenderer, type CardRun, type CardTimer, type Fact,
 } from '../../../shared/continuity-card.js';
 import { noteKeyText } from '../../../shared/continuity.js';
@@ -45,7 +45,7 @@ import { timerPreview } from './timers.js';
 /** The store reads the gatherer makes, declared by this consumer. */
 export type CardFactsCoord = Pick<CoordStore, 'bindingsOf' | 'bindingRunsOf' | 'openCoordinatorIds' | 'run' | 'activeClaims'
   | 'outstandingMailFor' | 'itemsFor' | 'goalsFor' | 'liveNotes' | 'claimsProgramme' | 'itemById' | 'liveGenerations'
-  | 'checkpointBefore' | 'pendingTimersOf' | 'designationRead'>;
+  | 'checkpointBefore' | 'pendingTimersOf' | 'designationRead' | 'faceSettings' | 'faceNames'>;
 
 export interface CardFactsDeps {
   readonly coord: CardFactsCoord;
@@ -293,11 +293,19 @@ export async function gatherCardFacts(deps: CardFactsDeps, who: NoteKeysCaller, 
   // card-messages-field-is-optional).
   const messages = role.renderer === 'overlord' ? overlordMessagesOf(deps.messages?.() ?? null) : undefined;
 
+  // The character's name (delegated rulings PR 1): the name the operator saved for the character in force, read from the face
+  // door's rows, and `null` when none is saved. Nothing defaults one, so a name reaches the card only once the operator saved
+  // it. On the Overlord's card only, as `messages` is (slug card-messages-field-is-optional).
+  const characterName = role.renderer === 'overlord'
+    ? attempt<CardCharacterName>('your character name', () => ({ name: coord.faceNames().names[coord.faceSettings().character] ?? null }))
+    : undefined;
+
   return {
     renderer: role.renderer,
     facts: {
       sessionId: id, role: role.role, roleWhy: role.roleWhy, at: now, runs, ledger, claims, intent, itemsRaised, mailOutstanding, mailMore,
       notes, checkpoint, timers, history: read(CARD_HISTORY), ...(messages === undefined ? {} : { messages }),
+      ...(characterName === undefined ? {} : { characterName }),
     },
   };
 }

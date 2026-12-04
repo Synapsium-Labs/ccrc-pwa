@@ -44,11 +44,15 @@ const DOOR_ACTS: Readonly<Record<string, string | null>> = {
   'account-set': 'operator', ladder: 'operator', readiness: 'operator', chat: 'operator', 'chat-earlier': 'operator',
   invariants: 'operator', 'act-head': 'operator', rung: 'operator', pause: 'operator',
   'latch-clear': 'operator', witness: 'operator', 'restore-read': 'operator', 'restore-confirm': 'operator',
+  // The start consent's door (auto-start PR 1): an operator row, no act kind.
+  'auto-start': 'operator',
   'act-seen': 'operator',
   'portfolio-rank': 'operator', 'goals-ratify': 'operator', 'private-names-read': 'operator', 'private-names-write': 'operator',
   card: 'read', 'card-record': 'read', 'notes-write': 'write-note', 'notes-read': 'read', handover: 'write-note',
   'probe-read': 'read', 'probe-answer': 'write-note', 'link-team': 'link-team', inbox: 'read', messages: 'read',
   acknowledge: 'acknowledge', history: 'read', sequence: 'read', board: 'read',
+  // The reader doors (W2r PR 1, C94): reads, as the board.
+  docs: 'read', item: 'read', 'programme-story': 'read', landing: 'read', feed: 'read',
   'timer-set': null, 'timer-list': null, 'timer-cancel': null,
 };
 
@@ -64,6 +68,12 @@ const GATE_AT: Readonly<Record<string, string | Readonly<Record<Rung, string>>>>
   history: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
   sequence: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
   board: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  // The reader doors (W2r PR 1, C94): the board's answers.
+  docs: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  item: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  'programme-story': { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  landing: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  feed: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
   'timer-set': 'pass', 'timer-list': 'pass', 'timer-cancel': 'pass',
 };
 
