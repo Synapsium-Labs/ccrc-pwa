@@ -80,11 +80,12 @@ export type LaneArmStartLaneVerdict =
   | { readonly kind: 'mark-spent'; readonly lane: LaneArmLane }
   | { readonly kind: 'write'; readonly lane: LaneArmLane };
 
-/** The start lane's own verdict words: a lane the record did not tick, one already live that is marked spent, and the pass writer's
- *  `consent-changed` refusal (`overlordAutoStartStore.ts#recordStartPassInTx`, never sent on the wire). A verdict's
- *  `kind`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
+/** The start lane's own verdict words: a lane the record did not tick, one already live that is marked spent, the pass writer's
+ *  `consent-changed` refusal (`overlordAutoStartStore.ts#recordStartPassInTx`, never sent on the wire), and `no-flag`, Try again
+ *  consumed with no tap standing (`overlordAutoStartStore.ts#consumeTryAgainUnderKeyInTx`). A verdict's `kind` or a writer's
+ *  `why`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
  *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
-const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true, 'consent-changed': true } as const;
+const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true, 'consent-changed': true, 'no-flag': true } as const;
 const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
   [AUTOSTART_VERDICT_MAP, AUTOSTART_STOP_MAP, AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP].flatMap((m) => Object.keys(m)).filter((w) => w.includes('-')),
 );
