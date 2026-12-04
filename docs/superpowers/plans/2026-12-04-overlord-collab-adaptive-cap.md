@@ -358,6 +358,18 @@ Read from the claims list on 2026-12-04, before the go:
 | `server/src/coord/laneArm.ts`, `server/test/lane-arm-parity.test.ts` | the Flows engine B worker (run 4888, #4232) | Not edited unless the row needs it; a packet if it does |
 | everything else in the Files table | free | Claimed at the go, all at once |
 
+What the build edited in held files, each after its holder's yes (recorded after the review, review 4949 F6):
+
+| Path | Holder (run) | What was applied |
+|---|---|---|
+| `server/src/coord/routes.ts` | run 4881 | Three lines: the `cap-concurrency` refusal's `source` and `signals` spread on the dispatch door (Task 6 needed it after all) |
+| `docs/superpowers/specs/2026-08-10-architecture-ddd-clean-solid.md` | run 4912 | One word in the ring-context table's C5 row: `adaptiveCapLane.ts` |
+| `server/test/overlord-autostart-store.test.ts`, `server/test/overlord-consent-store.test.ts` | run 4865, then 4881 at the #4211 land-sync | The rewind fixtures drop `adaptive_cap_state` |
+| `server/test/continuity-generations-store.test.ts` | run 4888 | The full lanes pin lists `cap-adaptive` |
+| `server/src/coord/schema.ts` and its three re-pinning suites | run 4498 | The migration entry, renumbered by position at each land-sync (156, 157, 158) |
+| `server/src/coord/store.ts` | runs 4875, then 4915 | The four members; in fix round 1, the one-writer docstring |
+| `shared/lane-arm.ts` | runs 4881, then 4888 | The `cap-adaptive` row; in fix round 1, its two notes name the automatic cap |
+
 ## Suites
 
 - `server`: the new suites, `coord-caps-policy`, `coord-caps-route`, `dispatch-decide`, `advance`, `coordinator-skill`,
@@ -387,3 +399,7 @@ Departures from the spec's wording, numbered at the go (call 3320):
 - **D-9337** — `adaptive-cap-test-queue-pid-liveness`: a waiter is live when its pid answers; the wrapper's lock is not read (Q2).
 - **D-9338** — `adaptive-cap-provider-failats-as-read`: `provider-overload` counts the `failAts` the last stall pass read, with no
   accumulation of its own (Q7).
+- **D-9358** — `adaptive-cap-age-reset-restart-or-signals`: §5.2's restart rule ("used when it is less than 60 minutes old") is
+  applied by `adaptiveStep` on the lane's first pass after boot and while any signal fires (Q4's cut held by standing
+  signals), never to a clean cut, so idle recovery climbs one step an hour as §5.2 says (review 4949 R1, call 3397).
+  `adaptiveInForce` keeps the age rule on every read.
