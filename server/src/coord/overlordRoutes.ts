@@ -121,6 +121,8 @@ export type OverlordCoord = Pick<CoordStore,
   | 'setModelClass' | 'setAccountSet'
   // The start consent (auto-start PR 1): its one reader and its two door writers (`overlordConsentStore.ts`).
   | 'consentRead' | 'setConsent' | 'requestTryAgain'
+  // C86's lift on Retire when it wrote no consent row (auto-start PR 3, Task 7; `overlordAutoStartStore.ts#liftStopsInTx`).
+  | 'liftStops'
   // The store's one reader of a lane-arm row (overlord-v1's guard): the lanes a start needs, read by Start and Rebind, and the
   // anchor slot, read by Restart (call 1941).
   | 'laneArmSetting'>;
@@ -226,6 +228,8 @@ export const NO_OVERLORD_STORE: { readonly coord: OverlordCoord; readonly journa
     consentRead: () => ({ word: 'unmeasured', detail: 'this server has no coordination store' }),
     setConsent: () => ({ ok: false, authority: 'authority-unmeasured', detail: 'this server has no authority journal' }),
     requestTryAgain: unreachable,
+    // Retire's own lift runs after a refused consent write too, before the designation read refuses: no lane row, nothing lifted.
+    liftStops: () => ({ lifted: false, repaired: false }),
   },
   journal: { appendInTx: () => ({ ok: false, error: 'authority-unmeasured', detail: 'this server has no authority journal' }) },
 };
@@ -544,6 +548,9 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
         consent = c.ok ? (c.changed ? 'off' : 'kept') : { refused: 'authority' in c ? c.authority : c.reason };
         if (!c.ok) console.warn(`ccrc-server: Retire could not turn the start consent off: ${'authority' in c ? `${c.authority}: ${c.detail}` : c.reason}`);
       }
+      // C86: Retire lifts the start lane's stops. An `off` it wrote lifted them in its own transaction; otherwise (the consent
+      // already off, or the write refused or row-only with no row) the lift runs here, in a transaction of its own (D-9343).
+      if (consent !== 'off') coord.liftStops(deps.clock.wall());
       const answered = await retireDesignation();
       return typeof answered === 'object' && answered !== null && 'ok' in answered && consent !== 'kept' ? { ...answered, consent } : answered;
     });

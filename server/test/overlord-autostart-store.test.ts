@@ -75,7 +75,7 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     copyFileSync(template, file);
     const first = openCoordDb(file);
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
     first.exec('PRAGMA user_version = 155');
     first.close();

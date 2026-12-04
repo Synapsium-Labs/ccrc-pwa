@@ -5893,7 +5893,27 @@ export class CoordStore {
   /** PR 2: the start lane's row, and one pass's record of it (one transaction; refuses over a consent that changed since the pass read it). */
   autoStartRow(): AutoStartRowSeen { return consent.autoStartRowRead(this.db); }
   recordStartPass(i: autostart.RecordStartPassInput): autostart.RecordStartPassResult { return tx(this.db, () => autostart.recordStartPassInTx(this.db, i)); }
-  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
+  /** PR 3 (D-9340, D-9341, D-9344): one pass's record, its second decision, its act's intent and the lane's one item, in one
+   *  transaction; and Try again consumed only under the consent key the pass read. */
+  recordActIntent(i: autostart.RecordActIntentInput): autostart.RecordActIntentResult {
+    return tx(this.db, () => autostart.recordActIntentInTx(this.db, i, this.laneItemPorts()));
+  }
+  consumeTryAgainUnderKey(i: { readonly consentSeen: string; readonly at: number }): ReturnType<typeof autostart.consumeTryAgainUnderKeyInTx> {
+    return tx(this.db, () => autostart.consumeTryAgainUnderKeyInTx(this.db, i));
+  }
+  /** The lane's item writes, inside the lane's own transaction (`ledgersStore.ts#raiseItemCheckedInTx`, `#settleItemCheckedInTx`). */
+  private laneItemPorts(): autostart.LaneItemPorts {
+    return {
+      raise: (input, at) => ledgers.raiseItemCheckedInTx(this.db, input, at, 'ccrc'),
+      settle: (id, note, at) => { ledgers.settleItemCheckedInTx(this.db, id, note, at); },
+    };
+  }
+  /** An `off` lifts the start lane's stops in the consent write's own transaction (auto-start PR 3, Task 7; D-9343). */
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult {
+    return consent.setConsent(this.db, j, i, (db, at) => { autostart.liftStopsInTx(db, this.laneItemPorts(), at); });
+  }
+  /** Retire's own lift, in a transaction of its own, when Retire wrote no consent row (the consent already off; D-9343). */
+  liftStops(at: number): { readonly lifted: boolean; readonly repaired: boolean } { return tx(this.db, () => autostart.liftStopsInTx(this.db, this.laneItemPorts(), at)); }
   requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
   recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
   armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
