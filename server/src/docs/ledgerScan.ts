@@ -462,7 +462,8 @@ export function ledgerScan(lines: readonly string[], opts: LedgerScanOptions): L
             const e = nt[i + 2]!;
             if (e >= 0 && line.charCodeAt(e) === RP) {
               accepted = true;
-              steps += e - (i + 2);              lOpen.push(lastOpen);
+              steps += e - (i + 2);
+              lOpen.push(lastOpen);
               lTextEnd.push(i);
               lTargetEnd.push(e);
               let idx = openDp;

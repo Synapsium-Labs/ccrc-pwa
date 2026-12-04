@@ -11,7 +11,7 @@
 //   5. `programmeLookupFind`      what one where answer found;
 //   6. `programmeAnswer`          the `DocsProgrammeOk`, each absent entry's `where` from its lookup;
 //   7. `programmeNoLedgerAnswer`  rows 6 to 12, for a read that found no ledger (the facts asked only after a lookup
-//                                 measured `none`, and `programmeNeedsFacts` says when).
+//                                 measured `none`).
 //
 // The scanner's output type is not imported: `server/src/docs/ledgerScan.ts` is a sibling server file and an L1 file imports
 // only from the shared kernel. `ProgrammeScanInput` and `LedgerRefInput` are the structural shapes this file reads, and the
@@ -142,7 +142,7 @@ export type ProgrammeLedgerStep =
  *  (`docsLookupPlace`): a refusal is `dropped`, with its word. The fragment is dropped. A link with no text of its own
  *  answers `text` null. */
 export function ledgerReference(slug: string, ref: LedgerRefInput): LedgerReferenceAnswer | null {
-  const resolved = resolveDocRef({ section: 'programs', path: `${slug}.md` }, ref.target);
+  const resolved = resolveDocRef(programmeLedgerPlace(slug), ref.target);
   if (resolved.kind !== 'doc' || resolved.section === 'programs' || !isListedDocument(resolved.path)) return null;
   const place = docsLookupPlace(resolved.section, resolved.path);
   if (!place.ok) return { ok: false, dropped: place.why };
@@ -217,7 +217,7 @@ function displayOrder(ledgerPath: string): (a: Item, b: Item) => number {
  *  referenced plan. The pin is given by the route (see `programmePin`); this function never asks for anything. */
 export function programmeDocSet(input: ProgrammeSetInput): ProgrammeDocSet {
   const { slug, refs, view, defaultListing } = input;
-  const ledgerPath = `${slug}.md`;
+  const ledgerPath = programmeLedgerPlace(slug).path;
   const dropped: Partial<Record<DocsProgrammeDropWord, number>> = {};
   const drop = (why: DocsProgrammeDropWord): void => {
     dropped[why] = (dropped[why] ?? 0) + 1;
@@ -346,7 +346,7 @@ export function programmeDocSet(input: ProgrammeSetInput): ProgrammeDocSet {
     pin,
     dropped,
     bounded: { references: refs.capped, entries: all.length > sent.length },
-    ledgerOnDefault: onDefaultOf(placeKey('programs', ledgerPath)),
+    ledgerOnDefault: onDefaultOf(placeKey(programmeLedgerPlace(slug).section, ledgerPath)),
   };
 }
 
@@ -396,12 +396,14 @@ const refuse = (body: DocsFailureBody): ProgrammeLedgerStep => ({ kind: 'refuse'
  *  says no: `policy.ts` imports `shared/docs.ts` alone, and the programme grammar is `shared/ledgers.ts`'s, so the gate is
  *  here, its one owner. */
 export function programmeSlugOk(slug: string): boolean {
+  const place = programmeLedgerPlace(slug);
   return isProgramSlug(slug) && slug !== PROGRAMME_TEMPLATE_SLUG && !slug.startsWith('-')
-    && docsLookupPlace('programs', `${slug}.md`).ok;
+    && docsLookupPlace(place.section, place.path).ok;
 }
 
-/** The ledger's own place, which its lookup (rows 6 to 12) asks of the where read. */
-export function programmeLedgerPlace(slug: string): { section: DocSectionSlug; path: string } {
+/** The ledger's own place, the one owner of its file name: the reference resolver reads from it, the set and the steps
+ *  match the listing by it, the answer's `ledger` names it, and its lookup (rows 6 to 12) asks it of the where read. */
+export function programmeLedgerPlace(slug: string): { section: 'programs'; path: string } {
   return { section: 'programs', path: `${slug}.md` };
 }
 
@@ -428,10 +430,11 @@ export function programmeSlugGate(slug: string): { ok: true } | DocsFailureBody 
 export function programmeLedgerStep(
   slug: string, view: ProgrammeStepView | DocsFailureBody, defaultListing: ProgrammeDefaultListing,
 ): ProgrammeLedgerStep {
-  const ledgerPath = `${slug}.md`;
+  const place = programmeLedgerPlace(slug);
+  const isLedger = (e: { section: DocSectionSlug; path: string }): boolean => e.section === place.section && e.path === place.path;
   if (!programmeSlugOk(slug)) return refuse({ ok: false, failure: 'bad-programme' });
   if (!view.ok) return refuse(view);
-  const entry = view.entries.find((e) => e.section === 'programs' && e.path === ledgerPath);
+  const entry = view.entries.find(isLedger);
   if (entry !== undefined) {
     const shown = entryView(entry, view.drafts, view.mode);
     if (shown.listed) {
@@ -445,13 +448,13 @@ export function programmeLedgerStep(
       if (shown.opens === 'committed' && shown.pin.kind === 'blob') {
         return {
           kind: 'show', blob: shown.pin.sha,
-          pin: { kind: 'committed', commit: view.commit, servedRef: view.served, section: 'programs', path: ledgerPath },
+          pin: { kind: 'committed', commit: view.commit, servedRef: view.served, section: place.section, path: place.path },
         };
       }
       if (shown.opens === 'draft' && shown.pin.kind === 'fp' && view.drafts.state === 'holder') {
         return {
           kind: 'show', blob: null,
-          pin: { kind: 'draft', branch: view.drafts.branch, head: view.drafts.worktree.head, section: 'programs', path: ledgerPath, fp: shown.pin.sha },
+          pin: { kind: 'draft', branch: view.drafts.branch, head: view.drafts.worktree.head, section: place.section, path: place.path, fp: shown.pin.sha },
         };
       }
       return opensNothing;
@@ -459,18 +462,13 @@ export function programmeLedgerStep(
   }
   if (view.mode === 'ref' && !('state' in defaultListing)) {
     const has = defaultListing.some((e) =>
-      e.section === 'programs' && e.path === ledgerPath && entryView(e, view.drafts, 'default').listed);
+      isLedger(e) && entryView(e, view.drafts, 'default').listed);
     if (has) return refuse({ ok: false, failure: 'no-ledger', why: 'default-has' });
   }
   return { kind: 'lookup' };
 }
 
 // ---- The ledger's own lookup: rows 6 to 12 ----
-
-/** Whether the facts are due: only a lookup that measured every branch, uncut, and found none reaches them (rows 9 to 12). */
-export function programmeNeedsFacts(lookup: ProgrammeLookup): boolean {
-  return lookup.kind === 'none';
-}
 
 /** Rows 6 to 12 of section 4.3, in order, for a read that found no ledger in either listing. A lookup that names a branch,
  *  even a cut one, is row 6 (`no-ledger`, why `branch`: no answer redirects to the ref in view, the reader decides the
@@ -571,7 +569,7 @@ export function programmeAnswer(
     project,
     slug,
     facts: set.pin === 'not-needed' || facts === null ? 'not-asked' : facts.state,
-    ledger: { path: `${slug}.md`, served: ledger.served, commit: ledger.commit, draft: ledger.draft, onDefault: set.ledgerOnDefault },
+    ledger: { path: programmeLedgerPlace(slug).path, served: ledger.served, commit: ledger.commit, draft: ledger.draft, onDefault: set.ledgerOnDefault },
     keyFrom: set.keyFrom,
     pin: set.pin,
     groups,

@@ -101,10 +101,6 @@ describe('docs L0 single definitions (docs reader W1a, row 48)', () => {
         'const X = String.raw`(?!/)(?!.*/$)(?!.*//)`;', "const X = '(?!/)';"],
       ['section map', /(['"`])docs\/product-design\1/, ['shared/docs.ts'],
         "  'product-design': 'docs/product-design',", '// docs/product-design is a section'],
-      // The seventh section's folder (programme documents, spec 2026-12-03 section 3.1; review 4834, F4). The path is quoted
-      // in the section table once. The near misses are a comment, and `ledgerPath`'s template in `shared/api.ts`, whose
-      // path runs on into `/${slug}.md`: the same folder as a coordination fact, held by the program-ledger guard in
-      // `roster-bash.test.ts`, which this row does not replace.
       ['section', new RegExp(esc('specs|plans|product-design|conventions')), [],
         "const S = 'specs|plans|product-design|conventions';", "const S = 'specs|plans';"],
       ['path categories', /(['"])Cf\1,\s*(['"])Zl\2,\s*(['"])Zp\3,\s*(['"])Co\4,\s*(['"])Cn\5/, ['shared/docs.ts'],

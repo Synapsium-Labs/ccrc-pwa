@@ -13,7 +13,7 @@ import { PROGRAMME_TEMPLATE_SLUG } from '../../shared/ledgers.js';
 import type { LedgerScan } from '../src/docs/ledgerScan.js';
 import {
   ledgerReference, programmeAnswer, programmeDocSet, programmeLedgerStep, programmeLookupFind, programmeLookups,
-  PROGRAMME_SCAN_OPTIONS, programmeLedgerPlace, programmeNeedsFacts, programmeNoLedgerAnswer, programmePin,
+  PROGRAMME_SCAN_OPTIONS, programmeLedgerPlace, programmeNoLedgerAnswer, programmePin,
   programmeSlugGate, programmeSlugOk,
   type LedgerRefInput, type ProgrammeDefaultListing, type ProgrammeLookup, type ProgrammeScanInput, type ProgrammeSetInput,
   type ProgrammeStepView,
@@ -736,12 +736,10 @@ describe('programmeNoLedgerAnswer: rows 6 to 12 of §4.3, in order', () => {
       let asked = 0;
       programmeNoLedgerAnswer(lookup, () => { asked += 1; return { state: 'recorded', homeProject: 'project-b', specPath: null }; }, 'project-a');
       expect(asked).toBe(0);
-      expect(programmeNeedsFacts(lookup)).toBe(false);
     }
     let asked = 0;
     programmeNoLedgerAnswer({ kind: 'none' }, () => { asked += 1; return { state: 'unrecorded' }; }, 'project-a');
     expect(asked).toBe(1);
-    expect(programmeNeedsFacts({ kind: 'none' })).toBe(true);
   });
   it('a cut lookup with a recorded home elsewhere is unmeasured, never elsewhere', () => {
     expect(programmeNoLedgerAnswer({ kind: 'cut' }, facts({ state: 'recorded', homeProject: 'project-b', specPath: null }), 'project-a'))

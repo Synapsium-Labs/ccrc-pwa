@@ -19,7 +19,8 @@ export type ProgrammeView = 'default' | 'ref';
 export interface ProgrammeArmFacts {
   /** Row 6: the lookup's branch is the ref already in view, so its listing is older than the lookup. */
   readonly branchInView?: boolean;
-  /** The failure body's own context: `reason` (row 4), `branch` (row 6), `project` (rows 9 and 11), `size` (the cap word). */
+  /** The failure body's own context: `reason` (row 4), `branch` (row 6), `project` (row 9 from the server's body; row 11's
+   *  body carries none, so the page that asked passes its own project), `size` (the cap word). */
   readonly context?: DocsFailureContext;
   /** The programme's name (row 10), built by the caller from its slug. */
   readonly name?: string;

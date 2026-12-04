@@ -687,3 +687,32 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
     }
   });
 });
+
+
+// W96 review 4904 F3: the ledger scanner is L1 and imports NOTHING, not even the shared kernel (its header, and the design's
+// row N5 "pure, no imports"). The ring's L1 rule above admits any `shared/` import, so it cannot hold this; this case does.
+// Every import form is counted: `import … from`, `export … from`, a bare `import 'x'`, a dynamic `import(` and a
+// `require(`, read on comment-stripped text. APPENDED, for the citation audit's reason above.
+describe('docs-ring: the ledger scanner imports nothing (W96)', () => {
+  const SCANNER = path.join(ccrcRoot, 'server/src/docs/ledgerScan.ts');
+  /** Every import of any form in comment-stripped code, as the matched text. */
+  const importsOf = (code: string): string[] => [
+    ...code.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"][^'"\n]+['"]|^\s*import\s*['"][^'"\n]+['"]|\bimport\s*\(|\brequire\s*\(/gm),
+  ].map((m) => m[0].trim());
+
+  it('ledgerScan.ts has no import of any form', () => {
+    expect(importsOf(stallCodeText(readFileSync(SCANNER, 'utf8')))).toEqual([]);
+  });
+
+  it('CONTROL: a planted shared import, a type import, a bare import, a re-export, a dynamic import and a require are each seen', () => {
+    const live = readFileSync(SCANNER, 'utf8');
+    for (const line of [
+      "import { DOC_SECTIONS } from '../../../shared/docs.js';", "import type { DocSectionSlug } from '../../../shared/docs.js';",
+      "import '../../../shared/docs.js';", "export { DOC_SECTIONS } from '../../../shared/docs.js';",
+      "const m = await import('../../../shared/docs.js');", "const n = require('node:fs');",
+    ]) {
+      expect(importsOf(stallCodeText(`${line}\n${live}`)), line).toHaveLength(1);
+    }
+    expect(importsOf(stallCodeText(`// import { DOC_SECTIONS } from '../../../shared/docs.js';\n${live}`))).toEqual([]);
+  });
+});

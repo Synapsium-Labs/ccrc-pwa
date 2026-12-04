@@ -396,8 +396,17 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   // WHAT IS REFUSED, in any such file: an import of a path ending `docs/ledgerScan`, `docs/programmeSet` or
   // `docs/programmeList` (with or without `.js`); the words `ledgerScan`, `programmeDocSet`, `ledgerReference` and
   // `programmeKeyDocs`; any identifier that starts `DocsProgramme` except `DocsProgrammeFactsAnswer` (the facts port's
-  // answer, which the coordination side produces, never reads from the reader); and a call of `docsApi.programme` or
-  // `.docs.programme(`.
+  // answer, which the coordination side produces, never reads from the reader); a call of the read; and the read's
+  // address.
+  //
+  // A CALL OF THE READ is a `programme` member in any access spelling (`x.programme`, `x?.programme`, `x['programme']`, a
+  // destructured `programme`) in a file that also reaches the docs client (`.docs` or `['docs']` on anything, a
+  // destructured `docs`, `docsApi`, or the loaders' type `DocsLoaders`), so a local alias of the client, a renamed
+  // binding and a bracket member are each one. A `programme` member alone is not: coordination code reads its own rows'
+  // `programme` field in many files, and none of them reaches the docs client (measured on both packages). THE READ'S
+  // ADDRESS is its URL's tail in a string: `'/programme'` with or without its query, `/programme?slug`, or a `/api/docs/`
+  // address that ends in `/programme`. A coordination route of its own that ends in `/programme`
+  // (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither.
   //
   // THE SERVER'S C5 FILES ARE NEVER ADMITTED. The reader's (`pwa/src`) C5 files are refused unless one is named in
   // `LEDGER_LIST_DISPLAY_FILES` below, each entry matched only in its own file.
@@ -409,14 +418,21 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
 
   type Display = typeof LEDGER_LIST_DISPLAY_FILES;
 
+  /** The file reaches the docs client: `.docs` or `['docs']` on anything, a destructured `docs`, `docsApi`, `DocsLoaders`. */
+  const DOCS_CLIENT = /\.\s*docs\b|\[\s*['"`]docs['"`]\s*\]|\{[^}]*\bdocs\b[^}]*\}\s*=|\bdocsApi\b|\bDocsLoaders\b/;
+  /** A `programme` member in any access spelling: `.programme`, `?.programme`, `['programme']`, a destructured `programme`. */
+  const PROGRAMME_MEMBER = /\.\s*programme\b|\[\s*['"`]programme['"`]\s*\]|\{[^}]*\bprogramme\b[^}]*\}\s*=/;
+  /** The read's address in a string: `'/programme'` (with its query or not), `/programme?slug`, a `/api/docs/…/programme`. */
+  const PROGRAMME_ROUTE = /['"`]\/programme(?:\?[^'"`\n]*)?['"`]|\/programme\?slug\b|\/api\/docs\/[^'"`\n]*\/programme\b/;
+
   /** The refused shapes a comment-stripped text holds, each as a short name. */
   const refusedShapes = (code: string): string[] => {
     const out: string[] = [];
     if (/['"][^'"\n]*\bdocs\/(?:ledgerScan|programmeSet|programmeList)(?:\.js)?['"]/.test(code)) out.push('imports the ledger list');
     for (const m of code.matchAll(/\b(?:ledgerScan|programmeDocSet|ledgerReference|programmeKeyDocs)\b/g)) out.push(`names ${m[0]}`);
     for (const m of code.matchAll(/\bDocsProgramme\w*/g)) if (m[0] !== 'DocsProgrammeFactsAnswer') out.push(`names ${m[0]}`);
-    if (/\bdocsApi\s*\.\s*programme\b/.test(code)) out.push('calls docsApi.programme');
-    if (/\.docs\s*\.\s*programme\s*\(/.test(code)) out.push('calls .docs.programme(');
+    if (DOCS_CLIENT.test(code) && PROGRAMME_MEMBER.test(code)) out.push('calls the programme read');
+    if (PROGRAMME_ROUTE.test(code)) out.push("spells the programme read's address");
     return out;
   };
 
@@ -475,6 +491,15 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['an identifier that starts DocsProgramme', 'type E = DocsProgrammeAnswer;'],
       ['a call of docsApi.programme', 'const f = docsApi.programme(p, s);'],
       ['a call of .docs.programme(', 'const g = client.docs.programme(p);'],
+      ['a local alias of the docs client', 'const docs = api.docs; const h = docs.programme(p, s);'],
+      ['a destructured programme, renamed', 'const { programme: listOf } = api.docs; const i = listOf(p, s);'],
+      ['a bracket member', "const j = api.docs['programme'](p, s);"],
+      ['an optional member', 'const k = api.docs?.programme?.(p, s);'],
+      ['a destructured docs client', 'const { docs } = api; const l = docs.programme(p, s);'],
+      ['the loaders seam', 'const m = (loaders: DocsLoaders) => loaders.programme(p, s);'],
+      ['the read\'s address, concatenated', "const n = fetch('/api/docs/' + p + '/programme?slug=' + s);"],
+      ['the read\'s address, a template', 'const o = fetch(`/api/docs/${p}/programme?slug=${s}`);'],
+      ['the read\'s address tail alone', "const q = base + '/programme';"],
     ];
 
     it('the host itself is clean, so every red below is the planted line', () => {
@@ -492,6 +517,15 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     it('a list entry cannot admit a server file: the same planted line stays red', () => {
       expect(ledgerListViolations(host, `${live()}\n${SHAPES[0]![1]}\n`, [[host, 'a reason']])).not.toEqual([]);
     });
+
+    it('a programme field with no docs client, a docs client with no programme member, and a route of its own are not the read', () => {
+      for (const fine of [
+        'const a = list.programme ?? null;', "const b = row['programme'];", 'const { programme } = body;',
+        'const c = api.docs.where(p, s, x);', "app.get('/api/sessions/:id/programme', h);", "import './programme-card.css';",
+      ]) {
+        expect(ledgerListViolations(host, `${live()}\n${fine}\n`, []), fine).toEqual([]);
+      }
+    });
   });
 
   describe('a reader C5 file is refused unless the display list names it', () => {
@@ -500,7 +534,16 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     const HELPER = 'const keys = programmeKeyDocs(rows);';
 
     it('an unlisted reader C5 file that calls the read is red', () => {
-      expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n`, [])).toEqual([`${first}: calls .docs.programme(`]);
+      expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n`, [])).toEqual([`${first}: calls the programme read`]);
+    });
+
+    it.each([
+      ['a local alias of the docs client', 'const docs = api.docs;\nconst rows = docs.programme(p, s);', 'calls the programme read'],
+      ['a destructured programme, renamed', 'const { programme: listOf } = api.docs;\nlistOf(p, s);', 'calls the programme read'],
+      ['a bracket member', "const rows = api.docs['programme'](p, s);", 'calls the programme read'],
+      ['the read\'s address', "fetch('/api/docs/' + p + '/programme?slug=' + s);", "spells the programme read's address"],
+    ])('an unlisted reader C5 file that reaches the read by %s is red', (_what, line, shape) => {
+      expect(ledgerListViolations(first, `${textOf(first)}\n${line}\n`, [])).toEqual([`${first}: ${shape}`]);
     });
 
     it('an unlisted reader C5 file that names the helper is red', () => {
@@ -515,7 +558,10 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     });
 
     it('an entry is matched by the file name whole, never by a prefix or a suffix of it', () => {
-      const list: Display = [[`${first}x`, 'a near name'], [first.slice('pwa/src/'.length), 'a relative name']];
+      const list: Display = [
+        [`${first}x`, 'a near name'], [first.slice('pwa/src/'.length), 'a relative name'],
+        [`${path.dirname(first)}/`, 'its folder, a true prefix of the file name'],
+      ];
       expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n`, list)).not.toEqual([]);
     });
   });
