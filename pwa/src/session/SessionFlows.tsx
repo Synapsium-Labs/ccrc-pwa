@@ -11,7 +11,7 @@
 // through the target this host publishes (`useSessionCommandTarget`), which answers whether an item is offered with
 // the menu's own gate (`sessionMenu`, the substrate fault included), so the palette can never offer what the menu
 // shows disabled.
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
 import { LIST_ROW, ListRow, Sheet, cn, toast } from '@overlord/ui';
@@ -21,6 +21,7 @@ import { commandDoor } from '../command/door';
 import { createTargetSlot } from '../command/targetSlot';
 import type { SessionCommandTarget } from '../command/registry';
 import { useFollowLink, useTabLink } from '../lib/useTabLink';
+import { OVERVIEW_ID } from '../inspector/overviewTarget';
 import { PrSheet } from './PrSheet';
 import { hasPrCap } from './prCap';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
@@ -139,9 +140,38 @@ export interface SessionFlowsProps {
   children?: ReactNode;
 }
 
+/** Where the PR sheet was opened from, read as it opens: the card section holding the opener, and the card. */
+interface PrOpener { readonly section: HTMLElement | null; readonly card: HTMLElement | null }
+
+function prOpenerNow(): PrOpener | null {
+  const door = document.activeElement;
+  if (!(door instanceof HTMLElement) || door === document.body) return null;
+  return { section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>(`#${OVERVIEW_ID}`) };
+}
+
+/** CARRY G1 (desktop polish wave 231, the header wave's review): the sheet gives the focus back to its opener, but the card's
+ *  Check or Retry door is swapped out when the fleet row changes under the open sheet (the PR is read), and the focus then
+ *  fell to the body. On a close that left it there, it goes to the PR door the opener's section holds now (the PR cap, or
+ *  the row's new door), else, when the section went (a PR section is drawn only with its door), to the overview card. An
+ *  opener still on the page took the focus back already, and a focus anywhere else is the reader's, so neither is moved. */
+function prReturnTarget(from: PrOpener): HTMLElement | null {
+  const section = from.section?.isConnected === true ? from.section : null;
+  const door = section?.querySelector<HTMLElement>('[data-command="session-pr"]') ?? null;
+  if (door !== null) return door;
+  const card = from.card?.isConnected === true ? from.card : null;
+  if (card !== null && !card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
+  return card;
+}
+
 export function SessionFlows({ session, title, actions, children }: SessionFlowsProps): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [prOpen, setPrOpen] = useState(false);
+  const [prOpen, setPrOpenState] = useState(false);
+  // Carry G1: the opener, read where the sheet opens (a door's tap, the palette's run), kept until the close is placed.
+  const prFrom = useRef<PrOpener | null>(null);
+  const [setPrOpen] = useState(() => (open: boolean): void => {
+    if (open) prFrom.current = prOpenerNow();
+    setPrOpenState(open);
+  });
   const entries = sessionMenu(session);
 
   // Read at run time, never closed over: the layer may run a command a render after this host last published.
@@ -207,6 +237,19 @@ export function SessionFlows({ session, title, actions, children }: SessionFlows
     slot.publish(mine);
     return () => slot.clear(mine);
   }, [mine]);
+
+  // Carry G1: placed after the sheet's own give-back, which is its effect's cleanup and so runs before this effect.
+  useEffect(() => {
+    if (prOpen) return;
+    const from = prFrom.current;
+    prFrom.current = null;
+    if (from === null) return;
+    // Unplaced: the body, or the closing sheet's own panel, which kept the focus the gone opener could not take and leaves
+    // the page with it. An opener still on the page took the focus back, so it is placed.
+    const active = document.activeElement;
+    const unplaced = active === null || active === document.body || active.closest('[role="dialog"][data-state="closed"]') !== null;
+    if (unplaced) prReturnTarget(from)?.focus({ preventScroll: true });
+  }, [prOpen]);
 
   return (
     <SessionFlowsContext.Provider value={doors}>

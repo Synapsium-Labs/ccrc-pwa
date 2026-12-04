@@ -136,8 +136,8 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
             await cardFold.click();
           }
           await page.waitForFunction(() => document.querySelector('[data-helper-row]') !== null || document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
-          // Wave D: the details row (the worktrees) lives in the card's Session section at every width, so there is no details
-          // door to click. Below a desk the card is a modal sheet: the strips' doors are opened first, then the foot handle's tap.
+          // Wave D: the details row lives in the card's Session section at every width, so there is no details door to click;
+          // the worktrees are the card's own Worktrees section since desktop polish wave 231. Below a desk the card is a modal sheet: the strips' doors are opened first, then the foot handle's tap.
           const head = page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first();
           if (await head.count() > 0) await head.click();
           const fold = page.locator('.helpers-fold-toggle[aria-expanded="false"]').first();
@@ -146,7 +146,11 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
             await page.locator('.chat .overview-handle').tap();
             await page.waitForSelector('[role="dialog"][data-state="open"]:has(#overview)', { timeout: 20_000 });
           }
-          await page.waitForSelector('.sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
+          // Desktop polish wave 231: the worktrees are the card's own Worktrees section, folded by default; it opens from its heading.
+          const worktreesFold = page.locator('#overview [data-section="worktrees"] .insp-fold[aria-expanded="false"]');
+          await worktreesFold.waitFor({ timeout: 20_000 });
+          await worktreesFold.click();
+          await page.waitForSelector('.sess-worktrees .sess-worktree >> nth=1', { state: 'attached', timeout: 20_000 });
           await page.evaluate(async () => { await document.fonts.ready; });
           await page.waitForTimeout(400);
           const shots = process.env['CCRC_SHOTS'];
@@ -169,11 +173,15 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               toggles: document.querySelectorAll('.sess-subagents, .sess-entries, .sess-subagent-list').length,
               helpers: document.querySelectorAll('.chat-strips .helpers-strip').length + document.querySelectorAll('[data-section="helpers"]').length,
               worktrees: document.querySelectorAll('.sess-worktrees').length,
-              paths: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .proj-work-name-text')].map((p) => {
+              // Desktop polish wave 231: a row draws its short name, on the screen where it starts, and says its whole path on
+              // hover and in its accessible name.
+              paths: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .sess-worktree')].map((row) => {
+                const p = row.querySelector<HTMLElement>('.sess-worktree-name')!;
                 const r = p.getBoundingClientRect();
                 const c = clipOf(p);
-                // On the screen where it starts, and drawn whole: no part of it cut away.
-                return r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right && p.scrollWidth <= p.clientWidth + 1;
+                const path = row.getAttribute('data-path') ?? '';
+                return r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right && path !== ''
+                  && (row.getAttribute('title') ?? '').includes(path) && (row.getAttribute('aria-label') ?? '').includes(path);
               }),
               coarse: matchMedia('(pointer: coarse)').matches,
               helpersHead: box('.chat-strips .helpers-strip > * > button[aria-expanded]') || box('.chat-strips .helpers-strip button[aria-expanded]'),
@@ -194,60 +202,22 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
                 if (head === null || strip === null) return true; // in the rail, not the strips
                 return strip.getBoundingClientRect().bottom >= head.getBoundingClientRect().bottom - 0.5;
               })(),
-              // HF2 (review 3123 F3): below the desk a path takes its row's full width, on a line of its own; and it breaks only
-              // after a `/`, unless the segment it breaks in is wider than its line.
-              pathLayout: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .proj-work-name')].map((part) => {
-                const text = part.querySelector<HTMLElement>('.proj-work-name-text')!;
-                const parts = part.closest('.proj-work-parts')!.getBoundingClientRect();
-                const r = part.getBoundingClientRect();
-                const siblings = [...part.parentElement!.children].filter((c) => c !== part).map((c) => c.getBoundingClientRect());
-                const ownLine = siblings.every((b) => b.bottom <= r.top + 1 || b.top >= r.bottom - 1);
-                // After the row's short words: every other part of the row's words ends above it.
-                const last = siblings.every((b) => b.bottom <= r.top + 1);
-                const full = r.width >= parts.width - 1;
-                // Each character's line, from its box; a line starts where a character's top moves down.
-                const chars: Array<{ c: string; top: number; at: number }> = [];
-                const str = text.textContent ?? '';
-                let offset = 0;
-                const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
-                for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
-                  const t = n.textContent ?? '';
-                  for (let i = 0; i < t.length; i++) {
-                    const range = document.createRange();
-                    range.setStart(n, i); range.setEnd(n, i + 1);
-                    const box = range.getClientRects()[0];
-                    if (box !== undefined) chars.push({ c: t[i]!, top: box.top, at: offset + i });
-                  }
-                  offset += t.length;
-                }
-                const probe = document.createElement('span');
-                probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
-                text.appendChild(probe);
-                const segWidth = (at: number): number => {
-                  const start = str.lastIndexOf('/', at - 1) + 1;
-                  const end = str.indexOf('/', at);
-                  probe.textContent = str.slice(start, end === -1 ? str.length : end + 1);
-                  return probe.getBoundingClientRect().width;
-                };
-                const badBreaks: string[] = [];
-                for (let i = 1; i < chars.length; i++) {
-                  if (chars[i]!.top - chars[i - 1]!.top < 2) continue;
-                  const at = chars[i]!.at;
-                  if (str[at - 1] !== '/' && segWidth(at) <= text.clientWidth + 1) badBreaks.push(`${str.slice(0, at)} | ${str.slice(at)}`);
-                }
-                probe.remove();
-                // A positive control: every character of the path was read, so a check of its breaks cannot pass on nothing.
-                return { ownLine, full, last, badBreaks, read: chars.length === str.length && str.length > 0 };
+              // Desktop polish wave 231: a row is one line, its icon and its short name side by side, the name cut on that line
+              // (the path's own layout, HF2's, went with the drawn path).
+              rowLines: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .sess-worktree')].map((row) => {
+                const icon = row.querySelector('.sess-worktree-icon')!.getBoundingClientRect();
+                const name = row.querySelector<HTMLElement>('.sess-worktree-name')!;
+                const n = name.getBoundingClientRect();
+                return n.top < icon.bottom && n.bottom > icon.top && n.left >= icon.right - 0.5
+                  && name.scrollHeight <= name.clientHeight + 1;
               }),
-              // HF2 (review 3123 F6; D-6999): a raw worktree's two chips, `inferred` and its `Bash call …`, sit side by side.
-              chipPairs: [...document.querySelectorAll('.sess-worktrees .proj-work')].flatMap((row) => {
-                const chips = [...row.querySelectorAll<HTMLElement>('.proj-work-chip')];
-                const inferred = chips.find((c) => c.textContent === 'inferred');
-                const call = chips.find((c) => (c.textContent ?? '').startsWith('Bash call'));
-                if (inferred === undefined || call === undefined) return [];
-                const a = inferred.getBoundingClientRect();
-                const b = call.getBoundingClientRect();
-                return [Math.abs(a.top - b.top) < 2 && b.left >= a.right - 1];
+              // HF2 (review 3123 F6; D-6999): a raw worktree's two chips, `inferred` and its `Bash call …`, side by side: since
+              // wave 231 they are words of its accessible name, next to each other there.
+              chipPairs: [...document.querySelectorAll('.sess-worktrees .sess-worktree')].flatMap((row) => {
+                const words = (row.getAttribute('aria-label') ?? '').split(' · ');
+                const at = words.indexOf('inferred');
+                if (at === -1) return [];
+                return [(words[at + 1] ?? '').startsWith('Bash call')];
               }),
             };
           });
@@ -278,24 +248,13 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
           expect(read.toggles, 'no toggle and no entry list').toBe(0);
           expect(read.helpers, 'the Helpers section, once').toBe(1);
           expect(read.worktrees, 'the worktrees section, once').toBe(1);
-          expect(read.paths, 'each worktree path starts on the screen and is drawn whole').toEqual([true, true]);
+          expect(read.paths, 'each worktree\'s short name starts on the screen, its path on hover and in its name').toEqual([true, true]);
+          expect(read.rowLines, 'each worktree row is one line, its icon beside its name').toEqual([true, true]);
           expect(read.line2Overflow, 'no Helpers line 2 runs past its row').toBe(0);
           expect(read.composerIn, 'the composer inside the pane and the window').toMatchObject({ inPane: true, inWindow: true });
           expect(read.helpersHeadShown, 'the Helpers strip never gives way past its head').toBe(true);
-          expect(read.chipPairs.length, 'the raw worktree draws both chips').toBe(1);
+          expect(read.chipPairs.length, 'the raw worktree says both chips').toBe(1);
           expect(read.chipPairs, 'inferred and its Bash call, side by side (D-6999)').toEqual([true]);
-          for (const [i, p] of read.pathLayout.entries()) {
-            if (width < 900) {
-              expect(p.ownLine, `path ${i}: on a line of its own`).toBe(true);
-              expect(p.full, `path ${i}: the row's full width`).toBe(true);
-              expect(p.last, `path ${i}: after the row's short words`).toBe(true);
-            } else {
-              // HF2 fix round 1 (review 3184 F2): at a desk the path stays in its row's line, beside the short words.
-              expect(p.ownLine, `path ${i}: shares its row's line at a desk`).toBe(false);
-            }
-            expect(p.read, `path ${i}: every character measured`).toBe(true);
-            expect(p.badBreaks, `path ${i}: breaks only after a "/" where it can`).toEqual([]);
-          }
           if (read.coarse) {
             if (read.helpersHead > 0) expect(read.helpersHead, 'the Helpers head takes the tap floor').toBeGreaterThanOrEqual(44);
           }

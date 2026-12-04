@@ -12,7 +12,7 @@ import { fleetSession } from './fleetFixture';
 import { sessionMenu } from '../src/session/sessionMenu';
 import {
   FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, SECTION_FOLDED_BY_DEFAULT, SEE_ALL_LABEL,
-  overviewDoors, parseSectionFolds, sectionFolded, shownRows,
+  TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewDoors, parseSectionFolds, sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -50,14 +50,21 @@ describe('shownRows', () => {
   });
 });
 
-describe('the section fold (wave H, spec §2.7, D10)', () => {
-  it('SECTION_FOLDED_BY_DEFAULT: Mail, Helpers, Routing and Lane start folded, the rest open, Overview not foldable', () => {
+describe('the section fold (wave H, spec §2.7, D10; wave 231, spec §2.8)', () => {
+  it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Mail and Helpers start folded, the rest open, Overview not foldable', () => {
+    // Wave 231 (spec §2.8): Routing and Lane are no longer sections, and Worktrees is one, right after Session, folded.
     expect(SECTION_FOLDED_BY_DEFAULT).toEqual({
-      session: false, programme: false, pr: false, 'landing-line': false, tasks: false,
-      mail: true, helpers: true, routing: true, lane: true,
+      session: false, worktrees: true, programme: false, pr: false, 'landing-line': false, tasks: false,
+      mail: true, helpers: true,
     });
-    expect(FOLDABLE_SECTIONS).toEqual(['session', 'programme', 'pr', 'landing-line', 'tasks', 'mail', 'helpers', 'routing', 'lane']);
+    expect(FOLDABLE_SECTIONS).toEqual(['session', 'worktrees', 'programme', 'pr', 'landing-line', 'tasks', 'mail', 'helpers']);
     expect(FOLDABLE_SECTIONS).not.toContain('overview');
+  });
+
+  it('a stored fold for a removed section (Routing, Lane) is ignored, never an error, and the rest still read', () => {
+    expect(parseSectionFolds('{"routing":"open","lane":"open","mail":"open"}')).toEqual({ mail: 'open' });
+    expect(parseSectionFolds('{"routing":"folded","lane":"folded"}')).toEqual({});
+    expect(sectionFolded(parseSectionFolds('{"lane":"open"}'), 'worktrees')).toBe(true);
   });
 
   it('parseSectionFolds keeps only a known section\'s open or folded word; anything else reads the default', () => {
@@ -69,7 +76,7 @@ describe('the section fold (wave H, spec §2.7, D10)', () => {
       for (const id of FOLDABLE_SECTIONS) expect(sectionFolded(folds, id), `${bad} ${id}`).toBe(SECTION_FOLDED_BY_DEFAULT[id]);
     }
     // One bad word does not cost the good ones.
-    expect(parseSectionFolds('{"mail":"open","lane":"sideways"}')).toEqual({ mail: 'open' });
+    expect(parseSectionFolds('{"mail":"open","tasks":"sideways"}')).toEqual({ mail: 'open' });
   });
 
   it('sectionFolded reads the remembered word over the default', () => {
@@ -98,5 +105,78 @@ describe('overviewDoors', () => {
     const doors = overviewDoors(sessionMenu(null));
     expect(doors.map((d) => d.id)).toEqual(['open-history', 'session-browser']);
     expect(doors.find((d) => d.id === 'session-browser')?.enabled).toBe(false);
+  });
+});
+
+// TASKS FOLLOW THE WORK (wave 231, spec §2.8): folded to its window, the Tasks section shows the three tasks before the
+// running one, the running one and the two after it, in the list's number order, with a gap row where tasks are left out
+// at either end; with none running the first unfinished one stands in; with everything done, the last six. The pill reads
+// the running task's place over the total, or the done count over the total with none running.
+describe('taskWindow', () => {
+  type S = 'in_progress' | 'pending' | 'completed';
+  /** `n` tasks, the first `done` completed, task `run` (1-based) running, the rest pending. */
+  const list = (n: number, done: number, run: number | null): S[] => Array.from({ length: n }, (_, i) => (
+    run !== null && i === run - 1 ? 'in_progress' : i < done ? 'completed' : 'pending'
+  ));
+  /** The rows as text: a task by its 1-based place, a gap as `…<count>`. */
+  const drawn = (w: ReturnType<typeof taskWindow>): string[] => w.rows.map((r) => (r.kind === 'gap' ? `…${r.count}` : String(r.at + 1)));
+
+  it('pins the sizes: three before, two after, six rows', () => {
+    expect(TASK_WINDOW_BEFORE).toBe(3);
+    expect(TASK_WINDOW_AFTER).toBe(2);
+  });
+
+  it('50 tasks, task 25 running: 22 to 27, a gap each side, the pill "25 / 50"', () => {
+    const w = taskWindow(list(50, 24, 25), false, true);
+    expect(drawn(w)).toEqual(['…21', '22', '23', '24', '25', '26', '27', '…23']);
+    expect(w.pill).toBe('25 / 50');
+    expect(w.more).toBe(44);
+  });
+
+  it('the running task first, second, last: the six rows stay inside the list, the gap only where tasks are cut', () => {
+    expect(drawn(taskWindow(list(50, 0, 1), false, true))).toEqual(['1', '2', '3', '4', '5', '6', '…44']);
+    expect(taskWindow(list(50, 0, 1), false, true).pill).toBe('1 / 50');
+    expect(drawn(taskWindow(list(50, 1, 2), false, true))).toEqual(['1', '2', '3', '4', '5', '6', '…44']);
+    expect(drawn(taskWindow(list(50, 49, 50), false, true))).toEqual(['…44', '45', '46', '47', '48', '49', '50']);
+    expect(taskWindow(list(50, 49, 50), false, true).pill).toBe('50 / 50');
+    // Third and fourth: the window starts at the first task, then leaves one out.
+    expect(drawn(taskWindow(list(50, 3, 4), false, true))).toEqual(['1', '2', '3', '4', '5', '6', '…44']);
+    expect(drawn(taskWindow(list(50, 4, 5), false, true))).toEqual(['…1', '2', '3', '4', '5', '6', '7', '…43']);
+  });
+
+  it('fewer than six tasks: every task, no gap, nothing to see all of', () => {
+    for (let n = 1; n <= 6; n += 1) {
+      const w = taskWindow(list(n, 0, 1), false, true);
+      expect(drawn(w), `n ${n}`).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
+      expect(w.more, `n ${n}`).toBe(0);
+    }
+    expect(taskWindow([], false, true)).toEqual({ rows: [], more: 0, pill: '0 / 0' });
+  });
+
+  it('none running: the first unfinished task stands in, and the pill is the done count over the total', () => {
+    const w = taskWindow(list(50, 30, null), false, true);
+    expect(drawn(w)).toEqual(['…27', '28', '29', '30', '31', '32', '33', '…17']);
+    expect(w.pill).toBe('30 / 50');
+    // A stale list (`running` false): its in_progress task does not count as running.
+    const stale = taskWindow(list(50, 24, 25), false, false);
+    expect(drawn(stale)).toEqual(['…21', '22', '23', '24', '25', '26', '27', '…23']);
+    expect(stale.pill).toBe('24 / 50');
+  });
+
+  it('everything done: the last six, and the pill is the done count', () => {
+    const w = taskWindow(list(50, 50, null), false, true);
+    expect(drawn(w)).toEqual(['…44', '45', '46', '47', '48', '49', '50']);
+    expect(w.pill).toBe('50 / 50');
+  });
+
+  it('open (See all): every task, no gap, and the fold still says how many it hides', () => {
+    const w = taskWindow(list(50, 24, 25), true, true);
+    expect(drawn(w)).toEqual(Array.from({ length: 50 }, (_, i) => String(i + 1)));
+    expect(w.more).toBe(44);
+  });
+
+  it('tasksByNumber orders by the task number, not the status', () => {
+    const t = (id: string, status: S) => ({ id, status });
+    expect(tasksByNumber([t('10', 'pending'), t('2', 'in_progress'), t('1', 'completed')]).map((x) => x.id)).toEqual(['1', '2', '10']);
   });
 });
