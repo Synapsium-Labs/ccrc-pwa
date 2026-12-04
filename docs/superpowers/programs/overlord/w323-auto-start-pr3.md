@@ -60,7 +60,7 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   writing the acting tests, agreed with #4232's run).
 - The acts' homes census names the doors, the pass and the facade. The plan's "the moved steps" are not a home:
   `overlordStartSteps.ts` defines `createBody` and `restartBody` and calls neither.
-- The lane's one `failed` item names class O4 (credentials and access), as the readiness item does: after absorbing #4222's ask
+- The lane's one `failed` item names class O4, as the readiness item does: after absorbing #4222's ask
   list a server item must name its class. The raise census (`server-item-class.test.ts`) counts the lane's raise port as
   `store.ts`'s sixth raise call.
 - `goLiveConsentVerdict`'s mutation cases live in `server/test/sim/autoStartSets.ts` beside its mutants, because the cases
@@ -82,6 +82,9 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   directory ran before the push: the coordination word census (`mail-routes`) on four new words (`no-flag`, `no-act`,
   `no-actor`, `not-recorded`, now in the start lane's word map); the writers census, where `failPending`'s write moved into
   `failPendingInTx`; and `failPending`'s E4 mutant, whose text moved with it. Each holder agreed its fix.
+- Three more text guards went red only in the pull request's fast run, after the conflict-sync push: the run/session
+  census (Task 4 rewrote a pinned site's text), the ask list's one-home guard (this note quoted O4's words), and the
+  sequence stamp census (the designation write moved into `failPendingInTx`). Fix round 1 followed each, licensed.
 - The local full server run was stopped after about two hours (the wrapper estimates about 200 minutes here, and the full
   suite is CI's); every file it had marked red was re-run alone, and all pass.
 
