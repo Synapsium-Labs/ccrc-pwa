@@ -452,7 +452,7 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   };
   /** The client written out, or any name that holds it. */
   const clientRef = (names: ReadonlySet<string>): string =>
-    names.size === 0 ? CLIENT : `(?:${CLIENT}|(?<![\\w$.])(?:${[...names].map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$]))`;
+    names.size === 0 ? CLIENT : `(?:${CLIENT}|(?<![\\w$.])(?:${[...names].map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})(?![\\w$]))`;
 
   /** Whether `code` takes the `programme` member from the docs client (see THE RULE above). */
   const callsTheRead = (code: string): boolean => {

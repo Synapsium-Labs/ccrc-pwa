@@ -233,6 +233,11 @@ so a false red there could only be cleared by rewording honest code.
   difference named. Row W96-M24 says what each side plants and how its count is made up. The many-short-lines row gives
   5.0 steps per character, in the bound's unit. Row W96-M13 names its two shapes with their counts. The plan's two
   deviation entries are separated by a blank line, as build 1's are.
+- **The escape of a held name** (the code scanner's alert on this round's tip). The guard builds its client reference
+  from each held name, and it escaped only `$`. It now escapes every regex metacharacter, the backslash included, which
+  closes the scanner's "incomplete string escaping" alert. No case changes: a held name matches `[A-Za-z_$][\w$]*`, so it
+  cannot carry any other metacharacter. Rows W96-M38 and M39 were measured again on the widened line: 4 and 1 cases red,
+  as before.
 
 **Known limits.** The guard is a text scan, so some spellings of the read are not seen. Each stays green and is listed
 here so that it is not dropped silently.
