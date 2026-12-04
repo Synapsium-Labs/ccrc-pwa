@@ -108,9 +108,10 @@ A panel with a header strip: "Goals" and the pinned spec as an in-app link. The 
 click opens the spec in the drawer, and a modified click stays the browser's. Then: the state word, the home project, "n
 projects" (distinct projects of the plan's epics and tickets), the in short, then two bars side by side:
 
-- **Tickets**: done / counted, where counted is the headline's own total (`WORK_COUNTED_GROUPS`, exported from
-  `workMapWords.ts`), so dropped, closed, left-open and failed tickets are out of it and the bar agrees with the
-  headline.
+- **Tickets**: done / counted, where counted is the headline's own total (`WORK_COUNTED_GROUPS`, which lives in
+  `shared/plan.ts` beside the groups it lists, and which the tab imports from there) plus the left-open tickets, so
+  dropped, closed and failed tickets are out of it. A ticket left open (marked done, its evidence not verified) is work
+  the plan still owes, so it counts in the total and not in done (amended in fix round 1; see Deviations found).
 - **Checkpoints met**: the sum of `checkpointsMet` over the sum of `checkpointsTotal` (dropped checkpoints are in neither
   already, F23).
 
@@ -118,6 +119,14 @@ Each reads "n/m (p%)", p rounded down so a bar never reads 100% short of done; t
 at 100%; with m = 0 it reads "none yet" and draws no fill. Then **"Definition of done, n of m proved"**, a numbered
 list of the plan's `doneWhen`, each item with a tick in the success tone when `proved`, and "not proved" as text for a
 screen reader otherwise. Below: Changed since approval, the verdict and Ratify, as `GoalsPanel` draws them today.
+
+**The definition of done never disappears** (the coordinator's ruling on review finding F2, fix round 1). The tab tells the
+goals panel where the list comes from: the plan's numbered list when it can be drawn, and otherwise the stored list,
+drawn where it always was. The plan's list cannot be drawn while the plan read has not answered, when an older server
+sends no work map, when the read failed with no view held, and when the plan holds no list. For the first and the third
+the stored list carries the state in words ("Reading the plan…", "The plan could not be read…"). The ratification verdict
+is drawn whenever one exists, as on main, including the verdict of a list whose writer is not recorded. While the plan's
+list is drawn, the stored list still shows beside a verdict that offers Ratify, and only there.
 
 The pinned spec opens plainly in the drawer; an arrival highlight at a goal is the Docs reader programme's, later.
 **The documents slot.** Under the goals panel the tab keeps one named slot for a later programme documents panel (the
@@ -134,7 +143,7 @@ under "Other tickets"; epics in no phase under "Not in a phase". A plan with no 
 | Row | Left | Right |
 |---|---|---|
 | Phase | "Phase 2 · title", its state (finished date, or the phase line), "carried" when it carried work on | "n epics" |
-| Epic | key (mono), title, state pill, project, waves ("W224–W226"), sync word when failed or pending | small bar and "d/n done" (the epic's whole figures, as the strip counts them) |
+| Epic | key (mono), title, state pill, project, waves ("W224–W226"), sync word when failed or pending, and "carried from phase N" when its tickets in this phase were carried in (fix round 1) | small bar and "d/n done" (the epic's whole figures, as the strip counts them) |
 | Checkpoint | key, title, state pill (met in the success tone), kind | "met 4d ago", exact time on hover (`title`); a met checkpoint's evidence (PR, item link, path) in a disclosure that opens on click |
 | Ticket | key (mono), title, status pill, project; Linear identifier as a link when it has one; sync word | one pill per run the read names (current run, last failed run): "W225 #4753 done", toned by the run's state, a link to the run's page |
 
@@ -149,7 +158,9 @@ starts open. The operator's own toggles override that per row and are remembered
 
 **The filter row**: All, Open, Started, Waiting on you, Failed (a segmented group of `aria-pressed` buttons), and a
 text box matching keys and titles (case-insensitive) of epics, checkpoints and tickets. A filter shows matching rows and
-every level above each one, opened (without writing to the fold memory); a parent with no match below it is hidden; no
+every level above each one, opened (without writing to the fold memory); while a filter is on, every fold head is
+disabled (`aria-disabled`), so a tap neither folds a row nor writes the fold memory, and after Clear each row is as the
+operator left it (fix round 1, review finding F4); a parent with no match below it is hidden; no
 match at all reads "Nothing matches this filter" with a Clear button. Open = not done, closed, dropped or left open;
 Started = the started set above; Failed = failed, or not started with a last failed run.
 
@@ -236,7 +247,8 @@ Each is a test that goes red first, in the commit that touches its file.
 1. The pause door is the programme lifecycle state door, under the names lifecycle W6 planned (its one reader and one
    client), with the why sheet and Resume's step-up, drawn only when the row carries a lifecycle. The reader holds only
    what this wave needs: the state word, and whether Pause or Resume is offered; W6 adds the rest.
-2. The definition of done: as written.
+2. The definition of done: as written, amended in fix round 1 by the ruling on review finding F2 (section 4.1): the
+   list never disappears, and the stored list stands in, with its reason, whenever the plan's list cannot be drawn.
 3. Run pills: as written, at most two per ticket; the coordinator files the server's per-ticket run list as a follow-up.
 
 And four corrections: pictures stay under the temp root, never committed (section 7); the Docs reader's later panel is
@@ -246,4 +258,18 @@ tree's tests in the same commit, with any of its facts the tree does not draw na
 
 ## Deviations found
 
-None yet.
+Numbers are the coordinator's to mint; each entry below is described, not numbered.
+
+- **Left-open tickets count in the Tickets total** (section 4.1, amended). The plan said they were out of it. The build
+  counts them, because a ticket left open is work the plan still owes, and leaving it out would let the bar read full
+  while the plan is not done. The headline's own figure is unchanged.
+- **The counted groups live in `shared/plan.ts`** (`WORK_COUNTED_GROUPS`, beside the groups it lists), not as an export of
+  `workMapWords.ts` as section 4.1 said. The tab imports the one list from there; nothing copies it.
+- **The epic's checkpoint fraction ("◇ n of m") is no longer drawn.** The old card's epic chip drew it. The tree draws
+  each checkpoint as its own row under its epic, with its state, so the fraction would count the same rows a second time.
+  The goals panel's Checkpoints met bar carries the programme's total.
+- **The definition of done's placement changed in fix round 1** (section 4.1), by the coordinator's ruling on review
+  finding F2: the stored list stands in whenever the plan's list cannot be drawn, and the verdict of a list whose writer
+  is not recorded is drawn again. The build had drawn the stored list only beside an offered Ratify.
+- **Fold heads are disabled while a filter is on** (section 4.2, fix round 1, review finding F4). The plan said a filter
+  opens rows without writing the fold memory, but a tap on a head still wrote it.

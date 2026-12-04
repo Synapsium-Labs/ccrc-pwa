@@ -9,19 +9,29 @@ Desktop polish wave 234. Plan: `docs/superpowers/plans/2026-12-04-programme-work
 - 2026-12-04: go given, with three rulings and four corrections, folded into the plan's section 9. Building.
 - 2026-12-04: built. The header (name, slug, picker, state, four counters, Refresh, the lifecycle's Pause or Resume), the
   three tabs and the Work map tab are on the branch; the Work card became the tab (its cases moved to the tab's tests).
+- 2026-12-04: review fix round 1 done (section "Fix round 1" below).
 
 ## What the tree does not draw from the old card
 
-None. Every fact the Work card drew is in the tab: the segmented bar and Done when moved to the goals panel (as the two
+One fact (corrected in fix round 1; the build said none): **the epic's checkpoint fraction, "◇ n of m", is no longer
+drawn.** The old card's epic chip drew it beside the epic's figures. The tree draws each checkpoint as its own row under
+its epic, with its state, so the fraction would count the same rows twice; the goals panel's Checkpoints met bar carries
+the programme's total.
+
+Every other fact the Work card drew is in the tab: the segmented bar and Done when moved to the goals panel (as the two
 bars and the numbered definition of done), the epic tag became the tree's epic level, and "Run #N" and "last run failed"
-became the ticket's run pills.
+became the ticket's run pills. The epic row also reads where its work was carried from ("carried from phase 2"), as spec
+§3.2 asks.
 
 ## Findings
 
 - **The spec link moved from the head to the goals panel's strip** (spec §3.1), so the head no longer draws it. The
   programme screen's tests follow it there.
-- **ledgers.css keeps the old card's dead rules** (`wk-strip`, `wk-chip`, `wk-bar`, `wk-seg`, `wk-donewhen`, `wk-cps`).
-  That stylesheet is another wave's claim, so the rules stay for a follow-up that removes them.
+- **ledgers.css keeps eighteen dead rules** that only the old card and the old Goals page used: `wk-strip`, `wk-chip`,
+  `wk-bar`, `wk-seg`, `wk-donewhen`, `wk-cps`, `pv-two`, `pv-main`, `pv-side`, `pv-spec`, `wk-heading`, `wk-epic`,
+  `wk-phase-fold`, `wk-proved`, `wk-cp-links`, `wk-cp-list`, `wk-donewhen-list` and `wk-chip-figures` (the build named
+  only the first six; the review counted all eighteen). That stylesheet is another wave's claim, so the rules stay for a
+  follow-up that removes them.
 - **The contrast gate needs each new root to name its ground.** The new stylesheet's roots (`.ph-head`, `.ph-tabs`,
   `.ph-sheet`, `.ph-picker-rows`, `.pw-map`) each repeat their container's own ground beside their ink, and the goals
   panel's inks name `.pg-goals`, so every new ink is measured; the gate reads ALL PASS with them. The sheet is in the
@@ -47,10 +57,19 @@ the current programme heading the picker, and the first started ticket scrolled 
 survivor was equivalent: the header's check that the door took the change, which the step-up's contract already
 guarantees (every refusal throws), so the check was removed rather than pinned.
 
-The programme screen's test file does not load in the scratch clone (the clone's linked packages trip the dev server's
+The programme screen's test file did not load in the scratch clone (the clone's linked packages trip the dev server's
 file allow-list on one stylesheet import), so the three work-read mutants were re-run in the work tree itself, each applied
-and reverted with the file tools: two killed, and one equivalent (`workMapReadOf`'s own slug check repeats the one inside
-`workCardOf`, so removing either changes nothing; kept, as it reads plainly).
+and reverted with the file tools. The build called one of them equivalent (`workMapReadOf`'s own slug check). That was
+wrong, and fix round 1 corrects it: an absent read held for another programme answers "absent" before `workCardOf`'s check
+is reached, so the check matters. It is now pinned and its mutant killed.
+
+**The runner, corrected in fix round 1.** The build's runner counted any non-zero exit as a kill, so a test file that
+failed to load would have read as killed, and it ran through a bare `npx`. The corrected runner runs the clone's own
+vitest, reads its JSON report, and counts a mutant killed only when a test fails; a file that does not load is an error,
+never a kill. The clone now links the design system and copies the one package that tripped the allow-list, so every test
+file loads there. Re-run with it, the build's 43 mutants read: 39 killed, none survived, no load errors, and 4 no longer
+apply because the code they mutated changed in fix round 1 (the active-run rule and the goals panel's list rule, both
+mutated again under their new shape below; `planOfRead`, removed; the header's equivalent check, removed in the build).
 
 ## The 240-ticket numbers
 
@@ -87,3 +106,54 @@ Every act is inside its target; the typed character at 1280 came within a millis
 ## Pictures
 
 Before and after pictures are kept outside the repository and named in the wave-done; none is committed.
+
+## Fix round 1
+
+The review's findings, as the coordinator ruled them:
+
+- **The programme box's browser cases follow the new page** (F1). They were red at the head and green at the base, because
+  the Goals page became the programme page with a header and tabs. It is a contract change: the same facts are measured on
+  the page as it is now. Goals and its strip's spec link are read on arrival, and the Waiting card after its tab is opened.
+  The panels measured for overflow are the header, the panel and the map, in place of the old two-column frame.
+- **The programme page's "last seen" case runs on the fixture's clock** (F1b), so a run crossing a minute boundary cannot
+  read "41m".
+- **The definition of done never disappears** (F2). The tab tells the goals panel where the list comes from, and the stored
+  list stands in, with its reason in words, whenever the plan's list cannot be drawn. The verdict of a list whose writer is
+  not recorded is drawn again, as on main. Each state has its own case, written red first.
+- **The state door has its own refusals** (F3): one plain sentence per word the door answers (`programme-ended`,
+  `not-paused`, `why-required`, `programme-provisional`, `programme-unknown`, `unknown-programme` and `auth-off`), never
+  the item doors' wording and never a bare code. There is a case per word, and the header's case asserts the sentence.
+- **While a filter is on, a fold head is disabled** (F4): `aria-disabled`, no fold and no write, and after Clear every row
+  is as the operator left it.
+- **The run pills are stand-alone controls** (F5, C8): the ghost button on an anchor (`GHOST_ANCHOR`) at the tap floor on
+  both axes, with their own control census row. A new census case reads each VARIANT anchor's class, so removing the
+  variant from the picker link or from a pill turns the census red. Both were measured by a mutant on the scratch clone.
+- **Three behaviours pinned** (F6): the header's lifecycle door, state word, counters and Refresh from a programmes row on
+  the screen; a filter opening every level above a match; and the Failed and Open filters over a failed, a closed and a
+  left-open ticket.
+- **The plan** (C2): the Tickets total's left-open work and the counted groups' real home are written in, and "Deviations
+  found" is filled.
+- **The epic's carried-from line is drawn** (C4), and the dead word exports are removed (`epicChip`, `doneWhenLine`,
+  `checkpointFacts`, `checkpointsLabel`, `GOALS_WORD`, `planOfRead`).
+- **One writer per predicate** (C5). An active run is `isActiveRun`'s, in `runWords.ts` beside `isRunClosed`: the
+  fleet's runs line counts by it, and the header's words, an L1 module, may import it there where they may not import
+  the fleet chrome. A blocking item is `isBlockingItem`'s, in the ledger words, which order the Waiting on you groups by
+  it. The header's words read both, and the Waiting tab's tone reads the waiting counter's.
+- **The look and C7.** Fold heads and tabs draw no hairline at rest. The map panel has the other panels' inner padding.
+  The picker trigger is at the tap floor on both axes. The ticket row's inks name the raised row they sit on, so the
+  contrast gate measures them there. `aria-controls` names only a region that is drawn.
+
+**Mutants of fix round 1**, on the scratch clone with the corrected runner: every new guard above, 47 in all, 46 killed
+and one equivalent
+(the definition of done's source and placement, the tick, the state door's table, each disabled fold site, the filter's
+opening of each level, the Failed and Open arms, the screen's lifecycle, counter and Refresh, the carried-from line, the
+pill and picker variants in the census, the two predicate owners, the Waiting tab's tone, the work read's slug check and
+a refused fold save). On the first pass five survived. Four were real gaps, now pinned and killed: the "Not in a phase"
+head under a filter, `aria-controls` on a folded row, an epic with no groups, and the Waiting tab's tone on the screen. The
+fifth was equivalent: a phase check in `epicCarriedFrom` that can never change the answer, so it was removed.
+
+**Process slips this round.** An empty heredoc briefly created a file in the work tree, which was removed by its literal
+path at once and held nothing. One file (`runWords.ts`) was edited a few minutes before its claim was taken.
+
+**Carried, not this round:** the heading order under the Goals heading, the "Nothing matches" status and Clear's focus,
+and the checkpoint's exact time for touch.

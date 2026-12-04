@@ -94,6 +94,9 @@ for (const width of WIDTHS) {
         it('fits its rows, keeps the header, the tabs, Resume and the fold at the tap floor, and opens Runs by its tab', async () => {
           const { ctx, page, errors } = await openApp(browser!, { skin, theme, width }, FIXTURE);
           try {
+            // The page's clock is the fixture's: "last seen 40m ago" is read against NOW, so a run that crosses a minute boundary
+            // after the module loaded (the 1920 cases run last) cannot read "41m" (review 4952 F1b).
+            await page.clock.setFixedTime(NOW);
             await page.goto(`${server!.origin}/programmes/prog-a`);
             await expectStampedTheme(page, theme);
             await page.getByRole('tab', { name: /^Runs & claims/ }).click();
