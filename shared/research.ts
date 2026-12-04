@@ -37,6 +37,9 @@ export const RESEARCH_BOUNDS = {
   /** The plan's own bounds, so the shape check is total: a field name's length, an option's length in code points, a URL's
    *  length in characters. */
   fieldNameChars: 40, optionChars: 100, urlChars: 2048,
+  /** A `version` value's pre-release and build parts together, their `-` and `+` included (fix round 1, F2): short identifiers,
+   *  never a channel for prose. */
+  versionSuffixChars: 32,
 } as const;
 
 /** A declared field's name: a lower-case word, digits, `-` or `_` after the first letter. */
@@ -89,10 +92,12 @@ export const RESEARCH_CREDENTIAL_PARAMS = [
 export const RESEARCH_CREDENTIAL_PARAM_PREFIXES = ['x-amz-', 'x-goog-', 'x-oss-', 'x-cos-'] as const;
 
 /** Why a URL is refused (C93), one closed word each, for the research log (PR 3). The body hears `fetch-refused` alone. The
- *  first group is the URL's own (`fetchUrlVerdict`); the second needs its resolved addresses (`fetchTargetVerdict`). */
+ *  first group is the URL's own (`fetchUrlVerdict`); the second needs its resolved addresses (`fetchTargetVerdict`). A list the
+ *  caller could not read refuses with its own `-unmeasured` word, never reads as empty (fix round 1, C1). */
 export const FETCH_URL_REASONS = [
   'bad-url', 'secret', 'scheme', 'port', 'user-part', 'bad-host', 'address-literal', 'local-name', 'refused-suffix',
-  'console-host', 'blocklist', 'private-name', 'private-names-unreadable', 'fleet-name', 'credential-param',
+  'console-hosts-unmeasured', 'console-host', 'blocklist-unmeasured', 'blocklist', 'overlord-only', 'private-name',
+  'private-names-unreadable', 'fleet-names-unmeasured', 'fleet-name', 'credential-param',
 ] as const;
 export const FETCH_ADDRESS_REASONS = [
   'own-unmeasured', 'own-name', 'no-address', 'unparsed-address', 'not-global', 'own-address',
@@ -106,7 +111,7 @@ export const FETCH_REFUSED = 'fetch-refused' as const;
 /** The question's four checks, and the seeds' address rule, in the order they run (C91). The verdict carries the check's
  *  own word for the log; the door answers `egress-refused` alone. */
 export const RESEARCH_QUESTION_CHECKS = [
-  'mask', 'overlord-only', 'private-name', 'private-names-unreadable', 'fleet-name', 'seed',
+  'mask', 'overlord-only', 'private-name', 'private-names-unreadable', 'fleet-names-unmeasured', 'fleet-name', 'seed',
 ] as const;
 export type ResearchQuestionCheck = (typeof RESEARCH_QUESTION_CHECKS)[number];
 
@@ -163,6 +168,11 @@ export type ResearchRecordMalformed = (typeof RESEARCH_RECORD_MALFORMED)[number]
 /** The one word a refused record answers (C92). */
 export const RECORD_MALFORMED = 'record-malformed' as const;
 
+/** Why a source the fetcher never served is dropped from a record (fix round 1, F3): its URL's own refusal, or its host flagged
+ *  by the instruction check, since the Overlord reads that host. */
+export const RESEARCH_SOURCE_HOST_INSTRUCTS = 'host-instructs' as const;
+export type ResearchSourceDrop = FetchUrlReason | typeof RESEARCH_SOURCE_HOST_INSTRUCTS;
+
 /** A span's word: `found` when it is an exact span, whitespace folded, of a page the fetcher served for the question. */
 export const RESEARCH_SPAN_WORDS = ['found', 'unfound'] as const;
 export type ResearchSpanWord = (typeof RESEARCH_SPAN_WORDS)[number];
@@ -177,6 +187,6 @@ export type ResearchFieldWord = (typeof RESEARCH_FIELD_WORDS)[number];
 const RESEARCH_WORDS: ReadonlySet<string> = new Set<string>([
   ...RESEARCH_FIELD_TYPES, ...FLEET_NAME_KINDS, ...ADDRESS_CLASSES, ...FETCH_URL_REASONS, ...FETCH_ADDRESS_REASONS, FETCH_REFUSED,
   ...RESEARCH_QUESTION_CHECKS, RESEARCH_EGRESS_REFUSED, ...RESEARCH_QUESTION_MALFORMED, ...RESEARCH_BANDS,
-  ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
+  ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, RESEARCH_SOURCE_HOST_INSTRUCTS, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
 ]);
 export const isResearchWord = (w: string): boolean => RESEARCH_WORDS.has(w);

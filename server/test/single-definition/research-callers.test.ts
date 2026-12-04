@@ -1,7 +1,8 @@
 // THE RESEARCH LANE'S CALLERS, AND ITS LISTS DEFINED ONCE (Overlord W2r PR 2, the guards; plan
 // `docs/superpowers/plans/2026-12-04-overlord-w2r-guards.md`, "In short" and Task 2). This pull request ships pure deciders with
 // no production caller, and no egress: nothing in `server/src` but the research modules imports them, and nothing but the
-// research modules calls the classifier's fetcher question (`addressClassOf`, `isGlobalUnicast`, `addressKeyOf`). PR 3 (the
+// research modules calls the classifier's fetcher question (`addressClassOf`, `isGlobalUnicast`, `addressKeyOf`; the peer
+// locality alone may call `addressKeyOf`, the one fold of the IPv4-mapped form, `ADDRESS_KEY_CALLERS`). PR 3 (the
 // ask door, in shadow) and PR 4 (the fetcher) add their files to `RESEARCH_CALLERS` in their own pull requests. The research
 // modules write no log line, so no question, name or page can reach one. Calls are matched by the name at the call: an aliased
 // import, a reference passed as a value and a bare import are not seen, as in `relay-callers.test.ts`.
@@ -25,6 +26,10 @@ const CLASSIFIER_HOME = 'server/src/coord/decisionModel.ts';
 const CLASSIFIER_FNS = ['addressClassOf', 'isGlobalUnicast', 'addressKeyOf'];
 /** Each later caller's file. Empty at this tip: nothing is reachable at merge. */
 export const RESEARCH_CALLERS: readonly string[] = [];
+/** The one file outside the research modules that keys addresses through `addressKeyOf`, for a question of its own: the peer
+ *  locality's `canonicalAddress`, since `addressKeyOf` is the one fold of the IPv4-mapped form (fix round 1, F4). It may call
+ *  that function alone: never the fetcher's question (`addressClassOf`, `isGlobalUnicast`), and never a research module. */
+const ADDRESS_KEY_CALLERS: readonly string[] = ['server/src/isolationFacts.ts'];
 
 const resolve = (file: string, spec: string): string | null =>
   (spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec).replace(/\.js$/u, '.ts') : null);
@@ -41,7 +46,8 @@ function problemsOf(file: string, parsed: Pick<ParsedFile, 'imports' | 'calls'>,
     }
   }
   for (const c of parsed.calls) {
-    if (c.name !== null && CLASSIFIER_FNS.includes(c.name) && file !== CLASSIFIER_HOME && !allowed) {
+    const keyOnly = c.name === 'addressKeyOf' && ADDRESS_KEY_CALLERS.includes(file);
+    if (c.name !== null && CLASSIFIER_FNS.includes(c.name) && file !== CLASSIFIER_HOME && !allowed && !keyOnly) {
       problems.push(`${file} calls ${c.name} and is not in RESEARCH_CALLERS`);
     }
     if (isResearch && /^console\./u.test(c.callee)) problems.push(`${file} writes a log line (${c.callee})`);
@@ -59,7 +65,7 @@ describe('the research lane\'s callers (W2r PR 2: nothing is reachable at merge,
 
   it('the research modules exist, and RESEARCH_CALLERS names only files that exist', () => {
     const files = new Set(SERVER_SRC.map(rel));
-    for (const f of [...RESEARCH_MODULES, CLASSIFIER_HOME, ...RESEARCH_CALLERS]) expect(files.has(f), f).toBe(true);
+    for (const f of [...RESEARCH_MODULES, CLASSIFIER_HOME, ...RESEARCH_CALLERS, ...ADDRESS_KEY_CALLERS]) expect(files.has(f), f).toBe(true);
   });
 
   const DOOR = 'server/src/coord/overlordRoutes.ts';
@@ -71,6 +77,11 @@ describe('the research lane\'s callers (W2r PR 2: nothing is reachable at merge,
     ['a research module calling the classifier holds', 'server/src/coord/researchFetchTarget.ts', "const g = isGlobalUnicast('a');", [], null],
     ['a research module that logs', 'server/src/coord/researchRecord.ts', "console.warn('ccrc-server: record');", [], /writes a log line/],
     ['a listed caller holds', DOOR, "import { researchQuestionVerdict } from './researchQuestion.js';", [DOOR], null],
+    // Fix round 1, F4: the address key's one other caller may key an address, and nothing more.
+    ['the peer locality keying an address holds', 'server/src/isolationFacts.ts', "const k = addressKeyOf('a');", [], null],
+    ['the peer locality asking the fetcher\'s question', 'server/src/isolationFacts.ts', "const c = addressClassOf('a');", [], /calls addressClassOf/],
+    ['the peer locality importing a research module', 'server/src/isolationFacts.ts', "import { fetchUrlVerdict } from './coord/researchFetchTarget.js';", [], /imports server\/src\/coord\/researchFetchTarget\.ts/],
+    ['a door keying an address', DOOR, "const k = addressKeyOf('a');", [], /calls addressKeyOf/],
   ];
   it.each(CONTROLS)('CONTROL: %s', (_name, file, src, callers, red) => {
     const problems = problemsOf(file, parseSource(src), callers);

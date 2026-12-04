@@ -69,6 +69,9 @@ export const GLOBAL_UNICAST_SET = address([
 export const ADDRESS_KEY_SET = address([
   { id: 'RA-ADDR-31 the text, not the address', old: "  return v6 === null ? null : v6.map((x) => x.toString(16)).join(':');", new: '  return v6 === null ? null : address.toLowerCase();' },
   { id: 'RA-ADDR-32 a name keyed', old: "  return v6 === null ? null : v6.map((x) => x.toString(16)).join(':');", new: "  return v6 === null ? address : v6.map((x) => x.toString(16)).join(':');" },
+  // Fix round 1, F4: the IPv4-mapped form folds to its IPv4 address, and nothing else does.
+  { id: 'RA-ADDR-33 the mapped form not folded', old: '  if (v6 !== null && v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) return', new: '  if (false) return' },
+  { id: 'RA-ADDR-34 the fold too wide', old: 'v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) return [', new: 'v6.slice(0, 4).every((x) => x === 0) && v6[5] === 0xffff) return [' },
 ]);
 
 // ── Task 2: the fetcher's refused subset (RA-SUF) ────────────────────────────────────────────────────────────────────────
@@ -117,8 +120,8 @@ const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   // One per reason row dropped (the plan's rows), then the edges of each.
   { id: 'RA-FT-1 no length cap', old: " || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');", new: ") return refuse('bad-url');" },
-  { id: 'RA-FT-2 no secret mask', ...drop("  if ([raw, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');") },
-  { id: 'RA-FT-3 the mask over the raw URL alone', old: '  if ([raw, ...decoded].some((t) => f.maskChanges(t)))', new: '  if ([raw].some((t) => f.maskChanges(t)))' },
+  { id: 'RA-FT-2 no secret mask', ...drop("  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');") },
+  { id: 'RA-FT-3 the mask over the raw URL alone', old: '  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t)))', new: '  if ([raw].some((t) => f.maskChanges(t)))' },
   { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
   { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
   { id: 'RA-FT-6 no user part rule', ...drop("  if (url.username !== '' || url.password !== '') return refuse('user-part');") },
@@ -133,11 +136,23 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-15 no private names', ...drop("  if (egress === 'hit') return refuse('private-name');") },
   { id: 'RA-FT-16 an unreadable list passes', ...drop("  if (egress === 'unreadable') return refuse('private-names-unreadable');") },
   { id: 'RA-FT-17 the names checks skip the decoded parts', old: '  const texts = [host, ...decoded, raw];', new: '  const texts = [host, raw];' },
-  { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
+  { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
   { id: 'RA-FT-19 no credential parameters', ...drop("  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');") },
   { id: 'RA-FT-20 credential names case-sensitive', old: '  const k = key.toLowerCase();', new: '  const k = key;' },
   { id: 'RA-FT-21 no signed-link prefixes', old: ' || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p))', new: '' },
   { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
+  // Fix round 1 (review 4893, call 3286): F1, the mask over the host in every spelling; A1, the overlord-only check; C1, a list
+  // the caller could not read never passes.
+  { id: 'RA-FT-32 the mask skips the host', old: '[raw, ...hosts, ...decoded]', new: '[raw, ...decoded]' },
+  { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname)];', new: 'const parsed = [hostname];' },
+  { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText)];', new: 'return parsed;' },
+  { id: 'RA-FT-35 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => t.includes(e)))) return refuse('overlord-only');") },
+  { id: 'RA-FT-36 overlord-only entries not folded', old: 'const entries = f.overlordOnly.map(foldText)', new: 'const entries = f.overlordOnly.map((e) => e)' },
+  { id: 'RA-FT-37 a plus in the query not read as a space for overlord-only', old: ", ...[url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))]", new: ']' },
+  { id: 'RA-FT-38 an empty overlord-only entry kept', old: ".map(foldText).filter((e) => e !== '');", new: '.map(foldText);' },
+  { id: 'RA-FT-39 unmeasured console names pass', old: "  if (f.consoleHosts === 'unmeasured') return refuse('console-hosts-unmeasured');", new: "  if (f.consoleHosts === 'unmeasured') return { verdict: 'ok', url: url.href, host };" },
+  { id: 'RA-FT-40 an unmeasured blocklist passes', old: "  if (f.blocklist === 'unmeasured') return refuse('blocklist-unmeasured');", new: "  if (f.blocklist === 'unmeasured') return { verdict: 'ok', url: url.href, host };" },
+  { id: 'RA-FT-41 unmeasured fleet names pass', old: "  if (f.fleetNames === 'unmeasured') return refuse('fleet-names-unmeasured');", new: "  if (f.fleetNames === 'unmeasured') return { verdict: 'ok', url: url.href, host };" },
 ]);
 
 export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
@@ -150,6 +165,8 @@ export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
   { id: 'RA-FT-29 no own addresses', ...drop("  if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');") },
   { id: 'RA-FT-30 own addresses by spelling', old: '  if (addresses.some((a) => own.has(addressKeyOf(a)!)))', new: '  if (addresses.some((a) => f.own.addresses.includes(a)))' },
   { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok') return { verdict: 'ok', url: raw, host: '', addresses: [...addresses] };" },
+  // Fix round 1, A2: an own address no key can be made of.
+  { id: 'RA-FT-42 an own address without a key dropped', ...drop("  if (f.own.addresses.some((a) => addressKeyOf(a) === null)) return refuse('own-unmeasured');") },
 ]);
 
 // ── Task 7: the question's check (RA-Q) ──────────────────────────────────────────────────────────────────────────────────
@@ -164,7 +181,7 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed];' },
   { id: 'RA-Q-21 a plus in a seed query not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
   { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
-  { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
+  { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
   { id: 'RA-Q-5 the seeds\' hosts skipped', ...drop('    ...question.seeds.flatMap(hostOf),') },
   { id: 'RA-Q-6 the seeds\' address rule skipped', old: '    if (v.verdict !== \'ok\') return { verdict: RESEARCH_EGRESS_REFUSED, check: \'seed\', seed, reason: v.reason };', new: '' },
   { id: 'RA-Q-7 an unreadable list read as none', ...drop("  if (egress === 'unreadable') return refused('private-names-unreadable');") },
@@ -179,6 +196,8 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   { id: 'RA-Q-16 an empty entry kept', old: ".map(fold).filter((e) => e !== '');", new: '.map(fold);' },
   { id: 'RA-Q-17 a field name past its length', old: 'chars(name) > RESEARCH_BOUNDS.fieldNameChars || ', new: '' },
   { id: 'RA-Q-18 an empty ask', old: " || ask.trim() === ''", new: '' },
+  // Fix round 1, C1: fleet names the caller could not read never pass.
+  { id: 'RA-Q-22 unmeasured fleet names pass', old: "  if (f.fleetNames === 'unmeasured') return refused('fleet-names-unmeasured');", new: "  if (f.fleetNames === 'unmeasured') return { verdict: 'ok', question };" },
 ]);
 
 // ── Task 8: the record's check (RA-R) ────────────────────────────────────────────────────────────────────────────────────
@@ -189,7 +208,7 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-1 an undeclared field accepted', ...drop("  if (Object.keys(fields).some((k) => !declared.has(k))) return 'undeclared-field';") },
   { id: 'RA-R-2 the number grammar skipped', old: "case 'number': return NUMBER.test(value) ? value.replace(/^\\+/, '') : null;", new: "case 'number': return value;" },
   { id: 'RA-R-3 the date grammar skipped', old: "case 'date': return realDay(value) ? value : null;", new: "case 'date': return value;" },
-  { id: 'RA-R-4 the version grammar skipped', old: "case 'version': return VERSION.test(value) ? value.replace(/^v/, '') : null;", new: "case 'version': return value.replace(/^v/, '');" },
+  { id: 'RA-R-4 the version grammar skipped', old: "case 'version': return VERSION.test(value) && versionSuffixChars(value) <= RESEARCH_BOUNDS.versionSuffixChars ? value.replace(/^v/, '') : null;", new: "case 'version': return value.replace(/^v/, '');" },
   { id: 'RA-R-5 spans not whitespace folded', old: 'const span = foldSpace(s.span);', new: 'const span = s.span;' },
   { id: 'RA-R-6 a page of another question matched', old: 'pages.filter((p) => p.questionId === questionId)', new: 'pages.filter(() => true)' },
   { id: 'RA-R-7 verified for a text field', old: "new Set(['number', 'date', 'version', 'url', 'choice'])", new: "new Set(['number', 'date', 'version', 'url', 'choice', 'text'])" },
@@ -226,6 +245,13 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-36 a url value not checked', old: "  if (type !== 'url') return [];", new: '  return [];' },
   { id: 'RA-R-37 a url value\'s decoded parts not checked', old: "    return [value, ...[u.pathname, u.search, u.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [value];' },
   { id: 'RA-R-38 a plus in a url value not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
+  // Fix round 1 (review 4893, call 3286): F2, a version's suffix capped and read by the instruction check; F3, an unfound
+  // source's URL and host checked.
+  { id: 'RA-R-39 no version suffix cap', old: ' && versionSuffixChars(value) <= RESEARCH_BOUNDS.versionSuffixChars', new: '' },
+  { id: 'RA-R-40 the version suffix one longer', old: '<= RESEARCH_BOUNDS.versionSuffixChars ?', new: '<= RESEARCH_BOUNDS.versionSuffixChars + 1 ?' },
+  { id: 'RA-R-41 instructs skipped on a version value', old: "if (type === 'text' || type === 'version') return [value];", new: "if (type === 'text') return [value];" },
+  { id: 'RA-R-42 an unfound source\'s URL not checked', old: "        if (u.verdict !== 'ok') { dropped.push({ id, reason: u.reason }); continue; }\n", new: "        if (u.verdict !== 'ok') { sources.push({ id, host: new URL(s.href).hostname, span: s.span, word: 'unfound' }); continue; }\n" },
+  { id: 'RA-R-43 an unfound source\'s host not checked', ...drop('        if (f.instructs(u.host)) { dropped.push({ id, reason: RESEARCH_SOURCE_HOST_INSTRUCTS }); continue; }') },
 ]);
 
 // ── Task 10: the researcher role (RA-ROLE; rows 4 to 6 sit in the sandbox, launch-row and card sets) ──────────────────────

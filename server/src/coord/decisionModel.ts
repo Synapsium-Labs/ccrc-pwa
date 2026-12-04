@@ -409,12 +409,14 @@ export function isGlobalUnicast(address: string): boolean {
   return addressClassOf(address) === 'global';
 }
 
-/** One spelling per address, so two spellings of one address compare equal: an IPv4 address dotted, an IPv6 address as eight
- *  lower-case groups. Null for anything the parsers refuse. */
+/** One spelling per address, so two spellings of one address compare equal: an IPv4 address dotted, an IPv4-mapped IPv6
+ *  address (`::ffff:0:0/96`) as the IPv4 address it maps, any other IPv6 address as eight lower-case groups. Null for anything
+ *  the parsers refuse. The one fold of the mapped form: `isolationFacts.ts`'s peer locality keys its addresses here too. */
 export function addressKeyOf(address: string): string | null {
   const v4 = ipv4(address);
   if (v4 !== null) return v4.join('.');
   const v6 = ipv6(address);
+  if (v6 !== null && v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) return [v6[6]! >> 8, v6[6]! & 0xff, v6[7]! >> 8, v6[7]! & 0xff].join('.');
   return v6 === null ? null : v6.map((x) => x.toString(16)).join(':');
 }
 

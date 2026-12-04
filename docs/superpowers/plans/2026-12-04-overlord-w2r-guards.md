@@ -247,15 +247,17 @@ test runs through `ccrc test -- …`.
     field, each a URL and a span of at most 400 characters; a band of `low`, `medium` or `high`; a `text` value at most 280
     characters. Any breach answers `record-malformed` with a closed reason (the log's).
   - The grammars: a `number` (an optional sign, digits, an optional fraction, no exponent, no separators), a `date`
-    (`YYYY-MM-DD`, a real calendar day), a `version` (a semantic-version-shaped literal with an optional leading `v`), a
+    (`YYYY-MM-DD`, a real calendar day), a `version` (a semantic-version-shaped literal with an optional leading `v`, its
+    pre-release and build parts together at most 32 characters, their `-` and `+` included: fix round 1, F2), a
     `choice` among its options, a `url` passing `fetchUrlVerdict`; each has a canonical literal.
   - The spans: `found` when the span, whitespace folded, is an exact substring of a page the fetcher served for this
     question (pages are an argument: their text and host); else `unfound`. A `number`, `date`, `version`, `url` or `choice`
     field is `verified` only when a found span holds its canonical literal; `corroborated` when found spans holding it come
     from two registrable domains (`registrableDomainOf`); a `yes-no` or `text` field with a found span is `sourced` at most.
     A span from no page, a search result alone included, is never `found`.
-  - The instruction check: a `text` value and every span are passed to an `instructs` argument; flagged text is withheld and
-    named by id (question 7).
+  - The instruction check: a `text` or `version` value and every span are passed to an `instructs` argument; flagged text is
+    withheld and named by id (question 7). An unfound source's URL passes `fetchUrlVerdict` and its host `instructs`, or the
+    source is dropped with its reason (fix round 1, F3).
 - [ ] Pure; the record, the question's declared shape, the served pages and `instructs` are arguments. The second-refusal
   rule ("a second refusal ends the question `failed`") is the lane's (PR 5), not this decider's.
 - **Mutation rows (RA-R-1..12):** accept an undeclared field; skip a grammar (one row each for number, date, version);

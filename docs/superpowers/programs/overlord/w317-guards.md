@@ -34,7 +34,9 @@ and depend on no harness.
   `--agents`, and a row with no reader types has no `--agents`. `launchRowOf` now writes `toolServer` for a row with no
   reader types (the overlord's row is unchanged, digest and all), and the arm accepts a row with `--agents` or with a
   `toolServer` of the server-name grammar, opens `mcp__<toolServer>__` for the latter, and still denies every call of a row
-  with neither.
+  with neither. This departs from Task 12's "nothing else in the hook changes", and the `toolServer` key is new to the launch
+  row: both were authorised by the coordinator's call 3286 (fix round 1, the review's C4), as the fix for the defect the rig
+  found.
 - **The session hook's researcher arm:** for the role, the start prints `{}` and no card, delta, roster card or anchor; the
   hook state is still written.
 - **The transcript closure (C93).** The history door refuses the research project (`research-project`). The board shows a
@@ -134,6 +136,10 @@ bar of call 3256 (every inet connect to loopback, no DNS query leaving the box, 
 No row is unmeasured. The bar held with nothing for the stub to refuse, so its refusal path was not exercised by these runs;
 it was exercised by the stopped run before the switch, where it logged and refused the downloads host and GitHub over https.
 
+Task 14 was measured by hand: nothing in the tree starts the proxy stub or asserts these columns, the traces and the stub's
+log are not committed, and no control run with the fetch allowed was made (the plan asked for one; the stopped run before the
+switch stands in for it only as a run that showed the stub refusing).
+
 ## What the first fast run found
 
 The pull request's first fast run (12 server shards) turned up 11 failing tests, all from this branch, in suites the build had
@@ -152,6 +158,27 @@ not run locally. Each is fixed in the tree:
   they stay red for the earlier commits; the merge queue squashes, so its range holds the tip's blobs only (the coordinator's
   ruling: report them and go on).
 
+## Fix round 1 (review 4893, ruled under call 3286)
+
+The review found no egress and no way to arm the lane; its findings were holes in the guards' coverage, all fixed here before
+anything calls the deciders. Each fix went red first, and each has a mutation row that the sets kill.
+
+| Finding | Fix | Rows |
+|---|---|---|
+| F1 | The secret mask reads the host in every spelling it parses to: as parsed, percent-decoded (a scheme other than http or https keeps its host's escapes), each NFKC case folded. | RA-FT-32 to 34 |
+| F2 | A `version` value's pre-release and build parts are capped at 32 characters together (`RESEARCH_BOUNDS.versionSuffixChars`, stated in the plan's Task 8), and the instruction check reads a version value whole. | RA-R-39 to 41 |
+| F3 | An unfound source's URL passes `fetchUrlVerdict` and its host `instructs`, or the source is dropped from the record with its reason (`dropped`, a fetch reason or `host-instructs`). | RA-R-42, 43 |
+| F4 | `addressKeyOf` folds the IPv4-mapped form to its IPv4 address. It is now the one fold: `isolationFacts.ts`'s `canonicalAddress` keys through it, rather than the reverse, because an L1 decider cannot import an L3 adapter. Its isolation cases (`isolation-peer.test.ts`) still pass. `research-callers.test.ts` lets that one file call `addressKeyOf` alone (`ADDRESS_KEY_CALLERS`), never the fetcher's question or a research module, with CONTROL rows for each. | RA-ADDR-33, 34 |
+| A1 | `FetchUrlFacts` carries `overlordOnly`, checked over the host, the decoded parts (a query's `+` read as a space) and the raw URL; `QuestionFacts` is now `FetchUrlFacts`. | RA-FT-35 to 38 |
+| A2 | An own address no key can be made of refuses `own-unmeasured`. | RA-FT-42 |
+| A3 | The research words are admitted only while no coordination file outside the research files quotes them (`isResearchWordHere`, with a CONTROL case). Applied as its holder (run 4865) agreed. | the CONTROL case, measured red with the bare guard |
+| A4 | README and CLAUDE.md name `shared/suffixTraps.ts` as the traps' home, each applied as its holder (runs 4865 and 4888) agreed. | none (prose) |
+| C1 | `consoleHosts`, `blocklist` and `fleetNames` are a list or `'unmeasured'`, and `'unmeasured'` refuses (`console-hosts-unmeasured`, `blocklist-unmeasured`, `fleet-names-unmeasured`; the question answers the last as its own check). | RA-FT-39 to 41, RA-Q-22 |
+| C2 | Ruled to PR 5: in the inheritance list below. | none |
+| C3 | The walk's research skip is counted, `research_walk_skipped`, beside the drain's `research_skipped`; tick() bumps it once a pass, since the walk holds no store. | RA-HIST-7 by hand |
+| C4 | The surface arm's change and the `toolServer` key cite call 3286 above. | none |
+| C5 | Task 14's measurement is by hand, and no control run with the fetch allowed was made: said above. | none |
+
 ## Residuals
 
 - Nothing installs `ccd/lib/researcher-constitution.md` into a home yet: the installers ship it with the lane (PR 5).
@@ -167,7 +194,13 @@ not run locally. Each is fixed in the tree:
 
 - **The `egress-refused` count and throttle** are not built here: W2's relay and W2r's ask door share them, and whichever
   lands first builds them (§14).
-- **The fleet-name reader** (`FleetNames`, PR 3) feeds `fleetNameHits` and the question's fleet-name check.
+- **The fleet-name reader** (`FleetNames`, PR 3) feeds `fleetNameHits` and the question's fleet-name check. It, and the
+  readers of the console's names and the operator's blocklist, pass `'unmeasured'` for a read that failed, never `[]`: the
+  deciders refuse on it (fix round 1, C1), and an empty list means nothing to refuse.
+- **The start-context check (PR 5, the review's C2, ruled to PR 5 under call 3286):** `start-context` must not read an absent
+  context attachment type as held (today an empty list is read as a measurement), and must read the SessionStart
+  `hook_success` rows' `stdout`, which carries the printed context and which `transcript.jq` and `sandboxCheck.ts` do not read
+  yet; `session-hook-start-loads.test.ts` pins today's answer and changes with it.
 - **`roleOf`'s reader** over the research lane's row (PR 5) sets `researchBody`; until then the fact is false everywhere.
 - **The instruction check:** `researchRecordVerdict` takes `instructs` as an argument; PR 5, its first caller, wires the
   pattern list that is on `main` then, and says so if none is.

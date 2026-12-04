@@ -24,18 +24,22 @@ import { fleetNameHits } from './researchNames.js';
 export type ResearchNameListState =
   | { readonly state: 'none' } | { readonly state: 'unreadable' } | { readonly state: 'list'; readonly list: NameList };
 
-/** What a URL is checked against, all measured by the caller. */
+/** What a URL is checked against, all measured by the caller. A list the caller could not read is `unmeasured`, which refuses
+ *  every URL with its own word: an empty list means nothing to refuse, so a failed read never passes as one (fix round 1, C1). */
 export interface FetchUrlFacts {
   /** The console's origin host and its relying-party name. */
-  readonly consoleHosts: readonly string[];
+  readonly consoleHosts: readonly string[] | 'unmeasured';
   /** The operator's blocklist in Settings: names refused with every name under them. */
-  readonly blocklist: readonly string[];
+  readonly blocklist: readonly string[] | 'unmeasured';
   readonly privateNames: ResearchNameListState;
-  readonly fleetNames: readonly FleetName[];
+  readonly fleetNames: readonly FleetName[] | 'unmeasured';
   /** The repositories the operator marked public (`fleetNameHits`). */
   readonly publicRepositories: readonly string[];
   /** Whether the egress mask (the secret masker and the egress shapes) changes a text. */
   readonly maskChanges: (text: string) => boolean;
+  /** The texts of the `overlord-only` entries (empty until W4's entries exist): every URL passes the question's four checks
+   *  (C93), this one included (fix round 1, A1). */
+  readonly overlordOnly: readonly string[];
 }
 
 /** A URL's facts, and what the server measures of itself: every address it measures for itself and for each connected agent
@@ -75,18 +79,31 @@ const credentialShaped = (key: string): boolean => {
   return CREDENTIAL_PARAMS.has(k) || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p));
 };
 
+/** A text as the `overlord-only` check and the question read it: NFKC, case folded. */
+const foldText = (s: string): string => s.normalize('NFKC').toLowerCase();
+
+/** The host in every spelling it parses to, for the mask (fix round 1, F1): as parsed, percent-decoded (a scheme that is not
+ *  http or https keeps its host's escapes), and each of those NFKC case folded. A malformed escape throws, so the URL refuses
+ *  `bad-url`. */
+const hostSpellingsOf = (hostname: string): string[] => {
+  const parsed = [hostname, decodeURIComponent(hostname)];
+  return [...parsed, ...parsed.map(foldText)];
+};
+
 /** The URL half: a URL alone, before anything resolves. */
 export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict {
   if (typeof raw !== 'string' || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');
   let url: URL;
+  let hosts: string[];
   let decoded: string[];
   try {
     url = new URL(raw);
+    hosts = hostSpellingsOf(url.hostname);
     decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
   } catch {
     return refuse('bad-url');
   }
-  if ([raw, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');
+  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
   if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
   if (url.username !== '' || url.password !== '') return refuse('user-part');
@@ -95,13 +112,20 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   if (!wellFormedName(host)) return refuse('bad-host');
   if (!host.includes('.') || RESEARCH_LOCAL_SUFFIXES.some((s) => isUnder(host, s))) return refuse('local-name');
   if (FETCH_REFUSED_SUFFIXES.some((s) => isUnder(host, s))) return refuse('refused-suffix');
+  if (f.consoleHosts === 'unmeasured') return refuse('console-hosts-unmeasured');
   if (f.consoleHosts.some((n) => isUnder(host, fold(n)))) return refuse('console-host');
+  if (f.blocklist === 'unmeasured') return refuse('blocklist-unmeasured');
   if (f.blocklist.some((n) => isUnder(host, fold(n)))) return refuse('blocklist');
   const texts = [host, ...decoded, raw];
+  const entries = f.overlordOnly.map(foldText).filter((e) => e !== '');
+  const quoted = [...texts, ...[url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))].map(foldText);
+  if (quoted.some((t) => entries.some((e) => t.includes(e)))) return refuse('overlord-only');
   const egress = decisionEgressOf(texts, f.privateNames);
   if (egress === 'hit') return refuse('private-name');
   if (egress === 'unreadable') return refuse('private-names-unreadable');
-  if (texts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');
+  if (f.fleetNames === 'unmeasured') return refuse('fleet-names-unmeasured');
+  const fleetNames = f.fleetNames;
+  if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');
   if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');
   return { verdict: 'ok', url: url.href, host };
 }
@@ -111,6 +135,8 @@ export function fetchTargetVerdict(raw: string, addresses: readonly string[], f:
   const u = fetchUrlVerdict(raw, f);
   if (u.verdict !== 'ok') return u;
   if (f.own === 'unmeasured') return refuse('own-unmeasured');
+  // An own address no key can be made of is an own address unmeasured, never one dropped from the set (fix round 1, A2).
+  if (f.own.addresses.some((a) => addressKeyOf(a) === null)) return refuse('own-unmeasured');
   if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');
   if (addresses.length === 0) return refuse('no-address');
   const classes = addresses.map((a) => addressClassOf(a));

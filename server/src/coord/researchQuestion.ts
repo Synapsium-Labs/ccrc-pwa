@@ -5,12 +5,13 @@
 // IN ORDER. First the body's shape (`ask`, `fields`, `seeds` and nothing else, within Table 3.9c's caps): a breach answers
 // `malformed` with a closed reason, and the door answers its body-shape word, like any malformed body. Then the four checks,
 // over the ask, every field's name, every choice's options and every seed's host, each answering `egress-refused` with no
-// detail at the door: the egress mask changes a part; a part, or any seed read whole (its path, query and fragment decoded,
-// since `fetchUrlVerdict` has no such check), quotes an `overlord-only` entry (none exist before W4, so the check refuses
-// nothing yet, and a case pins that it runs); the private-name list hits a part, or cannot be read (`none`, no
-// list ever uploaded, passes, as the decision model's screen reads it); `fleetNameHits` hits a part. Last, every seed passes
-// `fetchUrlVerdict`, which runs the same four checks over the whole URL. The verdict carries each check's own word for the
-// research log (PR 3) beside the one answer word.
+// detail at the door: the egress mask changes a part; a part, or any seed read whole (its path, query and fragment decoded),
+// quotes an `overlord-only` entry (none exist before W4, so the check refuses nothing yet, and a case pins that it runs; the
+// seed's own check answers this question's word, before its address rule answers it as a seed's reason); the private-name list
+// hits a part, or cannot be read (`none`, no list ever uploaded, passes, as the decision model's screen reads it); the fleet
+// names cannot be read (fix round 1, C1), or `fleetNameHits` hits a part. Last, every seed passes `fetchUrlVerdict`, which runs
+// the same four checks over the whole URL. The verdict carries each check's own word for the research log (PR 3) beside the
+// one answer word.
 import {
   RESEARCH_BOUNDS, RESEARCH_EGRESS_REFUSED, RESEARCH_FIELD_NAME_SOURCE, RESEARCH_FIELD_TYPES,
   type FetchUrlReason, type ResearchField, type ResearchFieldType, type ResearchQuestion, type ResearchQuestionCheck,
@@ -20,10 +21,8 @@ import { decisionEgressOf } from './decisionModel.js';
 import { fetchUrlVerdict, type FetchUrlFacts } from './researchFetchTarget.js';
 import { fleetNameHits } from './researchNames.js';
 
-/** A URL's facts, and the texts of the `overlord-only` entries (empty until W4's entries exist). */
-export interface QuestionFacts extends FetchUrlFacts {
-  readonly overlordOnly: readonly string[];
-}
+/** A URL's facts, the texts of the `overlord-only` entries among them (since fix round 1, A1, every URL's). */
+export type QuestionFacts = FetchUrlFacts;
 
 export type ResearchQuestionVerdict =
   | { readonly verdict: 'ok'; readonly question: ResearchQuestion }
@@ -106,7 +105,9 @@ export function researchQuestionVerdict(body: unknown, f: QuestionFacts): Resear
   const egress = decisionEgressOf(parts, f.privateNames);
   if (egress === 'hit') return refused('private-name');
   if (egress === 'unreadable') return refused('private-names-unreadable');
-  if (parts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');
+  if (f.fleetNames === 'unmeasured') return refused('fleet-names-unmeasured');
+  const fleetNames = f.fleetNames;
+  if (parts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');
   for (const [seed, url] of question.seeds.entries()) {
     const v = fetchUrlVerdict(url, f);
     if (v.verdict !== 'ok') return { verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed, reason: v.reason };

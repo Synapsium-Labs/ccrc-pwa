@@ -5,8 +5,9 @@
 // IN ORDER. First the shape: `fields` and `band` and nothing else; one entry per declared field and no other, each a value
 // with at most three sources or `notFound`; each source a URL and a span of at most 400 characters; a `text` value at most
 // 280. Then each value's grammar: a `number` (an optional sign, digits, an optional fraction, no exponent, no separators), a
-// `date` (`YYYY-MM-DD`, a real calendar day), a `version` (two or three numeric parts, an optional pre-release and build part,
-// an optional leading `v`), a `choice` among its options, a `url` passing `fetchUrlVerdict`, `yes` or `no`. A breach of either
+// `date` (`YYYY-MM-DD`, a real calendar day), a `version` (two or three numeric parts, an optional pre-release and build part
+// of at most 32 characters together, an optional leading `v`), a `choice` among its options, a `url` passing `fetchUrlVerdict`,
+// `yes` or `no`. A breach of either
 // answers `record-malformed` with a closed reason, for the log; the second refusal's rule is the lane's (PR 5), not this one's.
 //
 // Then the words, which code computes and the body never states. A span is `found` when, whitespace folded, it is a span of a
@@ -14,13 +15,15 @@
 // search result alone is no page, so never found). A literal
 // field (`number`, `date`, `version`, `url`, `choice`) is `verified` when a found span holds its canonical literal as a whole
 // token, and `corroborated` when such spans come from two registrable domains of the pinned ICANN section; a `yes-no` or
-// `text` field with a found span is `sourced` at most. Every span, a `text` value, and a `url` value whole and decoded pass the
-// `instructs` argument (the code pattern list and `passage.instructs` are W3's; plan question 7): flagged text is withheld,
-// named by id, and counts toward no word.
+// `text` field with a found span is `sourced` at most. Every span, a `text` or `version` value, and a `url` value whole and
+// decoded pass the `instructs` argument (the code pattern list and `passage.instructs` are W3's; plan question 7): flagged text
+// is withheld, named by id, and counts toward no word. A source no served page matches shows the Overlord its URL's host, the
+// body's own text: its URL passes `fetchUrlVerdict` and its host `instructs`, or the source is dropped from the record, by id
+// with its reason (fix round 1, F3).
 import {
-  RECORD_MALFORMED, RESEARCH_BANDS, RESEARCH_BOUNDS,
+  RECORD_MALFORMED, RESEARCH_BANDS, RESEARCH_BOUNDS, RESEARCH_SOURCE_HOST_INSTRUCTS,
   type ResearchBand, type ResearchField, type ResearchFieldType, type ResearchFieldWord, type ResearchQuestion,
-  type ResearchRecordMalformed, type ResearchSpanWord,
+  type ResearchRecordMalformed, type ResearchSourceDrop, type ResearchSpanWord,
 } from '../../../shared/research.js';
 import { fetchUrlVerdict, type FetchUrlFacts } from './researchFetchTarget.js';
 import { registrableDomainOf } from './registrableDomain.js';
@@ -58,6 +61,8 @@ export type ResearchRecordVerdict =
     readonly fields: Readonly<Record<string, CheckedField>>;
     readonly band: ResearchBand;
     readonly withheld: readonly string[];
+    /** The sources dropped from the record, by id, each with its reason for the log (fix round 1, F3). */
+    readonly dropped: readonly { readonly id: string; readonly reason: ResearchSourceDrop }[];
   };
 
 const RECORD_KEYS: ReadonlySet<string> = new Set(['fields', 'band']);
@@ -75,6 +80,8 @@ const sameKeys = (v: Record<string, unknown>, keys: readonly string[]): boolean 
 const NUMBER = /^[+-]?\d+(\.\d+)?$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VERSION = /^v?\d+\.\d+(\.\d+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+/** A version's pre-release and build parts together, their `-` and `+` included (fix round 1, F2). */
+const versionSuffixChars = (value: string): number => value.replace(/^v?\d+\.\d+(\.\d+)?/, '').length;
 
 const realDay = (value: string): boolean => {
   const m = DATE.exec(value);
@@ -89,7 +96,7 @@ function canonicalOf(field: ResearchField, value: string, f: RecordFacts): strin
   switch (field.type) {
     case 'number': return NUMBER.test(value) ? value.replace(/^\+/, '') : null;
     case 'date': return realDay(value) ? value : null;
-    case 'version': return VERSION.test(value) ? value.replace(/^v/, '') : null;
+    case 'version': return VERSION.test(value) && versionSuffixChars(value) <= RESEARCH_BOUNDS.versionSuffixChars ? value.replace(/^v/, '') : null;
     case 'choice': return (field.options ?? []).includes(value) ? value : null;
     case 'url': {
       const v = fetchUrlVerdict(value, f);
@@ -130,10 +137,11 @@ const spanOfPage = (text: string, span: string): boolean => {
   return false;
 };
 
-/** A value's texts the instruction check reads: a `text` value; a `url` value whole and its path, query and fragment decoded
- *  (it already passed `fetchUrlVerdict`, which decodes them too). Every other type's grammar admits no prose. */
+/** A value's texts the instruction check reads: a `text` value; a `version` value whole, since its pre-release and build parts
+ *  are words (fix round 1, F2); a `url` value whole and its path, query and fragment decoded (it already passed
+ *  `fetchUrlVerdict`, which decodes them too). Every other type's grammar admits no prose. */
 const checkedTextsOf = (type: ResearchFieldType, value: string): string[] => {
-  if (type === 'text') return [value];
+  if (type === 'text' || type === 'version') return [value];
   if (type !== 'url') return [];
   try {
     const u = new URL(value);
@@ -200,6 +208,7 @@ export function researchRecordVerdict(
   const served = pages.filter((p) => p.questionId === questionId)
     .map((p) => ({ href: hrefOf(p.url), host: p.host.toLowerCase(), text: foldSpace(p.text) }));
   const withheld: string[] = [];
+  const dropped: { id: string; reason: ResearchSourceDrop }[] = [];
   const fields: Record<string, CheckedField> = {};
   for (const { field, entry } of shaped.fields) {
     if (entry === null) { fields[field.name] = { notFound: true, word: null }; continue; }
@@ -207,18 +216,30 @@ export function researchRecordVerdict(
     if (checkedTextsOf(field.type, entry.value).some((t) => f.instructs(t))) { value = null; withheld.push(`${field.name}.value`); }
     const holding: string[] = [];
     let found = false;
-    const sources = entry.sources.map((s, i): CheckedSource => {
+    const sources: CheckedSource[] = [];
+    for (const [i, s] of entry.sources.entries()) {
       const id = `${field.name}.sources.${i}`;
       const span = foldSpace(s.span);
       const page = served.find((p) => p.href === s.href && spanOfPage(p.text, span));
+      // An unfound source's host is the body's own text, and the Overlord reads it: its URL passes the fetch rule, scheme and
+      // host included, and its host the instruction check, or the source is dropped with its reason (fix round 1, F3).
+      let host: string;
+      if (page === undefined) {
+        const u = fetchUrlVerdict(s.url, f);
+        if (u.verdict !== 'ok') { dropped.push({ id, reason: u.reason }); continue; }
+        if (f.instructs(u.host)) { dropped.push({ id, reason: RESEARCH_SOURCE_HOST_INSTRUCTS }); continue; }
+        host = u.host;
+      } else {
+        host = page.host;
+      }
       const flagged = f.instructs(s.span);
       if (flagged) withheld.push(id);
       if (page !== undefined && !flagged) {
         found = true;
         if (LITERAL_TYPES.has(field.type) && holdsLiteral(span, entry.value, field.type)) holding.push(page.host);
       }
-      return { id, host: page?.host ?? new URL(s.href).hostname, span: flagged ? null : s.span, word: page === undefined ? 'unfound' : 'found' };
-    });
+      sources.push({ id, host, span: flagged ? null : s.span, word: page === undefined ? 'unfound' : 'found' });
+    }
     let word: ResearchFieldWord | null = null;
     if (value === null) {
       word = null;
@@ -230,5 +251,5 @@ export function researchRecordVerdict(
     }
     fields[field.name] = { value, word, sources };
   }
-  return { verdict: 'ok', fields, band: shaped.band, withheld };
+  return { verdict: 'ok', fields, band: shaped.band, withheld, dropped };
 }

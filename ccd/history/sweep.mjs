@@ -436,6 +436,11 @@ export function researchSkipOf({ project = null, slug = null, roots = [] }) {
   const base = (r) => `${r}-${RESEARCH_PROJECT}`;
   return slug !== null && roots.some((r) => slug === base(r) || slug.startsWith(`${base(r)}-`));
 }
+/** The transcript directories the walk skipped by the slug key since tick() last took the count (fix round 1, C3). The walk
+ *  holds no store, so tick() bumps `research_walk_skipped` by it once, beside the drain's `research_skipped`; a directory
+ *  counts once for each walk that skipped it. */
+let researchWalkSkips = 0;
+function takeResearchWalkSkips() { const n = researchWalkSkips; researchWalkSkips = 0; return n; }
 /** ccd's projects and worktrees roots below a user home (`PROJECTS_ROOT`, `WORKTREES_ROOT`), each spelled and resolved, as
  *  Claude Code names a working directory's transcript directory: every byte not a letter or digit is `-`. */
 function researchRootsOf(userHome) {
@@ -1799,7 +1804,7 @@ function walkTranscripts(homes, take, stop = null, agents = null) {
     const roots = researchRootsOf(dirname(home));   // a rostered home is `<user home>/.claude*` (underClaudeGlob)
     for (const slug of slugs) {
       if (stop !== null && stop()) return false;
-      if (researchSkipOf({ slug, roots })) continue;   // W2r: neither its transcripts nor its subagents' are walked
+      if (researchSkipOf({ slug, roots })) { researchWalkSkips += 1; continue; }   // W2r: neither its transcripts nor its subagents' are walked
       let names = null;
       try { names = readdirSync(`${home}/projects/${slug}`).sort(); } catch { /* an unlistable project directory: skipped */ }
       if (names !== null) {
@@ -4050,6 +4055,8 @@ export async function tick(db, ctx) {
   if (dirKind(ctx.paths.spool) !== 'other') mkdirDurable(ctx.paths.spool);
   ensureHistoryDirs(db, ctx.home);
   if (ctx.parsed.rosterUnreadable) bump(db, 'roster_unreadable');
+  const walkSkips = takeResearchWalkSkips();
+  if (walkSkips > 0) bump(db, 'research_walk_skipped', walkSkips);
 }
 
 // ── THE PASS (Task 24) ────────────────────────────────────────────────────────────────────────────

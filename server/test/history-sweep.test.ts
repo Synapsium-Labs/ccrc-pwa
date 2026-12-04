@@ -1196,6 +1196,11 @@ describe('the research skip (W2r PR 2, Task 13)', () => {
           'no node of a research body is searchable').toEqual(['control-five', 'control-two']);
         expect(db.prepare('SELECT count(*) AS n FROM spool_receipts').get(), 'the drain ran: the research line has its receipt, and no effect').toEqual({ n: 1 });
         expect(db.prepare("SELECT ccrc_id FROM sessions WHERE ccrc_id IN ('lane-a-research')").all(), 'no family for it').toEqual([]);
+        // Fix round 1, C3: each skip is counted, the drain's lines and the walk's directories (two research directories, at
+        // least once each).
+        const counter = (name: string): number => (db.prepare('SELECT n FROM counters WHERE name = ?').get(name) as { n: number } | undefined)?.n ?? 0;
+        expect(counter('research_skipped'), 'the drain counts its research line').toBe(1);
+        expect(counter('research_walk_skipped'), 'the walk counts the research directories it skips').toBeGreaterThanOrEqual(2);
       } finally { db.close(); }
     });
 
