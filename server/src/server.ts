@@ -2526,9 +2526,13 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     const sc = designationStore.coord;
     watcher?.useOverlordLane?.(overlordLanePortOf({ serial: coordRoutes.serial, coord: sc, body: overlordBody, clock: { wall: () => deps.time.clock.wall() }, facts: overlordAccountReads,
       settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) },
-      // Auto-start PR 2, Task 9: the start lane's shadow pass, over the doors' own facts; sign-in read without a request (D-9309).
-      start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks },
-        signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }), entropy: { uuid: () => deps.time.entropy.uuid() } } }));
+      // Auto-start PR 2, Task 9: the start lane's pass, over the doors' own facts; sign-in read without a request (D-9309). PR 3,
+      // Task 8: it acts, under the identity port's consent actor, through the doors' own journal, host and kit route.
+      start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks }, journal: designationStore.journal, identity,
+        host: renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null),
+        kitRoute: (route) => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route,
+        signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }),
+        entropy: { uuid: () => deps.time.entropy.uuid(), hex: (n) => deps.time.entropy.hex(n) } } }));
   }
   // The continuity routes (Overlord §3.3.11, W1a): the hook's start report, a box-token lane in a file of its own.
   registerContinuityRoutes(app, {

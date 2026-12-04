@@ -1,90 +1,39 @@
-// The start lane's shadow pass (Overlord spec §3.2.1, C83 to C87; plan `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`
-// Task 9; D-9311 the probe's bound, D-9313 Try again's consumption is PR 3's): `overlordStartPass.ts#startPassOf` over a real
-// `CoordStore` on a migrated fixture coord db (`overlordConsentRig.ts`), with a fake body whose every method but `poolAnswer`
-// throws. The pass records what the lane WOULD do and acts on nothing: no designation writer, no lane arm, no other body call.
+// The start lane's pass (Overlord spec §3.2.1, C83 to C87; plans `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`
+// Task 9 and `…-pr3.md` Task 8; D-9311 the probe's bound): `overlordStartPass.ts#startPassOf` over a real `CoordStore` on a
+// migrated fixture coord db, with a body that answers the probe and records every other call (`overlordStartPassRig.ts`). With no
+// consent actor (`act: false`, the identity port answering null) the pass records and acts on nothing, as PR 2's shadow did; with
+// one (`act: true`) it acts on the second decision through the doors' own writers and steps (PR 3, D-9340, D-9341).
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { startPassOf,type StartPassDeps } from '../src/coord/overlordStartPass.js';
+import { startPassOf } from '../src/coord/overlordStartPass.js';
 import { overlordLanePortOf, type OverlordBody, type OverlordLaneDeps } from '../src/coord/overlordRoutes.js';
 import { runOverlordStartPass } from '../src/continuity/renewalActs.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { AUTOSTART_PROBE_EVERY_MS } from '../../shared/overlord-autostart.js';
-import { DESIGNATE_CCD_WORDS } from '../../shared/overlord-designation.js';
-import type { PoolAnswerRead } from '../src/poolrule.js';
-import { consentRig, consentRow, type ConsentRig } from './overlordConsentRig.js';
+import { isConsentActor } from '../src/auth/attributionIdentity.js';
+import type { OverlordBodyState } from '../src/coord/overlordDesignation.js';
+import { GEN, consentRow } from './overlordConsentRig.js';
+import {
+  MIN, NEW_ID, OLD_ID, T0, armableContinuity, autoRow, bindOld, closeRigs, desRow, passRig as rig, send,
+} from './overlordStartPassRig.js';
 import { removeTmpFixtures } from './tmpHelpers.js';
-import { ROSTER, SET_AB, limit } from './sim/designationSets.js';
 
-const NOW_S = 2_000_000;
-const T0 = NOW_S * 1000;
-const MIN = AUTOSTART_PROBE_EVERY_MS;
-const ANSWER: PoolAnswerRead = {
-  kind: 'answer', answer: { side: 'set:pool-a', verdict: 'serve', poolSide: 'account', poolState: 'untagged', crossing: 'none', account: 'lane-a' },
-};
-const ON = { state: 'on', model: 'opus', accountPools: SET_AB, lanes: ['anchor-slot', 'continuity'] };
-
-const rigs: ConsentRig[] = [];
 const extra: DatabaseSync[] = [];
-afterEach(async () => { for (const c of extra.splice(0)) { try { c.close(); } catch { /* closed */ } } for (const r of rigs.splice(0)) await r.close(); });
+afterEach(async () => { for (const c of extra.splice(0)) { try { c.close(); } catch { /* closed */ } } await closeRigs(); });
 afterAll(() => removeTmpFixtures());
 
-const send = (r: ConsentRig, payload: unknown) => r.app.inject({ method: 'POST', url: '/api/overlord/auto-start', payload: payload as object });
-
-interface Rig {
-  r: ConsentRig; clock: { t: number }; asked: string[]; body: Pick<OverlordBody, 'poolAnswer'>; deps: StartPassDeps;
-  serial: StartPassDeps['serial']; hold(): { release(): void };
-}
-
-/** A real store with the consent on, every gate passing at the fixture clock, and a body that answers the probe and throws on all else. */
-async function rig(over: { signIn?: boolean; consentOn?: boolean; coord?: CoordStore } = {}): Promise<Rig> {
-  const r = await consentRig();
-  rigs.push(r);
-  if (over.consentOn !== false) expect((await send(r, ON)).statusCode).toBe(200);
-  const clock = { t: T0 };
-  const asked: string[] = [];
-  const body = new Proxy({ poolAnswer: async (id: string) => { asked.push(id); return ANSWER; } } as unknown as OverlordBody, {
-    get: (t, k) => { if (k in t) return (t as never)[k]; throw new Error(`the pass called body.${String(k)}`); },
-  });
-  let tail: Promise<unknown> = Promise.resolve();
-  const serial: StartPassDeps['serial'] = (fn) => { const run = tail.then(fn, fn); tail = run.catch(() => undefined); return run; };
-  const shares = { kind: 'reading', finishedAtS: NOW_S, byAccount: { 'lane-a': 5, 'lane-b': 5, 'lane-c': 5 } } as const;
-  const facts: StartPassDeps['facts'] = {
-    ccdWords: () => [...DESIGNATE_CCD_WORDS], serverWords: ['continuity-v1'], builds: () => 'agreed',
-    roster: () => ({ ...ROSTER, accounts: ROSTER.accounts.map((a) => ({ ...a, fableBilling: 'included' as const })) }),
-    limits: async () => Object.fromEntries(['lane-a', 'lane-b', 'lane-c'].map((id) => [id, limit()])),
-    shares: async () => shares, authority: () => ({ kind: 'coherent' }),
-  };
-  const deps: StartPassDeps = {
-    serial, clock: { wall: () => clock.t } as StartPassDeps['clock'], coord: over.coord ?? r.coord, body, facts,
-    signIn: () => ({ enabled: over.signIn !== false, origin: 'https://example.test' }),
-    entropy: { uuid: () => '12345678-aaaa-bbbb-cccc-dddddddddddd' },
-  };
-  return {
-    r, clock, asked, body, deps, serial,
-    hold: () => {
-      let release!: () => void;
-      const gate = new Promise<void>((res) => { release = res; });
-      void serial(() => gate);
-      return { release };
-    },
-  };
-}
-
-const autoRow = (r: ConsentRig): Record<string, unknown> | undefined =>
-  r.db.prepare('SELECT * FROM overlord_autostart WHERE id = 1').get() as Record<string, unknown> | undefined;
-
-describe('the start lane\'s shadow pass (Task 9)', () => {
-  it('with every gate passing and a fresh probe it records start and acts on nothing', async () => {
+describe('the start lane\'s pass, recording (PR 2 Task 9)', () => {
+  it('with every gate passing and a fresh probe it records start; with no consent actor it acts on nothing', async () => {
     const g = await rig();
     const spies = (['designatePending', 'rebindPending', 'setLaneArm', 'armLaneUnderConsent'] as const).map((m) => vi.spyOn(g.r.coord, m));
     const designationBefore = g.r.coord.designationRead();
     const pass = startPassOf(g.deps);
     const a = await pass();
-    expect(a).toMatchObject({ probed: true, recorded: 'changed', verdict: { word: 'start' } });
+    expect(a).toMatchObject({ probed: true, recorded: 'changed', verdict: { word: 'start' }, acted: { act: 'none', why: 'no-actor' } });
     expect(autoRow(g.r)).toMatchObject({ lastOutcome: 'start' });
     expect(g.asked).toHaveLength(1);
     for (const s of spies) expect(s).not.toHaveBeenCalled();
+    expect(g.calls).toEqual([]);
     expect(g.r.coord.designationRead()).toEqual(designationBefore);
     expect(g.r.journal.seen.filter((m) => m.kind !== 'authority-consent')).toEqual([]);
   });
@@ -241,13 +190,18 @@ describe('the start lane\'s shadow pass (Task 9)', () => {
     } finally { warn.mockRestore(); }
   });
 
-  it('an unconsumed Try again stays unconsumed: consumption is PR 3\'s (D-9313)', async () => {
+  it('a standing Try again is consumed once, before the pass decides, under the key the pass read (C86, D-9313 wired)', async () => {
     const g = await rig();
     expect((await send(g.r, { tryAgain: true })).json()).toMatchObject({ ok: true, tryAgain: true });
-    expect(consentRow(g.r)!['tryAgainAt']).not.toBeNull();
-    await startPassOf(g.deps)();
-    expect(consentRow(g.r)!['tryAgainAt']).not.toBeNull();
-    expect(autoRow(g.r)!['tryAgainConsumedAt']).toBeNull();
+    const flag = consentRow(g.r)!['tryAgainAt'];
+    expect(flag).not.toBeNull();
+    const pass = startPassOf(g.deps);
+    expect(await pass()).toMatchObject({ consumed: true });
+    expect(consentRow(g.r)!['tryAgainAt']).toBeNull();
+    expect(autoRow(g.r)!['tryAgainConsumedAt']).toBe(flag);
+    g.clock.t = T0 + 5000;
+    expect(await pass()).toMatchObject({ consumed: false });
+    expect(autoRow(g.r)!['tryAgainConsumedAt']).toBe(flag);
   });
 
   it('overlordLanePortOf gives the port a startPass when `start` is wired, and none otherwise', async () => {
@@ -262,5 +216,109 @@ describe('the start lane\'s shadow pass (Task 9)', () => {
     expect(typeof port.startPass).toBe('function');
     await port.startPass!();
     expect(autoRow(g.r)).toMatchObject({ lastOutcome: 'start' });
+  });
+});
+
+describe('the start lane\'s pass, acting (PR 3 Task 8)', () => {
+  it('start: records the intent first, then writes the pending row under the consent actor and creates the body', async () => {
+    const g = await rig({ act: true });
+    const order: string[] = [];
+    const original = g.r.coord.designatePending.bind(g.r.coord);
+    vi.spyOn(g.r.coord, 'designatePending').mockImplementation((...a: Parameters<CoordStore['designatePending']>) => {
+      // the intent stands before the act (D-9341): the lane's attempt is recorded as this id when the door's writer runs
+      order.push(`designate:${String(autoRow(g.r)?.['attemptId'])}`);
+      expect(isConsentActor(a[1].actor)).toBe(true);
+      return original(...a);
+    });
+    const a = await startPassOf(g.deps)();
+    expect(a).toMatchObject({ verdict: { word: 'start' }, recorded: 'changed', acted: { act: 'start', ok: true } });
+    expect(order).toEqual([`designate:${NEW_ID}`]);
+    expect(desRow(g.r)).toMatchObject({ pendingId: NEW_ID, pendingKind: 'designate', pendingActor: 'ccrc server: overlord-start', pendingActorKind: 'server', pendingGeneration: GEN });
+    expect(g.calls).toEqual(['ensureProject', 'create', 'writeSet', 'keepAwake-on']);
+    expect(g.delivered).toEqual([NEW_ID]);
+    expect(g.r.journal.seen.filter((m) => m.kind !== 'authority-consent').length).toBeGreaterThan(0);
+  });
+
+  it('sign-in dark acts on nothing', async () => {
+    const g = await rig({ act: true, signIn: false });
+    const before = desRow(g.r);
+    expect(await startPassOf(g.deps)()).toMatchObject({ verdict: { word: 'waiting', gate: 'auth-off' }, acted: { act: 'none', why: 'no-act' } });
+    expect(g.calls).toEqual([]);
+    expect(g.delivered).toEqual([]);
+    expect(desRow(g.r)).toEqual(before);
+  });
+
+  it('acts on the second decision, not the first: a stop stored under the pass\'s read acts on nothing (D-9340)', async () => {
+    const g = await rig({ act: true });
+    const pass = startPassOf(g.deps);
+    // the pass reads a clean row, and the stored row holds a stop by the time its writer decides again
+    const clean = g.r.coord.autoStartRow();
+    g.r.db.prepare("INSERT INTO overlord_autostart (id, stopped, cause, lastOutcome, backoffCount, failedStarts, updatedAt) VALUES (1, 'ceiling', 'failed', 'failed', 3, ?, ?)")
+      .run(JSON.stringify([T0 - 3000, T0 - 2000, T0 - 1000]), T0 - 500);
+    vi.spyOn(g.r.coord, 'autoStartRow').mockReturnValue(clean);
+    const a = await pass();
+    expect(a).toMatchObject({ verdict: { word: 'start' }, acted: { act: 'none', why: 'stopped' } });
+    expect(g.calls).toEqual([]);
+    expect(desRow(g.r)?.['pendingId'] ?? null).toBeNull();
+  });
+
+  it('a writer\'s refusal acts on nothing further: a refused designate creates no body', async () => {
+    const g = await rig({ act: true });
+    g.r.journal.refuse = 'journal-append';
+    const a = await startPassOf(g.deps)();
+    expect(a).toMatchObject({ verdict: { word: 'start' }, acted: { act: 'start', ok: false } });
+    expect(g.calls).toEqual([]);
+    expect(g.delivered).toEqual([]);
+  });
+
+  it('rebind is never forced: the absent body is replaced with no stop first, under the consent actor', async () => {
+    const g = await rig({ act: true, bodyState: () => ({ kind: 'gone', cause: 'absent' }) });
+    bindOld(g.r);
+    const rebind = vi.spyOn(g.r.coord, 'rebindPending');
+    const a = await startPassOf(g.deps)();
+    expect(a).toMatchObject({ verdict: { word: 'rebind', previous: OLD_ID }, acted: { act: 'rebind', ok: true } });
+    expect(rebind).toHaveBeenCalledTimes(1);
+    expect(Object.keys(rebind.mock.calls[0]![0])).not.toContain('force');
+    expect(isConsentActor(rebind.mock.calls[0]![0].actor)).toBe(true);
+    expect(g.calls).not.toContain('stop');
+    expect(g.calls).toEqual(['ensureProject', 'create', 'writeSet', 'keepAwake-on']);
+    expect(desRow(g.r)).toMatchObject({ sessionId: OLD_ID, pendingId: NEW_ID, pendingKind: 'rebind', pendingActor: 'ccrc server: overlord-start' });
+  });
+
+  it('restart never stops a body: a stopped body is ensured again; an up or unmeasured one is left alone', async () => {
+    let state: OverlordBodyState = { kind: 'gone', cause: 'stopped' };
+    const g = await rig({ act: true, bodyState: () => state });
+    bindOld(g.r);
+    expect(await startPassOf(g.deps)()).toMatchObject({ verdict: { word: 'restart', sessionId: OLD_ID }, acted: { act: 'restart', ok: true } });
+    expect(g.calls).toEqual(['ensure', 'keepAwake-on']);
+    expect(g.delivered).toEqual([OLD_ID]);
+    for (const s of [{ kind: 'up' }, { kind: 'unmeasured', why: 'the tick did not read it' }] as const) {
+      state = s;
+      g.calls.length = 0;
+      g.clock.t += 60_000;
+      const a = await startPassOf(g.deps)();
+      expect(a.acted).toMatchObject({ act: 'none' });
+      expect(g.calls).toEqual([]);
+    }
+  });
+
+  it('arm: a ticked lane in shadow is armed live under the consent, and marked spent for this consent', async () => {
+    const g = await rig({ act: true });
+    armableContinuity(g.r);
+    const arm = vi.spyOn(g.r.coord, 'armLaneUnderConsent');
+    const a = await startPassOf(g.deps)();
+    expect(a).toMatchObject({ verdict: { word: 'arm', lanes: ['continuity'] }, acted: { act: 'arm', ok: true } });
+    for (const c of arm.mock.calls) expect(isConsentActor(c[0].actor)).toBe(true);
+    expect(g.r.coord.laneArmSetting('continuity')).toMatchObject({ kind: 'row', choice: 'live' });
+    expect(JSON.parse(String(autoRow(g.r)!['lanesSpent']))).toContain('continuity');
+    expect(g.calls).toEqual([]);
+  });
+
+  it('arm: a lane the writer decides again and does not write reads as refused, not done', async () => {
+    const g = await rig({ act: true });
+    armableContinuity(g.r);
+    vi.spyOn(g.r.coord, 'armLaneUnderConsent').mockReturnValue({ ok: true, verdict: { kind: 'baseline-missing' } });
+    const a = await startPassOf(g.deps)();
+    expect(a).toMatchObject({ verdict: { word: 'arm' }, acted: { act: 'arm', ok: false, detail: expect.stringContaining('continuity: baseline-missing') } });
   });
 });
