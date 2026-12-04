@@ -75,8 +75,8 @@ describe('the client census of overlord-v1 (strict, both directions; ruled F1 an
   const doors = wordDoors(OVERLORD_DOORS);
   const tools = DOOR_TOOLS as readonly Tool[];
 
-  it('reads the table and the doors it is held to: seven doors on main at this build', () => {
-    expect(doors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'sequence']);
+  it('reads the table and the doors it is held to: nine doors on main at this build', () => {
+    expect(doors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'name-pool', 'name-pool-read', 'sequence']);
     // The plan rows' entries read too, so the parser reads the block it means.
     expect(table.get('plan.phase-ref')).toBe('plan-phases-v1');
     expect(table.get('plan.triage')).toBe('plan-inbound-v1');
@@ -136,6 +136,9 @@ const ROWS: Readonly<Record<string, { readonly args: readonly string[]; readonly
   'linking.confirm': { args: ['linking', 'confirm', '--json', '-'], stdin: '{"team":"AAA"}' },
   'overlord.sequence': { args: ['overlord', 'sequence', '--after', '7'] },
   'overlord.board': { args: ['overlord', 'board'] },
+  // The name pool (delegated rulings PR 13).
+  'overlord.name-pool-read': { args: ['overlord', 'name-pool-read', '4'] },
+  'overlord.name-pool': { args: ['overlord', 'name-pool', '--json', '-'], stdin: '{"askId":4,"character":"orb","names":[]}' },
 };
 
 let home: string;

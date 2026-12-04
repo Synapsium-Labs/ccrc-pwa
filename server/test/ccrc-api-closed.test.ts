@@ -490,8 +490,11 @@ describe('the client stays closed', () => {
     // Task 11: `parse_gateway` builds each body whole with jq from the launch, no splice and no fill) to one hundred and seventeen.
     // The reader doors (Overlord W2r PR 1, C94) to one hundred and twenty-two: `overlord.docs` takes the call record's rule (a
     // body naming either key refused, the pane's pair appended last), and `overlord.item`, `overlord.story`, `overlord.landing`
-    // and `overlord.feed` the board's (the pane's pair in the query after any declared key, no body).
-    expect(routeKeys().size).toBe(122);
+    // and `overlord.feed` the board's (the pane's pair in the query after any declared key, no body). The name pool's two
+    // (delegated rulings PR 13) to one hundred and twenty-four: `overlord.name-pool-read` takes the inbox reads' rule (the pane's
+    // pair in the query, no body) and `overlord.name-pool` the documents read's (a body naming either key refused, the pane's pair
+    // appended last).
+    expect(routeKeys().size).toBe(124);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it
@@ -525,10 +528,11 @@ describe('the client stays closed', () => {
     const appendLast = blocks.filter((b) => /append_body_field 'byId'/.test(b[2]!)).flatMap((b) => keysOf(b[1]!)).sort();
     // The coordinator's comment doors (section comments SC3) joined them: `comments.answer` takes the call record's rule and
     // `comments.read` the acknowledgement's (no body taken, one built from the pane's pair alone).
-    // The Overlord's documents read (the reader doors, C94) joined them with the call record's rule.
-    expect(appendLast).toEqual(['calls.record', 'comments.answer', 'comments.read', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'overlord.docs', 'probe.answer', 'programme.outcome', 'programme.remaining']);
-    const lastFirst = ['programme.outcome', 'programme.remaining', 'calls.record', 'linking.suggest', 'overlord.docs'];
-    expect(blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))).toHaveLength(4);
+    // The Overlord's documents read (the reader doors, C94) joined them with the call record's rule, and the name pool door
+    // (delegated rulings PR 13) with the documents read's.
+    expect(appendLast).toEqual(['calls.record', 'comments.answer', 'comments.read', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'overlord.docs', 'overlord.name-pool', 'probe.answer', 'programme.outcome', 'programme.remaining']);
+    const lastFirst = ['programme.outcome', 'programme.remaining', 'calls.record', 'linking.suggest', 'overlord.docs', 'overlord.name-pool'];
+    expect(blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))).toHaveLength(5);
     for (const b of blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))) {
       expect(b[2]).toMatch(/\*'"byId":'\*\|\*'"byUuid":'\*\)\s+refuse 'bad-body'/);
       expect(b[2]).not.toMatch(/splice_body_field/);

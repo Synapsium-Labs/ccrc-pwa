@@ -20,7 +20,7 @@ Deviations section. The migration was to take position 158 and be renumbered by 
 |---|---|
 | The list: `OVERLORD_CLASSES` O1 to O8, `NOT_AN_ASK` N1 to N8, `readStoredClass`, `readShownClass`, `ClassMixCount` | `shared/overlord.ts` (L0) |
 | The decider: `readStatedClass`, `classToStore`, `SERVER_ITEM_CLASS`, `askClassOf`, `classMixOf` | `server/src/coord/askClass.ts` (L1) |
-| Columns `operator_items.operatorClass`, `classProof` and `asks.releaseClass`, `releaseClassProof`, plus the `ask-class` lane row, seeded `shadow` | migration 157 in `server/src/coord/schema.ts` (156 before the land-sync below) |
+| Columns `operator_items.operatorClass`, `classProof` and `asks.releaseClass`, `releaseClassProof`, plus the `ask-class` lane row, seeded `shadow` | migration 158 in `server/src/coord/schema.ts` (156 at the build, 157 after the first land-sync below) |
 | The item door reads the class, refuses N codes, O8 with no `reservedBy` and O7 with no `notInferable`, and stores the class or `unclassed` | `server/src/coord/ledgersRoutes.ts` |
 | Server raises: an action verb takes its `SERVER_ITEM_CLASS` row; the six items with no verb name their class in their builder; a server raise with neither throws | `ledgersStore.ts#checkRaise`, the six builders |
 | The ask release reads the class before its compare-and-set, refuses a class on a permission prompt, and writes the class in the decline's own statement | `server/src/coord/routes.ts`, `questions.ts`, `store.ts#declineAsk` |
@@ -37,15 +37,15 @@ Five refusal words are new: `class-required`, `bad-class`, `not-an-ask`, `needs-
 - **Migration position.** `main` ended at 155 when the build ran, so the migration is entry 156, not 158. The plan's 158
   was a planning position, never a reservation (the go: "whoever lands later renumbers by position"). The
   two rewind fixtures (`limit-samples-store.test.ts`, `run-close-switch.test.ts`) drop the new columns and the seeded
-  lane row. D-9318's "before migration 158" reads "before migration 156" until a renumber moves it again.
+  lane row. The two land-syncs below moved it to 157, then to 158, so D-9318's "before migration 158" is right again.
 - **The release door.** The plan named the older per-kind release doors. They are no longer registered on `main`, so
   the class is read in the question door's release (`routes.ts`), which calls `questions.release` (coordinator ruling,
   mail 49401).
 - **`classMix` absent.** It is absent only when the asks read fails. A failed read of the answer marks keeps the counts
   and puts the affected rows in `unmeasured`, never in `couldAnswer`.
-- **Run 4875 moves `raiseForeignMarker`.** Run 4875's branch (#4219) moves it to
-  `server/src/coord/overlordStartSteps.ts`. Whoever lands second carries `operatorClass: 'O6'` there, and moves the
-  census row in `server-item-class.test.ts` from `overlordRoutes.ts` to the new file.
+- **Run 4875 moved `raiseForeignMarker`.** #4219 moved it to `server/src/coord/overlordStartSteps.ts` and landed first,
+  so this branch carried `operatorClass: 'O6'` there at its first land-sync, and the census row in
+  `server-item-class.test.ts` names the new file (see that land-sync below).
 - **Two raise sites are pinned by the guard alone.** The renewal-degraded item (O5) and the foreign keep-awake marker
   (O6) raise inline, not through an exported builder. A server raise with no class throws (`checkRaise`), so both
   are pinned by their suites, which raise them, and by the census, not by a read-back case of their own.
@@ -180,6 +180,23 @@ build's misses (so the suite stays `red`, `shallow`):
   land-sync, not now: a gap in the sequence would break the counts.
 - **O6 moved with `raiseForeignMarker`** into `server/src/coord/overlordStartSteps.ts`, with run 4915's consent (that
   file's holder), and the census row in `server-item-class.test.ts` now names that file.
+- **A miss, found by the fast run.** #4219 brought two rewind fixtures of its own (`overlord-consent-store.test.ts` to
+  154, `overlord-autostart-store.test.ts` to 155). They did not undo this branch's migration, so the reopen replayed it
+  into `duplicate column name: operatorClass`. The land-sync's sweep had covered only the rewind fixtures this branch
+  already knew. Both files were run 4865's, so the coordinator ruled the fix into the next land-sync (49904).
+
+## Land-sync after #4211 (the coordinator's go, 49965)
+
+#4211 (the name pool, migration 157) landed after review round 2 accepted this branch. One `git merge` of main
+27354393695 (no rebase) carries both sides:
+
+- **The migration is now 158**, after #4211's 157. Its comment, the two count pins in `coord-db.test.ts` and the slot
+  pin moved with it. `limit-samples-store.test.ts` undoes thirty-two later migrations, the slot at
+  `COORD_SCHEMA_VERSION - 33`; `run-close-switch.test.ts` undoes 158, then 157, and replays 54 through 158.
+- **Every rewind fixture that passes this migration undoes it**: the two above and #4219's two, which now drop the four
+  class columns and delete the `ask-class` row beside #4211's name pool line. A sweep of every fixture that sets a
+  version on a full database finds no other; the rest build fresh up to their slot.
+- **`mail-routes.test.ts`**: #4211's name pool admit comes first, then this branch's, and the message tail names both.
 
 ## Where landing will meet other branches
 
@@ -189,17 +206,14 @@ Each of these is a mechanical conflict. Whoever lands second keeps both sides.
 - `shared/lane-arm.ts`, `server/test/lane-arm-route.test.ts`: run 4888 adds a `flows-engine` row at the same three places
   as the `ask-class` row (the lane list's last line, the shadow-log table, the rows map). The order pins in the lane-arm
   route test and `pwa/test/shadow-lanes-section.test.tsx` follow landing order.
-- `server/test/mail-routes.test.ts`: #4211 (and #4212) add an admit at the same end of the census chain and the same
-  message tail. Keep every admit, end the last with the comma, and join the tails.
-- `server/src/coord/overlordRoutes.ts`: #4219 moves `raiseForeignMarker` (see above).
+- `server/test/mail-routes.test.ts`: #4212 adds an admit at the same end of the census chain and the same message tail
+  (#4211's is merged above). Keep every admit, end the last with the comma, and join the tails.
 - `server/test/continuity-generations-store.test.ts` (run 4888's consent): #4232 appends `flows-engine` at the same two
   lists. Keep both rows in landing order; if this branch lands second, its comment names both rows.
 - `server/test/single-definition/writers-map.test.ts` (run 4888's consent): one new describe block between the
   `programme_pairs` and `coordinator_calls` blocks; #4232 has no hunk in the file.
 - `server/test/overlord-designate-route.test.ts` (run 4875's consent): three lines in the foreign-marker test; the holder
   checked that they apply cleanly on #4219's tip, whose own hunk is the lane guard block.
-- `server/test/ccrc-api-closed.test.ts` (run 4865's consent): #4211 changes the file near its end, far from this
-  branch's one hunk, the release arm's expected body.
 
 ## Slips
 

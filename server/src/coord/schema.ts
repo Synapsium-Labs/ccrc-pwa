@@ -5287,6 +5287,44 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
+  // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
+  // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
+  // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
+  // generation it was checked under (0: no list was ever uploaded) and when the die showed it (`usedAt`, NULL while unused); and
+  // `face_name_pool_asks`, the batch ask's record, which holds counts and server words only, never a name. One writer of both,
+  // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
+  // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, and never reads them.
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_name_pool (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    character      TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    joined         TEXT NOT NULL,
+    folded         TEXT NOT NULL,
+    askId          INTEGER NOT NULL,
+    listGeneration INTEGER NOT NULL,
+    storedAt       INTEGER NOT NULL,
+    usedAt         INTEGER
+  );
+  CREATE UNIQUE INDEX face_name_pool_folded ON face_name_pool (character, folded);
+  CREATE TABLE face_name_pool_asks (
+    askId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    character TEXT NOT NULL,
+    askedAt   INTEGER NOT NULL,
+    endedAt   INTEGER,
+    ended     TEXT,
+    stored    INTEGER,
+    dropped   INTEGER,
+    why       TEXT
+  );
+  `,
+
+  // ── 158: user_version 157 -> 158 ──────────────────────────────────────────
   // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
   // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
   // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
@@ -5297,9 +5335,10 @@ export const MIGRATIONS: readonly string[] = [
   // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
   // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
   // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
-  // reservation (the coordinator's go, call 3270), and it sits at 157 after #4219's entry (the coordinator's land-sync, 49770).
-  // Whoever lands later merges main and renumbers this entry, its comment, the counts and both rewind fixtures by position, on
-  // the actual landing base; RE-MEASURE (it must print 156 before this entry is counted):
+  // reservation (the coordinator's go, call 3270); it sat at 157 after #4219's entry (the coordinator's land-sync, 49770) and
+  // sits at 158 after #4211's (the coordinator's land-sync, 49965). Whoever lands later merges main and renumbers this entry,
+  // its comment, the counts and every rewind fixture that undoes it by position, on the actual landing base; RE-MEASURE (it
+  // must print 157 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;

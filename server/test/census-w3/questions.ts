@@ -256,6 +256,8 @@ export const NOT_QUESTION_STORE_METHODS: Readonly<Record<string, string>> = {
   claimDigestDay: "the digest's send ledger, not a question table",
   insertDigestResponses: "the response record's digest lines (Overlord W1 responses B), not a question table",
   approvalPushSources: "the push outbox's source column counted for the approval census (approvals PR 1), not a question table",
+  namePoolAsk: "the name pool's own ask row, face_name_pool_asks (delegated rulings PR 13): a server-raised batch request, not a question table",
+  namePoolOpenAsks: "the name pool's open ask rows, face_name_pool_asks (delegated rulings PR 13): a server-raised batch request, not a question table",
 };
 
 /** The public `CoordStore` methods (no `private`) whose name says ask, approval, question or digest: the set
