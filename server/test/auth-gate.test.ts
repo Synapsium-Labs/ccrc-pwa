@@ -444,7 +444,8 @@ describe('the scanner is looking at something', () => {
     // `GET /api/docs/artifacts/scope`, `POST /api/docs/artifacts/:id/revoke` and `POST /api/docs/artifacts/revoke-all`, the same
     // class on the same request-marker check; the scope read and the mint also take the account gate.
     // 21 since the where read (W88 B4): `GET /api/docs/:project/where`, the same class as the history route.
-    expect(scanRoutes('docs/routes.ts').length, 'auth-gate: docs/routes.ts registers 21').toBe(21);
+    // 22 with the programme read (native Docs reader W96): `GET /api/docs/:project/programme`, the same class as the where read.
+    expect(scanRoutes('docs/routes.ts').length, 'auth-gate: docs/routes.ts registers 22').toBe(22);
     // 1 in `linear/routes.ts` (named workspaces S4, design 2026-10-20 §4.2): `GET /api/linear/resolve`, the
     // ticket-title preview read. Session-gated and NOT EXEMPT, no box token, `Cache-Control: no-store`.
     // 5 since S4b (design §5.1): the connection's `GET`, `PUT`, `POST …/check` and `DELETE /api/linear/connection`, all
@@ -973,7 +974,10 @@ describe('the scanner is looking at something', () => {
     // 395 with the start consent's door (auto-start PR 1): `POST /api/overlord/auto-start` in `coord/overlordRoutes.ts`,
     // session-gated and NOT EXEMPT, behind the account gate (a step-up for `on`), no box token, in FLAG_AWARE (it answers
     // `auth-off` dark). The HTTP half 391 -> 392, the gated count 254 -> 255 (392 - 137), the exempt-HTTP count stays 137.
-    expect(ROUTES.length).toBe(395);
+    // 396 with the Docs reader's programme read (W96): `GET /api/docs/:project/programme` in `docs/routes.ts`, session-gated
+    // and NOT EXEMPT, no box token. The HTTP half 392 -> 393, the gated count 255 -> 256 (393 - 137), the exempt-HTTP count
+    // stays 137.
+    expect(ROUTES.length).toBe(396);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1033,6 +1037,7 @@ describe('the scanner is looking at something', () => {
       'POST /api/docs/:project/refresh',
       'GET /api/docs/:project/history',
       'GET /api/docs/:project/where',
+      'GET /api/docs/:project/programme',
       'GET /api/docs/:project/range',
       'GET /api/docs/settings', 'PUT /api/docs/settings',
       // The sixth file's one (named workspaces S4): a scanner that stopped reading `linear/routes.ts` would lose it.
@@ -1175,7 +1180,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 395 scanned + the static wildcard when the bundle is built.
+    // 396 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -2078,7 +2083,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 392 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 393 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2142,7 +2147,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 392 HTTP routes, not the 137 exempt.
+          //    is not itself flag-aware — the assertion that covers all 393 HTTP routes, not the 137 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

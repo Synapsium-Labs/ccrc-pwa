@@ -2635,7 +2635,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   await app.register(async (app) => {
     installDocsRequestPolicy(app);
     installDocsResponsePolicy(app);
-    registerDocsReadRoutes(app, docs.readers, docs.lanes);
+    registerDocsReadRoutes(app, docs.readers, docs.lanes, docs.programmeFacts);
     registerDocsRefreshRoute(app, docs.readers, docs.fetchers, docs.lanes);
     // The outside folders (X2 P2.3, spec 2026-11-18 §4.1 and §7): the reads never see the registry's writes, and both
     // ask L1 with the sign-in state and whether the request carries a session; Add also takes the account gate.

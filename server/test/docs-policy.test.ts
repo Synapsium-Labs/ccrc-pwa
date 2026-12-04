@@ -2534,3 +2534,75 @@ describe('the console prepare\'s lane wait (X5-FU, D-9146\'s residual)', () => {
     expect(DOCS_LANE_PREPARE_MAX_WAIT_MS).toBe(30000);
   });
 });
+
+// W96 2.6 (spec 2026-12-03 section 5.1): the programme read's parse, flight key and cache rule. Appended, with its own import.
+import { docsProgrammeCacheable, docsProgrammeFlightKey } from '../src/docs/policy.js';
+import type { DocsProgrammeEntry, DocsProgrammeOk } from '../../shared/docs.js';
+
+describe('the programme read: parse, flight key and cache rule (W96 2.6)', () => {
+  it('admits exactly slug and ref: any other key is bad-query unknown, a repeated one bad-query repeated', () => {
+    expect(parseDocsApiQuery('programme', { slug: 'p', x: '1' })).toStrictEqual(badQuery('unknown', 'x'));
+    expect(parseDocsApiQuery('programme', { slug: 'p', section: 'specs' })).toStrictEqual(badQuery('unknown', 'section'));
+    expect(parseDocsApiQuery('programme', { slug: ['p', 'q'] })).toStrictEqual(badQuery('repeated', 'slug'));
+    expect(parseDocsApiQuery('programme', { slug: 'p', ref: ['a', 'b'] })).toStrictEqual(badQuery('repeated', 'ref'));
+  });
+
+  it('slug is required; a slug that is no string is bad-programme', () => {
+    expect(parseDocsApiQuery('programme', {})).toStrictEqual(badQuery('pin-shape'));
+    expect(parseDocsApiQuery('programme', { ref: 'main' })).toStrictEqual(badQuery('pin-shape'));
+    expect(parseDocsApiQuery('programme', { slug: 5 })).toStrictEqual(refusal('bad-programme'));
+  });
+
+  it('the default view has no ref; a ref is parsed by parseDocsRef, else bad-ref', () => {
+    expect(parseDocsApiQuery('programme', { slug: 'p' }))
+      .toStrictEqual({ ok: true, req: { route: 'programme', slug: 'p', ref: null } });
+    expect(parseDocsApiQuery('programme', { slug: 'p', ref: 'feature/x' }))
+      .toStrictEqual({ ok: true, req: { route: 'programme', slug: 'p', ref: { kind: 'bare', name: 'feature/x' } } });
+    for (const bad of ['', '-x', 'a..b', 5]) {
+      expect(parseDocsApiQuery('programme', { slug: 'p', ref: bad }), String(bad)).toStrictEqual(refusal('bad-ref'));
+    }
+  });
+
+  it('the slug text is carried as it came: its grammar is the set decision\'s gate, asked next by the route', () => {
+    expect(parseDocsApiQuery('programme', { slug: '-x' })).toStrictEqual({ ok: true, req: { route: 'programme', slug: '-x', ref: null } });
+  });
+
+  it('the flight key carries the node, the project, the slug, the ref and the generation, each apart', () => {
+    const base = docsProgrammeFlightKey('n', 'p', 's', null, 1);
+    const others = [
+      docsProgrammeFlightKey('m', 'p', 's', null, 1), docsProgrammeFlightKey('n', 'q', 's', null, 1),
+      docsProgrammeFlightKey('n', 'p', 't', null, 1), docsProgrammeFlightKey('n', 'p', 's', { kind: 'bare', name: 'b' }, 1),
+      docsProgrammeFlightKey('n', 'p', 's', null, 2),
+    ];
+    for (const k of others) expect(k).not.toBe(base);
+    expect(new Set(others).size).toBe(others.length);
+    expect(docsProgrammeFlightKey('n', 'p', 's', null, 1)).toBe(base);
+  });
+
+  const entry = (over: Partial<DocsProgrammeEntry> = {}): DocsProgrammeEntry => ({
+    section: 'plans', path: 'a.md', title: null, titleFrom: 'file', key: false, keyRank: null,
+    where: { word: 'default' }, onDefault: 'yes', ...over,
+  });
+  const ok = (over: Partial<DocsProgrammeOk> = {}, entries: DocsProgrammeEntry[] = [entry()]): DocsProgrammeOk => ({
+    project: 'p', slug: 's', facts: 'not-asked',
+    ledger: { path: 's.md', served: 'main', commit: 'a'.repeat(40), draft: false, onDefault: 'yes' },
+    keyFrom: 'heading', pin: 'not-needed', groups: [{ group: 'Plans', entries }], count: entries.length, listed: entries.length,
+    bounded: { references: false, entries: false, lookups: 0 }, dropped: {}, ...over,
+  });
+
+  it('a measured answer is cacheable, a cut lookup bound and an unchecked row included', () => {
+    expect(docsProgrammeCacheable(ok())).toBe(true);
+    expect(docsProgrammeCacheable(ok({ facts: 'unrecorded', pin: 'none', keyFrom: 'none' }))).toBe(true);
+    expect(docsProgrammeCacheable(ok({ bounded: { references: true, entries: true, lookups: 1 } },
+      [entry({ where: { word: 'unchecked' } }), entry({ where: { word: 'nowhere' }, onDefault: 'no' })]))).toBe(true);
+  });
+
+  it('an answer with a lookup, the facts read or a default listing left unmeasured is not cached', () => {
+    expect(docsProgrammeCacheable(ok({}, [entry(), entry({ where: { word: 'unmeasured', cause: 'cut' } })]))).toBe(false);
+    expect(docsProgrammeCacheable(ok({}, [entry({ onDefault: 'unmeasured' })]))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ facts: 'unreadable' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ pin: 'unmeasured' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ keyFrom: 'unmeasured' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ ledger: { ...ok().ledger, onDefault: 'unmeasured' } }))).toBe(false);
+  });
+});

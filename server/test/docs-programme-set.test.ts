@@ -13,7 +13,8 @@ import { PROGRAMME_TEMPLATE_SLUG } from '../../shared/ledgers.js';
 import type { LedgerScan } from '../src/docs/ledgerScan.js';
 import {
   ledgerReference, programmeAnswer, programmeDocSet, programmeLedgerStep, programmeLookupFind, programmeLookups,
-  programmeNeedsFacts, programmeNoLedgerAnswer, programmePin, programmeSlugOk,
+  PROGRAMME_SCAN_OPTIONS, programmeLedgerPlace, programmeNeedsFacts, programmeNoLedgerAnswer, programmePin,
+  programmeSlugGate, programmeSlugOk,
   type LedgerRefInput, type ProgrammeDefaultListing, type ProgrammeLookup, type ProgrammeScanInput, type ProgrammeSetInput,
   type ProgrammeStepView,
 } from '../src/docs/programmeSet.js';
@@ -582,6 +583,15 @@ describe('programmeLedgerStep: rows 1 to 5 of §4.3, first match from the top', 
     for (const slug of ['-x', PROGRAMME_TEMPLATE_SLUG, 'a/b', '', '..', 'a b', 'x'.repeat(500)]) {
       expect(programmeSlugOk(slug), slug).toBe(false);
     }
+    expect(programmeSlugGate('p')).toEqual({ ok: true });
+    expect(programmeSlugGate('-x')).toEqual({ ok: false, failure: 'bad-programme' });
+  });
+  it('the ledger\'s own place, and the scan options: every section folder but the programmes folder, the caps from L0', () => {
+    expect(programmeLedgerPlace('p')).toEqual({ section: 'programs', path: 'p.md' });
+    expect(PROGRAMME_SCAN_OPTIONS.folders).not.toContain(DOC_SECTIONS.programs);
+    expect(PROGRAMME_SCAN_OPTIONS.folders).toHaveLength(Object.keys(DOC_SECTIONS).length - 1);
+    expect(PROGRAMME_SCAN_OPTIONS.maxRefs).toBe(5000);
+    expect(PROGRAMME_SCAN_OPTIONS.titleMax).toBe(200);
   });
 });
 

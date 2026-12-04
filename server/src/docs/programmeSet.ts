@@ -17,7 +17,8 @@
 // only from the shared kernel. `ProgrammeScanInput` and `LedgerRefInput` are the structural shapes this file reads, and the
 // scanner's `LedgerScan` and `LedgerRawRef` are assignable to them (a case holds the two together).
 import {
-  DOCS_PROGRAMME_LEDGER_MAX_BYTES, DOCS_PROGRAMME_MAX_ENTRIES, DOCS_PROGRAMME_MAX_KEY, DOCS_PROGRAMME_MAX_LOOKUPS,
+  DOCS_PROGRAMME_LEDGER_MAX_BYTES, DOCS_PROGRAMME_MAX_ENTRIES, DOCS_PROGRAMME_MAX_KEY, DOCS_PROGRAMME_MAX_LINKS,
+  DOCS_PROGRAMME_MAX_LOOKUPS, DOCS_PROGRAMME_TITLE_MAX_CHARS,
   DOC_SECTIONS, DOC_SECTION_SLUGS, DOC_SECTION_WORDS, docTitle, docsBranchAddressable, docsLookupPlace, entryView,
   isListedDocument, resolveDocRef,
   type DocFilePin, type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsFailureBody, type DocsOnDefault,
@@ -397,6 +398,25 @@ const refuse = (body: DocsFailureBody): ProgrammeLedgerStep => ({ kind: 'refuse'
 export function programmeSlugOk(slug: string): boolean {
   return isProgramSlug(slug) && slug !== PROGRAMME_TEMPLATE_SLUG && !slug.startsWith('-')
     && docsLookupPlace('programs', `${slug}.md`).ok;
+}
+
+/** The ledger's own place, which its lookup (rows 6 to 12) asks of the where read. */
+export function programmeLedgerPlace(slug: string): { section: DocSectionSlug; path: string } {
+  return { section: 'programs', path: `${slug}.md` };
+}
+
+/** What the route hands the scanner (its `LedgerScanOptions`): the reference cap, the title bound, and the folders a span
+ *  may start with, which are every section's folder but the programmes folder's (a span into another ledger is never
+ *  counted, N15, so the scan need not read one). */
+export const PROGRAMME_SCAN_OPTIONS: { maxRefs: number; titleMax: number; folders: readonly string[] } = Object.freeze({
+  maxRefs: DOCS_PROGRAMME_MAX_LINKS,
+  titleMax: DOCS_PROGRAMME_TITLE_MAX_CHARS,
+  folders: Object.freeze(DOC_SECTION_SLUGS.filter((s) => s !== 'programs').map((s) => DOC_SECTIONS[s])),
+});
+
+/** The slug gate as the route acts on it: pass, or the `bad-programme` body to send (L4 quotes no failure word). */
+export function programmeSlugGate(slug: string): { ok: true } | DocsFailureBody {
+  return programmeSlugOk(slug) ? { ok: true } : { ok: false, failure: 'bad-programme' };
 }
 
 /** Rows 1 to 5 of section 4.3 and the ledger's size check, first match from the top, from the view's listing, the default

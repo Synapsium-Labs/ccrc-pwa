@@ -19,7 +19,7 @@ import {
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
   type DocContentClass, type DocFilePin, type DocPin, type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsFailureBody,
   type DocsFetchOk, type DocsFileResponse, type DocsFolderFileResponse, type DocsFolderLabelRow, type DocsFolderListRow,
-  type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsRangePin, type DocsRefreshFetch,
+  type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsProgrammeOk, type DocsRangePin, type DocsRefreshFetch,
   type DocsRefreshResponse, type DocsRefSpec, type DocsSectionsAsk,
   type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type DocsWhereOk, type RasterMime, type RasterType,
 } from '../../../shared/docs.js';
@@ -231,7 +231,7 @@ export function refreshDue(tree: DocsTreeOk): boolean {
  *  `parseDocsApiQuery` reads (Remove's takes no key, like the listings'). The refresh POST's body is
  *  `parseDocsRefreshBody`'s and the folder Add's `parseDocsFolderAddBody`'s. */
 export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'where' | 'range' | 'folder-list' | 'folder-tree'
-  | 'folder-file' | 'folder-range' | 'folder-remove';
+  | 'folder-file' | 'folder-range' | 'folder-remove' | 'programme';
 
 /** Where a range read's leaf is: a committed doc at its commit, or a draft at its branch and head, as ccd's
  *  `docs-show-range` takes it. The file route's `servedRef` and `fp` are not here: ccd never reads them, and the range pin
@@ -270,7 +270,8 @@ export type DocsApiRequest =
   | { route: 'folder-remove' }
   | { route: 'folder-tree' }
   | { route: 'folder-file'; ask: DocsFolderFileAsk }
-  | { route: 'folder-range'; query: DocsFolderRangeQuery };
+  | { route: 'folder-range'; query: DocsFolderRangeQuery }
+  | { route: 'programme'; slug: string; ref: DocsRefSpec | null };
 
 /** The pin keys by name, in `DOCS_PIN_KEYS`'s order: a committed pin's two, then a draft pin's three. */
 const [PIN_COMMIT, PIN_SERVED_REF, PIN_BRANCH, PIN_HEAD, PIN_FP] = DOCS_PIN_KEYS;
@@ -293,6 +294,8 @@ const API_KEYS: Readonly<Record<DocsApiRoute, readonly string[]>> = {
   'folder-tree': [],
   'folder-file': ['section', 'path', PIN_FP],
   'folder-range': ['section', 'path', 'pin', 'prepare', 'snapshot', 'offset', 'length'],
+  // W96: one programme's documents, in the default view or under `?ref=`.
+  programme: ['slug', 'ref'],
 };
 
 /** The refresh body's keys: exactly these two (section 3.4). */
@@ -525,6 +528,19 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
   if (route === 'range') {
     const range = parseRangeQuery(query);
     return range.ok ? { ok: true, req: { route, query: range.query } } : range;
+  }
+  if (route === 'programme') {
+    // W96 (spec 2026-12-03 section 5.1): `slug` is required, then `ref` in its grammar. A slug that is no string answers
+    // `bad-programme`. The slug's own grammar (`isProgramSlug`, not the template's name, no leading `-`) is the set
+    // decision's, `programmeSlugOk` (`programmeSet.ts`), which the route asks next, before any read: this file imports
+    // `shared/docs.ts` alone, and the programme grammar lives in `shared/ledgers.ts`.
+    if (!Object.hasOwn(query, 'slug')) return badQuery('pin-shape');
+    const slug = own(query, 'slug');
+    if (!isText(slug)) return refused('bad-programme');
+    if (!Object.hasOwn(query, 'ref')) return { ok: true, req: { route, slug, ref: null } };
+    const text = own(query, 'ref');
+    const ref = isText(text) ? parseDocsRef(text) : null;
+    return ref === null ? refused('bad-ref') : { ok: true, req: { route, slug, ref } };
   }
   const pin = parseFilePin(query);
   return pin.ok ? { ok: true, req: { route, pin: pin.pin } } : pin;
@@ -1242,6 +1258,12 @@ export const DOCS_INDEX_CACHE_MS = 30000;
  *  served for 30 s, at most 256 answers are held, least recently used out first. A Refresh retires them by generation. */
 export const DOCS_WHERE_CACHE_MS = 30000;
 export const DOCS_WHERE_CACHE_ENTRIES = 256;
+/** The programme read's micro-cache (W96, spec 2026-12-03 section 5.1): a believed answer is served for 30 s, at most 64
+ *  are held, least recently used out first, and a Refresh retires them by generation. A ledger's scan is memoised by the
+ *  blob its listing entry carries, at most 16 blobs (a blob never changes, so one version is scanned once). */
+export const DOCS_PROGRAMME_CACHE_MS = 30000;
+export const DOCS_PROGRAMME_CACHE_ENTRIES = 64;
+export const DOCS_PROGRAMME_SCAN_MEMO = 16;
 /** The most entries the draft `fp -> size` map holds (section 6.5, section 3.12). */
 export const DOCS_DRAFT_SIZE_ENTRIES = 10000;
 /** The shortest gap between two log lines for the same refusal reason (section 3.8: "at most once a minute"). */
@@ -1380,6 +1402,7 @@ const KEY_SHOW = 'show';
 const KEY_REFRESH = 'refresh';
 const KEY_LOG = 'log';
 const KEY_WHERE = 'where';
+const KEY_PROGRAMME = 'programme';
 const KEY_RANGE = 'range';
 const KEY_PROJECT = 'project';
 const KEY_BLOB = 'blob';
@@ -1443,6 +1466,22 @@ export function docsWhereFlightKey(node: string, project: string, section: DocSe
  *  copy of the same answer would hand it the same line for 30 s. An older ccd omits the count, which reads as none. */
 export function docsWhereCacheable(answer: DocsWhereOk): boolean {
   return (answer.counts.unmeasured ?? 0) === 0;
+}
+
+/** A programme flight (W96, spec 2026-12-03 section 5.1): the slug, the requested ref's text (the empty field for the
+ *  default view), and the project's generation, so a Refresh's bump retires every answer of the project at once, and the
+ *  micro-cache (keyed by this same text) with it. */
+export function docsProgrammeFlightKey(node: string, project: string, slug: string, ref: DocsRefSpec | null,
+  gen: number): string {
+  return docsKey(KEY_PROGRAMME, [node, project, slug, ref === null ? '' : docsRefText(ref), String(gen)]);
+}
+
+/** Whether a programme answer fills the micro-cache (section 5.1): not when a lookup, the facts read or the default
+ *  listing was left unmeasured, so the reader's Retry asks again rather than meeting the same held answer for 30 s. */
+export function docsProgrammeCacheable(answer: DocsProgrammeOk): boolean {
+  if (answer.facts === 'unreadable' || answer.pin === 'unmeasured' || answer.keyFrom === 'unmeasured') return false;
+  if (answer.ledger.onDefault === 'unmeasured') return false;
+  return answer.groups.every((g) => g.entries.every((e) => e.where.word !== 'unmeasured' && e.onDefault !== 'unmeasured'));
 }
 
 /** A range flight (X2 P1): the leaf's place, section, path and range pin, then the step: `prepare`, or the snapshot,
