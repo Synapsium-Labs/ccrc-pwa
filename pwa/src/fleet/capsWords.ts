@@ -29,6 +29,14 @@ export function capInForce(view: CoordCapsView): number {
   return readCapNow(view)?.cap ?? view.caps.maxConcurrentWorkers;
 }
 
+/** The setting: the operator's number or the automatic one, the most the cap can be. A live adaptive cut lowers the cap in
+ *  force (`capInForce`) beneath it, but the cut is the adaptive lane's, never the operator's, so the box and the sentence
+ *  that says what was set read this instead. Without a block it is the cap in force. */
+export function capSetting(view: CoordCapsView): number {
+  const now = readCapNow(view);
+  return now?.adaptive?.ceiling ?? capInForce(view);
+}
+
 /** Whether the operator's own number stands, which is when "use automatic" has something to clear. False for an older
  *  server: it has no automatic cap to return to, and is never sent a `mode`. */
 export function capIsOverride(view: CoordCapsView): boolean {
@@ -67,19 +75,21 @@ const UNMEASURED_WORDS: Record<HostUnmeasuredWhy, { readonly why: string; readon
   'read-failed': { why: 'the fleet host\'s size could not be read', until: '' },
 };
 
-/** One sentence saying what the cap is and why, or `null` for an older server (no sentence, as before). */
+/** One sentence saying what the cap is set to and why, or `null` for an older server (no sentence, as before). It names
+ *  the setting (`capSetting`), never a live adaptive cut, which `capAdaptiveWords` says on its own line. */
 export function capSourceWords(view: CoordCapsView): string | null {
   const now = readCapNow(view);
   if (now === null) return null;
   const d = now.derived;
+  const set = capSetting(view);
   if (now.mode === 'override') {
     return d.kind === 'measured'
-      ? `Set by hand: ${now.cap}. Automatic would be ${d.cap} (${derivedFrom(d)}).`
-      : `Set by hand: ${now.cap}. There is no automatic number: ${UNMEASURED_WORDS[d.why].why}.`;
+      ? `Set by hand: ${set}. Automatic would be ${d.cap} (${derivedFrom(d)}).`
+      : `Set by hand: ${set}. There is no automatic number: ${UNMEASURED_WORDS[d.why].why}.`;
   }
-  if (d.kind === 'measured') return `Automatic: ${now.cap} (${derivedFrom(d)})`;
+  if (d.kind === 'measured') return `Automatic: ${set} (${derivedFrom(d)})`;
   const w = UNMEASURED_WORDS[d.why];
-  return `Automatic, but ${w.why}. Using the stored number, ${now.cap}${w.until}.`;
+  return `Automatic, but ${w.why}. Using the stored number, ${set}${w.until}.`;
 }
 
 // ── the adaptive cap (collaboration design section 5) ─────────────────────────────────────────────────

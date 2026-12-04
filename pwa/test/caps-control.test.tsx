@@ -432,8 +432,29 @@ describe('CapsControl: the adaptive cap line (collaboration design section 5)', 
     expect(container.querySelector('[data-cap-adaptive]')).toBeNull();
     unmount();
     const again = render(<CapsControl coordCaps={() => Promise.resolve(NOW(ADAPTIVE({ effective: 16, signals: [] })))} />);
-    await screen.findByText(/^Automatic: 4/);
+    await screen.findByText(/^Automatic: 16/);
     expect(again.container.querySelector('[data-cap-adaptive]')).toBeNull();
+  });
+
+  it('a live cut of an override: the sentence and the box say the operator\'s number, and usage reads the cap in force', async () => {
+    const cut: CoordCapNow = { ...OVERRIDE, cap: 4, adaptive: { mode: 'live', ceiling: 12, effective: 4, signals: ['memory', 'oom-end'], movedAt: 1000 } };
+    render(<CapsControl coordCaps={() => Promise.resolve(NOW(cut))} />);
+    expect(await screen.findByText('Set by hand: 12. Automatic would be 16 (from 64 GB and 16 cores).')).toBeInTheDocument();
+    expect(screen.getByText('Running at 4 of 12: memory, out-of-memory end')).toBeInTheDocument();
+    expect((screen.getByLabelText(/workers/i) as HTMLInputElement).value).toBe('12');
+    expect(screen.getByText('5 / 4')).toBeInTheDocument();
+  });
+
+  it('a live cut on an automatic box: the box shows the automatic number, so saving it never makes the cut an override', async () => {
+    const setCoordCaps = vi.fn(async () => NOW(AUTOMATIC));
+    render(<CapsControl coordCaps={() => Promise.resolve(NOW(ADAPTIVE()))} setCoordCaps={setCoordCaps} />);
+    await screen.findByText('Automatic: 16 (from 64 GB and 16 cores)');
+    const box = screen.getByLabelText(/workers/i) as HTMLInputElement;
+    expect(box.value).toBe('16');
+    fireEvent.change(box, { target: { value: '1' } });
+    fireEvent.change(box, { target: { value: '16' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(setCoordCaps).toHaveBeenCalledWith({ maxConcurrentWorkers: 16 }));
   });
 });
 
