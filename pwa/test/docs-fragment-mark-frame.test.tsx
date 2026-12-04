@@ -65,8 +65,9 @@ interface LibFrame {
 const STUB_ASSETS = { guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' };
 
 /** The real `mountReader` over an injected library `mount`. The live layout's texts load at once; any other layout's are held
- *  until `release`, so a swap can be caught while it loads. `ready(n)` is frame `n`'s own `ready`. */
-async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayout } = {}) {
+ *  until `release` (or `fail`, which rejects them), so a swap can be caught while it loads. `ready(n)` is frame `n`'s own `ready`.
+ *  `html` replaces the two-goal fixture's rendered html. */
+async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayout; html?: string } = {}) {
   const initial = o.layout ?? 'default';
   const frames: LibFrame[] = [];
   const opened: { document: RenderInput; adapters: HostAdapters }[] = [];
@@ -79,12 +80,12 @@ async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayo
     frames.push(f);
     return f as unknown as DocFrame;
   });
-  const held = new Map<ReaderLayout, () => void>();
+  const held = new Map<ReaderLayout, { resolve: () => void; reject: () => void }>();
   const el = document.createElement('div');
   document.body.append(el);
   const m = await mountReader(el, {
     document: {
-      result: { outcome: 'rendered', html: HTML, meta: { title: 'T', frontList: null } },
+      result: { outcome: 'rendered', html: o.html ?? HTML, meta: { title: 'T', frontList: null } },
       ...(o.hash === undefined ? {} : { initialHash: o.hash }),
     },
     bytes: 100, docKey: 'demo:sec:a/b.md', title: 'b.md', prefs: { theme: 'auto' },
@@ -95,8 +96,11 @@ async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayo
     mount: mount as unknown as typeof mountDocFrame, store: () => null, mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
     assets: (layout) => (layout === initial
       ? Promise.resolve(layout === 'default' ? STUB_ASSETS : { ...STUB_ASSETS, enhance: `e:${layout}`, layoutCss: `css:${layout}` })
-      : new Promise((resolve) => {
-        held.set(layout, () => resolve(layout === 'default' ? STUB_ASSETS : { ...STUB_ASSETS, enhance: `e:${layout}`, layoutCss: `css:${layout}` }));
+      : new Promise((resolve, reject) => {
+        held.set(layout, {
+          resolve: () => resolve(layout === 'default' ? STUB_ASSETS : { ...STUB_ASSETS, enhance: `e:${layout}`, layoutCss: `css:${layout}` }),
+          reject: () => reject(new Error(`the ${layout} texts did not load`)),
+        });
       })),
   });
   return {
@@ -104,7 +108,8 @@ async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayo
     /** Each frame's opening hash, in mount order (`null` for none). */
     hashes: (): (string | null)[] => opened.map((x) => x.document.initialHash ?? null),
     ready: (n: number): void => { opened[n]!.adapters.onReady!(); },
-    release: (l: ReaderLayout): void => { held.get(l)!(); },
+    release: (l: ReaderLayout): void => { held.get(l)!.resolve(); },
+    fail: (l: ReaderLayout): void => { held.get(l)!.reject(); },
   };
 }
 
@@ -200,6 +205,48 @@ describe('the bridge\'s arrival: where a frame opens and what it flashes (the re
     expect(b.frames[1]!.goto).not.toHaveBeenCalled();
     b.ready(1);
     expect(b.frames[1]!.goto.mock.calls, 'the new frame flashes at its own ready').toEqual([['goal-two']]);
+  });
+
+  it('a riding anchor whose swap does not mount opens in the live layout and is flashed once at that frame\'s ready', async () => {
+    // Review 5001 A1: both arms of the swap that does not mount (`keepFrame`), one rig each.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The swap dropped: a request for the layout the frame already carries.
+    const dropped = await bridge({ layout: 'review' });
+    dropped.ready(0);
+    dropped.m.remount!({ layout: 'default', reading: 'screens' });
+    dropped.m.openAt!('g-2');
+    const kept = vi.fn();
+    dropped.m.remount!({ layout: 'review', onKept: kept });
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(dropped.frames, 'the anchor opens now, in the live layout').toHaveLength(2);
+    expect(dropped.frames[0]!.goto, 'the frame that went is sent nothing').not.toHaveBeenCalled();
+    expect(dropped.hashes()[1]).toBe('goal-two');
+    expect(dropped.frames[1]!.goto, 'nothing before its ready').not.toHaveBeenCalled();
+    dropped.ready(1);
+    expect(dropped.frames[1]!.goto.mock.calls).toEqual([['goal-two']]);
+    // The texts failing to load.
+    const failed = await bridge({ layout: 'review' });
+    failed.ready(0);
+    failed.m.remount!({ layout: 'default', reading: 'screens' });
+    failed.m.openAt!('g-1');
+    failed.fail('default');
+    await vi.waitFor(() => { expect(failed.frames).toHaveLength(2); });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(failed.frames[0]!.goto).not.toHaveBeenCalled();
+    expect(failed.hashes()[1]).toBe('goal-one');
+    expect(failed.frames[1]!.goto).not.toHaveBeenCalled();
+    failed.ready(1);
+    expect(failed.frames[1]!.goto.mock.calls).toEqual([['goal-one']]);
+  });
+
+  it('an anchor under a heading whose id is outside the library\'s grammar opens at the anchor and sends no goto', async () => {
+    // Review 5001 G1: the bridge hands the arrival the library's own grammar. A 61-word heading slugs past its 256 characters, so
+    // the frame would seed that hash as none; the anchor opens as before, and nothing is flashed.
+    const words = Array.from({ length: 61 }, (_, i) => `word${i}`).join(' ');
+    const b = await bridge({ html: htmlOf(`## ${words}\n<!-- id:g-long -->\n\nText.\n`), hash: 'g-long' });
+    expect(b.hashes()).toEqual(['g-long']);
+    b.ready(0);
+    expect(b.frames[0]!.goto).not.toHaveBeenCalled();
   });
 });
 

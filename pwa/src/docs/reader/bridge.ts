@@ -60,7 +60,9 @@
 // heading opens at the heading, and the place it opens at is flashed, by the frame's `goto(id)` with no `from`, at THAT frame's
 // `ready`, before any held command. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
 // swap carries it to the frame the swap opens (the old frame is sent nothing), and a frame replaced before its `ready` hands its
-// opening, flash included, to the frame that replaces it. A frame that opens with no hash flashes nothing.
+// opening, flash included, to the frame that replaces it, and is sent nothing. A frame still showing at its `ready` is flashed
+// even when its replacement is already asked for (a remount whose texts load after that `ready`): the replacement then opens with
+// no hash (review 5001 A2). A frame that opens with no hash flashes nothing.
 //
 // `mountReader` remounts for `openAt` (a link to this very page, spelled with its file name): the old frame is
 // destroyed and the same document is mounted again at the anchor, through the same mount function and adapters. The

@@ -129,13 +129,26 @@ async function openPage(width: Width, doc: string, fragment: string, o: { noWork
   return app;
 }
 
+/** The content of the reader frame that is there once its document shows. A frame replaced between the locate and the read
+ *  (an iframe with no content yet, or one detached while it is waited on) is located again, until one stands (review 5001). */
 async function readerFrame(page: Page, scope: string): Promise<Frame> {
   const loc = page.locator(`${scope} .docs-reader iframe`.trim()).first();
-  await loc.waitFor({ timeout: 90_000 });
-  const frame = await (await loc.elementHandle())?.contentFrame();
-  if (!frame) throw new Error('the reader frame is absent');
-  await frame.waitForFunction(() => document.querySelector('h1, h2') !== null, undefined, { timeout: 90_000 });
-  return frame;
+  const deadline = Date.now() + 90_000;
+  let last: unknown = null;
+  while (Date.now() < deadline) {
+    try {
+      await loc.waitFor({ timeout: Math.max(1, deadline - Date.now()) });
+      const frame = await (await loc.elementHandle({ timeout: 5_000 }))?.contentFrame();
+      if (frame && !frame.isDetached()) {
+        await frame.waitForFunction(() => document.querySelector('h1, h2') !== null, undefined, { timeout: 5_000 });
+        if (!frame.isDetached()) return frame;
+      }
+    } catch (error) {
+      last = error;
+    }
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`the reader frame is absent: ${String(last)}`);
 }
 
 interface Sample {
