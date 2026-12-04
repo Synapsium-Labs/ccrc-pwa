@@ -609,7 +609,9 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
       }
       const r = coord.setConsent(deps.journal, { write: v, actor, at: deps.clock.wall() });
       if (!r.ok) return writerRefusal(reply, r);
-      if (!r.changed) return { ok: true, changed: false, state: v.state };
+      // The writer wrote nothing: the journal answered row-only and no consent row stands (review 4831 F2). The consent still reads
+      // unconfirmed, so the answer says that and that nothing was recorded, never the already-off arm's `off` (review 4869 A1).
+      if (!r.changed) return { ok: true, changed: false, state: 'unconfirmed', recorded: false };
       return { ok: true, changed: true, state: v.state, journalled: r.journalled };
     });
   });
