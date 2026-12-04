@@ -534,5 +534,8 @@
   "server/src/coord/overlordAutoStart.ts#autoStartMayAskProbe": 1,
   "server/src/coord/overlordAutoStart.ts#autoStartActOf": 1,
   "server/src/coord/overlordAutoStart.ts#autoStartIntentOf": 1,
-  "server/src/coord/overlordAutoStart.ts#autoStartItemOf": 1
+  "server/src/coord/overlordAutoStart.ts#autoStartItemOf": 1,
+  "server/src/coord/overlordAutoStart.ts#goLiveConsentVerdict": 1,
+  "server/src/coord/overlordReadiness.ts#readinessStartOf": 1,
+  "server/src/coord/overlordReadiness.ts#startHoldsRestart": 1
 }
