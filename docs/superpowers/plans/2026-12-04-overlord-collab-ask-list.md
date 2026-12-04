@@ -115,9 +115,8 @@ Each task is red-first. Its test goes red when the guard it pins is removed, and
   tracked text of `ccd/`, `server/src`, `pwa/src`, `shared/` and `docs/` but `shared/overlord.ts` and the spec. It
   fails if any is found. A fixture case plants N4's text in a skill-shaped string and expects the red.
 - [ ] **Build.**
-  - `OVERLORD_CLASS_MAP` gains `O7: 'a costly preference that cannot be inferred'` and
-    `O8: 'a choice the operator reserved'`.
-  - O1's text becomes `'irreversible or outward-facing, or deletes or overwrites someone else's work'`.
+  - `OVERLORD_CLASS_MAP` gains O7 and O8, with §4.2's texts (a costly preference; a reserved choice).
+  - O1's text is widened as §4.2 says, to name another's work.
   - `CLASS_COVERS` gains `O7: []` and `O8: []`.
   - `NOT_AN_ASK_MAP` holds N1 to N8, §4.2's table word for word. Beside it go `NOT_AN_ASK_CODES` and `isNotAnAskCode`.
   - `STATED_CLASSES` (`Exclude<OverlordClass, 'unknown'>[]`) and `isStatedClass` are derived from the map.
