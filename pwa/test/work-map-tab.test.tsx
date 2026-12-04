@@ -1,26 +1,34 @@
-// The Work card (programme work map WM3, D-8806; spec 2026-11-16 §5 and §5.1; R129: a stage is a phase; R130: phases lead).
-// The card takes the server's answer as a prop and draws it: it reads no store and no route, and decides nothing, so every case
-// hands it a `WorkAnswer` of its own. Neutral names only (`prog-a`, `Epic A`): the repository is public. Time is faked at Date
-// alone, so no query or event here waits on a timer.
+// The Work map tab (desktop polish wave 234; spec 2026-12-03 §3), which grew out of the Work card (programme work map WM3, D-8806;
+// spec 2026-11-16 §5 and §5.1; R129: a stage is a phase; R130: phases lead). Every Work card case moved here when the card's file
+// became the tab's: a case of a fact the tab still draws pins it in the tab; the card's epic strip became the tree's epic rows, its
+// phase blocks the phase rows, and its segmented bar and folded "Done when" moved to the goals panel (their cases are in the goals
+// panel's tests and in `work-tree.test.ts`'s `progressOf`). The tab takes the read as a prop and draws it: it reads no store and no
+// route, and decides nothing. Neutral names only (`prog-a`, `Epic A`): the repository is public. Time is faked at Date alone, so no
+// query or event here waits on a timer; the fold memory is cleared before each case.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { WORK_APART_GROUPS, WORK_COUNTED_GROUPS, WORK_GROUPS, WORK_STATUSES, type WorkEpicView, type WorkGroup, type WorkItemView, type WorkMapView, type WorkPhaseView, type WorkStatus } from '../../shared/plan';
-import { WorkCard } from '../src/ledgers/WorkCard';
+import type { CheckpointView, EpicView, PlanView, TicketView } from '../../shared/plan';
+import { WorkMapTab } from '../src/ledgers/WorkMapTab';
+import { GHOST_ANCHOR } from '../src/lib/ghostAnchor';
+import type { RunFact } from '../src/ledgers/workTree';
 import type { WorkCardAnswer } from '../src/ledgers/workMapWords';
+import type { WorkMapRead } from '../src/ledgers/workRead';
+import { rememberFold } from '../src/ledgers/workTreeFolds';
 import {
-  NOTES, carriedWords, carriedTargetsOf, checkpointFacts, doneWhenLine, epicChip, foldLabel, headline, initiativeNote, outstandingLine, phaseLine, sourceLine, statusWord,
+  NOTES, carriedWords, carriedTargetsOf, foldLabel, headline, initiativeNote, outstandingLine, phaseLine, sourceLine, statusWord,
   readFailedNote, unreadableNote, untitledWords, wholeEpicLine,
 } from '../src/ledgers/workMapWords';
-import { effectiveValue, stripComments } from './cssRule';
+import { declaredValues, effectiveValue, stripComments } from './cssRule';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 const DAY_ONE = Date.UTC(2026, 10, 2, 12);   // 2026-11-02
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); localStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const zero = (over: Partial<Record<WorkGroup, number>> = {}): Record<WorkGroup, number> =>
@@ -52,8 +60,21 @@ const view = (over: Partial<WorkMapView> = {}): WorkMapView => ({
 const runHref = (id: number): string => `/runs/${id}`;
 const itemHref = (id: number): string | null => (id === 404 ? null : `/waiting/${id}`);
 const epicHref = (key: string): string => `/programmes/prog-a/epics/${key}`;
-function draw(work: WorkCardAnswer, readAt = NOW - MIN, withEpicHref = false) {
-  return render(<WorkCard work={work} readAt={readAt} runHref={runHref} itemHref={itemHref} epicHref={withEpicHref ? epicHref : undefined} />);
+const NO_RUNS: ReadonlyMap<number, RunFact> = new Map();
+function draw(work: WorkCardAnswer, readAt = NOW - MIN, withEpicHref = false, plan: PlanView | null = null, runs = NO_RUNS) {
+  return render(
+    <WorkMapTab slug="prog-a" read={{ state: 'card', answer: work, readAt, plan }} runs={runs} runHref={runHref} itemHref={itemHref}
+      epicHref={withEpicHref ? epicHref : () => null} goals={() => null} />,
+  );
+}
+
+/** Opens every folded row (phases, epics, checkpoints, done folds), outermost first, until none is folded. */
+function openAll(container: HTMLElement): void {
+  for (let pass = 0; pass < 10; pass++) {
+    const shut = [...container.querySelectorAll<HTMLElement>('button[aria-expanded="false"]')];
+    if (shut.length === 0) return;
+    for (const b of shut) fireEvent.click(b);
+  }
 }
 
 /** A phased plan: phase 1 finished, phase 2 holds an outstanding ticket and one carried to phase 3, phase 3 takes epic B whole. */
@@ -138,6 +159,7 @@ describe('the plan states of spec 5.1', () => {
     }));
     expect(container.querySelector('.wk-headline')?.textContent).toBe('Plan abandoned on 2026-11-02: scope changed · 1 done · 2 left open');
     expect(container.querySelector('.wk-outstanding')).toBeNull();
+    openAll(container);   // the epic's counted work is all done, so its row starts folded
     expect(screen.getAllByText('left open').length).toBeGreaterThan(0);
   });
 
@@ -149,12 +171,48 @@ describe('the plan states of spec 5.1', () => {
     expect(container.querySelector('.wk-outstanding')).toBeNull();
   });
 
-  it('an ended plan\'s bar shows its left-open work, so it is never all done (D-8806 bar-shows-left-open)', () => {
-    const { container } = draw(view({
-      source: 'ended', end: { outcome: 'abandoned', why: null, at: DAY_ONE }, counts: zero({ done: 1, 'left-open': 3 }),
-      items: [item('t-1', 'done'), item('t-2', 'left-open')], epics: [epic(EPIC_A, { done: 1, total: 1, items: ['t-1', 't-2'] })],
-    }));
-    expect([...container.querySelectorAll('.wk-seg')].map((el) => el.getAttribute('data-group'))).toEqual(['done', 'left-open']);
+  it('an ended plan\'s Tickets figure counts its left-open work, so it is never all done (D-8806 bar-shows-left-open; the bar is the goals panel\'s now)', () => {
+    let seen: unknown = 'not called';
+    render(
+      <WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null}
+        read={{ state: 'card', readAt: NOW - MIN, plan: null, answer: view({
+          source: 'ended', end: { outcome: 'abandoned', why: null, at: DAY_ONE }, counts: zero({ done: 1, 'left-open': 3 }),
+          items: [item('t-1', 'done'), item('t-2', 'left-open')], epics: [epic(EPIC_A, { done: 1, total: 1, items: ['t-1', 't-2'] })],
+        }) }}
+        goals={(f) => { seen = f?.progress?.tickets; return null; }} />,
+    );
+    expect(seen).toEqual({ done: 1, total: 4 });
+  });
+
+  it('the goals slot is handed null while no view is held, and the documents slot is drawn empty below it', () => {
+    let seen: unknown = 'not called';
+    const { container } = render(
+      <WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null} read={{ state: 'absent' }}
+        goals={(f) => { seen = f; return <p data-testid="goals">goals</p>; }} />,
+    );
+    expect(seen).toBeNull();
+    const slot = container.querySelector('[data-slot="programme-documents"]') as HTMLElement;
+    expect(slot.textContent).toBe('');
+    expect(screen.getByTestId('goals').compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('The work map needs a newer server.')).toBeTruthy();
+  });
+
+  it('the goals slot is told where the definition of done comes from: still reading, an older server, a failed read, a plan with no list, or the plan\'s list (review 4952 F2)', () => {
+    const seen: unknown[] = [];
+    const tab = (read: WorkMapRead): void => {
+      render(<WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null} read={read}
+        goals={(_f, source) => { seen.push(source); return null; }} />);
+      cleanup();
+    };
+    tab({ state: 'reading' });
+    tab({ state: 'absent' });
+    tab({ state: 'card', answer: { readFailed: 'plan-store-down' }, readAt: NOW, plan: null });
+    tab({ state: 'card', answer: { unreadable: 'read-failed' }, readAt: NOW, plan: null });
+    tab({ state: 'card', answer: view({ doneWhen: [] }), readAt: NOW, plan: null });
+    tab({ state: 'card', answer: phased(), readAt: NOW, plan: null });
+    // A failed re-read over a held view still draws that view's list.
+    tab({ state: 'card', answer: { readFailed: 'plan-store-down', last: phased() }, readAt: NOW, plan: null });
+    expect(seen).toEqual(['reading', 'absent', 'failed', 'failed', 'none', 'drawn', 'drawn']);
   });
 
   it('an ended plan words the left-open status WM2 sends for a ticket marked done whose evidence does not verify, and draws no outstanding line', () => {
@@ -193,7 +251,10 @@ describe('the plan states of spec 5.1', () => {
     const t = item('t-1', 'not-started');
     draw(view({ counts: zero({ 'not-started': 1 }), items: [t], epics: [epic(EPIC_A, { total: 1, items: ['t-1'], checkpointsTotal: 2, checkpointsMet: 1 })] }));
     expect(screen.getByText('No phases declared: grouped by epic')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /Epic A/ })).toBeTruthy();
+    // The epic is a top-level row of the tree (its fold head), open since its work is outstanding, its ticket under it.
+    const head = screen.getByRole('button', { name: /Epic A/ });
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(head.closest('[data-epic="epic-a"]')?.querySelector('[data-ticket="t-1"]')).not.toBeNull();
     expect(screen.getByText('Ticket t-1')).toBeTruthy();
   });
 
@@ -212,15 +273,18 @@ describe('the plan states of spec 5.1', () => {
 describe('the phases', () => {
   it('a finished phase is one line with its date', () => {
     const { container } = draw(phased());
-    const first = container.querySelector('[data-phase="p1"]');
-    expect(first?.querySelector('summary')?.textContent).toMatch(/Phase 1.*Phase title 1.*finished 2026-11-02/);
-    expect(first?.hasAttribute('open')).toBe(false);
+    const first = container.querySelector('[data-phase="p1"]') as HTMLElement;
+    const fold = first.querySelector('button[aria-expanded]') as HTMLElement;
+    expect(fold.textContent).toMatch(/Phase 1.*Phase title 1.*finished 2026-11-02/);
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(first.querySelector('[data-ticket]')).toBeNull();   // a folded row renders nothing below its head
   });
 
-  it('a finished phase keeps a heading inside its summary, so a heading list reaches it (review 2873 F13)', () => {
+  it('every phase keeps a heading around its fold, so a heading list reaches it (review 2873 F13)', () => {
     const { container } = draw(phased());
-    const h = container.querySelector('[data-phase="p1"] > summary h3');
+    const h = container.querySelector('[data-phase="p1"] h3');
     expect(h?.textContent).toMatch(/Phase 1.*Phase title 1/);
+    expect(h?.querySelector('button[aria-expanded]')).not.toBeNull();
     expect(container.querySelectorAll('h3').length).toBeGreaterThanOrEqual(3);
   });
 
@@ -266,17 +330,18 @@ describe('the phases', () => {
     const v = phased();
     v.phases[0] = { ...v.phases[0]!, finish: { at: 'unknown' } };
     const { container } = draw(v);
-    expect(container.querySelector('[data-phase="p1"] summary')?.textContent).toMatch(/finished, date unknown/);
+    expect(container.querySelector('[data-phase="p1"] button[aria-expanded]')?.textContent).toMatch(/finished, date unknown/);
   });
 
-  it('phases lead: the phases come in order before the not-in-phase group and the Done when line', () => {
+  it('phases lead: the phases come in order before the not-in-phase group (the definition of done is the goals panel\'s now)', () => {
     const v = phased();
     v.notInPhase = ['t-5'];
     v.items.push(item('t-5', 'not-started', { epic: EPIC_B }));
     v.counts = zero({ done: 1, 'in-progress': 1, 'waiting-on-you': 1, 'not-started': 2 });
     const { container } = draw(v);
-    const order = [...container.querySelectorAll('[data-phase], .wk-nophase, .wk-donewhen')].map((el) => el.getAttribute('data-phase') ?? el.className);
-    expect(order).toEqual(['p1', 'p2', 'p3', 'wk-nophase', 'wk-donewhen']);
+    const order = [...container.querySelectorAll('[data-phase], .wk-nophase')].map((el) => el.getAttribute('data-phase') ?? 'wk-nophase');
+    expect(order).toEqual(['p1', 'p2', 'p3', 'wk-nophase']);
+    expect(container.querySelector('.wk-donewhen')).toBeNull();
     expect(screen.getByText('Not in a phase')).toBeTruthy();
   });
 
@@ -291,16 +356,20 @@ describe('the phases', () => {
     v.items.push(...more);
     v.phases[1] = { ...v.phases[1]!, items: [...v.phases[1]!.items, 't-6', 't-7', 't-8'], counts: zero({ 'in-progress': 1, done: 3 }) };
     const { container } = draw(v);
-    const fold = container.querySelector('[data-phase="p2"] details.wk-done');
-    expect(fold?.querySelector('summary')?.textContent).toBe('3 done');
-    expect(fold?.hasAttribute('open')).toBe(false);
+    const fold = container.querySelector('[data-phase="p2"] .wk-done') as HTMLElement;
+    const head = fold.querySelector('button[aria-expanded]') as HTMLElement;
+    expect(head.textContent).toBe('▸3 done');
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.querySelector('[data-ticket]')).toBeNull();   // nothing is rendered until it opens
+    fireEvent.click(head);
+    expect([...fold.querySelectorAll('[data-ticket]')].map((el) => el.getAttribute('data-ticket'))).toEqual(['t-6', 't-7', 't-8']);
   });
 
-  it('each ticket shows its epic', () => {
+  it('each ticket sits under its epic\'s row (the card\'s epic tag became the tree\'s level)', () => {
     const { container } = draw(phased());
-    const row = container.querySelector('[data-ticket="t-2"]');
-    expect(within(row as HTMLElement).getByText('Epic A')).toBeTruthy();
-    expect(within(container.querySelector('[data-phase="p3"] [data-ticket="t-4"]') as HTMLElement).getByText('Epic B')).toBeTruthy();
+    expect(container.querySelector('[data-phase="p2"] [data-epic="epic-a"] [data-ticket="t-2"]')).not.toBeNull();
+    expect(container.querySelector('[data-phase="p3"] [data-epic="epic-b"] [data-ticket="t-4"]')).not.toBeNull();
+    expect(container.querySelector('[data-phase="p3"] [data-epic="epic-b"] .pw-title')?.textContent).toBe('Epic B');
   });
 
   it('a carried ticket reads carried to its later phase and from its earlier one', () => {
@@ -352,67 +421,195 @@ describe('the phases', () => {
   });
 });
 
-describe('the epic strip', () => {
-  it('a chip filters to its epic, shows its checkpoints, and a second tap clears it', () => {
+describe('the epic rows (the card\'s epic strip became the tree\'s epic level)', () => {
+  it('a text filter keeps its epic\'s rows, hides a phase with nothing of it, and Clear brings everything back', () => {
     const { container } = draw(phased(), NOW - MIN, true);
-    const chip = screen.getByRole('button', { name: /Epic A/ });
-    expect(chip.getAttribute('aria-pressed')).toBe('false');
     expect(container.querySelector('[data-ticket="t-4"]')).not.toBeNull();
-    fireEvent.click(chip);
-    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by key or title' }), { target: { value: 'Epic A' } });
     expect(container.querySelector('[data-ticket="t-4"]')).toBeNull();
     expect(container.querySelector('[data-ticket="t-2"]')).not.toBeNull();
     expect(container.querySelector('[data-phase="p3"]')).toBeNull();   // a phase with nothing of the epic is hidden
-    const cps = screen.getByRole('group', { name: /Checkpoints of Epic A/ });
-    expect(within(cps).getByText('Guide accepted')).toBeTruthy();
-    expect(within(cps).getByText(/acceptance/)).toBeTruthy();
-    expect(within(cps).getByText(/met 2026-11-02/)).toBeTruthy();
-    expect(within(cps).getByText(/PR #88/)).toBeTruthy();
-    expect(within(cps).getByText('Operator switches it on')).toBeTruthy();
-    expect(within(cps).getByRole('link', { name: 'Open the epic' }).getAttribute('href')).toBe('/programmes/prog-a/epics/epic-a');
-    fireEvent.click(chip);
-    expect(chip.getAttribute('aria-pressed')).toBe('false');
-    expect(screen.queryByRole('group', { name: /Checkpoints of/ })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by key or title' }), { target: { value: 'nothing like it' } });
+    expect(screen.getByRole('status').textContent).toMatch(/^Nothing matches this filter/);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(container.querySelector('[data-ticket="t-4"]')).not.toBeNull();
   });
 
-  it('a chip reads its title, its count and its checkpoints', () => {
-    draw(phased());
-    const chip = screen.getByRole('button', { name: /Epic A/ });
-    expect(chip.textContent).toContain('1 of 2 · ◇ 1 of 2');
+  it('an epic row draws its checkpoints under it: title, kind, state, when met with the exact time on hover, and the evidence', () => {
+    const { container } = draw(phased(), NOW - MIN, true);
+    openAll(container);
+    const a = container.querySelector('[data-phase="p1"] [data-epic="epic-a"]') as HTMLElement;
+    const met = a.querySelector('[data-checkpoint="c-1"]') as HTMLElement;
+    expect(within(met).getByText('Guide accepted')).toBeTruthy();
+    expect(within(met).getByText(/acceptance/)).toBeTruthy();
+    expect(within(met).getByText('met')).toBeTruthy();
+    const when = met.querySelector('.pw-right') as HTMLElement;
+    expect(when.textContent).toMatch(/^met \S+ ago$/);
+    expect(when.getAttribute('title')).toBe('2026-11-02 12:00 UTC');
+    expect(within(met).getByText(/PR #88/)).toBeTruthy();
+    expect(container.querySelector('[data-checkpoint="c-2"]')?.textContent).toContain('Operator switches it on');
+    expect(within(a).getByRole('link', { name: 'Open the epic' }).getAttribute('href')).toBe('/programmes/prog-a/epics/epic-a');
   });
 
-  it('without epicHref the checkpoint row draws no epic link', () => {
-    draw(phased());
-    fireEvent.click(screen.getByRole('button', { name: /Epic A/ }));
+  it('an epic row reads its key, its title and, on the right, its small bar and done over total', () => {
+    const { container } = draw(phased());
+    const row = container.querySelector('[data-phase="p2"] [data-epic="epic-a"]') as HTMLElement;
+    expect(row.querySelector('.pw-key')?.textContent).toBe('epic-a');
+    expect(row.querySelector('.pw-title')?.textContent).toBe('Epic A');
+    expect(row.querySelector('.pw-figures')?.textContent).toBe('1/2 done');
+    expect((row.querySelector('.pw-minifill') as HTMLElement).style.inlineSize).toBe('50%');
+  });
+
+  it('an epic row in a phase its work was carried into reads where from; in the phase it left, nothing (spec §3.2, review 4952 C4)', () => {
+    const { container } = draw(phased());
+    expect(container.querySelector('[data-phase="p3"] [data-epic="epic-b"] .pw-sub')?.textContent).toContain('carried from phase 2');
+    expect(container.querySelector('[data-phase="p2"] [data-epic="epic-b"] .pw-sub')?.textContent ?? '').not.toContain('carried from');
+  });
+
+  it('without an epic page the epic row draws no epic link', () => {
+    const { container } = draw(phased());
+    openAll(container);
     expect(screen.queryByRole('link', { name: 'Open the epic' })).toBeNull();
+  });
+
+  it('while a filter is on every fold row is disabled: a tap neither folds it nor writes the fold memory, and clearing the filter leaves every row as the operator left it (review 4952 F4)', () => {
+    // A ticket of epic A outside every phase too, so the "Not in a phase" head is among the heads a filter disables.
+    const v = phased();
+    v.items.push(item('t-5', 'not-started', { phases: [] }));
+    v.notInPhase = ['t-5'];
+    v.epics[0] = { ...v.epics[0]!, items: [...v.epics[0]!.items, 't-5'] };
+    const { container } = draw(v);
+    const search = () => screen.getByRole('searchbox', { name: 'Filter by key or title' });
+    const epicHead = () => container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]') as HTMLElement;
+    const phaseHead = () => container.querySelector('[data-phase="p2"] button[aria-expanded]') as HTMLElement;
+    fireEvent.click(epicHead());   // the operator folds epic A; phase 2 stays open as the tree opened it
+    expect(epicHead().getAttribute('aria-expanded')).toBe('false');
+    expect(phaseHead().getAttribute('aria-expanded')).toBe('true');
+    const stored = JSON.stringify(Object.entries(localStorage));
+    fireEvent.change(search(), { target: { value: 'Epic A' } });
+    const heads = [...container.querySelectorAll<HTMLElement>('button[aria-expanded]')];
+    expect(heads.length).toBeGreaterThan(1);
+    expect(heads.map((h) => h.getAttribute('data-fold')), 'the Not in a phase head is among them').toContain('group:not-in-phase');
+    for (const h of heads) {
+      expect(h.getAttribute('aria-disabled'), h.textContent ?? '').toBe('true');
+      expect(h.getAttribute('aria-expanded'), h.textContent ?? '').toBe('true');
+    }
+    // A tap on every head, each one: nothing folds and nothing is written.
+    for (const h of heads) fireEvent.click(h);
+    for (const h of container.querySelectorAll<HTMLElement>('button[aria-expanded]')) expect(h.getAttribute('aria-expanded'), h.textContent ?? '').toBe('true');
+    expect(epicHead().getAttribute('aria-expanded')).toBe('true');
+    expect(phaseHead().getAttribute('aria-expanded')).toBe('true');
+    expect(JSON.stringify(Object.entries(localStorage))).toBe(stored);
+    fireEvent.change(search(), { target: { value: '' } });
+    expect(epicHead().getAttribute('aria-expanded')).toBe('false');
+    expect(phaseHead().getAttribute('aria-expanded')).toBe('true');
+    expect(epicHead().hasAttribute('aria-disabled')).toBe(false);
+    expect(phaseHead().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('a fold head names its region in aria-controls only while that region is drawn (review 4952 C7)', () => {
+    const { container } = draw(phased());
+    const heads = [...container.querySelectorAll<HTMLElement>('button[aria-expanded]')];
+    expect(heads.some((h) => h.getAttribute('aria-expanded') === 'false'), 'the tree opens with a folded row').toBe(true);
+    for (const h of heads) {
+      const controls = h.getAttribute('aria-controls');
+      if (h.getAttribute('aria-expanded') === 'true') {
+        expect(controls, h.textContent ?? '').not.toBeNull();
+        expect(container.querySelector(`[id="${controls}"]`), `${h.textContent}: names a drawn region`).not.toBeNull();
+      } else {
+        expect(controls, `${h.textContent}: folded, so it names nothing`).toBeNull();
+      }
+    }
+  });
+
+  it('a filter opens every level above a match, whatever the operator folded: phase, epic, checkpoint and Not in a phase (review 4952 F6)', () => {
+    const v = phased();
+    v.items.push(item('t-5', 'not-started', { phases: [] }));
+    v.notInPhase = ['t-5'];
+    v.epics[0] = { ...v.epics[0]!, items: [...v.epics[0]!.items, 't-5'] };
+    const { container } = draw(v, NOW - MIN, false, joinedPlan());
+    openAll(container);
+    // Fold every row, innermost first, so the operator's memory holds each one folded.
+    for (const h of [...container.querySelectorAll<HTMLElement>('button[aria-expanded="true"]')].reverse()) fireEvent.click(h);
+    expect(container.querySelector('button[aria-expanded="true"]')).toBeNull();
+    expect(container.querySelector('[data-ticket="t-1"]')).toBeNull();
+    expect(container.querySelector('[data-ticket="t-5"]')).toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Filter by key or title' });
+    fireEvent.change(search, { target: { value: 't-1' } });
+    expect(container.querySelector('[data-phase="p1"] [data-epic="epic-a"] [data-checkpoint="c-1"] [data-ticket="t-1"]')).not.toBeNull();
+    fireEvent.change(search, { target: { value: 't-5' } });
+    expect(container.querySelector('[data-row="group:not-in-phase"] [data-epic="epic-a"] [data-ticket="t-5"]')).not.toBeNull();
+  });
+
+  it('a fold the store refuses to save still folds for the visit, through later renders, and a later visit opens as the tree would (review 4952 C6)', () => {
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    const { container } = draw(phased());
+    const head = () => container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]') as HTMLElement;
+    fireEvent.click(head());
+    expect(refuse).toHaveBeenCalled();
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    // A later render (a filter typed and cleared) keeps the fold the visit holds.
+    const search = screen.getByRole('searchbox', { name: 'Filter by key or title' });
+    fireEvent.change(search, { target: { value: 't-' } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    refuse.mockRestore();
+    cleanup();
+    const again = draw(phased());
+    expect(again.container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a stored fold for a row the tree no longer holds changes nothing drawn (review 4952 C6)', () => {
+    const state = (c: HTMLElement): string[] => [...c.querySelectorAll<HTMLElement>('button[aria-expanded]')].map((b) => `${b.getAttribute('data-fold')}=${b.getAttribute('aria-expanded')}`);
+    const plain = state(draw(phased()).container);
+    cleanup();
+    expect(rememberFold('prog-a', 'phase:gone', false)).toBe(true);
+    expect(rememberFold('prog-a', 'epic:p9:epic-z', true)).toBe(true);
+    expect(rememberFold('prog-a', 'cp:p1:epic-a:c-9', false)).toBe(true);
+    expect(state(draw(phased()).container)).toEqual(plain);
+  });
+
+  it('an epic fold is remembered for the programme, and a later visit opens it as left', () => {
+    const { container } = draw(phased());
+    const head = () => container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]') as HTMLElement;
+    expect(head().getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(head());
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    cleanup();
+    const again = draw(phased());
+    expect(again.container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
 describe('Done when, Linear and initiatives', () => {
-  it('Done when counts the proved entries', () => {
-    const { container } = draw(phased());
-    const fold = container.querySelector('details.wk-donewhen') as HTMLElement;
-    expect(fold.querySelector('summary')?.textContent).toBe('Done when · 1 of 3 proved');
-    expect(within(fold).getByText(/The card shows the plan/).closest('li')?.querySelector('.wk-proved')?.textContent).toBe('proved');
-    expect(within(fold).getByText(/Plans are declared/).closest('li')?.querySelector('.wk-proved')?.textContent).toBe('not proved');
+  it('the definition of done is handed to the goals panel whole, and the tab draws none of it', () => {
+    let seen: unknown = 'not called';
+    const { container } = render(
+      <WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null}
+        read={{ state: 'card', readAt: NOW - MIN, plan: null, answer: phased() }} goals={(f) => { seen = f?.doneWhen; return null; }} />,
+    );
+    expect(seen).toEqual(phased().doneWhen);
+    expect(container.querySelector('.wk-donewhen')).toBeNull();
+    expect(container.textContent).not.toContain('The card shows the plan');
   });
 
   it('no url draws no Open in Linear', () => {
     const v = phased();
     v.epics = v.epics.map((e) => ({ ...e, url: null }));
-    draw(v);
-    fireEvent.click(screen.getByRole('button', { name: /Epic A/ }));
+    const { container } = draw(v);
+    openAll(container);
     expect(screen.queryByText('Open in Linear')).toBeNull();
   });
 
-  it('a url draws Open in Linear, on the epic chip row and once for each initiative', () => {
+  it('a url draws Open in Linear on the epic\'s row wherever it is drawn, and once for each initiative', () => {
     const v = phased();
     v.initiatives = [{ workspaceId: 'ws-a', url: 'https://linear.example/i/a', state: 'bound' }, { workspaceId: 'ws-b', url: 'https://linear.example/i/b', state: 'bound' }];
-    draw(v);
-    expect(screen.getAllByRole('link', { name: /Open in Linear/ })).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: /Epic A/ }));
-    expect(screen.getAllByRole('link', { name: /Open in Linear/ })).toHaveLength(3);
+    const { container } = draw(v);
+    expect(container.querySelectorAll('.wk-initiative a')).toHaveLength(2);
+    // Epic A is drawn in phase 2 (open) and phase 1 (finished, folded until opened).
+    expect(container.querySelectorAll('[data-epic="epic-a"] .pw-sub a[href="https://linear.example/epic-a"]')).toHaveLength(1);
+    openAll(container);
+    expect(container.querySelectorAll('[data-epic="epic-a"] .pw-sub a[href="https://linear.example/epic-a"]')).toHaveLength(2);
   });
 
   it('an initiative not bound yet draws no line and no note', () => {
@@ -433,11 +630,27 @@ describe('Done when, Linear and initiatives', () => {
 });
 
 describe('a row and its facts', () => {
-  it('a run link opens the run', () => {
+  it('a run pill opens the run: its wave, number and word from what the screen holds, or its number alone', () => {
     const { container } = draw(phased());
-    const a = within(container.querySelector('[data-ticket="t-2"]') as HTMLElement).getByRole('link', { name: 'Run #12' });
+    const a = within(container.querySelector('[data-ticket="t-2"]') as HTMLElement).getByRole('link', { name: '#12' });
     expect(a.getAttribute('href')).toBe('/runs/12');
     expect(container.querySelector('[data-ticket="t-2"]')?.textContent).toContain('moved 3m ago');
+    cleanup();
+    const held = draw(phased(), NOW - MIN, false, null, new Map([[12, { wave: 225, state: 'working', word: 'working' }]]));
+    const pill = within(held.container.querySelector('[data-ticket="t-2"]') as HTMLElement).getByRole('link', { name: 'W225 #12 working' });
+    expect(pill.getAttribute('href')).toBe('/runs/12');
+    expect(pill.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('accent');
+  });
+
+  it('a run pill is a stand-alone control: the ghost button on an anchor with its tap floor, never an inline text link, and a plain click moves within the app (review 4952 F5)', () => {
+    const { container } = draw(phased());
+    const pill = within(container.querySelector('[data-ticket="t-2"]') as HTMLElement).getByRole('link', { name: '#12' });
+    expect(pill.classList.contains('pw-run')).toBe(true);
+    for (const c of GHOST_ANCHOR.split(/\s+/)) expect(pill.classList.contains(c), c).toBe(true);
+    expect(pill.classList.contains('min-h-tap')).toBe(true);
+    fireEvent.click(pill);
+    expect(location.pathname).toBe('/runs/12');
+    history.replaceState(null, '', '/');
   });
 
   it('a run whose last move was not read draws no moved fact, and one with a move draws how long ago (review 2873 F4)', () => {
@@ -453,6 +666,7 @@ describe('a row and its facts', () => {
 
   it('a done ticket shows the date it was done', () => {
     const { container } = draw(phased());
+    openAll(container);   // phase 1 is finished, so it starts folded
     expect(container.querySelector('[data-ticket="t-1"]')?.textContent).toContain('done 2026-11-02');
   });
 
@@ -476,7 +690,8 @@ describe('a row and its facts', () => {
     v.items[2] = { ...v.items[2]!, lastFailedRunId: 31 };
     const { container } = draw(v);
     const row = container.querySelector('[data-phase="p3"] [data-ticket="t-3"]') as HTMLElement;
-    expect(within(row).getByRole('link', { name: 'last run failed' }).getAttribute('href')).toBe('/runs/31');
+    // The last failed run is a pill of its own, read as failed even when the screen holds no fact of that run.
+    expect(within(row).getByRole('link', { name: '#31 failed' }).getAttribute('href')).toBe('/runs/31');
   });
 
   it('a marked-done ticket shows its reason', () => {
@@ -498,6 +713,99 @@ describe('a row and its facts', () => {
     v.items[1] = { ...v.items[1]!, title: 'A'.repeat(400) };
     const { container } = draw(v);
     expect(container.querySelector('[data-ticket="t-2"] .wk-ticket-title')?.textContent).toHaveLength(400);
+  });
+});
+
+const ticket = (key: string, over: Partial<TicketView> = {}): TicketView => ({
+  key, kind: 'work', title: `Ticket ${key}`, project: 'project-a', checkpoint: null, source: 'plan' as TicketView['source'], state: 'open',
+  runId: null, identifier: null, url: null, sync: 'none', syncWord: null, ...over,
+});
+const cpv = (key: string, over: Partial<CheckpointView> = {}): CheckpointView => ({
+  key, title: `Checkpoint ${key}`, kind: 'acceptance', state: 'open', proves: [], metAt: null, evidence: null, url: null, sync: 'none', syncWord: null, ...over,
+});
+const pepic = (e: { key: string; title: string }, over: Partial<EpicView> = {}): EpicView => ({
+  ...e, summary: '', project: 'project-a', waves: [], state: 'active', url: null, sync: 'none', syncWord: null, checkpoints: [], tickets: [], ...over,
+});
+const planOf = (epics: EpicView[]): PlanView => ({ program: 'prog-a', planned: true, initiatives: [], epics, doneWhen: [] });
+/** The plan part for `phased()`: epic A's two checkpoints, t-1 and t-2 under c-1, epic B's two tickets in no checkpoint. */
+function joinedPlan(): PlanView {
+  return planOf([
+    pepic(EPIC_A, { waves: [224, 225, 226], checkpoints: [cpv('c-1'), cpv('c-2')], tickets: [
+      ticket('t-1', { checkpoint: 'c-1' }),
+      ticket('t-2', { checkpoint: 'c-1', identifier: 'ENG-12', url: 'https://linear.example/ENG-12', sync: 'failed', syncWord: 'rate limited' }),
+    ] }),
+    pepic(EPIC_B, { state: 'planned', project: 'project-b', tickets: [ticket('t-3'), ticket('t-4')] }),
+  ]);
+}
+
+describe('with the plan part joined (spec 2026-12-03 §3.2)', () => {
+  const joined = joinedPlan;
+
+  it('a ticket sits under the checkpoint it names, with its project, its Linear identifier and its sync', () => {
+    const { container } = draw(phased(), NOW - MIN, false, joined());
+    const cp = container.querySelector('[data-phase="p2"] [data-checkpoint="c-1"]') as HTMLElement;
+    const row = cp.querySelector('[data-ticket="t-2"]') as HTMLElement;
+    expect(row.querySelector('.pw-project')?.textContent).toBe('project-a');
+    expect(within(row).getByRole('link', { name: 'ENG-12' }).getAttribute('href')).toBe('https://linear.example/ENG-12');
+    expect(row.querySelector('.pw-sync')?.textContent).toBe('sync failed: rate limited');
+    // c-2 holds no ticket, so it is drawn once, under Epic A's first row (phase 1, finished, so folded until opened).
+    openAll(container);
+    expect(container.querySelectorAll('[data-checkpoint="c-2"]')).toHaveLength(1);
+    expect(container.querySelector('[data-phase="p1"] [data-checkpoint="c-2"]')).not.toBeNull();
+  });
+
+  it('an epic row reads its state, its project and its waves', () => {
+    const { container } = draw(phased(), NOW - MIN, false, joined());
+    const a = container.querySelector('[data-phase="p2"] [data-epic="epic-a"]') as HTMLElement;
+    expect(a.querySelector('.pw-head .pw-pill')?.textContent).toBe('active');
+    expect(a.querySelector('.pw-sub .pw-waves')?.textContent).toBe('W224–W226');
+    const b = container.querySelector('[data-phase="p3"] [data-epic="epic-b"]') as HTMLElement;
+    expect(b.querySelector('.pw-sub .pw-project')?.textContent).toBe('project-b');
+  });
+
+  it('the first started ticket is marked running, once, and scrolled into view on arrival', () => {
+    const scroll = vi.fn();
+    const was = HTMLElement.prototype.scrollIntoView;   // the setup stubs it on HTMLElement
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const { container } = draw(phased(), NOW - MIN, false, joined());
+      const running = [...container.querySelectorAll('[data-running="true"]')].map((el) => el.getAttribute('data-ticket'));
+      expect(running).toEqual(['t-2']);
+      expect(within(container.querySelector('[data-ticket="t-2"]') as HTMLElement).getByText('running')).toBeTruthy();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect((scroll.mock.contexts[0] as HTMLElement).getAttribute('data-ticket')).toBe('t-2');
+    } finally {
+      HTMLElement.prototype.scrollIntoView = was;
+    }
+  });
+
+  it('a re-read that moves the first started ticket does not scroll again: once per programme, on arrival', () => {
+    const scroll = vi.fn();
+    const was = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const first = phased();
+      const { rerender, container } = draw(first, NOW - MIN, false, joined());
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // t-2 finishes; t-4 (waiting on you) is the first started ticket now, so the running mark moves, and nothing scrolls.
+      const next = { ...first, items: first.items.map((i) => (i.key === 't-2' ? { ...i, status: 'done' as const, group: 'done' as const } : i)) };
+      rerender(
+        <WorkMapTab slug="prog-a" read={{ state: 'card', answer: next, readAt: NOW, plan: joined() }} runs={NO_RUNS} runHref={runHref} itemHref={itemHref}
+          epicHref={() => null} goals={() => null} />,
+      );
+      expect(container.querySelector('[data-running="true"]')?.getAttribute('data-ticket')).toBe('t-4');
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = was;
+    }
+  });
+
+  it('a ticket draws at most two run pills: its run and its last failed run', () => {
+    const v = phased();
+    v.items[1] = { ...v.items[1]!, lastFailedRunId: 11 };
+    const { container } = draw(v, NOW - MIN, false, joined());
+    const pills = [...(container.querySelector('[data-ticket="t-2"] .pw-pills') as HTMLElement).querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(pills).toEqual(['/runs/12', '/runs/11']);
   });
 });
 
@@ -542,9 +850,6 @@ describe('the words', () => {
     expect(carriedWords.from({ key: 'p-x', number: 2 })).toBe('from phase 2');
     expect(carriedWords.from({ key: 'p-x', number: null })).toBe('from phase p-x, dropped');
     expect(foldLabel(5)).toBe('5 done');
-    expect(epicChip(epic(EPIC_A, { done: 5, total: 9, checkpointsMet: 1, checkpointsTotal: 2 }))).toBe('5 of 9 · ◇ 1 of 2');
-    expect(epicChip(epic(EPIC_A, { done: 5, total: 9 }))).toBe('5 of 9');
-    expect(doneWhenLine([{ text: 'a', proved: true }, { text: 'b', proved: false }])).toBe('Done when · 1 of 2 proved');
     expect(wholeEpicLine([epic(EPIC_B, { checkpointsTotal: 2, checkpointsMet: 1 })])).toBe('takes on all of Epic B (◇ 1 of 2)');
     expect(phaseLine(phase('p', 2, { counts: zero({ done: 5, 'in-progress': 3 }), carried: 1 }), [3])).toBe('5 of 8 done · 1 carried to phase 3');
     expect(phaseLine(phase('p', 2, { finish: { at: DAY_ONE } }), [])).toBe('finished 2026-11-02');
@@ -595,7 +900,6 @@ describe('the words', () => {
     expect(untitledWords({ wave: null, runId: 9, key: 'run-9' })).toBe('Run #9');
     expect(untitledWords({ wave: 4, runId: 9, key: 'run-9' })).toBe('Wave 4');
     expect(untitledWords({ wave: null, runId: null, key: 'k' })).toBe('k');
-    expect(epicChip(epic(EPIC_A, { done: 1, total: 1, dropped: true }))).toBe('1 of 1 · dropped');
   });
 
   it('a day after the read reads in days', () => {
@@ -617,11 +921,40 @@ describe('the layout rows of the plan table', () => {
     // (21 + 16 + 120 + 224 = 381px at 16px a rem) is no less than the phone's 318 - 21 = 297px.
     const step = Number(/@container work \(min-width: (\d+)rem\)\s*\{[^@]*7\.5rem minmax/.exec(css)![1]);
     expect(step * 16 - 381, 'a title keeps its phone room at the three-column step').toBeGreaterThanOrEqual(297);
-    expect(effectiveValue(css, '.wk-card .wk-strip', 'flex-wrap')).toBe('wrap');
   });
   it('colours are tokens only', () => {
     const own = css.slice(css.indexOf('.wk-card'));
     expect(own).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+  });
+  const tree = stripComments(readFileSync(path.join(__dirname, '../src/ledgers/programmeWork.css'), 'utf8'));
+  it('the tree\'s own rules use tokens only, keep every control at the tap floor, and let every word wrap', () => {
+    expect(tree).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\b44px\b/);
+    for (const sel of ['.pw-map .pw-fold', '.pw-map .pw-segment', '.pw-map .pw-run', '.pw-map .pw-evidence > summary']) {
+      expect(effectiveValue(tree, sel, 'min-height'), sel).toBe('var(--tap-min)');
+    }
+    for (const sel of ['.pw-map .pw-fold', '.pw-map .pw-title', '.pw-map .pw-key', '.pw-map .pw-pill']) {
+      expect(effectiveValue(tree, sel, 'overflow-wrap'), sel).toBe('anywhere');
+    }
+    for (const sel of ['.pw-map .pw-fold', '.pw-map .pw-filter-text', '.pw-map .pw-epics']) {
+      expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('0');
+    }
+  });
+
+  it('the header, the tabs and the goals panel keep every control at the tap floor and every row wrapping', () => {
+    for (const sel of ['.ph-head .ph-counter', '.ph-head .ph-acts > button', '.ph-head .ph-picker', '.ph-picker-link', '.ph-tabs .ph-tab', '.pw-goals-strip .pw-goals-spec']) {
+      expect(effectiveValue(tree, sel, 'min-height'), sel).toBe('var(--tap-min)');
+    }
+    for (const sel of ['.ph-head .ph-name', '.ph-head .ph-bar', '.ph-head .ph-counters', '.ph-tabs', '.pw-goals-strip']) {
+      expect(effectiveValue(tree, sel, 'flex-wrap'), sel).toBe('wrap');
+      expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('0');
+    }
+    for (const sel of ['.ph-head .ph-slug', '.ph-picker-link', '.pw-goals-facts', '.pw-bar-label', '.pw-donewhen-item']) {
+      expect(effectiveValue(tree, sel, 'overflow-wrap'), sel).toBe('anywhere');
+    }
+    expect(effectiveValue(tree, '.ph-tabs .ph-tab[aria-selected=\'true\']', 'border-bottom-color')).toBe('var(--accent)');
+    // The plain fill is the accent, and a full bar's fill (a later, more specific rule) is the done colour.
+    expect(declaredValues(tree, '.pw-bar-fill', 'background')).toEqual(['var(--accent)', 'var(--status-done)']);
+    expect(effectiveValue(tree, '.pw-bar[data-full=\'true\'] .pw-bar-fill', 'background')).toBe('var(--status-done)');
   });
 });
 
@@ -645,28 +978,39 @@ describe('review 2891 F1: the pins the survivors needed', () => {
     expect(container.querySelector('.wk-headline')?.textContent).toBe('Plan abandoned on 2026-11-02 · 1 done');
   });
 
-  it('(c) an open checkpoint reads open, and a met one its date, kind and evidence, in their own rows', () => {
-    draw(phased());
-    fireEvent.click(screen.getByRole('button', { name: /Epic A/ }));
-    const cps = screen.getByRole('group', { name: /Checkpoints of Epic A/ });
-    const rows = [...cps.querySelectorAll('.wk-cp')].map((r) => r.querySelector('.wk-cp-facts')?.textContent);
-    expect(rows).toEqual(['acceptance · met 2026-11-02 · PR #88', 'operator act · open']);
+  it('(c) an open checkpoint reads open, and a met one its kind, its state, when it was met and its evidence, each in its own row', () => {
+    const { container } = draw(phased());
+    openAll(container);
+    // With no plan part no ticket names a checkpoint, so both are drawn once, under the epic's first row (phase 1), and nowhere else.
+    expect(container.querySelectorAll('[data-checkpoint="c-1"]')).toHaveLength(1);
+    const met = container.querySelector('[data-phase="p1"] [data-checkpoint="c-1"]') as HTMLElement;
+    const open = container.querySelector('[data-phase="p1"] [data-checkpoint="c-2"]') as HTMLElement;
+    expect([...met.querySelectorAll('.pw-kind, .pw-pill, .pw-evidence .wk-cp-facts')].map((el) => el.textContent)).toEqual(['met', 'acceptance', 'PR #88']);
+    expect(met.querySelector('.pw-right')?.getAttribute('title')).toBe('2026-11-02 12:00 UTC');
+    expect([...open.querySelectorAll('.pw-kind, .pw-pill')].map((el) => el.textContent)).toEqual(['open', 'operator act']);
+    expect(open.querySelector('.pw-right')).toBeNull();
+    expect(open.querySelector('.pw-evidence')).toBeNull();
   });
 
-  it('(d) a held filter naming an epic the view no longer holds filters nothing, and leaves no phase empty', () => {
+  it('(d) a held filter is applied to a re-read, and a re-read that leaves it nothing says so and offers Clear', () => {
     const { container, rerender } = draw(phased());
-    fireEvent.click(screen.getByRole('button', { name: /Epic B/ }));
-    expect(container.querySelector('[data-ticket="t-2"]')).toBeNull();
-    const gone = phased();
-    gone.epics = gone.epics.filter((e) => e.key !== 'epic-b');
-    rerender(<WorkCard work={gone} readAt={NOW - MIN} runHref={runHref} itemHref={itemHref} />);
-    expect(screen.queryByRole('button', { pressed: true })).toBeNull();
-    expect(container.querySelector('[data-ticket="t-2"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Waiting on you' }));
+    expect(screen.getByRole('button', { name: 'Waiting on you' }).getAttribute('aria-pressed')).toBe('true');
+    expect([...container.querySelectorAll('[data-ticket]')].map((el) => el.getAttribute('data-ticket'))).toEqual(['t-4']);
+    expect(container.querySelector('[data-phase="p2"]')).toBeNull();
+    const moved = phased();
+    moved.items[3] = { ...moved.items[3]!, status: 'working', group: 'in-progress' };
+    rerender(
+      <WorkMapTab slug="prog-a" read={{ state: 'card', answer: moved, readAt: NOW, plan: null }} runs={NO_RUNS} runHref={runHref}
+        itemHref={itemHref} epicHref={() => null} goals={() => null} />,
+    );
+    expect(container.querySelector('[data-ticket]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(container.querySelector('[data-phase="p2"]')).not.toBeNull();
     expect(container.querySelector('[data-phase="p1"]')).not.toBeNull();
   });
 
-  it('(d) a plan with no phases groups by epic, and a chip tap keeps that epic\'s group alone', () => {
+  it('(d) a plan with no phases groups by epic, and a text filter keeps that epic\'s group alone', () => {
     const t1 = item('t-1', 'working', { runId: 3 });
     const t2 = item('t-2', 'not-started', { epic: EPIC_B });
     const { container } = draw(view({
@@ -675,7 +1019,7 @@ describe('review 2891 F1: the pins the survivors needed', () => {
     }));
     expect([...container.querySelectorAll('[data-epic]')].map((e) => e.getAttribute('data-epic'))).toEqual(['epic-a', 'epic-b']);
     expect(screen.getByText(NOTES.noPhases)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Epic B/ }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by key or title' }), { target: { value: 'Epic B' } });
     expect([...container.querySelectorAll('[data-epic]')].map((e) => e.getAttribute('data-epic'))).toEqual(['epic-b']);
     expect(container.querySelector('[data-ticket="t-1"]')).toBeNull();
     expect(container.querySelector('[data-ticket="t-2"]')).not.toBeNull();
@@ -747,9 +1091,14 @@ describe('a word from a newer server reads as itself (review 2873 F15)', () => {
     expect(carriedWords.now('working')).toBe('now working');
   });
 
-  it('a checkpoint kind this build has no word for is written as the server wrote it', () => {
-    expect(checkpointFacts({ kind: 'new-kind' as never, state: 'open', metAt: null, evidence: null })).toBe('new-kind · open');
-    expect(checkpointFacts({ kind: 'operator-act', state: 'open', metAt: null, evidence: null })).toBe('operator act · open');
+  it('a checkpoint kind this build has no word for is written on its row as the server wrote it, a known one in its word', () => {
+    const v = phased();
+    const a = v.epics[0]!;
+    v.epics[0] = { ...a, checkpoints: [{ ...a.checkpoints[0]!, kind: 'new-kind' as never }, a.checkpoints[1]!] };
+    const { container } = draw(v);
+    openAll(container);
+    expect(container.querySelector('[data-checkpoint="c-1"] .pw-kind')?.textContent).toBe('new-kind');
+    expect(container.querySelector('[data-checkpoint="c-2"] .pw-kind')?.textContent).toBe('operator act');
   });
 
   it('an unreadable word this build has no phrase for is written as the server wrote it, on the note and on the card', () => {

@@ -581,6 +581,8 @@ describe('ROUTES and the ladder, both ways', () => {
       expect(within(detail).getByRole('heading', { level: 1, name: 'prog-a' })).toBeInTheDocument();
       expect(within(detail).getByRole('region', { name: 'Goals' })).toBeInTheDocument();
       expect(within(detail).queryByRole('button', { name: /Pick the order/ })).toBeNull();
+      // The link sits in the page's Waiting on you tab since desktop polish wave 234.
+      fireEvent.click(within(detail).getByRole('tab', { name: /^Waiting on you/ }));
       fireEvent.click(within(detail).getByRole('link', { name: '1 waiting on you' }));
       expect(location.pathname + location.search).toBe('/waiting?programme=prog-a');
     });

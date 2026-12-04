@@ -78,6 +78,7 @@
 //   | the control walk returns nothing                     | 2 red  |
 //   | a new `<a href>` with its own class appears          | 1 red  |
 //   | a `<select>`'s rule loses `--tap-min`                | 1 red  |
+//   | a VARIANT anchor loses `GHOST_ANCHOR` (review 4952)  | 1 red  |
 //   | an INLINE prose link GAINS `--tap-min`               | 1 red  |
 //   | `buttonVariants` loses `min-h-tap`                   | 1 red  |
 //   | the header bell gains a floor, entry still UNDER     | 1 red  |
@@ -425,6 +426,14 @@ const CONTROLS: Record<string, string> = {
     'VARIANT buttonVariants. The Goals page\'s "N waiting on you" link to the one Waiting on you list, filtered to the '
     + 'programme (desktop-polish PL11, D-7986): `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this '
     + 'census checks. An anchor, not a button, because it navigates; it stands alone, so it is no in-sentence TextLink.',
+  'ledgers/ProgrammeHeader.tsx <a> (computed)':
+    'VARIANT buttonVariants. The programme header\'s picker rows (desktop polish wave 234): each row links to that programme\'s '
+    + 'page: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
+    + 'because it navigates; it stands alone in its row, so it is no in-sentence TextLink.',
+  'ledgers/WorkMapTab.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Work map\'s run pills (desktop polish wave 234, review 4952 F5): one per run a ticket names, each '
+    + 'opening that run: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
+    + 'because it navigates; it stands alone beside the row\'s facts, so it is no in-sentence TextLink.',
   'screens/RunDetailScreen.tsx <a> (computed)':
     'VARIANT buttonVariants. The run page\'s stand-alone links (the runs rebuild, D-8072): "Back to Runs" under "There is '
     + 'no run N.", and the controls "Open the session" and "Open the coordinator": `GHOST_ANCHOR`, the ghost button on an '
@@ -687,6 +696,28 @@ function staticHead(init: ts.JsxAttributeValue | undefined): string | null {
   return head === '' ? null : head;
 }
 
+/** The class expressions of a `(computed)` key's controls: the file's elements of that tag whose `className` is an expression
+ *  the walk reads as computed (no literal, no template head), and that the walk counts as controls. */
+function computedClassesOf(key: string): string[] {
+  const file = path.join(APP_SRC, key.slice(0, key.indexOf(' <')));
+  const tag = key.slice(key.indexOf(' <') + 2, key.indexOf('> '));
+  const src = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+      const open = ts.isJsxElement(n) ? n.openingElement : n;
+      const attrs = open.attributes.properties.filter(ts.isJsxAttribute);
+      const init = attrs.find((a) => a.name.getText() === 'className')?.initializer;
+      const named = (name: string): boolean => attrs.some((a) => a.name.getText() === name);
+      if (open.tagName.getText() === tag && init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined
+        && staticHead(init) === null && (tag !== 'a' || named('href') || named('onClick'))) out.push(init.expression.getText());
+    }
+    n.forEachChild(visit);
+  };
+  visit(src);
+  return out;
+}
+
 /** The class half of a key — past the file and past the `<tag>`. */
 const classOfKey = (key: string): string => key.slice(key.indexOf('> ') + 2);
 
@@ -803,6 +834,21 @@ describe('hand-drawn controls', () => {
       expect(v, k).toContain('buttonVariants');
       expect(buttonVariants({ variant: 'ghost' }), k).toContain('min-h-tap');
     }
+  });
+
+  it('reads each VARIANT anchor\'s own class off the shape its entry cites', () => {
+    // The case above reads the design system's string; this one reads the anchor. A key covers every control of its file and
+    // tag whose class is computed, so each one's class expression must name the shape its entry cites: `GHOST_ANCHOR` or a
+    // `buttonVariants(` call for a buttonVariants entry, `LIST_ROW` for a list-row one. Before it, an anchor that lost its
+    // variant kept its key and its entry and this census stayed green (review 4952 C8, measured on the programme picker).
+    const stray: string[] = [];
+    for (const [k, v] of Object.entries(CONTROLS).filter(([, e]) => e.startsWith('VARIANT'))) {
+      const classes = computedClassesOf(k);
+      expect(classes.length, `${k}: the key names a control with a computed class`).toBeGreaterThan(0);
+      const shape = v.startsWith('VARIANT LIST_ROW') ? /\bLIST_ROW\b/ : /\bGHOST_ANCHOR\b|\bbuttonVariants\(/;
+      for (const c of classes) if (!shape.test(c)) stray.push(`${k}: ${c}`);
+    }
+    expect(stray, 'this control no longer wears the shape its entry cites').toEqual([]);
   });
 
   it('keeps every INLINE control genuinely inline', () => {
