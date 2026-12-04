@@ -108,10 +108,10 @@ The heaviest files on the Mac:
 
 ## Deviations found
 
-- **D-9359.** Six test files set a stamp's mtime with GNU `touch -d @<epoch>`, which BSD `touch` refuses.
+- **D-9359** — the tests' GNU-only touch. Six test files set a stamp's mtime with GNU `touch -d @<epoch>`, which BSD `touch` refuses.
   The GNU-call corpus in `macos-platform.test.ts` scans `ccd` only, so nothing caught it in a test. PR A adds the test
   tree to the scan for this one call.
-- **D-9360.** `macosFull`'s `scale: 1.2` (D-8265) is now measured at 1.61, and the suite has grown from 368
+- **D-9360** — the macOS shards' scale. `macosFull`'s `scale: 1.2` (D-8265) is now measured at 1.61, and the suite has grown from 368
   to 531 Linux minutes, so 8 shards no longer fit 55 minutes. PR B replaces the scale with measured macOS durations
   where they exist, and sets the fallback scale and the shard cap from this measurement.
 
