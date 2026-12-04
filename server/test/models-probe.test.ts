@@ -438,6 +438,36 @@ describe('schema drift refuses the WHOLE response (§11)', () => {
     expect(r.code).toBe(1);
     expect(fs.existsSync(path.join(home, '.ccrc', 'models', 'gpt.json'))).toBe(false);
   });
+
+  // Fix round 1 (review 4982, F3): the catalogue's load passes the same depth bound as npm's answer, so a deep
+  // catalogue is "not JSON" on every platform. Before it, 600 levels parsed on Linux and were refused for their shape,
+  // and 100k raised RecursionError there, whose traceback became the recorded reason; the Mac's python parsed both.
+  it.each([600, 100_000])('a catalogue nested %i deep is not JSON, the same word on every platform', (depth) => {
+    run(['gpt', 'codex'], { CCRC_MODELS_PROBE_FIXTURE: CODEX_RAW });
+    const before = catalogueAt('gpt');
+    const deep = path.join(home, `deep-${depth}.json`);
+    fs.writeFileSync(deep, `{"models": ${'['.repeat(depth)}${']'.repeat(depth)}}`);
+    const r = run(['gpt', 'codex'], { CCRC_MODELS_PROBE_FIXTURE: deep });
+    expect(r.code).toBe(1);
+    const after = parseCatalogue(catalogueAt('gpt'));
+    expect(after.stale).toBe(true);
+    expect(after.models).toEqual(parseCatalogue(before).models);
+    expect(after.lastError).toBe(
+      'the codex response for "gpt" was refused: the provider\'s response is not JSON: nested past 64 levels ');
+  });
+
+  it('the depth scan has one owner: one fragment, printed into both programs that parse an answer from outside', () => {
+    const src = fs.readFileSync(PROBE, 'utf8');
+    expect(src.match(/^def too_deep\(/gm)).toHaveLength(1);
+    expect(src.match(/^DEPTH = /gm)).toHaveLength(1);
+    const body = (fn: string): string => {
+      const at = src.indexOf(`\n${fn}() {\n`);
+      expect(at, fn).toBeGreaterThan(0);
+      return src.slice(at, src.indexOf('\n}\n', at));
+    };
+    expect(body('_codex_release_lookup_program')).toContain('\n  _json_depth_program\n');
+    expect(body('_normalise')).toContain('{ _json_depth_program; cat <<');
+  });
 });
 
 // D-8620: the Codex catalogue's request-shape fields. The fixture is SYNTHETIC
@@ -1590,6 +1620,44 @@ describe.skipIf(pythonOrSkip() === null)('the Codex client version follows the p
     expect(cache()['version']).toBe(NEWER2);
   });
 
+  // Fix round 1 (review 4982, F1): the bound's edges. An answer shaped like npm's manifest, one level for its object
+  // and the rest in one field, exactly 64 deep is read and 65 deep is refused, in lists and in objects. So the value
+  // of the bound and its comparison are both pinned: a looser bound, a tighter one or `>=` reds one of the four.
+  const deepIn = (levels: number, kind: 'list' | 'object'): unknown => {
+    let x: unknown = kind === 'list' ? [] : {};
+    for (let i = 1; i < levels; i++) x = kind === 'list' ? [x] : { d: x };
+    return x;
+  };
+  it.each(['list', 'object'] as const)('the depth bound is 64: an answer 64 deep is read, 65 deep is not JSON (%s)', (kind) => {
+    const readAt = now() - 7200;
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer(`at-64-${kind}`, npm(NEWER2, { deep: deepIn(63, kind) })) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER2);
+    expect(cache()['version']).toBe(NEWER2);
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer(`at-65-${kind}`, npm(NEWER2, { deep: deepIn(64, kind) })) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER);
+    expect(cache()['lastError']).toBe('the answer is not JSON');
+  });
+
+  // Fix round 1 (review 4982, F2): a string that ends in an escaped backslash ends at the quote after it. Read so, the
+  // brackets in the next string are text and the answer is read; a scan that took `\\"` for an escaped quote would
+  // run the first string on and count them. And the other way: brackets after such a string are counted.
+  it('a string ending in an escaped backslash ends at its quote: brackets in the next string count nothing, outside it they do', () => {
+    const readAt = now() - 7200;
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    const read = npm(NEWER2, { path: 'C:\\', note: '['.repeat(600) });
+    expect(read).toContain('"C:\\\\"');
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer('backslash-read', read) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER2);
+    expect(cache()['version']).toBe(NEWER2);
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    const refused = `{"path": "C:\\\\", "deep": ${nested(100)}, "version": "${NEWER2}"}`;
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer('backslash-deep', refused) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER);
+    expect(cache()['lastError']).toBe('the answer is not JSON');
+  });
+
   it('a deeply nested cache file is absent: a good lookup rewrites it, a failed one records the try over it', () => {
     fs.mkdirSync(path.dirname(cachePath()), { recursive: true });
     fs.writeFileSync(cachePath(), `{"version": ${nested(100_000)}}`);
@@ -1621,14 +1689,19 @@ describe.skipIf(pythonOrSkip() === null)('the Codex client version follows the p
   // F2 (review): the lookup's real curl arm, driven directly. The program is the probe's own text, cut out of its
   // heredoc, run as the request program runs it, with a planted `curl` in each shape the bounds exist for.
   describe('the lookup program\'s curl arm, run directly', () => {
+    // The staged program is the depth fragment's heredoc and then the lookup's, as `_codex_release_lookup_program`
+    // prints them (fix round 1: the fragment has one owner, shared with the normaliser).
     const lookupProgram = (): string => {
       const src = fs.readFileSync(PROBE, 'utf8').split('\n');
-      const open = src.findIndex((l) => l.includes("<<'RELEASE_PY'"));
-      const close = src.findIndex((l, i) => i > open && l === 'RELEASE_PY');
-      expect(open, 'the probe stages its release lookup as a RELEASE_PY heredoc').toBeGreaterThan(0);
-      expect(close).toBeGreaterThan(open);
+      const heredoc = (tag: string): string[] => {
+        const open = src.findIndex((l) => l.includes(`<<'${tag}'`));
+        const close = src.findIndex((l, i) => i > open && l === tag);
+        expect(open, `the probe stages a ${tag} heredoc`).toBeGreaterThan(0);
+        expect(close).toBeGreaterThan(open);
+        return src.slice(open + 1, close);
+      };
       const file = path.join(home, 'release-lookup.py');
-      fs.writeFileSync(file, src.slice(open + 1, close).join('\n') + '\n');
+      fs.writeFileSync(file, [...heredoc('DEPTH_PY'), ...heredoc('RELEASE_PY')].join('\n') + '\n');
       return file;
     };
     /** Runs the lookup with `curl` as the given script (or absent), and answers what it printed (the last good release,
