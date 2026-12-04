@@ -7,8 +7,9 @@
 // Phosphor & Ink:
 //   - "the column is the cap or the pane": `.chat-item` is Refined's 1200 px or the pane, whichever is narrower, and
 //     Instrument's whole pane;
-//   - "prose is held to the chat measure from the column's left edge": the paragraph is the skin's chat prose measure
-//     (Refined 90ch, Instrument 100ch, resolved in the paragraph's own font) or the column, and starts at its left edge;
+//   - "prose is held to the chat measure from the column's left edge": the paragraph is the transcript's reading edge
+//     (54ch in both skins since desktop polish wave 228, where D-8059 had Refined 90ch and Instrument 100ch; resolved in
+//     the paragraph's own font) or the column, and starts at its left edge;
 //   - "code, tables and the composer take the full column": the code block, the table and the inline ask are the
 //     column's content width and the composer is the column;
 //   - "the user bubble sits at the column's right edge, at most 70% wide and never wider than the prose" (fix round 1,
@@ -16,8 +17,9 @@
 //   - "headings share the paragraphs' measure": the h1's and h2's max-width is the paragraph's (F3, the measure resolved
 //     once on `.msg-assist`);
 //   - "no horizontal page scroll": the page never scrolls sideways, and the 300-column block scrolls inside its well;
-//   - "390 is unchanged": on a phone the paragraph's max-width is the shared `--measure-prose`, the column is the pane
-//     and the user bubble is 85% of it (F8).
+//   - "390": on a phone the paragraph's max-width is the reading edge, wider than the column, so the paragraph is the
+//     column (wave 228; D-8059 had it at the shared `--measure-prose`); the column is the pane and the user bubble is 85%
+//     of it (F8).
 // The expected figures come from the spec's values, not from the tokens, so the first four are red on a tree that
 // still has 780 and 72ch, and the prose-width cases are red on a tree whose measures are 76ch and 88ch.
 //
@@ -35,11 +37,13 @@ import { fleetSession } from '../test/fleetFixture';
 import { ASKER_PROJECT, ASKER_SESSION, askFixture } from '../test/askFixtures';
 import { servedSocket } from '../test/wirePairing';
 
-/** The spec's values (§2.1): the column's cap in px (null: the pane), and the chat prose measure in ch. `rail` is, from
- *  the overview card's wave B, whether the card's column is open beside the chat (a 1600 window's pane is a column's). */
+/** The spec's values (§2.1): the column's cap in px (null: the pane), and the chat prose measure in ch: since desktop
+ *  polish wave 228 the transcript's reading edge, 54ch in both skins (spec 2026-12-01 §3.1 R2-B; D-8059 set 90 and 100).
+ *  `rail` is, from the overview card's wave B, whether the card's column is open beside the chat (a 1600 window's pane is
+ *  a column's). */
 const SPEC: Readonly<Record<string, { cap: number | null; proseCh: number }>> = {
-  [REFINED]: { cap: 1200, proseCh: 90 },
-  [INSTRUMENT]: { cap: null, proseCh: 100 },
+  [REFINED]: { cap: 1200, proseCh: 54 },
+  [INSTRUMENT]: { cap: null, proseCh: 54 },
 };
 
 interface View extends AppView { readonly rail: boolean }
@@ -304,9 +308,13 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
       });
 
       if (!desk) {
-        it('390 is unchanged', () => {
+        it('390: the reading edge is wider than the pane, so the prose fills the column, and the bubble is unchanged', () => {
           const m = measured!;
-          expect(m.paragraphMax, 'the phone paragraph caps at the shared --measure-prose').toBe(m.measureProse);
+          // Wave 228: the paragraph caps at the transcript's reading edge at every width (D-8059 left the phone at the shared
+          // --measure-prose); a phone's column is narrower than it, so the paragraph is the column.
+          near(parseFloat(m.paragraphMax), m.proseMeasure, 'the phone paragraph\'s cap, the reading edge');
+          expect(m.proseMeasure).toBeGreaterThan(m.content.width);
+          near(m.paragraph.width, m.content.width, 'the phone paragraph');
           // F8: the phone bubble stays at 85% of the column (80 words fill it).
           near(m.bubble.width, 0.85 * m.content.width, 'the phone bubble at 85%');
           near(m.column.width, m.pane, 'the column is the pane');

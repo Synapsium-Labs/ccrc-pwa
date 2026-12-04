@@ -294,6 +294,10 @@ export const OVERLORD_REFUSALS = {
   'overlord-body-alive': 409,
   // Rebind: an attempt is pending on the designation's one slot (designation B; the designation plan, question 9). 409.
   'overlord-attempt-pending': 409,
+  // The start consent's Try again (auto-start PR 1): the consent is off. 409, a state of the world.
+  'consent-off': 409,
+  // The start consent's Try again (auto-start PR 1, D-9289): the consent is not confirmed, never or held by a foreign boot. 409.
+  'consent-unconfirmed': 409,
   // Designate, rebind and the account set's Settings row: fewer than two accounts (designation A and C). 409.
   'overlord-single-account': 409,
   // Designate and rebind: a property of the sandbox check failed (sandbox B). 409.

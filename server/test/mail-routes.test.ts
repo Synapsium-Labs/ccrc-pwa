@@ -102,6 +102,8 @@ import { isMailFetchKebab } from '../src/coord/requestMail.js';
 import { isQuoteReadKebab } from '../src/coord/mailFetch.js';
 import { isRelayKebab } from '../src/coord/relay.js';
 import { isRequestMeasuresKebab } from '../src/coord/requestMeasures.js';
+import { isStartLaneKebab } from '../src/coord/overlordAutoStart.js';
+import { isConsentDoorKebab } from '../src/coord/overlordConsent.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
@@ -1489,7 +1491,12 @@ describe('the rejection table is total, in both directions', () => {
         // COMMENTS ON A DOCUMENT SECTION (spec 2026-11-30 §10, SC1): `coord/docCommentsPolicy.ts`, `docCommentsStore.ts` and
         // `docCommentsRoutes.ts` name comments' own refusal words as literals; each rides a route's `error` with its one
         // status. Admitted through L0's guard, derived from `DOC_COMMENT_REFUSALS`, never NOT_CODES.
-        || isDocCommentWord(tok),
+        || isDocCommentWord(tok)
+        // THE START LANE AND THE START CONSENT (auto-start PR 1, §3.2.1): `coord/overlordAutoStart.ts` names its verdict's own
+        // kinds (`'not-ticked'`, `'mark-spent'`) and `coord/overlordConsent.ts` its door's act (`'try-again'`) as literals. Each
+        // picks a step, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never
+        // NOT_CODES.
+        || isStartLaneKebab(tok) || isConsentDoorKebab(tok),
         `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word or doc comment word`).toBe(true);
     }
   });

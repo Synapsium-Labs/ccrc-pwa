@@ -17,8 +17,9 @@ import { chainedTailHealPlan, type ChainedPosition, type ChainedTailHealPlan } f
 import {
   authorityFold,
   type AuthorityView, type OverlordAccountSet, type OverlordAuthorityEntry, type OverlordAuthorityModelClass,
-  type OverlordConfirmBinding, type OverlordLatchPair,
+  type OverlordConfirmBinding, type OverlordConfirmConsent, type OverlordLatchPair,
 } from './overlordAuthority.js';
+import type { ConsentState } from '../../../shared/overlord-consent.js';
 import { authorityCoherence, type AuthorityFileSeen, type AuthorityRowsSeen, type AuthorityState } from './overlordAuthorityCoherence.js';
 
 /** One side of the restore, field by field: what the rows hold, or what the journal's fold says. */
@@ -30,11 +31,14 @@ export interface RestoreSide {
   readonly latches: readonly OverlordLatchPair[];
   readonly accountSet: OverlordAccountSet;
   readonly modelClass: OverlordAuthorityModelClass;
+  /** The start consent's stored state (auto-start PR 1): the row's, or the journal's last consent record; `off` when absent. */
+  readonly consent: ConsentState;
 }
 
 /** The narrowest value of every field: an absent side (review F4, question 17). */
 export const NARROWEST_RESTORE_SIDE: RestoreSide = {
   binding: null, term: 0, operatorRung: RUNGS[0]!, latches: [], accountSet: { pools: [], untagged: false }, modelClass: 'opus',
+  consent: 'off',
 };
 
 /** The stricter of the two sides, as Confirm writes it and its record carries it. */
@@ -47,6 +51,8 @@ export interface RestoreStricter {
   readonly latches: readonly OverlordLatchPair[];
   readonly accountSet: OverlordAccountSet;
   readonly modelClass: OverlordAuthorityModelClass;
+  /** Always off (D-9291): the operator confirms the start consent again after any Confirm the restore. */
+  readonly consent: OverlordConfirmConsent;
 }
 
 const byCause = (a: OverlordLatchPair, b: OverlordLatchPair): number => (a.cause < b.cause ? -1 : a.cause > b.cause ? 1 : 0);
@@ -62,6 +68,7 @@ export function journalSideOf(view: AuthorityView): RestoreSide {
     latches: [...view.latches].map(([cause, cap]) => ({ cause, cap })).sort(byCause),
     accountSet: view.accountSet ?? NARROWEST_RESTORE_SIDE.accountSet,
     modelClass: view.modelClass ?? NARROWEST_RESTORE_SIDE.modelClass,
+    consent: view.consent === null ? NARROWEST_RESTORE_SIDE.consent : view.consent.state,
   };
 }
 
@@ -75,6 +82,7 @@ export function journalSideOf(view: AuthorityView): RestoreSide {
  * | latches | the union, each cause at the lower cap (`restore-detected` is a row, so the union keeps it: F4) |
  * | the account set | the intersection; `untagged` only when both hold it (question 12) |
  * | the model class | `opus` unless both read `fable` (question 12) |
+ * | the start consent | `off`, whatever either side reads (D-9291): the lanes' spent marks roll back with `coord.db`, so an `on` kept here could arm a lane twice under one record |
  */
 export function restoreStricter(db: RestoreSide, journal: RestoreSide): RestoreStricter {
   const kept = db.binding !== null && journal.binding !== null && journal.binding.sessionId === db.binding.sessionId;
@@ -98,6 +106,7 @@ export function restoreStricter(db: RestoreSide, journal: RestoreSide): RestoreS
       untagged: db.accountSet.untagged && journal.accountSet.untagged,
     },
     modelClass: db.modelClass === 'fable' && journal.modelClass === 'fable' ? 'fable' : 'opus',
+    consent: { state: 'off' },
   };
 }
 
@@ -243,7 +252,7 @@ export function confirmRestorePlan(f: ConfirmFacts): ConfirmPlan {
       restoreGeneration: Math.max(generationBase, f.witnesses.restoreGeneration) + 1,
       newChain: expectHead === null,
       binding: stricter.binding, operatorRung: stricter.operatorRung, latches: stricter.latches,
-      accountSet: stricter.accountSet, modelClass: stricter.modelClass,
+      accountSet: stricter.accountSet, modelClass: stricter.modelClass, consent: stricter.consent,
     },
   };
 }

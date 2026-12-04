@@ -4,11 +4,11 @@
 // An opened group shows today's tool cards in `.ref-tool-group-body`, a one-column grid. Its implicit `auto` track
 // sized itself to a card's one-line header, so a long Bash command pushed every card in the group past the column and
 // gave `.chat-scroller` hundreds of pixels of sideways scroll (926px at 360). jsdom computes no layout, so this file
-// holds what Chrome computes: a transcript whose runs include a long command, every group opened, at 360, 390, 1280
-// and 1920 in both skins and both palettes, every tool-activity row opened first (desktop polish wave 168: the groups
-// sit inside them) — no tool card's right edge passes its group's (Refined), the scroller and
-// the page have no sideways scroll, and no page error is thrown. Instrument draws no groups (its set says `'none'`),
-// so it holds the scroller half only.
+// holds what Chrome computes: a transcript whose runs include a long command, at 360, 390, 1280 and 1920 in both skins
+// and both palettes. Since desktop polish wave 228 no run group stands inside a stretch (one row per call, in both
+// skins), so the same fit is measured on the stretch: every tool-activity row opened, then every card's own row — no
+// card and no well passes its stretch's right edge (the stretch of one call draws its wells in place, the long command
+// among them), the scroller and the page have no sideways scroll, and no page error is thrown.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/tool-group-fit.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -81,7 +81,7 @@ afterAll(async () => {
   await server?.close();
 });
 
-describe('an opened tool group holds the reading column (D-5475)', () => {
+describe('an opened tool stretch holds the reading column (D-5475; one row per call since wave 228)', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
@@ -101,33 +101,37 @@ describe('an opened tool group holds the reading column (D-5475)', () => {
           await row.scrollIntoViewIfNeeded();
           if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
         }
-        const rows = page.locator('.ref-tool-group-row');
-        const groups = await rows.count();
-        if (view.skin === REFINED) expect(groups, 'Refined folds the runs into groups').toBeGreaterThan(0);
-        else expect(groups, 'Instrument draws no groups').toBe(0);
-        for (let i = 0; i < groups; i += 1) {
-          const row = rows.nth(i);
+        // Since desktop polish wave 228 an opened stretch is one row per call in both skins: no run group inside it.
+        expect(await page.locator('.ref-tool-group-row').count(), 'a run group inside a stretch').toBe(0);
+        // Open every card's own row, so the long command's input well is drawn too.
+        const cards = page.locator('.tool-activity-body .tool-row');
+        for (let i = 0; i < await cards.count(); i += 1) {
+          const row = cards.nth(i);
           await row.scrollIntoViewIfNeeded();
           if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
         }
         await page.waitForTimeout(300);
         const m = await page.evaluate(() => {
           const scroller = document.querySelector<HTMLElement>('.chat-scroller');
-          const over = [...document.querySelectorAll<HTMLElement>('.ref-tool-group')].flatMap((g) => {
+          const over = [...document.querySelectorAll<HTMLElement>('.tool-activity')].flatMap((g) => {
             const right = g.getBoundingClientRect().right;
-            return [...g.querySelectorAll<HTMLElement>('.ref-tool-group-body > *')]
+            return [...g.querySelectorAll<HTMLElement>('.tool-activity-body > *, .tool-activity-body .well')]
               .map((c) => Math.round(c.getBoundingClientRect().right - right))
               .filter((d) => d > 1);
           });
           return {
-            cards: document.querySelectorAll('.ref-tool-group-body > *').length,
+            cards: document.querySelectorAll('.tool-activity-body .toolcard').length,
+            // The stretch of one call: its input well, in place, holding the long command.
+            oneCallWells: document.querySelectorAll('.toolcard--in-place .well').length,
             over,
             scrollerSide: scroller ? scroller.scrollWidth - scroller.clientWidth : -1,
             pageSide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         });
-        if (view.skin === REFINED) expect(m.cards, 'the opened groups show their cards').toBeGreaterThan(0);
-        expect(m.over, 'no card passes its group').toEqual([]);
+        // The three calls of the first stretch, and the second stretch's one call drawn in place.
+        expect(m.cards, 'the opened stretches show their calls').toBe(4);
+        expect(m.oneCallWells, 'the stretch of one call shows its wells').toBe(2);
+        expect(m.over, 'no card or well passes its stretch').toEqual([]);
         expect(m.scrollerSide, 'the transcript has no sideways scroll').toBe(0);
         expect(m.pageSide, 'the page has no sideways scroll').toBe(0);
         expect(errors).toEqual([]);
