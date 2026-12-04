@@ -53,6 +53,8 @@ const DOOR_ACTS: Readonly<Record<string, string | null>> = {
   acknowledge: 'acknowledge', history: 'read', sequence: 'read', board: 'read',
   // The reader doors (W2r PR 1, C94): reads, as the board.
   docs: 'read', item: 'read', 'programme-story': 'read', landing: 'read', feed: 'read',
+  // The name pool's doors (delegated rulings PR 13): the read is a read; the batch performs no act kind.
+  'name-pool-read': 'read', 'name-pool': null,
   'timer-set': null, 'timer-list': null, 'timer-cancel': null,
 };
 
@@ -74,6 +76,9 @@ const GATE_AT: Readonly<Record<string, string | Readonly<Record<Rung, string>>>>
   'programme-story': { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
   landing: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
   feed: { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  // The name pool's doors (delegated rulings PR 13): the read answers as the inbox; the batch, no act kind, skips step 10.
+  'name-pool-read': { off: 'rung-below@10', chat: 'pass', advise: 'pass', full: 'pass' },
+  'name-pool': 'pass',
   'timer-set': 'pass', 'timer-list': 'pass', 'timer-cancel': 'pass',
 };
 

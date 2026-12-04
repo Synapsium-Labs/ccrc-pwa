@@ -135,8 +135,9 @@ describe('the gather reads the name only once the operator saved it', () => {
     coord, childMark: async (): Promise<ChildMark | typeof CARD_REGISTRY_UNREAD> => ({ kind: 'none' }),
     incarnation: async (): Promise<ChildReclaimGeneration> => ({ kind: 'value', v: 'inc-a' }), declaredIntent: () => false,
   });
-  const name = (c: CoordStore, character: 'orb' | 'dark-lord', value: string): void =>
+  const name = (c: CoordStore, character: 'orb' | 'dark-lord', value: string): void => {
     c.writeFace({ name: { character, parsed: { kind: 'name', value } } }, 'operator', NOW - 1_000);
+  };
 
   it('nothing saved: the fact reads no name, never a default and never the character\'s label', async () => {
     const { facts, renderer } = await gatherCardFacts(deps(store()), ME, NOW);

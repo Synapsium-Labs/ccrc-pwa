@@ -164,6 +164,8 @@ const READ_DOOR_MAP = {
   'programme-story': "the Overlord's read of a programme's story",
   landing: "the Overlord's read of a project's landing line",
   feed: "the Overlord's read of the feed of run events",
+  // The name pool (delegated rulings PR 13): one open ask's character, theme, most and the names its pool has held.
+  'name-pool-read': "the Overlord's read of one name pool ask",
 } as const;   // W4 adds model
 export type ReadDoor = keyof typeof READ_DOOR_MAP;
 export const READ_DOORS = Object.keys(READ_DOOR_MAP) as ReadDoor[];

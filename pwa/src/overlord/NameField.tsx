@@ -8,15 +8,16 @@
 //  - `NameSave`, the field with its own Save: Settings › Appearance › Character and the one-time card use it. It saves through
 //    `saveCharacterName`, so the name is applied only once the server stored it.
 //
-// THE DIE. It rolls from the character's list while its pool is empty, and the pool is always empty until PR 13. It never
-// answers the name already in the field. It tumbles for a moment (`data-tumbling`), and the stylesheet turns the tumble off
-// under `prefers-reduced-motion`.
+// THE DIE. Pool first (delegated rulings PR 13): it takes one of the character's unused pool names while the pool holds one,
+// and rolls from the character's list only when it is empty. A pool name it shows is marked used as it shows it
+// (`markPoolNameUsed`), and the die never waits on that answer. It never answers the name already in the field. It tumbles
+// for a moment (`data-tumbling`), and the stylesheet turns the tumble off under `prefers-reduced-motion`.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, TextInput } from '@overlord/ui';
 import { parseCharacterName, type Character } from '../../../shared/face';
-import { rollName } from '../../../shared/faceNames';
-import { NAME_FIELD_WORDS, capNameInput, dieCurrent } from '../fleet/characterWords';
-import { saveCharacterName, type NameSaveOutcome } from '../lib/character';
+import { rollName, type Roll } from '../../../shared/faceNames';
+import { NAME_FIELD_WORDS, capNameInput, dieCurrent, rolledNote } from '../fleet/characterWords';
+import { markPoolNameUsed, saveCharacterName, useCharacterNames, type NameSaveOutcome } from '../lib/character';
 import './overlord.css';
 
 /** How long the die tumbles, in milliseconds. */
@@ -33,15 +34,22 @@ export interface NameFieldProps {
 
 export function NameField({ character, value, onValue, disabled = false, children }: NameFieldProps): ReactNode {
   const id = useId();
-  const [rolled, setRolled] = useState(false);
+  // The roll the die last answered (review 4858 F2): the rolled sentence is derived from it, shown only while the field still
+  // holds that name, so a value set from outside (a re-seed, a switch of character) clears it with no flag to reset.
+  const [rolledName, setRolledName] = useState<Roll | null>(null);
   const [tumbling, setTumbling] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+  const pool = useCharacterNames().pool[character] ?? [];
 
   const refused = parseCharacterName(value).kind === 'refused' && value.trim() !== '';
+  const rolled = rolledName !== null && rolledName.name === value ? rolledName : null;
   const roll = (): void => {
-    onValue(rollName(character, [], dieCurrent(value), Math.random).name);
-    setRolled(true);
+    const r = rollName(character, pool.map((n) => n.name), dieCurrent(value), Math.random);
+    onValue(r.name);
+    setRolledName(r);
+    const shown = r.from === 'pool' ? pool.find((n) => n.name === r.name) : undefined;
+    if (shown !== undefined) void markPoolNameUsed(character, shown.id);
     setTumbling(true);
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; setTumbling(false); }, TUMBLE_MS);
@@ -53,7 +61,7 @@ export function NameField({ character, value, onValue, disabled = false, childre
       <div className="name-field-row">
         <TextInput
           id={id} value={value} disabled={disabled} autoComplete="off" spellCheck={false} aria-invalid={refused || undefined}
-          onChange={(ev) => { onValue(capNameInput(ev.target.value)); setRolled(false); }}
+          onChange={(ev) => { onValue(capNameInput(ev.target.value)); setRolledName(null); }}
         />
         <Button
           variant="ghost" size="fit" className="name-field-die" aria-label={NAME_FIELD_WORDS.die} title={NAME_FIELD_WORDS.die}
@@ -64,8 +72,8 @@ export function NameField({ character, value, onValue, disabled = false, childre
       </div>
       {/* A live region (F8): after a roll the focus stays on the die, so the sentence is announced politely. It is never
           unmounted, only its text changes. */}
-      <p className="name-field-note" data-name-source={rolled ? 'list' : 'typed'} aria-live="polite">
-        {rolled ? NAME_FIELD_WORDS.rolledFrom(character) : NAME_FIELD_WORDS.typeOrRoll}
+      <p className="name-field-note" data-name-source={rolled?.from ?? 'typed'} aria-live="polite">
+        {rolled !== null ? rolledNote(character, rolled.from) : NAME_FIELD_WORDS.typeOrRoll}
       </p>
       {/* The parser's refusal, where every name is typed (K1): the Start form and the field with its own Save draw the same
           sentence. It never holds Start. */}

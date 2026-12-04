@@ -35,7 +35,8 @@ export interface OverlordDoorRow extends DoorBase {
   /** The ladder's door class: `card-probe-note` skips steps 3, 4, 6, 8, 9 and 10 (§11.2; slug handover-is-a-note-door). */
   readonly ladderClass: DoorClass;
   /** Step 10's cell (an act kind of the catalogue, `shared/overlord.ts`), or null: the door performs no act kind, so step 10
-   *  is skipped for it and only for it (the timer doors, §11.2: "a timer is no act kind"; slug timer-doors-name-no-act-kind). */
+   *  is skipped for it and only for it (the timer doors, §11.2: "a timer is no act kind"; slug timer-doors-name-no-act-kind; and
+   *  the name pool door, design 2026-12-02 section 6.1: a batch of names is no act on the fleet). */
   readonly act: OverlordActKind | null;
   /** What step 1 does when the designation cannot be read: `refuse` every caller (gates B's answer), or decide `by-profile`:
    *  a caller whose launch profile is measured and not the Overlord's, or absent, is another session (the timer doors, so a
@@ -58,6 +59,7 @@ const SEQUENCE = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD = 'server/src/coord/overlordBoardRoutes.ts';
 const ACTS = 'server/src/coord/overlordActRoutes.ts';
 const READERS = 'server/src/coord/overlordReaderRoutes.ts';
+const NAME_POOL = 'server/src/coord/overlordNamePoolRoutes.ts';
 
 const operator = (method: HttpMethod, path: string, file: string, verbClass: VerbClass): OperatorDoorRow =>
   ({ group: 'operator', method, path, file, verbClass });
@@ -170,6 +172,18 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   'programme-story': reader('GET', '/api/overlord/programmes/:slug/story'),
   landing: reader('GET', '/api/overlord/landing'),
   feed: reader('GET', '/api/overlord/feed'),
+  // The name pool's two doors (delegated rulings PR 13; design 2026-12-02 section 6.1): the read of one open ask, a view, and the
+  // batch that answers it. Both are fenced (`write: true`, the read as `inbox` is: a forger of the attribution reads no word and
+  // spends no ceiling), and others are refused. The read's cell is `read`; the batch performs no act kind (`act: null`): a name
+  // is never an act on the fleet, so step 10 is skipped for it as for the timer doors.
+  'name-pool-read': {
+    group: 'overlord', method: 'GET', path: '/api/overlord/name-pool/:askId', file: NAME_POOL, verbClass: 'view', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: 'read', unmeasuredDesignation: 'refuse',
+  },
+  'name-pool': {
+    group: 'overlord', method: 'POST', path: '/api/overlord/name-pool', file: NAME_POOL, verbClass: 'operate', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: null, unmeasuredDesignation: 'refuse',
+  },
   // The timer doors (Overlord W1, the Overlord's timers): the set and the cancel are writes (the fence, the witness and the
   // counter, which `DOOR_TOOLS`' fenced rows present); the list is a read.
   'timer-set': timer('POST', '/api/timers', 'operate', true),

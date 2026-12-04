@@ -178,7 +178,8 @@ not pin a cut entry's word) and M16 (the facts suite; the route's and the set's 
   the display list may not call the read in any spelling. It refuses a `programme` member (member, optional, bracket,
   destructured) in a file that reaches the docs client (`.docs` or `['docs']` on anything, a destructured `docs`,
   `docsApi`, `DocsLoaders`), and the read's address in a string. A bare `programme` member is not refused alone: it
-  appears in 29 of the 438 C5 files (21 server, 8 reader) by the rule's own member pattern, as their own rows' field. The
+  appears in 29 of the 442 C5 files (21 server, 8 reader; 438 before main's name pool merge, whose four new C5 files
+  hold no such member) by the rule's own member pattern, as their own rows' field. The
   `.programme` arm alone matches 28; the 29th, `coord/programmeLifecycleRoutes.ts`, matches only by the `['programme']`
   arm (count corrected for review 4928; the first record gave the one arm's 28). Measured on both
   packages, the widened rule is green on today's tree. A CONTROL plants each spelling (a local alias, a renamed
