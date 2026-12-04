@@ -12,6 +12,10 @@ import type * as RegistrableDomain from '../src/coord/registrableDomain.js';
 import type * as ResearchNames from '../src/coord/researchNames.js';
 import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
+import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
+import type { QuestionFacts } from '../src/coord/researchQuestion.js';
+import { RESEARCH_EGRESS_REFUSED } from '../../shared/research.js';
+import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { CANARY, entriesOf, entryOf } from './private-names.mjs';
 
 /** An IPv4 address from its octets. */
@@ -407,5 +411,110 @@ export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }
     for (const a of [[OWN], [GLOBAL, OWN], ['2a00:1450::200e'], [six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 0x200e).toUpperCase()]]) {
       expect(m.fetchTargetVerdict('https://docs.example.org/', a, TARGET_FACTS), a.join()).toEqual({ verdict: 'fetch-refused', reason: 'own-address' });
     }
+  } },
+];
+
+// ── Task 7: researchQuestionVerdict ──────────────────────────────────────────────────────────────────────────────────────
+
+export type QuestionModule = Pick<typeof ResearchQuestion, 'researchQuestionVerdict'>;
+export const QUESTION_FACTS: QuestionFacts = { ...URL_FACTS, overlordOnly: [] };
+/** A well-formed question: every field type, a choice with options, one seed. */
+export const QUESTION = {
+  ask: 'What is the latest release of the zlib library, and when was it published?',
+  fields: [
+    { name: 'latest', type: 'version' }, { name: 'published', type: 'date' }, { name: 'size', type: 'number' },
+    { name: 'maintained', type: 'yes-no' }, { name: 'changelog', type: 'url' }, { name: 'summary', type: 'text' },
+    { name: 'licence', type: 'choice', options: ['zlib', 'mit', 'bsd'] },
+  ],
+  seeds: ['https://docs.example.org/releases'],
+} as const;
+const q = (over: Record<string, unknown>): Record<string, unknown> => ({ ...QUESTION, ...over });
+const refused = (check: string): { verdict: string; check: string } => ({ verdict: 'egress-refused', check });
+
+export const QUESTION_CASES: { name: string; run: (m: QuestionModule) => void }[] = [
+  { name: 'researchQuestionVerdict: a well-formed question with nothing private passes, seeds optional', run: (m) => {
+    expect(m.researchQuestionVerdict(QUESTION, QUESTION_FACTS)).toEqual({ verdict: 'ok', question: QUESTION });
+    const { seeds: _s, ...noSeeds } = QUESTION;
+    expect(m.researchQuestionVerdict(noSeeds, QUESTION_FACTS)).toEqual({ verdict: 'ok', question: { ...noSeeds, seeds: [] } });
+  } },
+  { name: 'researchQuestionVerdict: the refusal word is the shared refusal table\'s egress-refused', run: (m) => {
+    const v = m.researchQuestionVerdict(q({ ask: `about ${PRIVATE}` }), QUESTION_FACTS);
+    expect(v.verdict).toBe(RESEARCH_EGRESS_REFUSED);
+    expect(REFUSAL_STATUS[RESEARCH_EGRESS_REFUSED]).toBe(403);
+  } },
+  { name: 'researchQuestionVerdict: the body shape', run: (m) => {
+    const bad: [unknown, string][] = [
+      [null, 'not-an-object'], ['ask', 'not-an-object'], [[QUESTION], 'not-an-object'],
+      [q({ extra: 1 }), 'unknown-key'],
+      [q({ ask: '' }), 'ask'], [q({ ask: 7 }), 'ask'], [q({ ask: 'é'.repeat(601) }), 'ask'],
+      [q({ fields: [] }), 'fields'], [q({ fields: 'latest' }), 'fields'],
+      [q({ fields: Array.from({ length: 9 }, (_, i) => ({ name: `f${i}`, type: 'text' })) }), 'fields'],
+      [q({ fields: [7] }), 'field'], [q({ fields: [{ name: 'a', type: 'text', extra: 1 }] }), 'field'],
+      [q({ fields: [{ name: 'Latest', type: 'text' }] }), 'field-name'], [q({ fields: [{ name: 'a'.repeat(41), type: 'text' }] }), 'field-name'],
+      [q({ fields: [{ name: '1st', type: 'text' }] }), 'field-name'],
+      [q({ fields: [{ name: 'a', type: 'prose' }] }), 'field-type'],
+      [q({ fields: [{ name: 'a', type: 'text' }, { name: 'a', type: 'date' }] }), 'duplicate-field'],
+      [q({ fields: [{ name: 'a', type: 'choice' }] }), 'options'], [q({ fields: [{ name: 'a', type: 'choice', options: [] }] }), 'options'],
+      [q({ fields: [{ name: 'a', type: 'choice', options: Array.from({ length: 9 }, (_, i) => `o${i}`) }] }), 'options'],
+      [q({ fields: [{ name: 'a', type: 'choice', options: ['x', 'x'] }] }), 'options'],
+      [q({ fields: [{ name: 'a', type: 'choice', options: ['x'.repeat(101)] }] }), 'options'],
+      [q({ fields: [{ name: 'a', type: 'choice', options: [''] }] }), 'options'],
+      [q({ fields: [{ name: 'a', type: 'text', options: ['x'] }] }), 'options'],
+      [q({ seeds: 'https://docs.example.org/' }), 'seeds'], [q({ seeds: [7] }), 'seeds'],
+      [q({ seeds: Array.from({ length: 6 }, (_, i) => `https://docs.example.org/${i}`) }), 'seeds'],
+      [q({ seeds: [`https://docs.example.org/${'a'.repeat(2100)}`] }), 'seeds'],
+    ];
+    for (const [body, reason] of bad) {
+      expect(m.researchQuestionVerdict(body, QUESTION_FACTS), `${reason}: ${JSON.stringify(body).slice(0, 80)}`).toEqual({ verdict: 'malformed', reason });
+    }
+  } },
+  { name: 'researchQuestionVerdict: the caps hold at their edges', run: (m) => {
+    expect(m.researchQuestionVerdict(q({ ask: 'é'.repeat(600) }), QUESTION_FACTS)).toMatchObject({ verdict: 'ok' });
+    expect(m.researchQuestionVerdict(q({ fields: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, type: 'text' })) }), QUESTION_FACTS))
+      .toMatchObject({ verdict: 'ok' });
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a', type: 'choice', options: Array.from({ length: 8 }, (_, i) => `o${i}`) }] }), QUESTION_FACTS))
+      .toMatchObject({ verdict: 'ok' });
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a'.repeat(40), type: 'text' }] }), QUESTION_FACTS)).toMatchObject({ verdict: 'ok' });
+    expect(m.researchQuestionVerdict(q({ seeds: Array.from({ length: 5 }, (_, i) => `https://docs.example.org/${i}`) }), QUESTION_FACTS))
+      .toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'researchQuestionVerdict: check 1, a part the egress mask changes', run: (m) => {
+    expect(m.researchQuestionVerdict(q({ ask: `is ${SECRET} valid` }), QUESTION_FACTS)).toEqual(refused('mask'));
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a', type: 'choice', options: [SECRET] }] }), QUESTION_FACTS)).toEqual(refused('mask'));
+  } },
+  { name: 'researchQuestionVerdict: check 2, a part that quotes an overlord-only entry, case folded; none listed refuses nothing', run: (m) => {
+    const facts = { ...QUESTION_FACTS, overlordOnly: ['The Quiet Plan'] };
+    expect(m.researchQuestionVerdict(q({ ask: 'what does the quiet plan say about zlib' }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a', type: 'choice', options: ['the quiet plan'] }] }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(QUESTION, facts)).toMatchObject({ verdict: 'ok' });
+    expect(m.researchQuestionVerdict(QUESTION, { ...QUESTION_FACTS, overlordOnly: [''] })).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'researchQuestionVerdict: check 3, a private name in any part or a seed\'s host; an unreadable list refuses, none passes', run: (m) => {
+    expect(m.researchQuestionVerdict(q({ ask: `what is ${PRIVATE}` }), QUESTION_FACTS)).toEqual(refused('private-name'));
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'zz-alpha', type: 'text' }] }), QUESTION_FACTS)).toEqual(refused('private-name'));
+    expect(m.researchQuestionVerdict(q({ seeds: [`https://${PRIVATE}.example.org/`] }), QUESTION_FACTS)).toEqual(refused('private-name'));
+    expect(m.researchQuestionVerdict(QUESTION, { ...QUESTION_FACTS, privateNames: { state: 'unreadable' } })).toEqual(refused('private-names-unreadable'));
+    expect(m.researchQuestionVerdict(QUESTION, { ...QUESTION_FACTS, privateNames: { state: 'none' } })).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'researchQuestionVerdict: check 4, a fleet name in any part or a seed\'s host', run: (m) => {
+    expect(m.researchQuestionVerdict(q({ ask: 'when does widgetry ship' }), QUESTION_FACTS)).toEqual(refused('fleet-name'));
+    expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a', type: 'choice', options: ['project-a'] }] }), QUESTION_FACTS)).toEqual(refused('fleet-name'));
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://widgetry.example.org/'] }), QUESTION_FACTS)).toEqual(refused('fleet-name'));
+  } },
+  { name: 'researchQuestionVerdict: the checks run in order', run: (m) => {
+    const facts = { ...QUESTION_FACTS, overlordOnly: ['widgetry'] };
+    expect(m.researchQuestionVerdict(q({ ask: `${SECRET} widgetry ${PRIVATE}` }), facts)).toEqual(refused('mask'));
+    expect(m.researchQuestionVerdict(q({ ask: `widgetry ${PRIVATE}` }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(q({ ask: `widgetry ${PRIVATE}` }), QUESTION_FACTS)).toEqual(refused('private-name'));
+  } },
+  { name: 'researchQuestionVerdict: every seed passes the fetch address rule, else egress-refused with the seed\'s reason', run: (m) => {
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/', 'http://localhost/'] }), QUESTION_FACTS))
+      .toEqual({ verdict: 'egress-refused', check: 'seed', seed: 1, reason: 'local-name' });
+    expect(m.researchQuestionVerdict(q({ seeds: [`http://${GLOBAL}/`] }), QUESTION_FACTS))
+      .toEqual({ verdict: 'egress-refused', check: 'seed', seed: 0, reason: 'address-literal' });
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/?token=a'] }), QUESTION_FACTS))
+      .toEqual({ verdict: 'egress-refused', check: 'seed', seed: 0, reason: 'credential-param' });
+    expect(m.researchQuestionVerdict(q({ seeds: ['not a url'] }), QUESTION_FACTS))
+      .toEqual({ verdict: 'egress-refused', check: 'seed', seed: 0, reason: 'bad-url' });
   } },
 ];

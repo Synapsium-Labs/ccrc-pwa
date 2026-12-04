@@ -4,8 +4,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
-  type AddressModule, type FetchModule, type NamesModule, type RegistrableModule, type SuffixTrapsModule,
+  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
+  type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RegistrableModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -150,9 +150,36 @@ export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
   { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok') return { verdict: 'ok', url: raw, host: '', addresses: [...addresses] };" },
 ]);
 
+// ── Task 7: the question's check (RA-Q) ──────────────────────────────────────────────────────────────────────────────────
+
+const RQ = 'server/src/coord/researchQuestion.ts';
+export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
+  // The plan's rows: drop each of the four checks, skip the seeds' hosts, skip the seeds' address rule, read an unreadable
+  // list as none, lengthen a cap by one, accept an extra key.
+  { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t))) return refused('mask');") },
+  { id: 'RA-Q-2 no overlord-only check', ...drop("  if (parts.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
+  { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
+  { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
+  { id: 'RA-Q-5 the seeds\' hosts skipped', ...drop('    ...question.seeds.flatMap(hostOf),') },
+  { id: 'RA-Q-6 the seeds\' address rule skipped', old: '    if (v.verdict !== \'ok\') return { verdict: RESEARCH_EGRESS_REFUSED, check: \'seed\', seed, reason: v.reason };', new: '' },
+  { id: 'RA-Q-7 an unreadable list read as none', ...drop("  if (egress === 'unreadable') return refused('private-names-unreadable');") },
+  { id: 'RA-Q-8 the ask one longer', old: 'chars(ask) > RESEARCH_BOUNDS.askChars)', new: 'chars(ask) > RESEARCH_BOUNDS.askChars + 1)' },
+  { id: 'RA-Q-9 an extra key accepted', ...drop("  if (Object.keys(body).some((k) => !QUESTION_KEYS.has(k))) return 'unknown-key';") },
+  { id: 'RA-Q-10 one field more', old: 'fields.length > RESEARCH_BOUNDS.fields)', new: 'fields.length > RESEARCH_BOUNDS.fields + 1)' },
+  { id: 'RA-Q-11 one option more', old: 'options.length > RESEARCH_BOUNDS.options)', new: 'options.length > RESEARCH_BOUNDS.options + 1)' },
+  { id: 'RA-Q-12 one seed more', old: 'seeds.length > RESEARCH_BOUNDS.seeds)', new: 'seeds.length > RESEARCH_BOUNDS.seeds + 1)' },
+  { id: 'RA-Q-13 a duplicate field accepted', ...drop("    if (names.has(field.name)) return 'duplicate-field';") },
+  { id: 'RA-Q-14 options on a field that is no choice', old: "  if (type !== 'choice') return options === undefined ? { name, type: type as ResearchFieldType } : 'options';", new: "  if (type !== 'choice') return { name, type: type as ResearchFieldType };" },
+  { id: 'RA-Q-15 overlord-only entries not folded', old: "const fold = (s: string): string => s.normalize('NFKC').toLowerCase();", new: 'const fold = (s: string): string => s;' },
+  { id: 'RA-Q-16 an empty entry kept', old: ".map(fold).filter((e) => e !== '');", new: '.map(fold);' },
+  { id: 'RA-Q-17 a field name past its length', old: 'chars(name) > RESEARCH_BOUNDS.fieldNameChars || ', new: '' },
+  { id: 'RA-Q-18 an empty ask', old: " || ask.trim() === ''", new: '' },
+]);
+
 const DM = 'server/src/coord/decisionModel.ts#';
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
   [`${FT}#fetchUrlVerdict`]: FETCH_URL_SET as MutantSet<never>,
   [`${FT}#fetchTargetVerdict`]: FETCH_TARGET_SET as MutantSet<never>,
   'server/src/coord/registrableDomain.ts#registrableDomainOf': REGISTRABLE_SET as MutantSet<never>,
