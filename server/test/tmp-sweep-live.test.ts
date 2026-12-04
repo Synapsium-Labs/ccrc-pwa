@@ -668,6 +668,18 @@ describe('the size budget', () => {
   }, 120_000);
 
   const git = (cwd: string, ...a: string[]): void => { execFileSync('git', ['-C', cwd, ...a], { env: GIT_ENV(), stdio: 'ignore' }); };
+  /** Runs a touching wrapper once and requires that it stamped `file`'s atime within `[fromS, toS]` and left its mtime,
+   *  then puts back the times the case arranged. Without it, a wrapper whose touch did nothing would pass the cases
+   *  below, whose assertions a missing touch meets too. */
+  function wrapperStamps(dir: string, file: string, fromS: number, toS: number): void {
+    const before = fs.statSync(file);
+    execFileSync(path.join(dir, 'git'), ['--version'], { env: GIT_ENV(), stdio: 'ignore' });
+    const after = fs.statSync(file);
+    expect(after.atimeMs / 1000, `the wrapper in ${dir} did not stamp the atime of ${file}`).toBeGreaterThanOrEqual(fromS);
+    expect(after.atimeMs / 1000, `the wrapper in ${dir} did not stamp the atime of ${file}`).toBeLessThanOrEqual(toS);
+    expect(after.mtimeMs, 'the wrapper touches the atime only').toBe(before.mtimeMs);
+    fs.utimesSync(file, before.atimeMs / 1000, before.mtimeMs / 1000);
+  }
   /** A `git` that first touches one file's atime to the sweep's own clock, as a relatime mount does for a real read. */
   function touchingGit(file: string, whenS: () => number): string {
     const dir = path.join(h.home, 'gitwrap');
@@ -675,6 +687,7 @@ describe('the size budget', () => {
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(cat "${path.join(dir, 'at')}")` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "${'$'}@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'at'), String(whenS()));
+    wrapperStamps(dir, file, whenS(), whenS());
     return dir;
   }
   /** Like touchingGit, but the stamp is `at` plus the wall seconds elapsed since `start` was written: a probe that
@@ -684,7 +697,10 @@ describe('the size budget', () => {
     fs.mkdirSync(dir, { recursive: true });
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(( $(cat "${path.join(dir, 'at')}") + $(date +%s) - $(cat "${path.join(dir, 'start')}") ))` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "$@"\n`, { mode: 0o755 });
-    return { dir, startPass: (atS) => { fs.writeFileSync(path.join(dir, 'at'), String(atS)); fs.writeFileSync(path.join(dir, 'start'), String(Math.floor(Date.now() / 1000))); } };
+    const startPass = (atS: number): void => { fs.writeFileSync(path.join(dir, 'at'), String(atS)); fs.writeFileSync(path.join(dir, 'start'), String(Math.floor(Date.now() / 1000))); };
+    startPass(NOW0 - DAY);
+    wrapperStamps(dir, file, NOW0 - DAY, NOW0 - DAY + 60);
+    return { dir, startPass };
   }
   const pathWith = (dir: string): string => `${dir}:${process.env.PATH ?? ''}`;
 

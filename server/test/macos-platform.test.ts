@@ -386,7 +386,8 @@ describe('no call site outside the platform block runs a GNU-only command bare',
   // (ccdWsHelpers.ts), whose `touch -t` both touches read.
   //
   // Its reach: the `.ts` files under `server/test`, line by line, whole-line `//` comments and block-comment lines
-  // dropped. A line is a hit when a `touch` command carries the flag among its words in any position (`-a -d`, `-md`,
+  // (`/*`, and a star line: a star then a space, a tab, a slash or the line's end) dropped; a line whose code
+  // follows a one-line `/* … */` is dropped too, and the tree has none. A line is a hit when a `touch` command carries the flag among its words in any position (`-a -d`, `-md`,
   // `-c -d`, `'-d'`, `-d@1`, `--date=…`, after `TZ=… `, after `;`, after a `\n` escape inside a string), or when a
   // string literal that is exactly `touch` is followed on the same line by a literal that is the flag (an argv array,
   // an `execFileSync` or `spawn` call). An argv split over several lines, a `.mjs` or `.sh` file and a name built at run
@@ -402,10 +403,16 @@ describe('no call site outside the platform block runs a GNU-only command bare',
     for (const m of text.matchAll(TOUCH_CMD)) {
       if ((m[1] ?? '').split(/[ \t]+/).some((w) => DATE_FLAG.test(unquote(w)))) return true;
     }
-    const lits = [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)].map((m) => m[2] ?? '');
+    // A literal's body is an escape pair or one character that is neither its quote nor a backslash: the two arms never
+    // overlap, so a stray quote before a run of escape pairs costs linear time, not exponential.
+    const lits = [...text.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2] ?? '');
     const at = lits.indexOf(TOUCH);
     return at >= 0 && lits.slice(at + 1).some((l) => DATE_FLAG.test(l));
   }
+  /** A comment line the walk skips: `//`, `/*`, or a block comment's star line (a star then a space, a tab, a slash or
+   *  the line's end). A star followed by anything else, such as a case arm `*)` in a fake tool's text, is code. */
+  const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*(?:[ \t/]|$))/;
+  const walkedHit = (line: string): boolean => !COMMENT_LINE.test(line) && gnuTouchLine(line);
 
   it('the touch guard knows every spelling of the date flag, and passes the portable ones (D-9359)', () => {
     const caught = [
@@ -425,6 +432,23 @@ describe('no call site outside the platform block runs a GNU-only command bare',
     expect(passed.filter((l) => gnuTouchLine(l)), 'portable or unrelated lines the guard refuses').toEqual([]);
   });
 
+  it('the touch guard\'s walk skips comment lines only, never a case arm in a fake tool\'s text (D-9359)', () => {
+    const comments = [`// ${TOUCH} -d @1 f`, `/* ${TOUCH} -d @1 f */`, ` * ${TOUCH} refuses -d`, `\t* ${TOUCH} -d`, ' *', ' */'];
+    const code = [`*) ${TOUCH} -d @1 "$f" ;;`, `    *) ${TOUCH} -m -d x f ;;`, `*${TOUCH} -d @1 f`];
+    expect(comments.filter((l) => !COMMENT_LINE.test(l)), 'comment lines the walk reads').toEqual([]);
+    expect(code.filter((l) => !walkedHit(l)), 'code lines the walk skips').toEqual([]);
+  });
+
+  it('the touch guard\'s string-literal pattern stays linear after a stray quote (D-9359)', () => {
+    // A `split('\n')` beside a regex literal of escaped slashes leaves a stray quote once `\n` becomes a newline.
+    const lines = [`'${'\\/'.repeat(30)}`, `x.split('\\n'); /${'a\\/'.repeat(30)}/`];
+    for (const line of lines) {
+      const t0 = performance.now();
+      expect(gnuTouchLine(line), line).toBe(false);
+      expect(performance.now() - t0, `the literal pattern took too long on ${line}`).toBeLessThan(1000);
+    }
+  });
+
   it('no test sets a time with touch\'s GNU epoch and free-form date flag (D-9359)', () => {
     const testRoot = path.resolve(__dirname);
     const hits: string[] = [];
@@ -433,8 +457,7 @@ describe('no call site outside the platform block runs a GNU-only command bare',
       .sort();
     for (const rel of files) {
       readFileSync(path.join(testRoot, rel), 'utf8').split('\n').forEach((line, i) => {
-        if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
-        if (gnuTouchLine(line)) hits.push(`server/test/${rel}:${i + 1}: ${line.trim()}`);
+        if (walkedHit(line)) hits.push(`server/test/${rel}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(files.length, 'the walk of server/test found no .ts file: the guard would be silently green').toBeGreaterThan(100);
