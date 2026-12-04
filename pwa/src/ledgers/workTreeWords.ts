@@ -11,6 +11,7 @@ import { elapsedShort } from '@overlord/ui';
 import type { RunState } from '../../../shared/api';
 import type { BindingState, CheckpointState, EpicState, WorkStatus } from '../../../shared/plan';
 import { isPlaceableInstant } from '../lib/format';
+import { carriedWords, joinWords } from './workMapWords';
 
 export const TONES = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
 export type Tone = (typeof TONES)[number];
@@ -90,7 +91,19 @@ export const NO_EPIC = 'No epic';
 export const RUNNING_MARK = 'running';
 /** A met checkpoint's evidence disclosure. */
 export const EVIDENCE_WORD = 'Evidence';
-export const GOALS_WORD = 'Goals';
+/** An epic row's line when its work was carried into this phase (spec §3.2): "carried from phase 2", "carried from phases 1 and 2",
+ *  and a source phase dropped since by its key, as a ticket's own carry says it (`carriedWords.from`). Null when nothing was. */
+export function epicCarriedWords(from: readonly { key: string; number: number | null }[]): string | null {
+  if (from.length === 0) return null;
+  if (from.length === 1) return `carried ${carriedWords.from(from[0]!)}`;
+  return `carried from phases ${joinWords(from.map((f) => (f.number === null ? `${f.key} (dropped)` : f.number)))}`;
+}
+/** Why the goals panel draws the stored definition of done where the plan's numbered list would stand (review 4952 F2): the plan
+ *  read has not answered yet, or it failed. A plan with no list, or an older server, draws the stored list with no note. */
+export const STORED_DONE_WHEN_NOTE = {
+  reading: 'Reading the plan. Until it answers, this is the definition of done as stored.',
+  failed: 'The plan could not be read, so this is the definition of done as stored.',
+} as const;
 export const NOT_PROVED_SR = 'not proved';
 export const PROVED_SR = 'proved';
 /** The tab's body on a server that sends no work map. */

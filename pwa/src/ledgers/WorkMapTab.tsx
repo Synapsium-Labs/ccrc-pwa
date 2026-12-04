@@ -23,14 +23,15 @@ import {
 } from './workMapWords';
 import {
   CLEAR_FILTER, EVIDENCE_WORD, FILTER_LABEL, FILTER_TEXT_LABEL, FILTER_WORDS, NOTHING_MATCHES, OTHER_TICKETS, RUNNING_MARK, WORK_MAP_NEEDS_SERVER,
-  epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, toneOf, wavesWords, type StateFilter,
+  epicCarriedWords, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, toneOf, wavesWords, type StateFilter,
 } from './workTreeWords';
 import {
-  filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, workTreeOf, type RunFact, type TreeEpic, type TreeFilter,
+  epicCarriedFrom, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, workTreeOf, type RunFact, type TreeEpic, type TreeFilter,
   type TreeGroup, type TreePhase, type TreeTicket, type WorkTree,
 } from './workTree';
 import { foldsFor, rememberFold } from './workTreeFolds';
-import type { WorkMapRead } from './workRead';
+import { doneWhenSourceOf, heldViewOf, type DoneWhenSource, type WorkMapRead } from './workRead';
+import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import './programmeWork.css';
 
 /** What the goals panel needs from the work map: its two figures, the definition of done, the project count and, for the no-plan
@@ -50,8 +51,8 @@ export interface WorkMapTabProps {
   runHref: (runId: number) => string;
   itemHref: (itemId: number) => string | null;
   epicHref: (epicKey: string) => string | null;
-  /** The goals panel, drawn by the screen with the figures this tab reads off the view. */
-  goals: (figures: GoalsFigures | null) => ReactNode;
+  /** The goals panel, drawn by the screen with the figures this tab reads off the view and where its definition of done comes from. */
+  goals: (figures: GoalsFigures | null, source: DoneWhenSource) => ReactNode;
 }
 
 const NO_FILTER: TreeFilter = { state: 'all', text: '' };
@@ -78,13 +79,16 @@ interface Ctx {
   readonly carriedTo: (phaseKey: string) => readonly number[];
 }
 
-/** The fold control of a row: the whole head is one button (44 px tall), with the state the row's region is in. */
-function FoldHead({ rowKey, open, onToggle, children, regionId }: {
-  rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode; regionId: string;
+/** The fold control of a row: the whole head is one button (44 px tall), with the state the row's region is in. `aria-controls`
+ *  names the region only while it is drawn (review 4952 C7). While a filter is on (`disabled`) every row is open to show its
+ *  matches, so the head is disabled for that time: a tap neither folds it nor writes the fold memory, and once the filter clears
+ *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order. */
+function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
+  rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode; regionId: string; disabled?: boolean;
 }): ReactNode {
   return (
-    <Button variant="ghost" size="fit" className="pw-fold" aria-expanded={open} aria-controls={regionId} data-fold={rowKey}
-      onClick={() => onToggle(rowKey)}>
+    <Button variant="ghost" size="fit" className="pw-fold" aria-expanded={open} aria-controls={open ? regionId : undefined} data-fold={rowKey}
+      aria-disabled={disabled ? 'true' : undefined} onClick={() => { if (!disabled) onToggle(rowKey); }}>
       <span className="pw-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
       {children}
     </Button>
@@ -133,11 +137,16 @@ function TicketRow({ t, ctx }: { t: TreeTicket; ctx: Ctx }): ReactNode {
       <TicketFacts t={t} ctx={ctx} />
       {t.pills.length > 0 && (
         <span className="pw-pills">
-          {t.pills.map((p) => (
-            <Link key={p.runId} href={ctx.runHref(p.runId)} className={cn('pw-run', 'pw-pill')}>
-              <span data-tone={p.state === null ? 'neutral' : toneOf(p.state)} className="pw-run-label">{pillWords(p)}</span>
-            </Link>
-          ))}
+          {t.pills.map((p) => {
+            // A run pill is a stand-alone control, so it is built as the Waiting card's ghost anchors are (`GHOST_ANCHOR`): the
+            // ghost button's tap floor, focus ring and hover, never an inline text link (review 4952 F5).
+            const href = ctx.runHref(p.runId);
+            return (
+              <a key={p.runId} href={href} onClick={inAppClick(href)} className={cn(GHOST_ANCHOR, 'pw-run')}>
+                <span data-tone={p.state === null ? 'neutral' : toneOf(p.state)} className="pw-run-label">{pillWords(p)}</span>
+              </a>
+            );
+          })}
         </span>
       )}
     </li>
@@ -193,7 +202,7 @@ function GroupRow({ g, ctx, showOther }: { g: TreeGroup; ctx: Ctx; showOther: bo
   return (
     <li className={cn('pw-group', cp !== null && 'wk-cp')} data-row={g.rowKey} data-checkpoint={cp?.key}>
       <div className="pw-head">
-        <FoldHead rowKey={g.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId}>
+        <FoldHead rowKey={g.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId} disabled={ctx.filtering}>
           {cp === null
             ? <span className="pw-title">{OTHER_TICKETS}</span>
             : (
@@ -226,10 +235,11 @@ function EpicRow({ e, ctx }: { e: TreeEpic; ctx: Ctx }): ReactNode {
   const sync = e.plan === null ? null : syncWords(e.plan.sync, e.plan.syncWord);
   const epicLink = e.key === null ? null : ctx.epicHref(e.key);
   const showOther = e.groups.some((g) => g.kind === 'checkpoint');
+  const carriedFrom = epicCarriedWords(epicCarriedFrom(e));
   return (
     <li className="pw-epic" data-row={e.rowKey} data-epic={e.key ?? undefined}>
       <div className="pw-head">
-        <FoldHead rowKey={e.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId}>
+        <FoldHead rowKey={e.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId} disabled={ctx.filtering}>
           {e.key !== null && <span className="pw-key">{e.key}</span>}
           <span className="pw-title">{e.title}</span>
           {e.plan !== null && <StatePill word={e.plan.state} label={e.plan.state} />}
@@ -244,6 +254,7 @@ function EpicRow({ e, ctx }: { e: TreeEpic; ctx: Ctx }): ReactNode {
         {e.plan !== null && e.plan.project !== '' && <span className="pw-project">{e.plan.project}</span>}
         {waves !== null && <span className="pw-waves">{waves}</span>}
         {sync !== null && <span className="pw-sync">{sync}</span>}
+        {carriedFrom !== null && <span className="pw-carried">{carriedFrom}</span>}
         {epicLink !== null && <Link href={epicLink}>{OPEN_EPIC}</Link>}
         {e.work?.url != null && <TextLink href={e.work.url}>{OPEN_IN_LINEAR}</TextLink>}
       </p>
@@ -266,7 +277,7 @@ function PhaseRow({ p, ctx, view }: { p: TreePhase; ctx: Ctx; view: WorkMapView 
   return (
     <section className="wk-phase pw-phase" data-phase={p.phase.key} data-row={p.rowKey}>
       <h3 className={PHASE_HEAD}>
-        <FoldHead rowKey={p.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId}>
+        <FoldHead rowKey={p.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId} disabled={ctx.filtering}>
           <span className={PHASE_TITLE}>{phaseHeading(p.phase)}</span>
           <span className="wk-phase-line">{phaseLine(p.phase, ctx.carriedTo(p.phase.key))}</span>
         </FoldHead>
@@ -295,7 +306,7 @@ function TreeView({ tree, ctx, view }: { tree: WorkTree; ctx: Ctx; view: WorkMap
       {tree.notInPhase.length > 0 && (
         <section className="wk-nophase pw-phase" data-row={NOT_IN_KEY}>
           <h3 className={PHASE_HEAD}>
-            <FoldHead rowKey={NOT_IN_KEY} open={notInOpen} onToggle={ctx.toggle} regionId={regionId}>
+            <FoldHead rowKey={NOT_IN_KEY} open={notInOpen} onToggle={ctx.toggle} regionId={regionId} disabled={ctx.filtering}>
               <span className={PHASE_TITLE}>{NOT_IN_PHASE_WORD}</span>
             </FoldHead>
             <span className="pw-right">{phaseEpicsWords(tree.notInPhase.length)}</span>
@@ -464,12 +475,12 @@ export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goal
   // `{ unreadable }` is the server's word, `{ readFailed }` the page's: each draws the note over the last view the page holds.
   const work = card?.answer ?? null;
   const note = work === null ? null : 'unreadable' in work ? unreadableNote(work.unreadable) : 'readFailed' in work ? readFailedNote(work.readFailed) : null;
-  const view = work === null ? null : 'unreadable' in work || 'readFailed' in work ? (work.last ?? null) : work;
+  const view = work === null ? null : heldViewOf(work);
   const plan = card?.plan ?? null;
   const figures = useMemo(() => (view === null ? null : goalsFiguresOf(view, plan)), [view, plan]);
   return (
     <div className="wk-card pw-map" data-work={read.state}>
-      {goals(figures)}
+      {goals(figures, doneWhenSourceOf(read))}
       {/* The documents slot: a later Docs reader panel (the programme's key specs and plans, collapsed) is drawn here. Empty in this wave. */}
       <div className="pw-docs-slot" data-slot="programme-documents" hidden />
       {read.state === 'absent' && <p className="wk-note">{WORK_MAP_NEEDS_SERVER}</p>}

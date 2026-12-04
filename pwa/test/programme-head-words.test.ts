@@ -1,9 +1,13 @@
 // The programme header's counters and picker rows (desktop polish wave 234; spec 2026-12-03 §2). Each counter reads a fact an
-// existing owner already decides: open runs `openRunsOf`, active runs `ACTIVE_RUN_STATES` (as `runsLineLabel` counts them),
+// existing owner already decides: open runs `openRunsOf`, active runs `isActiveRun` (as `runsLineLabel` counts them),
 // stalled the stuck band's own predicate (handed in, as the screen hands `isStuckRun`), waiting the chip's own number, and the
 // cap `capInForce`. Before a frame lands a counter reads "—", never 0.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProgrammeRow, RunSummary } from '../../shared/api';
+import { isActiveRun } from '../src/fleet/runWords';
+import { isBlockingItem } from '../src/ledgers/ledgerWords';
 import { isStuckRun } from '../src/screens/StuckBand';
 import { programmeCounters, programmePickerRows } from '../src/ledgers/programmeHeadWords';
 import { itemView, runRow } from './ledgersFixture';
@@ -89,5 +93,41 @@ describe('the picker rows', () => {
   it('the current programme is listed even before the programmes read answers', () => {
     expect(programmePickerRows(null, 'prog-a')).toEqual([{ slug: 'prog-a', title: 'prog-a', state: null, current: true }]);
     expect(programmePickerRows([row('prog-b')], 'prog-a').map((r) => r.slug)).toEqual(['prog-a', 'prog-b']);
+  });
+});
+
+// One writer per predicate (review 4952 C5): an active run is `isActiveRun`'s (`runWords.ts`, beside `isRunClosed`; the fleet's
+// runs line counts by it, and an L1 words module may import it where it may not import the fleet chrome) and a blocking
+// item `isBlockingItem`'s (the Waiting on you groups order by it). The header words read both and spell neither rule again, and
+// the screen takes the Waiting tab's tone from the waiting counter rather than deciding it a second time.
+describe('one writer per predicate', () => {
+  const code = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', 'src', rel), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+  it('the header words read the owners of the active run and the blocking item, and spell neither rule', () => {
+    const words = code('ledgers/programmeHeadWords.ts');
+    expect(words).toMatch(/\bisActiveRun\b/);
+    expect(words).toMatch(/\bisBlockingItem\b/);
+    expect(words).not.toMatch(/ACTIVE_RUN_STATES/);
+    expect(words).not.toMatch(/neededBy/);
+  });
+
+  it('each owner is the one the existing reader already uses', () => {
+    expect(code('fleet/navBadges.ts')).toMatch(/runs\.filter\(isActiveRun\)/);
+    expect(code('ledgers/ledgerWords.ts')).toMatch(/\.filter\(isBlockingItem\)/);
+  });
+
+  it('the screen reads the Waiting tab\'s tone off the waiting counter, with no rule of its own', () => {
+    const screenCode = code('ledgers/ProgrammeScreen.tsx');
+    expect(screenCode).not.toMatch(/programmeBlocks|neededBy/);
+    expect(screenCode).toMatch(/waitingTone/);
+  });
+
+  it('the owners answer as the rules they replace', () => {
+    expect(['dispatched', 'working', 'unknown', 'awaiting-review', 'done'].map((state) => isActiveRun(runRow({ id: 1, program: 'prog-a', state } as never))))
+      .toEqual([true, true, true, false, false]);
+    expect(isBlockingItem(itemView({ id: 1, program: 'prog-a', state: 'open', neededBy: 'blocking' } as never))).toBe(true);
+    expect(isBlockingItem(itemView({ id: 1, program: 'prog-a', state: 'open', neededBy: 'soon' } as never))).toBe(false);
+    expect(isBlockingItem(itemView({ id: 1, program: 'prog-a', state: 'checking', neededBy: 'blocking' } as never))).toBe(false);
   });
 });

@@ -212,6 +212,20 @@ export function initialOpen(tree: WorkTree): ReadonlyMap<string, boolean> {
   return open;
 }
 
+/** The phases an epic row's tickets were carried into this phase from (spec §3.2's "carried from" line): each ticket's recorded
+ *  `carriedFrom` in the phase it sits in, once per phase, in phase order (a phase dropped since, with no number, last by key).
+ *  Empty outside a phase and where nothing was carried in. */
+export function epicCarriedFrom(e: TreeEpic): { key: string; number: number | null }[] {
+  const from = new Map<string, { key: string; number: number | null }>();
+  for (const g of e.groups) {
+    for (const t of g.tickets) {
+      if (t.phaseKey === null) continue;
+      for (const f of t.item.phases.find((p) => p.key === t.phaseKey)?.carriedFrom ?? []) if (!from.has(f.key)) from.set(f.key, f);
+    }
+  }
+  return [...from.values()].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.key.localeCompare(b.key));
+}
+
 /** The first started ticket in tree order: scrolled into view once on arrival and marked running. */
 export function firstStarted(tree: WorkTree): string | null {
   for (const e of epicsOf(tree)) for (const g of e.groups) for (const t of g.tickets) if (t.started) return t.rowKey;

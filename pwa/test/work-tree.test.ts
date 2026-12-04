@@ -8,7 +8,7 @@ import {
   type WorkMapView, type WorkPhaseView, type WorkStatus,
 } from '../../shared/plan';
 import {
-  STARTED_STATUSES, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, runFactsOf, workTreeOf, type RunFact,
+  STARTED_STATUSES, epicCarriedFrom, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, runFactsOf, workTreeOf, type RunFact,
   type TreeEpic, type WorkTree,
 } from '../src/ledgers/workTree';
 import type { RunSummary } from '../../shared/api';
@@ -186,6 +186,29 @@ function* rowsOf(tree: WorkTree): Generator<string> {
   for (const e of tree.topEpics) yield* epic(e);
 }
 
+describe('where an epic was carried from (spec §3.2, review 4952 C4)', () => {
+  it('an epic row in a phase names the phases its tickets there were carried from, in phase order, once each; elsewhere none', () => {
+    const { work, plan: p } = phased();
+    const tree = workTreeOf(work, p, NO_RUNS);
+    const inPhase = (k: string, e: string) => tree.phases.find((ph) => ph.phase.key === k)!.epics.find((x) => x.key === e)!;
+    expect(epicCarriedFrom(inPhase('p3', 'epic-b'))).toEqual([{ key: 'p2', number: 2 }]);
+    expect(epicCarriedFrom(inPhase('p2', 'epic-b'))).toEqual([]);
+    expect(epicCarriedFrom(inPhase('p2', 'epic-a'))).toEqual([]);
+    expect(epicCarriedFrom(tree.notInPhase[0]!)).toEqual([]);
+    // Two tickets carried in from two phases, one of them twice: each phase once, by number.
+    const w: WorkMapView = {
+      ...work,
+      items: [...work.items,
+        item('t-7', 'not-started', { epic: EB, phases: [{ ...at('p3', 3), carriedFrom: [{ key: 'p2', number: 2 }, { key: 'p1', number: 1 }] }] })],
+      phases: work.phases.map((ph) => (ph.key === 'p3' ? { ...ph, items: [...ph.items, 't-7'] } : ph)),
+      epics: work.epics.map((e) => (e.key === EB.key ? { ...e, items: [...e.items, 't-7'] } : e)),
+    };
+    const pl: PlanView = { ...p, epics: p.epics.map((e) => (e.key === EB.key ? { ...e, tickets: [...e.tickets, ticket('t-7')] } : e)) };
+    const t2 = workTreeOf(w, pl, NO_RUNS);
+    expect(epicCarriedFrom(t2.phases[2]!.epics.find((x) => x.key === 'epic-b')!)).toEqual([{ key: 'p1', number: 1 }, { key: 'p2', number: 2 }]);
+  });
+});
+
 describe('the run pills', () => {
   it('a ticket with no run has no pill', () => {
     const { work, plan: p } = phased();
@@ -326,6 +349,29 @@ describe('the filter', () => {
     // A parent with no match below it is hidden.
     expect(failed.phases.map((ph) => ph.phase.key)).toEqual(['p2', 'p3']);
     expect(failed.notInPhase).toEqual([]);
+  });
+
+  it('Failed keeps a failed ticket as well as a not-started one with a failed run, and Open drops a closed and a left-open ticket as it drops a done one (review 4952 F6)', () => {
+    const { work, plan: p } = phased();
+    const extra = [
+      item('t-7', 'failed', { epic: EB, phases: [at('p3', 3)] }),
+      item('t-8', 'closed', { epic: EB, phases: [at('p3', 3)] }),
+      item('t-9', 'left-open', { epic: EB, phases: [at('p3', 3)] }),
+    ];
+    const w: WorkMapView = {
+      ...work,
+      items: [...work.items, ...extra],
+      phases: work.phases.map((ph) => (ph.key === 'p3' ? { ...ph, items: [...ph.items, 't-7', 't-8', 't-9'] } : ph)),
+      epics: work.epics.map((e) => (e.key === EB.key ? { ...e, items: [...e.items, 't-7', 't-8', 't-9'] } : e)),
+    };
+    const pl: PlanView = { ...p, epics: p.epics.map((e) => (e.key === EB.key ? { ...e, tickets: [...e.tickets, ticket('t-7'), ticket('t-8'), ticket('t-9')] } : e)) };
+    const tree = workTreeOf(w, pl, NO_RUNS);
+    expect(tickets(tree)).toEqual(expect.arrayContaining(['ticket:p3:t-7', 'ticket:p3:t-8', 'ticket:p3:t-9']));
+    expect(tickets(filterTree(tree, { state: 'failed', text: '' }).tree)).toEqual(['ticket:p2:t-3', 'ticket:p3:t-3', 'ticket:p3:t-7']);
+    const open = tickets(filterTree(tree, { state: 'open', text: '' }).tree);
+    expect(open).toEqual(['ticket:p2:t-2', 'ticket:p2:t-3', 'ticket:p3:t-3', 'ticket:p3:t-4', 'ticket:p3:t-7', 'ticket:~:t-5']);
+    expect(open).not.toContain('ticket:p3:t-8');
+    expect(open).not.toContain('ticket:p3:t-9');
   });
 
   it('text matches keys and titles of epics, checkpoints and tickets, case-insensitively', () => {

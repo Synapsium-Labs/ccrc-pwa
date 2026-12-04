@@ -5,7 +5,7 @@
 //
 // `GET /api/programmes` adds `lifecycle` to a row additively, so an older server sends none: that, and a word this build does
 // not hold, read as null, which offers no door and draws no state word. Never folded into a lifecycle.
-import { PROGRAMME_LIFECYCLES, type ProgrammeLifecycle, type ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
+import { PROGRAMME_LIFECYCLES, type ProgrammeDoorRefusal, type ProgrammeLifecycle, type ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
 import { isOneOf, isRecord } from '../lib/wire';
 
 /** A row's shown lifecycle, or null when it carries none this build can read (an older server, or a newer word). */
@@ -20,6 +20,23 @@ const OFFER: Readonly<Record<ProgrammeLifecycle, Extract<ProgrammeStateEdge, 'pa
 };
 export const lifecycleOffer = (l: ProgrammeLifecycle | null): Extract<ProgrammeStateEdge, 'pause' | 'resume'> | null =>
   l === null || !Object.hasOwn(OFFER, l) ? null : OFFER[l];
+
+/** The state door's refusals to Pause and Resume, one plain sentence per word `POST /api/programmes/:slug/state` answers
+ *  (review 4952 F3): the door's own table (`PROGRAMME_DOOR_REFUSALS`), the ledger's `programme-ended`, and the account gate's
+ *  `auth-off` (Resume while sign-in is dark). Never the item doors' words: their `programme-ended` says to dismiss an item.
+ *  `step-up-required` is the step-up's to show and `unauthenticated` the sign-in's, so neither has a sentence here; any other
+ *  word reads through `apiErrorText`. */
+export const PROGRAMME_STATE_REFUSAL_TEXT: Readonly<Record<
+  Extract<ProgrammeDoorRefusal, 'not-paused' | 'why-required' | 'programme-provisional' | 'programme-unknown' | 'unknown-programme'>
+  | 'programme-ended' | 'auth-off', string>> = {
+  'programme-ended': 'This programme has already ended, so there is nothing to pause. Refresh to see its state.',
+  'not-paused': 'This programme is not paused, so there is nothing to resume. Refresh to see its state.',
+  'why-required': 'Say in one line why, then try again.',
+  'programme-provisional': 'This programme is still a placeholder: it is filed or withdrawn, never paused or resumed.',
+  'programme-unknown': 'This programme\'s stored state cannot be read, so it cannot be paused until it is repaired.',
+  'unknown-programme': 'There is no programme by this name any more. Go back to Fleet and open it again.',
+  'auth-off': 'Resuming a programme needs sign-in, which is off on this console.',
+};
 
 /** The state word, one per lifecycle; a word a newer server adds reads as itself. */
 const WORD: Readonly<Record<ProgrammeLifecycle, string>> = {

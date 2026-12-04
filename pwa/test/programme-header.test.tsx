@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { ApiError } from '../src/lib/apiError';
 import { HEADER_TEXT, ProgrammeHeader, type ProgrammeStateCall } from '../src/ledgers/ProgrammeHeader';
 import type { Counter, PickerRow } from '../src/ledgers/programmeHeadWords';
+import { PROGRAMME_STATE_REFUSAL_TEXT } from '../src/screens/programmeLifecycleWords';
 import type { ProgrammeLifecycle } from '../../shared/programmeLifecycle';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); history.replaceState(null, '', '/'); });
@@ -110,16 +111,27 @@ describe('Pause and Resume, through the lifecycle\'s state door', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('a refusal is said in the sheet, in the refusal words, and the screen is not told of a change', async () => {
-    const call = vi.fn<ProgrammeStateCall>(async () => { throw new ApiError(409, { ok: false, error: 'programme-ended' }); });
+  // Each refusal word the state door answers is said in the state door's own sentence (review 4952 F3), read back exactly.
+  it.each(Object.entries(PROGRAMME_STATE_REFUSAL_TEXT))('a %s refusal to Pause is said in the sheet in its own sentence, and the screen is not told of a change', async (word, sentence) => {
+    const call = vi.fn<ProgrammeStateCall>(async () => { throw new ApiError(409, { ok: false, error: word }); });
     const { onChanged } = draw({ lifecycle: 'active', call });
     fireEvent.click(screen.getByRole('button', { name: 'Pause programme Programme A' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText(HEADER_TEXT.why), { target: { value: 'stop' } });
     fireEvent.click(within(dialog).getAllByRole('button', { name: HEADER_TEXT.pause }).at(-1)!);
     const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent).not.toBe('');
+    expect(alert.textContent).toBe(sentence);
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('Resume refused while sign-in is off says so in the state door\'s sentence, not as a code', async () => {
+    const call = vi.fn<ProgrammeStateCall>(async () => { throw new ApiError(409, { ok: false, error: 'auth-off' }); });
+    draw({ lifecycle: 'paused', call });
+    fireEvent.click(screen.getByRole('button', { name: 'Resume programme Programme A' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(HEADER_TEXT.why), { target: { value: 'go' } });
+    await act(async () => { fireEvent.click(within(dialog).getAllByRole('button', { name: HEADER_TEXT.resume }).at(-1)!); });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(PROGRAMME_STATE_REFUSAL_TEXT['auth-off']);
   });
 
   it('Resume on a paused programme goes through the step-up: a step-up-required refusal shows Confirm it\'s you, and nothing changes', async () => {

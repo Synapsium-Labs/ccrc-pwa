@@ -1,17 +1,18 @@
 // The programme header's counters and picker rows (desktop polish wave 234; spec 2026-12-03 §2). Ring L1: pure, no store, no
 // component. Nothing here derives a fact a second time: each counter reads the owner that already decides it.
-//   Active  — this programme's runs whose state is in `ACTIVE_RUN_STATES` (the rule `runsLineLabel` and the dispatch cap use),
+//   Active  — this programme's runs `isActiveRun` counts (the rule `runsLineLabel` and the dispatch cap use),
 //             over the fleet's cap in force (`capInForce`, read by the screen). The cap is fleet-wide; the hover says so.
 //   Open    — `openRunsOf`, the one open-run measurement.
 //   Stalled — the open runs the stuck band's own predicate calls stuck (`isStuckRun`, handed in by the screen: it lives in a
 //             component file, which an L1 module does not import).
-//   Waiting — the chip's own number (`programmeWaitingCount`, handed in); danger when an open item of this programme blocks.
+//   Waiting — the chip's own number (`programmeWaitingCount`, handed in); danger when an item of this programme blocks
+//             (`isBlockingItem`, the Waiting on you groups' own rule). The Waiting tab's tone reads this counter's.
 // A counter whose frame has not landed reads "—", never 0 (`NO_FRAME`): "not heard yet" is not zero.
-import { ACTIVE_RUN_STATES, type ProgrammeRow, type RunSummary } from '../../../shared/api';
+import type { ProgrammeRow, RunSummary } from '../../../shared/api';
 import type { ItemView } from '../../../shared/ledgers';
-import { runState } from '../fleet/runWords';
+import { isActiveRun } from '../fleet/runWords';
 import { lifecycleOf, lifecycleWord } from '../screens/programmeLifecycleWords';
-import { openRunsOf } from './ledgerWords';
+import { isBlockingItem, openRunsOf } from './ledgerWords';
 
 export const NO_FRAME = '—';
 
@@ -43,11 +44,8 @@ export interface CounterFacts {
   readonly isStuck: (run: RunSummary) => boolean;
 }
 
-const isActive = (r: RunSummary): boolean => (ACTIVE_RUN_STATES as readonly string[]).includes(runState(r));
-
-/** Whether an open item of this programme blocks: the waiting counter's danger tone and the Waiting tab's. */
-export const programmeBlocks = (slug: string, items: readonly ItemView[]): boolean =>
-  items.some((i) => i.program === slug && i.state === 'open' && i.neededBy === 'blocking');
+/** Whether an open item of this programme blocks: the waiting counter's danger tone, which the Waiting tab reads. */
+const programmeBlocks = (slug: string, items: readonly ItemView[]): boolean => items.some((i) => i.program === slug && isBlockingItem(i));
 
 function activeTitle(mine: number, cap: number | null, fleet: number): string {
   const head = `${mine} of this programme's runs ${mine === 1 ? 'is' : 'are'} active`;
@@ -63,11 +61,11 @@ export function programmeCounters(f: CounterFacts): Counter[] {
     return [dash('active', 'Active', 'The runs have not been heard yet'), dash('open', 'Open', null), dash('stalled', 'Stalled', null), waiting];
   }
   const open = openRunsOf(f.slug, f.runs);
-  const active = open.filter(isActive).length;
+  const active = open.filter(isActiveRun).length;
   const stalled = open.filter(f.isStuck).length;
   return [
     { key: 'active', label: 'Active', value: f.cap === null ? String(active) : `${active} / ${f.cap}`, tone: 'neutral', tab: 'runs',
-      title: activeTitle(active, f.cap, f.runs.filter(isActive).length) },
+      title: activeTitle(active, f.cap, f.runs.filter(isActiveRun).length) },
     { key: 'open', label: 'Open', value: String(open.length), tone: 'neutral', tab: 'runs', title: null },
     { key: 'stalled', label: 'Stalled', value: String(stalled), tone: stalled > 0 ? 'danger' : 'neutral', tab: 'runs', title: null },
     waiting,

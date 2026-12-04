@@ -59,7 +59,7 @@ import { STORED_TEXT, StoredSecretRemove, removeStoredSecret, type RemoveSecret 
 import { needsYou, needsYouCount } from './needsYou';
 import { ProgrammeGoals, useGoalsRead } from './ProgrammeGoals';
 import { ProgrammeHeader, type ProgrammeStateCall } from './ProgrammeHeader';
-import { NO_FRAME, programmeBlocks, programmeCounters, programmePickerRows, type CounterTab } from './programmeHeadWords';
+import { NO_FRAME, programmeCounters, programmePickerRows, type CounterTab } from './programmeHeadWords';
 import { HeadResumeSheet, ProgrammeHeadFacts, ProgrammeRunsSection, useProgrammeRuns, type ProgrammeRunsReaders } from './ProgrammeRuns';
 import { useHeard } from '../fleet/useHeard';
 import { Back, useUnavailable } from './WaitingRoutes';
@@ -294,7 +294,8 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   const lifecycle = lifecycleOf(row);
   const waitingCount = programmeWaitingCount(view, sessions, runs, slug);
   const counters = programmeCounters({ slug, runs, cap, waiting: waitingCount, items: view?.items ?? NO_ITEMS, isStuck: isStuckRun });
-  const blocks = programmeBlocks(slug, view?.items ?? NO_ITEMS);
+  // The Waiting tab's tone is the waiting counter's danger and nothing else: the counter owns the blocking rule (review 4952 C5).
+  const waitingTone = counters.find((c) => c.key === 'waiting')?.tone === 'danger' ? 'danger' : 'neutral';
   const [tab, setTab] = useState<ProgrammeTab>('work');
   const base = useId();
   const ids = (t: ProgrammeTab): { tab: string; panel: string } => ({ tab: `${base}-tab-${t}`, panel: `${base}-panel-${t}` });
@@ -319,16 +320,16 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
           <Tabs tab={tab} onTab={setTab} ids={ids} counts={{
             work: null,
             runs: { text: runs === null ? NO_FRAME : String(open.length), tone: 'neutral' },
-            waiting: { text: waitingCount === null ? NO_FRAME : String(waitingCount), tone: blocks && (waitingCount ?? 0) > 0 ? 'danger' : 'neutral' },
+            waiting: { text: waitingCount === null ? NO_FRAME : String(waitingCount), tone: waitingTone },
           }} />
         </div>
         <div className="ph-panel" role="tabpanel" id={ids(tab).panel} aria-labelledby={ids(tab).tab} data-panel={tab}>
           {tab === 'work' && (
             <WorkMapTab slug={slug} read={work} runs={runFacts} runHref={(id) => runPath(id)} itemHref={itemHref}
               epicHref={(key) => epicPath(slug, key)}
-              goals={(figures) => (
+              goals={(figures, source) => (
                 <ProgrammeGoals slug={slug} title={title} read={read} held={held} reread={reread} homeProject={home}
-                  stateWord={lifecycle === null ? null : lifecycleWord(lifecycle)} itemHref={itemHref} figures={figures} />
+                  stateWord={lifecycle === null ? null : lifecycleWord(lifecycle)} itemHref={itemHref} figures={figures} doneWhenSource={source} />
               )} />
           )}
           {tab === 'runs' && (

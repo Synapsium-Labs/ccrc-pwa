@@ -18,7 +18,10 @@ import { specHref } from './ledgerLinks';
 import { ratifyFailureOf } from './ledgerWords';
 import { isGoalsFor } from './waitingView';
 import type { GoalsFigures } from './WorkMapTab';
-import { CHECKPOINTS_MET_WORD, NOT_PROVED_SR, PROVED_SR, TICKETS_WORD, barWords, doneWhenHeading, projectsWords } from './workTreeWords';
+import type { DoneWhenSource } from './workRead';
+import {
+  CHECKPOINTS_MET_WORD, NOT_PROVED_SR, PROVED_SR, STORED_DONE_WHEN_NOTE, TICKETS_WORD, barWords, doneWhenHeading, projectsWords,
+} from './workTreeWords';
 
 /** What the read of Goals has come to: not answered yet, refused or unreachable, or the programme's view. Three conditions the
  *  screen words differently, so three values and no `null`. */
@@ -85,12 +88,15 @@ function Progress({ figures }: { figures: GoalsFigures }): ReactNode {
   );
 }
 
-export function ProgrammeGoals({ slug, title, read, held, reread, homeProject, stateWord, itemHref, figures }: {
+export function ProgrammeGoals({ slug, title, read, held, reread, homeProject, stateWord, itemHref, figures, doneWhenSource }: {
   slug: string; title: string; read: GoalsRead; held: GoalsView | null; reread: () => void; homeProject: string | null;
   /** The programme's lifecycle word (`lifecycleWord`), or null when its row carries none. */
   stateWord: string | null;
   itemHref: (itemId: number) => string | null;
   figures: GoalsFigures | null;
+  /** Where the definition of done comes from (`doneWhenSourceOf`, review 4952 F2): the plan's numbered list when `drawn`, else
+   *  the stored list, with the plan's reading or failed state in words beside it. */
+  doneWhenSource: DoneWhenSource;
 }): ReactNode {
   // The ratify control (Overlord W1, portfolio B): what a failure means is `ratifyFailureOf`'s; this panel only wires it.
   const [ratifyNote, setRatifyNote] = useState<string | null>(null);
@@ -126,7 +132,9 @@ export function ProgrammeGoals({ slug, title, read, held, reread, homeProject, s
   return (
     <>
       <GoalsPanel goals={goals} homeProject={homeProject} itemHref={itemHref} onRatify={unavailable === null ? ratify : undefined}
-        strip={strip} progress={figures === null ? undefined : <Progress figures={figures} />} />
+        strip={strip} progress={figures === null ? undefined : <Progress figures={figures} />}
+        planList={doneWhenSource === 'drawn'}
+        storedNote={doneWhenSource === 'reading' || doneWhenSource === 'failed' ? STORED_DONE_WHEN_NOTE[doneWhenSource] : null} />
       {unavailable !== null && <p className="pg-goals-none">{unavailable}</p>}
       {ratifyNote !== null && <p className="pg-goals-none" role="alert">{ratifyNote}</p>}
     </>

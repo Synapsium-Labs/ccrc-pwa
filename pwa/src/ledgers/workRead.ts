@@ -86,9 +86,22 @@ export function workMapReadOf(read: WorkRead | null, slug: string): WorkMapRead 
   return card === null ? READING : { state: 'card', ...card, plan: read.plan };
 }
 
-/** The plan part held beside the view the page draws, or null (none held, or held for another programme). */
-export function planOfRead(read: WorkRead | null, slug: string): PlanView | null {
-  return read === null || read.slug !== slug ? null : read.plan;
+/** The view a card answer draws: the answer itself, or the last view held under an unreadable or failed read's note (null when
+ *  none is held). The one place that unwraps the two notes, for the tab and for the definition of done's source below. */
+export function heldViewOf(answer: WorkCardAnswer): WorkMapView | null {
+  return 'unreadable' in answer || 'readFailed' in answer ? (answer.last ?? null) : answer;
+}
+
+/** Where the goals panel's definition of done comes from (review 4952 F2): the plan's numbered list, drawn in the tree's goals
+ *  panel with its proved ticks (`drawn`), or, when that list cannot be drawn, the stored list with the reason in words: the read
+ *  has not answered yet (`reading`), an older server sends no work map (`absent`), the read failed or came back unreadable with no
+ *  view held (`failed`), or the plan holds no list (`none`). A failed re-read over a held view still draws that view's list. */
+export type DoneWhenSource = 'reading' | 'absent' | 'failed' | 'none' | 'drawn';
+export function doneWhenSourceOf(read: WorkMapRead): DoneWhenSource {
+  if (read.state !== 'card') return read.state;
+  const view = heldViewOf(read.answer);
+  if (view === null) return 'failed';
+  return view.doneWhen.length > 0 ? 'drawn' : 'none';
 }
 
 /** What the page hands the card: its answer and the time the view it holds was read, or null when no card is drawn (nothing read

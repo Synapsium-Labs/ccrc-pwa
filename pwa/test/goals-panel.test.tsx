@@ -9,6 +9,10 @@ import type { GoalsView, Ratification } from '../../shared/ledgers';
 import { docsPageUrl } from '../../shared/docs';
 import { docsLocation } from '../src/docs/docsLinks';
 import { GoalsPanel } from '../src/ledgers/GoalsPanel';
+import { ProgrammeGoals } from '../src/ledgers/ProgrammeGoals';
+import type { GoalsFigures } from '../src/ledgers/WorkMapTab';
+import type { DoneWhenSource } from '../src/ledgers/workRead';
+import { STORED_DONE_WHEN_NOTE } from '../src/ledgers/workTreeWords';
 
 const SPEC = 'docs/superpowers/specs/2026-10-31-prog-a-design.md';
 const DAY = 24 * 3600 * 1000;
@@ -239,25 +243,71 @@ describe('Goals: the stored definition of done beside the version that wrote it 
     expect(screen.getAllByText('Definition of done')).toHaveLength(1);
   });
 
-  // Desktop polish wave 234 (the coordinator's ruling 2 on the Work map plan): the plan's numbered, proved list is the one the
-  // goals panel shows, so the stored list is drawn ONLY beside a verdict that offers Ratify, where review 2240 F4 needs it: no
-  // list is ratified unseen. With no Ratify to offer (a ratified version, a writer not recorded, no ratify callback) it is not
-  // drawn, and the proved list carries the definition of done.
-  it.each([['absent', undefined], ['null', null], ['a version not shown', { modification: 99 }]] as const)(
-    'not drawn alone when doneWhenVersion is %s: no Ratify sits beside it', (_name, version) => {
-      const view = withList({ doneWhenRatification: { ratified: true, source: { kind: 'operator' } }, ...(version === undefined ? {} : { doneWhenVersion: version }) });
-      const { container } = render(<GoalsPanel goals={view} homeProject="project-a" onRatify={vi.fn()} />);
-      expect(container.querySelector('.pg-goals-donewhen-alone')).toBeNull();
-      expect(screen.queryByText('Definition of done')).toBeNull();
-    });
+  // THE PLAN'S LIST NOT DRAWN (every other caller; on the Work map, the plan absent, still reading, unread or holding no list:
+  // review 4952 F2). The definition of done never disappears: the stored list is drawn where it always was.
+  const VERSIONS = [['absent', undefined], ['null', null], ['a version not shown', { modification: 99 }]] as const;
+  it.each(VERSIONS)('alone, with its own verdict words and no button, when doneWhenVersion is %s', (_name, version) => {
+    const view = withList({ doneWhenRatification: { ratified: true, source: { kind: 'operator' } }, ...(version === undefined ? {} : { doneWhenVersion: version }) });
+    const { container } = render(<GoalsPanel goals={view} homeProject="project-a" onRatify={vi.fn()} />);
+    const alone = container.querySelector('.pg-goals-donewhen-alone') as HTMLElement;
+    expect(within(alone).getByText('Definition of done')).toBeTruthy();
+    for (const t of LIST) expect(within(alone).getByText(t)).toBeTruthy();
+    expect(within(alone).getByText('Ratified by you')).toBeTruthy();
+    expect(within(alone).queryByRole('button')).toBeNull();
+    expect(screen.getAllByText('Definition of done')).toHaveLength(1);
+  });
 
-  it('not drawn beside a version that offers no Ratify: a ratified pin, or a panel with no ratify callback', () => {
+  it('alone with no verdict from an older server reads Not recorded', () => {
+    const { container } = render(<GoalsPanel goals={withList({})} homeProject="project-a" />);
+    expect(within(container.querySelector('.pg-goals-donewhen-alone') as HTMLElement).getByText('Not recorded')).toBeTruthy();
+  });
+
+  it('beside a version that offers no Ratify too: a ratified pin, or a panel with no ratify callback', () => {
     const byYou: Ratification = { ratified: true, source: { kind: 'operator' } } as Ratification;
-    render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } }, pinRatification: byYou })} homeProject="project-a" onRatify={vi.fn()} />);
-    expect(screen.queryByText('Definition of done')).toBeNull();
+    const { container } = render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } }, pinRatification: byYou })} homeProject="project-a" onRatify={vi.fn()} />);
+    for (const t of LIST) expect(within(container.querySelector('.pg-goals-short') as HTMLElement).getByText(t)).toBeTruthy();
     cleanup();
     render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } } })} homeProject="project-a" />);
+    expect(screen.getAllByText('Definition of done')).toHaveLength(1);
+  });
+
+  it('draws the note the caller hands in beside the stored list, wherever the list sits (the plan still reading, or unread)', () => {
+    const { container } = render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } } })} homeProject="project-a"
+      storedNote="Reading the plan." />);
+    const block = container.querySelector('.pg-goals-short .pg-goals-donewhen') as HTMLElement;
+    expect(within(block).getByText('Reading the plan.')).toBeTruthy();
+    cleanup();
+    const alone = render(<GoalsPanel goals={withList({})} homeProject="project-a" storedNote="The plan could not be read." />);
+    expect(within(alone.container.querySelector('.pg-goals-donewhen-alone') as HTMLElement).getByText('The plan could not be read.')).toBeTruthy();
+  });
+
+  // THE PLAN'S LIST DRAWN (desktop polish wave 234, the coordinator's ruling 2, kept by the ruling on review 4952 F2): the Work
+  // map's numbered, proved list is the definition of done the page shows, so the stored list is drawn only beside a verdict that
+  // offers Ratify, where review 2240 F4 needs it (no list is ratified unseen); a list whose writer is not recorded still draws its
+  // verdict, as it always did, without a second list.
+  it.each(VERSIONS)('with the plan\'s list drawn, alone draws its verdict words and no list, when doneWhenVersion is %s', (_name, version) => {
+    const view = withList({ doneWhenRatification: { ratified: true, source: { kind: 'operator' } }, ...(version === undefined ? {} : { doneWhenVersion: version }) });
+    const { container } = render(<GoalsPanel goals={view} homeProject="project-a" onRatify={vi.fn()} planList />);
+    const alone = container.querySelector('.pg-goals-donewhen-alone') as HTMLElement;
+    expect(within(alone).getByText('Ratified by you')).toBeTruthy();
+    for (const t of LIST) expect(within(alone).queryByText(t)).toBeNull();
+    expect(within(alone).queryByRole('button')).toBeNull();
+  });
+
+  it('with the plan\'s list drawn, not beside a version that offers no Ratify: a ratified pin, or a panel with no ratify callback', () => {
+    const byYou: Ratification = { ratified: true, source: { kind: 'operator' } } as Ratification;
+    render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } }, pinRatification: byYou })} homeProject="project-a" onRatify={vi.fn()} planList />);
     expect(screen.queryByText('Definition of done')).toBeNull();
+    cleanup();
+    render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } } })} homeProject="project-a" planList />);
+    expect(screen.queryByText('Definition of done')).toBeNull();
+  });
+
+  it('with the plan\'s list drawn, still beside a version that offers Ratify', () => {
+    const { container } = render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } } })} homeProject="project-a" onRatify={vi.fn()} planList />);
+    const short = container.querySelector('.pg-goals-short') as HTMLElement;
+    for (const t of LIST) expect(within(short).getByText(t)).toBeTruthy();
+    expect(within(short).getByRole('button', { name: 'Ratify' })).toBeTruthy();
   });
 
   it('draws nothing when there is no stored definition of done', () => {
@@ -273,5 +323,59 @@ describe('Goals: the stored definition of done beside the version that wrote it 
     render(<GoalsPanel goals={goals({ pinRatification: odd })} homeProject="project-a" onRatify={vi.fn()} />);
     expect(screen.getByText('Could not read whether this is ratified')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ratify' })).toBeNull();
+  });
+});
+
+// The Work map's goals panel (desktop polish wave 234): where its definition of done comes from (review 4952 F2), and the two
+// bars and the proved ticks it draws from the figures it is handed (review 4952 C6).
+describe('the Work map\'s goals panel', () => {
+  const LIST = ['the first condition', 'the second condition'];
+  const byYou: Ratification = { ratified: true, source: { kind: 'operator' } } as Ratification;
+  const stored = goals({ doneWhen: LIST, doneWhenVersion: { pin: { inShortAt: T0 } }, pinRatification: byYou });
+  const figures = (over: Partial<GoalsFigures> = {}): GoalsFigures => ({
+    progress: { tickets: { done: 2, total: 2 }, checkpoints: { met: 1, total: 3 } },
+    doneWhen: [{ text: 'Plan item one', proved: true }, { text: 'Plan item two', proved: false }], projects: 2, runsHeadline: null, ...over,
+  });
+  const draw = (source: DoneWhenSource, f: GoalsFigures | null) => render(
+    <ProgrammeGoals slug="prog-a" title="Programme A" read={stored} held={null} reread={vi.fn()} homeProject="project-a" stateWord="Active"
+      itemHref={() => null} figures={f} doneWhenSource={source} />,
+  );
+
+  it.each([['reading', STORED_DONE_WHEN_NOTE.reading], ['failed', STORED_DONE_WHEN_NOTE.failed]] as const)(
+    'with the plan %s, the stored definition of done is drawn beside its version, with that state in words', (source, note) => {
+      const { container } = draw(source, null);
+      const block = container.querySelector('.pg-goals-short .pg-goals-donewhen') as HTMLElement;
+      for (const t of LIST) expect(within(block).getByText(t)).toBeTruthy();
+      expect(within(block).getByText(note)).toBeTruthy();
+    });
+
+  it.each([['absent'], ['none']] as const)('with the plan %s, the stored definition of done is drawn beside its version, with no note', (source) => {
+    const { container } = draw(source, source === 'none' ? figures({ doneWhen: [] }) : null);
+    const block = container.querySelector('.pg-goals-short .pg-goals-donewhen') as HTMLElement;
+    for (const t of LIST) expect(within(block).getByText(t)).toBeTruthy();
+    for (const n of Object.values(STORED_DONE_WHEN_NOTE)) expect(within(block).queryByText(n)).toBeNull();
+    expect(container.querySelector('.pw-donewhen')).toBeNull();
+  });
+
+  it('with the plan\'s list drawn, that numbered list is the definition of done, and the stored one is not drawn beside a ratified pin', () => {
+    const { container } = draw('drawn', figures());
+    expect(container.querySelector('.pg-goals-short .pg-goals-donewhen')).toBeNull();
+    expect([...container.querySelectorAll('.pw-donewhen-item .pw-donewhen-text')].map((e) => e.textContent)).toEqual(['Plan item one', 'Plan item two']);
+  });
+
+  it('a proved item draws the tick and says proved to a screen reader; an unproved one draws no tick (review 4952 C6)', () => {
+    const { container } = draw('drawn', figures());
+    const items = [...container.querySelectorAll<HTMLElement>('.pw-donewhen-item')];
+    expect(items.map((i) => i.getAttribute('data-proved'))).toEqual(['true', 'false']);
+    expect(items.map((i) => i.querySelector('.pw-tick')?.textContent)).toEqual(['✓', '']);
+    expect(items.map((i) => i.querySelector('.sr-only')?.textContent)).toEqual(['proved', 'not proved']);
+  });
+
+  it('a bar at its whole is marked full and one short of it is not; none yet is not full (review 4952 C6)', () => {
+    const { container } = draw('drawn', figures());
+    expect([...container.querySelectorAll('.pw-bar')].map((b) => b.getAttribute('data-full'))).toEqual(['true', 'false']);
+    cleanup();
+    const empty = draw('drawn', figures({ progress: { tickets: { done: 0, total: 0 }, checkpoints: { met: 0, total: 0 } } }));
+    expect([...empty.container.querySelectorAll('.pw-bar')].map((b) => b.getAttribute('data-full'))).toEqual(['false', 'false']);
   });
 });

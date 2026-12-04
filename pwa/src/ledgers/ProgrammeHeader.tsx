@@ -7,7 +7,8 @@
 // PAUSE AND RESUME go through the programme lifecycle's state door (`api.programmeState`), with the why it requires, asked on a
 // small sheet. A pause works while sign-in is dark; a resume takes the account gate's step-up (`useStepUp`, as Ratify and Remove
 // do), so a `step-up-required` refusal shows the step and the act is tapped again. Nothing is drawn for a row with no lifecycle
-// (an older server). A refusal is said in the sheet in the refusal words, never as success.
+// (an older server). A refusal is said in the sheet in the state door's own sentences (`PROGRAMME_STATE_REFUSAL_TEXT`, review
+// 4952 F3), never in the item doors' words and never as success.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, Popover, PopoverContent, PopoverTrigger, RoleBadge, Sheet, TextInput, cn } from '@overlord/ui';
 import type { ProgrammeLifecycle } from '../../../shared/programmeLifecycle';
@@ -16,9 +17,9 @@ import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { inAppClick } from '../fleet/settingsText';
 import { ApiError, api } from '../lib/api';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
-import { LEDGER_REFUSAL_TEXT, apiErrorText, refusalText } from '../lib/refusalWords';
+import { apiErrorText, refusalText } from '../lib/refusalWords';
 import { programmePath } from '../lib/routes';
-import { lifecycleOffer, lifecycleWord } from '../screens/programmeLifecycleWords';
+import { PROGRAMME_STATE_REFUSAL_TEXT, lifecycleOffer, lifecycleWord } from '../screens/programmeLifecycleWords';
 import type { Counter, CounterTab, PickerRow } from './programmeHeadWords';
 
 export const HEADER_TEXT = {
@@ -110,7 +111,7 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
       onChanged();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
-      if (mounted.current) setRefusal(refusalText(err, LEDGER_REFUSAL_TEXT) ?? apiErrorText(err));
+      if (mounted.current) setRefusal(refusalText(err, PROGRAMME_STATE_REFUSAL_TEXT) ?? apiErrorText(err));
     } finally {
       if (mounted.current) setBusy(false);
     }

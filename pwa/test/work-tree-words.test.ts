@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { CHECKPOINT_STATES, EPIC_STATES, WORK_STATUSES } from '../../shared/plan';
 import type { RunState } from '../../shared/api';
 import {
-  FILTER_WORDS, STATE_TONE, TONES, barWords, doneWhenHeading, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords,
-  projectsWords, syncWords, toneOf, wavesWords,
+  FILTER_WORDS, STATE_TONE, STORED_DONE_WHEN_NOTE, TONES, barWords, doneWhenHeading, epicCarriedWords, epicFigures, exactWhen, metAgoWords,
+  phaseEpicsWords, pillWords, projectsWords, syncWords, toneOf, wavesWords,
 } from '../src/ledgers/workTreeWords';
 
 const RUN_STATES: readonly RunState[] = ['planned', 'dispatched', 'working', 'awaiting-review', 'merging', 'closing', 'done', 'failed', 'unknown'];
@@ -83,6 +83,21 @@ describe('the rows\' words', () => {
     expect(metAgoWords(NOW - 3 * 3_600_000, NOW)).toBe('met 3h ago');
     expect(metAgoWords(NOW - 10_000, NOW)).toBe('met just now');
     expect(exactWhen(Date.UTC(2026, 10, 30, 9, 5))).toBe('2026-11-30 09:05 UTC');
+  });
+
+  it('an epic that moved reads where it was carried from: one phase, several, and one dropped since (spec §3.2, review 4952 C4)', () => {
+    expect(epicCarriedWords([])).toBeNull();
+    expect(epicCarriedWords([{ key: 'p2', number: 2 }])).toBe('carried from phase 2');
+    expect(epicCarriedWords([{ key: 'p1', number: 1 }, { key: 'p2', number: 2 }])).toBe('carried from phases 1 and 2');
+    expect(epicCarriedWords([{ key: 'p1', number: 1 }, { key: 'p2', number: 2 }, { key: 'p3', number: 3 }])).toBe('carried from phases 1, 2 and 3');
+    expect(epicCarriedWords([{ key: 'p-x', number: null }])).toBe('carried from phase p-x, dropped');
+  });
+
+  it('the stored definition of done says why it stands in for the plan\'s: the plan still reading, or not read (review 4952 F2)', () => {
+    expect(STORED_DONE_WHEN_NOTE).toEqual({
+      reading: 'Reading the plan. Until it answers, this is the definition of done as stored.',
+      failed: 'The plan could not be read, so this is the definition of done as stored.',
+    });
   });
 
   it('the filter row\'s words, in order', () => {

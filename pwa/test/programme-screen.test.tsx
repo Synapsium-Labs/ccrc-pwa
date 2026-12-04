@@ -13,7 +13,7 @@ import { PROGRAM_SLUG_MAX_CHARS, type ProgrammeRow, type RunHit } from '../../sh
 import { ROUTES, epicPath, isProgrammeSlug, matchRoute, programmeIsOpenable, programmePath, runPath, shellViewOf, topRouteOf } from '../src/lib/routes';
 import { WORK_GROUPS, type PlanView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import { ProgrammeScreen } from '../src/ledgers/ProgrammeScreen';
-import { planKey, planOfRead, workCardOf, workMapReadOf, workReadNext } from '../src/ledgers/workRead';
+import { planKey, workCardOf, workMapReadOf, workReadNext } from '../src/ledgers/workRead';
 import { STORED_TEXT, type RemoveSecret } from '../src/ledgers/ItemView';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { createFleetStore } from '../src/stores/fleet';
@@ -746,6 +746,29 @@ describe('the programme page: Runs', () => {
     expect(active()).not.toMatch(/\//);
   });
 
+  // The header's wiring on the screen (review 4952 F6): the programmes row's lifecycle reaches the door, a counter's tab reaches the
+  // tabs, and Refresh reaches every read the screen holds (opening a tab filtered is wave 3's).
+  it('with a lifecycle on its programmes row the header draws its door and state, a counter opens its tab, and Refresh asks the reads again', async () => {
+    const { find } = readersOf([]);
+    const programmes = vi.fn(async () => ({ ok: true as const, programmes: [answerRow({ lifecycle: 'paused' } as Partial<ProgrammeRow>)], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }));
+    const caps = vi.fn(async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never);
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={{ find, programmes }} caps={caps} />);
+    expect(await screen.findByRole('button', { name: /^Resume programme / })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Pause programme / })).toBeNull();
+    expect(document.querySelector('.ph-head .ph-state')?.textContent).toBe('Paused');
+    const selected = (): string | null => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')!.getAttribute('data-tab');
+    expect(selected()).toBe('work');
+    fireEvent.click(document.querySelector('.ph-counter[data-counter="waiting"]')!);
+    expect(selected()).toBe('waiting');
+    fireEvent.click(document.querySelector('.ph-counter[data-counter="stalled"]')!);
+    expect(selected()).toBe('runs');
+    await waitFor(() => expect(caps).toHaveBeenCalled());
+    const asked = { programmes: programmes.mock.calls.length, caps: caps.mock.calls.length };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(programmes.mock.calls.length).toBeGreaterThan(asked.programmes));
+    await waitFor(() => expect(caps.mock.calls.length).toBeGreaterThan(asked.caps));
+  });
+
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {
     const { readers } = readersOf([answerRow()]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
@@ -1206,7 +1229,7 @@ describe('the work read: the page keeps the last view, and the time of the last 
 
   it('nothing read yet is no card', () => {
     expect(workCardOf(null, 'prog-a')).toBeNull();
-    expect(planOfRead(null, 'prog-a')).toBeNull();
+    expect(workMapReadOf(null, 'prog-a')).toEqual({ state: 'reading' });
   });
 
   // Desktop polish wave 234: the tree joins the read's `plan` with its `work`, so the page keeps the last good plan beside the last
@@ -1214,17 +1237,16 @@ describe('the work read: the page keeps the last view, and the time of the last 
   it('the page keeps the last good plan beside the last good view, and a plan it cannot walk is no plan', () => {
     const plan = { program: 'prog-a', planned: true, initiatives: [], epics: [{ key: 'e', tickets: [], checkpoints: [] }], doneWhen: [] };
     const r1 = workReadNext(null, 'prog-a', { answer: { ok: true, plan, work: view } }, T0);
-    expect(planOfRead(r1, 'prog-a')).toEqual(plan);
-    expect(planOfRead(r1, 'prog-b')).toBeNull();
-    expect(planOfRead(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1), 'prog-a')).toEqual(plan);
-    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: { unreadable: 'read-failed' } } }, T0 + 1), 'prog-a')).toEqual(plan);
+    expect(r1.plan).toEqual(plan);
+    expect(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1).plan).toEqual(plan);
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: { unreadable: 'read-failed' } } }, T0 + 1).plan).toEqual(plan);
     // A good view whose plan part cannot be walked (no epics list, or an epic with no tickets list) keeps the view and no plan.
-    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: other } }, T0 + 2), 'prog-a')).toBeNull();
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: other } }, T0 + 2).plan).toBeNull();
     const badEpic = { ...plan, epics: [{ key: 'e' }] };
-    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: badEpic, work: other } }, T0 + 2), 'prog-a')).toBeNull();
-    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: { ...plan, doneWhen: 'x' }, work: other } }, T0 + 2), 'prog-a')).toBeNull();
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: badEpic, work: other } }, T0 + 2).plan).toBeNull();
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: { ...plan, doneWhen: 'x' }, work: other } }, T0 + 2).plan).toBeNull();
     // An absent work (an older server) drops both.
-    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 3), 'prog-a')).toBeNull();
+    expect(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 3).plan).toBeNull();
   });
 
   // The Work map tab tells "nothing read yet" from "an older server sends no work map" (it says the second), so the two are two
@@ -1236,6 +1258,9 @@ describe('the work read: the page keeps the last view, and the time of the last 
     expect(workMapReadOf(r1, 'prog-a')).toEqual({ state: 'card', answer: view, readAt: T0, plan });
     expect(workMapReadOf(r1, 'prog-b')).toEqual({ state: 'reading' });
     expect(workMapReadOf(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 1), 'prog-a')).toEqual({ state: 'absent' });
+    // Another programme's read, absent included, is never this programme's answer: it reads as not read yet (review 4952 C6:
+    // the slug check here is not covered by the card's own, which an absent read never reaches).
+    expect(workMapReadOf(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 1), 'prog-b')).toEqual({ state: 'reading' });
     expect(workMapReadOf(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1), 'prog-a'))
       .toEqual({ state: 'card', answer: { readFailed: 'down', last: view }, readAt: T0, plan });
   });
