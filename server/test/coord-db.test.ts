@@ -813,9 +813,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[150] (flow_outcomes.evidence, flows wave 4a),
     // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4),
     // and MIGRATIONS[152] (kit_service_sign_ins and the kit-gateway-oauth row, seeded shadow, Kit W5),
-    // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1).
-    expect(COORD_SCHEMA_VERSION).toBe(154);
-    expect(MIGRATIONS.length).toBe(154);
+    // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1),
+    // and MIGRATIONS[155] (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13).
+    expect(COORD_SCHEMA_VERSION).toBe(156);
+    expect(MIGRATIONS.length).toBe(156);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1011,8 +1012,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[150] (flows wave 4a),
     // and MIGRATIONS[151] (the kit-gateway row, Kit W4),
     // and MIGRATIONS[152] (the sign-in table and the kit-gateway-oauth row, Kit W5),
-    // and MIGRATIONS[153] (the character names, delegated rulings PR 1); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(154);
+    // and MIGRATIONS[153] (the character names, delegated rulings PR 1),
+    // and MIGRATIONS[155] (the name pool, delegated rulings PR 13); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(156);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
