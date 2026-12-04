@@ -84,23 +84,41 @@ export function decodedOnce(fragment: string): string {
   }
 }
 
-/** Decides the frame's arrival at `fragment` over `html`, the document the library rendered (which the host holds before it
- *  mounts the frame), parsed into an inert document (`DOMParser`: no script runs, nothing loads):
+/** Every id attribute in the library's html. Its text escapes `"`, so ` id="` occurs only inside a tag. The values are read
+ *  as written: the library's ids (heading slugs, footnotes, anchors) hold none of the characters it escapes, and an id that
+ *  did would name nothing here, which is the arrival as it was before this wave. */
+const ID_ATTR = / id="([^"]*)"/g;
+/** How the library writes a comment anchor `<!-- id:key -->`: an empty span, the class first, then the id. */
+const ANCHOR_OPEN = '<span class="doc-anchor" id="';
+/** A heading's closing tag at the very end of a text, and a heading's opening tag, which carries its id first. */
+const HEADING_CLOSE_AT_END = /<\/h([1-6])>$/;
+const HEADING_OPEN_ID = /^<h[1-6] id="([^"]*)"/;
+
+/** Decides the frame's arrival at `fragment` over `html`, the document the library rendered, which the host holds before it
+ *  mounts the frame. It reads the library's own serialisation as text (the attribute form above, which the cases over its real
+ *  `render` pin), so no HTML parser is ever constructed here (`docs-scans`' clause C1: the parser has one home), nothing is
+ *  parsed into a document, and no script can run:
  *  - it names nothing there: the decoded fragment opens, as before this wave, and nothing flashes;
- *  - it names a comment anchor directly after a heading with an id: the heading's id opens and flashes, so the frame lands on
- *    the heading once and never on the anchor first (D-9348);
+ *  - it names a comment anchor directly after a heading: the heading's id opens and flashes, so the frame lands on the heading
+ *    once and never on the anchor first (D-9348);
  *  - it names any other comment anchor: the decoded fragment opens, as before, and nothing flashes: the frame flashes by id
  *    alone, and the block a lone anchor marks has none of its own (no id is ever made up);
- *  - it names any other element: the decoded fragment opens and the element's own id flashes. */
+ *  - it names any other element: the decoded fragment opens and the element's own id flashes.
+ *  The ids are compared as `fragmentTarget` compares them (as written, or decoded once), the first in document order. */
 export function frameArrival(html: string, fragment: string): FrameArrival {
   const opening = decodedOnce(fragment);
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const named = fragmentTarget(doc, fragment);
-  if (named === null) return { opening, flash: null };
-  const mark = arrivalMarkOf(named);
-  if (mark === named) return { opening, flash: named.id };
-  if (mark !== null && HEADING.test(mark.tagName) && mark === named.previousElementSibling && mark.id !== '') {
-    return { opening: mark.id, flash: mark.id };
+  if (fragment === '') return { opening, flash: null };
+  for (const m of html.matchAll(ID_ATTR)) {
+    const id = m[1]!;
+    if (id !== fragment && id !== opening) continue;
+    const tagStart = html.lastIndexOf('<', m.index);
+    if (!html.startsWith(`${ANCHOR_OPEN}${id}"></span>`, tagStart)) return { opening, flash: id };
+    const before = html.slice(0, tagStart).trimEnd();
+    const close = HEADING_CLOSE_AT_END.exec(before.slice(-5));
+    if (close === null) return { opening, flash: null };
+    const heading = HEADING_OPEN_ID.exec(before.slice(before.lastIndexOf(`<h${close[1]!} `)));
+    const headingId = heading === null ? '' : heading[1]!;
+    return headingId === '' ? { opening, flash: null } : { opening: headingId, flash: headingId };
   }
   return { opening, flash: null };
 }

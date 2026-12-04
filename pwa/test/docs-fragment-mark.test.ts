@@ -116,6 +116,33 @@ describe('the reader frame\'s arrival (plan §3, option A, D-9348)', () => {
     expect(frameArrival(html(), 'g-2')).toEqual({ opening: id, flash: id });
   });
 
+  it('reads the library\'s own form as text: escaped heading text, a look-alike in code, a footnote, a quote, the first id', () => {
+    const md = [
+      '## Goal "one" & <two>', '<!-- id:esc -->', '',
+      '```', '<h2 id="x"></h2>', '<span class="doc-anchor" id="fake"></span>', '```', '',
+      '> ## In a quote', '> <!-- id:quoted -->', '',
+      'Text.[^1]', '',
+      '## Esc', '<!-- id:esc -->', '',
+      '[^1]: The note.', '',
+    ].join('\n');
+    const h = html(md);
+    const escaped = body(md).querySelector('h2')!.id;
+    expect(frameArrival(h, 'esc'), 'the heading before the FIRST anchor with the id').toEqual({ opening: escaped, flash: escaped });
+    expect(frameArrival(h, 'fake'), 'text inside code is escaped: never an id').toEqual({ opening: 'fake', flash: null });
+    expect(frameArrival(h, 'x')).toEqual({ opening: 'x', flash: null });
+    const quoted = body(md).querySelector('blockquote h2')!.id;
+    expect(frameArrival(h, 'quoted')).toEqual({ opening: quoted, flash: quoted });
+    const note = body(md).querySelector('section.footnotes li')!.id;
+    expect(frameArrival(h, note), 'a footnote flashes itself').toEqual({ opening: note, flash: note });
+    expect(frameArrival(h, '')).toEqual({ opening: '', flash: null });
+  });
+
+  it('an anchor under a heading whose slug is empty (`## ???` is `id=""`) opens as before and flashes nothing', () => {
+    const h = html('## ???\n<!-- id:q -->\n\nText.\n');
+    expect(h, 'the library gives the heading an empty id').toContain('<h2 id=""');
+    expect(frameArrival(h, 'q')).toEqual({ opening: 'q', flash: null });
+  });
+
   it('no script in the html runs while it is read', () => {
     const w = globalThis as { __w97ran?: boolean };
     delete w.__w97ran;
