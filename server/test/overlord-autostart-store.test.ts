@@ -77,6 +77,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
+    // Undo 157 too (the adaptive cap's table, collaboration section 5); its `cap-adaptive` row is an INSERT OR IGNORE.
+    first.exec('DROP TABLE adaptive_cap_state');
     first.exec('PRAGMA user_version = 155');
     first.close();
     const db = openCoordDb(file);
