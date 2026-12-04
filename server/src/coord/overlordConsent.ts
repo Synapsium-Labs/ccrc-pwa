@@ -119,7 +119,9 @@ export function consentDoorVerdict(body: ConsentDoorBody, read: ConsentRead, opK
 }
 
 /** Retire turns the consent off in every state but `off` (C83): the operator's no is recorded even over a consent that was never
- *  confirmed, and a read that failed is written off too, the safe direction. */
+ *  confirmed, and a read that failed is written off too, the safe direction. The verdict asks for the write; the writer's one arm
+ *  that writes nothing is the store's (`row-only` with no row, review 4831 F2), where the consent stays `unconfirmed` (review
+ *  4869 A2). */
 export function retireConsentVerdict(read: ConsentRead, opKey: string): ConsentWrite | { readonly act: 'keep' } {
   return read.word === 'off' ? { act: 'keep' } : { act: 'write', state: 'off', values: offValues(read, opKey) };
 }

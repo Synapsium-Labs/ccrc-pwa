@@ -9,7 +9,8 @@
 //
 // THE AUTHORITY DUTIES, as the designation's: `setConsent` appends the `authority-consent` record BEFORE it writes the row, in one
 // transaction opened through `txWithAuthorityReceipt`; a refusal writes nothing; `row-only` (an `off` the journal could not
-// append) writes the row. Only the account gate's operator writes (`isAccountGateOperator`): a console actor, a session actor,
+// append) writes the row over a row that stands, and with NO row writes nothing (review 4831 F2): the consent then still reads
+// `unconfirmed`, the door answers `recorded: false` and Retire carries no consent field (review 4869 A1, A2). Only the account gate's operator writes (`isAccountGateOperator`): a console actor, a session actor,
 // the server's own actor and the consent actor are each refused `actor`.
 import type { DatabaseSync } from 'node:sqlite';
 import { tx } from './tx.js';
