@@ -28,7 +28,7 @@ const RE_LAUNCH = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 /** Collaboration G's three kinds (design 2026-12-01 §2.2, §6.2, §6.3). */
 const DN = { kind: 'deny', arm: 'forbidden-call', tool: 'Bash', rule: 'prune', at: 5 };
 const LP = { kind: 'loop', fp: '0123456789abcdef', n: 3, source: 'deny', tool: 'Bash', firstAt: 2, lastAt: 4, at: 5 };
-const TE = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 4, tools: 3, plumb: 1, at: 5 };
+const TE = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 4, tools: 3, plumb: 1, toolsCut: false, at: 5 };
 
 export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase> {
   const f = (b: Record<string, unknown>): string | null => { const v = m.hookReportOf(b); return v.ok ? null : v.field; };
@@ -97,8 +97,9 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
     'a turn-end: the good body, and the optional fields read null or false': () => {
       expect(m.hookReportOf(TE)).toEqual({ ok: true, report: TE });
       expect(m.hookReportOf({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 4, at: 5 }))
-        .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, at: 5 } });
+        .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, toolsCut: false, at: 5 } });
       expect(m.hookReportOf({ ...TE, truncated: undefined })).toEqual({ ok: true, report: TE });
+      expect(m.hookReportOf({ ...TE, toolsCut: undefined })).toEqual({ ok: true, report: TE });
       expect(f({ ...TE, text: 'é'.repeat(8192) })).toBeNull();
     },
     'a turn-end: word, stopAt, text, truncated and the counts': () => {
@@ -114,6 +115,11 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
       expect(f(unmeasured)).toBeNull();
       each(unmeasured, 'tools', [0, 3], 'tools');
       each(unmeasured, 'plumb', [0], 'tools');
+    },
+    'a turn-end: counts cut at the hook\'s budget say so, and a cut needs counts (review 4958 F1)': () => {
+      expect(m.hookReportOf({ ...TE, toolsCut: true })).toEqual({ ok: true, report: { ...TE, toolsCut: true } });
+      each(TE, 'toolsCut', ['yes', 1, 0], 'toolsCut');
+      each({ ...TE, word: 'start-not-in-tail', text: null, tools: null, plumb: null }, 'toolsCut', [true], 'toolsCut');
     },
     // The reply report (PR B): a good body, an absent `droppedBefore` read as null, the text bound in UTF-8 bytes, each field.
     'a reply: the good body, and an absent droppedBefore reads null': () => {
@@ -247,6 +253,9 @@ const MUTANTS = [
   { id: 'G18 turn-end: tools admitted on a start not in the tail', old: "word === 'start-not-in-tail' && (tools !== null || plumb !== null)", new: "word === 'start-not-in-tail' && plumb !== null" },
   { id: 'G19 turn-end: plumb admitted on a start not in the tail', old: "word === 'start-not-in-tail' && (tools !== null || plumb !== null)", new: "word === 'start-not-in-tail' && tools !== null" },
   { id: 'G20 deny: the tool length bound loosened', old: 'const isToolName = text(TOOL_NAME_MAX);', new: 'const isToolName = text(TOOL_NAME_MAX + 1);' },
+  { id: 'G21 turn-end: a cut admitted with no counts', old: ' || (toolsCut === true && tools === null)', new: '' },
+  { id: 'G23 turn-end: a cut flag of any type admitted', old: 'if (toolsCut === undefined || ', new: 'if (' },
+  { id: 'G22 turn-end: the cut flag dropped', old: 'toolsCut: toolsCut === true, at }', new: 'toolsCut: false, at }' },
 ] as const;
 
 const HOOK_REPORT_SET: MutantSet<HookReportsModule> = {

@@ -72,9 +72,11 @@ export type HookReport =
   | { readonly kind: 'loop'; readonly fp: string; readonly n: number; readonly source: LoopSource; readonly tool: string;
       readonly firstAt: number; readonly lastAt: number; readonly at: number }
   /** A child's main-thread turn end (§2.2). Never stored: the door answers it with no act in G. `text` only with the word
-   *  `text`; the counts are null (unmeasured, never 0) on `start-not-in-tail`. `stopAt` is the marker's own time. */
+   *  `text`; the counts are null (unmeasured, never 0) on `start-not-in-tail`. `stopAt` is the marker's own time. `toolsCut`:
+   *  the hook stopped reading commands at its per-turn budget, so the counts are cut, never complete (review 4958 F1). */
   | { readonly kind: 'turn-end'; readonly word: TurnEndWord; readonly text: string | null; readonly truncated: boolean;
-      readonly stopAt: number; readonly tools: number | null; readonly plumb: number | null; readonly at: number };
+      readonly stopAt: number; readonly tools: number | null; readonly plumb: number | null; readonly toolsCut: boolean;
+      readonly at: number };
 
 /** The turn-end report's three words (§2.2): the turn's text was found, the turn was found with no text, or the turn's start
  *  was not in the tail the hook read (then nothing about the turn is measured). */
@@ -102,9 +104,10 @@ export function isLoopSource(v: unknown): v is LoopSource {
 
 /** The turn-end text's cut, in UTF-8 bytes, made by the hook (§2.2). */
 export const TURN_END_TEXT_MAX_BYTES = 16384;
-/** A loop fingerprint: the first 16 hex of the SHA-256 of its text cut to 120 characters (§6.2; `ccd/lib/loop-fp.jq`). */
+/** A loop fingerprint: the first 16 hex of the SHA-256 of its text cut to 120 characters (§6.2; the hook's `LOOP_FP_JQ`, D-9339). */
 export const LOOP_FP_RE = /^[0-9a-f]{16}$/;
-/** A deny arm's rule word (the classifier's category, a reader guard's case): short kebab case. */
+/** A deny arm's rule word (the classifier's category, the fan-out arm's tool): short kebab case. The reader guard sends none,
+ *  so its cases share one fingerprint. */
 export const DENY_RULE_RE = /^[a-z0-9-]{1,40}$/;
 /** The repeat that reports a loop (§6.2: the third). The door takes any n from 2 (D-9331). */
 export const LOOP_THIRD = 3;

@@ -157,7 +157,11 @@ export function hookReportOf(body: Record<string, unknown>): HookReportVerdict {
       if (plumb === undefined) return no('plumb');
       // A turn whose start was not in the tail measured nothing: its counts are absent, never 0 (§6.1).
       if (word === 'start-not-in-tail' && (tools !== null || plumb !== null)) return no('tools');
-      return { ok: true, report: { kind, word, text, truncated: truncated === true, stopAt, tools, plumb, at } };
+      // Counts cut at the hook's per-turn budget (review 4958 F1) say so; an absent flag (an older hook) reads false. A cut
+      // needs counts to cut.
+      const toolsCut = opt(body['toolsCut'], isBool);
+      if (toolsCut === undefined || (toolsCut === true && tools === null)) return no('toolsCut');
+      return { ok: true, report: { kind, word, text, truncated: truncated === true, stopAt, tools, plumb, toolsCut: toolsCut === true, at } };
     }
   }
 }

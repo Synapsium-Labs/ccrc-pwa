@@ -8,7 +8,7 @@
 // one per line). No live box, no live server, never the live HOME.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
@@ -74,6 +74,17 @@ const run = (payload: object, extraEnv: Record<string, string> = {}): string => 
   expect(r.status, 'the hook contract: exit 0 on every path').toBe(0);
   return String(r.stdout);
 };
+/** The same run, started without waiting, so two hooks can race on one marker; resolves to the exit code. */
+const runAsync = (payload: object): Promise<number | null> => new Promise((resolve, reject) => {
+  const c = spawn('bash', [HOOK], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+    env: { ...process.env, HOME: home, PATH: `${path.join(home, 'bin')}:${process.env['PATH'] ?? ''}`,
+      TMUX_PANE: '%1', CLAUDE_CODE_SESSION_ID: UUID, CLAUDE_PID: '4242', CCRC_SESSION_GENERATION: GENERATION },
+  });
+  c.on('error', reject);
+  c.on('close', (code) => resolve(code));
+  c.stdin.end(JSON.stringify(payload));
+});
 const pre = (tool: string, input: unknown, extra: object = {}): object =>
   ({ ...common, hook_event_name: 'PreToolUse', tool_name: tool, tool_use_id: 'toolu_01', tool_input: input, ...extra });
 const post = (tool: string): object => ({ ...common, hook_event_name: 'PostToolUse', tool_name: tool, tool_use_id: 'toolu_01', tool_input: {}, tool_response: {} });
@@ -209,6 +220,33 @@ describe('the loop state (main thread, from denies)', () => {
     expect(fold('x'.repeat(TOOL_NAME_MAX + 1))).toBe('');
     expect(fold('x'.repeat(5_000))).toBe('');
   });
+  // Review Focus 5 of the plan, promised in Task 4 (review 4958 F2): two hooks on one marker, unlocked, as main's writers are. The
+  // write is a temp file and a rename, so the line is always one writer's whole line; a fold another write overtakes only lowers n.
+  for (const [name, other] of [['a done write', 'stop'], ['a reset of the loop\'s tool', 'reset']] as const) {
+    it(`two hooks racing on one marker, deny folds beside ${name}: every line stays whole and readable, a lost fold only lowers n`, async () => {
+      const FOLDS = 3;
+      for (let round = 0; round < 4; round++) {
+        run({ ...common, hook_event_name: 'SessionStart', source: 'clear' });
+        run(ALLOWED());
+        const racer = other === 'stop' ? { ...common, hook_event_name: 'Stop', stop_hook_active: false } : post('Agent');
+        const codes = await Promise.all([...Array.from({ length: FOLDS }, () => runAsync(FABLE())), runAsync(racer)]);
+        expect(codes, 'the hook contract: exit 0 on every path').toEqual(Array(FOLDS + 1).fill(0));
+        const line = fs.readFileSync(reg(`${ID}.turn.json`), 'utf8');
+        expect(line.split('\n').filter((l) => l !== ''), 'one line').toHaveLength(1);
+        const m = JSON.parse(line) as Record<string, unknown>;
+        expect(m).toMatchObject({ v: 1, sessionId: UUID });
+        expect(['working', 'done']).toContain(m['state']);
+        expect(await readerOk(), `round ${round}: the reader reads it`).toBe(true);
+        const loop = m['loop'] as Record<string, unknown> | undefined;
+        if (loop !== undefined) {
+          expect(loop).toMatchObject({ fp: fpOf('fable-model', 'Agent', null), source: 'deny', tool: 'Agent' });
+          expect(Number.isInteger(loop['n']) && Number(loop['n']) >= 1 && Number(loop['n']) <= FOLDS, `n ${String(loop['n'])}`).toBe(true);
+        }
+        expect(of('deny'), 'every deny is still reported').toHaveLength(FOLDS * (round + 1));
+        expect(fs.readdirSync(reg()).filter((f) => f.endsWith('.hook-write.tmp')), 'no temp file left').toEqual([]);
+      }
+    }, 60_000);
+  }
   it('a line with no loop is the line main writes: no loop key, no count key', () => {
     run(ALLOWED());
     expect(Object.keys(marker())).not.toContain('loop');
@@ -349,6 +387,46 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
     expect(fs.readdirSync(reg()).filter((f) => /spool|\.turnendkey\d/.test(f))).toEqual([]);
     expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
   });
+
+  // Review 4958 F1: the read is bounded in work, and a read that fails or passes its deadline is not paid again on the next Stop.
+  it('counts past the turn\'s budget are cut: `toolsCut` on the body and on the done line, after the counts', async () => {
+    child();
+    const big = (i: number): object => call(`b${i}`, `~/.local/bin/ccrc-api mail list --to ${'a'.repeat(8000)}`);
+    transcript([u(1, 'the prompt'), a(2, Array.from({ length: 6 }, (_, i) => big(i))), a(4, [said('done')])]);
+    run(stop());
+    const [t] = of('turn-end');
+    expect(Object.keys(t!)).toEqual(['kind', 'word', 'text', 'truncated', 'tools', 'plumb', 'toolsCut', 'stopAt', 'fromId', 'fromUuid', 'at']);
+    expect(t).toMatchObject({ tools: 2, plumb: 4, toolsCut: true });   // four commands of about 8 KiB fit the 32 KiB budget
+    expect(marker()).toMatchObject({ state: 'done', tools: 2, plumb: 4, toolsCut: true });
+    expect(Object.keys(marker()).slice(-3)).toEqual(['tools', 'plumb', 'toolsCut']);
+    expect(await readerOk()).toBe(true);
+  });
+
+  it('a read past its deadline sends nothing, writes no counts, and records its span as skipped: the next Stop reads only what follows', () => {
+    child();
+    transcript(TURN());
+    run(stop());
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
+    // A `jq` first on PATH that hangs on the turn-end read only (`exec`, so the deadline's kill ends it), and runs the real one otherwise.
+    const realJq = spawnSync('sh', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    expect(realJq).not.toBe('');
+    fs.writeFileSync(path.join(home, 'bin', 'jq'), `#!/bin/sh\ncase "$*" in *turn_end_report*) exec sleep 30 ;; esac\nexec '${realJq}' "$@"\n`, { mode: 0o755 });
+    const notice = (n: number): object => u(n, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>');
+    const slow = [...TURN(), notice(5), a(6, [call('c3', 'npm test'), said('later')])];
+    transcript(slow);
+    const t0 = Date.now();
+    run(stop());
+    expect(Date.now() - t0, 'one bounded read, then the skip read').toBeLessThan(15_000);
+    expect(of('turn-end'), 'the slow turn sent nothing').toHaveLength(1);
+    expect(marker()['state']).toBe('done');
+    expect(Object.keys(marker()), 'no counts were measured').not.toContain('tools');
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8'), 'the span is skipped: the key is its last assistant row').toBe(`${TU(6)}\n`);
+    fs.rmSync(path.join(home, 'bin', 'jq'));
+    transcript([...slow, notice(7), a(8, [said('next')])]);
+    run(stop());
+    expect(of('turn-end').map((r) => [r['text'], r['tools'], r['plumb']]), 'the next Stop reads after the skipped span').toEqual([['done', 1, 1], ['next', 0, 0]]);
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(8)}\n`);
+  }, 60_000);
 });
 
 // TASK 6: the work-state slot's eligibility, and the slot, which only asks (D-9332): no server advertises `work-state-v1` yet.

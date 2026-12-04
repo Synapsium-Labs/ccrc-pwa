@@ -3426,7 +3426,7 @@ LOOP_FP_JQ='def loop_fp_text($source; $tool; $arm; $rule): ($source + "\n" + $to
 _hook_deny_report() {   # <arm> <rule> -> one deny report; DENY_FP_TEXT the loop fingerprint's text. 0 always
   local body="" rule="$2"
   DENY_FP_TEXT=""
-  [[ "$rule" =~ ^[a-z0-9-]{1,40}$ ]] || rule=""
+  [[ "$rule" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}$ ]] || rule=""   # spelled out, never a range (the caps reader's rule)
   { IFS= read -r body; IFS= read -r -d '' DENY_FP_TEXT; } < <(jq -j --arg id "$id" --arg arm "$1" --arg rule "$rule" --argjson at "$(_hook_epoch_ms)" \
     "$LOOP_FP_JQ"'(.tool_name // "" | tostring | .[0:128]) as $t
     | ({kind: "deny", arm: $arm, tool: $t, rule: (if $rule == "" then null else $rule end), fromId: $id, fromUuid: (.session_id // "" | tostring), at: $at} | tojson)
@@ -3467,11 +3467,15 @@ _hook_deny_tail() {   # -> the deny report; on the main thread the loop fold and
 # never 0, when the start was not in the window. AFTER the marker, beside the reply arm, `_hook_turn_end_report` writes the new key
 # (owner-only, through a temp file and `mv`, as `replykey` is written, taken by `_reg_purge` and by the generation re-check) and
 # sends ONE `turn-end` body through the door's one sender, with `stopAt` the marker's time (`hts`) and the event's own session id.
-# It SPOOLS NOTHING (Q7): a lost turn-end is healed by the next one; the server stores no row and acts on none yet (§8's
-# groundwork). A non-child row, a SubagentStop and a subagent's event pay nothing: no read, no counts, no send. One deadline,
-# REPORT_TIMEOUT_S, bounds the read and the jq; the send has the door's own bound.
+# It SPOOLS NOTHING (Q7): a lost turn-end is never sent again, and the next one reports only its own turn; the server stores no
+# row and acts on none yet (§8's groundwork). A non-child row, a SubagentStop and a subagent's event pay nothing: no read, no
+# counts, no send. One deadline, REPORT_TIMEOUT_S, bounds the read and the jq; the send has the door's own bound. THE READ IS
+# BOUNDED IN WORK TOO (review 4958 F1): the counts read at most `tt_budget` characters of commands a turn, and past it they are cut
+# (`toolsCut` on the body and the done line). A read that fails or passes its deadline sends nothing and writes no counts, and it
+# records the span as SKIPPED: a second read, of the last 256 KiB under a 1 s bound, keeps that tail's last assistant row as the key
+# (`turn_end_skip_key`), so the next Stop reads only what follows and one long turn costs at most one bounded read, not one a Stop.
 TURN_END_TEXT_MAX_BYTES=16384   # shared/continuity-reports.ts's TURN_END_TEXT_MAX_BYTES, held equal by session-hook-collab-g.test.ts
-TET_BODY="" TET_KEY="" tet_tools="" tet_plumb=""
+TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut=""
 _hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb on a child's main-thread Stop; 0 always
   local kf="$REG/$id.turnendkey" k="" tp="" out="" l1=""
   [[ "$event" == Stop && -z "$paid" && "$id" =~ ^[A-Za-z0-9_-]+$ && -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] || return 0
@@ -3481,18 +3485,18 @@ _hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb on a chil
   # The tail and the jq run side by side in one pipeline, so each bound by REPORT_TIMEOUT_S is the read's one deadline
   # (`_hook_left`, the reply arm's, is defined below the marker block that calls this).
   out=$(_hook_timeout "$REPORT_TIMEOUT_S" tail -c "$REPLY_READ_MAX_BYTES" -- "$tp" 2>/dev/null | _hook_timeout "$REPORT_TIMEOUT_S" jq -Rsr -L "$ROSTER_CARD_LIB" \
-    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" \
-    'include "transcript"; turn_end_report(.; $k; $id; $s; $m)' 2>/dev/null) || return 0
+    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)' 2>/dev/null) \
+    || { l1=$(_hook_timeout 1 tail -c 262144 -- "$tp" 2>/dev/null | _hook_timeout 1 jq -Rsr -L "$ROSTER_CARD_LIB" 'include "transcript"; turn_end_skip_key(.)' 2>/dev/null); [[ "$l1" =~ ^[0-9a-f-]{36}$ ]] && TET_KEY=$l1; return 0; }
   l1=${out%%$'\n'*} out=${out#*$'\n'}
   [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
-  TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}
+  TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
   return 0
 }
 _hook_turn_end_report() {   # 0 on every path
   local kf="$REG/$id.turnendkey"
-  [[ -n "$TET_BODY" ]] || return 0
+  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing
   [[ -n "$TET_KEY" ]] && { ( umask 077; printf '%s\n' "$TET_KEY" > "$kf$$" ) && mv -f -- "$kf$$" "$kf"; } 2>/dev/null
-  [[ "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
+  [[ -n "$TET_BODY" && "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
   [[ -e "$REG/$id.generation" ]] || rm -f -- "$kf" "$kf$$" 2>/dev/null   # a purge during the arm, as the reply arm's side (a)
   return 0
 }
@@ -3884,7 +3888,7 @@ TURN_MARK_PROGRAM='
 def csv: split(",") | map(select(length > 0));
 def fitk: reduce .[] as $k (""; if (length + (if length > 0 then 1 else 0 end) + ($k|length)) <= 200 then (if length > 0 then . + "," + $k else $k end) else . end);
 def fiti: .[0:8] | join(",");
-($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb
+($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb | ($ARGS.named.cut // "") as $cut
 | ($prev | try fromjson catch null) as $raw
 | (if ($raw | type) == "object" and $raw.v == 1 then $raw else null end) as $p
 | ($p != null and $p.sessionId == $sid) as $same
@@ -3904,7 +3908,7 @@ def fiti: .[0:8] | join(",");
    + (if $same and ($p.loop | type) == "object" then {loop: $p.loop} else {} end)) as $b
 | if $kind == "working" then $b + {state: "working", turnAt: $at, lostBg: 0, lostKinds: "", lostIds: ""}
   elif $kind == "done" then $b + {stopAt: $at, bg: $bg, bgKinds: ($bgk | csv | unique | fitk), bgIds: ($bgi | csv | fiti), crons: $crons, failAts: []}
-    + (if $tools == "" then {} else {tools: ($tools | tonumber), plumb: ($plumb | tonumber)} end)
+    + (if $tools == "" then {} else {tools: ($tools | tonumber), plumb: ($plumb | tonumber)} + (if $cut == "1" then {toolsCut: true} else {} end) end)
   elif $kind == "loop" then (if $same and ($ltool | length) <= 128 then $p + {loop: (if ($p.loop | type) == "object" and $p.loop.fp == $lfp
       then $p.loop + {n: ((if ($p.loop.n | type) == "number" then $p.loop.n else 0 end) + 1), lastAt: $at}
       else {fp: $lfp, n: 1, source: "deny", tool: $ltool, firstAt: $at, lastAt: $at} end)} else empty end)
@@ -3920,11 +3924,11 @@ _hook_turn_mark() {   # <kind: working|done|failed|restart|clear|loop|loop-reset
   local kind="$1" mf="$REG/$id.turn.json" prev="" out
   [[ "$bg" =~ ^-?[0-9]+$ ]] || bg=-1
   [[ "$crons" =~ ^-?[0-9]+$ ]] || crons=-1
-  [[ "${tet_tools:-}" =~ ^[0-9]{1,9}$ && "${tet_plumb:-}" =~ ^[0-9]{1,9}$ ]] || tet_tools="" tet_plumb=""
+  [[ "${tet_tools:-}" =~ ^[0-9]{1,9}$ && "${tet_plumb:-}" =~ ^[0-9]{1,9}$ ]] || tet_tools="" tet_plumb="" tet_cut=""
   { IFS= read -r prev < "$mf"; } 2>/dev/null   # braces: a missing file's redirection error stays silent (D-1691)
   out=$(jq -cn --arg prev "$prev" --arg kind "$kind" --arg sid "$msid" --arg ev "$event" --argjson at "$hts" \
     --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" \
-    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
+    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" --arg cut "${tet_cut:-}" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
   [[ -n "$out" ]] || return 1
   tmout=$out
   _hook_write_atomic "$mf" "turn-$hts" "$out"
@@ -4772,8 +4776,9 @@ _hook_compact_pre_line() {   # [phase] -> one line on $REG/<id>.compactevents; r
 # ONE LINE PER EVENT: `Read` is never gated and `Grep`/`Glob`/`Bash` is never
 # nudged, so the two branches below are mutually exclusive by the tool name,
 # and `pre_json` (the deny's `deny_json`, generalised) holds whichever one was
-# built. `deny_arm` and `deny_rule` (collaboration G): every deny site sets them beside its envelope, on the same line,
-# from `shared/hook-deny-arms.ts`'s list; the deny report after the print reads them (`_hook_deny_tail`).
+# built. `deny_arm` and `deny_rule` (collaboration G): every deny the hook itself decides sets them beside its envelope, on the
+# same line, from `shared/hook-deny-arms.ts`'s list; the deny report after the print reads them (`_hook_deny_tail`). The approval
+# wait's ruled deny is deliberately unreported: it relays a ruling a coordinator, the operator or the Overlord made, not the hook's.
 pre_json="" deny_arm="" deny_rule=""
 if [[ "$event" == PreToolUse && "$hs_unreadable" -eq 0 && "$gq" -eq 0 ]] \
    && [ ! -e "$GRAPH_GATE_OFF" ]; then

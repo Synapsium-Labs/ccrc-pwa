@@ -21,7 +21,7 @@ const good: Record<string, Record<string, unknown>> = {
   // Collaboration G (design 2026-12-01 §2.2, §6.2, §6.3).
   deny: { kind: 'deny', arm: 'mail-hold', tool: 'Bash', rule: null, at: 5 },
   loop: { kind: 'loop', fp: '0123456789abcdef', n: 3, source: 'deny', tool: 'Bash', firstAt: 1, lastAt: 4, at: 5 },
-  'turn-end': { kind: 'turn-end', word: 'no-text', text: null, truncated: false, stopAt: 4, tools: 0, plumb: 0, at: 5 },
+  'turn-end': { kind: 'turn-end', word: 'no-text', text: null, truncated: false, stopAt: 4, tools: 0, plumb: 0, toolsCut: false, at: 5 },
 };
 const REPLY = { kind: 'reply', entryUuid: '0f1e2d3c-4b5a-4968-8776-000000000001', turnAt: 4, text: 'x', truncated: false, droppedBefore: null,
   answers: [], answersCut: false, opener: 'other', carries: [], at: 5 };
@@ -50,7 +50,7 @@ describe('hookReportOf', () => {
   });
   it('the turn-end\'s optional fields read null or false, and a start not in the tail carries no counts', () => {
     expect(hookReportOf({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 4, at: 5 }))
-      .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, at: 5 } });
+      .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, toolsCut: false, at: 5 } });
     expect(field({ ...good['turn-end'], word: 'start-not-in-tail', tools: 0, plumb: null })).toBe('tools');
     expect(field({ ...good['turn-end'], word: 'start-not-in-tail', tools: null, plumb: 0 })).toBe('tools');
     expect(hookReportOf({ kind: 'deny', arm: 'approval-park', tool: 'Bash', at: 5 }))

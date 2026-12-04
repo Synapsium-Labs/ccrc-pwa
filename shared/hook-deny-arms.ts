@@ -2,10 +2,11 @@
  *  `docs/superpowers/plans/2026-12-04-overlord-collab-g-hook-groundwork.md`, Tasks 2 and 4). Ring L0, context K: pure
  *  vocabulary, no import.
  *
- *  Every place in `ccd/session-hook.sh` that builds a deny envelope names one of these ids (`deny_arm=<id>` beside its
+ *  Every deny the hook itself decides in `ccd/session-hook.sh` names one of these ids (`deny_arm=<id>` beside its
  *  `_hook_deny_json` call, and the approval park's own print), and the hook's `deny` report carries it, with the tool and the
- *  arm's rule word where it holds one, never the command. `session-hook-collab-g.test.ts` holds this list equal to the hook's
- *  sites in both directions. */
+ *  arm's rule word where it holds one, never the command. The approval wait's ruled deny is deliberately unreported and has no
+ *  id: it relays a ruling a coordinator, the operator or the Overlord made. `session-hook-collab-g.test.ts` holds this list
+ *  equal to the hook's sites in both directions. */
 const HOOK_DENY_ARM_MAP = {
   'mail-hold': 'a mail call the mail hold refuses while the session is held (mail-hold.jq)',
   'graph-gate': 'a search before the session has asked its knowledge graph',

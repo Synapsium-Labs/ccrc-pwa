@@ -69,9 +69,11 @@ The residual ends when the rows age out or the server rolls forward.
 
 ## 5. Cost
 
-Measured with a scratch script that runs `main`'s hook (`f9c958b251`) and G's hook interleaved, 40 runs each after a
-warm-up, in fixture HOMEs on this box at load 9 to 14 (milliseconds, p50 / p95). Before each Stop the transcript gets a
-fresh turn, as a real session's would.
+Measured with a scratch script (not committed) that runs `main`'s hook (`f9c958b251`) and G's hook interleaved, 40 runs
+each after a warm-up, in fixture HOMEs on this box at load 9 to 14. Each cell is p50 / p95 in milliseconds. The client was
+a stub that reads the body and answers 200 at once, so the figures leave out a real send's round trip; the door's
+`REPORT_TIMEOUT_S` bound caps that at 3 s. Before each Stop the transcript gets a fresh small turn, as a real session's would.
+This method differs from the `CCRC_PERF=1` cases of Task 9, which cannot time a denied call or a Stop.
 
 | Event | Child row, `main` | Child row, G | Plain row, `main` | Plain row, G |
 |---|---|---|---|---|
@@ -83,10 +85,16 @@ fresh turn, as a real session's would.
 
 - An allowed PreToolUse, a PostToolUse and a SessionStart do not move: no new fork on those paths. A PostToolUse forks
   only when the marker line already holds a loop, which a builtin test decides.
-- A denied call pays about 100 ms: the deny report's one bounded send, the fingerprint's hash and the marker fold. It is
-  paid on a denied call only, which Claude Code does not run.
-- A child's main-thread Stop pays about 90 ms: one tail read and one jq (as the Overlord's reply arm does), the key write,
-  and one bounded send. A plain row's Stop does not move.
+- A denied call pays about 100 ms at p50 (p95: +137 ms on a child row, +201 ms on a plain row): the deny report's one
+  bounded send, the fingerprint's hash and the marker fold. It is paid on a denied call only, which Claude Code does not run.
+- A child's main-thread Stop pays about 90 ms at p50 on a fresh small turn: one tail read and one jq (as the Overlord's reply
+  arm does), the key write, and one bounded send. A plain row's Stop does not move.
+- A large turn costs more, and is bounded (review 4958 F1). The reader's cost grows with the characters of the turn's Bash
+  commands, so it reads at most 32768 characters of commands a turn and reports the counts past that as cut (`toolsCut`).
+  A turn of 100 commands of 8000 characters, through the hook's own tail and jq on this box at load 11 to 15: 323 ms with
+  the budget, 19.6 s without it, far past the 3 s deadline. The review measured 7.0 to 7.9 s for that turn without the
+  budget at load 42 to 45. A read that still passes its deadline records its span as skipped, so it is paid once, not on
+  every later Stop.
 - The `CCRC_PERF=1` budget cases of `session-hook.test.ts`, run on G's tree under that load, each failed once and
   passed on the next run, a different case each time: load. The interleaved measure above is the controlled comparison.
 
@@ -107,12 +115,12 @@ fresh turn, as a real session's would.
   `feed_events` unchanged. Only the two report rows are stored.
 - **No lane row.** No Shadow lanes row names any of it.
 
-Mutation record: 53 mutants over Tasks 1, 4, 5, 6 and 8, 52 killed and 1 equivalent (an unquoted command substitution
-in the segment reader, which the parenthesis rule already counts as work; the redundant check was removed). The 20
-mutants of the `hookReportOf` floor (`sim/mutation-floors`) were all killed. Each Task 8 surface went red under a mutant
-that changed it: the slot printing, the deny tail printing, the loop report printing, the turn-end body printing, the
-readers' query restored to `main`'s deny list, the marker reader refusing a line with `loop`, and the door storing a
-turn-end.
+Mutation record, counting only what is recorded: the plan's 20 mutation rows (Tasks 1, 2, 4, 5 and 6) were each killed
+by the test the row names. The `hookReportOf` floor's 23 mutants are committed in `server/test/sim/hookReportSets.ts`
+(G1 to G23; G21 to G23 from fix round 1), and the floor suite kills all of them. Each Task 8 surface went red under a
+mutant that changed it: the slot printing, the deny tail printing, the loop report printing, the turn-end body printing,
+the readers' query restored to `main`'s deny list, the marker reader refusing a line with `loop`, and the door storing a
+turn-end. Fix round 1's four mutants are in section 10.
 
 ## 7. Two structural notes
 
@@ -142,3 +150,32 @@ X2 and X6; section 6.2 failures, the mask list and the option to report `n = 2` 
 `codeLines`), over the 40-line limit. `ccd/ccd` grows by 0. The waiver is
 `server/test/growth-waivers/D-9350-ccd-session-hook-sh.json`, `maxDelta` 69. The reason is in the waiver: each piece is
 a hook event's own act, and the hook loads no library, so it stays in the hook.
+
+## 10. Fix round 1 (review 4958)
+
+- **F1, the turn-end read is bounded in work, and a timeout is not sticky.** `turn_tools` (`ccd/lib/transcript.jq`) reads
+  at most `tt_budget` (32768) characters of Bash commands a turn. The first call past it, and every call after it, counts
+  as work unread (the safe direction of section 6.1), and the counts carry `toolsCut: true` on the body and on the done
+  line. A call that is not a readable Bash command costs nothing from the budget. The door's parser takes `toolsCut` as an
+  optional boolean (absent reads false; a cut with no counts is refused). It is a new wire field, additive. When the read
+  fails or passes its deadline, the hook sends nothing and writes no counts. It then reads the last 256 KiB under a 1 s
+  bound and keeps that window's last assistant row as the key (`turn_end_skip_key`), so the span is recorded as skipped.
+  The hook comment no longer says a lost turn-end is healed by the next one. Pins: in `ccd-transcript-turn-reply.test.ts`,
+  the large turn (100 commands of 8000 characters) under 1.5 s with its counts cut, the budget's exact edge, and the
+  skip key. In `session-hook-collab-g.test.ts`, the cut on the body and the done line, and a forced timeout through a
+  `jq` that hangs on the turn-end read only, after which the next Stop reads only what follows. The code-line count is
+  unchanged, so D-9350 is not widened.
+- **F2, two hooks racing on one marker (the plan's Review Focus 5).** `session-hook-collab-g.test.ts` runs three deny
+  folds beside a done write, and beside a reset of the loop's tool, at once, four rounds each. The line is always one
+  whole line that the marker reader reads, every deny is still reported, no temp file is left, and a loop present has
+  `n` from 1 to 3: a lost fold only lowers `n`.
+- **M3, the park's deny report.** `session-hook-approval-park.test.ts`'s client now records `sessions report` bodies. A
+  parked answer sends exactly one deny report with the arm `approval-park` and no rule, and a ruled deny and an allow
+  send none.
+- **A1.** Both comments now say "every deny the hook itself decides", and say that the approval wait's ruled deny is
+  deliberately unreported.
+- **A2.** (a) `LOOP_FP_RE`'s comment names the hook's `LOOP_FP_JQ`, not the folded library file. (b) The plan's
+  Deviations line says D-9349 came from Task 5 and D-9350 from Task 9's measurement. (c) `DENY_RULE_RE`'s comment says
+  the reader guard sends no rule. (d) The deny report's rule check spells its class out.
+- **Mutants of this round, each killed:** no budget (the four budget cases); no skip read (the forced-timeout case,
+  on the key); no cut flag on the done line (the cut case); the park's send deleted (the new park case, which is M3).

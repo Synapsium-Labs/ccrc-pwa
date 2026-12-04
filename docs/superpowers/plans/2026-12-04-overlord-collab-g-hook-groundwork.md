@@ -411,7 +411,8 @@ Issued by the coordinator during the build (delivery 49732), after the departure
   pull G into both installers for nothing they need; the rule is to extend the existing owner. The vectors file and the
   plumbing pin still hold each to its list.
 
-Issued by the coordinator during the build (deliveries 49780 and 49796), after each departure was found in Task 5.
+Issued by the coordinator during the build (deliveries 49780 and 49796): D-9349 after its departure was found in Task 5,
+and D-9350 for the hook's growth, which Task 9 measures at the end of the build.
 
 - **D-9349** — `plumbing-pin-holds-work-state-pending`: two verbs of §6.1's list, `work-state set` and `work-state show`, are not
   rows of the client's verb table yet: section 3 adds them with the work-state door. The list stays §6.1's, whole. The pin

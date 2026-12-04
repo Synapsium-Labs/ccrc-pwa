@@ -591,14 +591,20 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     call `tools`. A `printf` or `echo` piped into the client is `tools` by rule 6 already: its first segment is not the client. A
 #     redirection's `&` (`2>&1`, `&>`, `>&2`) is not a single `&`. Section 6.1 settles X2 by editing this grammar and
 #     `plumbing_list`, never the hook.
+#   * THE TURN'S BUDGET (review 4958 F1): the segment reader's cost grows with the characters it reads, so one turn reads at most
+#     `tt_budget` characters of commands in all. The first Bash call that would pass it, and every call after it, is counted as
+#     work unread (the safe direction above), and the counts carry `toolsCut: true`: cut, never complete. A call that is not a
+#     Bash command of at most `tt_max` characters costs nothing from the budget, being work by rule 1 or the long-command rule.
 #   * `plumbing_list` is §6.1's list, exactly: the client's two names (`shared/api.ts#commandNames('api')`) and the verbs. A jq
 #     cannot read a TypeScript table, so this is a static copy, and hook-plumbing-list.test.ts pins it against `commandNames('api')`
 #     and the client's verb table in both directions (D-9339: a def here, beside its one reader, not a lib file of its own).
 #   * Spelled without `first`, `limit`, `any`, `all`, `IN`, `nth` or `label` (the jq 1.6 rule above): membership is `tt_in`, and
 #     the segment reader is one `reduce` over the command's code points with a one-character look ahead and behind.
 # `turn_end_report($w; $k; $id; $stopAt; $max)` answers two lines (`jq -r`): `<entryUuid|-> <tools|-> <plumb|->`, then the body
-# `{kind: "turn-end", word, text?, truncated?, tools?, plumb?, stopAt, fromId}` as one JSON line; the hook adds `fromUuid` and `at`
-# at the send. A window with no rows at all is `start-not-in-tail`; an empty window answers the same.
+# `{kind: "turn-end", word, text?, truncated?, tools?, plumb?, toolsCut?, stopAt, fromId}` as one JSON line; the hook adds `fromUuid`
+# and `at` at the send. A window with no rows at all is `start-not-in-tail`; an empty window answers the same.
+# `turn_end_skip_key($w)` answers the uuid of the window's last non-error main-thread assistant row, or `-`: the key the hook keeps
+# when its read of a turn fails or passes its deadline, so the span is recorded as skipped and the next Stop reads only what follows.
 def plumbing_list: {names: ["ccrc-api", "overlord-api"],
   verbs: ["mail inbox", "mail list", "mail fetch", "mail ack", "mail send", "whoami", "timer set", "timer list", "peers list",
     "runs list", "work-state set", "work-state show", "note add", "note close", "note list"]};
@@ -644,11 +650,17 @@ def tt_plumb($l): if .bad or .segs == [] then false
         | if $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) then . else .ok = false end
         end)) | .ok
   end;
-def tt_call($l): if .name == "Bash" and (.input | type) == "object" and (.input.command | type) == "string"
-    and (.input.command | length) <= tt_max then (.input.command | tt_segs | tt_plumb($l)) else false end;
-def turn_tools($rows; $p; $l): [$rows[$p + 1:][] | select(.type == "assistant") | .message | select(type == "object")
-    | .content | select(type == "array") | .[] | select(type == "object" and .type == "tool_use") | tt_call($l)] as $k
-  | {tools: ([$k[] | select(. | not)] | length), plumb: ([$k[] | select(.)] | length)};
+def tt_budget: 32768;
+def tt_cmd: if .name == "Bash" and (.input | type) == "object" and (.input.command | type) == "string"
+    and (.input.command | length) <= tt_max then .input.command else null end;
+def turn_tools($rows; $p; $l): reduce ($rows[$p + 1:][] | select(.type == "assistant") | .message | select(type == "object")
+    | .content | select(type == "array") | .[] | select(type == "object" and .type == "tool_use") | tt_cmd) as $c
+    ({tools: 0, plumb: 0, used: 0, cut: false};
+      if $c == null then .tools += 1
+      elif .cut or .used + ($c | length) > tt_budget then .tools += 1 | .cut = true
+      elif ($c | tt_segs | tt_plumb($l)) then .used += ($c | length) | .plumb += 1
+      else .used += ($c | length) | .tools += 1 end)
+  | {tools, plumb} + (if .cut then {toolsCut: true} else {} end);
 def turn_end($w; $k; $max):
   tr_rows($w) as $rows
   | (tr_key($rows; $k; ($rows | length) - 1) // tr_find($rows; ($rows | length) - 1)) as $p
@@ -662,5 +674,8 @@ def turn_end($w; $k; $max):
 def turn_end_report($w; $k; $id; $stopAt; $max):
   turn_end($w; $k; $max) as $e
   | "\($e.entryUuid // "-") \($e.tools // "-") \($e.plumb // "-")",
-    ({kind: "turn-end", word: $e.word} + ($e | with_entries(select(.key == "text" or .key == "truncated" or .key == "tools" or .key == "plumb")))
+    ({kind: "turn-end", word: $e.word} + ($e | with_entries(select(.key == "text" or .key == "truncated" or .key == "tools" or .key == "plumb"
+        or .key == "toolsCut")))
       + {stopAt: $stopAt, fromId: $id} | tojson);
+def turn_end_skip_key($w): [tr_rows($w)[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
+  | if . == [] then "-" else .[-1] end;

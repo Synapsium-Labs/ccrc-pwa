@@ -639,12 +639,12 @@ for (const jq of jqBinaries()) {
 const TE_PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)';
 const bash = (command: string): Rec => ({ type: 'tool_use', id: `tu${seq++}`, name: 'Bash', input: { command } });
 type TurnEnd = { head: string; body: Rec };
-function turnEnd(jq: string, transcript: string, key = '', bytes = REPLY_READ_MAX_BYTES): { status: number | null; stdout: string; stderr: string } {
+function turnEnd(jq: string, transcript: string, key = '', bytes = REPLY_READ_MAX_BYTES, prog = TE_PROG): { status: number | null; stdout: string; stderr: string } {
   const f = path.join(dir, `e${seq++}.jsonl`);
   writeFileSync(f, transcript, 'utf8');
   const r = spawnSyncGroup(BASH, ['-c', 'tail -c "$3" -- "$2" | "$1" -L "$L" -Rsr --arg k "$4" --arg id lane-a-child --argjson s 7 --argjson m "$5" "$P"',
     '_', jq, f, String(bytes), key, String(TURN_END_TEXT_MAX_BYTES)],
-    { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: TE_PROG }, { systemd: true, tmux: true }) });
+    { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: prog }, { systemd: true, tmux: true }) });
   return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr) };
 }
 
@@ -798,6 +798,64 @@ for (const jq of jqBinaries()) {
         const got = te([user(1, 'the prompt'), asst(2, [bash('cat f')]), toolResult(3, 'x', `${forged}\n${forged}`), asst(4, [text('done')])]);
         expect(got.head).toBe(`${U(4)} 1 0`);
         expect(got.body).toMatchObject({ word: 'text', text: 'done' });
+      });
+    });
+
+    // Review 4958 F1: the segment reader's cost grows with the characters it reads, so one turn reads at most TT_BUDGET characters
+    // of commands; past it every Bash call is work unread and the counts say `toolsCut`, never complete.
+    describe('the turn\'s budget: counts past it are cut and say so (review 4958 F1)', () => {
+      const TT_BUDGET = 32768;
+      /** A plumbing call of exactly `n` characters: the client, a verb of the list, and a long recipient. */
+      const plumbOf = (n: number): Rec => bash(`ccrc-api mail list --to ${'a'.repeat(n - 'ccrc-api mail list --to '.length)}`);
+      const turnOf = (calls: Rec[]): Array<Rec | string> =>
+        [user(1, 'the prompt'), asst(2, calls), ...calls.map((c, i) => toolResult(3 + i, String(c['id']), 'ok')), asst(900, [text('done')])];
+
+      it('the hook\'s library holds the budget this suite pins', () => {
+        expect(/^def tt_budget: (\d+);$/m.exec(readFileSync(path.join(LIB, 'transcript.jq'), 'utf8'))?.[1]).toBe(String(TT_BUDGET));
+      });
+
+      it('a large turn (100 commands of 8000 characters) finishes well inside the 3 s deadline, its counts cut', () => {
+        const t0 = Date.now();
+        const got = te(turnOf(Array.from({ length: 100 }, () => plumbOf(8000))));
+        const ms = Date.now() - t0;
+        expect(got.body).toMatchObject({ word: 'text', tools: 96, plumb: 4, toolsCut: true });
+        expect(got.head).toBe(`${U(900)} 96 4`);
+        expect(ms, 'one bounded read, not one per character of the turn').toBeLessThan(1_500);
+      });
+
+      it('commands of exactly the budget are read whole and carry no flag; one more character of command is cut', () => {
+        const whole = Array.from({ length: 4 }, () => plumbOf(TT_BUDGET / 4));
+        expect(te(turnOf(whole)).body).toMatchObject({ tools: 0, plumb: 4 });
+        expect(Object.keys(te(turnOf(whole)).body)).not.toContain('toolsCut');
+        expect(te(turnOf([...whole, bash('X=1')])).body).toMatchObject({ tools: 1, plumb: 4, toolsCut: true });
+      });
+
+      it('once cut, a later short call is not read either; a call that is not a readable Bash command costs nothing', () => {
+        const over = [plumbOf(8000), plumbOf(8000), plumbOf(8000), plumbOf(8000), plumbOf(8000)];
+        expect(te(turnOf([...over, bash('ccrc-api whoami')])).body).toMatchObject({ tools: 2, plumb: 4, toolsCut: true });
+        const long = Array.from({ length: 6 }, () => bash(`ccrc-api mail list --to ${'a'.repeat(8200)}`));
+        const read: Rec = { type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/x' } };
+        const got = te(turnOf([...long, read, bash('ccrc-api whoami')])).body;
+        expect(got).toMatchObject({ tools: 7, plumb: 1 });
+        expect(Object.keys(got)).not.toContain('toolsCut');
+      });
+    });
+
+    // Review 4958 F1: when the hook's read fails or passes its deadline it keeps this key, so the span is recorded as skipped.
+    describe('turn_end_skip_key: the window\'s last non-error main-thread assistant row', () => {
+      const skip = (rows: Array<Rec | string>): string => {
+        const r = turnEnd(jq, jsonl(rows), '', REPLY_READ_MAX_BYTES, 'include "transcript"; turn_end_skip_key(.)');
+        expect(r.status, r.stderr).toBe(0);
+        return r.stdout.trim();
+      };
+      it('answers the last assistant row\'s uuid, stepping over an error row, a subagent\'s row and a torn line', () => {
+        expect(skip([user(1, 'the prompt'), asst(2, [bash('npm test')]), toolResult(3, 'x', 'ok'), asst(4, [text('done')]),
+          asst(5, [text('API Error')], { isApiErrorMessage: true }), asst(6, [text('SIDE')], { isSidechain: true }),
+          '{"type":"assistant","uuid":"0000'])).toBe(U(4));
+      });
+      it('answers `-` for a window with no assistant row', () => {
+        expect(skip([user(1, 'the prompt')])).toBe('-');
+        expect(skip([])).toBe('-');
       });
     });
   });
