@@ -1,13 +1,17 @@
 // The console's one reader of the Overlord (Overlord W1 home, Task 2): its cadence, its failure contract and "no Overlord read
 // without the word". The store decides nothing; `nextReadState` (L1) is pinned here too.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import type { ConsentAnswer } from '../../shared/overlord-consent';
 import type { DesignationView } from '../../shared/overlord-designation';
 import type { LadderWire } from '../../shared/overlord-ladder';
 import type { ReadinessWire } from '../../shared/overlord-readiness';
 import { ApiError, ApiTimeout } from '../src/lib/api';
 import { nextReadState, readFailed } from '../src/overlord/readOutcome';
 import type { ReadState } from '../src/overlord/readState';
-import { createOverlordStore, OVERLORD_POLL_MS, type OverlordReads } from '../src/stores/overlord';
+import {
+  createOverlordStore, OVERLORD_POLL_MS, useConsent, useConsentHome, useHome, useHomeSettled, useOverlordStore, type OverlordReads,
+} from '../src/stores/overlord';
 
 const AT = 1_700_000_000_000;
 const ROW: DesignationView = {
@@ -293,6 +297,107 @@ describe('the Overlord store', () => {
     await settle();
     expect(store.getState().designation).toEqual({ state: 'answered', value: null, at: AT });
     stop();
+  });
+});
+
+describe('the start consent rides on the designation read (auto-start PR 4)', () => {
+  const CONSENT: ConsentAnswer = { read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null };
+  const ON_CONSENT: ConsentAnswer = {
+    read: { word: 'on', values: { model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] }, tryAgainPending: false },
+    proposal: null, startsWith: null,
+  };
+  it('keeps the consent of the answer; an answer without one is not served', async () => {
+    const withIt = createOverlordStore({ reads: fakeReads({ designation: async () => ({ designation: null, consent: CONSENT }) }).reads, now: () => AT });
+    const stop1 = withIt.getState().start();
+    await settle();
+    expect(withIt.getState().consent).toEqual(CONSENT);
+    stop1();
+    const older = createOverlordStore({ reads: fakeReads().reads, now: () => AT });
+    const stop2 = older.getState().start();
+    await settle();
+    expect(older.getState().consent).toBeUndefined();
+    expect(older.getState().designation).toEqual({ state: 'answered', value: ROW, at: AT });
+    stop2();
+  });
+  it('is not served before any answer', () => {
+    expect(createOverlordStore({ reads: fakeReads().reads }).getState().consent).toBeUndefined();
+  });
+  it('an older server\'s 404 (absent) clears it', async () => {
+    let absent = false;
+    const { reads } = fakeReads({ designation: async () => (absent ? { absent: true } : { designation: null, consent: CONSENT }) });
+    const store = createOverlordStore({ reads, now: () => AT });
+    const stop = store.getState().start();
+    await settle();
+    expect(store.getState().consent).toEqual(CONSENT);
+    absent = true;
+    await store.getState().refresh();
+    expect(store.getState().consent).toBeUndefined();
+    stop();
+  });
+  it('a failed read keeps the last value, as the designation keeps its own', async () => {
+    let fail = false;
+    const { reads } = fakeReads({ designation: async () => { if (fail) throw new ApiError(503, {}); return { designation: null, consent: CONSENT }; } });
+    const store = createOverlordStore({ reads, now: () => AT });
+    const stop = store.getState().start();
+    await settle();
+    fail = true;
+    await store.getState().refresh();
+    expect(store.getState().designation.state).toBe('stale');
+    expect(store.getState().consent).toEqual(CONSENT);
+    stop();
+  });
+  it('an unreadable answer (no designation field) keeps the last value too', async () => {
+    let odd = false;
+    const { reads } = fakeReads({ designation: async () => (odd ? ({ consent: undefined } as never) : { designation: null, consent: CONSENT }) });
+    const store = createOverlordStore({ reads, now: () => AT });
+    const stop = store.getState().start();
+    await settle();
+    odd = true;
+    await store.getState().refresh();
+    expect(store.getState().consent).toEqual(CONSENT);
+    stop();
+  });
+  it('a later answer replaces it; a late answer of an earlier call never does', async () => {
+    const answers: Array<(v: { designation: DesignationView | null; consent?: ConsentAnswer }) => void> = [];
+    const { reads } = fakeReads({ designation: () => new Promise((r) => { answers.push(r); }) });
+    const store = createOverlordStore({ reads, now: () => AT });
+    const stop = store.getState().start();
+    await settle();
+    void store.getState().refresh();
+    await settle();
+    answers[1]!({ designation: null, consent: ON_CONSENT });
+    await settle();
+    answers[0]!({ designation: null, consent: CONSENT });
+    await settle();
+    expect(store.getState().consent).toEqual(ON_CONSENT);
+    stop();
+  });
+});
+
+describe('the consent hooks pass it to the home (auto-start PR 4)', () => {
+  const unconfirmed: ConsentAnswer = { read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null };
+  const WORD: ReadState<readonly string[]> = { state: 'answered', value: ['overlord-v1'], at: AT };
+  const RUNG: ReadState<LadderWire> = { state: 'answered', value: { operatorRung: 'chat' } as unknown as LadderWire, at: AT };
+  afterEach(() => { useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' }, consent: undefined }); });
+
+  it('useConsent is the raw answer; useConsentHome is its home word; not served by default', () => {
+    expect(renderHook(() => useConsent()).result.current).toBeUndefined();
+    expect(renderHook(() => useConsentHome()).result.current).toBe('not-served');
+    act(() => useOverlordStore.setState({ consent: unconfirmed }));
+    expect(renderHook(() => useConsent()).result.current).toEqual(unconfirmed);
+    expect(renderHook(() => useConsentHome()).result.current).toBe('on');
+  });
+  it('useHome is the Throne Room for the consent on with nothing bound, and the Fleet without it', () => {
+    act(() => useOverlordStore.setState({ caps: WORD, designation: { state: 'answered', value: null, at: AT }, ladder: RUNG }));
+    expect(renderHook(() => useHome()).result.current).toEqual({ place: 'fleet', why: 'none' });
+    act(() => useOverlordStore.setState({ consent: unconfirmed }));
+    expect(renderHook(() => useHome()).result.current).toEqual({ place: 'overlord', why: 'start-consent' });
+  });
+  it('useHomeSettled waits for the ladder under the consent on, with nothing bound', () => {
+    act(() => useOverlordStore.setState({ caps: WORD, designation: { state: 'answered', value: null, at: AT }, ladder: { state: 'loading' } }));
+    expect(renderHook(() => useHomeSettled()).result.current).toBe(true);
+    act(() => useOverlordStore.setState({ consent: unconfirmed }));
+    expect(renderHook(() => useHomeSettled()).result.current).toBe(false);
   });
 });
 

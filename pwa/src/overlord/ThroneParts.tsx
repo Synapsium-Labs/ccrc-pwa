@@ -26,8 +26,9 @@ import { NAME_CARD_WORDS, nameCardShown } from '../fleet/characterWords';
 import { endNameCard, useCharacter, useCharacterNames } from '../lib/character';
 import { NameSave } from './NameField';
 import { inAppClick } from '../fleet/settingsText';
-import { useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
+import { useConsent, useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
 import { latchHoldsOf } from './ladderWords';
+import { startLineShown, startOfReadiness } from './startLine';
 import {
   STOPPED_LINE_WORDS, THRONE_WORDS, pendingOf, pendingStoppedWords, startNoteOf, stoppedNoteOf,
 } from './placeWords';
@@ -76,8 +77,14 @@ export function NameCard(): ReactNode {
   );
 }
 
+/** Whether the start line is drawn, which the two notes below yield to (F8): the slot holds one line. Reads only; `startLineShown`
+ *  decides. */
+function useStartLineDrawn(): boolean {
+  return startLineShown(useConsent(), useDesignationState(), startOfReadiness(useReadiness()));
+}
+
 export function StartNote(): ReactNode {
-  const note = startNoteOf(useDesignationState());
+  const note = startNoteOf(useDesignationState(), useStartLineDrawn());
   if (note === null) return null;
   return (
     <p className="ov-throne-note" role="status" data-throne-start-note={note.kind}>
@@ -91,7 +98,7 @@ export function StoppedNote(): ReactNode {
   const pending = pendingOf(useOverlordStore((s) => s.designation));
   // The clock ticks only while an attempt is pending, so the line leaves "under way" once its deadline passes.
   const now = useNow(PENDING_TICK_MS, pending !== null);
-  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now);
+  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now, useStartLineDrawn());
   if (note === null) return null;
   const words = note.kind === 'pending' ? pendingStoppedWords(note.attempt) : STOPPED_LINE_WORDS[note.kind];
   return (

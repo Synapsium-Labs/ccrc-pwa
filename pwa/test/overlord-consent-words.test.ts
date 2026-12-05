@@ -1,0 +1,239 @@
+// The consent's words and draw rules (auto-start PR 4, Task 6; spec §3.2.1 C85): each lane's effect word for word, the baseline
+// wait's arms in first-match order, the quiz's next slot and next ISO week, and the three draw rules.
+import { describe, expect, it } from 'vitest';
+import { CONSENT_LANES, type ConsentAnswer, type ConsentValuesWire } from '../../shared/overlord-consent';
+import {
+  ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmQuizPending,
+  type LaneArmQuizTick, type LaneArmQuizView, type LaneArmRowView, type LaneArmView,
+} from '../../shared/lane-arm';
+import {
+  baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
+  consentPromptShown, consentRowOf, nextIsoWeek, nextQuizSlot, utcClockOf, type LaneArmRead,
+} from '../src/overlord/consentWords';
+import type { CapRead } from '../src/overlord/homePlace';
+
+const VALUES: ConsentValuesWire = { model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [...CONSENT_LANES] };
+const answer = (read: ConsentAnswer['read']): ConsentAnswer => ({ read, proposal: null, startsWith: null });
+const ON = answer({ word: 'on', values: VALUES, tryAgainPending: false });
+const OFF = answer({ word: 'off', values: VALUES });
+const NEVER = answer({ word: 'unconfirmed', why: 'never' });
+const HELD = answer({ word: 'unconfirmed', why: 'held', values: VALUES });
+const UNMEASURED = answer({ word: 'unmeasured', detail: 'db' });
+const WITH_WORD: CapRead = { kind: 'caps', caps: ['overlord-v1'] };
+const NO_WORD: CapRead = { kind: 'caps', caps: [] };
+
+const NOW = Date.UTC(2026, 11, 5, 10, 0, 0);
+const row = (lane: LaneArmRowView['lane'], live: boolean): LaneArmRowView => ({
+  lane, stored: live ? 'live' : 'shadow', detail: null, live, updatedAt: null, imported: null, marker: null,
+});
+const shadowRows = (): LaneArmRowView[] => CONSENT_LANES.map((l) => row(l, false));
+const tick = (over: Partial<LaneArmQuizTick> = {}): LaneArmQuizTick => ({
+  week: '2026-W49', act: 'arms', outcome: 'ok', word: null, detail: null, account: null, at: NOW, ...over,
+});
+const pendingRun = (id: number, recordedAt: number): LaneArmQuizPending => ({
+  id, recordedAt, reportShaPrefix: 'abcdef012345', recordedBy: 'hand', measuredAt: recordedAt, score: 0.8, lo: 0.7, hi: 0.9,
+  questions: 10, families: 3, answered: 10, runFailed: 0, absent: 0,
+});
+const quiz = (over: Partial<LaneArmQuizView> = {}): LaneArmQuizView => ({
+  baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' }, ...over,
+});
+const read = (q: LaneArmQuizView | undefined, lanes: LaneArmRowView[] = shadowRows()): LaneArmRead => ({
+  kind: 'read', view: { lanes, ...(q === undefined ? {} : { quizBaseline: q }) } satisfies LaneArmView,
+});
+
+describe('each lane effect, word for word (C85)', () => {
+  it('names every consent lane once', () => {
+    expect(Object.keys(CONSENT_LANE_EFFECT).sort()).toEqual([...CONSENT_LANES].sort());
+  });
+  it('the launch profile, its compact ownership with continuity live, continuity and the anchor slot', () => {
+    expect(CONSENT_LANE_EFFECT[LAUNCH_PROFILE_LANE]).toEqual([
+      "launch-profile writes every session's launch profile into its route from its next launch.",
+      "Auto memory is off for every role but plain, whose Settings row decides.",
+      'Every long-lived role, coordinators included, gets its compaction window.',
+      "With continuity also live, the launch-profile lane owns every session's compact field, and the route doors refuse it.",
+    ]);
+    expect(CONSENT_LANE_EFFECT[CONTINUITY_LANE]).toEqual([
+      'continuity renews every long-lived session through its generations, every coordinator among them.',
+    ]);
+    expect(CONSENT_LANE_EFFECT[ANCHOR_SLOT_LANE]).toEqual([
+      "anchor-slot replaces today's role card with the server's anchor in the first slot at every start of every top-level session.",
+    ]);
+  });
+  it('the confirm\'s fixed words', () => {
+    expect(CONSENT_CONFIRM_WORDS.setLiveToo).toBe('Set these live too');
+    expect(CONSENT_CONFIRM_WORDS.confirm).toBe('Confirm');
+    expect(CONSENT_CONFIRM_WORDS.confirm).not.toMatch(/start/i);
+    expect(CONSENT_CONFIRM_WORDS.title).toBe('Start the Overlord by itself');
+  });
+});
+
+describe('nextQuizSlot', () => {
+  const at = (h: number, m: number, d = 5): number => Date.UTC(2026, 11, d, h, m, 0);
+  it('the slots are the timer\'s four, at minute 17', () => {
+    expect(QUIZ_SLOT_HOURS_UTC).toEqual([0, 6, 12, 18]);
+    expect(QUIZ_SLOT_MINUTE).toBe(17);
+  });
+  it('is the next of the four slots after now', () => {
+    expect(nextQuizSlot(at(0, 0))).toBe(at(0, 17));
+    expect(nextQuizSlot(at(0, 18))).toBe(at(6, 17));
+    expect(nextQuizSlot(at(10, 0))).toBe(at(12, 17));
+    expect(nextQuizSlot(at(12, 16))).toBe(at(12, 17));
+    expect(nextQuizSlot(at(18, 16))).toBe(at(18, 17));
+  });
+  it('a slot that is now has run: the next one is after it', () => {
+    expect(nextQuizSlot(at(6, 17))).toBe(at(12, 17));
+  });
+  it('rolls over midnight, month and year', () => {
+    expect(nextQuizSlot(at(18, 17))).toBe(at(0, 17, 6));
+    expect(nextQuizSlot(at(23, 59))).toBe(at(0, 17, 6));
+    expect(nextQuizSlot(Date.UTC(2026, 11, 31, 20, 0))).toBe(Date.UTC(2027, 0, 1, 0, 17));
+  });
+  it('is spelled in UTC', () => {
+    expect(utcClockOf(at(6, 17))).toBe('06:17 UTC');
+    expect(utcClockOf(at(0, 17))).toBe('00:17 UTC');
+  });
+});
+
+describe('nextIsoWeek (the runner spells weeks YYYY-Www)', () => {
+  it('is the next week\'s key', () => {
+    expect(nextIsoWeek(Date.UTC(2026, 11, 5, 10))).toBe('2026-W50');
+    expect(nextIsoWeek(Date.UTC(2026, 11, 6, 23, 59))).toBe('2026-W50');
+    expect(nextIsoWeek(Date.UTC(2026, 11, 7, 0, 0))).toBe('2026-W51');
+    expect(nextIsoWeek(Date.UTC(2026, 11, 14))).toBe('2026-W52');
+  });
+  it('rolls over the ISO year (the year of the week\'s Thursday)', () => {
+    expect(nextIsoWeek(Date.UTC(2026, 11, 28))).toBe('2027-W01');
+    expect(nextIsoWeek(Date.UTC(2026, 11, 22))).toBe('2026-W53');
+    expect(nextIsoWeek(Date.UTC(2025, 11, 29))).toBe('2026-W02');
+  });
+});
+
+describe('baselineWaitOf: one answer, first match', () => {
+  it('nothing when the baseline is recorded, even beside a stopped tick or a live lane', () => {
+    const q = quiz({ baseline: { state: 'recorded', at: NOW }, unattended: { state: 'reported', ...tick({ outcome: 'failed' }) } });
+    expect(baselineWaitOf(read(q, [row(CONTINUITY_LANE, true)]), NOW)).toBeNull();
+  });
+  it('unread when the view was not read, has no quiz block, or its baseline cannot be read', () => {
+    expect(baselineWaitOf({ kind: 'unread' }, NOW)).toEqual({ kind: 'unread' });
+    expect(baselineWaitOf(read(undefined), NOW)).toEqual({ kind: 'unread' });
+    expect(baselineWaitOf(read(quiz({ baseline: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual({ kind: 'unread' });
+  });
+  it('narrow names the first consent lane that reads live', () => {
+    expect(baselineWaitOf(read(quiz(), [row(CONTINUITY_LANE, false), row(LAUNCH_PROFILE_LANE, true)]), NOW))
+      .toEqual({ kind: 'narrow', lane: LAUNCH_PROFILE_LANE });
+    expect(baselineWaitOf(read(quiz(), [row(ANCHOR_SLOT_LANE, true), row(CONTINUITY_LANE, true)]), NOW))
+      .toEqual({ kind: 'narrow', lane: CONTINUITY_LANE });
+  });
+  it('a live lane that is not one of the three does not narrow', () => {
+    expect(baselineWaitOf(read(quiz(), [row('roster-card', true)]), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+  });
+  it('narrow wins over a run waiting by hand and over a stopped tick', () => {
+    const q = quiz({
+      pending: { ok: true, runs: [pendingRun(3, 10)] }, unattended: { state: 'reported', ...tick({ outcome: 'waiting', word: 'no-room' }) },
+    });
+    expect(baselineWaitOf(read(q, [row(CONTINUITY_LANE, true)]), NOW)).toEqual({ kind: 'narrow', lane: CONTINUITY_LANE });
+  });
+  it('hand-run names the oldest pending run', () => {
+    const q = quiz({ pending: { ok: true, runs: [pendingRun(9, 300), pendingRun(4, 100), pendingRun(7, 200)] } });
+    expect(baselineWaitOf(read(q), NOW)).toEqual({ kind: 'hand-run', runId: 4 });
+  });
+  it('hand-run wins over a stopped tick; a pending list that failed to read is not a run', () => {
+    const stopped = quiz({
+      pending: { ok: true, runs: [pendingRun(2, 5)] }, unattended: { state: 'reported', ...tick({ outcome: 'failed', word: 'budget' }) },
+    });
+    expect(baselineWaitOf(read(stopped), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
+    expect(baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+  });
+  it('stopped carries the week\'s word when the tick waits, was refused or failed', () => {
+    for (const outcome of ['waiting', 'refused', 'failed'] as const) {
+      const q = quiz({ unattended: { state: 'reported', ...tick({ outcome, word: 'no-room' }) } });
+      expect(baselineWaitOf(read(q), NOW)).toEqual({ kind: 'stopped', word: 'no-room' });
+    }
+  });
+  it('stopped with no word names the outcome', () => {
+    const q = quiz({ unattended: { state: 'reported', ...tick({ outcome: 'failed', word: null }) } });
+    expect(baselineWaitOf(read(q), NOW)).toEqual({ kind: 'stopped', word: 'failed' });
+  });
+  it('next-week when this ISO week\'s tick is done and ok with no baseline', () => {
+    const q = quiz({ unattended: { state: 'reported', ...tick({ act: 'done', outcome: 'ok', week: '2026-W49' }) } });
+    expect(baselineWaitOf(read(q), NOW)).toEqual({ kind: 'next-week', week: '2026-W50' });
+  });
+  it('a done tick of an earlier week, or one not yet done, is a slot', () => {
+    const old = quiz({ unattended: { state: 'reported', ...tick({ act: 'done', outcome: 'ok', week: '2026-W48' }) } });
+    expect(baselineWaitOf(read(old), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+    const running = quiz({ unattended: { state: 'reported', ...tick({ act: 'arms', outcome: 'ok' }) } });
+    expect(baselineWaitOf(read(running), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+  });
+  it('else the next slot, also with no tick reported or one that cannot be read', () => {
+    expect(baselineWaitOf(read(quiz()), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+    expect(baselineWaitOf(read(quiz({ unattended: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+    expect(baselineWaitOf(read(quiz({ unattended: undefined })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+  });
+  it('the sentences', () => {
+    expect(baselineWaitText({ kind: 'slot', at: Date.UTC(2026, 11, 5, 12, 17) }))
+      .toBe("Waiting for the replay quiz's first baseline: next slot at 12:17 UTC");
+    expect(baselineWaitText({ kind: 'narrow', lane: CONTINUITY_LANE })).toBe(
+      'The replay quiz can make its baseline only while all three lanes are in shadow: set continuity back to shadow',
+    );
+    expect(baselineWaitText({ kind: 'next-week', week: '2026-W50' }))
+      .toBe("Waiting for the replay quiz's first baseline: the next run is in week 2026-W50");
+    expect(baselineWaitText({ kind: 'stopped', word: 'no-room' }))
+      .toBe("The replay quiz's week stopped (no-room), so the first baseline waits");
+    expect(baselineWaitText({ kind: 'hand-run', runId: 4 }))
+      .toBe('A replay quiz run recorded by hand (#4) waits for your confirm on the Shadow lanes card');
+    expect(baselineWaitText({ kind: 'unread' })).toBe("The replay quiz's baseline could not be read");
+  });
+});
+
+describe('consentPromptShown (the Throne Room\'s panel)', () => {
+  it('is drawn while the consent reads unconfirmed and the server advertises the Overlord', () => {
+    expect(consentPromptShown(NEVER, WITH_WORD)).toBe(true);
+    expect(consentPromptShown(HELD, WITH_WORD)).toBe(true);
+  });
+  it('is not drawn for on, off, unmeasured, not served or without the word', () => {
+    for (const c of [ON, OFF, UNMEASURED, undefined]) expect(consentPromptShown(c, WITH_WORD)).toBe(false);
+    expect(consentPromptShown(NEVER, NO_WORD)).toBe(false);
+    expect(consentPromptShown(NEVER, { kind: 'unmeasured' })).toBe(false);
+  });
+});
+
+describe('consentPasskeyShown (Settings › Security, beside the first passkey)', () => {
+  const armed = { mode: 'passphrase', passkeysEnrolled: 1 };
+  const list = { kind: 'read', list: { credentials: [{}], storeUnreadable: false } } as const;
+  const empty = { kind: 'read', list: { credentials: [], storeUnreadable: false } } as const;
+  it('is drawn with sign-in armed, a passkey, the consent unconfirmed and the word', () => {
+    expect(consentPasskeyShown(NEVER, armed, list, WITH_WORD)).toBe(true);
+    expect(consentPasskeyShown(HELD, { mode: 'locked-out', passkeysEnrolled: 2 }, { kind: 'failed' }, WITH_WORD)).toBe(true);
+  });
+  it('a passkey is known from the count or from the list', () => {
+    expect(consentPasskeyShown(NEVER, { mode: 'passphrase' }, list, WITH_WORD)).toBe(true);
+    expect(consentPasskeyShown(NEVER, { mode: 'passphrase', passkeysEnrolled: 0 }, empty, WITH_WORD)).toBe(false);
+    expect(consentPasskeyShown(NEVER, { mode: 'passphrase' }, { kind: 'pending' }, WITH_WORD)).toBe(false);
+  });
+  it('not drawn with sign-in off or unknown', () => {
+    expect(consentPasskeyShown(NEVER, { mode: 'off', passkeysEnrolled: 1 }, list, WITH_WORD)).toBe(false);
+    expect(consentPasskeyShown(NEVER, { passkeysEnrolled: 1 }, list, WITH_WORD)).toBe(false);
+  });
+  it('not drawn once confirmed, off, unmeasured, not served, or without the word', () => {
+    for (const c of [ON, OFF, UNMEASURED, undefined]) expect(consentPasskeyShown(c, armed, list, WITH_WORD)).toBe(false);
+    expect(consentPasskeyShown(NEVER, armed, list, NO_WORD)).toBe(false);
+  });
+});
+
+describe('consentRowOf (the Its session card\'s row)', () => {
+  it('is no row for an older server (not served)', () => {
+    expect(consentRowOf(undefined)).toBeNull();
+  });
+  it('carries the word, the recorded values and whether a switch is offered', () => {
+    expect(consentRowOf(ON)).toEqual({ word: 'on', values: VALUES, switchOffered: true });
+    expect(consentRowOf(OFF)).toEqual({ word: 'off', values: VALUES, switchOffered: true });
+    expect(consentRowOf(HELD)).toEqual({ word: 'unconfirmed', values: VALUES, switchOffered: true });
+    expect(consentRowOf(NEVER)).toEqual({ word: 'unconfirmed', values: null, switchOffered: true });
+  });
+  it('an unmeasured consent offers no switch, never folded into on or off', () => {
+    expect(consentRowOf(UNMEASURED)).toEqual({ word: 'unmeasured', values: null, switchOffered: false });
+  });
+  it('has a word for every read word', () => {
+    for (const w of ['on', 'off', 'unconfirmed', 'unmeasured'] as const) expect(CONSENT_ROW_WORDS[w].length).toBeGreaterThan(0);
+  });
+});

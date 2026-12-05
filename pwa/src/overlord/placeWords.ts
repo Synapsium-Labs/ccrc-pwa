@@ -221,7 +221,10 @@ export const DEAD_WHY_LINE: Readonly<Record<ReadinessDeadWhy, 'repeated' | 'boun
 };
 const isDeadWhy = (why: string): why is ReadinessDeadWhy => Object.hasOwn(DEAD_WHY_LINE, why);
 export function stoppedNoteOf(d: DesignationState, readiness: ReadState<ReadinessWire>, pending: PendingFacts | null,
-  now: number): StoppedNote {
+  now: number, startLineDrawn: boolean): StoppedNote {
+  // While the start line is drawn it is the slot's one line (§4; auto-start PR 4, F8): the lane recovering a bound dead body
+  // says "Bringing the Overlord back", so this note's "It has stopped" yields.
+  if (startLineDrawn) return null;
   if (d.kind !== 'bound') return null;
   if ((readiness.state !== 'answered' && readiness.state !== 'stale') || STOPPED_WORDS[readiness.value.word] !== true) return null;
   if (pending !== null && now < pending.deadlineAt) return { kind: 'pending', attempt: pending.kind };
@@ -248,7 +251,9 @@ export function pendingStoppedWords(attempt: PendingKind): { readonly lead: stri
 /** What the place says of Start in a state: nothing while an Overlord is bound or starting, or while the read is unanswered (the
  *  header's designation word says it); `none` with no Overlord designated, and `failed` with the failed first start's sentence. */
 export type StartNote = { readonly kind: 'none' } | { readonly kind: 'failed'; readonly outcome: string } | null;
-export function startNoteOf(d: DesignationState): StartNote {
+export function startNoteOf(d: DesignationState, startLineDrawn: boolean): StartNote {
+  // The start line says it instead, with the consent on (F8): the slot holds one line.
+  if (startLineDrawn) return null;
   if (d.kind === 'none') return { kind: 'none' };
   if (d.kind === 'failed-start') return { kind: 'failed', outcome: attemptOutcomeText(d.outcome) };
   return null;
