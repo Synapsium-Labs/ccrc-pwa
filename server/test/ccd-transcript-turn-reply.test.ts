@@ -754,15 +754,23 @@ for (const jq of jqBinaries()) {
       });
     });
 
-    describe('every form §8.1 X2 leaves open counts as work (Q3)', () => {
+    describe("X2's settled plumbing forms", () => {
       const forms: Array<[string, string]> = [
         ['a heredoc', 'ccrc-api mail ack 7 --json - <<EOF\n{"fromId":"lane-a"}\nEOF'],
         ['a quoted heredoc', "ccrc-api mail ack 7 --json - <<'EOF'\n{}\nEOF"],
         ['a here-string', 'ccrc-api mail ack 7 --json - <<<"{}"'],
         ['a printf piped into the client', `printf '%s' '{"fromId":"lane-a"}' | ccrc-api mail ack 7 --json -`],
         ['an echo piped into the client', 'echo "{}" | ccrc-api mail ack 7 --json -'],
+        ['a command substitution assigned whole', 'id=$(ccrc-api whoami)'],
+      ];
+      for (const [name, command] of forms) {
+        it(`${name} is plumbing (D-9392)`, () => { expect(counts(bash(command))).toEqual({ tools: 0, plumb: 1 }); });
+      }
+    });
+
+    describe('the forms the grammar still counts as work (Q3)', () => {
+      const forms: Array<[string, string]> = [
         ['a single ampersand', 'ccrc-api mail inbox &'],
-        ['a command substitution', 'id=$(ccrc-api whoami)'],
         ['a command substitution inside double quotes', 'ccrc-api mail fetch "$(cat id)"'],
         ['backticks', 'ccrc-api mail fetch `cat id`'],
         ['a subshell', '(ccrc-api mail inbox)'],
