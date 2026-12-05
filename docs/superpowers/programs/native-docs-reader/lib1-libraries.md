@@ -306,6 +306,9 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
 second key does not take it; the build's entry wins (F6). The two expressions that read the generated worker in the built
 case no longer backtrack exponentially (F9): their second branch excludes the backslash too, and a temporary case measured
 both forms capturing the same route and options on the real build before it was removed.
+The code scanner then found one more on fix round 1's head: the bundled-licence case escaped only the dots of a version
+when it built the header's pattern (incomplete sanitization). The version now goes through the same full escape as the
+package name, written once in that file; the case and both notices mutants measured as before.
 
 ### Open item for a later wave
 

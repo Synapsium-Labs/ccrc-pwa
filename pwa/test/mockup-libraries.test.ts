@@ -17,6 +17,8 @@ const installedPath = (f: ListedFile): string => (f.library === 'mermaid'
   ? path.join(root, 'node_modules', READER_LIBRARY, 'assets', f.file)
   : path.join(root, 'node_modules', f.library, f.file));
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+/** Every pattern character of a text escaped, so the text matches only itself inside a RegExp. */
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const row = (library: ListedLibrary, file: string): ListedFile => {
   const found = LISTED_FILES.find((f) => f.library === library && f.file === file);
   if (found === undefined) throw new Error(`no row ${library} ${file}`);
@@ -187,7 +189,7 @@ describe('LIB.5: the notices', () => {
       const scripts = existsSync(bin) ? readdirSync(bin).map((f) => readFileSync(path.join(bin, f), 'utf8')) : [];
       const build = readFileSync(path.join(dir, p.module ?? p.main ?? 'index.js'), 'utf8');
       for (const dep of Object.keys(p.dependencies ?? {})) {
-        const imports = new RegExp(`(?:from\\s*|require\\(\\s*|import\\(\\s*)["']${dep.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?:/[^"']*)?["']`);
+        const imports = new RegExp(`(?:from\\s*|require\\(\\s*|import\\(\\s*)["']${escapeRe(dep)}(?:/[^"']*)?["']`);
         if (scripts.some((s) => imports.test(s)) && !imports.test(build)) continue;
         visit(dep, dir);
       }
@@ -214,7 +216,7 @@ describe('LIB.5: the notices', () => {
     expect([...d3.keys()].filter((n) => !modules.includes(n)).sort()).toEqual(['delaunator', 'internmap', 'robust-predicates']);
     expect([...chart.keys()]).toEqual(['@kurkle/color']);
     for (const [name, { dir, version }] of [...d3, ...chart]) {
-      const named = new RegExp(`(?:^|[\\s,])${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} ${version.replace(/\./g, '\\.')}(?=[\\s,(]|$)`);
+      const named = new RegExp(`(?:^|[\\s,])${escapeRe(name)} ${escapeRe(version)}(?=[\\s,(]|$)`);
       const holding = entries.filter((e) => named.test(e.header));
       expect(holding.length, `${name} ${version}: one entry names it`).toBe(1);
       const files = readdirSync(dir).filter((f) => /^licen[sc]e/i.test(f));
