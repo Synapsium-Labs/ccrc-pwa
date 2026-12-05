@@ -57,8 +57,14 @@ const TSC = path.resolve(path.dirname(req.resolve('typescript')), '..', 'bin', '
 const pwaReq = createRequire(pathToFileURL(path.join(pwaRoot, 'package.json')).href);
 const PWA_TSC = path.resolve(path.dirname(pwaReq.resolve('typescript')), '..', 'bin', 'tsc');
 
+// pwa's compiler (TS 6, a JavaScript program, unlike server's native TS 7) needs more heap than node's default on a
+// Mac. Measured on the whole pwa project: Linux (node 24) peaked at 2917.5 MB used in 88.7 s; the macOS legs (node 22,
+// whose default limit there is about 2 GB) died out of memory at 2043.9 MB in 95 s (macOS second measurement, #3628).
+// 4096 MB is about 1.4 times the Linux peak. Only the pwa compiler gets it; the verdict of each case is unchanged.
+const PWA_TSC_HEAP_MB = 4096;
 function typecheck(cwd: string, project: string, extra: string[] = [], tsc: string = TSC): { code: number; out: string } {
-  const r = spawnSync(process.execPath, [tsc, '-p', project, '--noEmit', ...extra], {
+  const heap = tsc === PWA_TSC ? [`--max-old-space-size=${PWA_TSC_HEAP_MB}`] : [];
+  const r = spawnSync(process.execPath, [...heap, tsc, '-p', project, '--noEmit', ...extra], {
     cwd, encoding: 'utf8',
   });
   return { code: r.status ?? -1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -115,7 +121,7 @@ describe('pwa: the whole package typechecks — vitest\'s own typecheck mode doe
     const r = typecheck(pwaRoot, 'tsconfig.json', [], PWA_TSC);
     expect(r.out, `pwa has type errors that only 'npm run build' or CI's separate Typecheck step would catch:\n${r.out}`).toBe('');
     expect(r.code).toBe(0);
-  }, 120_000);
+  }, 240_000);   // the whole pwa compile: 88.7 s at a 2917.5 MB peak on Linux; still compiling at 95 s on a Mac (PWA_TSC_HEAP_MB)
 
   it('PWA_TSC really is pwa\'s own installed compiler, not the server-resolved one', () => {
     // Guard the guard: if this ever collapsed back to the shared `TSC`
@@ -266,7 +272,7 @@ describe('the tests-inclusive projects really do cover the directory', () => {
       // to a single directory could not make this pass by shrinking.
       const dirs = new Set(onDisk.map((f) => path.relative(root, f).split(path.sep)[0]));
       expect(dirs.size, `${pkg} covered only ${[...dirs].join(', ')}`).toBeGreaterThan(1);
-    }, 240_000);
+    }, 240_000);   // pwa's row is the whole pwa compile with --listFiles: 88.7 s at a 2917.5 MB peak on Linux (PWA_TSC_HEAP_MB)
 
   it('server: the discovery would actually notice a new sibling directory', () => {
     // The failure mode this gate replaces was silent, so "no uncovered files"
