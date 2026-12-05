@@ -52,6 +52,7 @@ import * as deliveries from './claudeBuildDeliveriesStore.js';
 import * as framesStore from './claudeBuildFramesStore.js';
 import * as limitSamples from './limitSamplesStore.js';
 import * as namePool from './namePoolStore.js';
+import * as runTip from './runTipStore.js';
 import type { LimitSample } from '../poolRunway.js';
 import type { BuildCaptureResult, BuildCaptureTry, ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import type { DeliveryRow } from '../../../shared/deliveryLane.js';
@@ -6957,6 +6958,9 @@ export class CoordStore {
   insertLimitSamples(rows: readonly LimitSample[], sampledAt: number): number { return limitSamples.insertLimitSamples(this.db, rows, sampledAt); }
   pruneLimitSamples(beforeS: number): number { return limitSamples.pruneLimitSamples(this.db, beforeS); }
   limitSamplesSince(accounts: readonly string[], sinceS: number): LimitSample[] { return limitSamples.limitSamplesSince(this.db, accounts, sinceS); }
+  /** The produced clock's tip row (`coord/runTipStore.ts`, collaboration 6.1 A): notes the tip a sweep measured and answers
+   *  when it was first seen. Throws when the table cannot be written. */
+  noteRunTip(runId: number, tip: string, now: number): { changed: boolean; seenAt: number } { return runTip.noteRunTip(this.db, runId, tip, now); }
   /** One `queued` row per build that has none; answers the builds recorded. */
   noteClaudeBuildsSeen(seen: readonly string[], now: number): string[] { return builds.noteClaudeBuildsSeen(this.db, seen, now); }
   /** The queue tried a `queued` build: a job went out, or why none could. */

@@ -23,7 +23,6 @@ import type { WatcherCoordPort } from './ports.js';
 import {
   producedConsulted, producedFalseRing, producedNotices, producedStart, producedWouldRing, type ProducedNotice, type ProducedTip,
 } from './producedClock.js';
-import { noteRunTip } from './runTipStore.js';
 import {
   rungDoneAt, stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, stallVerdict, type StallInput, type StallVerdict,
 } from './stall.js';
@@ -34,8 +33,9 @@ export interface ProducedLaneDeps {
   readonly projectsRoot: string;
   readonly notifyLog?: NotifyLog | undefined;
 }
-/** What the lane asks of the store: `coord.db` for the tip row, the lane row, and the feed archive. */
-export type ProducedLaneCoord = Pick<WatcherCoordPort, 'db' | 'laneArmSetting' | 'hasNotice' | 'recordFeedEvent'>;
+/** What the lane asks of the store: the tip row (through `CoordStore`'s delegate, never the handle), the lane row, and the
+ *  feed archive. */
+export type ProducedLaneCoord = Pick<WatcherCoordPort, 'noteRunTip' | 'laneArmSetting' | 'hasNotice' | 'recordFeedEvent'>;
 /** The tick's rows, which are all the lane reads of the registry. */
 export interface ProducedLaneTick { readonly records: readonly SessionRecord[] }
 export interface ProducedPass { readonly input: StallInput; readonly verdict: StallVerdict }
@@ -47,7 +47,7 @@ async function readTip(deps: ProducedLaneDeps, store: ProducedLaneCoord, input: 
   if (!resolved.ok) return { kind: 'unmeasured' };
   try {
     const sha = await readBranchTip(deps.io, deps.projectsRoot, run.project, resolved.branch);
-    return sha === null ? { kind: 'unmeasured' } : { kind: 'seen', at: noteRunTip(store.db, run.id, sha, now).seenAt };
+    return sha === null ? { kind: 'unmeasured' } : { kind: 'seen', at: store.noteRunTip(run.id, sha, now).seenAt };
   } catch {
     return { kind: 'unmeasured' };   // a row that cannot be written is a tip the clock did not measure
   }
