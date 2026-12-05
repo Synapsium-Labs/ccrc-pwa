@@ -1,0 +1,70 @@
+/* The programme screen's Runs & claims tab (desktop polish wave 235; spec 2026-12-03 §4 and §5's look). It builds on the panel
+   card (`.pv-card`, ledgers.css), the state pills and the tap floor of the Work map (`.pw-pill`, `.prc-tab .prc-link`,
+   programmeWork.css) and the header's confirmation sheet (`.ph-sheet`). Existing tokens only; every track is `minmax(0, …)` and
+   every word wraps, so no width scrolls sideways. */
+
+/* GROUNDS. Each root names the ground it sits on beside its ink, so the contrast gate measures every ink below against the
+   surface it is drawn on: the tab on the page, its two panels on the card's surface. Each repeats its container's own ground. */
+.prc-tab { background: var(--bg-page); color: var(--ink-primary); }
+.prc-runs,
+.prc-claims { background: var(--bg-surface); color: var(--ink-primary); }
+
+.prc-tab { display: grid; gap: var(--sp-3); min-width: 0; }
+.prc-runs { container: prc-runs / inline-size; }
+.prc-rows,
+.prc-claim-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
+
+/* A run row: its cells, its notes line, and a stuck row's Abandon. A review sits indented under its work run. */
+.prc-row { display: grid; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--edge-subtle); border-radius: var(--r-md); }
+.prc-row[data-nested='true'] { margin-inline-start: var(--sp-4); }
+.prc-cells,
+.prc-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.prc-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.prc-value { display: contents; }
+/* The small label a stacked cell carries; the header row names the columns instead once the panel is wide. */
+.prc-runs .prc-label { flex: 0 0 7rem; font-size: var(--fs-2xs); color: var(--ink-secondary); }
+.prc-runs .prc-header { display: none; font-size: var(--fs-2xs); color: var(--ink-secondary); padding-inline: var(--sp-2); }
+.prc-runs .prc-sha,
+.prc-runs .prc-branch,
+.prc-claims .prc-path { font-family: var(--family-mono); overflow-wrap: anywhere; }
+.prc-runs .prc-branch,
+.prc-runs .prc-kind,
+.prc-runs .prc-wave,
+.prc-runs .prc-project,
+.prc-runs .prc-crossing,
+.prc-runs .prc-wait,
+.prc-runs .prc-dim { color: var(--ink-secondary); }
+.prc-runs .prc-suite[data-suite='suite red'] { color: var(--status-dead-text); }
+.prc-runs .prc-copied:empty { display: none; }
+
+/* The notes line: today's row facts that are not columns, quiet, wrapping under the cells. */
+.prc-notes { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); min-width: 0; font-size: var(--fs-2xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.prc-notes .prc-warn,
+.prc-notes .prc-seen[data-quiet='true'] { color: var(--status-attention-text); }
+.prc-row .prc-abandon { justify-self: start; }
+
+@container prc-runs (min-width: 64rem) {
+  .prc-cells,
+  .prc-runs .prc-header {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr);
+  }
+  .prc-runs .prc-header { display: grid; }
+  .prc-runs .prc-label { display: none; }
+}
+
+/* Finished: the fold head, its body and Show more. */
+.prc-finished { display: grid; gap: var(--sp-1); min-width: 0; }
+.prc-finished .prc-fold,
+.prc-finished .prc-more { justify-self: start; }
+.prc-failed { margin: 0; color: var(--status-dead-text); overflow-wrap: anywhere; }
+
+/* A claim: its number, state and lease; its paths and project; its run, holder and intent; Break on an active one. */
+.prc-claim { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--edge-subtle); border-radius: var(--r-md); font-size: var(--fs-xs); }
+.prc-claim-head,
+.prc-claim-paths,
+.prc-claim-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.prc-claims .prc-path { font-weight: var(--weight-medium); }
+.prc-claims .prc-project,
+.prc-claims .prc-lease,
+.prc-claims .prc-intent { color: var(--ink-secondary); overflow-wrap: anywhere; }
+.prc-claims .prc-break { margin-inline-start: auto; }

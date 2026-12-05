@@ -944,6 +944,14 @@ describe('the layout rows of the plan table', () => {
     for (const sel of ['.ph-head .ph-counter', '.ph-head .ph-acts > button', '.ph-head .ph-picker', '.ph-picker-link', '.ph-tabs .ph-tab', '.pw-goals-strip .pw-goals-spec']) {
       expect(effectiveValue(tree, sel, 'min-height'), sel).toBe('var(--tap-min)');
     }
+    // A run pill is a ghost anchor, which sinks to the pressed ground; its label's done and attention inks are not gated on that
+    // ground (the done ink measures 4.38 on one theme), so the label paints its own surface, as a chip inside a pressed control
+    // does (wave 1's second review, F5, measured in wave 235).
+    expect(effectiveValue(tree, '.pw-ticket .pw-run-label', 'background')).toBe('var(--bg-surface)');
+    // The two controls that can be narrower than they are tall keep the floor's width too (wave 1's second review, F3).
+    for (const sel of ['.ph-head .ph-picker', '.pw-map .pw-run']) {
+      expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('var(--tap-min)');
+    }
     for (const sel of ['.ph-head .ph-name', '.ph-head .ph-bar', '.ph-head .ph-counters', '.ph-tabs', '.pw-goals-strip']) {
       expect(effectiveValue(tree, sel, 'flex-wrap'), sel).toBe('wrap');
       expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('0');

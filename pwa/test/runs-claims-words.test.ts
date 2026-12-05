@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../src/lib/apiError';
 import {
-  BREAK_REFUSAL_TEXT, breakQuestion, breakRefusalOf, breakSentence, finishedHeading, handoffWords, reviewsWords, roundsWords,
+  BREAK_REFUSAL_TEXT, agoWords, breakQuestion, breakRefusalOf, breakSentence, finishedHeading, handoffWords, reviewsWords, roundsWords,
   showMoreWords, suiteWords,
 } from '../src/ledgers/runsClaimsWords';
 
@@ -74,5 +74,13 @@ describe('the runs table words', () => {
     expect(finishedHeading(50, true)).toBe('Finished · 50+');
     expect(showMoreWords(20)).toBe('Show 20 more');
     expect(showMoreWords(3)).toBe('Show 3 more');
+  });
+
+  it('says the last activity on the coarse ladder, just now under a minute, and a dash with no time', () => {
+    const now = 1_800_000_000_000;
+    expect(agoWords(now - 4 * 60_000, now)).toBe('4m ago');
+    expect(agoWords(now - 3 * 86_400_000, now)).toBe('3d ago');
+    expect(agoWords(now - 20_000, now)).toBe('just now');
+    expect(agoWords(null, now)).toBe('—');
   });
 });

@@ -8,9 +8,9 @@
 // THE WORD. The wire's `live` is drawn "active" only while its lease holds (`expiresAt > now`, the server's own reader's rule); a
 // live row past its lease that no sweep has lapsed yet is drawn "lapsed", as the server's `recentlyLapsed` words it. A state
 // this build does not hold is drawn "ended" and offers no Break: the safe direction for a door that ends a claim.
-import { elapsedShort } from '@overlord/ui';
 import type { ClaimSummary, ClaimsListAnswer } from '../../../shared/api';
 import { expiresIn } from '../fleet/claimWords';
+import { agoWords } from './runsClaimsWords';
 import type { ClaimWord } from './stateTone';
 
 /** A claim's word as drawn: the four the tone table holds, or "ended" for a state this build does not hold. */
@@ -27,10 +27,6 @@ export function claimWord(c: ClaimSummary, now: number): DrawnClaimWord {
 /** Break is offered on an active row only: live, inside its lease. */
 export const breakable = (c: ClaimSummary, now: number): boolean => claimWord(c, now) === 'active';
 
-const ago = (at: number, now: number): string => {
-  const short = elapsedShort(now - at);
-  return short === null ? 'just now' : `${short} ago`;
-};
 
 /** The lease words: "expires in 12m" (the strip's own `expiresIn`); "lapsed" for an unswept row, whose lapse time no read
  *  carries; "lapsed 5m ago"; "lapsed at its 8-hour cap" when the sweep ended it at its hard cap (`endedBy: 'hard-cap'`, the
@@ -43,7 +39,16 @@ export function claimLease(c: ClaimSummary, now: number): string {
     const hours = Math.round((c.hardExpiresAt - c.createdAt) / 3_600_000);
     return hours > 0 ? `lapsed at its ${hours}-hour cap` : 'lapsed at its cap';
   }
-  return c.endedAt === null ? word : `${word} ${ago(c.endedAt, now)}`;
+  return c.endedAt === null ? word : `${word} ${agoWords(c.endedAt, now)}`;
+}
+
+/** The per-project answers as read off the wire, or null for a shape this build never asked for (a stub, an older server): the
+ *  panel then says the claims could not be read rather than drawing none. Each row is read by the deciders above. */
+export function readClaimsAnswers(raw: unknown): ClaimsListAnswer[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ok = raw.every((a: unknown) => typeof a === 'object' && a !== null && Array.isArray((a as { claims?: unknown }).claims)
+    && ((a as { recentlyLapsed?: unknown }).recentlyLapsed === undefined || Array.isArray((a as { recentlyLapsed?: unknown }).recentlyLapsed)));
+  return ok ? (raw as ClaimsListAnswer[]) : null;
 }
 
 /** One claim as the panel draws it. */

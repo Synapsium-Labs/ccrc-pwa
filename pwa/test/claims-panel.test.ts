@@ -2,7 +2,7 @@
 // programme, their order, the word each is drawn with, its lease words, and whether Break is offered.
 import { describe, expect, it } from 'vitest';
 import type { ClaimSummary, ClaimsListAnswer } from '../../shared/api';
-import { breakable, claimLease, claimWord, programmeClaimsOf } from '../src/ledgers/claimsPanel';
+import { breakable, claimLease, claimWord, programmeClaimsOf, readClaimsAnswers } from '../src/ledgers/claimsPanel';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -86,5 +86,17 @@ describe('programmeClaimsOf', () => {
   it('answers nothing for a programme with no runs, and tolerates an answer with no recentlyLapsed', () => {
     expect(programmeClaimsOf([answer([claim({ id: 1 })])], new Set(), NOW)).toEqual([]);
     expect(programmeClaimsOf([answer([claim({ id: 1 })])], runs, NOW).map((r) => r.claim.id)).toEqual([1]);
+  });
+});
+
+describe('readClaimsAnswers', () => {
+  it('reads the per-project answers, or null for a shape this build never asked for', () => {
+    const a = answer([claim({ id: 1 })], []);
+    expect(readClaimsAnswers([a, answer([])])).toEqual([a, answer([])]);
+    expect(readClaimsAnswers([])).toEqual([]);
+    expect(readClaimsAnswers({ claims: [] })).toBeNull();
+    expect(readClaimsAnswers([{ ok: true }])).toBeNull();
+    expect(readClaimsAnswers([{ ok: true, claims: [], recentlyLapsed: 'x' }])).toBeNull();
+    expect(readClaimsAnswers([null])).toBeNull();
   });
 });

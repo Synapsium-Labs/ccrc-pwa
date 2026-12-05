@@ -1,6 +1,7 @@
 // The Runs & claims tab's words (desktop polish wave 235; spec 2026-12-03 §4; plan 2026-12-05 §3 and §4). Ring L1: pure. Every
 // word the Runs and Claims panels draw is spelt here once, and the Break refusal table is here (`BREAK_REFUSAL_TEXT`), one plain
 // sentence per refusal word the break door and the gate before it can answer, never a bare code.
+import { elapsedShort } from '@overlord/ui';
 import type { SuiteWord } from '../../../shared/api';
 import { ApiError } from '../lib/apiError';
 
@@ -20,6 +21,13 @@ export const TRY_AGAIN = 'Try again';
 export const ABSENT = '—';
 
 export const roundsWords = (rounds: number, cap: number): string => `${rounds} of ${cap} rounds`;
+/** "4m ago" on the design system's coarse ladder, "just now" under a minute, a dash with no time; the exact time rides the
+ *  cell's title and the row's notes. */
+export function agoWords(at: number | null, now: number): string {
+  if (at === null) return ABSENT;
+  const short = elapsedShort(now - at);
+  return short === null ? 'just now' : `${short} ago`;
+}
 export const reviewsWords = (runId: number): string => `reviews #${runId}`;
 
 /** The hand-off commit, short: the seven characters every sha is drawn with. */
@@ -48,7 +56,6 @@ export const openRunLabel = (runId: number): string => `Open run ${runId}`;
 // ── Break ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const BREAK_WORD = 'Break';
-export const CANCEL_WORD = 'Cancel';
 export const breakLabel = (claimId: number): string => `Break claim ${claimId}`;
 export const breakQuestion = (claimId: number): string => `Break claim #${claimId}?`;
 /** "worker-a holds pwa/a.ts and 2 more for run #412. Breaking it ends the claim now; the holder is not told." */

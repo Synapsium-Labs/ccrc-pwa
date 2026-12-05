@@ -664,14 +664,17 @@ describe('the programme page: Runs', () => {
     expect(screen.getByText(/^Overtaken by later waves: 1 · Overlord would close it in \d+ min$/)).toBeTruthy();
   });
 
-  it('open waves newest first with reviews nested', async () => {
+  // Desktop polish wave 235 (spec 2026-12-03 §4): the Runs section is the Runs & claims tab's table, newest run first, each work
+  // run's reviews indented beneath it, closed runs in the Finished fold.
+  it('live runs newest first with each work run’s reviews beneath it', async () => {
     const { readers } = readersOf([answerRow()]);
     const view = render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs(
       { id: 10, wave: 1 }, { id: 11, wave: 2 }, { id: 12, wave: 2, kind: 'review', reviews: 11 }) })} readers={readers} />);
     await screen.findByTestId('programme-facts');
     toTab('Runs & claims');
-    const waves = [...view.container.querySelectorAll('.programme-wave')].map((w) => [...w.querySelectorAll('li.run-row')].map((r) => (r as HTMLElement).title));
-    expect(waves).toEqual([['run 11', 'run 12'], ['run 10']]);
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] > .prc-rows > li.prc-row')]
+      .map((r) => `${r.dataset.nested === 'true' ? '  ' : ''}${r.dataset.run}`);
+    expect(rows).toEqual(['11', '  12', '10']);
   });
 
   it('a stuck row carries its Abandon, and a healthy row none', async () => {
@@ -684,15 +687,15 @@ describe('the programme page: Runs', () => {
     expect(screen.queryByRole('button', { name: 'Abandon run 11' })).toBeNull();
   });
 
-  it('closed waves read through find with their close word and line', async () => {
+  it('closed runs read through find, a page of 50, in Finished with their close word and line', async () => {
     const { readers, find } = readersOf([answerRow()], [
       hit({ id: 5, state: 'done', closedBy: 'coordinator' }),
       hit({ id: 4, state: 'failed', closedAt: T - 86_400_000, closedBy: 'operator', closeDetail: 'abandon:overtaken' }),
     ]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
     toTab('Runs & claims');
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
-    expect(find).toHaveBeenCalledWith(expect.objectContaining({ program: 'prog-a', scope: 'closed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finished · 2' }));
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({ program: 'prog-a', scope: 'closed', limit: 50 }));
     const section = screen.getByTestId('programme-runs');
     expect(within(section).getByText('done')).toBeTruthy();
     expect(within(section).getByText(/^Closed by the coordinator, /)).toBeTruthy();
@@ -703,23 +706,24 @@ describe('the programme page: Runs', () => {
     const { readers } = readersOf([answerRow()], [hit({ id: 4, state: 'failed', closedBy: 'sweep', closeDetail: 'expired:never-started' })]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
     toTab('Runs & claims');
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Finished/ }));
     const row = screen.getByText('closed by Overlord: never started').closest('li')!;
     expect(row.textContent).not.toMatch(/Closed by/);
     expect(row.textContent).toMatch(/2 Nov/);
   });
 
-  it('a failed closed waves read says Could not load closed waves. Try again. in the fold alone', async () => {
+  it('a failed closed runs read says Could not load closed waves. Try again. under Finished alone', async () => {
     const { readers, find } = readersOf([answerRow()], 'fail');
     const view = render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={readers} />);
     toTab('Runs & claims');
-    fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
-    expect(screen.getByRole('alert').textContent).toContain('Could not load closed waves. Try again.');
+    fireEvent.click(await screen.findByRole('button', { name: /^Finished/ }));
+    const runsPanel = screen.getByTestId('programme-runs');
+    expect(within(runsPanel).getByRole('alert').textContent).toContain('Could not load closed waves. Try again.');
     expect(screen.getByTestId('programme-facts')).toBeTruthy();
-    expect(view.container.querySelectorAll('.programme-wave .run-row').length).toBe(1);
+    expect(view.container.querySelectorAll('[data-testid="programme-runs"] li.prc-row').length).toBe(1);
     find.mockImplementation(async () => ({ ok: true as const, exact: null, runs: [hit()], reviewsOf: [], next: null }));
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    fireEvent.click(within(runsPanel).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(runsPanel).queryByRole('alert')).toBeNull());
     expect(find).toHaveBeenCalledTimes(2);
   });
 
@@ -744,6 +748,11 @@ describe('the programme page: Runs', () => {
     toTab('Waiting on you');
     expect(panel().querySelector('section[aria-label="Waiting on you"]')).not.toBeNull();
     expect(panel().querySelector('[data-testid="programme-runs"]')).toBeNull();
+    // Only the selected tab names its panel, and that panel is in the page: an unselected tab's id would name nothing drawn
+    // (wave 1's second review, F1).
+    const named = screen.getAllByRole('tab').map((t) => t.getAttribute('aria-controls'));
+    expect(named).toEqual([null, null, panel().id]);
+    expect(document.getElementById(named[2]!)).toBe(panel());
   });
 
   // Found by the browser leg: a caps answer with no cap in it threw inside the read's callback, an unhandled rejection the page
