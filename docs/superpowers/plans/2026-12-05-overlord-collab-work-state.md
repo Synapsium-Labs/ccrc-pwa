@@ -35,7 +35,7 @@ a session sees changes (no hook slot, no card section).
 | L1 | `pwa/src/session/workStateWords.ts` (new) | the console card's words and its read of the view |
 | L3 | `pwa/src/lib/api.ts` | `workState(sessionId)`, modelled on `sessionTimers` |
 | L4 | `pwa/src/session/WorkStateSection.tsx` (new) | the console card, on the run page and the session page |
-| skills | `ccd/worker-skill/SKILL.md`, `ccd/coordinator-skill/SKILL.md` | one clause each: keep the state |
+| skills | `ccd/worker-skill/SKILL.md`, `ccd/coordinator-skill/references/wave-steps.md` | the worker's clause; the coordinator's section (D-9432) |
 
 No new lane, poller or timer: the state is written by the session and read on demand. Decide in L1, act in L4: the door
 measures (attribution, incarnation, binding, the stored entries) and asks `workStateVerdict`; the GET asks
@@ -160,7 +160,8 @@ review checks that each fix landed. The findings' tags (F1 to F15, N1 to N4) app
 | `server/src/server.ts` | registers the work-state routes with their deps; `MASKED_GET_ROUTES` gains the read | **claim 9518, ccrc-pwa-overlord-w2r-rows-switch** |
 | `ccd/ccrc-api` | two rows, identity splice | free (9530) |
 | `ccd/session-hook.sh` | the slot's role rule and fetch (moved after the roster read), the emitter's fifth argument | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
-| `ccd/worker-skill/SKILL.md`, `ccd/coordinator-skill/SKILL.md` | one clause each | free (9530) |
+| `ccd/worker-skill/SKILL.md` | clause 21 | free (9530) |
+| `ccd/coordinator-skill/references/wave-steps.md`, `server/test/skill-size-caps.json` | the coordinator's section; the worker's cap | claim 9546 (mine) |
 | `CLAUDE.md` | the two clause counts in prose | **claim 9456, kit-flows-engine-live-b** |
 | `README.md` | the clause counts; the box-token lane count words; the auth paragraph names the GET | **claim 9484, w2r-rows-switch** |
 | `pwa/src/session/workStateWords.ts`, `WorkStateSection.tsx` (new) | the console card | new |
@@ -171,7 +172,7 @@ review checks that each fix landed. The findings' tags (F1 to F15, N1 to N4) app
 | `server/test/session-hook-agent-events.test.ts` | D-9332's `PENDING` empties (Task 9) | claim 9533 (mine) |
 | `server/test/ccrc-api.test.ts`, `ccrc-api-closed.test.ts` | the client row list and counts (124 to 126), `appendLast` | claim 9533 (mine) |
 | `server/test/continuity-card-render.test.ts` | the shadow and empty-state snapshot pins (unchanged shas, new cases) | claim 9533 (mine) |
-| `server/test/work-state-*.test.ts` (new), `continuity-notes*.test.ts`, `session-hook.test.ts`, `hook-plumbing-list.test.ts`, `worker-skill.test.ts`, `coordinator-skill.test.ts`, `pwa/test/work-state-*.test.ts(x)` (new), `pwa/test/shadow-lanes-section.test.tsx` | tests | free (9530) or new |
+| `server/test/work-state-*.test.ts` (new), `continuity-notes*.test.ts`, `session-hook.test.ts`, `hook-plumbing-list.test.ts`, `worker-skill.test.ts`, `pwa/test/work-state-*.test.ts(x)` (new), `pwa/test/shadow-lanes-section.test.tsx` | tests | free (9530) or new |
 | `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` | the migration count | **claim 9457, linear-hier-auto-rollout** |
 | `server/test/lane-arm-route.test.ts`, `overlord-consent-store.test.ts`, `overlord-autostart-store.test.ts` | the row list | **claim 9475, kit-flows-engine-live-b** |
 | `server/test/continuity-generations-store.test.ts` | the row list | **claim 9468, kit-flows-engine-live-b** |
@@ -615,21 +616,28 @@ through `dangerouslySetInnerHTML` (the markup case). The session page shows an e
 
 ### Task 11: The skills keep the state
 
-**Files:** `ccd/worker-skill/SKILL.md` (clause 21), `ccd/coordinator-skill/SKILL.md` (clause 25), their pinned tests
-(`worker-skill.test.ts`: `CONTRACT` and the count-word array, which stops at `twenty`; `coordinator-skill.test.ts`:
-`CONTRACT`, the count-word array, which stops at `twenty-four`, and `toHaveLength(24)` to 25), and the count words in
-`CLAUDE.md` and `README.md` (packets to 9456 and 9484) (F10).
+**Files:** `ccd/worker-skill/SKILL.md` (clause 21), its pinned test (`worker-skill.test.ts`: `CONTRACT` and the
+count-word array, which stops at `twenty`), the worker count words in `CLAUDE.md` and `README.md` (packets to 9456 and
+9484) (F10), the worker's cap in `server/test/skill-size-caps.json` (raised by the clause's bytes only), and
+`ccd/coordinator-skill/references/wave-steps.md` (a short section, pointed to from step 1).
 
-**The clauses** (one sentence each, straight apostrophes, no double quotes):
+**Measured at the build:** a coordinator clause 25 would end the coordinator contract 17066 bytes into its SKILL.md, past
+the 16,750-byte restore budget `skill-size-ratchet.test.ts` holds (a raise is the operator's decision). **Ruling A (the
+coordinator, mail 51788):** no coordinator clause in this wave; the rule goes in a short section of the coordinator
+reference file `wave-steps.md`, pointed to from step 1, and the budget stays as it is (D-9432).
+
+**The worker clause** (one sentence, straight apostrophes, no double quotes):
 - Worker 21: `Keep your work state with ccrc-api work-state set: the goal at the start of a wave, the phase with its reason whenever it changes, and each approach you set aside with why; keep your next step in a thread note keyed to your run (ccrc-api note add), because after a compaction these come back to you and the summary may not.`
-- Coordinator 25: `Keep your own work state with ccrc-api work-state set: the goal at the start of a programme's wave, the phase with its reason whenever it changes, and each approach you set aside with why; keep each run's next step in its thread note, because after a compaction or a renewal these come back to you and the summary may not.`
 
-The coordinator clause makes no claim about the turn report (F11, ruled): the phase line there is the follow-up's
-(D-9409).
+**The coordinator's section** (`wave-steps.md`, "Keeping your own work state"): keep your own work state with
+`ccrc-api work-state set` (the goal at the start of a programme's wave, the phase with its reason whenever it changes,
+each approach set aside with why), and keep each run's next step in its thread note. It makes no claim about the turn
+report (F11, ruled): the phase line there is the follow-up's (D-9409).
 
-- [ ] **Red first:** each pin's `CONTRACT` gains its clause and its count word, so the tests go red until SKILL.md, the
-  count arrays, `CLAUDE.md` and `README.md` carry it.
-- [ ] Commit: `Collaboration section 3, task 11: the worker and coordinator skills keep the work state`.
+- [ ] **Red first:** the worker pin's `CONTRACT` gains its clause and its count word, so the test goes red until SKILL.md,
+  the count array, `CLAUDE.md` and `README.md` carry it; the size ratchet stays green with the worker's cap raised by
+  the clause's bytes and the coordinator's unchanged.
+- [ ] Commit: `Collaboration section 3, task 11: the worker skill keeps the work state; the coordinator's rule in its steps`.
 
 **Mutation rows:** none beyond the pins (a deleted clause is the pin's own red).
 
@@ -665,7 +673,7 @@ The coordinator clause makes no claim about the turn report (F11, ruled): the ph
 | Q6 | **Artifacts: append or replace?** | One pointer per label, the newest wins; `tried` only appends. Departure D-9396. |
 | Q7 | **A worker's note on its run: every kind, or `thread` only?** | `thread` only. Departure D-9397. |
 | Q8 | **The console card.** | A Work state section on the run page and the session page (quiet). Departure D-9398. |
-| Q9 | **The skill clauses: new or amended?** | New clauses (worker 21, coordinator 25), with the count words by packet. |
+| Q9 | **The skill clauses: new or amended?** | A new worker clause 21, with the count words by packet. **Ruled A at the build:** no coordinator clause (the restore budget); the coordinator's rule is a section of `wave-steps.md` (D-9432). |
 | Q10 | **Prune.** | None in this wave. Departure D-9399. |
 | F1 | **The slot against the spill.** | **Ruled:** clip to the room under 10,000, never past 2 KiB, a cut line on a clipped slot. D-9402. |
 | F5 | **Card and slot on a coordinator's compact.** | **Ruled:** role and source. D-9404. |
@@ -719,6 +727,11 @@ Issued at the go (call 3603) as one block, D-9393 to D-9410, allocated by this w
   are in the door, note-key and hook tasks (F7).
 - **D-9409** — `work-state-phase-line-is-a-follow-up`: §2.2 has the turn report name the phase. Neither this wave nor the
   turn-end wave adds the line; this wave exports `phaseOf`, and a follow-up after both land adds it through a port the
-  turn-end act declares (ticket `collab-turn-end-phase-line`). Coordinator clause 25 makes no claim about it (F11, ruled).
+  turn-end act declares (ticket `collab-turn-end-phase-line`). The coordinator's work-state section makes no claim about
+  it (F11, ruled).
 - **D-9410** — `work-state-no-plan-path`: §3.2 shows the run's plan path beside the state; no run row carries one, so the
   view and the render show the programme and wave only (F14).
+- **D-9432** — `coordinator-work-state-rule-in-its-steps`: §3.2 gives the coordinator skill one clause. A clause 25 would
+  end the coordinator contract past the 16,750-byte restore budget, which only the operator may raise, so the rule is a
+  short section of `ccd/coordinator-skill/references/wave-steps.md`, pointed to from step 1 (ruling A, the coordinator,
+  mail 51788; issued at the build).
