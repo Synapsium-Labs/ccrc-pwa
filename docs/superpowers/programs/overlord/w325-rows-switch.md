@@ -223,6 +223,14 @@ entry remains unchanged, the lane lists put it before research, and the fixtures
 passed 562 tests across 18 files, covering schema counts and rewinds, both switches, the composed mailbox and retention
 paths, and the research regressions. The full suite was not run.
 
+### Blind-egress census correction in fix round 6
+
+The first fast run after the merge failed the masker census: it listed 25 of the 26 prototype members. The missing
+`researchSubstringSpans` belongs in `NOT_EGRESS`: its offsets stay in the server process and are used only to mask the
+private research write. The route returns the fixed shadow answer and question id, not the offsets or the stored text.
+The census failed in isolation before the change, and all 96 tests in the secret-ledger file passed after it.
+No production code changed.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held

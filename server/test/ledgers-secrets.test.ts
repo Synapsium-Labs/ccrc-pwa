@@ -118,6 +118,8 @@ const EGRESS = new Set(['maskText', 'maskTextSliced', 'maskDeep', 'maskWithCarry
 const NOT_EGRESS = new Set([
   'constructor', 'load', 'staleRows', 'syncKeys', 'scheduleRekey', 'attemptRekey', 'close', 'ingest', 'ingestSecret', 'catchesWhole',
   'retireSecret', 'retain', 'offer', 'flushHeld', 'write', 'liveKeys', 'fingerprintSpans', 'firstCandidate',
+  // Match offsets stay in-process and are used only to mask the private research write, not to form a response.
+  'researchSubstringSpans',
 ]);
 /** The real masker for every registration (`ingestSecret`, `retireSecret`, `ingest`, …), and a blind one for every egress. */
 function blindEgress(real: SecretMasker): SecretMasker {
