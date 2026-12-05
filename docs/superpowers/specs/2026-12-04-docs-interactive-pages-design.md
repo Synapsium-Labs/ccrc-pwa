@@ -765,7 +765,10 @@ Its scripts can send what this page shows and remembers to a host they name.
 The second line is there whenever the page's scripts run with its memory (a seed or a port, and so on every opening
 whose port is open), so the way out of §1.3 is
 said where you use the page, not only in the authors' page; M2 tests both lines' words. Run scripts itself has no
-confirmation today, and this design adds none.
+confirmation today, and this design adds none. From wave TW, a shorter form of the second line, "Its scripts can send
+what this page shows to a host they name.", shows in the same place on every opening whose scripts run and that has no
+memory port; where a port is open, the second line above stands in its place, never beside it (amended 2026-12-05;
+plan wave 100, the coordinator's ruling on wave TW).
 
 Clear asks: "Clear what this page remembers? It forgets 12 things on every device. This cannot be undone." with
 **Clear** and **Keep**. After it the page reloads empty; the page's epoch is raised, so a copy still open in another tab
