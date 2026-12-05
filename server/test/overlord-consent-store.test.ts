@@ -268,6 +268,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
     // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
+    // The work state's table (162, collaboration section 3) goes first; its `work-state` row may stay (INSERT OR IGNORE).
+    db.exec('DROP TABLE work_state_entries;');
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');

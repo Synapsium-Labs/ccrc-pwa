@@ -5400,6 +5400,36 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
   `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // The work state's entries and its Shadow lanes row (collaboration spec 2026-12-01 §3; plan
+  // `docs/superpowers/plans/2026-12-05-overlord-collab-work-state.md`, Task 2). `work_state_entries` is append-only: each
+  // call of a session adds one row keyed by session, incarnation and run (NULL for no run), carrying only the fields the
+  // call set; `tried` and `artifacts` are JSON arrays of what that call added. One writer, `appendWorkStateEntry`; one
+  // reader, `workStateEntriesOf` (`server/src/continuity/workStateStore.ts`). `phase` carries NO CHECK,
+  // `face_settings.character`'s reason: a word a newer build writes must not stop an older build opening the file (the
+  // reader reads an unknown phase as unreadable). No prune in this wave (D-9399). `work-state` = `shadow` adds its switch to
+  // the Shadow lanes card. A NEW TABLE and ONE SEED ROW: an older build opening a file at this `user_version` takes `db.ts`
+  // rule 3 and boots, never reads the table, and reads the `work-state` row as no lane it knows. The slot is POSITIONAL and
+  // provisional (#4276 takes 162 first): whoever lands later merges main and renumbers this entry, its comment and the
+  // counts by position; RE-MEASURE (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE work_state_entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sessionId   TEXT NOT NULL,
+    incarnation TEXT NOT NULL,
+    runId       INTEGER,
+    at          INTEGER NOT NULL,
+    goal        TEXT,
+    phase       TEXT,
+    reason      TEXT,
+    tried       TEXT,
+    artifacts   TEXT
+  );
+  CREATE INDEX work_state_entries_key ON work_state_entries (sessionId, incarnation, runId, id);
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('work-state', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

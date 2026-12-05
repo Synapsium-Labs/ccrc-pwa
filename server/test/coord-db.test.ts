@@ -821,8 +821,9 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[158] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5),
     // and MIGRATIONS[159] (operator_items.effect, delegated rulings PR 2),
     // and MIGRATIONS[160] (overlord_autostart.failedItemId, the start lane's one failed item, auto-start PR 3).
-    expect(COORD_SCHEMA_VERSION).toBe(161);
-    expect(MIGRATIONS.length).toBe(161);
+    // and MIGRATIONS[161] (work_state_entries and the work-state row, seeded shadow, collaboration section 3).
+    expect(COORD_SCHEMA_VERSION).toBe(162);
+    expect(MIGRATIONS.length).toBe(162);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1025,8 +1026,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list),
     // and MIGRATIONS[158] (the adaptive cap's table, collaboration section 5),
     // and MIGRATIONS[159] (the item's effect, delegated rulings PR 2),
-    // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(161);
+    // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3); the migration above is still entry 11,
+    // and MIGRATIONS[161] (the work state's table, collaboration section 3).
+    expect(COORD_SCHEMA_VERSION).toBe(162);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2818,7 +2820,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch-plain', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-worker', choice: 'shadow', updatedAt: 0 },
         { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 },
-        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'working-idle-sleep', choice: 'shadow', updatedAt: 0 }]);
+        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'work-state', choice: 'shadow', updatedAt: 0 },
+        { lane: 'working-idle-sleep', choice: 'shadow', updatedAt: 0 }]);
     db.close();
   });
 });

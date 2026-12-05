@@ -88,6 +88,8 @@ describe('the migration (the plan\'s F15)', () => {
     // the adaptive cap's table and its cap-adaptive row (159, collaboration section 5), and the item's effect column
     // (160, delegated rulings PR 2), and the start lane's failed item's column (161, auto-start PR 3, gone with the
     // overlord_autostart table). The reopen replays all thirty-six from the version before limit samples.
+    // And the work state's table and row (162, collaboration section 3).
+    first.exec("DROP TABLE work_state_entries; DELETE FROM lane_arm_settings WHERE lane = 'work-state'");
     first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec("DROP TABLE adaptive_cap_state; DELETE FROM lane_arm_settings WHERE lane = 'cap-adaptive'");
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
@@ -126,7 +128,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 36);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 37);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

@@ -79,6 +79,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
     // Undo 160 (operator_items.effect, delegated rulings PR 2) before 159 (the adaptive cap's table);
     // the `cap-adaptive` row is an INSERT OR IGNORE.
+    // Undo 162 (the work state's table, collaboration section 3) first; its `work-state` row is an INSERT OR IGNORE.
+    first.exec('DROP TABLE work_state_entries');
     first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec('DROP TABLE adaptive_cap_state');
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its

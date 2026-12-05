@@ -148,6 +148,8 @@ describe('the store: three states per group, default shadow', () => {
     // with face_settings, dropped below), the start consent's two tables (155), the start lane's counts (156), the name
     // pool's two tables (157), the ask list's four class columns with the ask-class row (158), the adaptive cap's
     // table (159), the item's effect (160) and the start lane's failed item (161).
+    // 162 (work_state_entries and the work-state row, collaboration section 3, the row gone with lane_arm_settings) goes first.
+    fresh.exec('DROP TABLE work_state_entries;');
     fresh.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     fresh.exec('DROP TABLE adaptive_cap_state;');
     fresh.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
