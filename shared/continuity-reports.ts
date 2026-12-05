@@ -73,10 +73,12 @@ export type HookReport =
       readonly firstAt: number; readonly lastAt: number; readonly at: number }
   /** A child's main-thread turn end (§2.2). Never stored: the door answers it with no act in G. `text` only with the word
    *  `text`; the counts are null (unmeasured, never 0) on `start-not-in-tail`. `stopAt` is the marker's own time. `toolsCut`:
-   *  the hook stopped reading commands at its per-turn budget, so the counts are cut, never complete (review 4958 F1). */
+   *  the hook stopped reading commands at its per-turn budget, so the counts are cut, never complete (review 4958 F1).
+   *  `sinceAt`: the previous Stop's `stopAt` from the hook's marker, the span the verdict reads (X5c, D-9413); `null` when the hook
+   *  sent none (a G hook, or no previous Stop), never 0; a sent value never exceeds `stopAt`. */
   | { readonly kind: 'turn-end'; readonly word: TurnEndWord; readonly text: string | null; readonly truncated: boolean;
       readonly stopAt: number; readonly tools: number | null; readonly plumb: number | null; readonly toolsCut: boolean;
-      readonly at: number };
+      readonly sinceAt: number | null; readonly at: number };
 
 /** The turn-end report's three words (§2.2): the turn's text was found, the turn was found with no text, or the turn's start
  *  was not in the tail the hook read (then nothing about the turn is measured). */

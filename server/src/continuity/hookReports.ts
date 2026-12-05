@@ -161,7 +161,10 @@ export function hookReportOf(body: Record<string, unknown>): HookReportVerdict {
       // needs counts to cut.
       const toolsCut = opt(body['toolsCut'], isBool);
       if (toolsCut === undefined || (toolsCut === true && tools === null)) return no('toolsCut');
-      return { ok: true, report: { kind, word, text, truncated: truncated === true, stopAt, tools, plumb, toolsCut: toolsCut === true, at } };
+      // The previous Stop's stamp (X5c): absent reads null, never 0; a present one is a count and cannot postdate this Stop.
+      const sinceAt = opt(body['sinceAt'], isCount);
+      if (sinceAt === undefined || (sinceAt !== null && sinceAt > stopAt)) return no('sinceAt');
+      return { ok: true, report: { kind, word, text, truncated: truncated === true, stopAt, tools, plumb, toolsCut: toolsCut === true, sinceAt, at } };
     }
   }
 }

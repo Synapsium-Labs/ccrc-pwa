@@ -532,6 +532,14 @@ describe('POST /api/sessions/:id/report: collaboration G\'s three kinds', () => 
     expect(await refused({ ...TURN, plumb: 1.5 })).toEqual([400, 'bad-request', 'plumb']);
     expect(await refused({ ...TURN, truncated: 'yes' })).toEqual([400, 'bad-request', 'truncated']);
   });
+  it('a turn-end\'s sinceAt: a count up to stopAt is taken, a G hook\'s body with none still is, anything else is refused naming it', async () => {
+    app = await open();
+    expect((await report(app, { ...TURN, sinceAt: 900 })).statusCode).toBe(200);
+    const res = await report(app, TURN);
+    expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+    expect(await refused({ ...TURN, sinceAt: 'x' })).toEqual([400, 'bad-request', 'sinceAt']);
+    expect(await refused({ ...TURN, sinceAt: 1_001 })).toEqual([400, 'bad-request', 'sinceAt']);
+  });
   it('a turn-end from another session is not-owner, as every kind is', async () => {
     app = await open();
     const res = await report(app, { ...TURN, fromId: 'lane-b-project-a' });
