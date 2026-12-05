@@ -1,8 +1,12 @@
-// L0 (imports only `shared/refusal.ts`, and no Node built-in, because the PWA bundles this file): page memory's vocabulary
-// and every limit, defined once (design `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` §4.2 values
-// and limits, §5.1 the page key, §6.2 and §6.3 the wire; plan M1.1). The frame's helper, the port worker, the console and the
-// server all read these one definitions: the key rule and the value rule are functions here, so no side keeps a second copy
-// of a bound and a value the helper admits is a value the server admits.
+// L0, and no Node built-in, because the PWA bundles this file: page memory's vocabulary and every limit, defined once (design
+// `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` §4.2 values and limits, §5.1 the page key, §6.2 and
+// §6.3 the wire; plan M1.1). The frame's helper, the port worker, the console and the server all read these one definitions:
+// the key rule and the value rule are functions here, so no side keeps a second copy of a bound and a value the helper admits
+// is a value the server admits.
+//
+// It imports two L0 files, each importing nothing: `refusal.ts`, for the one `no-memory-here` word a door also refuses with,
+// and `utf8.ts`, the shared kernel's one UTF-8 byte counter, so page memory's sizes are counted by the counter every other
+// limit uses and not by a second copy of it. The plan said "imports only `shared/refusal.ts`"; the byte counter is D-9436.
 import { PAGE_MEMORY_NOT_HELD, PAGE_MEMORY_REFUSALS } from './refusal.js';
 import { utf8Bytes } from './utf8.js';
 
@@ -36,10 +40,16 @@ export const PAGE_MEMORY_MAX_BOX_BYTES = 64 * 1_048_576;
 export const PAGE_MEMORY_FLUSH_MS = 500;
 /** The port worker counts messages over a sliding window this long (design §4.2, "Rate"). */
 export const PAGE_MEMORY_RATE_WINDOW_MS = 500;
-/** The port worker refuses `too-fast` past this many messages in one window: room for two whole flushes, each at most the
- *  removals of the page's keys plus its keys set, 2 x (1 000 + 1 000) (design §4.2, "Rate"). Derived from the key limit. */
-export const PAGE_MEMORY_RATE_MAX = 2 * (2 * PAGE_MEMORY_MAX_KEYS);
-/** The batches whose answers a page's row remembers, so a retried batch id is answered and not applied twice (design §6.3). */
+/** One batch holds at most this many changes: one whole flush, the removals of the page's keys plus its keys set,
+ *  1 000 + 1 000. One more is refused whole, `bad-batch`, before anything is read or written (design §6.3, amended
+ *  2026-12-05; D-9433). Derived from the key limit. */
+export const PAGE_MEMORY_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_KEYS;
+/** The port worker refuses `too-fast` past this many messages in one window: room for two whole flushes, each at most
+ *  `PAGE_MEMORY_MAX_CHANGES`, 2 x (1 000 + 1 000) (design §4.2, "Rate"). Derived from the batch's own bound. */
+export const PAGE_MEMORY_RATE_MAX = 2 * PAGE_MEMORY_MAX_CHANGES;
+/** The batches whose answers a page's row remembers, so a retried batch id is answered and not applied twice (design §6.3).
+ *  What one remembered answer holds, and the bound on all of them, is the policy's (`pageMemoryPolicy.ts`,
+ *  `PAGE_MEMORY_MAX_KEPT_BYTES`). */
 export const PAGE_MEMORY_RECENT_BATCHES = 8;
 /** After this many dropped messages in one mount the console closes the page's port and ends its worker (design §7.2, "A
  *  message that fails"; threat T10). */

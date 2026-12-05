@@ -5,11 +5,17 @@
 // store's part (apply the removals and the sets, raise the revision, write `recentBatches` as given) for the cases that
 // need a batch decided against the row an earlier batch left.
 import { describe, it, expect } from 'vitest';
-import { batchIdOk, parseBatch, placeVerdict, verdictOfBatch, type BatchVerdict, type PageRow } from '../src/coord/pageMemoryPolicy.js';
+import { createHash } from 'node:crypto';
 import {
-  DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES,
-  PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RECENT_BATCHES, branchView, pageMemoryUtf8Bytes,
-  type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult,
+  KEPT_CODE_LETTERS, PAGE_MEMORY_KEPT_BATCH_MAX_BYTES, PAGE_MEMORY_MAX_KEPT_BYTES, REUSED_ID_DETAIL, batchDigest, batchIdOk, clearFormOf,
+  folderPageKey, folderWriteStep, listAnswer, parseBatch, placeVerdict, projectPageKey, readRecentBatches, usableFolderRow, verdictOfBatch,
+  type BatchVerdict, type PageListFact, type PageMemoryRecentBatch, type PageRow,
+} from '../src/coord/pageMemoryPolicy.js';
+import {
+  DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES,
+  PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY,
+  branchView, pageMemoryUtf8Bytes,
+  type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult,
 } from '../../shared/pageMemory.js';
 
 type Stored = Map<string, { rev: number; bytes: number }>;
@@ -103,8 +109,9 @@ describe('stale epoch', () => {
   });
 
   it('is decided before the retried-batch rule: a clear makes an old id a new batch (step 1 before step 2)', () => {
-    const old = { id: bid(5), answer: { ok: true as const, revision: 2, prev: 1, results: [{ key: 'a', ok: true as const, rev: 2 }] } };
-    const v = decide(page({ epoch: 3, recentBatches: [old] }), storedOf(), batchOf([set('a', 1)], { id: bid(5), epoch: 2 }));
+    const b = batchOf([set('a', 1)], { id: bid(5), epoch: 2 });
+    const old: PageMemoryRecentBatch = { id: bid(5), digest: batchDigest(b), revision: 2, prev: 1, codes: 's' };
+    const v = decide(page({ epoch: 3, recentBatches: [old] }), storedOf(), b);
     expect(v.kind).toBe('apply');
     expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: false, why: 'cleared-elsewhere' }]);
   });
@@ -123,28 +130,125 @@ describe('stale epoch', () => {
 });
 
 describe('retried batch', () => {
-  const answerOf = (n: number) => ({ ok: true as const, revision: n, prev: n - 1, results: [{ key: `k${n}`, ok: true as const, rev: n }] });
-  const recent = [1, 2, 3].map((n) => ({ id: bid(n), answer: answerOf(n) }));
-
-  it('answers an id in recentBatches with its stored answer, verbatim, and applies nothing', () => {
+  /** Three batches decided and committed in turn, each a set of `k<n>` and, from the second, a removal of `k<n-1>`; the
+   *  batches and the answers each was given. */
+  function three(): { p: PageRow; stored: Stored; batches: PageMemoryBatch[]; answers: PageMemoryAnswer[] } {
     const stored = storedOf();
-    const v = decide(page({ recentBatches: recent }), stored, batchOf([set('zzz', 9)], { id: bid(2) }));
+    let p: PageRow | null = page({ revision: 0, recentBatches: [] });
+    const batches: PageMemoryBatch[] = [];
+    const answers: PageMemoryAnswer[] = [];
+    for (let n = 1; n <= 3; n += 1) {
+      const b = batchOf(n === 1 ? [set(`k${n}`, n)] : [set(`k${n}`, n), rm(`k${n - 1}`, n - 1)], { id: bid(n) });
+      const v = applied(decide(p, stored, b));
+      p = commit(p, stored, v);
+      batches.push(b);
+      answers.push(v.answer);
+    }
+    return { p: p!, stored, batches, answers };
+  }
+
+  it('answers a kept id sent with the same body as it was answered, rebuilt in the batch\'s order, and applies nothing', () => {
+    const { p, stored, batches, answers } = three();
+    const v = decide(p, stored, batches[1]!);
     expect(v.kind).toBe('retried');
-    if (v.kind === 'retried') expect(v.answer).toBe(recent[1]!.answer);
+    expect(v.kind === 'retried' ? v.answer : null).toStrictEqual(answers[1]);
+    expect(answers[1]!.results).toStrictEqual([{ key: 'k2', ok: true, rev: 2 }, { key: 'k1', ok: true, rev: 0 }]);
     expect(Object.keys(v).sort()).toEqual(['answer', 'kind']); // nothing to apply and nothing to record
   });
 
   it('finds an id that is not the newest: every remembered batch is answered, not only the last', () => {
-    for (const r of recent) {
-      const v = decide(page({ recentBatches: recent }), storedOf(), batchOf([set('zzz', 9)], { id: r.id }));
+    const { p, stored, batches, answers } = three();
+    batches.forEach((b, i) => {
+      const v = decide(p, stored, b);
       expect(v.kind).toBe('retried');
-      expect(v.answer).toBe(r.answer);
-    }
+      expect(v.kind === 'retried' ? v.answer : null).toStrictEqual(answers[i]);
+    });
   });
 
   it('decides an id that is not remembered as a new batch', () => {
-    const v = decide(page({ recentBatches: recent }), storedOf(), batchOf([set('zzz', 9)], { id: bid(9) }));
+    const { p, stored } = three();
+    const v = decide(p, stored, batchOf([set('zzz', 9)], { id: bid(9) }));
     expect(v.kind).toBe('apply');
+  });
+
+  // Review 5086's N6, the coordinator's ruling (D-9433): a kept id with another body is the client's fault, `reused`, never a
+  // throw (which answered 503) and never another body's answer. Its number of changes alike or not.
+  it('a kept id sent with another body is reused: the policy\'s fixed detail, nothing to apply', () => {
+    const { p, stored, batches } = three();
+    for (const other of [
+      batchOf([set('zzz', 9), rm('k1', 1)], { id: bid(2) }), // the same number of changes, other keys
+      batchOf([set('k2', 99), rm('k1', 1)], { id: bid(2) }), // the same keys, another value
+      batchOf([set('k2', 2), rm('k1', 0)], { id: bid(2) }), // another seen revision
+      batchOf([set('k2', 2)], { id: bid(2) }), // fewer changes
+      batchOf([set('k2', 2), rm('k1', 1), set('x', 1)], { id: bid(2) }), // more
+      batchOf([set('k2', 2), rm('k1', 1)], { id: bid(2), place: { kind: 'branch', servedAt: SHA } }), // another place
+    ]) {
+      expect(batchDigest(other)).not.toBe(batchDigest(batches[1]!));
+      const v = decide(p, stored, other);
+      expect(v).toStrictEqual({ kind: 'reused', detail: REUSED_ID_DETAIL });
+    }
+    expect(REUSED_ID_DETAIL).not.toMatch(/k1|k2|zzz/);
+  });
+
+  it('a kept answer the first build wrote (no digest) is told by its number of changes, and rebuilt with the retry\'s keys', () => {
+    const first: PageMemoryRecentBatch = { id: bid(4), digest: null, revision: 5, prev: 4, codes: 'sk' };
+    const p = page({ revision: 5, recentBatches: [first] });
+    const same = decide(p, storedOf(), batchOf([set('a', 1), set(SECRET_KEY, 1)], { id: bid(4) }));
+    expect(same.kind === 'retried' ? same.answer : null).toStrictEqual({
+      ok: true, revision: 5, prev: 4, results: [{ key: 'a', ok: true, rev: 5 }, { ok: false, why: 'looks-secret' }],
+    });
+    expect(decide(p, storedOf(), batchOf([set('a', 1)], { id: bid(4) }))).toStrictEqual({ kind: 'reused', detail: REUSED_ID_DETAIL });
+  });
+});
+
+describe('the kept answers (review 5086\'s I1; D-9433)', () => {
+  it('keep one distinct letter per result kind, and every why round-trips through a kept answer', () => {
+    expect(new Set(KEPT_CODE_LETTERS).size).toBe(KEPT_CODE_LETTERS.length);
+    for (const l of KEPT_CODE_LETTERS) expect(l).toMatch(/^[a-z]$/);
+    expect(KEPT_CODE_LETTERS).toHaveLength(3 + PAGE_MEMORY_WHY.length);
+    // One stored answer per `why`, as the first build kept it, read back and rebuilt: each why comes back as itself.
+    for (const why of PAGE_MEMORY_WHY) {
+      const [k] = readRecentBatches([{ id: bid(1), answer: { ok: true, revision: 3, prev: 3, results: [{ key: 'a', ok: false, why }] } }])!;
+      const v = decide(page({ recentBatches: [k!] }), storedOf(), batchOf([set('a', 1)]));
+      expect(v.kind === 'retried' ? v.answer.results : null, why).toStrictEqual([{ key: 'a', ok: false, why }]);
+    }
+  });
+
+  it('hold no key text: not a plain key\'s, not a secret-looking key\'s', () => {
+    const v = applied(decide(page(), storedOf({ gone: { rev: 1, bytes: 5 } }), batchOf([set('plain-key-1', 1), set(SECRET_KEY, 2), rm('gone', 1)])));
+    expect(v.recentBatches.at(-1)).toStrictEqual({ id: bid(1), digest: batchDigest(batchOf([set('plain-key-1', 1), set(SECRET_KEY, 2), rm('gone', 1)])), revision: 4, prev: 3, codes: 'skr' });
+    const text = JSON.stringify(v.recentBatches);
+    for (const k of ['plain-key-1', SECRET_KEY, SECRET, 'gone']) expect(text).not.toContain(k);
+  });
+
+  it('readRecentBatches reads this build\'s shape and the first build\'s, and refuses anything else', () => {
+    const now: PageMemoryRecentBatch = { id: bid(1), digest: '0123456789abcdef', revision: 2, prev: 1, codes: 'srkc' };
+    expect(readRecentBatches([now])).toStrictEqual([now]);
+    expect(readRecentBatches([{ ...now, digest: null }])).toStrictEqual([{ ...now, digest: null }]);
+    expect(readRecentBatches([])).toStrictEqual([]);
+    const old = { id: bid(2), answer: { ok: true, revision: 7, prev: 6, results: [
+      { key: 'a', ok: true, rev: 7 }, { key: 'b', ok: true, rev: 0 }, { ok: false, why: 'looks-secret' }, { key: 'c', ok: false, why: 'page-full' },
+    ] } };
+    expect(readRecentBatches([old, now])).toStrictEqual([{ id: bid(2), digest: null, revision: 7, prev: 6, codes: 'srkp' }, now]);
+    for (const bad of [
+      null, {}, 'x', [null], [{ ...now, id: 'A'.repeat(32) }], [{ ...now, digest: 'xyz' }], [{ ...now, revision: -1 }], [{ ...now, prev: 1.5 }],
+      [{ ...now, codes: 'sZ' }], [{ ...now, codes: 's'.repeat(PAGE_MEMORY_MAX_CHANGES + 1) }], [{ ...now, extra: 1 }],
+      [{ id: bid(2), answer: { ...old.answer, results: [{ key: 'a', ok: false, why: 'no-such-word' }] } }],
+      [{ id: bid(2), answer: { ...old.answer, results: [{ ok: false, why: 'page-full' }] } }], // keyless, but not looks-secret
+      [{ id: bid(2), answer: { ...old.answer, results: 'x' } }], [{ id: bid(2) }],
+    ]) expect(readRecentBatches(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
+  });
+
+  it('the bound is the widest kept answer, eight times, with the brackets and commas', () => {
+    const widest = JSON.stringify({ id: bid(1), digest: '0'.repeat(16), revision: Number.MAX_SAFE_INTEGER, prev: Number.MAX_SAFE_INTEGER, codes: 'c'.repeat(PAGE_MEMORY_MAX_CHANGES) });
+    expect(PAGE_MEMORY_KEPT_BATCH_MAX_BYTES).toBe(widest.length);
+    expect(PAGE_MEMORY_MAX_KEPT_BYTES).toBe(JSON.stringify(Array(PAGE_MEMORY_RECENT_BATCHES).fill(JSON.parse(widest))).length);
+    expect(PAGE_MEMORY_MAX_KEPT_BYTES).toBeLessThan(20_000);
+  });
+
+  it('a batch holds at most two changes per key the page may hold, and the rate is two whole batches', () => {
+    expect(PAGE_MEMORY_MAX_CHANGES).toBe(2 * PAGE_MEMORY_MAX_KEYS);
+    expect(PAGE_MEMORY_RATE_MAX).toBe(2 * PAGE_MEMORY_MAX_CHANGES);
   });
 });
 
@@ -191,7 +295,7 @@ describe('ninth batch', () => {
     expect(p.recentBatches.map((r) => r.id)).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map(bid));
     const second = decide(p, stored, batchOf([set('k2', 2)], { id: bid(2) }));
     expect(second.kind).toBe('retried');
-    expect(second.answer).toBe(p.recentBatches[0]!.answer);
+    expect(second.kind === 'retried' ? second.answer : null).toStrictEqual({ ok: true, revision: 2, prev: 1, results: [{ key: 'k2', ok: true, rev: 2 }] });
   });
 
   it('decides the first batch\'s retry as a new batch, refused changed-elsewhere when its key moved', () => {
@@ -204,10 +308,11 @@ describe('ninth batch', () => {
 
   it('records a batch where nothing landed too, and drops the oldest for it', () => {
     const { p, stored } = runBatches(8);
-    const refused = applied(decide(p, stored, batchOf([set('k1', 7, 0)], { id: bid(20) })));
+    const b = batchOf([set('k1', 7, 0)], { id: bid(20) });
+    const refused = applied(decide(p, stored, b));
     expect(refused.landed).toBe(false);
     expect(refused.recentBatches).toHaveLength(8);
-    expect(refused.recentBatches[7]).toEqual({ id: bid(20), answer: refused.answer });
+    expect(refused.recentBatches[7]).toStrictEqual({ id: bid(20), digest: batchDigest(b), revision: 8, prev: 8, codes: 'c' });
     expect(refused.recentBatches.map((r) => r.id)).not.toContain(bid(1));
   });
 });
@@ -528,10 +633,10 @@ describe('a key that looks secret', () => {
     expect(v.removals).toEqual([]);
     expect(v.landed).toBe(true);
     expectNoKey(v);
-    // what the row records: the answer as stored holds the same keyless row at the same place
+    // what the row records: the kept answer holds the keyless row's letter at the same place, and no key text at all
     const recorded = v.recentBatches[v.recentBatches.length - 1]!;
     expect(recorded.id).toBe(bid(1));
-    expectKeyless(recorded.answer.results[1]);
+    expect(recorded.codes).toBe('sks');
     expect(JSON.stringify(v.recentBatches)).not.toContain(SECRET);
   });
 
@@ -652,17 +757,19 @@ describe('record', () => {
     expect(v.answer.revision).toBe(7);
   });
 
-  it('records the batch\'s id and the answer it was given, appended to the row\'s list', () => {
-    const before = [{ id: bid(40), answer: { ok: true as const, revision: 2, prev: 1, results: [] } }];
-    const v = applied(decide(page({ recentBatches: before }), storedOf(), batchOf([set('a', 1)], { id: bid(41) })));
-    expect(v.recentBatches).toEqual([...before, { id: bid(41), answer: v.answer }]);
+  it('records the batch\'s id, its digest and its answer\'s letters, appended to the row\'s list', () => {
+    const before: PageMemoryRecentBatch[] = [{ id: bid(40), digest: '0123456789abcdef', revision: 2, prev: 1, codes: 'r' }];
+    const b = batchOf([set('a', 1)], { id: bid(41) });
+    const v = applied(decide(page({ recentBatches: before }), storedOf(), b));
+    expect(v.recentBatches).toStrictEqual([...before, { id: bid(41), digest: batchDigest(b), revision: 4, prev: 3, codes: 's' }]);
   });
 
   it('a missing row is made only when something lands, from revision 0: the first batch answers revision 1, prev 0', () => {
-    const v = applied(decide(null, storedOf(), batchOf([set('a', 1)], { epoch: 0 })));
+    const b = batchOf([set('a', 1)], { epoch: 0 });
+    const v = applied(decide(null, storedOf(), b));
     expect(v.landed).toBe(true);
     expect(v.answer).toEqual({ ok: true, revision: 1, prev: 0, results: [{ key: 'a', ok: true, rev: 1 }] });
-    expect(v.recentBatches).toEqual([{ id: bid(1), answer: v.answer }]);
+    expect(v.recentBatches).toStrictEqual([{ id: bid(1), digest: batchDigest(b), revision: 1, prev: 0, codes: 's' }]);
     const none = applied(decide(null, storedOf(), batchOf([set(SECRET_KEY, 1), rm('x', 0)], { epoch: 0 })));
     expect(none.landed).toBe(false);
     expect(none.answer.revision).toBe(0);
@@ -757,6 +864,12 @@ describe('parseBatch', () => {
     }
   });
 
+  it('refuses a batch of more changes than one batch may hold, and admits one at the bound (D-9433)', () => {
+    const changes = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, seenRev: 1 }));
+    expect(parseBatch(withField(['changes'], changes(PAGE_MEMORY_MAX_CHANGES))).ok).toBe(true);
+    expect(refused(withField(['changes'], changes(PAGE_MEMORY_MAX_CHANGES + 1)))).toBe('the changes are more than one batch may hold');
+  });
+
   it('refuses changes that are missing, empty, not a list, or hold an entry of the wrong shape', () => {
     for (const changes of [undefined, [], {}, 'a', null, [null], ['a'], [[]],
       [{ key: 'a' }], [{ seenRev: 0 }], [{ key: 'a', seenRev: 0, extra: 1 }], [{ key: 'a', value: '1', seenRev: 0, extra: 1 }],
@@ -835,5 +948,63 @@ describe('parseBatch', () => {
       expect(() => parseBatch(body)).not.toThrow();
       expect(parseBatch(body).ok).toBe(false);
     }
+  });
+});
+
+// Review 5086's N7 and N8, the coordinator's rulings: the doors' small decisions are the policy's, each in one place.
+describe('the doors\' decisions (review 5086\'s N7 and N8)', () => {
+  const ONE = '/fixture/outside/docs-a-one';
+  const digestOf = (p: string): string => createHash('sha256').update(p).digest('hex').slice(0, 16);
+  const q = { ok: true as const, label: 'docs-a', view: FOLDER_VIEW, section: 'specs', path: 'a.md' };
+
+  it('a project page\'s key is its project as the scope, and a project\'s clear is that scope\'s', () => {
+    expect(projectPageKey({ ok: true, project: 'project-a', view: DEFAULT_VIEW, section: 'specs', path: 'a.md' }))
+      .toStrictEqual({ scope: 'project-a', view: DEFAULT_VIEW, section: 'specs', path: 'a.md' });
+    expect(clearFormOf({ project: 'project-a' })).toStrictEqual({ scope: 'project-a' });
+    expect(clearFormOf({ all: true })).toStrictEqual({ all: true });
+    expect(clearFormOf({ handles: ['a'.repeat(32)] })).toStrictEqual({ handles: ['a'.repeat(32)] });
+  });
+
+  it('a usable folder row is read and has a path; nothing else is', () => {
+    expect(usableFolderRow({ label: 'docs-a', path: ONE, state: 'ok' })).toBe(true);
+    expect(usableFolderRow({ label: 'docs-a', path: null, state: 'ok' })).toBe(false);
+    expect(usableFolderRow({ label: 'docs-a', path: ONE, state: 'unreadable' })).toBe(false);
+  });
+
+  it('ruling b in one place: held is the scope of the path\'s digest, not held is no-memory-here, unreadable is folder-unmeasured', () => {
+    expect(folderPageKey([{ label: 'docs-a', path: ONE, state: 'ok' }], q))
+      .toStrictEqual({ ok: true, key: { scope: `folder:docs-a@${digestOf(ONE)}`, view: FOLDER_VIEW, section: 'specs', path: 'a.md' } });
+    expect(folderPageKey([], q)).toStrictEqual({ ok: false, refusal: 'no-memory-here' });
+    expect(folderPageKey([{ label: 'docs-b', path: ONE, state: 'ok' }], q)).toStrictEqual({ ok: false, refusal: 'no-memory-here' });
+    expect(folderPageKey(null, q)).toStrictEqual({ ok: false, refusal: 'folder-unmeasured' });
+    expect(folderPageKey([{ label: 'docs-a', path: null, state: 'unreadable' }], q)).toStrictEqual({ ok: false, refusal: 'folder-unmeasured' });
+  });
+
+  it('the folder write: writes at a held label, refuses an unmeasured one, and answers a label not held key by key', () => {
+    const b = batchOf([set('a', 1), set(SECRET_KEY, 2)], { place: { kind: 'folder' } });
+    expect(folderWriteStep([{ label: 'docs-a', path: ONE, state: 'ok' }], q, b, looksSecret))
+      .toStrictEqual({ kind: 'write', key: { scope: `folder:docs-a@${digestOf(ONE)}`, view: FOLDER_VIEW, section: 'specs', path: 'a.md' } });
+    expect(folderWriteStep(null, q, b, looksSecret)).toStrictEqual({ kind: 'refuse', refusal: 'folder-unmeasured' });
+    expect(folderWriteStep([], q, b, looksSecret)).toStrictEqual({
+      kind: 'answer', answer: { ok: true, revision: 0, prev: 0, results: [{ key: 'a', ok: false, why: 'no-memory-here' }, { ok: false, why: 'looks-secret' }] },
+    });
+  });
+
+  it('the list: an unreadable row for a page\'s label leaves its rows unmarked and says foldersUnchecked; a row for no page\'s label does not', () => {
+    const fact = (scope: string, path = 'a.md'): PageListFact => ({ handle: 'a'.repeat(32), scope, view: FOLDER_VIEW, section: 'specs', path, keys: 1, bytes: 2, savedAt: 1 });
+    const pages = [fact(`folder:docs-a@${digestOf('/elsewhere')}`), fact(`folder:docs-b@${digestOf(ONE)}`, 'b.md')];
+    // docs-a's row is unreadable: its page is unmarked (it would be earlier otherwise) and the list says it could not check.
+    const a = listAnswer(pages, false, { kind: 'read', rows: [{ label: 'docs-a', path: null, state: 'unreadable' }, { label: 'docs-b', path: ONE, state: 'ok' }] });
+    expect(a.foldersUnchecked).toBe(true);
+    expect(a.rows.map((r) => r.earlierFolder ?? false)).toEqual([false, false]);
+    // the same, readable and re-registered: marked, and nothing unchecked.
+    const b = listAnswer(pages, false, { kind: 'read', rows: [{ label: 'docs-a', path: ONE, state: 'ok' }, { label: 'docs-b', path: ONE, state: 'ok' }] });
+    expect('foldersUnchecked' in b).toBe(false);
+    expect(b.rows.map((r) => r.earlierFolder ?? false)).toEqual([true, false]);
+    // an unreadable row whose label no page carries checks nothing away.
+    const c = listAnswer(pages, false, { kind: 'read', rows: [{ label: 'docs-z', path: null, state: 'unreadable' }, { label: 'docs-a', path: ONE, state: 'ok' }] });
+    expect('foldersUnchecked' in c).toBe(false);
+    // never while dark.
+    expect('foldersUnchecked' in listAnswer(pages, true, { kind: 'read', rows: [{ label: 'docs-a', path: null, state: 'unreadable' }] })).toBe(false);
   });
 });
