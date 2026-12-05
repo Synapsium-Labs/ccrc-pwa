@@ -5,6 +5,29 @@
 import { Transform, type Readable } from 'node:stream';
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE, type FleetSession } from '../../../shared/api.js';
 import type { SecretMasker } from './mask.js';
+import { walkStrings } from './shapes.js';
+
+/** One string masked under its own exact-bytes budget: the masker's single-string pass (`SecretMasker#maskText`), the same
+ *  answer one string gets from `maskDeep` alone. Page memory's write probe asks it of each key and each value
+ *  (`itemChangedByMask`), and page memory's five reads are masked through it item by item (`maskEachItem`), so a value the
+ *  probe let in is read back byte for byte (review 5086's I2; design 2026-12-04 §4.2, amended 2026-12-05; D-9434). */
+export function maskItem(mk: SecretMasker, text: string): string {
+  return mk.maskText(text);
+}
+
+/** Would the read's item mask alter `text`? The page memory write's probe: a key or value it answers true for is refused
+ *  `looks-secret`, so nothing stored is one the read would change. */
+export function itemChangedByMask(mk: SecretMasker, text: string): boolean {
+  return maskItem(mk, text) !== text;
+}
+
+/** A structured answer masked item by item (D-9434): every string field through `maskItem`, each under its own budget, where
+ *  `maskDeep` shares one budget across the frame (D-5995). Only for answers whose every string the write side already held to
+ *  `itemChangedByMask`, plus server-built fields: page memory's five GET doors (`server.ts#ITEM_MASKED_GET_ROUTES`). Its cost
+ *  is bounded by the answer's size, not by one frame's budget; every other route keeps the frame budget. A copy. */
+export function maskEachItem<T>(mk: SecretMasker, value: T): T {
+  return walkStrings(value, (s) => maskItem(mk, s)) as T;
+}
 
 /** A body of these media types is bytes, not text: decoding it to mask it would corrupt it, so it passes as it is. */
 const BINARY_TYPE = /^\s*(?:(?:image|audio|video|font)\/|application\/(?:pdf|zip|gzip|wasm|octet-stream)\b)/i;
