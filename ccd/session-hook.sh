@@ -3499,6 +3499,7 @@ _hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut,
   [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
   [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
   TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
+  # shellcheck disable=SC2034  # tet_word is a seam for the produced clock (#4355 reads it); nothing in this file does
   k=${out#*\"word\":\"} tet_word=${k%%\"*}
   return 0
 }

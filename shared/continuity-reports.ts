@@ -80,6 +80,9 @@ export type HookReport =
       readonly stopAt: number; readonly tools: number | null; readonly plumb: number | null; readonly toolsCut: boolean;
       readonly sinceAt: number | null; readonly at: number };
 
+/** The turn-end arm of the hook's report, named once here so a reader names the arm, never its kind's word. */
+export type TurnEndReport = Extract<HookReport, { readonly kind: 'turn-end' }>;
+
 /** The turn-end report's three words (§2.2): the turn's text was found, the turn was found with no text, or the turn's start
  *  was not in the tail the hook read (then nothing about the turn is measured). */
 const TURN_END_WORD_MAP = {

@@ -1,6 +1,6 @@
 import { ACTIVE_RUN_STATES, REVIEW_DONE_SUBJECT, WAVE_DONE_SUBJECT } from '../../../shared/api.js';
 import type { RunState } from '../../../shared/api.js';
-import type { HookReport, TurnEndWord } from '../../../shared/continuity-reports.js';
+import { isTurnEndWord, type TurnEndReport, type TurnEndWord } from '../../../shared/continuity-reports.js';
 import { capUtf8 } from './redact.js';
 import { STALL_RESUMING_KINDS, type StallMailRow, type TurnMarkRead } from './stall.js';
 import { untrustedBlock } from './untrusted.js';
@@ -21,9 +21,6 @@ import { untrustedBlock } from './untrusted.js';
  * - D-9420: the worker's own next step rides inside the same fence as its reply.
  */
 
-/** The turn-end arm of the hook's report (L0): the word, the text and the counts the body words. */
-type TurnReportEnd = Extract<HookReport, { readonly kind: 'turn-end' }>;
-
 /** Why a turn end is not reported. One map, so the list below is derived from the type, never kept by hand. */
 const TURN_REPORT_QUIET_MAP = {
   'not-the-runs': 'no open run binds the worker, or more than one does',
@@ -37,6 +34,11 @@ const TURN_REPORT_QUIET_MAP = {
 export type TurnReportQuiet = keyof typeof TURN_REPORT_QUIET_MAP;
 export const TURN_REPORT_QUIET_WORDS = Object.keys(TURN_REPORT_QUIET_MAP) as TurnReportQuiet[];
 
+/** The words this module quotes, for the coordination kebab scan: a quiet word rides the verdict's `why` and a turn-end word
+ *  is the hook's (L0), never a mail or run refusal. Derived from the two maps, never kept by hand. */
+export const isTurnReportKebab = (word: string): boolean =>
+  Object.prototype.hasOwnProperty.call(TURN_REPORT_QUIET_MAP, word) || isTurnEndWord(word);
+
 /** What the one binding read answers. `none` and `ambiguous` are two answers, `unmeasured` a third: never one null. */
 export type TurnReportBinding =
   | { readonly kind: 'run'; readonly run: { readonly id: number; readonly state: RunState; readonly claimedBy: string | null;
@@ -44,7 +46,7 @@ export type TurnReportBinding =
   | { readonly kind: 'none' } | { readonly kind: 'ambiguous' } | { readonly kind: 'unmeasured' };
 
 export interface TurnReportFacts {
-  readonly report: Pick<TurnReportEnd, 'word' | 'text' | 'truncated' | 'stopAt' | 'sinceAt' | 'tools' | 'plumb' | 'toolsCut'>;
+  readonly report: Pick<TurnEndReport,'word' | 'text' | 'truncated' | 'stopAt' | 'sinceAt' | 'tools' | 'plumb' | 'toolsCut'>;
   readonly workerId: string;
   readonly binding: TurnReportBinding;
   /** The worker's mail rows on this run (any age; the verdict applies the span), or `'unmeasured'`. */
@@ -86,7 +88,7 @@ export function turnReportVerdict(f: TurnReportFacts): TurnReportVerdict {
   if (run.state === 'unknown') return quiet('unmeasured');
   if (!(ACTIVE_RUN_STATES as readonly string[]).includes(run.state)) return quiet('run-idle');
   // 3. no-coordinator
-  if (run.claimedBy === null || run.claimedBy === '') return quiet('no-coordinator');
+  if (!run.claimedBy) return quiet('no-coordinator');   // null or empty: no claimant to tell
   // 4. observed
   if (f.observed === 'unmeasured') return quiet('unmeasured');
   if (f.observed) return quiet('observed');
