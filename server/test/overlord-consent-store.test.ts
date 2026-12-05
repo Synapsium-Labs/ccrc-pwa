@@ -269,6 +269,7 @@ describe('the migrations from a database at the face-names version (review 4869 
     // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
     // The work state's table (162, collaboration section 3) goes first; its `work-state` row may stay (INSERT OR IGNORE).
+    // The failed item's column (161, auto-start PR 3) goes with the auto-start table below.
     db.exec('DROP TABLE work_state_entries;');
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
