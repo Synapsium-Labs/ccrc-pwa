@@ -1,7 +1,7 @@
 // The consent's words and draw rules (auto-start PR 4, Task 6; spec §3.2.1 C85): each lane's effect word for word, the baseline
 // wait's arms in first-match order, the quiz's next slot and next ISO week, and the three draw rules.
 import { describe, expect, it } from 'vitest';
-import { ARMED_MODES } from '../../shared/api';
+import { ARMED_MODES } from '../../shared/auth-modes';
 import { CONSENT_LANES, type ConsentAnswer, type ConsentValuesWire } from '../../shared/overlord-consent';
 import {
   ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmQuizPending,

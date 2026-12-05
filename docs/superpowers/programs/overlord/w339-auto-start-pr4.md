@@ -78,8 +78,11 @@ No blocker and no safety finding. What changed:
   consent (`consentRefused`), and the line draws the readiness read's own cause then: its wait on `auth-off`, and the lane's
   `unconfirmed` as the same wait. The designation door's gate is unchanged. New cases fake no consent answer: the decider's,
   the store's (a real `ApiError` refusal) and the place's.
-- **CF2, one owner for "is sign-in armed"** (D-9443). `ARMED_MODES` and `armedMode` live in `shared/api.ts` beside `AuthStatus`
-  (by packet, claim 9530, consent 52154); `lib/auth.ts` re-exports them and `consentWords.ts` reads them. Its `ARMED_SIGN_IN` is
+- **CF2, one owner for "is sign-in armed"** (D-9443). `ARMED_MODES` and `armedMode` live at L0 beside `AuthStatus`, in
+  `shared/auth-modes.ts`, which imports only `AuthStatus`'s type. The first push put them inside `shared/api.ts` (by packet,
+  claim 9530, consent 52154), and the fast run failed the growth check there: the file is capped (D-8635), main holds it at its
+  cap of 5140 code lines, and the seven new ones made 5147. So `shared/api.ts` is back to main's bytes and the held-file edit is
+  withdrawn. `lib/auth.ts` re-exports them and `consentWords.ts` reads them. Its `ARMED_SIGN_IN` is
   gone, and the mutants that mutated that table (K8 to K12) with it.
 - **CF4, the spec**. The two spec edits outside the packet list are ledgered (D-9437, D-9438), and §4 C8 says that an
   `unconfirmed` consent counts as on (D-9425), by packet (claim 9553, consent 52140).
@@ -167,10 +170,11 @@ already exist. The one new server act is Start now's consent record, through the
 - `pwa/src/lib/api.ts` (claim 9493).
 - The design spec (claim 9464, then 9553 for fix round 1's §4 C8).
 - The two mutation-floors files (claims 9462 and 9465).
-- `shared/api.ts` (claim 9530, fix round 1).
 - `pwa/test/control-census.test.ts` (claim 9564).
 
-Each edit is byte-equal to its consented packet.
+Each edit is byte-equal to its consented packet. Fix round 1's `shared/api.ts` packet (claim 9530) was consented and applied,
+then withdrawn after the fast run on its head, which failed the growth check (above, CF2): this branch leaves that file as main
+holds it.
 
 ## Slips
 
@@ -181,3 +185,5 @@ Each edit is byte-equal to its consented packet.
   code, and its mutant set kills every mutant.
 - `pwa/test/restore-banner.test.tsx` and the control census were edited outside the plan's file list. The first was claimed
   (9569), the second went by packet.
+- Fix round 1 pushed seven code lines into `shared/api.ts` without first checking its growth stage. The file is capped, and the
+  fast run's growth check failed on it (server shards 3 and 4). The second push moves the table to `shared/auth-modes.ts`.

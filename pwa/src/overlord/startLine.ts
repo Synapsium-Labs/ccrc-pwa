@@ -15,7 +15,7 @@ import type { AutoStartCause, AutoStartGate, AutoStartStop } from '../../../shar
 import type { ConsentAnswer, ConsentLane } from '../../../shared/overlord-consent';
 import { CONSENT_LANES } from '../../../shared/overlord-consent';
 import type { ReadinessStart, ReadinessWire } from '../../../shared/overlord-readiness';
-import { armedMode } from '../../../shared/api';
+import { armedMode } from '../../../shared/auth-modes';
 import { baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead, type SignInRead } from './consentWords';
 import { ROUTES } from '../lib/routes';
 import type { DesignationState } from './homePlace';

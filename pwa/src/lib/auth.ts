@@ -213,13 +213,13 @@ export async function readAuthStatus(
 }
 
 /**
- * The modes that mean THERE IS A GATE ON THIS BOX, and the test of one: defined once in `shared/api.ts`
+ * The modes that mean THERE IS A GATE ON THIS BOX, and the test of one: defined once in `shared/auth-modes.ts`
  * (`ARMED_MODES`, `armedMode`; auto-start PR 4, D-9443), and re-exported here for the gate notices that read them
  * through this module. `'locked-out'` nags too, deliberately: the gate has just refused somebody, we are already in
  * (the notice's `authed` refusal), and enrolment rides the session cookie rather than the rate-limited login route,
  * so the advice is both true and actionable, and it is the box that most wants a second way in.
  */
-export { ARMED_MODES, armedMode } from '../../../shared/api';
+export { ARMED_MODES, armedMode } from '../../../shared/auth-modes';
 
 /**
  * ASK THE BOX WHY A SOCKET WOULD NOT OPEN. Fire-and-forget.

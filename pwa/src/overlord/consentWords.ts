@@ -12,7 +12,8 @@ import {
   CONSENT_LANES, type ConsentAnswer, type ConsentLane, type ConsentReadWord, type ConsentStartsWith, type ConsentValuesWire,
   type StartNowConsent,
 } from '../../../shared/overlord-consent';
-import { armedMode, type AuthStatus } from '../../../shared/api';
+import type { AuthStatus } from '../../../shared/api';
+import { armedMode } from '../../../shared/auth-modes';
 import { utcIsoWeek } from '../../../shared/iso-week';
 import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmView } from '../../../shared/lane-arm';
 import { overlordShown, type CapRead } from './homePlace';

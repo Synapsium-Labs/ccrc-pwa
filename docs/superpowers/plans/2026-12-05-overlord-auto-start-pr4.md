@@ -519,9 +519,11 @@ Fix round 1 (review 5093, call 3631):
 - **D-9442** (`start-notes-yield-to-moving-lines`): the stopped note and the start note step aside only for a line that says the
   lane is moving or has failed (`starting`, `recovering`, `backing-off`, `failed`, and `could-not-start`, which says the start
   note's own words); an `unread`, a `waiting` or a confirm line leaves them drawn (review 5093 F4).
-- **D-9443** (`armed-modes-in-shared`): the table of armed sign-in modes and `armedMode` move to `shared/api.ts` beside
-  `AuthStatus`, the one owner; `pwa/src/lib/auth.ts` re-exports them for its callers and `consentWords.ts` reads them, so its
-  own `ARMED_SIGN_IN` is gone (review 5093 CF2). By packet: `shared/api.ts` is held.
+- **D-9443** (`armed-modes-in-shared`): the table of armed sign-in modes and `armedMode` move to L0 beside `AuthStatus`, in
+  `shared/auth-modes.ts`, the one owner, which imports only `AuthStatus`'s type from `shared/api.ts`; `pwa/src/lib/auth.ts`
+  re-exports them for its callers and `consentWords.ts` and `startLine.ts` read them, so its own `ARMED_SIGN_IN` is gone
+  (review 5093 CF2). Not inside `shared/api.ts`, as the ruling named: that file is capped (D-8635) and main holds it at its
+  cap, so the first push's seven code lines there failed the growth check; `shared/api.ts` is back to main's bytes.
 - **D-9444** (`iso-week-in-shared`): `utcIsoWeek` moves to `shared/iso-week.ts`, the one copy the server and the console import
   (`server/src/time/rules.ts` re-exports it for its callers, so its ring stays L1); the console's `isoWeekOf` is its key. The
   deploy runner's `weekKeyOf` stays apart (the runner bundles no TypeScript), held equal by the cadence census (review 5093 CF5).

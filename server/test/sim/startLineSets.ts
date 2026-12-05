@@ -773,7 +773,7 @@ const PASSKEY_SET: MutantSet<ConsentWordsModule> = {
     { id: 'K2', old: 'if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;', new: 'if (!overlordShown(caps)) return false;' },
     { id: 'K3', old: 'if (!armedMode(signIn.mode)) return false;', new: '' },
     { id: 'K4', old: 'if (!armedMode(signIn.mode)) return false;', new: 'if (armedMode(signIn.mode)) return false;' },
-    // K8 to K12 mutated the console's own armed-mode table, which is gone: `armedMode` is `shared/api.ts`'s (D-9443).
+    // K8 to K12 mutated the console's own armed-mode table, which is gone: `armedMode` is `shared/auth-modes.ts`'s (D-9443).
     { id: 'K5', old: "passkeys.kind === 'read' && passkeys.list.credentials.length > 0", new: "passkeys.kind === 'read'" },
     { id: 'K6', old: '(signIn.passkeysEnrolled ?? 0) > 0', new: '(signIn.passkeysEnrolled ?? 0) >= 0' },
     { id: 'K7', old: 'return listed || (signIn', new: 'return listed && (signIn' },
