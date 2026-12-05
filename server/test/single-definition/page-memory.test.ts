@@ -7,6 +7,8 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ALL, rel } from './helpers.js';
+import { serverRing } from '../rings/ring.js';
+import { assignContexts, readContextTable } from '../rings/ringContextMap.js';
 
 const WRITER = 'server/src/coord/pageMemoryStore.ts';
 const EXEMPT = 'server/src/coord/schema.ts';
@@ -75,5 +77,27 @@ describe('docs_page_memory and docs_page_memory_pages have one writer (design §
 
   it('no other shipped file names either table', () => {
     expect(pageMemoryWriters(SOURCES).names).toEqual([WRITER, EXEMPT]);
+  });
+});
+
+// The ring pins (plan M1.5): each file's ring is measured from its own imports by `serverRing`, never declared, and the
+// context is the row the architecture spec's table gives it (`coord/**`, Coordination). A policy that gained an `fs` or
+// fastify import, or a store that gained a reply, would measure another ring here first.
+describe('page memory: the ring and the context of each file (plan M1.5)', () => {
+  const FILES = [
+    ['server/src/coord/pageMemoryPolicy.ts', 'L1'],
+    ['server/src/coord/pageMemoryStore.ts', 'L3'],
+    ['server/src/coord/pageMemoryRoutes.ts', 'L4'],
+  ] as const;
+
+  it('the policy measures L1, the store L3 and the doors L4', () => {
+    for (const [f, ring] of FILES) expect(serverRing(f).ring, `${f} measures another ring`).toBe(ring);
+  });
+
+  it('each file takes one context, Coordination', () => {
+    const a = assignContexts('server', FILES.map(([f]) => f.slice('server/src/'.length)), readContextTable());
+    expect(a.unmapped).toEqual([]);
+    expect(a.ambiguous).toEqual([]);
+    expect(FILES.map(([f]) => a.context.get(f.slice('server/src/'.length)))).toEqual(['C5', 'C5', 'C5']);
   });
 });
