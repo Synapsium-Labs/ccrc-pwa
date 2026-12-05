@@ -4,6 +4,7 @@
 // server all read these one definitions: the key rule and the value rule are functions here, so no side keeps a second copy
 // of a bound and a value the helper admits is a value the server admits.
 import { PAGE_MEMORY_NOT_HELD, PAGE_MEMORY_REFUSALS } from './refusal.js';
+import { utf8Bytes } from './utf8.js';
 
 // ===== The limits (design §4.2) =====
 
@@ -209,18 +210,10 @@ export interface PageMemoryCleared {
 
 // ===== The key rule and the value rule (design §4.2) =====
 
-/** The UTF-8 byte length of `s`. A lone surrogate counts as three bytes, the U+FFFD that UTF-8 encoding writes for it, so
- *  this agrees with `TextEncoder`. The one definition: the server reads it for a key's bytes. */
+/** The UTF-8 byte length of `s`, as `TextEncoder` writes it (a lone surrogate counts as the three bytes of U+FFFD): the
+ *  shared kernel's one counter, `utf8.ts#utf8Bytes`, under the name page memory's sizes are spelled with. */
 export function pageMemoryUtf8Bytes(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { n += 4; i += 1; }
-    else n += 3;
-  }
-  return n;
+  return utf8Bytes(s);
 }
 
 /** Is `key` a page memory key: a string of 1 to 200 Unicode code points, no control character (C0 U+0000 to U+001F, DEL

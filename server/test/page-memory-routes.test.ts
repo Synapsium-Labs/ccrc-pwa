@@ -4,9 +4,8 @@
 // runner that answers `docs-folder --list` as each case scripts it and records every ccd call. Fixtures: `project-a`,
 // `project-b` and the folder label `docs-a` only; the folders' paths are fixture strings that name no real directory.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, type DocsFolderListRow } from '../../shared/docs.js';
@@ -21,6 +20,7 @@ import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { line } from './docsRouteHelpers.js';
+import { sourceOfSymbol } from './scan/symbols.js';
 import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
 
@@ -298,7 +298,8 @@ describe('page memory doors over the real composition', () => {
   });
 
   it('body limit from shared', () => {
-    const text = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/coord/pageMemoryRoutes.ts'), 'utf8');
+    // Read through the symbol scan (the literal-source-pin ratchet's rule): the registrar holds both PUT doors and their options.
+    const text = sourceOfSymbol('server/src/coord/pageMemoryRoutes.ts', 'registerPageMemoryRoutes');
     const puts = [...text.matchAll(/app\.put\('[^']+',\s*(\w+)/g)].map((m) => m[1]!);
     expect(puts).toHaveLength(2);
     for (const opts of puts) {

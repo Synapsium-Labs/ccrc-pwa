@@ -195,12 +195,12 @@ describe('page memory vocabulary: the page key and the words', () => {
 });
 
 describe('page memory vocabulary: the ring', () => {
-  it('imports only shared/refusal.ts', () => {
+  it('imports only shared/refusal.ts and shared/utf8.ts', () => {
     const src = readFileSync(fileURLToPath(new URL('../../shared/pageMemory.ts', import.meta.url)), 'utf8');
     const specifiers = [...src.matchAll(/^\s*(?:import|export)\b[^;'"]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
     const bare = [...src.matchAll(/^\s*import\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
     const dynamic = [...src.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
-    expect([...specifiers, ...bare, ...dynamic]).toEqual(['./refusal.js']);
+    expect([...specifiers, ...bare, ...dynamic]).toEqual(['./refusal.js', './utf8.js']);
     expect(src).not.toMatch(/node:/);
   });
 });
