@@ -37,7 +37,7 @@ the code was read directly.
 | The run page | `screens/RunDetailScreen.tsx` at `runPath(id)`: Abandon (open runs), the review-cap lift, Resume, the child reclaim facts, the signals (suite) read |
 | Runs on the wire | open runs: `RunSummary` on the fleet socket's runs frame (`useHeard`); closed runs: `RunHit` from `find` (no `items`, `reviewCap`, `handoffCommit`, `lastMoveAt`, `stuck`, `health`) |
 | Suite | `RunSignals.signals.suite` from `GET /api/runs/:id/signals` (session or box token), **one run per read**; the console's client is `api.runSignals` |
-| Ticket of a run | `runs.ticketId` exists in the database but is **not on `RunSummary` or `RunHit`**. The plan read (`useWorkRead`, which the screen already holds) names a ticket's current run (`TicketView.runId`), its last failed run (`WorkItemView.lastFailedRunId`) and its done run (`doneEvidence.runId`) |
+| Ticket of a run | `runs.ticketId` exists in the database but is **not on `RunSummary` or `RunHit`**. The plan read (`useWorkRead`, which the screen already holds) names a ticket's current run (`WorkItemView.runId`) and its last failed run (`WorkItemView.lastFailedRunId`). It carries no done run: `WorkItemView` has no done evidence, so a ticket's done run is not joined (corrected after the first review) |
 | Claims | `GET /api/claims` (session or box token): no `project` answers every project's **live** rows; `?project=` answers live rows plus `recentlyLapsed` (lapsed within `CLAIM_LEASE_MS`, an unswept one included). The console's client is `api.claims({all?})`; its one reader is the fleet's `HotFilesStrip` (live rows, polled every 30 s), which says the break door is "deliberately unnamed everywhere" |
 | Break | `POST /api/claims/:id/break`: one of the four ungated operator doors, session-gated when sign-in is armed, no body read. Answers `200 {ok, state:'broken'}`, `400 bad-request`, `404 unknown-claim`, `409 claim-terminal` (with the row's `state`), `501 not-configured`; the gate adds `401 unauthenticated` and `403 foreign-origin`. **No console client exists** |
 | Mail | `GET /api/mail?program=` answers a programme's thread (`mailForProgram`: deliveries of mail naming one of its runs, newest first) but is **box-token only**, so the console cannot call it, and it carries no body. `GET /api/mail/:id` serves a body to a signed-in console only for the Overlord's recipient-only mail. The session socket carries one session's outstanding mail, no body. **No console read gives a programme's mail** |
@@ -51,7 +51,7 @@ reader per answer. No new package, font, colour token or animation; `ui/src/styl
 | File | New / changed | Owns |
 |---|---|---|
 | `pwa/src/ledgers/stateTone.ts` | **new**, L1 | **The one state-to-tone table**, moved here whole from `workTreeWords.ts` (`STATE_TONE`, `toneOf`, `TONES`) and extended with the claim words (`active`, `lapsed`, `released`, `broken`); the mail delivery words come with the Mail wave. The Work map's pills and this tab's pills read it; `workTreeWords.ts` keeps no copy and no re-export |
-| `pwa/src/ledgers/runsTable.ts` | **new**, L1 | `runsTableOf(open, closed, tickets)`: **the order and the nesting** (live rows newest first by run id; each work run's reviews beneath it, newest first; a review whose work run is not live stands as its own row naming the run it reviews), **the Finished fold** (closed rows newest close first, their reviews nested the same way; `finishedStartsOpen`: open only when no run is live), and **each row's facts** (`runRowFacts`), each field with where it came from or why it is absent; `ticketsByRun(plan, work)`: the plan read's run-to-ticket join |
+| `pwa/src/ledgers/runsTable.ts` | **new**, L1 | `runsTableOf(open, closed)`: **the order and the nesting** (live rows newest first by run id; each work run's reviews beneath it, newest first; a review whose work run is not live stands as its own row naming the run it reviews), **the Finished fold** (closed rows newest close first, their reviews nested the same way; `finishedStartsOpen`: open only when no run is live), and **each row's facts** (`runRowFacts`), each field with where it came from or why it is absent; `ticketsByRun(view)`: the plan read's run-to-ticket join, and `runTicketsOf(read)`: that join with why a run has no ticket, by the plan read's state (added in the first fix round) |
 | `pwa/src/ledgers/runsClaimsWords.ts` | **new**, L1 | every word of the three panels: column names, "2 of 3 rounds", "3/5 items", "handed off at 1a2b3c4", "Finished · 48", "Show 20 more", the claim's lease line, the mail row's line; **the Break refusal table** (`BREAK_REFUSAL_TEXT`, one sentence per refusal word, section 4) |
 | `pwa/src/ledgers/claimsTable.ts` (built as `claimsPanel.ts`, renamed: beside `ClaimsPanel.tsx` it is one file on a case-insensitive disk) | **new**, L1 | `programmeClaimsOf(answers, runIds, now)`: **which claims belong** (a row whose `runId` is one of this programme's runs, live or closed), their order (active first, then lapsed, newest first), **the lease words** (`claimLease`: active "expires in 12m", an unswept expired row "lapsed", a lapsed row "lapsed 5m ago" or "lapsed at its 8-hour cap"), and `breakable(claim, now)` (state `live` and `expiresAt > now`) |
 | `pwa/src/ledgers/mailFold.ts` | **new**, L1 | **the mail fold**: `mailPreview(body)` (the first two non-empty lines, each cut at 240 characters, and whether more remains), the row's words (kind, subject, state, from, to, run or "no run"), and the reader of the proposed mail answer (`readProgrammeMail`, section 5) |
@@ -82,9 +82,9 @@ run's page, which keeps Abandon, Reclaim and Keep; a stuck row also keeps today'
 | Field | Drawn as | From, for a live run | For a closed run |
 |---|---|---|---|
 | Run | "#412 · work · W12", the run's title when it has one | `id`, `runKindChip`, `waveLabel`, `runRowName` | the same, from `RunHit` |
-| Ticket | its key, a link to the epic page when the plan names its epic | **not on the wire**: `ticketsByRun` over the plan read (the ticket whose current, last failed or done run is this one); "—" when none names it | the same |
+| Ticket | its key, a link to the epic page when the plan names its epic | **not on the wire**: `ticketsByRun` over the plan read (the ticket whose current or last failed run is this one; the read carries no done run); "—" when none names it, its title saying why: the plan not read yet, no plan read on this server, the read failed, no plan, or the plan names no ticket for this run | the same |
 | Project | the run's project, and the crossing mark when it works away from home | `project`, `crossingNote` | `project` |
-| State | the state pill (`stateTone.ts`), "stalled" when quiet past the threshold, and what it waits for | `runStateWord`, `stuckLine`, `runWaitLine` (the run it waits behind is a link), the stalled rule the header counts (`isStuckRun`) | the close word (`closeWords`) |
+| State | the state pill (`stateTone.ts`), "stuck" when the header's stuck rule holds, and what it waits for | `runStateWord`, `stuckLine`, `runWaitLine` (the run it waits behind is a link), the stalled rule the header counts (`isStuckRun`) | the close word (`closeWords`) |
 | Tip and branch | the 7-character tip with a Copy button (the full sha copied, "Copied" said in a status), the branch in mono | **no live tip read exists**: the tip drawn is `handoffCommit`, the commit the run handed off at its last accepted wave-done, and its title says so; "no hand-off yet" before one; `branch` | `branch` only: `find` carries no `handoffCommit`, so the tip reads "—" with that reason in its title |
 | Suite | "suite green", "suite red", "suite unrun", or nothing | `useRunSuites`: `GET /api/runs/:id/signals` for each live **work** run on arrival and when its state moves, and for each Finished row once it is drawn, answers kept for the visit, at most four reads in flight; a failed read draws nothing and says so in the title | the same |
 | Review rounds | "2 of 3 rounds" on a work run | `reviewCapOf` (`rounds`, `cap`); nothing on a review run | **not in `find`**: "—" |
@@ -94,12 +94,16 @@ run's page, which keeps Abandon, Reclaim and Keep; a stuck row also keeps today'
 **The notes line keeps today's row facts** that are not columns, each through its existing reader: the branch commits note
 (`branchCommitsNote`), the worker's last turn (`workerSeenNote`), a dispatch in flight or stalled (`dispatchWindow`), the
 resumed note (`resumeNote`), the child reclaim chip and sentence (`childReclaimChip`), the warnings (`runWarnings`) and the
-spawn, graph and unmeasured chips. Nothing a row draws today is dropped.
+spawn, graph and unmeasured chips. Three facts today's rows drew are left to the run's page, one tap away on the row's link,
+deliberately: a stuck row's "holds a workspace" marker, the dispatch age, and the workspace in the row's title (named after
+the first review).
 
 **Finished** is a fold below the live rows: "Finished · n" (n counts what `find` has answered, "48+" while a next page
 exists), folded unless no run is live, 20 rows drawn at a time with "Show 20 more", and the next `find` page read when the
-drawn rows reach the end of what is held. A failed read keeps today's "Could not load closed waves. Try again." with its
-Retry, now under Finished.
+drawn rows reach the end of what is held. Show more is never disabled, so it keeps the keyboard's focus while a page reads; its
+status says it is reading, then how many rows the press added, and the press that draws the last rows moves the focus to the
+first new row (the first fix round). A failed read keeps today's "Could not load closed waves. Try again." with its Retry, now
+under Finished.
 
 **Fields no read carries yet** (for the coordinator's follow-up list, not built here): a run's own ticket (`runs.ticketId`
 on `RunSummary` and `RunHit`), a live branch tip, and `items`, `reviewCap` and `handoffCommit` on `RunHit`. The suite of
@@ -123,8 +127,12 @@ programme's runs. A row whose run is another programme's, or which names no run,
 
 **Break.** The button opens a confirmation sheet: "Break claim #87? `<holder>` holds `<path>` (and n more) for run
 #412. Breaking it ends the claim now; the holder is not told." with Break and Cancel. Break calls `api.breakClaim(id)`
-once; on success the panel re-reads and the row reads broken; a refusal stays in the sheet as one plain sentence from
-`BREAK_REFUSAL_TEXT`, never a bare code:
+once. On success the sheet closes, the panel's polite status says "Claim #87 broken" and the panel re-reads; the project
+read carries live and recently lapsed claims only, so the broken row leaves the list, and the focus goes to the panel's
+heading, never the page. A 2xx the console cannot read is not "could not be sent": the client answers `unreadable`, the
+status says "The break of claim #87 may have landed; the list is read again." and the panel re-reads the same way. (The
+first plan said the row would read broken; the first review measured that it leaves the list, and the fix round followed.)
+A refusal stays in the sheet as one plain sentence from `BREAK_REFUSAL_TEXT`, never a bare code:
 
 | Refusal | Sentence |
 |---|---|
@@ -137,9 +145,10 @@ once; on success the panel re-reads and the row reads broken; a refusal stays in
 | `not-configured` | "Coordination is not running on this server." |
 | `unauthenticated` | "Sign in again to break a claim." |
 | `foreign-origin` | "The break was refused because it did not come from this console's address." |
-| no answer, or a word not above | "The break could not be sent. Try again." |
+| a request that never left, a body that is no refusal, or a word not above | "The break could not be sent. Try again." |
 
-After any refusal the panel re-reads, so a row that lapsed while the sheet was open reads lapsed.
+After any refusal the panel re-reads, so a row that lapsed while the sheet was open reads lapsed and loses its Break; closing
+the sheet then puts the focus on the panel's heading.
 
 ## 5. Mail (spec section 4, third panel), and the read it needs: the next wave
 
@@ -182,21 +191,21 @@ Each is a test that goes red first, in the commit that touches its file.
 
 | Input | Expected |
 |---|---|
-| A programme with no runs | Runs: "No run is open." and no Finished; Claims: "No claims for this programme's runs."; Mail: "No mail yet." |
+| A programme with no runs | Runs: "No run is open." and no Finished; Claims: "No claims for this programme's runs.", said only once the runs are heard |
 | Only finished runs | "No run is open." and Finished drawn **open** |
 | A review run whose work run is not in the frame | its own row, "reviews #N" linking that run's page; nothing is dropped |
 | A claim on a run of another programme | not drawn |
 | A lapsed claim (`recentlyLapsed`) | drawn lapsed, its lapse time, no Break |
 | An unswept expired live row | drawn "lapsed", no Break |
 | Break refused because the claim already lapsed (`409 claim-terminal`, state `lapsed`) | the sentence above in the sheet; the panel re-reads; the row reads lapsed |
-| A mail with no run | "no run", no link (the proposed read never answers one, the reader still handles it) |
-| A body of 8 KiB, one unbroken line | the preview is two lines of at most 240 characters; opened, it wraps; no sideways scroll at 390 |
+| A mail with no run (the Mail wave's) | "no run", no link (the proposed read never answers one, the reader still handles it) |
+| A body of 8 KiB, one unbroken line (the Mail wave's) | the preview is two lines of at most 240 characters; opened, it wraps; no sideways scroll at 390 |
 | 200 runs | the browser harness: a fixture of 12 live runs (4 of them reviews) and 188 closed over four `find` pages, at 1280 and 390, `performance.now()` around each act and a long-task observer. Targets: the tab's mount to settled under 200 ms, opening Finished and each Show more under 50 ms; asserted generously (1000 ms, 250 ms, no long task over 200 ms) so the queue's loaded runners never flake; the measured numbers, against the targets, go in the note and the wave-done |
 | A long path at 390 | wraps anywhere; `scrollWidth <= clientWidth` on the page and the panel |
 | A suite read refused or missing | no suite word; the row's title says it could not be read |
 | A claims read failed | "Claims could not be read." with Try again; the other panels unaffected |
 | A run with no `handoffCommit` | "no hand-off yet", no Copy |
-| The mail read refused `auth-off` | "Mail needs sign-in"; Runs and Claims unaffected |
+| The mail read refused `auth-off` (the Mail wave's) | "Mail needs sign-in"; Runs and Claims unaffected |
 
 ## 7. Proof
 
@@ -207,8 +216,8 @@ Each is a test that goes red first, in the commit that touches its file.
 - **Mutants** on a scratch clone for each new decider and guard, with the corrected runner wave 1 settled on (the clone's
   own vitest, a kill counted only on a failed test, a file that does not load an error), kept under my temp root.
 - **Pictures** before and after at 390, 768 and 1280, in both skins and both palettes (Phosphor and the light one), of a
-  fixture programme with live runs, a nested review, a stuck run, Finished, two claims (one active, one lapsed), the Break
-  sheet and five mails; kept under my temp root, never committed, named in the wave-done.
+  fixture programme with live runs, a nested review, a stuck run, Finished, two claims (one active, one lapsed) and the Break
+  sheet (no mail: the Mail wave's); kept under my temp root, never committed, named in the wave-done.
 - **The control census**: a row per new control (the run link, the review's "reviews #N" link, Copy, the Finished fold, Show
   more, the claim's run link, Break, the sheet's Break and Cancel, the mail disclosure, the mail's run link, each Try again),
   each row shown red under a mutant that removes its variant.
@@ -237,14 +246,14 @@ C-numbered rows are the first review's carried findings, F-numbered rows the sec
 | The checkpoint's exact time for touch (C7) | yes | a met checkpoint's evidence disclosure also states the exact time as a `time` element; a case reads it there |
 | The tabs' `aria-controls` names only a drawn panel, and the note corrected (wave 1's second review, F1) | yes | only the selected tab carries `aria-controls`; a case reads all three tabs; the wave 1 note's sentence is corrected in place under the ledger trailer |
 | Refresh's goals re-read pinned (F2) | yes | the Refresh case also asserts the goals read is asked again |
-| The three dead words removed (F4) | yes | `PROVED_WORD`, `NOT_PROVED_WORD`, `WORK_TITLE` deleted; a grep-style case is not added (the typecheck finds a reader) |
-| The pressed-ground contrast pairs for run pills (F5) | yes | the done and attention label inks on the pressed ground join the gate's pressed list (a held file: section 9) |
+| The three dead words removed (F4) | two of three | `PROVED_WORD` and `NOT_PROVED_WORD` deleted; `WORK_TITLE` stays, read again as the tree's own heading (the C7 row above); a grep-style case is not added (the typecheck finds a reader) |
+| The pressed-ground contrast pairs for run pills (F5) | yes, differently | measured first: adding the done and attention label inks on the pressed ground to the gate's pressed list fails one theme (the done ink, 4.38 against 4.5), and tokens are not this wave's, so the run pill's label paints its own surface instead and the gate's lists are unchanged |
 | The refusal fallbacks for the state door's two other words (F7) | yes | `not-configured` and `bad-request` get their own sentences; a case per word |
 | The carried-from line's size (F8a) | yes | its own rule at `--fs-xs`; the screen's look case reads its class |
 | The repeated ticket rules (F8b) | yes | the four `.pw-ticket` rules that repeat `.pw-map`'s are removed; the contrast gate still measures those inks on the raised row through `.pw-ticket`'s ground |
 | The plan's stale rule name (F8c) | yes | wave 1's plan line naming `ACTIVE_RUN_STATES (as runsLineLabel)` reads `isActiveRun`, corrected in place under the ledger trailer |
 | The tap floor's width pins (F3, not in the brief's list) | yes | the picker trigger and the run pill: a case reads `min-width` beside `min-height` |
-| The disabled fold head's hover (F6) | no | it is the design system's ghost variant's behaviour, shared by every disabled ghost control; changing it is a design-system change, not this screen's |
+| The disabled fold head's hover (F6) | yes, in the first fix round | left at first on a wrong reason (that every disabled ghost control lifts); the design system's ghost lifts and presses only when enabled, and the head lifts because this screen made it `aria-disabled` to keep it in the tab order. So it is a rule of this screen's: on the head's `aria-disabled` state, no hover or press ground and no press scale; the look case reads it |
 
 ## 9. Collisions
 
@@ -270,8 +279,8 @@ Read from the claims list before claiming anything; holders named by role.
 | 5 | **The wave 1 note and plan** corrected in place under the head commit's ledger trailer | **As recommended** |
 
 The fields no read carries are drawn as section 3 says (the hand-off commit titled as such, never called the live tip). The
-carries of section 8 are all taken as listed, the tap floor's width pins included; the disabled fold head's hover is left,
-and the note says why. The Break refusal table of section 4 gets one case per row, the unknown word included. With Mail out,
+carries of section 8 are taken as its table says (F4 two of three words, F5 differently, F6 in the first fix round), the tap
+floor's width pins included. The Break refusal table of section 4 gets one case per row, the unknown word included. With Mail out,
 the server-side holders of section 9 drop away; the PWA census, contrast, browser and audit sheet list holders get a peer
 packet with the exact hunk before those files are edited.
 
