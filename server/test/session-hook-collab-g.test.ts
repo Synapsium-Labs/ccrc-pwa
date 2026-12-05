@@ -413,6 +413,133 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
     expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
   });
 
+  // X5 (plan 2026-12-05 Task 1, D-9411 to D-9413): the arm reads the previous Stop's stamp from the marker line, before this Stop's
+  // done line replaces it, and hands it to the jq as `$since`; the body carries it as `sinceAt`.
+  describe('the previous Stop\'s stamp: `sinceAt` (X5a, X5c)', () => {
+    const markerLine = (over: object): void => {
+      fs.writeFileSync(reg(`${ID}.turn.json`), JSON.stringify({ v: 1, sessionId: UUID, state: 'done', event: 'Stop', at: 1, turnAt: null, stopAt: null, bg: -1, bgKinds: '',
+        bgIds: '', err: null, restartAt: null, lostBg: 0, lostKinds: '', lostIds: '', crons: -1, failAts: [], ...over }) + '\n');
+    };
+    const sinceOf = (): unknown => of('turn-end')[0]!['sinceAt'];
+
+    it('a Stop after an earlier done line of the same session sends `sinceAt` equal to that line\'s stopAt, after `stopAt`', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      const first = marker()['stopAt'];
+      expect(typeof first).toBe('number');
+      transcript([...TURN(), u(5, 'the next prompt'), a(6, [said('later')])]);
+      run(stop());
+      const t = of('turn-end');
+      expect(Object.keys(t[0]!), 'the first Stop knew no earlier one').not.toContain('sinceAt');
+      expect(t[1]).toMatchObject({ word: 'text', text: 'later', sinceAt: first });
+      expect(Object.keys(t[1]!)).toEqual(['kind', 'word', 'text', 'truncated', 'tools', 'plumb', 'stopAt', 'sinceAt', 'fromId', 'fromUuid', 'at']);
+    });
+
+    it('a Stop after a `failed` line sends that failed Stop\'s stopAt (the failed turn runs no turn-end arm of its own)', () => {
+      child();
+      markerLine({ state: 'failed', event: 'StopFailure', stopAt: 123456, err: 'server_error' });
+      transcript(TURN());
+      run(stop());
+      expect(sinceOf()).toBe(123456);
+    });
+
+    for (const [name, line] of [
+      ['a clear line (stopAt null)', { state: 'done', event: 'SessionStart', stopAt: null }],
+      ['a foreign session\'s line', { sessionId: '11111111-1111-4111-8111-111111111111', stopAt: 123456 }],
+    ] as const) {
+      it(`after ${name}: no sinceAt`, () => {
+        child();
+        markerLine(line);
+        transcript(TURN());
+        run(stop());
+        expect(of('turn-end')).toHaveLength(1);
+        expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+      });
+    }
+
+    it('with no marker at all: no sinceAt', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+    });
+
+    it('X5a through the hook: no key, a notice opened the turn, the previous Stop after its prompt: start-not-in-tail, never the earlier text', () => {
+      child();
+      const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+      markerLine({ stopAt: 15000 });
+      transcript([at(u(1, 'the prompt'), 10), at(a(2, [said('A')]), 12), at(u(5, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'), 20), at(a(6, [said('reply B')]), 22)]);
+      run(stop());
+      expect(of('turn-end')).toEqual([expect.objectContaining({ word: 'start-not-in-tail', sinceAt: 15000 })]);
+      expect(JSON.stringify(of('turn-end'))).not.toContain('reply B');
+    });
+
+    it('X5b through the hook: a repeated Stop over the same rows sends no body, keeps the key, and its done line has no counts', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      expect(of('turn-end')).toHaveLength(1);
+      expect(marker()).toMatchObject({ tools: 1, plumb: 1 });
+      run(stop());
+      expect(of('turn-end'), 'nothing new: nothing sent').toHaveLength(1);
+      expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8'), 'the key stands').toBe(`${TU(4)}\n`);
+      expect(marker()['state']).toBe('done');
+      expect(Object.keys(marker()), 'unmeasured, never 0').not.toContain('tools');
+    });
+
+    // `tet_word` (F4): the read's outcome in one shell word, for the marker's other readers. The function is cut from the hook and run alone.
+    describe('`tet_word`, the function run alone', () => {
+      const fnBody = (): string => {
+        const m = /^_hook_turn_end_read\(\) \{[^]*?\n\}\n/m.exec(HOOK_TEXT);
+        expect(m, 'the function is in the hook').not.toBeNull();
+        return m![0];
+      };
+      const word = (rows: object[], opts: { key?: string; marker?: object; child?: boolean; failJq?: boolean; path?: string } = {}): string => {
+        const dir = mkTmp('ccrc-tet-word-');
+        const regDir = path.join(dir, 'reg');
+        fs.mkdirSync(regDir);
+        fs.writeFileSync(path.join(dir, 't.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        if (opts.child !== false) fs.writeFileSync(path.join(regDir, `${ID}.child`), '11\n');
+        if (opts.key) fs.writeFileSync(path.join(regDir, `${ID}.turnendkey`), `${opts.key}\n`);
+        if (opts.marker) fs.writeFileSync(path.join(regDir, `${ID}.turn.json`), JSON.stringify({ v: 1, sessionId: UUID, state: 'done', stopAt: null, ...opts.marker }) + '\n');
+        const script = [
+          `REG=./reg; id=${ID}; event=Stop; paid=''; msid=${UUID}; hts=99999999; REPLY_READ_MAX_BYTES=262144; REPORT_TIMEOUT_S=5; TURN_END_TEXT_MAX_BYTES=16384`,
+          `ROSTER_CARD_LIB=${JSON.stringify(path.join(path.dirname(HOOK), 'lib'))}; payload='{"transcript_path":"'"$PWD"'/${opts.path ?? 't.jsonl'}"}'`,
+          '_hook_timeout() { shift; "$@"; }',
+          ...(opts.failJq ? ['jq() { case "$*" in *turn_end_report*) return 1 ;; esac; command jq "$@"; }'] : []),
+          'TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""',
+          fnBody(), '_hook_turn_end_read', 'printf "%s" "$tet_word"',
+        ].join('\n');
+        fs.writeFileSync(path.join(dir, 'probe.sh'), `${script}\n`);
+        const r = spawnSync('/bin/bash', ['probe.sh'], { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } });
+        expect(r.status, r.stderr).toBe(0);
+        fs.rmSync(dir, { recursive: true, force: true });
+        return r.stdout;
+      };
+
+      it('`text` on a plain turn, `nothing` on the X5b window, `start-not-in-tail` on the X5a one, `no-text` on a silent prompt', () => {
+        expect(word(TURN())).toBe('text');
+        expect(word(TURN(), { key: TU(4) })).toBe('nothing');
+        const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { stopAt: 15000 } })).toBe('start-not-in-tail');
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { stopAt: 5000 } })).toBe('text');
+        expect(word([u(1, 'p')])).toBe('no-text');
+      });
+
+      it('a foreign session\'s marker line gives no since: the same rows read as text', () => {
+        const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { sessionId: '11111111-1111-4111-8111-111111111111', stopAt: 15000 } })).toBe('text');
+      });
+
+      it('empty when the read failed, when it could not start and when the row is not a child\'s', () => {
+        expect(word(TURN(), { failJq: true })).toBe('');
+        expect(word(TURN(), { path: 'absent.jsonl' })).toBe('');
+        expect(word(TURN(), { child: false })).toBe('');
+      });
+    });
+  });
+
   // Review 4958 F1: the read is bounded in work, and a read that fails or passes its deadline is not paid again on the next Stop.
   it('counts past the turn\'s budget are cut: `toolsCut` on the body and on the done line, after the counts', async () => {
     child();
