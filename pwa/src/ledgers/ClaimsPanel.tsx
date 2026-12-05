@@ -2,9 +2,15 @@
 // `claimsTable.ts` decided, with its words from `runsClaimsWords.ts`, and owns the Break confirmation.
 //
 // BREAK. An active claim's Break opens a confirmation that names the claim, its holder, its first path (and how many more) and its
-// run. Break there calls the operator's break door once (`api.breakClaim`); on success the panel re-reads and the row reads
-// broken. A refusal stays in the sheet as one plain sentence (`breakRefusalOf`), never a bare code, and the panel re-reads after
-// it too, so a claim that lapsed while the sheet was open reads lapsed.
+// run. Break there calls the operator's break door once (`api.breakClaim`). On success the sheet closes, the panel's polite status
+// says "Claim #N broken" and the panel re-reads; the project read carries live and recently lapsed claims only, so the broken row
+// leaves the list. A 2xx the console cannot read says the break may have landed, and the panel re-reads the same way. A refusal
+// stays in the sheet as one plain sentence (`breakRefusalOf`), never a bare code, and the panel re-reads after it too, so a claim
+// that lapsed while the sheet was open reads lapsed and loses its Break.
+//
+// THE FOCUS (review 5045 F4). A settled break puts the focus on the panel's heading, and so does closing the sheet once its opener
+// has left the list (a refusal that took the row away): never the page. The sheet's own give-back, and the dialog library's on the
+// next task, go to the opener first, so the panel moves the focus after both.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, MONO_PATH, Sheet, cn } from '@overlord/ui';
 import type { ClaimSummary } from '../../../shared/api';
@@ -16,20 +22,23 @@ import type { ProgrammeClaim } from './claimsTable';
 import { SheetActions } from './ProgrammeHeader';
 import { FailedLine } from './RunsPanel';
 import {
-  BREAK_WORD, CLAIMS_FAILED, CLAIMS_HEADING, CLAIM_COLUMNS, NO_CLAIMS, breakLabel, breakQuestion,
-  breakRefusalOf, breakSentence, openRunLabel,
+  BREAK_WORD, CLAIMS_FAILED, CLAIMS_HEADING, CLAIM_COLUMNS, NO_CLAIMS, breakLabel, breakMaybeLandedWords, breakQuestion,
+  breakRefusalOf, breakSentence, claimBrokenWords, openRunLabel,
 } from './runsClaimsWords';
 import { toneOf } from './stateTone';
 
-/** Breaks one claim (`api.breakClaim`); a test passes its own. */
+/** Breaks one claim (`api.breakClaim`): its answer, `unreadable` for a 2xx with no readable body; a test passes its own. */
 export type BreakClaim = (id: number) => Promise<unknown>;
 const breakClaim: BreakClaim = (id) => api.breakClaim(id);
 
 /** The claims read as the panel draws it: not answered yet, failed, or this programme's rows. */
 export type ClaimsView = 'reading' | 'failed' | readonly ProgrammeClaim[];
 
-function BreakSheet({ claim, onClose, onSettled, call }: {
-  claim: ClaimSummary | null; onClose: () => void; onSettled: () => void; call: BreakClaim;
+/** How a break settled: the door answered, or its 2xx could not be read. */
+type Settled = 'broken' | 'maybe';
+
+function BreakSheet({ claim, onClose, onSettled, onRefused, call }: {
+  claim: ClaimSummary | null; onClose: () => void; onSettled: (id: number, how: Settled) => void; onRefused: () => void; call: BreakClaim;
 }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -41,14 +50,13 @@ function BreakSheet({ claim, onClose, onSettled, call }: {
     setBusy(true);
     setRefusal(null);
     try {
-      await call(claim.id);
+      const answer = await call(claim.id);
       if (!mounted.current) return;
-      onSettled();
-      onClose();
+      onSettled(claim.id, answer === 'unreadable' ? 'maybe' : 'broken');
     } catch (err) {
       if (!mounted.current) return;
       setRefusal(breakRefusalOf(err));
-      onSettled();
+      onRefused();
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -73,9 +81,33 @@ export function ClaimsPanel({ claims, sessionIds, onReload, call = breakClaim }:
   call?: BreakClaim;
 }): ReactNode {
   const [target, setTarget] = useState<ClaimSummary | null>(null);
+  const [said, setSaid] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** Set when the sheet closes: `true` puts the focus on the heading whatever holds it, `false` only when the page holds it. */
+  const refocus = useRef<boolean | null>(null);
+  const close = (): void => { refocus.current ??= false; setTarget(null); };
+  const settled = (id: number, how: Settled): void => {
+    setSaid(how === 'broken' ? claimBrokenWords(id) : breakMaybeLandedWords(id));
+    refocus.current = true;
+    onReload();
+    setTarget(null);
+  };
+  useEffect(() => {
+    if (target !== null || refocus.current === null) return undefined;
+    const always = refocus.current;
+    refocus.current = null;
+    // After the sheet's give-back and the dialog library's (a task later), so this placement is the last.
+    const t = setTimeout(() => {
+      const active = document.activeElement;
+      const dropped = active === null || active === document.body || !active.isConnected;
+      if (always || dropped) heading.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [target]);
   return (
     <section className="pv-card prc-claims" aria-label={CLAIMS_HEADING} data-testid="programme-claims">
-      <h2 className="pv-h">{CLAIMS_HEADING}</h2>
+      <h2 className="pv-h" ref={heading} tabIndex={-1}>{CLAIMS_HEADING}</h2>
+      <p className="prc-said" role="status">{said}</p>
       {claims === 'reading' ? null
         : claims === 'failed'
           ? <FailedLine text={CLAIMS_FAILED} onRetry={onReload} />
@@ -113,7 +145,7 @@ export function ClaimsPanel({ claims, sessionIds, onReload, call = breakClaim }:
                 ))}
               </ul>
             )}
-      <BreakSheet claim={target} onClose={() => setTarget(null)} onSettled={onReload} call={call} />
+      <BreakSheet claim={target} onClose={close} onSettled={settled} onRefused={onReload} call={call} />
     </section>
   );
 }

@@ -7,7 +7,7 @@
 // close first, their reviews nested the same way; the fold starts open only when no run is live.
 //
 // EACH ROW'S FACTS, each from its one existing reader, or absent with the reason. No read carries a run's ticket (it is joined
-// from the plan read), a live branch tip (the hand-off commit is drawn, and called that), or, for a closed run, its items, rounds
+// from the plan read: each ticket's current run and last failed run, `runTicketsOf`), a live branch tip (the hand-off commit is drawn, and called that), or, for a closed run, its items, rounds
 // or hand-off commit (`find` is a slim read): those say so in their title rather than reading as zero.
 import type { RunHit, RunSignals, RunSummary, SuiteWord } from '../../../shared/api';
 import type { WorkMapView } from '../../../shared/plan';
@@ -18,9 +18,10 @@ import {
   type CrossingNote,
 } from '../fleet/runWords';
 import {
-  ABSENT, CLOSED_ABSENT_TITLE, SUITE_NONE_TITLE, SUITE_UNREAD_TITLE, roundsWords, suiteWords,
+  ABSENT, CLOSED_ABSENT_TITLE, NO_TICKET_TITLE, SUITE_NONE_TITLE, SUITE_UNREAD_TITLE, roundsWords, suiteWords,
 } from './runsClaimsWords';
 import { toneOf, type Tone } from './stateTone';
+import { heldViewOf, type WorkMapRead } from './workRead';
 
 /** A row's run: a live one as the runs frame has it, or a closed one as `find` answered it. */
 export type TableRun = { readonly live: true; readonly run: RunSummary } | { readonly live: false; readonly run: RunHit };
@@ -79,6 +80,27 @@ export function ticketsByRun(view: WorkMapView | null): ReadonlyMap<number, read
     }
   }
   return out;
+}
+
+/** Why a run's Ticket cell is a dash (review 5045 F8): the plan not read yet, a server that sends no plan read, a read that failed
+ *  with no view held, a programme with no plan, or a plan that names no ticket for this run (`none`). */
+export type TicketWhy = keyof typeof NO_TICKET_TITLE;
+
+/** The tab's tickets: each run's, and why a run with none has none. */
+export interface RunTickets {
+  readonly byRun: ReadonlyMap<number, readonly RunTicket[]>;
+  readonly why: TicketWhy;
+}
+
+const NO_TICKETS: ReadonlyMap<number, readonly RunTicket[]> = new Map();
+
+/** The plan read as the tab's tickets. A failed or unreadable re-read over a held view still joins that view. */
+export function runTicketsOf(read: WorkMapRead): RunTickets {
+  if (read.state !== 'card') return { byRun: NO_TICKETS, why: read.state };
+  const view = heldViewOf(read.answer);
+  if (view === null) return { byRun: NO_TICKETS, why: 'failed' };
+  if (view.source === 'runs') return { byRun: NO_TICKETS, why: 'no-plan' };
+  return { byRun: ticketsByRun(view), why: 'none' };
 }
 
 /** A run's suite as the tab holds it: not read yet, a read that failed, a run with no readable suite line, or the word. */

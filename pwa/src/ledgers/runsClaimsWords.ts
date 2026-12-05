@@ -3,6 +3,7 @@
 // sentence per refusal word the break door and the gate before it can answer, never a bare code.
 import { elapsedShort } from '@overlord/ui';
 import type { SuiteWord } from '../../../shared/api';
+import { RUN_PAGE_WORDS } from '../fleet/runDetailWords';
 import { ApiError } from '../lib/apiError';
 
 export const RUNS_HEADING = 'Runs';
@@ -37,7 +38,15 @@ export const HANDOFF_TITLE =
 export const NO_HANDOFF = 'no hand-off yet';
 export const CLOSED_TIP_TITLE = 'The closed runs read carries no hand-off commit, so no tip is drawn.';
 export const CLOSED_ABSENT_TITLE = 'The closed runs read does not carry this.';
-export const NO_TICKET_TITLE = 'The plan names no ticket whose run this is.';
+/** Why a run's Ticket cell is a dash, by the plan read's state (review 5045 F8; `runsTable.ts#runTicketsOf` decides which). The
+ *  join reads each ticket's current run and its last failed run: the plan read carries no done run. */
+export const NO_TICKET_TITLE = {
+  reading: 'The plan has not been read yet, so no ticket is joined to this run.',
+  absent: 'This server sends no plan read, so no ticket is joined to this run.',
+  failed: 'The plan could not be read, so no ticket is joined to this run.',
+  'no-plan': 'This programme has no plan, so no ticket is joined to this run.',
+  none: 'The plan names no ticket whose current or last failed run this is.',
+} as const;
 export const COPY_WORD = 'Copy';
 export const COPIED_WORD = 'Copied';
 export const copyLabel = (runId: number): string => `Copy the hand-off commit of run ${runId}`;
@@ -48,10 +57,19 @@ export const SUITE_NONE_TITLE = 'This run has sent no wave-done with a suite lin
 
 export const finishedHeading = (n: number, more: boolean): string => `Finished · ${n}${more ? '+' : ''}`;
 export const showMoreWords = (n: number): string => `Show ${n} more`;
+/** Show more's status (review 5045 F5): while the next page reads, then how many rows the press added. */
+export const READING_MORE = 'Reading more finished runs…';
+export const moreShownWords = (n: number): string => `${n} more finished ${n === 1 ? 'run' : 'runs'} shown`;
 export const CLOSED_FAILED = 'Could not load closed waves. Try again.';
 
-export const NOTES_LABEL = 'Notes';
 export const openRunLabel = (runId: number): string => `Open run ${runId}`;
+/** A work run's kind word, where a review row names the run it reviews. */
+export const WORK_KIND_WORD = 'work';
+/** A live run's dispatch still in flight, before its elapsed time. */
+export const DISPATCHING_WORD = 'dispatching…';
+/** A stuck row's Abandon: the run page's own word, so the two read the same. */
+export const ABANDON_WORD = RUN_PAGE_WORDS.abandon;
+export const abandonLabel = (runId: number): string => `Abandon run ${runId}`;
 
 // ── Break ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -64,6 +82,12 @@ export function breakSentence(c: { heldBy: string; paths: readonly string[]; run
   const run = c.runId === null ? '' : ` for run #${c.runId}`;
   return `${c.heldBy} holds ${c.paths[0] ?? 'no path'}${more}${run}. Breaking it ends the claim now; the holder is not told.`;
 }
+
+/** The Claims panel's polite status once a break has settled (review 5045 F4, F7): the door's answer, or a 2xx the console could
+ *  not read, which may mean the break landed (`api.breakClaim` answers `unreadable`, never "could not be sent"). */
+export const claimBrokenWords = (claimId: number): string => `Claim #${claimId} broken`;
+export const breakMaybeLandedWords = (claimId: number): string =>
+  `The break of claim #${claimId} may have landed; the list is read again.`;
 
 /** One sentence per refusal (plan §4). `claim-terminal` reads by the row's state; `ended` is its arm for any other state or
  *  none; `unsent` is no answer, or a word this build does not hold. */

@@ -21,7 +21,7 @@ import {
   NOTES, carriedWords, carriedTargetsOf, foldLabel, headline, initiativeNote, outstandingLine, phaseLine, sourceLine, statusWord,
   readFailedNote, unreadableNote, untitledWords, wholeEpicLine,
 } from '../src/ledgers/workMapWords';
-import { declaredValues, effectiveValue, stripComments } from './cssRule';
+import { atBlock, declaredValues, effectiveValue, stripComments } from './cssRule';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -949,9 +949,19 @@ describe('the layout rows of the plan table', () => {
     expect(effectiveValue(tree, '.pw-map .pw-carried', 'font-size')).toBe('var(--fs-xs)');
     expect(effectiveValue(tree, '.pw-map .pw-carried', 'color')).toBe('var(--ink-secondary)');
     expect(tree).not.toMatch(/\.pw-ticket \.pw-(key|project|sync|identifier)\b/);
-    // The no-match status region is mounted empty and takes no room while it is (review 4952 C7); the tree's heading is the
-    // panel heading's look.
-    expect(effectiveValue(tree, '.pw-map .pw-nomatch:empty', 'display')).toBe('none');
+    // The no-match status region is mounted empty and takes no room while it is (review 4952 C7), and stays in the accessibility
+    // tree so its words are announced when they come: out of flow with no size, never `display: none` (review 5045 F6). The
+    // tree's heading is the panel heading's look.
+    expect(declaredValues(tree, '.pw-map .pw-nomatch:empty', 'display')).not.toContain('none');
+    for (const [prop, value] of [['position', 'absolute'], ['width', '0'], ['height', '0'], ['overflow', 'hidden']] as const) {
+      expect(effectiveValue(tree, '.pw-map .pw-nomatch:empty', prop), prop).toBe(value);
+    }
+    // A fold head disabled while a filter is on stands still under the pointer: no hover or press ground and no press scale,
+    // a rule of this screen's on the head's `aria-disabled` state (review 5045 F10; the design system's ghost button lifts only
+    // when enabled, and the head is `aria-disabled` so it stays in the tab order).
+    expect(effectiveValue(tree, ".pw-map .pw-fold[aria-disabled='true']:active", 'background')).toBe('transparent');
+    expect(effectiveValue(tree, ".pw-map .pw-fold[aria-disabled='true']:active", 'scale')).toBe('none');
+    expect(effectiveValue(atBlock(tree, '@media (hover: hover)'), ".pw-map .pw-fold[aria-disabled='true']:hover", 'background')).toBe('transparent');
     expect(effectiveValue(tree, '.pw-map .pw-work-head', 'font-size')).toBe('var(--fs-xs)');
   });
 

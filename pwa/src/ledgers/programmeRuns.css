@@ -36,7 +36,20 @@
 .prc-runs .prc-wait,
 .prc-runs .prc-dim { color: var(--ink-secondary); }
 .prc-runs .prc-suite[data-suite='suite red'] { color: var(--status-dead-text); }
-.prc-runs .prc-copied:empty { display: none; }
+/* THE LIVE REGIONS (review 5045 F6): the Copy status, the Claims panel's break status and Show more's status are mounted empty so
+   what they say is announced. Empty, each collapses out of flow with no size and stays in the accessibility tree: the repo's idiom
+   for an always-mounted live region (`.caps-note:empty`, fleet.css, D-1222), never `display: none`. With something to say,
+   `:empty` stops applying and it is back in flow. */
+.prc-runs .prc-copied:empty,
+.prc-runs .prc-more-said:empty,
+.prc-claims .prc-said:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.prc-runs .prc-more-said,
+.prc-claims .prc-said { margin: 0; font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
 
 /* The notes line: today's row facts that are not columns, quiet, wrapping under the cells. */
 .prc-runs .prc-notes { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); min-width: 0; font-size: var(--fs-2xs); color: var(--ink-secondary); overflow-wrap: anywhere; }

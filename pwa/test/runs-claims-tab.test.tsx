@@ -10,12 +10,22 @@ import { ApiError } from '../src/lib/apiError';
 import { clearAuthLost } from '../src/lib/auth';
 import { ClaimsPanel } from '../src/ledgers/ClaimsPanel';
 import { programmeClaimsOf } from '../src/ledgers/claimsTable';
+import { runRowFacts } from '../src/ledgers/runsTable';
 import type { ClosedRead, ProgrammeRunsView } from '../src/ledgers/ProgrammeRuns';
 import { RunsClaimsTab } from '../src/ledgers/RunsClaimsTab';
-import { RunsPanel, type RunsPanelProps } from '../src/ledgers/RunsPanel';
-import { BREAK_REFUSAL_TEXT, CLAIMS_FAILED, NO_CLAIMS, NO_TICKET_TITLE } from '../src/ledgers/runsClaimsWords';
+import { RunsPanel, SAID_HOLD_MS, type RunsPanelProps } from '../src/ledgers/RunsPanel';
+import {
+  BREAK_REFUSAL_TEXT, CLAIMS_FAILED, NO_CLAIMS, NO_TICKET_TITLE, READING_MORE, breakMaybeLandedWords, moreShownWords,
+} from '../src/ledgers/runsClaimsWords';
 import { COPY_FAILED } from '../src/fleet/TroubleCard';
-import { effectiveValue, stripComments } from './cssRule';
+import { declaredValues, effectiveValue, stripComments } from './cssRule';
+
+// Each row's facts are counted as the row draws (review 5045 F3): the decider runs once per row drawn, so its calls are the rows'
+// renders. The real decider answers every call.
+vi.mock('../src/ledgers/runsTable', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/ledgers/runsTable')>();
+  return { ...real, runRowFacts: vi.fn(real.runRowFacts) };
+});
 
 const jsonResponse = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -53,7 +63,7 @@ const signals = (suite: 'green' | 'red'): RunSignalsAnswer =>
 function panel(over: Partial<RunsPanelProps> = {}): RunsPanelProps {
   return {
     open: [], closed: okClosed([]), retryClosed: () => {}, moreClosed: () => {}, sessions: [], fleetFrameSeen: true, runsHeard: true,
-    quietMs: null, tickets: new Map(), epicHref: (k) => `/programmes/prog-a/epics/${k}`, epoch: 0, onReload: () => {},
+    quietMs: null, tickets: { byRun: new Map(), why: 'none' }, epicHref: (k) => `/programmes/prog-a/epics/${k}`, epoch: 0, onReload: () => {},
     readSignals: vi.fn(async () => signals('green')), ...over,
   };
 }
@@ -77,6 +87,13 @@ describe('the two clients, one per door', () => {
     expect(init.body).toBeUndefined();
     const refused = vi.fn(async () => jsonResponse(409, { ok: false, error: 'claim-terminal', state: 'lapsed' }));
     await expect(createApi(refused as unknown as typeof fetch).breakClaim(87)).rejects.toMatchObject({ status: 409, body: { error: 'claim-terminal', state: 'lapsed' } });
+  });
+
+  it('breakClaim tells a 2xx it cannot read (the break may have landed) from a request that never left', async () => {
+    const garbled = vi.fn(async () => new Response('<html>a proxy page</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    expect(await createApi(garbled as unknown as typeof fetch).breakClaim(87)).toBe('unreadable');
+    const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    await expect(createApi(offline as unknown as typeof fetch).breakClaim(87)).rejects.toBeInstanceOf(TypeError);
   });
 });
 
@@ -151,6 +168,7 @@ describe('the Claims panel', () => {
     ['unknown-claim', new ApiError(404, { ok: false, error: 'unknown-claim' }), BREAK_REFUSAL_TEXT['unknown-claim']],
     ['unauthenticated', new ApiError(401, { ok: false, error: 'unauthenticated' }), BREAK_REFUSAL_TEXT.unauthenticated],
     ['unsent', new TypeError('offline'), BREAK_REFUSAL_TEXT.unsent],
+    ['proxy page', new ApiError(502, '<html>bad gateway</html>'), BREAK_REFUSAL_TEXT.unsent],
   ];
   for (const [name, err, sentence] of REFUSALS) {
     it(`a ${name} refusal stays in the sheet as its sentence, the Break button usable again, and the panel re-reads`, async () => {
@@ -186,11 +204,19 @@ describe('the Runs panel', () => {
   });
 
   it('a run no ticket names shows a dash that says why; a named one links its epic', () => {
-    const tickets = new Map([[13, [{ key: 'T-1', epic: 'E-1' }]]]);
-    render(<RunsPanel {...panel({ open: [live(12), live(13)], tickets })} />);
+    const byRun = new Map([[13, [{ key: 'T-1', epic: 'E-1' }]]]);
+    render(<RunsPanel {...panel({ open: [live(12), live(13)], tickets: { byRun, why: 'none' } })} />);
     const none = document.querySelector('li[data-run="12"] [data-col="ticket"] [title]')!;
-    expect(none.getAttribute('title')).toBe(NO_TICKET_TITLE);
+    expect(none.getAttribute('title')).toBe(NO_TICKET_TITLE.none);
     expect(screen.getByRole('link', { name: 'T-1' }).getAttribute('href')).toBe('/programmes/prog-a/epics/E-1');
+  });
+
+  it('the dash says why by the plan read\'s state: not read yet, no plan read on this server, failed, or no plan (review 5045 F8)', () => {
+    for (const why of ['reading', 'absent', 'failed', 'no-plan'] as const) {
+      const r = render(<RunsPanel {...panel({ open: [live(12)], tickets: { byRun: new Map(), why } })} />);
+      expect(document.querySelector('li[data-run="12"] [data-col="ticket"] [title]')!.getAttribute('title'), why).toBe(NO_TICKET_TITLE[why]);
+      r.unmount();
+    }
   });
 
   it('no hand-off yet says so; a hand-off copies its full commit and says Copied only once the clipboard took it', async () => {
@@ -222,6 +248,24 @@ describe('the Runs panel', () => {
     expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe('');
     await act(async () => { settle(); });
     await waitFor(() => expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe('Copied'));
+  });
+
+  it('clears Copied once it has been said, so a second Copy is said again (review 5045 F6)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
+      render(<RunsPanel {...panel({ open: [live(13, { handoffCommit: 'abcdef0123456789abcdef0123456789abcdef01' })] })} />);
+      const status = (): string => document.querySelector('li[data-run="13"] [role="status"]')!.textContent ?? '';
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(screen.getByRole('button', { name: /^Copy .*13/ }));
+        await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+        expect(status()).toBe('Copied');
+        act(() => { vi.advanceTimersByTime(SAID_HOLD_MS); });
+        expect(status()).toBe('');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads one suite per live work run, none for a review, and Finished rows only once drawn', async () => {
@@ -265,6 +309,43 @@ describe('the Runs panel', () => {
     expect(screen.queryByRole('button', { name: 'Show 20 more' })).toBeNull();
   });
 
+  // Show more keeps the focus (review 5045 F5): it stays enabled while the next page reads and says so, a status says how many
+  // rows each press added, and a press that draws the last rows moves the focus to the first new row as the button leaves.
+  const more = (): HTMLElement => screen.getByRole('button', { name: 'Show 20 more' });
+  const moreSaid = (): string => document.querySelector('.prc-more-said')!.textContent ?? '';
+  const drawnIds = (): number[] => [...document.querySelectorAll<HTMLElement>('.prc-fold-body li.prc-row')].map((li) => Number(li.dataset.run));
+  const many = (n: number, from = 100): RunHit[] => Array.from({ length: n }, (_, i) => hit(from - i, NOW - (i + 1) * HOUR));
+
+  it('Show more stays enabled while the next page reads, says it is reading, then says how many rows it added', () => {
+    const moreClosed = vi.fn();
+    const first = many(45);
+    const view = render(<RunsPanel {...panel({ closed: okClosed(first, { next: { beforeAt: 1, beforeId: 1 } }), moreClosed })} />);
+    expect(moreSaid()).toBe('');
+    fireEvent.click(more());
+    expect(moreSaid()).toBe(moreShownWords(20));
+    fireEvent.click(more());
+    expect(moreClosed).toHaveBeenCalledTimes(1);
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(first, { next: { beforeAt: 1, beforeId: 1 }, more: 'reading' }), moreClosed })} />);
+    expect(more()).not.toBeDisabled();
+    expect(more().getAttribute('aria-busy')).toBe('true');
+    expect(moreSaid()).toBe(READING_MORE);
+    fireEvent.click(more());
+    expect(drawnIds().length).toBe(45);
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(70), { next: { beforeAt: 1, beforeId: 1 } }), moreClosed })} />);
+    expect(drawnIds().length).toBe(60);
+    expect(moreSaid()).toBe(moreShownWords(20));
+    expect(more().getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('a press that draws the last rows moves the focus to the first new row, never the page', () => {
+    render(<RunsPanel {...panel({ closed: okClosed(many(30), { next: null }) })} />);
+    more().focus();
+    fireEvent.click(more());
+    expect(screen.queryByRole('button', { name: 'Show 20 more' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open run 80' }));
+    expect(moreSaid()).toBe(moreShownWords(10));
+  });
+
   it('a failed next page keeps the held rows and says so with Try again, which reads that page again', () => {
     const moreClosed = vi.fn();
     render(<RunsPanel {...panel({ closed: okClosed([hit(5, NOW - HOUR)], { next: { beforeAt: 1, beforeId: 1 }, more: 'failed' }), moreClosed })} />);
@@ -272,6 +353,35 @@ describe('the Runs panel', () => {
     expect(screen.getByRole('alert').textContent).toContain('Could not load closed waves. Try again.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(moreClosed).toHaveBeenCalledTimes(1);
+  });
+
+  // The memoisation, guarded deterministically (review 5045 F3; the 200-run timing case keeps its generous bounds for the loaded
+  // queue runners): a row's facts are decided once per draw of that row, so their calls count the rows' renders.
+  it('Show more draws only the new rows, and a clock tick draws again no Finished row whose words did not move', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      const facts = vi.mocked(runRowFacts);
+      const drawsOf = (id: number): number => facts.mock.calls.filter((c) => c[0].run.id === id).length;
+      // Row 100 closed 59m 45s ago: the tick below moves its words to "1h ago". Every other row closed hours ago.
+      const closed = [hit(100, NOW - 59 * MIN - 45_000), ...Array.from({ length: 44 }, (_, i) => hit(99 - i, NOW - (i + 2) * HOUR))];
+      render(<RunsPanel {...panel({ closed: okClosed(closed), readSignals: vi.fn(() => new Promise<never>(() => {})) })} />);
+      expect(drawnIds()).toHaveLength(20);
+      facts.mockClear();
+      fireEvent.click(more());
+      expect(drawnIds()).toHaveLength(40);
+      const firstTwenty = closed.slice(0, 20).map((r) => r.id);
+      const nextTwenty = closed.slice(20, 40).map((r) => r.id);
+      for (const id of firstTwenty) expect(drawsOf(id), `row ${id} drawn again by Show more`).toBe(0);
+      for (const id of nextTwenty) expect(drawsOf(id), `new row ${id}`).toBeGreaterThanOrEqual(1);
+      facts.mockClear();
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(document.querySelector('li[data-run="100"] [data-col="last"]')!.textContent).toContain('1h ago');
+      expect(drawsOf(100)).toBeGreaterThanOrEqual(1);
+      for (const id of [...firstTwenty.slice(1), ...nextTwenty]) expect(drawsOf(id), `row ${id} drawn again by the clock`).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a stuck row carries Abandon on the row beside its run link', () => {
@@ -307,6 +417,75 @@ describe('the tab', () => {
     expect(order).toEqual(['programme-runs', 'programme-claims', 'stored-secrets']);
   });
 
+  // Break through the panel's own read: the re-read after a break answers without the row (the project read carries live and
+  // recently lapsed claims only), so the opener is gone by the time the focus would return to it (review 5045 F4, F7).
+  const breakTab = (claims: () => Promise<ClaimsListAnswer>, breakClaim: (id: number) => Promise<unknown>) => render(
+    <RunsClaimsTab view={view([live(412)], okClosed([]))} work={work} sessions={[]} fleetFrameSeen runsHeard quietMs={null}
+      epicHref={(k) => k} epoch={0} readers={{ claims, signals: async () => signals('green'), breakClaim }} />,
+  );
+  const claimsHeading = (): HTMLElement => within(screen.getByTestId('programme-claims')).getByRole('heading', { name: 'Claims' });
+  const claimsStatus = (): HTMLElement => within(screen.getByTestId('programme-claims')).getByRole('status');
+
+  it('a break that lands says "Claim #87 broken" in a polite status and puts the focus on the panel heading, never the page', async () => {
+    let broken = false;
+    const claims = vi.fn(async () => answer(broken ? [] : [claim({ id: 87 })]));
+    const breakClaim = vi.fn(async () => { broken = true; return { ok: true, state: 'broken' }; });
+    breakTab(claims, breakClaim);
+    const opener = await screen.findByRole('button', { name: 'Break claim 87' });
+    expect(claimsStatus().textContent).toBe('');
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Break' }));
+    await waitFor(() => expect(document.querySelector('li[data-claim="87"]')).toBeNull());
+    expect(claims).toHaveBeenCalledTimes(2);
+    expect(claimsStatus().textContent).toBe('Claim #87 broken');
+    await waitFor(() => expect(document.activeElement).toBe(claimsHeading()));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement).toBe(claimsHeading());
+  });
+
+  it('a 2xx the console cannot read says the break may have landed, reads the list again and puts the focus on the heading', async () => {
+    const claims = vi.fn(async () => answer([claim({ id: 87 })]));
+    breakTab(claims, vi.fn(async () => 'unreadable'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Break claim 87' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Break' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(claimsStatus().textContent).toBe(breakMaybeLandedWords(87));
+    await waitFor(() => expect(claims).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.activeElement).toBe(claimsHeading()));
+  });
+
+  it('a refusal that takes the row away leaves the sheet\'s Cancel putting the focus on the heading, never the page', async () => {
+    let lapsed = false;
+    const claims = vi.fn(async () => (lapsed
+      ? answer([], [claim({ id: 87, state: 'lapsed', expiresAt: NOW - MIN, endedAt: NOW - MIN, endedBy: 'expired' })])
+      : answer([claim({ id: 87 })])));
+    const breakClaim = vi.fn(async () => { lapsed = true; throw new ApiError(409, { ok: false, error: 'claim-terminal', state: 'lapsed' }); });
+    breakTab(claims, breakClaim);
+    const opener = await screen.findByRole('button', { name: 'Break claim 87' });
+    opener.focus();
+    fireEvent.click(opener);
+    const sheet = screen.getByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Break' }));
+    await waitFor(() => expect(within(sheet).getByRole('alert').textContent).toBe(BREAK_REFUSAL_TEXT.lapsed));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Break claim 87' })).toBeNull());
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(claimsHeading()));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement).toBe(claimsHeading());
+  });
+
+  it('the Claims panel says it has none only once the runs are heard', async () => {
+    const claims = vi.fn(async () => answer([]));
+    const props = { view: view([], okClosed([])), work, sessions: [], fleetFrameSeen: true, quietMs: null,
+      epicHref: (k: string) => k, epoch: 0, readers: { claims, signals: async () => signals('green') } };
+    const r = render(<RunsClaimsTab {...props} runsHeard={false} />);
+    await act(async () => { await new Promise((res) => setTimeout(res, 10)); });
+    expect(screen.queryByText(NO_CLAIMS)).toBeNull();
+    r.rerender(<RunsClaimsTab {...props} runsHeard />);
+    await waitFor(() => expect(screen.getByText(NO_CLAIMS)).toBeTruthy());
+  });
+
   it('Refresh (the epoch moving) reads the claims again', async () => {
     const claims = vi.fn(async () => answer([]));
     const props = { view: view([live(12)], okClosed([])), work, sessions: [], fleetFrameSeen: true, runsHeard: true, quietMs: null,
@@ -326,6 +505,16 @@ describe('the tab\'s stylesheet', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\b44px\b/);
     expect(effectiveValue(css, '.prc-tab', 'background')).toBe('var(--bg-page)');
     for (const sel of ['.prc-runs', '.prc-claims']) expect(effectiveValue(css, sel, 'background'), sel).toBe('var(--bg-surface)');
+  });
+
+  it('keeps every empty live region in the accessibility tree: out of flow with no size, never display none (review 5045 F6)', () => {
+    for (const sel of ['.prc-runs .prc-copied:empty', '.prc-runs .prc-more-said:empty', '.prc-claims .prc-said:empty']) {
+      expect(declaredValues(css, sel, 'display'), sel).not.toContain('none');
+      expect(effectiveValue(css, sel, 'position'), sel).toBe('absolute');
+      expect(effectiveValue(css, sel, 'width'), sel).toBe('0');
+      expect(effectiveValue(css, sel, 'height'), sel).toBe('0');
+      expect(effectiveValue(css, sel, 'overflow'), sel).toBe('hidden');
+    }
   });
 
   it('keeps every control at the tap floor on both axes', () => {

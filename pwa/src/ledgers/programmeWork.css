@@ -90,6 +90,13 @@
    ring still mark it). While a filter is on it is disabled (`aria-disabled`), and the pointer says so. */
 .pw-map .pw-fold { flex: 1 1 16rem; min-width: 0; height: auto; min-height: var(--tap-min); justify-content: flex-start; flex-wrap: wrap; gap: 2px var(--sp-2); padding-inline: var(--sp-1); text-align: left; overflow-wrap: anywhere; border-color: transparent; color: var(--ink-primary); }
 .pw-map .pw-fold[aria-disabled='true'] { cursor: default; }
+/* A head disabled while a filter is on stands still under the pointer (review 5045 F10): the ghost button lifts and presses only
+   when it is enabled, and this head is `aria-disabled` (so it stays in the tab order), so its own state takes the lift away here.
+   The hover half sits where the ghost's own hover does, under a pointer that hovers. */
+.pw-map .pw-fold[aria-disabled='true']:active { background: transparent; scale: none; }
+@media (hover: hover) {
+  .pw-map .pw-fold[aria-disabled='true']:hover { background: transparent; }
+}
 .pw-map .pw-caret { flex: none; font-size: var(--fs-xs); color: var(--ink-secondary); }
 .pw-map .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .pw-map .pw-title { min-width: 0; overflow-wrap: anywhere; }
@@ -157,8 +164,15 @@
 .pw-map .pw-segment[aria-pressed='true'] { background: var(--accent-tint); border-color: var(--accent); color: var(--ink-primary); font-weight: var(--weight-medium); }
 .pw-map .pw-filter-text { flex: 1 1 12rem; min-width: 0; }
 .pw-map .pw-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
-/* Mounted empty so its words are announced when they come (review 4952 C7); it takes no room until then. */
-.pw-map .pw-nomatch:empty { display: none; }
+/* Mounted empty so its words are announced when they come (review 4952 C7); it takes no room until then. Empty, it collapses out of
+   flow with no size and stays in the accessibility tree, the repo's idiom for an always-mounted live region (`.caps-note:empty`,
+   fleet.css, D-1222), never `display: none`, which would take the region out of the tree (review 5045 F6). */
+.pw-map .pw-nomatch:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
 /* The tree's heading, after the goals panel's: the panel heading's look (`.pv-card .pv-h`). */
 .pw-map .pw-work-head { margin: 0; font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; font-weight: var(--weight-medium); color: var(--ink-secondary); }
 .pw-map .pw-met-at { display: block; font-family: var(--family-mono); overflow-wrap: anywhere; }

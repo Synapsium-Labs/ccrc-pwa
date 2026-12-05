@@ -57,6 +57,10 @@ beforeEach(() => {
   vi.spyOn(api, 'storedSecrets').mockResolvedValue({ ok: true, program: 'prog-a', slots: [] });
   // The plan read answers no `work` (an older server), so a case that is not about the Work card draws no card (WM4).
   vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN });
+  // The Runs & claims tab's own reads (wave 235) answer empty and green, so a case about the screen is not also a case about a
+  // failed claims read (review 5045): its screen-wide alert checks hold. A case about them passes its own (`tabReaders`).
+  vi.spyOn(api, 'projectClaims').mockResolvedValue({ ok: true, claims: [], recentlyLapsed: [] });
+  vi.spyOn(api, 'runSignals').mockResolvedValue({ ok: true, signals: { signals: { suite: { ok: true, value: 'green' } } } } as never);
   history.replaceState(null, '', '/');
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); });
@@ -718,12 +722,14 @@ describe('the programme page: Runs', () => {
     toTab('Runs & claims');
     fireEvent.click(await screen.findByRole('button', { name: /^Finished/ }));
     const runsPanel = screen.getByTestId('programme-runs');
-    expect(within(runsPanel).getByRole('alert').textContent).toContain('Could not load closed waves. Try again.');
+    // Screen-wide: the closed runs' sentence is the one alert on the screen (the claims and signals reads answer, beforeEach).
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([expect.stringContaining('Could not load closed waves. Try again.')]));
+    expect(within(runsPanel).getByRole('alert')).toBeTruthy();
     expect(screen.getByTestId('programme-facts')).toBeTruthy();
     expect(view.container.querySelectorAll('[data-testid="programme-runs"] li.prc-row').length).toBe(1);
     find.mockImplementation(async () => ({ ok: true as const, exact: null, runs: [hit()], reviewsOf: [], next: null }));
     fireEvent.click(within(runsPanel).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(within(runsPanel).queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(find).toHaveBeenCalledTimes(2);
   });
 
@@ -776,8 +782,9 @@ describe('the programme page: Runs', () => {
     const programmes = vi.fn(async () => ({ ok: true as const, programmes: [answerRow({ lifecycle: 'paused' } as Partial<ProgrammeRow>)], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }));
     const caps = vi.fn(async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never);
     const claims = vi.fn(async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }));
+    const signals = vi.fn(async () => ({ ok: true, signals: { signals: { suite: { ok: false, why: 'unread' } } } }) as never);
     render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={{ find, programmes }} caps={caps}
-      tabReaders={{ claims, signals: async () => ({ ok: true, signals: { signals: { suite: { ok: false, why: 'unread' } } } }) as never }} />);
+      tabReaders={{ claims, signals }} />);
     expect(await screen.findByRole('button', { name: /^Resume programme / })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Pause programme / })).toBeNull();
     expect(document.querySelector('.ph-head .ph-state')?.textContent).toBe('Paused');
@@ -789,11 +796,13 @@ describe('the programme page: Runs', () => {
     expect(selected()).toBe('runs');
     await waitFor(() => expect(caps).toHaveBeenCalled());
     await waitFor(() => expect(claims).toHaveBeenCalled());
+    // The live work run's suite is read once on arrival (review 5045 F2: and once more after Refresh, below).
+    await waitFor(() => expect(signals).toHaveBeenCalledTimes(1));
     const goalsRead = vi.mocked(api.goals);
     const planRead = vi.mocked(api.plan);
     await waitFor(() => expect(goalsRead).toHaveBeenCalled());
     const asked = { programmes: programmes.mock.calls.length, caps: caps.mock.calls.length, goals: goalsRead.mock.calls.length,
-      plan: planRead.mock.calls.length, find: find.mock.calls.length, claims: claims.mock.calls.length };
+      plan: planRead.mock.calls.length, find: find.mock.calls.length, claims: claims.mock.calls.length, signals: signals.mock.calls.length };
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(programmes.mock.calls.length).toBeGreaterThan(asked.programmes));
     await waitFor(() => expect(caps.mock.calls.length).toBeGreaterThan(asked.caps));
@@ -802,6 +811,8 @@ describe('the programme page: Runs', () => {
     await waitFor(() => expect(planRead.mock.calls.length).toBeGreaterThan(asked.plan));
     await waitFor(() => expect(find.mock.calls.length).toBeGreaterThan(asked.find));
     await waitFor(() => expect(claims.mock.calls.length).toBeGreaterThan(asked.claims));
+    // Every drawn work run's suite is read again: the epoch moves the suite keys (review 5045 F2).
+    await waitFor(() => expect(signals.mock.calls.length).toBe(asked.signals + 1));
   });
 
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {

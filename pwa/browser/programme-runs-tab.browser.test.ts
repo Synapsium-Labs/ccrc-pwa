@@ -3,7 +3,8 @@
 // both skins and both palettes: no sideways scroll on the page or in a panel, every row inside its box, a long path wrapping,
 // every control at the tap floor on both axes, and the header row only where the panel is wide enough for the table. A second
 // case times the tab with 200 runs (12 live, 4 of them reviews, and 188 closed over four `find` pages): the mount, opening
-// Finished and each Show more, with a long-task observer. Names are neutral.
+// Finished and each Show more, with a long-task observer. A third presses Show more with the keyboard past every page boundary and
+// follows the focus (review 5045 F5). Names are neutral.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/programme-runs-tab.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -82,10 +83,12 @@ const FIXTURE: AppFixture = {
 
 /** The closed runs' pages by cursor, the claims of one project, and every run's suite. Routed after `openApp`'s own `/api`
  *  route, so these win (Playwright tries the newest route first). */
-async function routeTab(ctx: BrowserContext): Promise<void> {
+async function routeTab(ctx: BrowserContext, opts: { nextPageMs?: number } = {}): Promise<void> {
   await ctx.route('**/api/runs/find**', async (route) => {
     const q = new URL(route.request().url()).searchParams;
     const beforeId = q.get('beforeId');
+    // A later page may answer slowly, so a press that waits on it can be seen waiting.
+    if (beforeId !== null && opts.nextPageMs !== undefined) await new Promise((r) => setTimeout(r, opts.nextPageMs));
     const start = beforeId === null ? 0 : CLOSED.findIndex((r) => (r['id'] as number) < Number(beforeId));
     const runs = start < 0 ? [] : CLOSED.slice(start, start + PAGE);
     const last = runs.at(-1);
@@ -227,7 +230,7 @@ for (const width of [1280, 390] as const) {
           for (let step = 0; step < 12; step++) {
             const button = document.querySelector<HTMLButtonElement>('.prc-fold-body .prc-more');
             if (button === null) break;
-            for (let i = 0; i < 600 && button.disabled; i++) await frame();
+            for (let i = 0; i < 600 && button.getAttribute('aria-busy') === 'true'; i++) await frame();
             const before = rows();
             more.push(await timed(button, () => rows() > before));
             await quiet();
@@ -248,3 +251,54 @@ for (const width of [1280, 390] as const) {
     });
   });
 }
+
+// Show more with the keyboard (review 5045 F5): Enter on the focused button draws the next rows; across each `find` page boundary
+// the button stays enabled and focused while the page reads (a disabled control drops the focus to the page in Chrome), its
+// status says what each press added, and the press that draws the last rows moves the focus to the first new row.
+describe('Show more with the keyboard, past the page boundaries', () => {
+  it('keeps the focus on Show more while a page reads, says what each press added, and ends on the first new row', async () => {
+    const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: 'light', width: 1280 }, FIXTURE);
+    try {
+      await routeTab(ctx, { nextPageMs: 400 });
+      await page.goto(`${server!.origin}/programmes/prog-a`);
+      await page.getByRole('tab', { name: /^Runs & claims/ }).click();
+      await page.locator('[data-testid="programme-runs"] .prc-fold').click();
+      await page.locator('.prc-fold-body li.prc-row').first().waitFor({ timeout: 30_000 });
+      const more = page.locator('.prc-fold-body .prc-more');
+      const rows = (): Promise<number> => page.locator('.prc-fold-body li.prc-row').count();
+      const focus = (): Promise<{ onMore: boolean; run: string | null }> => page.evaluate(() => {
+        const a = document.activeElement;
+        return { onMore: a?.classList.contains('prc-more') === true, run: a?.closest('li.prc-row')?.getAttribute('data-run') ?? null };
+      });
+      await more.focus();
+      let busySeen = 0;
+      for (let press = 0; press < 20 && (await more.count()) > 0; press++) {
+        await page.waitForFunction(() => document.querySelector('.prc-fold-body .prc-more')?.getAttribute('aria-busy') !== 'true');
+        const before = await rows();
+        await page.keyboard.press('Enter');
+        if ((await more.count()) > 0 && (await more.getAttribute('aria-busy')) === 'true') {
+          busySeen += 1;
+          expect(await focus(), 'the focus stays on Show more while the page reads').toEqual({ onMore: true, run: null });
+          await page.waitForFunction(() => document.querySelector('.prc-more-said')?.textContent === 'Reading more finished runs…');
+        }
+        await page.waitForFunction((b) => document.querySelector('.prc-fold-body .prc-more')?.getAttribute('aria-busy') !== 'true'
+          && document.querySelectorAll('.prc-fold-body li.prc-row').length > b, before, { timeout: 20_000 });
+        const after = await rows();
+        const said = `${after - before} more finished ${after - before === 1 ? 'run' : 'runs'} shown`;
+        await page.waitForFunction((s) => document.querySelector('.prc-more-said')?.textContent === s, said);
+        if ((await more.count()) > 0) {
+          expect(await focus(), `the focus stays on Show more after press ${press + 1}`).toEqual({ onMore: true, run: null });
+        } else {
+          expect((await focus()).run, 'the last press puts the focus on the first new row').toBe(String(CLOSED[before]!['id']));
+        }
+      }
+      expect(await rows(), 'every closed run drawn').toBe(188);
+      // Pages of 50 and presses of 20: a press waits at 60 and 160 for certain, and at 120 when the page read ahead at 100 has not
+      // landed yet (its answer takes 400 ms here), so at least two presses waited.
+      expect(busySeen, 'presses waited on a page at the boundaries').toBeGreaterThanOrEqual(2);
+      expect(errors.filter((e) => !e.includes('Transition was skipped'))).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  });
+});

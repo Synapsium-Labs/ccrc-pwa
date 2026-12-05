@@ -12,10 +12,10 @@ import { ClaimsPanel, type BreakClaim, type ClaimsView } from './ClaimsPanel';
 import { programmeClaimsOf } from './claimsTable';
 import type { ProgrammeRunsView } from './ProgrammeRuns';
 import { RunsPanel } from './RunsPanel';
-import { ticketsByRun } from './runsTable';
+import { runTicketsOf } from './runsTable';
 import { useProgrammeClaims, type ReadProjectClaims } from './useProgrammeClaims';
 import type { ReadRunSignals } from './useRunSuites';
-import { heldViewOf, type WorkMapRead } from './workRead';
+import type { WorkMapRead } from './workRead';
 import './programmeWork.css';
 import './programmeRuns.css';
 
@@ -48,8 +48,11 @@ export function RunsClaimsTab({ view, work, sessions, fleetFrameSeen, runsHeard,
     asked.current = epoch;
     reloadClaims();
   }, [epoch, reloadClaims]);
-  const claims: ClaimsView = typeof claimsRead.claims === 'string' ? claimsRead.claims : programmeClaimsOf(claimsRead.claims, runIds, now);
-  const tickets = useMemo(() => ticketsByRun(work.state === 'card' ? heldViewOf(work.answer) : null), [work]);
+  // Until the runs are heard the tab knows no project to read and no run to keep claims for, so it says nothing yet, as the Runs
+  // panel does, rather than "no claims" (review 5045).
+  const claims: ClaimsView = !runsHeard ? 'reading'
+    : typeof claimsRead.claims === 'string' ? claimsRead.claims : programmeClaimsOf(claimsRead.claims, runIds, now);
+  const tickets = useMemo(() => runTicketsOf(work), [work]);
   const sessionIds = useMemo(() => new Set(sessions.map((s) => s.id)), [sessions]);
   return (
     <div className="prc-tab">

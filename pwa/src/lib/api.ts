@@ -1085,9 +1085,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       getJson<ClaimsListAnswer>(`/api/claims?project=${encodeURIComponent(project)}`, opts),
     /** `POST /api/claims/:id/break` (Build 9 D12, D16): the operator's break door, one of the four ungated operator doors
      *  (session-gated when sign-in is armed). It reads no body, so none is sent. A refusal rejects with its `ApiError`, whose
-     *  body `runsClaimsWords.ts#breakRefusalOf` reads into one sentence. */
-    breakClaim: (id: number): Promise<{ ok: true; state: 'broken' }> =>
-      postJson<{ ok: true; state: 'broken' }>(`/api/claims/${id}/break`),
+     *  body `runsClaimsWords.ts#breakRefusalOf` reads into one sentence; a request that never left rejects as it failed.
+     *  `postJsonOr` (D-1150, review 5045 F7): a 2xx whose body cannot be read answers `unreadable`, because the exchange
+     *  completed and the break may have landed, which is never "could not be sent". */
+    breakClaim: (id: number): Promise<{ ok: true; state: 'broken' } | 'unreadable'> =>
+      postJsonOr<{ ok: true; state: 'broken' } | 'unreadable'>(`/api/claims/${id}/break`, 'unreadable'),
     /** `GET /api/landing?project=` (wave 5j), read raw: `fleet/landingLineView.ts#readLandingLine` is its guard (wave 5k). */
     landingLine: (project: string, opts?: ReadOpts) => getJson<unknown>(`/api/landing?project=${encodeURIComponent(project)}`, opts),
     /** The operator's two landing doors (wave 5j-b); every answer, refusal or not, re-reads the line (wave 5k). */

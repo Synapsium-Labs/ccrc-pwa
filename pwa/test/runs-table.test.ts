@@ -3,7 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RunHit, RunSignals, RunSummary } from '../../shared/api';
 import type { WorkItemView, WorkMapView } from '../../shared/plan';
-import { runRowFacts, runsTableOf, suiteReadOf, ticketsByRun, type SuiteRead } from '../src/ledgers/runsTable';
+import { runRowFacts, runTicketsOf, runsTableOf, suiteReadOf, ticketsByRun, type SuiteRead } from '../src/ledgers/runsTable';
+import { NO_TICKET_TITLE } from '../src/ledgers/runsClaimsWords';
+import type { WorkMapRead } from '../src/ledgers/workRead';
 
 const NOW = 1_800_000_000_000;
 
@@ -65,6 +67,36 @@ describe('ticketsByRun', () => {
   it('answers nothing with no view, and nothing on the no-plan fallback, whose rows are runs, not tickets', () => {
     expect(ticketsByRun(null).size).toBe(0);
     expect(ticketsByRun(view([item('W1', { runId: 10 })], 'runs')).size).toBe(0);
+  });
+});
+
+// Why a run's Ticket cell is a dash, by the plan read's state (review 5045 F8): one reason per state, never one for all.
+describe('runTicketsOf', () => {
+  const card = (answer: unknown): WorkMapRead => ({ state: 'card', answer, readAt: 0, plan: null } as unknown as WorkMapRead);
+  const plan = view([item('T-1', { runId: 10 })]);
+
+  it('says the plan is not read yet, that the server sends no plan read, and that the read failed with no view held', () => {
+    expect(runTicketsOf({ state: 'reading' })).toEqual({ byRun: new Map(), why: 'reading' });
+    expect(runTicketsOf({ state: 'absent' })).toEqual({ byRun: new Map(), why: 'absent' });
+    expect(runTicketsOf(card({ readFailed: 'network', last: null }))).toEqual({ byRun: new Map(), why: 'failed' });
+    expect(runTicketsOf(card({ unreadable: 'shape', last: null }))).toEqual({ byRun: new Map(), why: 'failed' });
+  });
+
+  it('says the programme has no plan on the fallback whose rows are runs', () => {
+    expect(runTicketsOf(card(view([item('W1', { runId: 10 })], 'runs'))).why).toBe('no-plan');
+  });
+
+  it('joins a read plan, and a failed re-read over a held view still joins that view; a run the plan does not name reads none', () => {
+    for (const read of [card(plan), card({ readFailed: 'network', last: plan })]) {
+      const t = runTicketsOf(read);
+      expect(t.why).toBe('none');
+      expect(t.byRun.get(10)).toEqual([{ key: 'T-1', epic: null }]);
+    }
+  });
+
+  it('has one sentence per reason', () => {
+    expect(Object.keys(NO_TICKET_TITLE).sort()).toEqual(['absent', 'failed', 'no-plan', 'none', 'reading']);
+    expect(new Set(Object.values(NO_TICKET_TITLE)).size).toBe(5);
   });
 });
 
