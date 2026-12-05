@@ -12,14 +12,14 @@
 // Tickets bar, its folded "Done when" the goals panel's definition of done.
 //
 // The links are given, as they were to the card: `runHref` and `itemHref` are functions of an id, `epicHref` the epic's page.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button, TextInput, TextLink, cn, useNow } from '@overlord/ui';
 import type { WorkItemView, WorkMapView } from '../../../shared/plan';
 import { inAppClick } from '../fleet/settingsText';
 import {
   CHECKPOINT_KIND_WORD, LAST_RUN_FAILED, NOTES, NOT_IN_PHASE_WORD, OPEN_EPIC, OPEN_IN_LINEAR, beforePlanLine, carriedTargetsOf,
   carriedWords, doneOnWords, evidenceWord, foldLabel, headline, initiativeNote, itemLinkWord, movedWords, outstandingLine,
-  phaseHeading, phaseLine, readFailedNote, runLinkWord, sourceLine, statusWord, unreadableNote, untitledWords, wholeEpicLine,
+  phaseHeading, phaseLine, readFailedNote, runLinkWord, sourceLine, statusWord, unreadableNote, untitledWords, wholeEpicLine, WORK_TITLE,
 } from './workMapWords';
 import {
   CLEAR_FILTER, EVIDENCE_WORD, FILTER_LABEL, FILTER_TEXT_LABEL, FILTER_WORDS, NOTHING_MATCHES, OTHER_TICKETS, RUNNING_MARK, WORK_MAP_NEEDS_SERVER,
@@ -188,10 +188,13 @@ function Evidence({ g, ctx }: { g: TreeGroup; ctx: Ctx }): ReactNode {
   if (cp.state !== 'met' || cp.evidence === null) return null;
   const ev = cp.evidence;
   const href = 'itemId' in ev ? ctx.itemHref(ev.itemId) : null;
+  // The exact time it was met rides here too, as a <time>: the row's "met 2d ago" carries it as a title, which no touch shows
+  // (review 4952 C7).
   return (
     <details className="pw-evidence">
       <summary>{EVIDENCE_WORD}</summary>
       {href !== null ? <Link href={href}>{evidenceWord(ev)}</Link> : <span className="wk-cp-facts">{evidenceWord(ev)}</span>}
+      {cp.metAt !== null && <time className="pw-met-at" dateTime={new Date(cp.metAt).toISOString()}>{exactWhen(cp.metAt)}</time>}
     </details>
   );
 }
@@ -322,7 +325,9 @@ function TreeView({ tree, ctx, view }: { tree: WorkTree; ctx: Ctx; view: WorkMap
 }
 
 /** The filter row: All, Open, Started, Waiting on you, Failed, and a text box over keys and titles. */
-function FilterRow({ filter, onFilter }: { filter: TreeFilter; onFilter: (f: TreeFilter) => void }): ReactNode {
+function FilterRow({ filter, onFilter, textRef }: {
+  filter: TreeFilter; onFilter: (f: TreeFilter) => void; textRef: RefObject<HTMLInputElement | null>;
+}): ReactNode {
   return (
     <div className="pw-filter" role="group" aria-label={FILTER_LABEL}>
       <div className="pw-segments">
@@ -331,7 +336,7 @@ function FilterRow({ filter, onFilter }: { filter: TreeFilter; onFilter: (f: Tre
             onClick={() => onFilter({ ...filter, state: s })}>{FILTER_WORDS[s]}</Button>
         ))}
       </div>
-      <TextInput className="pw-filter-text" type="search" aria-label={FILTER_TEXT_LABEL} placeholder={FILTER_TEXT_LABEL}
+      <TextInput ref={textRef} className="pw-filter-text" type="search" aria-label={FILTER_TEXT_LABEL} placeholder={FILTER_TEXT_LABEL}
         value={filter.text} onChange={(ev) => onFilter({ ...filter, text: ev.target.value })} />
     </div>
   );
@@ -430,6 +435,7 @@ function Body({ slug, view, plan, readAt, runs, runHref, itemHref, epicHref }: {
   // The first started ticket is scrolled into view once on arrival (per programme), never again on a re-read.
   const scrolled = useRef<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (running === null || scrolled.current === slug) return;
     scrolled.current = slug;
@@ -451,15 +457,18 @@ function Body({ slug, view, plan, readAt, runs, runHref, itemHref, epicHref }: {
       {view.source === 'runs' && view.runs !== null && <RunsList runs={view.runs.items} ctx={ctx} />}
       {hasTree && (
         <div ref={treeRef}>
-          <FilterRow filter={filter} onFilter={setFilter} />
-          {shown.empty
-            ? (
-              <p className="pw-nomatch" role="status">
+          <FilterRow filter={filter} onFilter={setFilter} textRef={textRef} />
+          {/* The status region is mounted empty, so its words are announced when a filter matches nothing; Clear takes its
+              button away, so focus goes to the text box (review 4952 C7). */}
+          <p className="pw-nomatch" role="status">
+            {shown.empty && (
+              <>
                 {NOTHING_MATCHES}{' '}
-                <Button variant="ghost" size="fit" onClick={() => setFilter(NO_FILTER)}>{CLEAR_FILTER}</Button>
-              </p>
-            )
-            : <TreeView tree={shown.tree} ctx={ctx} view={view} />}
+                <Button variant="ghost" size="fit" onClick={() => { setFilter(NO_FILTER); textRef.current?.focus(); }}>{CLEAR_FILTER}</Button>
+              </>
+            )}
+          </p>
+          {!shown.empty && <TreeView tree={shown.tree} ctx={ctx} view={view} />}
         </div>
       )}
       {view.beforePlan !== null && <p className="wk-before">{beforePlanLine(view.beforePlan.runs)}</p>}
@@ -486,6 +495,8 @@ export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goal
       {goals(figures, doneWhenSourceOf(read))}
       {/* The documents slot: a later Docs reader panel (the programme's key specs and plans, collapsed) is drawn here. Empty in this wave. */}
       <div className="pw-docs-slot" data-slot="programme-documents" hidden />
+      {/* The tree's own heading, after the goals panel's, so a screen reader can jump to the work (review 4952 C7). */}
+      <h2 className="pw-work-head">{WORK_TITLE}</h2>
       {read.state === 'absent' && <p className="wk-note">{WORK_MAP_NEEDS_SERVER}</p>}
       {note !== null && <p className="wk-note wk-unreadable" role="alert">{note}</p>}
       {view !== null && card !== null && (

@@ -775,7 +775,9 @@ describe('the programme page: Runs', () => {
     const { find } = readersOf([]);
     const programmes = vi.fn(async () => ({ ok: true as const, programmes: [answerRow({ lifecycle: 'paused' } as Partial<ProgrammeRow>)], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }));
     const caps = vi.fn(async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never);
-    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={{ find, programmes }} caps={caps} />);
+    const claims = vi.fn(async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }));
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: runs({ id: 1 }) })} readers={{ find, programmes }} caps={caps}
+      tabReaders={{ claims, signals: async () => ({ ok: true, signals: { signals: { suite: { ok: false, why: 'unread' } } } }) as never }} />);
     expect(await screen.findByRole('button', { name: /^Resume programme / })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Pause programme / })).toBeNull();
     expect(document.querySelector('.ph-head .ph-state')?.textContent).toBe('Paused');
@@ -786,10 +788,20 @@ describe('the programme page: Runs', () => {
     fireEvent.click(document.querySelector('.ph-counter[data-counter="stalled"]')!);
     expect(selected()).toBe('runs');
     await waitFor(() => expect(caps).toHaveBeenCalled());
-    const asked = { programmes: programmes.mock.calls.length, caps: caps.mock.calls.length };
+    await waitFor(() => expect(claims).toHaveBeenCalled());
+    const goalsRead = vi.mocked(api.goals);
+    const planRead = vi.mocked(api.plan);
+    await waitFor(() => expect(goalsRead).toHaveBeenCalled());
+    const asked = { programmes: programmes.mock.calls.length, caps: caps.mock.calls.length, goals: goalsRead.mock.calls.length,
+      plan: planRead.mock.calls.length, find: find.mock.calls.length, claims: claims.mock.calls.length };
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(programmes.mock.calls.length).toBeGreaterThan(asked.programmes));
     await waitFor(() => expect(caps.mock.calls.length).toBeGreaterThan(asked.caps));
+    // The goals and the plan (wave 1's second review, F2), the closed runs, and the Runs & claims tab's claims (wave 235).
+    await waitFor(() => expect(goalsRead.mock.calls.length).toBeGreaterThan(asked.goals));
+    await waitFor(() => expect(planRead.mock.calls.length).toBeGreaterThan(asked.plan));
+    await waitFor(() => expect(find.mock.calls.length).toBeGreaterThan(asked.find));
+    await waitFor(() => expect(claims.mock.calls.length).toBeGreaterThan(asked.claims));
   });
 
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {

@@ -97,6 +97,7 @@
 .pw-map .pw-project,
 .pw-map .pw-waves,
 .pw-map .pw-sync,
+.pw-map .pw-carried,
 .pw-map .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
 /* The linked identifier is a TextLink and wears its own hook class, so the plain identifier's colour never lands on it
    over the component's utilities (the hook-class guard): it keeps the link's own colour. */
@@ -119,12 +120,9 @@
 .pw-map .pw-minibar { display: inline-block; inline-size: 4rem; block-size: 6px; border-radius: var(--r-full); overflow: hidden; background: var(--bg-raised); border: 1px solid var(--edge-subtle); }
 .pw-map .pw-minifill { display: block; block-size: 100%; background: var(--status-done); }
 
-/* A ticket row's inks, each naming the row it is drawn on (`.pw-ticket`, --bg-raised), so the gate measures them there: the
-   key, project, sync and identifier, the running mark, and the run pills' labels. */
-.pw-ticket .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.pw-ticket .pw-project,
-.pw-ticket .pw-sync,
-.pw-ticket .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+/* A ticket row's own inks, each naming the row it is drawn on (`.pw-ticket`, --bg-raised): the running mark and the run pills'
+   labels. Its key, project, sync and identifier take the map's rules above; the gate measures them on the row's ground, which
+   `.pw-ticket` paints (wave 1's second review, F8b). */
 .pw-ticket .pw-running { font: var(--weight-medium) var(--fs-2xs) var(--family-mono); color: var(--status-busy-text); }
 .pw-map .pw-ticket[data-running='true'] { border-color: var(--status-busy); }
 /* The run pills: stand-alone controls, the ghost anchor (`GHOST_ANCHOR`) at its own width and never under the 44 px floor on
@@ -159,3 +157,8 @@
 .pw-map .pw-segment[aria-pressed='true'] { background: var(--accent-tint); border-color: var(--accent); color: var(--ink-primary); font-weight: var(--weight-medium); }
 .pw-map .pw-filter-text { flex: 1 1 12rem; min-width: 0; }
 .pw-map .pw-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
+/* Mounted empty so its words are announced when they come (review 4952 C7); it takes no room until then. */
+.pw-map .pw-nomatch:empty { display: none; }
+/* The tree's heading, after the goals panel's: the panel heading's look (`.pv-card .pv-h`). */
+.pw-map .pw-work-head { margin: 0; font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; font-weight: var(--weight-medium); color: var(--ink-secondary); }
+.pw-map .pw-met-at { display: block; font-family: var(--family-mono); overflow-wrap: anywhere; }
