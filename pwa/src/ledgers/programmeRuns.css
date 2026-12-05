@@ -20,7 +20,8 @@
 .prc-cells,
 .prc-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .prc-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.prc-value { display: contents; }
+/* The value is a box of its own (never `display: contents`), so it carries the cell's title and can be measured. */
+.prc-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
 /* The small label a stacked cell carries; the header row names the columns instead once the panel is wide. */
 .prc-runs .prc-label { flex: 0 0 7rem; font-size: var(--fs-2xs); color: var(--ink-secondary); }
 .prc-runs .prc-header { display: none; font-size: var(--fs-2xs); color: var(--ink-secondary); padding-inline: var(--sp-2); }
@@ -38,9 +39,9 @@
 .prc-runs .prc-copied:empty { display: none; }
 
 /* The notes line: today's row facts that are not columns, quiet, wrapping under the cells. */
-.prc-notes { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); min-width: 0; font-size: var(--fs-2xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.prc-notes .prc-warn,
-.prc-notes .prc-seen[data-quiet='true'] { color: var(--status-attention-text); }
+.prc-runs .prc-notes { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); min-width: 0; font-size: var(--fs-2xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.prc-runs .prc-notes .prc-warn,
+.prc-runs .prc-notes .prc-seen[data-quiet='true'] { color: var(--status-attention-text); }
 .prc-row .prc-abandon { justify-self: start; }
 
 @container prc-runs (min-width: 64rem) {
@@ -56,7 +57,8 @@
 .prc-finished { display: grid; gap: var(--sp-1); min-width: 0; }
 .prc-finished .prc-fold,
 .prc-finished .prc-more { justify-self: start; }
-.prc-failed { margin: 0; color: var(--status-dead-text); overflow-wrap: anywhere; }
+.prc-runs .prc-failed,
+.prc-claims .prc-failed { margin: 0; color: var(--status-dead-text); overflow-wrap: anywhere; }
 
 /* A claim: its number, state and lease; its paths and project; its run, holder and intent; Break on an active one. */
 .prc-claim { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--edge-subtle); border-radius: var(--r-md); font-size: var(--fs-xs); }

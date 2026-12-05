@@ -100,11 +100,12 @@ for (const width of WIDTHS) {
             await page.goto(`${server!.origin}/programmes/prog-a`);
             await expectStampedTheme(page, theme);
             await page.getByRole('tab', { name: /^Runs & claims/ }).click();
-            await page.locator('[data-testid="programme-runs"] li.run-row').first().waitFor({ timeout: 30_000 });
+            // Since wave 235 the Runs section is the tab's table: live rows `li.prc-row`, closed ones in the Finished fold.
+            await page.locator('[data-testid="programme-runs"] li.prc-row').first().waitFor({ timeout: 30_000 });
             await page.locator('[data-testid="programme-facts"] .pv-resume').waitFor({ timeout: 30_000 });
-            await page.locator('[data-fold="closed"] .programme-fold-toggle').waitFor({ timeout: 30_000 });
-            await page.locator('[data-fold="closed"] .programme-fold-toggle').click();
-            await page.locator('[data-fold="closed"] .rf-row').first().waitFor({ timeout: 30_000 });
+            await page.locator('[data-testid="programme-runs"] .prc-fold').waitFor({ timeout: 30_000 });
+            await page.locator('[data-testid="programme-runs"] .prc-fold').click();
+            await page.locator('[data-testid="programme-runs"] .prc-fold-body li.prc-row').first().waitFor({ timeout: 30_000 });
             const m = await page.evaluate(() => {
               const probe = document.createElement('div');
               probe.style.cssText = 'position:absolute;visibility:hidden;min-height:var(--tap-min);width:1px';
@@ -112,11 +113,11 @@ for (const width of WIDTHS) {
               const tap = probe.getBoundingClientRect().height;
               probe.remove();
               const box = (sel: string): DOMRect => document.querySelector(sel)!.getBoundingClientRect();
-              const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.run-row, [data-testid="programme-runs"] .rf-row')]
+              const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.prc-row')]
                 .map((li) => ({ overflow: li.scrollWidth - li.clientWidth, right: li.getBoundingClientRect().right, left: li.getBoundingClientRect().left }));
               // D-8285: each heartbeat inside its own row's box, its word whole.
-              const seen = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.run-row .run-seen')].map((el) => {
-                const row = el.closest('li.run-row')!.getBoundingClientRect();
+              const seen = [...document.querySelectorAll<HTMLElement>('[data-testid="programme-runs"] li.prc-row .prc-seen')].map((el) => {
+                const row = el.closest('li.prc-row')!.getBoundingClientRect();
                 const r = el.getBoundingClientRect();
                 return { text: el.textContent ?? '', quiet: el.dataset['quiet'], inside: r.left >= row.left - 1 && r.right <= row.right + 1 };
               });
@@ -126,7 +127,7 @@ for (const width of WIDTHS) {
                 .map((el) => el.getBoundingClientRect().right).filter((r) => r > innerWidth + 1);
               return {
                 tap, vw: innerWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, rows,
-                resume: box('[data-testid="programme-facts"] .pv-resume').height, fold: box('[data-fold="closed"] .programme-fold-toggle').height,
+                resume: box('[data-testid="programme-facts"] .pv-resume').height, fold: box('[data-testid="programme-runs"] .prc-fold').height,
                 counters: heights('.ph-counter'), tabs: heights('[role="tab"]'), refresh: box('.ph-refresh').height,
                 order: { headB: head.bottom, tabsT: tabs.top, tabsB: tabs.bottom, panelT: panel.top }, wide,
                 rowCount: rows.length, seen,
@@ -143,7 +144,7 @@ for (const width of WIDTHS) {
             expect(m.seen.find((x) => x.quiet === 'true')?.text).toBe('last seen 3h ago · quiet');
             for (const x of m.seen) expect(x.inside, `${x.text} inside its row`).toBe(true);
             expect(m.resume, 'Resume at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
-            expect(m.fold, 'the closed waves fold at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
+            expect(m.fold, 'the Finished fold at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);
             // The header, then the tabs, then the one panel, each inside the window; every control at the tap floor.
             expect(m.counters, 'the four counters').toHaveLength(4);
             for (const h of [...m.counters, ...m.tabs, m.refresh]) expect(h, 'a header control or tab at the tap floor').toBeGreaterThanOrEqual(m.tap - 1);

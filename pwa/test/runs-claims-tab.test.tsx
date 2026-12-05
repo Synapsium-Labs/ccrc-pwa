@@ -180,7 +180,7 @@ describe('the Runs panel', () => {
     expect(row.querySelector('[data-col="rounds"]')!.textContent).toContain('1 of 3 rounds');
     expect(row.querySelector('[data-col="items"]')!.textContent).toContain('1/3');
     expect(row.querySelector('[data-col="last"]')!.textContent).toContain('4m ago');
-    expect(row.querySelector('[data-col="last"]')!.getAttribute('title')).not.toBeNull();
+    expect(row.querySelector('[data-col="last"] .prc-value')!.getAttribute('title')).not.toBeNull();
     await waitFor(() => expect(row.querySelector('[data-col="suite"]')!.textContent).toContain('suite green'));
     for (const cell of row.querySelectorAll('.prc-cell')) expect(cell.querySelector('.sr-only')!.textContent).toMatch(/: $/);
   });
@@ -323,10 +323,10 @@ describe('the tab\'s stylesheet', () => {
   });
 
   it('never scrolls sideways: every track may shrink and every word wraps', () => {
-    for (const sel of ['.prc-tab', '.prc-row', '.prc-cells', '.prc-cell', '.prc-notes', '.prc-claim', '.prc-claim-paths']) {
+    for (const sel of ['.prc-tab', '.prc-row', '.prc-cells', '.prc-cell', '.prc-runs .prc-notes', '.prc-claim', '.prc-claim-paths']) {
       expect(effectiveValue(css, sel, 'min-width'), sel).toBe('0');
     }
-    for (const sel of ['.prc-cell', '.prc-notes', '.prc-claims .prc-path', '.prc-runs .prc-sha']) {
+    for (const sel of ['.prc-cell', '.prc-runs .prc-notes', '.prc-claims .prc-path', '.prc-runs .prc-sha']) {
       expect(effectiveValue(css, sel, 'overflow-wrap'), sel).toBe('anywhere');
     }
     expect(css).toMatch(/@container prc-runs \(min-width: 64rem\)\s*\{[^@]*\.prc-runs \.prc-header\s*\{\s*display:\s*grid/);

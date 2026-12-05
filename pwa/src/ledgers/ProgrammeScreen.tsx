@@ -292,6 +292,8 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   const cap = useCap(epoch, caps ?? readCaps);
   const { reload: reloadRuns } = runsView;
   const refresh = useCallback(() => { reread(); reloadRuns(); setEpoch((n) => n + 1); }, [reread, reloadRuns]);
+  // One link maker per programme, so the Runs table's memoised rows are not drawn again on every render of the screen.
+  const epicHrefOf = useCallback((key: string) => epicPath(slug, key), [slug]);
   // The plan is read again when one of this programme's runs or items moves (the frames' own rows, never a second poll), or on Refresh.
   const work = useWorkRead(slug, `${planKey(slug, heard, view)}#${epoch}`);
   const runFacts = useMemo(() => runFactsOf(slug, heard), [slug, heard]);
@@ -342,7 +344,7 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
           )}
           {tab === 'runs' && (
             <RunsClaimsTab view={runsView} work={work} sessions={fleetSessions} fleetFrameSeen={fleetFrameSeen} runsHeard={runs !== null}
-              quietMs={stallQuietMs} epicHref={(key) => epicPath(slug, key)} epoch={epoch} {...(tabReaders === undefined ? {} : { readers: tabReaders })}>
+              quietMs={stallQuietMs} epicHref={epicHrefOf} epoch={epoch} {...(tabReaders === undefined ? {} : { readers: tabReaders })}>
               <StoredSecretsSection slug={slug} secrets={stored.secrets} now={now} onRemoved={stored.reread}
                 removeSecret={secrets?.remove ?? removeStoredSecret}
                 {...(secrets?.stepUpDeps === undefined ? {} : { stepUpDeps: secrets.stepUpDeps })} />

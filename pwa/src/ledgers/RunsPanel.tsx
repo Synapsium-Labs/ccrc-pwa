@@ -11,9 +11,9 @@
 //
 // FINISHED. Closed runs fold below, 20 rows drawn at a time; Show more draws 20 more, and reads `find`'s next page when the drawn
 // rows reach the end of what is held. A failed read keeps today's sentence and its Try again, under Finished.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, cn, useNow } from '@overlord/ui';
-import { graphReadCount, unmeasuredFields, type FleetSession, type RunSummary } from '../../../shared/api';
+import { graphReadCount, unmeasuredFields, type FleetSession, type RunHit, type RunSummary } from '../../../shared/api';
 import { AbandonSheet, abandonChildOf } from '../fleet/AbandonSheet';
 import { GraphChip, LastSpawnChip, UnmeasuredChip } from '../fleet/chips';
 import { closedLine } from '../fleet/closeWords';
@@ -32,7 +32,7 @@ import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { runPath } from '../lib/routes';
 import { isStuckRun } from '../screens/StuckBand';
 import type { ClosedRead } from './ProgrammeRuns';
-import { runRowFacts, runsTableOf, type RowFacts, type RunTicket, type TableRow } from './runsTable';
+import { runRowFacts, runsTableOf, type RowFacts, type RunTicket, type SuiteRead, type TableRow } from './runsTable';
 import {
   ABSENT, CLOSED_FAILED, CLOSED_TIP_TITLE, COPIED_WORD, COPY_WORD, HANDOFF_TITLE, NO_HANDOFF, NO_RUN_OPEN, NO_TICKET_TITLE,
   RUNS_HEADING, RUN_COLUMNS, TRY_AGAIN, agoWords, copyLabel, finishedHeading, handoffWords, openRunLabel, reviewsWords, showMoreWords,
@@ -44,10 +44,10 @@ import { exactWhen } from './workTreeWords';
  *  to a screen reader at every width. */
 function Cell({ col, label, title, children }: { col: string; label: string; title?: string | null; children: ReactNode }): ReactNode {
   return (
-    <span className="prc-cell" data-col={col} title={title ?? undefined}>
+    <span className="prc-cell" data-col={col}>
       <span className="prc-label" aria-hidden="true">{label}</span>
       <span className="sr-only">{`${label}: `}</span>
-      <span className="prc-value">{children}</span>
+      <span className="prc-value" title={title ?? undefined}>{children}</span>
     </span>
   );
 }
@@ -142,11 +142,17 @@ function Notes({ row, session, nowMs, quietMs, facts }: {
   );
 }
 
-function Row({ entry, nowMs, quietMs, sessions, tickets, suites, epicHref, onAbandon }: {
+const NO_SUITES: ReadonlyMap<number, SuiteRead> = new Map();
+const NO_HITS: readonly RunHit[] = [];
+
+/** One row, memoised: a row is drawn again only when its own run, its own suite or the clock moves, so a suite read that settles,
+ *  or a Show more, never draws the other rows again (measured: each Show more redrew every drawn row once per settled read). */
+const Row = memo(function Row({ entry, nowMs, quietMs, sessions, tickets, suite, epicHref, onAbandon }: {
   entry: TableRow; nowMs: number; quietMs: number | null; sessions: ReadonlyMap<string, FleetSession>;
-  tickets: ReadonlyMap<number, readonly RunTicket[]>; suites: Parameters<typeof runRowFacts>[1]['suites'];
+  tickets: ReadonlyMap<number, readonly RunTicket[]>; suite: SuiteRead | undefined;
   epicHref: (key: string) => string; onAbandon: (run: RunSummary) => void;
 }): ReactNode {
+  const suites = suite === undefined ? NO_SUITES : new Map([[entry.row.run.id, suite]]);
   const f = runRowFacts(entry.row, { tickets, suites, now: nowMs });
   const run = entry.row.live ? entry.row.run : null;
   const session = run === null ? null : workerOf(run, sessions);
@@ -192,7 +198,7 @@ function Row({ entry, nowMs, quietMs, sessions, tickets, suites, epicHref, onAba
       )}
     </li>
   );
-}
+});
 
 const Header = (): ReactNode => (
   <div className="prc-header" aria-hidden="true">
@@ -221,13 +227,14 @@ export function RunsPanel({
   open, closed, retryClosed, moreClosed, sessions, fleetFrameSeen, runsHeard, quietMs, tickets, epicHref, epoch, onReload, readSignals,
 }: RunsPanelProps): ReactNode {
   const nowMs = useNow(anyDispatchPending(open) ? 1_000 : 30_000);
-  const table = runsTableOf(open, closed.kind === 'ok' ? closed.runs : []);
+  const closedRuns = closed.kind === 'ok' ? closed.runs : NO_HITS;
+  const table = useMemo(() => runsTableOf(open, closedRuns), [open, closedRuns]);
   const [finishedOpen, setFinishedOpen] = useState<boolean | null>(null);
   const isOpen = finishedOpen ?? table.finishedStartsOpen;
   const [shown, setShown] = useState(FINISHED_FOLD);
   const drawnFinished = isOpen ? table.finished.slice(0, shown) : [];
   const [target, setTarget] = useState<RunSummary | null>(null);
-  const byId = new Map(sessions.map((s) => [s.id, s] as const));
+  const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s] as const)), [sessions]);
   const keep = useRef(onReload);
   keep.current = onReload;
   const foldId = useId();
@@ -249,7 +256,7 @@ export function RunsPanel({
   const targetWorker = target === null ? undefined : workerOf(target, byId) ?? undefined;
   const targetPresence = target === null ? 'unknown' : coordinatorPresence(target.claimedBy, coordinatorOf(target, byId), fleetFrameSeen);
   const row = (e: TableRow): ReactNode => (
-    <Row key={e.row.run.id} entry={e} nowMs={nowMs} quietMs={quietMs} sessions={byId} tickets={tickets} suites={suites}
+    <Row key={e.row.run.id} entry={e} nowMs={nowMs} quietMs={quietMs} sessions={byId} tickets={tickets} suite={suites.get(e.row.run.id)}
       epicHref={epicHref} onAbandon={setTarget} />
   );
   const finishedCount = held === null ? 0 : held.runs.length;
