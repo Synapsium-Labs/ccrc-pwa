@@ -7,6 +7,7 @@
 import { isSessionIdShape } from './api.js';
 import type { PoolSet } from './poolset.js';
 import type { ActorWire } from './overlord-identity.js';
+import { isConsentLaneList, type ConsentLane } from './overlord-consent.js';
 
 /** The model classes the operator may choose for the Overlord (C45). */
 export const OVERLORD_MODEL_CLASSES = ['fable', 'opus'] as const;
@@ -91,8 +92,10 @@ export type SetPlacement =
   | { readonly kind: 'none'; readonly set: PoolSet }
   | { readonly kind: 'unmeasurable' };
 
-/** Start the Overlord's body. */
-export interface DesignateBody { readonly model: OverlordModelClass; readonly accountPools: PoolSet }
+/** Start the Overlord's body. `lanes` (auto-start PR 4, D-9429): the lanes Start now's form ticked under "Set these live too",
+ *  in canonical form; present, the door records the start consent `on` with the body's class, set and these lanes once the body
+ *  is made; absent (an older bundle, or a server that serves no consent), it records nothing. */
+export interface DesignateBody { readonly model: OverlordModelClass; readonly accountPools: PoolSet; readonly lanes?: readonly ConsentLane[] }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -114,14 +117,20 @@ export function parseOverlordModel(v: unknown): OverlordModelClass | null {
   return typeof v === 'string' && (OVERLORD_MODEL_CLASSES as readonly string[]).includes(v) ? (v as OverlordModelClass) : null;
 }
 
-/** The designate door's body: `{model, accountPools}` and no other key; anything else is `null` (400 `bad-request`). */
+/** The designate door's body: `{model, accountPools}`, with an optional `lanes` in canonical form (`isConsentLaneList`: consent
+ *  lanes, sorted, none twice), and no other key; anything else is `null` (400 `bad-request`). An absent `lanes` stays absent,
+ *  never `[]`: the two mean "record nothing" and "record the consent with no lane". */
 export function parseDesignateBody(v: unknown): DesignateBody | null {
   if (!isRecord(v)) return null;
   const keys = Object.keys(v);
-  if (keys.length !== 2 || !keys.includes('model') || !keys.includes('accountPools')) return null;
+  const withLanes = keys.includes('lanes');
+  if (keys.length !== (withLanes ? 3 : 2) || !keys.includes('model') || !keys.includes('accountPools')) return null;
   const model = parseOverlordModel(v['model']);
   const accountPools = parseAccountPools(v['accountPools']);
-  return model === null || accountPools === null ? null : { model, accountPools };
+  if (model === null || accountPools === null) return null;
+  if (!withLanes) return { model, accountPools };
+  const lanes = v['lanes'];
+  return isConsentLaneList(lanes) ? { model, accountPools, lanes: [...lanes] } : null;
 }
 
 /** The model class Settings door's body (plan Task 8): `{model}` and no other key; anything else is `null` (400). */

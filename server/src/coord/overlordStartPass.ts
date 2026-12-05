@@ -7,8 +7,11 @@
 // identity port mints after re-reading the consent, through the doors' own writers and steps: `start` the designate door's
 // pending row and `createBody`, `rebind` the rebind door's pending row (never forced) and `createBody`, `restart` the Restart
 // door's `restartBody` (which never stops a live or unmeasured body, C87), and `arm` each ticked lane under the consent
-// (`armLaneUnderConsent`). Every writer re-reads the consent in its own transaction and refuses a consent that moved; a restart's
-// answer is then written by the lane's own writer (`CoordStore.recordRestartOutcome`, review 4992 F1). The item a stop raises
+// (`armLaneUnderConsent`). The start, rebind and arm writers re-read the consent in their own transactions and refuse a consent
+// that moved. A restart's re-check is the intent write (its consent key, compared in that transaction) and the coordination
+// serialiser this pass holds, so no consent door runs between them: `restartBody`'s own writers re-read none (review 5013 S5).
+// A restart's answer is then written by the lane's own writer, which compares the key again
+// (`CoordStore.recordRestartOutcome`, review 4992 F1). The item a stop raises
 // carries the watcher's item reach, so it pushes once (review 4992 F3). It decides nothing itself: the deciders are the L1
 // functions it asks.
 import { OVERLORD_PROJECT, type OverlordModelClass } from '../../../shared/overlord-designation.js';
@@ -153,8 +156,9 @@ export function startPassOf(d: StartPassDeps): (itemReach?: ItemReachOf) => Prom
   });
 
   /** The act on the second decision, under the consent actor (C83): minted now, after a fresh read of the consent, and null when
-   *  the consent no longer reads `on` or the authority guard is not coherent. Each writer below re-reads the consent again in its
-   *  own transaction. A refused start, rebind or restart acts on nothing further; an arm goes on to its other lanes, each decided
+   *  the consent no longer reads `on` or the authority guard is not coherent. The start, rebind and arm writers below re-read the
+   *  consent again in their own transactions; a restart is held by the intent write and the serialiser (review 5013 S5). A refused
+   *  start, rebind or restart acts on nothing further; an arm goes on to its other lanes, each decided
    *  again by its own writer. A restart's answer, ok or not, is then written through the lane's writer (review 4992 F1). */
   async function act(v: AutoStartAct, i: {
     readonly newId: string; readonly slug: string; readonly now: number; readonly consentSeen: string;

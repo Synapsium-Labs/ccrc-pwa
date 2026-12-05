@@ -181,6 +181,12 @@ export const QUIZ_BOOTSTRAP = Object.freeze({ ci: 95, method: 'percentile', B: 1
 
 /** How many hex characters of a pending run's report sha the card shows, and `ccrc quiz-record` prints (review 2442 F1). */
 export const QUIZ_SHA_PREFIX = 12;
+
+/** The weekly unattended run's slots (`deploy/systemd/ccd-quiz-weekly.timer`, `OnCalendar=*-*-* 00/6:17:00 UTC`): four a day,
+ *  at these UTC hours and this minute. The console says the next one while the start lane waits for the first baseline
+ *  (Overlord spec C85; auto-start PR 4, D-9431). `census-w8/cadence.test.ts` holds them equal to the timer's line. */
+export const QUIZ_SLOT_HOURS_UTC: readonly number[] = Object.freeze([0, 6, 12, 18]);
+export const QUIZ_SLOT_MINUTE = 17;
 /** One pending replay quiz run, as the card shows it (plan §6): which run (its id, when it was recorded, the start of its
  *  report's sha and the verb's trace), when the arms ran, the score and its interval, the questions, families and counts. The
  *  operator matches the sha prefix with what `report` and `ccrc quiz-record` printed, then confirms or discards it there. */

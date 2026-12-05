@@ -48,3 +48,50 @@ export type ConsentDoorBody =
   }
   | { readonly state: 'off' }
   | { readonly tryAgain: true };
+
+/** An account set as the consent's wire spells it (`PoolSet`'s shape). */
+export interface ConsentPoolsWire { readonly pools: readonly string[]; readonly untagged: boolean }
+
+/** One confirmed record's values as the console reads them: the server's `ConsentValues` without its `opKey`, which stays on
+ *  the server (auto-start PR 4, D-9424). */
+export interface ConsentValuesWire {
+  readonly model: 'opus' | 'fable';
+  readonly accountPools: ConsentPoolsWire;
+  readonly lanes: readonly ConsentLane[];
+}
+
+/** The consent's read on the wire, one arm per read word. `tryAgainPending` is true while the operator's Try again waits for the
+ *  lane to consume it. `unmeasured` carries the reader's detail and is never folded into a wait or into `off`. */
+export type ConsentWire =
+  | { readonly word: 'on'; readonly values: ConsentValuesWire; readonly tryAgainPending: boolean }
+  | { readonly word: 'off'; readonly values: ConsentValuesWire }
+  | { readonly word: 'unconfirmed'; readonly why: 'never' }
+  | { readonly word: 'unconfirmed'; readonly why: 'held'; readonly values: ConsentValuesWire }
+  | { readonly word: 'unmeasured'; readonly detail: string };
+
+/** What the product proposes on the confirm (C84): `opus`, and every pool that holds a counted account, with untagged accounts
+ *  only where no pool is tagged (D-9428). */
+export interface ConsentProposal { readonly model: 'opus'; readonly accountPools: ConsentPoolsWire }
+
+/** The class and set a start will use (review 4869 R1, C83): the row's once a designate has gone live (`row`), else the
+ *  consent's while it reads `on` or `held` (`consent`), else the proposal (`proposal`). */
+export interface ConsentStartsWith {
+  readonly model: 'opus' | 'fable';
+  readonly accountPools: ConsentPoolsWire;
+  readonly from: 'row' | 'consent' | 'proposal';
+}
+
+/** The designation read's `consent` field (`GET /api/overlord/designation`, both arms; D-9424). Additive: an older server sends
+ *  none, and a reader treats that as "not served". `proposal` is null when the account facts could not be read; `startsWith`
+ *  is null when nothing is known. */
+export interface ConsentAnswer {
+  readonly read: ConsentWire;
+  readonly proposal: ConsentProposal | null;
+  readonly startsWith: ConsentStartsWith | null;
+}
+
+/** What Start now's answer says of the consent it records (D-9292, D-9429): recorded, or refused with the writer's word and
+ *  detail while the start stands. Absent when the body carried no `lanes`. */
+export type StartNowConsent =
+  | { readonly recorded: true }
+  | { readonly recorded: false; readonly word: string; readonly detail: string };
