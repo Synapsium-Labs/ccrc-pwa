@@ -641,10 +641,11 @@ what backup and restore do with it, and your control over it, with every word a 
 | Where it lives | Two tables in `coord.db`, `docs_page_memory_pages` and `docs_page_memory` | `coord.db` is already where the Docs settings and the section comments live, with migrations that refuse to start rather than open empty, and with the backup every update takes. A separate database file would need its own migrations, backup and restore |
 | The one writer | `server/src/coord/pageMemoryStore.ts`, L3: functions taking the store's `DatabaseSync` by argument, synchronous, as `docCommentsStore.ts` is. No route or lane holds the handle | One writer per fact (architecture spec) |
 | The decisions | `server/src/coord/pageMemoryPolicy.ts`, L1: the key and value grammar, the limits, and a batch's verdict key by key (§6.3) | Decide in L1, act in L4 |
-| The doors | `server/src/coord/pageMemoryRoutes.ts`, L4, registered from `server.ts` as the comment reader doors are. The folder twins depend on the docs plugin's folder reader, the read its folder doors make (§5.1) | Delivery only |
+| The doors | `server/src/coord/pageMemoryRoutes.ts`, L4, registered from `server.ts` inside the docs plugin's scope, so the docs request and response policies apply to all eight (amended 2026-12-05: registered inside the docs plugin's scope rather than beside the comment reader doors; plan wave 100, the coordinator's ruling on review 5044's F1). The folder twins depend on the docs plugin's folder reader, the read its folder doors make (§5.1) | Delivery only; the docs plugin's provenance and response policy, which every `/api/docs` route carries |
 | The vocabulary | `shared/pageMemory.ts`, L0: wire types, refusal words, limits, shared by the server, the console and the frame's helper | One definition of each limit |
 
-**The tables** (one migration takes the next free slot, measured at build time; today `main` holds 158 entries). Two new
+**The tables** (one migration takes the next free slot, measured at build time; `main` holds 159 entries on 2026-12-05,
+amended from 158; plan wave 100, review 5044). Two new
 tables, so an older build that opens a newer file takes the migration rule's read-as-is path and never names them.
 
 `docs_page_memory_pages`, one row per page that has ever kept something:
@@ -690,12 +691,23 @@ token. The census reads `pageMemoryRoutes.ts` as a lane source of its own and ke
 directions, as `DOC_COMMENT_READER_DOORS` is; they join the GET
 masking inventory, and neither `SESSION_ONLY` nor the lane totals.
 
-**Who can reach them.** Armed, only the signed-in console: the session cookie and, for a write, the gate's origin check.
+**The docs wall** (amended 2026-12-05; plan wave 100, the coordinator's ruling on review 5044's F1). The eight doors are
+registered inside the docs plugin's scope, so the plugin's request policy and response policy apply to them as to every
+`/api/docs` route: a navigation, a request from another site (`Sec-Fetch-Site` other than `same-origin`) and a request
+without the docs marker header are refused `foreign-request` before a door's own logic runs, armed or dark, and a body
+the server refuses, one over the body limit included, is answered as the plugin answers it (`bad-query`). The
+`/api/docs` census case admits `pageMemoryRoutes.ts` for these doors' path prefix only, and a test proves the wall on
+every door by its behaviour.
+
+**Who can reach them.** Armed, only the signed-in console: the session cookie, the docs plugin's provenance check (no
+navigation, no other site, the marker), and, for a write, the gate's origin check.
 **While sign-in is dark**, the console is open to whoever reaches it, and these doors are too: any process that can
-reach the server, a session on the server box included, can read every project page's values and write any page's key,
-the default view's included, and what it writes then sits in that page's seed. That is no wider than a dark console
-already is (session reads and prompts are open the same way), and arming sign-in closes it. Settings says it on the
-card while dark (§6.5).
+reach the server and sends the marker, a session on the server box included, can read every project page's values and
+write any page's key, the default view's included, and what it writes then sits in that page's seed. The provenance
+check still refuses a browser page on another site and a navigation, so a dark console's doors are not reachable from
+another site's page; it does not stop a process that sets the headers itself (amended 2026-12-05; plan wave 100, review
+5044's F1). That is no wider than a dark console already is (session reads and prompts are open the same way), and
+arming sign-in closes it. Settings says it on the card while dark (§6.5).
 
 ### 6.3 How a batch is answered
 
@@ -766,9 +778,11 @@ The second line is there whenever the page's scripts run with its memory (a seed
 whose port is open), so the way out of §1.3 is
 said where you use the page, not only in the authors' page; M2 tests both lines' words. Run scripts itself has no
 confirmation today, and this design adds none. From wave TW, a shorter form of the second line, "Its scripts can send
-what this page shows to a host they name.", shows in the same place on every opening whose scripts run and that has no
-memory port; where a port is open, the second line above stands in its place, never beside it (amended 2026-12-05;
-plan wave 100, the coordinator's ruling on wave TW).
+what this page shows to a host they name.", shows in the same place on every opening whose scripts run and that has
+neither a seed nor a memory port; where there is a seed or a port, the second line above stands in its place, never
+beside it. Both show only inline, where scripts can run, and only while a frame is drawn (amended 2026-12-05; plan wave
+100, the coordinator's ruling on wave TW, corrected the same day on review 5044's F3 and F10 to key the swap as the
+second line itself is keyed, on a seed or a port).
 
 Clear asks: "Clear what this page remembers? It forgets 12 things on every device. This cannot be undone." with
 **Clear** and **Keep**. After it the page reloads empty; the page's epoch is raised, so a copy still open in another tab

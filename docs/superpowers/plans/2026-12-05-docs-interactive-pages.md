@@ -10,16 +10,20 @@ the specs show about what a scripted page can send out become true.
 
 **Architecture:** Five waves, seven pull requests (§ "Waves, order and boxes").
 - **LIB, the libraries,** in two parts. LIB-1 ships the list, its pinned digests, the lazy chunks, the planner's
-  substitution, the three.js policy builder, the notices file and the service worker's rules. LIB-2 adds the two new
-  terms to the frame's character cap and measures render time at the worst case against the budget this plan states.
+  substitution, the three.js policy builder, the notices file and the service worker's rules. LIB-2, after M2a, adds
+  the two new terms to the frame's character cap, each derived from what it bounds (the listed files from LIB-1's
+  table; the seed and the helper from the writer M2a ships), and measures render time at the worst case against the
+  budget this plan states.
 - **M1, the store:** the L0 vocabulary `shared/pageMemory.ts`, one migration with two tables, the one writer
-  `server/src/coord/pageMemoryStore.ts`, the decider `pageMemoryPolicy.ts` and eight doors in `pageMemoryRoutes.ts`.
-  It ships dark: nothing calls it.
+  `server/src/coord/pageMemoryStore.ts`, the decider `pageMemoryPolicy.ts` and eight doors in `pageMemoryRoutes.ts`,
+  registered inside the docs plugin's scope so the docs request and response policies apply to them. It ships dark:
+  nothing calls it.
 - **TW, true words:** the specs and the console say what the design measured, that a running page can open a peer
   connection to a host it names. It changes no mechanism.
 - **M2, the crossing,** in two parts. M2a builds the wire decider, the port worker, the port owner and the frame's
-  helper with its `localStorage` face, mounted only by tests. M2b wires them into the walls view: the page key and its
-  checks, the seed, the outside-host rule, the bar under the page, the Settings card and the focus check.
+  helper with its `localStorage` face and the seed writer, mounted only by tests. M2b wires them into the walls view:
+  the helper on every scripted opening, the page key and its checks, the seed, the outside-host rule, the bar under the
+  page, the Settings card and the focus check.
 - **AP, the authors' page and acceptance:** `docs/conventions/interactive-pages.md` and the lab rows IP-L1 to IP-L5.
 
 **Tech Stack:** TypeScript; React 19; Vite and vite-plugin-pwa (workbox); Fastify; `node:sqlite` `coord.db`; vitest,
@@ -50,16 +54,17 @@ decision is the design's.
 
   | Ring | New file | Wave |
   |---|---|---|
-  | L0 | `shared/pageMemory.ts`: limits, refusal words, wire types, view and scope spellings; imports nothing | M1 |
+  | L0 | `shared/pageMemory.ts`: limits, refusal words, wire types, the seed's type, view and scope spellings; imports only `shared/refusal.ts` (for `isPageMemoryWord`), as `shared/docComments.ts` does: L0 may import L0 | M1 |
   | L1 | `server/src/coord/pageMemoryPolicy.ts`: key and value grammar, the batch verdict, the place check; no I/O, no clock | M1 |
   | L3 | `server/src/coord/pageMemoryStore.ts`: the one writer of both tables; functions over `DatabaseSync` by argument | M1 |
-  | L4 | `server/src/coord/pageMemoryRoutes.ts`: the eight doors; registered from `server/src/server.ts#buildServer` | M1 |
+  | L4 | `server/src/coord/pageMemoryRoutes.ts`: the eight doors; registered from `server/src/server.ts#buildServer` inside the docs plugin's scope (the `app.register` block that calls `installDocsRequestPolicy` and `installDocsResponsePolicy`) | M1 |
   | L1 | `pwa/src/docs/mockup/libraries.ts`: the list as a table (library, version, file, kind, import-map name, bytes, SHA-256) and the address matcher | LIB-1 |
-  | L3 | `pwa/src/docs/mockup/libraryAssets.ts`: one literal `import('…?raw')` per listed file, as `pwa/src/docs/reader/assets.ts` does; declares L3 in its header | LIB-1 |
-  | L1 | `pwa/src/docs/mockup/memoryWire.ts`: grammar, size and shape checks, `too-fast`, the drop count, coalescing, the body-limit cut, answer sorting, verdicts back to each `n` | M2a |
+  | L3 | `pwa/src/docs/mockup/libraryAssets.ts`: one literal `import('…?raw')` per listed file, as `pwa/src/docs/reader/assets.ts` does, and the read of Mermaid's digest from the reader library's manifest; declares L3 in its header | LIB-1 |
+  | L1 | `pwa/src/docs/mockup/frameCap.ts`: `MOCKUP_MAX_SRCDOC_CHARS`, moved here from `policy.ts` so it can import the helper's term without an import cycle (LIB.7) | LIB-2 |
+  | L1 | `pwa/src/docs/mockup/memoryWire.ts`: grammar, size and shape checks, `too-fast`, the drop count, coalescing, the body-limit cut, answer sorting, verdicts back to each `n`; the types `MemoryOpening`, `PageMemoryTarget`, `FrameOp`, `RateWindow` | M2a |
   | L4 | `pwa/src/docs/mockup/memoryPortWorker.ts`: the worker entry; declares L4 in its header (design §10 item 2) | M2a |
   | L4 | `pwa/src/docs/mockup/memoryPort.ts`: the channel, the worker's life, the 500 ms timer, one batch in flight, the retry, batch ids | M2a |
-  | L1 | `pwa/src/docs/mockup/memoryHelper.ts`: the frame's helper and `localStorage` face as script text, built as `pwa/src/docs/mockup/shim.ts` is (design §10 item 10) | M2a |
+  | L1 | `pwa/src/docs/mockup/memoryHelper.ts`: the frame's helper and `localStorage` face as script text, built as `pwa/src/docs/mockup/shim.ts` is (design §10 item 10), the seed writer, and the frame-text term they add (`MEMORY_FRAME_MAX_CHARS`) | M2a |
   | L1 | `pwa/src/docs/mockup/memoryPlace.ts`: the page key and whether an opening gets memory, from the route and the reads (design §5) | M2b |
   | L1 | `pwa/src/docs/mockup/memoryWords.ts`: every sentence of the crossing and the card | M2b |
   | L4 | `pwa/src/screens/settings/PagesThatRememberSection.tsx`: the Settings card | M2b |
@@ -71,8 +76,12 @@ decision is the design's.
 - **Run scripts is never remembered** (base spec §5.6.5, M5.14; the operator's Q2). No wave stores the choice.
 - **Every limit is defined once,** in `shared/pageMemory.ts`, and derived where the design derives it (§4.2): the
   message limit from the value, key and envelope limits; the rate ceiling from the key limit. No second literal anywhere.
-- **Refusals** answer through `server/src/refuse.ts#refuseRoute`, with their words declared once in `shared/refusal.ts`
-  (`PAGE_MEMORY_REFUSALS`, statuses beside them) and the per-key words in `shared/pageMemory.ts#PAGE_MEMORY_WHY`.
+- **Refusals** a door's handler makes answer through `server/src/refuse.ts#refuseRoute`, with their words declared once
+  in `shared/refusal.ts` (`PAGE_MEMORY_REFUSALS`, statuses beside them) and the per-key words in
+  `shared/pageMemory.ts#PAGE_MEMORY_WHY`. What the docs plugin's scope answers before a handler runs keeps the plugin's
+  own words: a request that fails `server/src/docs/policy.ts#docsProvenance` is `foreign-request` (403), and a body the
+  framework refuses, one over the limit included, is `bad-query` with `why: 'body'` (400), through the plugin's error
+  handler (`server/src/docs/hooks.ts#installDocsRequestPolicy`). No second word is declared for either.
 - **Growth.** `server/src/server.ts`, `server/src/coord/schema.ts` and `pwa/src/lib/api.ts` carry a ceiling of 40 net
   code lines per change (`growth-check`). A wave that would pass it asks the coordinator for a deviation number before
   it does.
@@ -95,6 +104,11 @@ decision is the design's.
 - Put another project's page, file or name in a fixture. Fixture pages are written for this repository in the shapes
   the design measured (design §1.3).
 - Run `ccd` against the live home, or any SAFETY verb.
+- Dispatch a full CI run more than once per accepted tip (D-8266), merge with `--admin` or by any other route than the
+  queue, or run `ccrc update`, `rollback` or `rollout` (or their `overlord` names). A release reaches the server box by
+  the operator's rollout, never a worker's.
+- Push a branch other than its own workspace branch, with one stated exception: AP's worker pushes the lab branch of
+  AP.2, which is never merged.
 
 ## Review Focus
 
@@ -105,7 +119,7 @@ The five inputs most likely to bite a person, each with its test in the owning t
 | A page written for the web that calls `localStorage.setItem` on every keystroke, and `localStorage.clear()` then 1 000 `setItem`s | Never throws for rate; no `too-fast`; every key lands | M2a.3, `pwa/browser/docs-memory-port.browser.test.ts` "keystroke writer" and "re-key" |
 | A clear on the phone while the desktop tab still holds an older seed and saves | The desktop's save answers `cleared-elsewhere`, its bar offers Reload; the clear is never undone | M1.3, `server/test/page-memory-batch.test.ts` "stale epoch"; M2b.4 "clear elsewhere" |
 | `?ref=main` (the default branch's own name), a branch named `default`, and a branch deleted and made again from a commit without the anchor | None reads or writes the default view's memory; the re-made branch gets no seed and the bar's sentence with Clear | M2b.1, `pwa/test/docs-memory-place.test.ts` |
-| A save made while offline or after the sign-in expired | Its promise waits; the bar says "not saved yet" with the reason; on leaving, "Changes on this page were not saved."; never "refused" then "landed" | M2a.4, `pwa/test/docs-memory-port.test.ts` "retry" |
+| A save made while offline or after the sign-in expired | Its promise waits; the bar says "not saved yet" with the reason; on leaving, "Changes on this page were not saved."; never "refused" then "landed" | M2a.2, `pwa/test/docs-memory-port.test.ts` "retry"; M2a.4's browser case "a save not yet saved is answered once" |
 | Load external confirmed on a page that already holds its seed | The frame reloads with no seed and no port before the host loads; the bar says §5.4's sentence | M2b.3, `pwa/test/mockup-view.test.tsx` "outside host after seed" |
 
 ---
@@ -114,39 +128,50 @@ The five inputs most likely to bite a person, each with its test in the owning t
 
 ```mermaid
 flowchart LR
-  LIB1["LIB-1 libraries<br/>console"] --> LIB2["LIB-2 cap terms<br/>and render budget"]
-  M1["M1 store and doors<br/>server, dark"] --> LIB2
-  TW["TW true words<br/>specs and console"] --> M2a
-  LIB2 --> M2a["M2a the crossing<br/>test-mounted"]
-  M1 --> M2a
-  M2a --> M2b["M2b wired<br/>view, bar, card"]
+  TW["TW true words<br/>specs and console"] -.->|"docsText.ts, once TW merged"| LIB1["LIB-1 libraries<br/>console"]
+  TW --> M2a["M2a the crossing<br/>test-mounted"]
+  LIB1 --> M2a
+  M1["M1 store and doors<br/>server, dark"] --> M2a
+  M2a --> LIB2["LIB-2 cap terms<br/>and render budget"]
+  LIB2 --> M2b["M2b wired<br/>view, bar, card"]
   M2b --> AP["AP authors' page<br/>and lab rows"]
-  LIB1 --> AP
 ```
-*Figure 1. The order. LIB-1, M1 and TW start side by side. LIB-2 needs M1's limits (the seed's term) and LIB-1's
-table (the listed files' term). M2a starts after LIB-2 and M1 (review 5's C3: LIB adds the seed's term to the frame's
-size limit, which the seed M2 writes must fit) and after TW (the true sentence M2b extends). AP closes both levels.*
+*Figure 1. The order. TW, M1 and LIB-1 start side by side; LIB-1 takes its claim on `docsText.ts` only once TW has
+merged (the dotted edge). M2a starts after all three. LIB-2 follows M2a, because its seed and helper terms are derived
+from the helper and seed writer M2a ships. M2b follows LIB-2 (review 5's C3: the seed M2 writes into a shipped page must
+fit the frame's size limit LIB has grown), and AP closes both levels.*
 
 | Wave | Tasks | Claims (create or modify) | Starts after | Box |
 |---|---|---|---|---|
-| LIB-1 | LIB.0-LIB.6 | `pwa/package.json`, `pwa/package-lock.json` (three 0.185.1, chart.js 4.6.2, d3 7.9.2, exact); new `pwa/src/docs/mockup/libraries.ts`, `libraryAssets.ts`; `pwa/src/docs/mockup/plan.ts`, `load.ts`, `census.ts`, `policy.ts`, `shim.ts`; `pwa/src/docs/MockupView.tsx`, `pwa/src/docs/docsText.ts`; `pwa/vite.config.ts`; new `pwa/public/third-party-notices.txt`; `pwa/test/docs-scans.test.ts` (`LIBRARY_HOMES`); new tests below; the note | nothing | Server box only (the console ships from it) |
-| LIB-2 | LIB.7-LIB.8 | `pwa/src/docs/mockup/policy.ts` (`MOCKUP_MAX_SRCDOC_CHARS`), `pwa/test/mockup-policy.test.ts`; new `pwa/browser/docs-mockup-worst-case.browser.test.ts`; a note | LIB-1 and M1 merged | Server box only |
-| M1 | M1.1-M1.6 | new `shared/pageMemory.ts`, `server/src/coord/pageMemory{Policy,Store,Routes}.ts`; `server/src/coord/schema.ts`; `server/src/server.ts`; `shared/refusal.ts`; `CLAUDE.md` (the box-token bullet); the census, gate, mask, ring and migration tests named in M1.6 | nothing | Server box only; nothing calls it |
-| TW | TW.1-TW.2 | `pwa/src/docs/docsText.ts`, `pwa/src/docs/MockupView.tsx`; specs `2026-10-01-native-docs-reader-design.md`, `2026-10-12-rich-docs-reader-and-shared-renderer-design.md`; `pwa/test/mockup-view.test.tsx`, `pwa/test/mockup-words.test.ts` | nothing; lands before M2a starts | Server box only (console words) |
-| M2a | M2a.1-M2a.5 | new `pwa/src/docs/mockup/memory{Wire,PortWorker,Port,Helper}.ts`; `pwa/src/docs/MockupFrame.tsx` (an optional `memory` prop, unused by the view); `pwa/src/docs/mockup/load.ts` (`buildMockupSrcdoc` writes the helper and seed when given); `pwa/src/lib/api.ts` (the write and read calls); `pwa/test/docs-scans.test.ts`; new tests; the §7.1 comment edits | LIB-2, M1, TW merged | Server box only |
-| M2b | M2b.1-M2b.6 | new `pwa/src/docs/mockup/memoryPlace.ts`, `memoryWords.ts`, `pwa/src/screens/settings/PagesThatRememberSection.tsx`; `pwa/src/docs/MockupView.tsx`, `pwa/src/screens/settings/IntegrationsSection.tsx`, `pwa/src/lib/api.ts`; the §7.1 spec amendments; new tests, `server/test/docs-page-memory-anchor.test.ts` among them | M2a merged | Server box only |
-| AP | AP.1-AP.2 | new `docs/conventions/interactive-pages.md`; a note recording the lab rows | M2b and LIB-1 merged | None: a document and the operator's lab |
+| TW | TW.1-TW.2 | `pwa/src/docs/docsText.ts`, `pwa/src/docs/MockupView.tsx`; specs `2026-10-01-native-docs-reader-design.md`, `2026-10-12-rich-docs-reader-and-shared-renderer-design.md`; `pwa/test/mockup-view.test.tsx`, `pwa/test/mockup-words.test.ts` | nothing | Server box only (console words) |
+| M1 | M1.1-M1.6 | new `shared/pageMemory.ts`, `server/src/coord/pageMemory{Policy,Store,Routes}.ts`; `server/src/coord/schema.ts`; `server/src/server.ts`; `shared/refusal.ts`; `CLAUDE.md` (the box-token bullet); the census, gate, mask, ring and migration tests named in M1.2 and M1.5 | nothing | Server box only; nothing calls it |
+| LIB-1 | LIB.0-LIB.6 | `pwa/package.json`, `pwa/package-lock.json` (three 0.185.1, chart.js 4.6.2, d3 7.9.2, exact); new `pwa/src/docs/mockup/libraries.ts`, `libraryAssets.ts`; `pwa/src/docs/mockup/plan.ts`, `load.ts`, `census.ts`, `modules.ts`, `ports.ts`, `exportMockup.ts`, `policy.ts`, `shim.ts`; `pwa/vite.config.ts`; new `pwa/public/licenses/listed-libraries-NOTICES.txt`; `pwa/test/docs-scans.test.ts` (`LIBRARY_HOMES`), `pwa/test/mockup-plan.test.ts`, `mockup-load.test.ts`,
+`mockup-census.test.ts`, `mockup-loader.test.ts`, `mockup-policy.test.ts`, `mockup-export.test.ts`; new tests below; the
+note. `pwa/src/docs/docsText.ts` is claimed only after TW merges | nothing; its `docsText.ts` step after TW merges | Server box only (the console ships from it) |
+| M2a | M2a.1-M2a.5 | new `pwa/src/docs/mockup/memory{Wire,PortWorker,Port,Helper}.ts`; `pwa/src/docs/MockupFrame.tsx` (an optional `memory` prop, unused by the view); `pwa/src/docs/mockup/load.ts` (`buildMockupSrcdoc` writes the helper, and the seed, when given an opening); `pwa/src/lib/api.ts` (the read and write calls); `pwa/test/docs-scans.test.ts`, `pwa/test/mockup-load.test.ts`,
+`pwa/browser/docs-mockup.browser.test.ts`; new tests; the §7.1 comment edits (`policy.ts`, `shim.ts`, `MockupFrame.tsx`) | LIB-1, M1, TW merged | Server box only |
+| LIB-2 | LIB.7-LIB.8 | new `pwa/src/docs/mockup/frameCap.ts`; `pwa/src/docs/mockup/policy.ts`, `load.ts`, `pwa/src/docs/MockupView.tsx` (the cap's import only); `pwa/test/mockup-policy.test.ts`, `pwa/test/mockup-loader.test.ts`; new `pwa/browser/worst-case-page.mjs`, `pwa/browser/write-worst-case-page.mjs`, `pwa/browser/docs-mockup-worst-case.browser.test.ts`; a note | M2a merged | Server box only |
+| M2b | M2b.1-M2b.6 | new `pwa/src/docs/mockup/memoryPlace.ts`, `memoryWords.ts`, `pwa/src/screens/settings/PagesThatRememberSection.tsx`; `pwa/src/docs/MockupView.tsx`, `pwa/src/screens/settings/IntegrationsSection.tsx`, `pwa/src/lib/api.ts`; the §7.1 spec amendments; new tests, `server/test/docs-page-memory-anchor.test.ts` among them | LIB-2 merged | Server box only |
+| AP | AP.1-AP.2 | new `docs/conventions/interactive-pages.md`, the lab pages under new `docs/conventions/interactive-pages-lab/`; a note recording the lab rows; the lab branch (pushed, never merged) | M2b merged | None: documents and the operator's lab |
+
+**No two waves that run side by side name the same file.** TW, M1 and LIB-1 share none but `docsText.ts`, which TW
+claims first: LIB-1 builds LIB.0, LIB.1 and LIB.3 to LIB.5 meanwhile, then claims `docsText.ts` once TW's pull request
+has merged and its claims are released, and does LIB.2's sentence step last (LIB.2 Step 3b). Its branch need not hold
+TW's change: the two waves edit different exports of the file, and if the merge probe of clause 16 reports a conflict,
+that probe licenses the one absorption. Every later wave starts after the waves it shares a file with have merged.
 
 **Where the cuts are, and why.**
-- **LIB is cut into LIB-1 and LIB-2 (plan's call), for a dependency, not for size.** The cap's seed term derives from
-  the page limits, which M1 defines in `shared/pageMemory.ts`. A worker absorbs `origin/main` only on clause 16's
-  triggers, so LIB-1's branch cannot pick M1's file up; LIB-2 is dispatched on a fresh branch once both have landed.
-  LIB-1 alone lands green: listed library text then counts against today's unchanged cap.
+- **LIB is cut into LIB-1 and LIB-2 (plan's call), for a dependency, not for size.** The cap's seed term is bounded by
+  the seed and the helper as M2a writes them, so it is derived from M2a's own writer, never from a guess at it (the
+  coordinator's bound on review 5044's F5). LIB-2 is dispatched on a fresh branch once M2a has landed, and builds its
+  worst case through the real builder. LIB-1 alone lands green: listed library text then counts against today's
+  unchanged cap.
 - **M2 is cut into M2a and M2b (the brief's candidate; ruled here).** M2 touches about fifteen files and carries more
   than forty proofs; one worker would hold the port protocol, the identity rules, the view and the card at once. The cut
-  follows the design's own seam, the crossing against its use. M2a lands green and invisible: `MockupFrame` takes an
-  optional `memory` prop that only tests pass. M2b is the one PR that makes memory visible, so the bar, the card and the
-  dark sentence arrive together.
+  follows the design's own seam, the crossing against its use. M2a lands green and invisible: `buildMockupSrcdoc` writes
+  the helper only when it is given an opening, and `MockupFrame` takes an optional `memory` prop, both given only by
+  tests. M2b is the one PR that makes memory visible: it gives every scripted opening the helper (design §4.1), so the
+  helper, the bar, the card and the dark sentence arrive together.
 - TW, M1 and AP are one PR each.
 
 **Boxes.** Every wave runs on the server box, which serves both the server and the console. Nothing found in the reads
@@ -183,13 +208,18 @@ coordinator supplies at LIB-1's dispatch. Nothing else in this task.
     readonly spellings: readonly string[]; // the CDN file paths it answers: '.js' and '.min.js'
     readonly kind: 'classic' | 'module';
     readonly mapName: string | null;    // the import-map name the frame gives a module: 'three', 'three/addons/controls/OrbitControls.js', …
-    readonly bytes: number; readonly sha256: string;  // hex; Mermaid's names reader-pin's value, never restates it
+    readonly bytes: number;
+    readonly digest: { readonly sha256: string } | { readonly from: 'reader-library-manifest'; readonly path: string };
   }
   export const LISTED_FILES: readonly ListedFile[];
   export function listedFileOf(url: string): ListedFile | null;  // exact jsDelivr or unpkg address at the listed version
   ```
-  `libraryAssets.ts`: `loadListedFile(f: ListedFile): Promise<string>`, one literal `import('…?raw')` per file.
-- Consumes: `pwa/test/reader-pin.test.ts`'s Mermaid digests (by name).
+  `libraryAssets.ts`: `loadListedFile(f: ListedFile): Promise<string>`, one literal `import('…?raw')` per file, and
+  `listedDigest(f: ListedFile): Promise<string>`, which answers a row's own `sha256`, or for Mermaid the `sha256` of the
+  entry `mermaid/mermaid.mjs` in the reader library's manifest, `@synapsium-labs/pinax-lib/assets/assets.json`, the
+  same manifest the reader's mount verifies its frame texts against and `pwa/test/reader-pin.test.ts` pins (design §3.3:
+  the table names Mermaid's digest, never restates it).
+- Consumes: the reader library's installed package (`mermaid/mermaid.mjs` and `assets/assets.json`, pinned at `1.2.0`).
 
 The listed files are design §1.3's table: three.js `build/three.core.min.js`, `three.module.min.js`,
 `three.webgpu.min.js`, `three.tsl.min.js`, and the addons `controls/OrbitControls.js`, `loaders/GLTFLoader.js`,
@@ -197,14 +227,28 @@ The listed files are design §1.3's table: three.js `build/three.core.min.js`, `
 Mermaid `mermaid.mjs`. **(plan's call)** A `.js` spelling of a three.js build file is served by its `.min.js` file; an
 addon has one spelling (`examples/jsm/…js`), as the package ships no minified addon.
 
+**Mermaid's address (plan's call).** The design names the bytes (`mermaid.mjs` in the reader library's package) but not
+the address a page writes. A page loads Mermaid 12.1.0 as an ES module by its package's documented module file:
+`https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs`, its `mermaid.esm.mjs` spelling, and the two
+unpkg spellings; each is served by the reader library's `mermaid.mjs`, as a `data:` module whose `mapName` is that
+address. No classic (`mermaid.min.js`) spelling is listed, because the shipped bytes are a module. Before building on it,
+the worker checks that `mermaid.mjs`'s default export carries the calls a page makes (`initialize` and `run`); if it does
+not, it stops and mails the coordinator, since the design's sentence could not be built as written.
+
+**Mermaid's digest.** Its row records `bytes` and names the manifest entry; it holds no digest of its own. A
+`/assets/assets.json` import of the reader library is admitted in `libraryAssets.ts` only (LIB.4's `LIBRARY_HOMES` row).
+If the package's `exports` does not admit that path, the worker mails the coordinator, and never copies the value.
+
 - [ ] **Step 1: Write the failing tests** in `pwa/test/mockup-libraries.test.ts`:
   - "digests": for each three.js, Chart.js and D3 row, SHA-256 of the installed file under `pwa/node_modules` equals
-    `sha256`, and its size equals `bytes`; Mermaid's row's digest is the one `reader-pin.test.ts` pins for
-    `mermaid/mermaid.mjs`.
+    its `sha256`, and its size equals `bytes`; Mermaid's row has no `sha256` of its own, names
+    `mermaid/mermaid.mjs`, its `bytes` equals the installed file's size, and the manifest's entry equals the installed
+    file's SHA-256.
   - "addresses": `listedFileOf` answers the row for `https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js`,
-    its `.min.js`, the unpkg spelling, and `https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js`; it
-    answers `null` for `three@0.187.0`, `three@0.185.1/build/three.cjs`, `http://cdn.jsdelivr.net/…`, a query or fragment
-    appended, and `cdn.jsdelivr.net.example.org`.
+    its `.min.js`, the unpkg spelling, `https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js`, and each of
+    Mermaid's four spellings; it answers `null` for `three@0.187.0`, `mermaid@12.4.1`,
+    `three@0.185.1/build/three.cjs`, `http://cdn.jsdelivr.net/…`, a query or fragment appended, and
+    `cdn.jsdelivr.net.example.org`.
   - "classic texts": Chart.js's and D3's text holds no `</script` and no `<!--`, case-insensitive (they are written
     inline, design §3.3).
   - "relative imports": every relative import inside a module row's text names a `mapName` the table holds (so LIB.2's
@@ -218,20 +262,38 @@ addon has one spelling (`examples/jsm/…js`), as the package ships no minified 
 
 **Files:**
 - Modify: `pwa/src/docs/mockup/plan.ts` (`planMockupAssets`), `pwa/src/docs/mockup/load.ts` (`buildMockupSrcdoc`),
-  `pwa/src/docs/mockup/census.ts` (`censusOf`), `pwa/src/docs/docsText.ts` (`MOCKUP_VERDICT_SENTENCE`)
+  `pwa/src/docs/mockup/census.ts` (`censusOf`), `pwa/src/docs/mockup/modules.ts` (`readImportMap`),
+  `pwa/src/docs/mockup/ports.ts` (`MockupRefVerdict`), `pwa/src/docs/mockup/exportMockup.ts` (`missingWhy`), and,
+  once TW has merged, `pwa/src/docs/docsText.ts` (`MOCKUP_VERDICT_SENTENCE`)
 - Test: `pwa/test/mockup-plan.test.ts`, `pwa/test/mockup-load.test.ts`, `pwa/test/mockup-census.test.ts`,
+  `pwa/test/mockup-loader.test.ts` (the import map cases), `pwa/test/mockup-export.test.ts`,
   `pwa/browser/docs-mockup-libraries.browser.test.ts` (new)
 
 **Interfaces:**
-- Consumes: `listedFileOf`, `loadListedFile`, `LISTED_FILES`.
-- Produces: a new asset verdict `listed` (written in, counted apart from the 64-asset, 5 MiB budget) and `listed-failed`
-  (digest mismatch or load failure: not written in).
+- Consumes: `listedFileOf`, `loadListedFile`, `listedDigest`, `LISTED_FILES`.
+- Produces: `MockupRefVerdict` gains `{v: 'listed', file: ListedFile}` (written in, counted apart from the 64-asset,
+  5 MiB budget) and `{v: 'listed-failed', file: ListedFile, why: 'digest' | 'load'}` (not written in).
+  `exportMockup.ts#missingWhy` answers both explicitly, never through its `default` arm: a saved file keeps a listed
+  address as written, where it loads from the CDN, so both answer `'external'`.
+  `readImportMap` answers `{ok: true, entries, integrity}`, `integrity` the map's `integrity` object's entries.
 
 Rules (design §3.2, §3.3): a reference in `<script src>`, an import map entry or an `import` that `listedFileOf`
 recognises is replaced by the shipped bytes; a classic script as inline text; a module as a `data:` module named by the
-frame's import map at its `mapName`; each module's own relative imports rewritten to `mapName`s; the `integrity` it
-replaced removed. The text is checked against `sha256` before it is written; a mismatch is `listed-failed`. Only the
-files the page names are loaded.
+frame's import map at its `mapName`; each module's own relative imports rewritten to `mapName`s. The text is checked
+against `listedDigest` before it is written; a mismatch is `listed-failed`. Only the files the page names are loaded.
+
+The import map, as the design's own example writes it:
+- **`integrity` is admitted.** `modules.ts#readImportMap` today refuses any top-level key but `imports`, `integrity`
+  included, so a page following design §3.2's advice has its whole map refused. It now admits a top-level `integrity`
+  object whose values are strings, beside `imports`; `scopes` and every other key still refuse the map whole. The built
+  map removes the `integrity` entries for the addresses it replaced, and only those; an `integrity` attribute on a
+  replaced `<script src>` is removed the same way. Its doc comment says so.
+- **A prefix entry naming a listed directory.** `"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"`
+  is read today (a URL value under a key ending in `/` is admitted; a path value is not). An import the page makes
+  through it is resolved as the browser resolves it, by the longest matching key (`modules.ts#mapNames`), and the
+  resolved address is matched by `listedFileOf`. A listed file is written in at its `mapName`; the built map keeps the
+  prefix entry for anything the page imports through it that is not listed, which stays an external address, offered by
+  Load external as today.
 
 Census words, added to `MOCKUP_VERDICT_SENTENCE`:
 - `listed`: "shipped with the console as {library} {version}"
@@ -245,24 +307,38 @@ Census words, added to `MOCKUP_VERDICT_SENTENCE`:
   - "near miss": `three@0.187.0` plans `external` with the "ships three 0.185.1" line; a sibling file keeps today's
     in-walls loader.
   - `mockup-load.test.ts` "wrong digest": a loader stub returning text whose digest differs answers `listed-failed`
-    and writes nothing; "integrity removed": the built page holds no `integrity` on a substituted reference;
+    and writes nothing; "integrity removed": the built page holds no `integrity` attribute on a substituted reference,
+    and its map no `integrity` entry for a replaced address while one for an unreplaced address stays;
     "relative imports": `three.module.min.js`'s `./three.core.min.js` resolves through the frame's import map.
+  - `mockup-loader.test.ts` "integrity key admitted": a map with `imports` and `integrity` is read, with both; one with
+    `scopes` is still refused whole, and one with `integrity` whose value is not an object of strings is refused.
+  - `mockup-plan.test.ts` "prefix form": the design's §3.2 example map, with a module script importing
+    `three/addons/controls/OrbitControls.js`, plans three.js and the addon `listed` and offers no Load external; an import
+    of an unlisted addon through the same prefix plans `external`.
+  - `mockup-export.test.ts` "listed is external in the export": a page with a `listed` and a `listed-failed` reference
+    saves each as written and lists it `external`, never `refused`.
   - `mockup-census.test.ts` "listed words": each sentence above, verbatim.
   - `docs-mockup-libraries.browser.test.ts` "each listed address renders": a fixture page per library (a three.js scene
-    built in code, a Chart.js bar chart, a D3 SVG axis, a Mermaid flowchart) runs with Run scripts and no Load external,
-    and draws (canvas pixels non-blank; SVG has its nodes).
+    built in code, a Chart.js bar chart, a D3 SVG axis, a Mermaid flowchart loaded by its documented module address)
+    runs with Run scripts and no Load external, and draws (canvas pixels non-blank; SVG has its nodes); and the design's
+    own example page, its addon imported through the prefix, draws with no Load external.
 - [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement.**
+- [ ] **Step 3: Implement**, the planner, the import map, the verdicts and the export first.
+- [ ] **Step 3b:** once TW's pull request has merged and LIB-1 holds its claim on `pwa/src/docs/docsText.ts`, add the
+  census sentences and run `mockup-census.test.ts` red, then green.
 - [ ] **Step 4: Run** them and `pwa/test/mockup-policy.test.ts`, `pwa/test/mockup-view.test.tsx`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(docs): a listed library address is written in from the console's own bytes (LIB.2)`.
 
 ### Task LIB.3: The three.js policy builder (Q3)
 
 **Files:**
-- Modify: `pwa/src/docs/mockup/policy.ts` (a new builder beside `mockupCsp`), `pwa/src/docs/MockupView.tsx`
-  (choose the builder when the planner wrote three.js in), `pwa/src/docs/mockup/policy.ts`'s and
-  `pwa/src/docs/mockup/shim.ts`'s header comments that say `connect-src` falls back to `'none'` (design §10 item 6)
-- Test: `pwa/test/mockup-policy.test.ts`, `pwa/browser/docs-mockup-libraries.browser.test.ts`
+- Modify: `pwa/src/docs/mockup/policy.ts` (a new builder beside `mockupCsp`), `pwa/src/docs/mockup/load.ts`
+  (`buildMockupSrcdoc` builds the page's policy meta, `metaFor(mockupCsp(extra))` on `main`: it chooses
+  `mockupCspWithThree(extra)` when its plan holds a `listed` three.js row), `pwa/src/docs/mockup/policy.ts`'s and
+  `pwa/src/docs/mockup/shim.ts`'s header comments that say `connect-src` falls back to `'none'` (design §10 item 6).
+  `MockupView.tsx` is not edited: `MockupFrame` reads the policy back from the page's meta (`cspOfPage`), so its `csp`
+  attribute follows the meta.
+- Test: `pwa/test/mockup-policy.test.ts`, `pwa/test/mockup-load.test.ts`, `pwa/browser/docs-mockup-libraries.browser.test.ts`
 
 **Interfaces:** Produces `mockupCspWithThree(extra: readonly HttpsOrigin[]): string`: `mockupCsp(extra)` with
 `connect-src data: blob:` appended, exactly. **(plan's call)** The directive is appended at the end, after
@@ -275,7 +351,9 @@ already holds; neither governs a peer connection (design §1.3, T18).
 - [ ] **Step 1: Write the failing tests.**
   - `mockup-policy.test.ts` "one directive": `mockupCspWithThree(x)` equals `mockupCsp(x) + "; connect-src data: blob:"`
     for `x` empty and for two origins; `MOCKUP_CSP` equals its literal of `main` byte for byte.
-  - "chosen by the plan": the view's builder is `mockupCspWithThree` only when a `listed` three.js row is in the plan.
+  - `mockup-load.test.ts` "chosen by the plan": the built page's first bytes are `metaFor(mockupCspWithThree(extra))`
+    only when a `listed` three.js row is in the plan, and `metaFor(mockupCsp(extra))` otherwise (a Chart.js page, a
+    page with an unlisted three.js version).
   - Browser "embedded model": a three.js page loading a `.glb` fixture with embedded buffers through `GLTFLoader` loads
     it; the same page with three.js's address changed to an unlisted version (so no widening) does not.
   - Browser "still refused": under `mockupCspWithThree`, `fetch` to a loopback origin, `sendBeacon` and `new WebSocket`
@@ -292,13 +370,19 @@ already holds; neither governs a peer connection (design §1.3, T18).
 **Files:**
 - Modify: `pwa/vite.config.ts`: each listed file's chunk joins `globIgnores` beside `'**/mermaid.frame-*.js'`, and one
   `runtimeCaching` rule answers them cache first under their hashed names (design §3.3 "Offline")
-- Modify: `pwa/test/docs-scans.test.ts`: `LIBRARY_HOMES` gains the Mermaid module asset (`/assets/mermaid/mermaid.mjs?raw`)
-  in `src/docs/mockup/libraryAssets.ts` only, before the general `?raw` rule; a planted control puts the same import in
-  `src/docs/MockupView.tsx` and expects one `library:/assets` hit
+- Modify: `pwa/test/docs-scans.test.ts`: `LIBRARY_HOMES` gains two rows, each for `src/docs/mockup/libraryAssets.ts`
+  only and each before the general `?raw` rule: the Mermaid module asset (`/assets/mermaid/mermaid.mjs?raw`) and the
+  reader library's manifest (`/assets/assets.json`); a planted control puts each import in `src/docs/MockupView.tsx`
+  and expects one `library:/assets` hit each
 - Test: new `pwa/test/mockup-libraries-built.test.ts` (reads the built `dist/`, as `pwa/test/reader-built.test.ts` does)
 
+`pwa/vite.config.ts` sets no `build.manifest`, and this task does not turn one on: the test finds chunks as
+`reader-built.test.ts` does, from the built `index.html`'s module scripts and the files under `dist/assets/`, following
+each chunk's own static `import` statements in its text.
+
 - [ ] **Step 1: Write the failing tests.**
-  - "no entry reaches a library": no entry chunk of the build's manifest reaches a library chunk through static imports.
+  - "no entry reaches a library": no chunk the built `index.html` loads, nor any chunk reached from one through static
+    `import` statements, holds a listed file's text (found by content, as `reader-built.test.ts` finds the Mermaid chunk).
   - "not precached": `sw.js`'s `precacheAndRoute` list holds no library chunk; the highlight and parse worker chunks
     are still precached (the existing `pwa/test/markdown-worker-built.test.ts` stays green).
   - "cache first": `sw.js` holds one `CacheFirst` route whose pattern matches every library chunk name and no other
@@ -306,14 +390,19 @@ already holds; neither governs a peer connection (design §1.3, T18).
 - [ ] **Step 2-4:** Run red, implement, run green with `pwa/test/reader-built.test.ts`, `pwa/test/fonts-built.test.ts`.
 - [ ] **Step 5: Commit** `build(pwa): listed libraries are lazy chunks, cached on first use, never precached (LIB.4)`.
 
-### Task LIB.5: The notices file
+### Task LIB.5: The notices
 
-**Files:** Create `pwa/public/third-party-notices.txt`: each listed library's name, version, copyright line and full
-licence text (three.js MIT, Chart.js MIT, D3 ISC, Mermaid MIT), read from the installed packages' licence files.
-Test: in `pwa/test/mockup-libraries.test.ts`, "notices": the file names every `ListedLibrary` at its version, and each
-licence text equals the installed package's licence file.
+**Files:** Create the design's one notices file (§3.1) as `pwa/public/licenses/listed-libraries-NOTICES.txt`, under the
+existing home of the licence texts the build ships verbatim (pinned by `pwa/test/pdf-dependency.test.ts`, and kept out
+of the service worker's app shell by `pwa/src/lib/sw-denylist.ts`, D-5095; at the site's root the shell would answer it
+once the worker is installed): for each listed library, its name, its version, and its installed package's licence
+file byte for byte, copyright line included (three.js MIT, Chart.js MIT, D3 ISC, Mermaid MIT). Mermaid's comes from the
+package that ships its bytes, the reader library's; if that package carries no Mermaid licence text, the worker mails
+the coordinator and never writes one from memory. No file outside `licenses/`, so the service worker's denylist needs no
+change. Test: in `pwa/test/mockup-libraries.test.ts`, "notices": the file names every `ListedLibrary` at its version,
+and holds each installed licence file's text exactly.
 
-- [ ] **Steps:** red, write, green. **Commit** `docs(pwa): third-party notices for the listed libraries (LIB.5)`.
+- [ ] **Steps:** red, write, green. **Commit** `docs(pwa): the listed libraries' notices, under licenses/ (LIB.5)`.
 
 ### Task LIB.6: Hand-off
 
@@ -324,49 +413,95 @@ licence text equals the installed package's licence file.
 
 ### Task LIB.7: The two terms
 
-**Files:** Modify `pwa/src/docs/mockup/policy.ts` (`MOCKUP_MAX_SRCDOC_CHARS`), test `pwa/test/mockup-policy.test.ts`.
+**Files:** Create `pwa/src/docs/mockup/frameCap.ts`; modify `pwa/src/docs/mockup/policy.ts`, `pwa/src/docs/mockup/load.ts`,
+`pwa/src/docs/MockupView.tsx` (each reader's import of the cap); test `pwa/test/mockup-policy.test.ts`,
+`pwa/test/mockup-loader.test.ts`.
 
-**Interfaces:** Consumes `LISTED_FILES` (LIB.1), from which this task derives `LISTED_FILES_CHARS` in `policy.ts`,
-and, from M1's `shared/pageMemory.ts`,
-`PAGE_MEMORY_MAX_PAGE_BYTES`, `PAGE_MEMORY_MAX_KEYS`, and the seed's per-entry overhead `PAGE_MEMORY_SEED_ENTRY_CHARS`
-(M2a writes the seed; this term is its bound).
+**Where the cap lives (plan's call).** The seed and helper term comes from `memoryHelper.ts`, which writes its seed with
+`pwa/src/docs/mockup/modules.ts#scriptJson`; `modules.ts` imports `policy.ts`. So `policy.ts` cannot import the term
+without an import cycle, whose order of evaluation would decide whether the term exists when the cap is computed. The
+cap moves to a new L1 file, `frameCap.ts`, which imports `policy.ts`, `libraries.ts` and `memoryHelper.ts`, and which
+none of them imports. `policy.ts` keeps today's derivation under the name `MOCKUP_PAGE_SRCDOC_CHARS` (the page and asset
+part), and `frameCap.ts#MOCKUP_MAX_SRCDOC_CHARS` is that plus the two terms. The move is its own commit first, with no
+term added (`frameCap.ts` answers `MOCKUP_PAGE_SRCDOC_CHARS` as it is, every reader's import moved, and the D-8662 cases
+in `mockup-policy.test.ts` green before and after, only their imports changed); the terms are the next commit.
+
+**Interfaces:** Consumes `LISTED_FILES` (LIB.1) and, from M2a's `memoryHelper.ts`, `MEMORY_FRAME_MAX_CHARS`: the most
+characters the helper and the seed add to a page, derived there from the real helper text and the real seed writer
+(M2a.3), and pinned there by its own case against a worst-case seed. Produces `frameCap.ts#MOCKUP_MAX_SRCDOC_CHARS`,
+`frameCap.ts#LISTED_FILES_CHARS`.
 
 The derivation gains two terms and no literal:
-- the listed files: for a module, `` `data:text/javascript;base64,`.length + 4 * ceil(bytes / 3) `` plus its import map
-  entry; for a classic script, its text and its `<script>` tags; summed over `LISTED_FILES`;
-- the seed: `6 * PAGE_MEMORY_MAX_PAGE_BYTES + PAGE_MEMORY_MAX_KEYS * PAGE_MEMORY_SEED_ENTRY_CHARS` plus the helper's
-  script text (`scriptJson`'s escapes grow a byte to at most six characters, design §3.3).
+- the listed files, `LISTED_FILES_CHARS`: for a module, `` `data:text/javascript;base64,`.length + 4 * ceil(bytes / 3) ``
+  plus its import map entry as `scriptJson` writes it; for a classic script, its text and its `<script>` tags; summed
+  over `LISTED_FILES`;
+- the seed and the helper, `MEMORY_FRAME_MAX_CHARS`, as M2a derived it;
+- and the policy meta at its longest: today's derivation counts `metaFor(MOCKUP_CSP)`, but a three.js page carries
+  `metaFor(mockupCspWithThree([]))`, 25 characters more, so the meta term becomes the longer of the two (review 5044's
+  F5).
 
 **(plan's call)** The two terms are written into the derivation only if LIB.8 measures the worst case within budget.
-If it does not, the derivation stays as on `main`, and listed text and the seed count against the unchanged cap; the
-`overPageCap` sentence already answers such a page, with Open as artifact where the box has it.
+If it does not, the derivation stays as on `main` (the meta's correction included, which is a bound, not a term), and
+listed text and the seed count against the unchanged cap; the `overPageCap` sentence already answers such a page, with
+Open as artifact where the box has it.
 
-- [ ] **Step 1: Write the failing test** "cap terms": `MOCKUP_MAX_SRCDOC_CHARS` equals today's derivation plus the two
-  terms, each recomputed in the test from the table and the limits; the existing D-8662 edge cases still hold at the
-  new cap.
-- [ ] **Steps 2-5:** red, implement, green, commit `feat(docs): the frame's cap carries the listed libraries and a full seed (LIB.7)`.
+**The old bound.** `mockup-policy.test.ts`'s case "is the worst case the spec states, built from the existing
+constants, and at most E4's measured render ceiling" asserts `toBeLessThanOrEqual(11_200_000)`, which the grown cap
+passes. If the terms land, that bound becomes the length of the worst-case page LIB.8 measured within budget, recorded
+in the case as a measured figure with its date and LIB.8's note named beside it (D-9376); if they do not land, it stays
+at 11 200 000 and D-9376 departs from nothing (the note says which).
+
+- [ ] **Step 1:** the move commit, as above: run `mockup-policy.test.ts` and `mockup-loader.test.ts` green before and
+  after, and the pwa typecheck. Commit `refactor(docs): the frame's cap in its own file, unchanged (LIB.7)`.
+- [ ] **Step 2: Write the failing test** "cap terms": `MOCKUP_MAX_SRCDOC_CHARS` equals `MOCKUP_PAGE_SRCDOC_CHARS` plus
+  the two terms and the longer meta, each recomputed in the test from the table, `MEMORY_FRAME_MAX_CHARS` and the two
+  policy builders; the existing D-8662 edge cases still hold at the new cap.
+- [ ] **Steps 3-5:** red, implement, green, commit `feat(docs): the frame's cap carries the listed libraries and a full seed (LIB.7)`.
 
 ### Task LIB.8: The render budget (design §10 item 5)
 
-**The budget, stated before anything is measured.** The base is the rich-docs lab's E4: srcdocs up to 11.2 M characters
-rendered in 0.18 to 1.35 s on desktop Chromium (base spec E4). At E4's worst rate, 1.35 s for 11.2 M characters, the
-worst-case page of about 17.5 M characters comes to about 2.1 s. **The budget is 2.0 s (plan's call):** the median of
-five opens of the worst-case page, from setting `srcdoc` to the frame's `load` event, in the desktop Chromium full build
-the browser leg uses, with no other suite running. On the phone (IP-L4) the budget is 4.0 s (plan's call); over it, AP
-files a follow-up that takes the two terms out again.
+**The budget, stated before anything is measured: 2.0 s (plan's call).** It is how long a person will wait for the
+heaviest page the walls admit to appear, not a prediction of the measurement: the median of five opens of the
+worst-case page, from setting `srcdoc` to the frame's `load` event, in the desktop Chromium full build the browser leg
+uses. The outcome is open. The base spec's E4 measured pages up to 11.2 M characters in 0.18 to 1.35 s, but it timed
+`data:` images, not megabytes of library script, so it does not predict this page. A miss is a real outcome, with the
+design's consequence: the cap stays, and such a page answers "too large to run here". On the phone (IP-L4) the budget
+is 4.0 s (plan's call; its follow-up is under Later).
 
-The worst-case page: a 2 MiB page; 64 sibling assets totalling 5 MiB; every listed file (all eight three.js files,
-Chart.js, D3, Mermaid); a seed of 1 000 keys whose keys and values total 256 KiB, each value a string of characters
-`scriptJson` writes as six.
+**The base, timed in the same run.** The box this runs on is shared, so the same run first times today's worst case,
+the page D-8662's derivation bounds (a 2 MiB page and 64 assets totalling 5 MiB, no listed file, no seed), five opens.
+If that base's median is over E4's recorded worst, 1.35 s, the box is too loaded to judge: the verdict is
+**unmeasured**, never a miss, and the run is repeated later; the note records each attempt.
 
-**Files:** Create `pwa/browser/docs-mockup-worst-case.browser.test.ts`, skipped unless `CCRC_MEASURE_RENDER=1`, so CI
-never times it; the note `docs/superpowers/programs/native-docs-reader/lib2-render-budget.md` records the five times,
-the median, the box's load, and the verdict.
+**The worst-case page,** built by one generator, `pwa/browser/worst-case-page.mjs`: a pure function `worstCasePage()`
+(no Node import, so the browser case imports it) answering a 2 MiB page naming every listed file (all eight three.js
+files, Chart.js, D3, Mermaid) by its listed address, and 64 sibling assets totalling 5 MiB; and
+`pwa/browser/write-worst-case-page.mjs`, which writes them into a directory it is given (AP.2's lab branch uses it).
+The page's own script shows `performance.now()` at its `load`; and, for IP-L4, when its seed holds less than a full
+page it fills its memory with `pageMemory.save` to the worst case below and says "memory full, reload", so the next
+opening carries a full seed. The
+case reads them through the real planner and the real builder, `buildMockupSrcdoc`, with a stubbed reader, and gives
+the builder M2a's `{mode: 'keep'}` opening with a seed of 1 000 keys whose keys and values total 256 KiB, each value a
+string of characters `scriptJson` writes as six, so the helper and the seed are the ones M2a ships.
 
-- [ ] **Step 1:** Write the measuring case "worst case within budget": builds the page, asserts its srcdoc length is at
-  most the new cap, opens it five times, and asserts the median is at most 2 000 ms.
+**Files:** Create the two generator files and `pwa/browser/docs-mockup-worst-case.browser.test.ts`, skipped unless
+`CCRC_MEASURE_RENDER=1`, so CI never times it; the note `docs/superpowers/programs/native-docs-reader/lib2-render-budget.md`
+records the base's five times and median, the worst case's five times and median, the page's own clock beside each
+(below), the box's load, the built length, and the verdict.
+
+**The page's own clock (for IP-L4).** No page can see the console set `srcdoc`, so the phone reads the page's clock: the
+worst-case page records `performance.now()` at its own `load` event, which counts from its document's time origin, the
+start of the frame's navigation. The case records that figure beside the harness's for each open. **(plan's call)** They
+agree when the page's median is within 15 % of the harness's median or within 150 ms of it, whichever is larger; if they
+agree, IP-L4 reads the page's figure; if they do not, the worker mails the coordinator and IP-L4 waits.
+
+- [ ] **Step 1:** Write the measuring case "worst case within budget": times the base, then builds the worst-case page,
+  asserts its length is at most the new cap, opens it five times, records both clocks, and asserts the median is at
+  most 2 000 ms, unless the base answered unmeasured.
 - [ ] **Step 2:** Run it with `CCRC_MEASURE_RENDER=1` through `ccrc test --`. Record the result in the note.
-- [ ] **Step 3:** Over budget: revert LIB.7's terms (one commit) and say so in the note and the wave-done. Within: keep.
+- [ ] **Step 3:** Unmeasured: repeat later, at most three runs, then report it to the coordinator as unmeasured. Over
+  budget: revert LIB.7's terms (one commit; the move and the meta's correction stay) and say so in the note and the
+  wave-done. Within: keep, and set the old bound as LIB.7 says.
 - [ ] **Step 4: Commit** `test(docs): the worst-case page's render time against its budget (LIB.8)`. Push once.
 
 ---
@@ -397,19 +532,25 @@ export const PAGE_MEMORY_DROP_LIMIT = 16;
 export const PAGE_MEMORY_RETRY_FIRST_MS = 1_000;
 export const PAGE_MEMORY_RETRY_CEILING_MS = 30_000;
 export const PAGE_MEMORY_BATCH_ID_RE = /^[0-9a-f]{32}$/;
-// The seed M2a writes: {nonce, epoch, revision, values: [key, value, rev][]}. One entry's characters around its key and
-// value: the JSON of ["",,<Number.MAX_SAFE_INTEGER>] and its comma, all ASCII that scriptJson leaves as written.
-export const PAGE_MEMORY_SEED_ENTRY_CHARS: number;   // derived, never a literal
+// The seed M2a writes into the frame (design §7.2): each value as the JSON text the store keeps and the wire carries,
+// so the helper parses it on every read and hands the page a fresh copy (design §4.1). readOnly: an earlier version
+// (§5.2), whose saves the helper answers not-kept-here. Its size bound is derived by M2a from the real writer.
+export interface PageMemorySeed {
+  readonly nonce: string; readonly epoch: number; readonly revision: number; readonly readOnly: boolean;
+  readonly values: readonly (readonly [key: string, valueJson: string, rev: number])[];
+}
 export const PAGE_MEMORY_WHY = ['value-too-large','page-full','project-full','box-full','too-fast','looks-secret',
   'changed-elsewhere','cleared-elsewhere','not-kept-here','no-memory-here','not-accepted'] as const;
 export type PageMemoryWhy = typeof PAGE_MEMORY_WHY[number];
 export const DEFAULT_VIEW = ':default'; export const FOLDER_VIEW = '-';
 export function branchView(branch: string): string;            // 'refs/heads/' + branch
 export function folderScope(label: string, digest16: string): string;  // 'folder:<label>@<digest16>'
-export function isPageMemoryWord(tok: string): boolean;        // for the kebab census
-// Wire: PageMemoryRead, PageMemoryBatch {id, epoch, place, changes: {key, value?: string, seenRev}[]},
+export function isPageMemoryWord(tok: string): boolean;        // for the kebab census: PAGE_MEMORY_WHY and PAGE_MEMORY_REFUSALS
+// Wire: PageMemoryRead {ok, values: {key, value, rev}[], revision, epoch, anchor, defaultRef, room, handle},
+// PageMemoryBatch {id, epoch, place, changes: {key, value?: string, seenRev}[]},
 // PageMemoryPlace = {kind:'default', servedRef, servedVia} | {kind:'branch', servedAt?} | {kind:'folder'},
-// PageMemoryAnswer {ok, revision, prev, results: {key, ok: true, rev} | {key, ok: false, why}}[], PageMemoryListRow, PageMemoryClear.
+// PageMemoryAnswer {ok, revision, prev, results: ({key, ok: true, rev} | {key, ok: false, why})[]},
+// PageMemoryRevision {ok, revision, epoch}, PageMemoryListRow, PageMemoryList, PageMemoryClear, PageMemorySeed.
 ```
 The key rule (1 to 200 code points, no control character, no lone surrogate) and the value rule (JSON types, finite
 numbers, plain objects, depth 32) are functions here too, `admitPageMemoryKey` and `admitPageMemoryValue`, so the
@@ -420,7 +561,8 @@ frame's helper, the worker, the console and the server share one definition.
   (`'\uD800'`) refused, and one of lone surrogates only refused; a control character refused; a value of exactly 65 536
   bytes of JSON admitted and 65 537 refused; depth 32 admitted, 33 refused; `NaN`, `Infinity`, a `Date`, a class instance
   refused; `PAGE_MEMORY_MAX_MESSAGE_UNITS` equals 66 448 and `PAGE_MEMORY_RATE_MAX` equals 4 000, recomputed.
-- [ ] **Steps 2-5:** red, implement, green (and `shared` imports nothing: the ring pins), commit
+- [ ] **Steps 2-5:** red, implement, green (and `shared/pageMemory.ts` imports only `shared/refusal.ts`: the ring
+  pins), commit
   `feat(shared): page memory's vocabulary and every limit, once (M1.1)`.
 
 ### Task M1.2: The migration and the one writer
@@ -429,17 +571,31 @@ frame's helper, the worker, the console and the server share one definition.
 2026-12-05, so the slot is 160 unless another lands first; its banner line; both tables and an index on `scope`, as
 design §6.1). Create `server/src/coord/pageMemoryStore.ts`. Tests: `server/test/coord-db.test.ts`,
 `server/test/page-memory-store.test.ts`, new `server/test/single-definition/page-memory.test.ts`,
-`server/test/single-definition/core-vocab.test.ts` (`HANDLE_HOLDERS`).
+`server/test/single-definition/core-vocab.test.ts` (`HANDLE_HOLDERS`), and the five suites that rewind the schema:
+`server/test/adaptive-cap-store.test.ts`, `limit-samples-store.test.ts`, `overlord-autostart-store.test.ts`,
+`overlord-consent-store.test.ts` and `run-close-switch.test.ts`.
 
 **Interfaces:** Produces `readPage(db, key)`, `readRevision(db, key)`, `applyBatch(db, key, batch, verdict, savedBy, now)`,
 `listPages(db, {dark})`, `clearPages(db, form)`, each synchronous over `DatabaseSync` by argument. The list answers each
-row an opaque `handle` (design §10 item 8): **(plan's call)** the page row's SQLite `rowid` as a decimal string, which
-names no path or digest and survives a clear, since a clear keeps the row.
+row an opaque `handle` (design §10 item 8). **(plan's call, ruled by the coordinator on 2026-12-05)** The handle is
+random: 128 bits from the server's cryptographic source (`crypto.randomBytes(16)`, 32 lowercase hex), minted when the
+page row is created and kept in its own column, `handle TEXT NOT NULL UNIQUE`, beside design §6.1's columns. It is
+never reused, survives a clear (a clear keeps the row), names no path or digest, and cannot be guessed, so a caller
+cannot clear a page it cannot list (while dark the list hides outside-folder pages, and with them their handles). The
+row's key is the declared primary key of design §6.1, `(scope, view, section, path)`, never an implicit row number, so
+a `VACUUM INTO` backup and its restore cannot renumber what a handle names.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `coord-db.test.ts`: `COORD_SCHEMA_VERSION` and `MIGRATIONS.length` both one more, with the comment line naming the
-    new entry; the banner case holds; a new case in the migration's own `describe`, "an older build opens the newer
-    file": set `user_version` to `COORD_SCHEMA_VERSION + 3`, reopen, the database reads as-is and the older tables answer.
+  - `coord-db.test.ts`: the file pins the version in two cases, each with its own comment list of `MIGRATIONS` entries:
+    one pins `COORD_SCHEMA_VERSION` and `MIGRATIONS.length`, the other `COORD_SCHEMA_VERSION` alone; every pin moves by
+    one and each list gains the new entry's line;
+    the banner case holds; a new case in the migration's own `describe`, "an older build opens the newer file": set
+    `user_version` to `COORD_SCHEMA_VERSION + 3`, reopen, the database reads as-is and the older tables answer.
+  - The five rewinding suites: each drops every later migration's tables and reopens at an older `user_version`; each
+    also drops the new slot's two tables and its index, or the reopen replays the migration over tables that exist and
+    `openCoordDb` refuses. Run each file alone, red before and green after.
+  - `page-memory-store.test.ts` "handles": two pages get two distinct 32-hex handles; a clear keeps a page's handle;
+    a page created after a clear of another never takes its handle; the table declares its primary key.
   - `page-memory-store.test.ts` "backup carries the tables": a snapshot of `coord.db` taken as the update's backup takes
     it holds both tables' rows.
   - `single-definition/page-memory.test.ts`, modelled on `single-definition/doc-comments.test.ts`: the only file under
@@ -475,11 +631,24 @@ steps, in order); `placeVerdict(page, place): 'ok' | 'no-memory-here'` (§5.3's 
 
 ### Task M1.4: The doors
 
-**Files:** Create `server/src/coord/pageMemoryRoutes.ts`; modify `server/src/server.ts` (register it beside the comment
-reader doors; compose `looksSecret` from the masker exactly as `shared/docsTracker.ts#docsSettingsMaskRefusal`'s caller
-does, and pass the folder reader); `shared/refusal.ts` (`PAGE_MEMORY_REFUSALS`: `bad-batch` 400; the body limit's 413
-`body-too-large`; the folder twins' `auth-off` and `unauthenticated` through the existing words). Test:
-`server/test/page-memory-routes.test.ts`.
+**Files:** Create `server/src/coord/pageMemoryRoutes.ts`; modify `server/src/server.ts` (call its registrar inside the
+docs plugin's scope, the `app.register` block in `buildServer` that calls `installDocsRequestPolicy` and
+`installDocsResponsePolicy`, after the docs registrars already there; compose `looksSecret` from the masker exactly as
+`shared/docsTracker.ts#docsSettingsMaskRefusal`'s caller does, and pass the folder reader and the node it reads on);
+`shared/refusal.ts` (`PAGE_MEMORY_REFUSALS`: `bad-batch` 400 and `folder-unmeasured` 503, statuses beside them; the
+folder twins' `auth-off` and `unauthenticated` through the existing words). Test: `server/test/page-memory-routes.test.ts`.
+
+**The docs wall (ruled by the coordinator on 2026-12-05, review 5044's F1).** The file, its owner (C5) and its paths
+stay as the design has them, and the doors gain the docs plugin's policies by being registered inside its scope:
+- the request policy, `server/src/docs/policy.ts#docsProvenance`, refuses a navigation (`Sec-Fetch-Mode: navigate`), a
+  request from another site (`Sec-Fetch-Site` other than `same-origin`) and a request without the marker header
+  (`shared/docs.ts#DOCS_REQUEST_HEADER`, `x-ccrc-docs: 1`), answering 403 `foreign-request`, on every door and while
+  sign-in is dark too, before the account gate's door logic runs;
+- the plugin's error handler answers a body the framework refuses, one over `PAGE_MEMORY_MAX_BODY_BYTES` included, 400
+  `bad-query` with `why: 'body'`. So no door declares a 413 word: an over-limit body is `bad-query`;
+- the response policy (`installDocsResponsePolicy`) applies to every answer, as to every docs answer.
+
+The console's calls (M2a.2, M2b) send the marker, as `pwa/src/lib/api.ts`'s docs calls already do.
 
 **Interfaces (Produces),** design §6.2:
 - `GET /api/docs-page-memory?project&view&section&path` and `GET /api/docs-page-memory/folder?label&section&path` →
@@ -494,12 +663,20 @@ does, and pass the folder reader); `shared/refusal.ts` (`PAGE_MEMORY_REFUSALS`: 
 The gate is the dark-allowed form the rank door uses: the actor is
 `server/src/auth/attributionIdentity.ts#consoleSubject`'s answer, `flag-off` while sign-in is dark, recorded as
 `savedBy`. The folder twins refuse `auth-off` while dark, before any read. A folder twin reads the folder list through
-`DocsFolderReader.list`, takes the label's registered path, and builds the scope with `folderScope(label,
-sha256hex(path).slice(0, 16))`; a label the list does not hold answers every key `no-memory-here`, and a list that
-cannot be read answers the read with `{ok: false, why: 'unmeasured'}` **(plan's call: the console shows §5.3's
-"could not be checked" sentence for it)**. No answer carries a folder's path or digest.
+`server/src/docs/ports.ts#DocsFolderReader`'s `list(at: DocsNodeId)`, on the same node the docs plugin's folder read
+doors pass it (read it from `registerDocsFolderReadRoutes`' call in `server.ts`), takes the label's registered path,
+and builds the scope with `folderScope(label, sha256hex(path).slice(0, 16))`; a label the list does not hold answers
+every key `no-memory-here`. **(plan's call)** A list that cannot be read is refused by the twin, read, revision or
+write alike, with `folder-unmeasured` (503) through `refuseRoute`: the read's caller shows §5.3's "could not be checked"
+sentence, and the write's sorts it `retry`, since it can change (M2a.1). No answer carries a folder's path or digest.
 
-- [ ] **Step 1: Write the failing tests** in `page-memory-routes.test.ts`, on `app.inject`:
+- [ ] **Step 1: Write the failing tests** in `page-memory-routes.test.ts`, on `app.inject` against the server
+  `buildServer` composes (never a bare Fastify app, which has no docs scope), each request sending the marker and no
+  `Sec-Fetch-*` header unless the case is about them:
+  - "the docs wall, by behaviour": with sign-in dark, each of the eight doors answers 403 `foreign-request` three times:
+    to `Sec-Fetch-Mode: navigate`, to `Sec-Fetch-Site: cross-site`, and to a request without the marker; the store and
+    the folder reader stub record no call. The same eight with the marker and `Sec-Fetch-Site: same-origin` reach their
+    handlers.
   - "two sections, two keys": an outside folder's `specs/board.html` and `plans/board.html` keep separate values.
   - "no path, no digest": no answer of any door, the list included, holds the folder's path or any 16-hex run of its
     digest.
@@ -508,12 +685,16 @@ cannot be read answers the read with `{ok: false, why: 'unmeasured'}` **(plan's 
   - "dark records flag-off": a write while dark stores `savedBy = 'flag-off'`.
   - "folder twins refuse dark": all three twins answer `auth-off` while dark and read nothing (the folder reader stub
     counts 0 calls).
-  - "body over the limit": a PUT of 1 048 577 bytes answers 413; "malformed batch" answers 400 `bad-batch`; "body limit
-    from shared": both PUT routes set `bodyLimit: PAGE_MEMORY_MAX_BODY_BYTES` (a scan of the file, since Fastify's
-    default is the same size).
+  - "body over the limit": a PUT of 1 048 577 bytes, sent with the marker, answers 400 with the body
+    `{ok: false, failure: 'bad-query', why: 'body'}`, status and words both asserted; "malformed batch" answers 400
+    `bad-batch`; "body limit from shared": both PUT routes set `bodyLimit: PAGE_MEMORY_MAX_BODY_BYTES` (a scan of the
+    file, since Fastify's default is the same size).
+  - "folder list unmeasured": with the folder reader stub answering unreadable, each folder twin answers 503
+    `folder-unmeasured`, and no answer holds the label's path.
   - "never another page's values": a read of page A after writes to A and B holds only A's.
   - "clear": `{handles}` clears one page, raises its epoch and empties `anchor`, `defaultRef` and `recentBatches`;
-    `{project}` and `{all: true}` clear theirs; the answer counts pages; an unknown handle clears nothing.
+    `{project}` and `{all: true}` clear theirs; the answer counts pages; an unknown handle, and a well-formed random one,
+    clear nothing.
   - "earlier folder": a folder page whose label now names another folder is listed with `earlierFolder: true`, and its
     handle clears it.
   - "looks-secret": a value the masker would change is refused `looks-secret`.
@@ -528,15 +709,26 @@ cannot be read answers the read with `{ok: false, why: 'unmeasured'}` **(plan's 
   `server/src/auth/gate.ts`, `SESSION_ONLY_ALL` or `ALL_LANES`; a planted control adding `requireMailToken(req, reply);`
   that `lanesIn` sees; and a bullet case that the root instructions file's box-token bullet names exactly these eight
   doors.
+- The same file's case "every /api/docs route lives in docs/routes.ts, and no file in server/src registers a /docs
+  route" reds on these doors as written: `/api/docs-page-memory` starts with `/api/docs`. It stops being a file-name proxy
+  for them: it admits exactly `server/src/coord/pageMemoryRoutes.ts`, and only for paths starting
+  `/api/docs-page-memory/` or equal to `/api/docs-page-memory`; any other `/api/docs` path in that file, and any such
+  path in any other file, still reds. Its comment names M1.4's "the docs wall, by behaviour" as what now proves these
+  doors carry the plugin's policies, since the scan cannot see a scope. A planted control registers
+  `/api/docs-other` in `pageMemoryRoutes.ts`' text and expects one hit, and one registers `/api/docs-page-memory` in
+  another file's text and expects one hit.
 - `CLAUDE.md` (root), in the box-token bullet, after the comment reader doors' sentence. The sentence, verbatim:
   "Pages that remember (Docs interactive pages, M1, spec 2026-12-04 §6.2) have eight doors, `GET /api/docs-page-memory`,
   `GET /api/docs-page-memory/folder`, `PUT /api/docs-page-memory`, `PUT /api/docs-page-memory/folder`,
   `GET /api/docs-page-memory/revision`, `GET /api/docs-page-memory/folder/revision`, `GET /api/docs-page-memory/list` and
   `POST /api/docs-page-memory/clear`. They are session-gated by the dark-allowed form the rank door uses and consult no
   box token: while sign-in is dark the five project doors answer and record `flag-off`, and the three folder twins refuse
-  `auth-off`. They register from `server/src/coord/pageMemoryRoutes.ts`, whose names the census keeps in a hand-kept
-  `PAGE_MEMORY_DOORS`, checked against that file in both directions, and they join neither `SESSION_ONLY` nor the lane
-  totals. A page's values never reach a log line, a feed row, a notice or a push."
+  `auth-off`. They register inside the docs plugin's scope, so the docs request and response policies apply to all eight,
+  dark included: a navigation, a request from another site and a request without the docs marker are refused
+  `foreign-request`. They register from `server/src/coord/pageMemoryRoutes.ts`, whose names the census keeps in a
+  hand-kept `PAGE_MEMORY_DOORS`, checked against that file in both directions; the docs-route case admits that file for
+  that path prefix only; and they join neither `SESSION_ONLY` nor the lane totals. A page's values never reach a log
+  line, a feed row, a notice or a push."
 - `server/test/auth-gate.test.ts`: `...scanRoutes('coord/pageMemoryRoutes.ts')`, the file count and the exact route
   count each moved by what the file adds (eight), with their comment lines; the folder twins in `FLAG_AWARE`; and
   whatever count prose in `server/src/auth/gate.ts` the test reads.
@@ -545,7 +737,7 @@ cannot be read answers the read with `{ok: false, why: 'unmeasured'}` **(plan's 
 - `server/test/rings/fastify-l4.data.ts`: `FASTIFY_L4_ALLOWLIST` gains `'server/src/coord/pageMemoryRoutes.ts'` with
   its reason and `since`.
 - `server/test/mail-routes.test.ts`: the kebab census admits `isPageMemoryWord` beside `isDocCommentWord`.
-- `server/test/refusal-status.test.ts`: `PAGE_MEMORY_REFUSALS`' statuses.
+- `server/test/refusal-status.test.ts`: `PAGE_MEMORY_REFUSALS`' statuses (`bad-batch` 400, `folder-unmeasured` 503).
 - The ring pins (`server/test/rings/`): `pageMemoryPolicy.ts` measures L1, `pageMemoryStore.ts` L3,
   `pageMemoryRoutes.ts` L4; `server/test/rings/totality.test.ts` finds each file one context (C5).
 
@@ -578,29 +770,39 @@ at 48de1c8dc1):
   The brief named a security page and a Run scripts confirmation; neither exists, so TW has none to correct. Raised to
   the coordinator, who ruled on 2026-12-05: the specs are amended, and the console gains the one sentence of TW.2.
 - The design §6.5 gains a dated clause in this plan's pull request: from wave TW, the shorter form of its second line
-  shows on every scripted opening without a memory port. It widens where an approved sentence is said and departs from
-  no approved row, so it takes no number.
+  shows on every inline opening whose scripts run with neither a seed nor a memory port; with a seed or a port, the
+  approved second line stands in its place (the coordinator's correction of 2026-12-05, review 5044's F10, keying the
+  swap as the approved line is keyed). It widens where an approved sentence is said and departs from no approved row, so
+  it takes no number.
 - The appearance-continuity spec's "no way to send them anywhere" is about the reader frame, which runs no page script,
   so it stays.
 
 ### Task TW.1: The specs
 
-**Files:** Modify `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md` (§5.6.4) and
+**Files:** Modify `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md` (§5.6.4's base-policy bullet, and
+its five lab rows: lab 3, E3, E9, M5.B1 and M5.B7) and
 `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-shared-renderer-design.md` (the threat row). Each change is a
-dated amendment; the measurement rows stay as recorded.
+dated amendment. Each of the five lab rows keeps its measured record, 0 of 27 channels, unchanged, and gains the
+clause that says what it was silent on (the coordinator's ruling of 2026-12-05 on TW, item 1, as review 5044's F4 reads
+it).
 
 The words, verbatim:
 - Base spec §5.6.4, appended to the base-policy bullet: "This holds for every channel the policy governs. It does not
   hold for a peer connection: a page whose scripts run can open one (`RTCPeerConnection`) to a `stun:` or `turn:` host
-  it names and send data in the connection checks, and the host's name reaches the name lookup (DNS). Measured in
-  Chromium 153; no CSP directive or other browser setting measured closes it, and WebKit and Firefox are unmeasured
-  (amended 2026-12-05; interactive pages design §1.3, T18; wave TW)."
+  it names and send data in the connection checks, and the host's name reaches the name lookup (DNS). A peer connection
+  and the name lookup it makes were not among the channels measured. Measured since in Chromium 153; no CSP directive or
+  other browser setting measured closes it, and WebKit and Firefox are unmeasured (amended 2026-12-05; interactive pages
+  design §1.3, T18; wave TW)."
+- Each of the five lab rows (lab 3, E3, E9, M5.B1, M5.B7), appended to its result cell: "A peer connection and the name
+  lookup it makes were not among the channels measured; a scripted page can send by both (amended 2026-12-05;
+  interactive pages design §1.3, T18; wave TW)."
 - Rich-docs threat row "Frame CSP `default-src 'none'`", the "closes" cell becomes: "Every exfiltration channel the
-  policy governs; not a peer connection or its name lookup, which no policy measured governs (amended 2026-12-05;
-  interactive pages design T18; wave TW)".
+  policy governs; not a peer connection or its name lookup, which were not among the channels measured and which no
+  policy measured since governs (amended 2026-12-05; interactive pages design T18; wave TW)".
 
-- [ ] **Step 1:** Make both amendments. **Step 2:** Run `server/test/citations.test.ts`, `server/test/anchors.test.ts`
-  and `server/test/ci-ledger-guard.test.ts`. **Step 3: Commit** `docs(spec): the walls govern no peer connection, stated (TW.1)`.
+- [ ] **Step 1:** Make the seven amendments, finding each lab row by its id in the base spec. **Step 2:** Run
+  `server/test/citations.test.ts`, `server/test/anchors.test.ts` and `server/test/ci-ledger-guard.test.ts`. **Step 3:
+  Commit** `docs(spec): the walls govern no peer connection, stated (TW.1)`.
 
 ### Task TW.2: The console's one sentence (ruled by the coordinator on 2026-12-05)
 
@@ -611,18 +813,25 @@ The sentence, verbatim: "Its scripts can send what this page shows to a host the
 
 It shows on every opening whose scripts run, and never while they do not. The walls view has no line for it today:
 its toolbar holds only actions, and its badge row holds short tags for the static state ("scripts off", "{n} not
-loaded"). **Where it sits (plan's call):** a `docs-note` paragraph directly under the frame, in the inline and the
-full-screen view alike, because that is where the design puts its bar (§6.5, "Under the page, in the walls view's
-bar"), so M2b's bar takes over the same place and the sentence never moves. No confirmation step is added, and
-`SECURITY.md` is not changed (the coordinator's ruling: it claims nothing about Docs pages, and the authors' page
-carries the warning for authors).
+loaded"). **Where it sits (plan's call):** a `docs-note` paragraph directly under the frame, because that is where the
+design puts its bar (§6.5, "Under the page, in the walls view's bar"), so M2b's bar takes over the same place and the
+sentence never moves. No confirmation step is added, and `SECURITY.md` is not changed (the coordinator's ruling: it
+claims nothing about Docs pages, and the authors' page carries the warning for authors).
 
-M2b changes its condition and words: on an opening whose memory port is open, the design's second bar line, "Its
+**When it shows (the coordinator's ruling of 2026-12-05 on review 5044's F3):** only inline, only while `scripted` is
+true, and only while a frame is drawn. Full screen cannot run scripts (its view renders no Run scripts, `scripted`
+starts false, the view is keyed by mode, and `pwa/test/mockup-view.test.tsx` pins that `frame=full` has no Run scripts),
+and it gains none. While `scripted` is true but no frame is drawn, the sentence is absent: the over-budget note
+(`MOCKUP_TEXT.overBudget`), the page-cap note (`MOCKUP_TEXT.overPageCap`) and the navigated-away note
+(`MOCKUP_TEXT.navigatedAway`). M2b's bar follows the same rule.
+
+M2b changes its condition and words: on an opening with a seed or a memory port, the design's second bar line, "Its
 scripts can send what this page shows and remembers to a host they name.", stands in its place, never beside it.
 
-- [ ] **Step 1: Write the failing tests.** `mockup-view.test.tsx` "scripts can send": absent with scripts off, present
-  under the frame after Run scripts, inline and full screen, absent again after Stop scripts. `mockup-words.test.ts`
-  pins its text.
+- [ ] **Step 1: Write the failing tests.** `mockup-view.test.tsx` "scripts can send": absent with scripts off; present
+  under the frame after Run scripts, inline; absent in full screen (`frame=full`); absent under the over-budget note,
+  under the page-cap note and under the navigated-away note, each with `scripted` true; absent again after Stop scripts.
+  `mockup-words.test.ts` pins its text.
 - [ ] **Steps 2-5:** red, implement, green with `pwa/test/docs-scans.test.ts`, commit
   `feat(docs): say what a running page can send (TW.2)`. Push once.
 
@@ -634,16 +843,43 @@ scripts can send what this page shows and remembers to a host they name.", stand
 
 **Files:** Create `pwa/src/docs/mockup/memoryWire.ts`. Test: `pwa/test/docs-memory-wire.test.ts`.
 
-**Interfaces (Produces):** `parseFrameMessage(data: unknown, nonce: string): FrameOp | null` (`ready`, `save`, or null
-to drop); `rateVerdict(window: RateWindow, now: number): {window, verdict: 'ok' | 'too-fast'}`;
-`dropVerdict(count: number): 'keep' | 'close'`; `coalesce(pending, op)`; `cutAtBodyLimit(set): Batch[]`;
-`sortAnswer(status: number | null, body: unknown): 'verdict' | 'not-accepted' | 'retry'`; `answersByN(batch, answer)`;
-`retryDelay(attempt: number): number`. It owns the `too-fast` verdict; the worker only applies it.
+**Interfaces (Produces):**
+```ts
+// Which page an opening's memory belongs to: chosen by the view from its route and reads, never by a message.
+export type PageMemoryTarget =
+  | { readonly kind: 'project'; readonly project: string; readonly view: string; readonly section: string; readonly path: string }
+  | { readonly kind: 'folder'; readonly label: string; readonly section: string; readonly path: string };
+// What a scripted opening gets (design §4.1, §5.2, §5.3, §5.4). Every scripted opening gets one (M2b), so every one has
+// the helper. 'keep': a seed and a port. 'read-only': an earlier version, a seed and no port; the helper answers each
+// save not-kept-here, and nothing can write. 'none': no seed and no port; read answers undefined, save no-memory-here.
+export type MemoryOpening =
+  | { readonly mode: 'keep'; readonly target: PageMemoryTarget; readonly place: PageMemoryPlace; readonly seed: PageMemorySeed }
+  | { readonly mode: 'read-only'; readonly seed: PageMemorySeed }
+  | { readonly mode: 'none' };
+export type FrameOp =
+  | { readonly t: 'ready'; readonly nonce: string }
+  | { readonly t: 'save'; readonly n: number; readonly key: string; readonly value: string | undefined };
+export interface RateWindow { readonly arrivals: readonly number[] }   // arrival times inside the last 500 ms, oldest first
+export interface PendingSave { readonly key: string; readonly value: string | undefined; readonly ns: readonly number[] }
+export function parseFrameMessage(data: unknown, nonce: string, ready: boolean): FrameOp | null;  // null: drop
+export function rateVerdict(window: RateWindow, now: number): { window: RateWindow; verdict: 'ok' | 'too-fast' };
+export function dropVerdict(count: number): 'keep' | 'close';
+export function coalesce(pending: ReadonlyMap<string, PendingSave>, op: Extract<FrameOp, { t: 'save' }>): Map<string, PendingSave>;
+export function cutAtBodyLimit(set: readonly PendingSave[], seen: ReadonlyMap<string, number>): PageMemoryBatch['changes'][];
+export function sortAnswer(status: number | null, body: unknown): 'verdict' | 'not-accepted' | 'retry';
+export function answersByN(pending: readonly PendingSave[], answer: PageMemoryAnswer): ReadonlyMap<number, { ok: true; revision: number } | { ok: false; why: PageMemoryWhy }>;
+export function retryDelay(attempt: number): number;
+```
+It owns the `too-fast` verdict; the worker only applies it. `sortAnswer` sorts by the answer's word first and its
+status second: `bad-batch`, the docs plugin's `bad-query` (a body over the limit) and `foreign-request` sort
+`not-accepted` (each would be the same on every retry); `unauthenticated`, `auth-off`, `folder-unmeasured`, any 5xx
+and no answer sort `retry`; a 200 carrying `results` is a `verdict`; any other 4xx sorts `not-accepted`.
 
 - [ ] **Step 1: Write the failing tests:**
   - "every grammar refusal": not a plain object; an unknown op; an extra key; a `__proto__` key; `v` not 1; a message
     carrying ports; an oversize field (one unit past `PAGE_MEMORY_MAX_MESSAGE_UNITS`); a `ready` with a wrong nonce; any
-    op before a correct `ready`: each answers `null`.
+    op before a correct `ready`: each answers `null`. A `messageerror` (design §7.2: a message the port could not
+    deserialize) is counted as one drop by the worker, and its case lives in M2a.2.
   - "value at the limit answered": a `save` whose value is 65 537 bytes of JSON inside the message limit parses and is
     answered `value-too-large`, never dropped.
   - "sliding window": 4 000 messages inside 500 ms are `ok`, the 4 001st `too-fast`; 4 000 spread so that no 500 ms
@@ -651,7 +887,9 @@ to drop); `rateVerdict(window: RateWindow, now: number): {window, verdict: 'ok' 
   - "sixteen drops close": `dropVerdict(15)` keeps, `dropVerdict(16)` closes.
   - "cut at the body limit": a coalesced set whose JSON passes 1 048 576 bytes is cut, removals first, each part under
     the limit; the largest single change (800-byte key, 65 536-byte value escaped to 131 072) fits alone.
-  - "answer sorting": 400 and 413 sort `not-accepted`; 401, `auth-off`, 5xx and `null` (no answer) sort `retry`.
+  - "answer sorting": 400 `bad-batch`, 400 `bad-query` with `why: 'body'`, 403 `foreign-request` and an unknown 4xx sort
+    `not-accepted`; 401 `unauthenticated`, `auth-off`, 503 `folder-unmeasured`, any 5xx and `null` (no answer) sort
+    `retry`; a 200 with `results` sorts `verdict`.
   - "retry delays": 1 000, 2 000, 4 000 … ms, never above 30 000.
   - "superseded save": two saves of one key in one batch both get the key's verdict.
 - [ ] **Steps 2-5:** red, implement, green, commit `feat(docs): the memory port's wire, decided in one place (M2a.1)`.
@@ -664,11 +902,29 @@ to drop); `rateVerdict(window: RateWindow, now: number): {window, verdict: 'ok' 
 `pwa/src/lib/markdownRunner.ts#defaultSpawn` starts its worker, `new Worker(new URL('./memoryPortWorker.ts',
 import.meta.url), { type: 'module' })`). Modify `pwa/test/docs-scans.test.ts`: the `docs:postMessage`,
 `docs:MessageChannel` and `docs:onmessage` arms allow exactly these two paths. Modify `pwa/src/lib/api.ts`: the read and
-write calls.
+write calls, each sending the docs marker header as the file's docs calls do.
 
-**Interfaces (Produces):** `openMemoryPort(frame: HTMLIFrameElement, page: PageMemoryTarget, seed: Seed, deps:
-{api, now, random, spawn}): MemoryPort` with `close()` and `onBar(cb)`; batch ids from
-`crypto.getRandomValues` (16 bytes as 32 lowercase hex), one per batch, reused on retry.
+**Interfaces (Produces):**
+```ts
+// pwa/src/lib/api.ts (L3), M2a:
+// Each answers the status (null: no answer) and the parsed body; the deciders in memoryWire.ts and memoryPlace.ts read it.
+readPageMemory(target: PageMemoryTarget): Promise<{ status: number | null; body: unknown }>;
+writePageMemory(target: PageMemoryTarget, batch: PageMemoryBatch): Promise<{ status: number | null; body: unknown }>;
+// M2b adds readPageMemoryRevision(target), listPageMemory() and clearPageMemory(form: PageMemoryClear).
+// pwa/src/docs/mockup/memoryPort.ts (L4):
+export interface MemoryPortDeps {
+  readonly write: typeof writePageMemory; readonly now: () => number;
+  readonly random: (bytes: Uint8Array) => Uint8Array; readonly spawn: () => Worker;
+}
+export interface MemoryPort { close(): void; onBar(cb: (bar: MemoryBarState) => void): () => void }
+export type MemoryBarState =
+  | { readonly kind: 'saved' } | { readonly kind: 'refused'; readonly why: PageMemoryWhy }
+  | { readonly kind: 'waiting'; readonly reason: 'no-answer' | 'expired' | 'folder-dark' | 'server-error' }
+  | { readonly kind: 'unsaved-on-leave' } | { readonly kind: 'closed-after-drops' };
+export function openMemoryPort(frame: HTMLIFrameElement, opening: Extract<MemoryOpening, { mode: 'keep' }>, deps: MemoryPortDeps): MemoryPort;
+```
+Batch ids come from `deps.random` (16 bytes as 32 lowercase hex), one per batch, reused on retry. A `read-only` or
+`none` opening opens no port (M2a.3).
 
 - [ ] **Step 1: Write the failing tests:**
   - `docs-scans.test.ts` "the two port files": both files pass; planted controls in `src/docs/MockupFrame.tsx` (a
@@ -684,27 +940,60 @@ write calls.
     it is off", "the server had an error") and answers its promises once, when the batch is answered; closing the page
     with it unsent drops it unanswered and sets "Changes on this page were not saved."; "not-accepted": a 400 and a 413
     each settle every waiting save of the batch `not-accepted` and the next batch goes; "drops close": 16 dropped
-    messages close the port and end the worker.
+    messages close the port and end the worker; "messageerror counts": 15 dropped messages and one `messageerror` close
+    it.
 - [ ] **Steps 2-5:** red, implement, green, commit `feat(docs): the memory port, held by the console's own worker (M2a.2)`.
 
 ### Task M2a.3: The frame's helper and its `localStorage` face (design §10 item 10)
 
 **Files:** Create `pwa/src/docs/mockup/memoryHelper.ts` (script text, as `shim.ts`; reads the limits from
-`shared/pageMemory.ts` and writes them into the text). Modify `pwa/src/docs/mockup/load.ts#buildMockupSrcdoc`: given a
-seed, it writes the helper and the seed (by `pwa/src/docs/mockup/modules.ts#scriptJson`) as the first script of the
-head, before the fetch shim. Modify `pwa/src/docs/MockupFrame.tsx`: an optional `memory` prop; the view passes none
-until M2b.
+`shared/pageMemory.ts` and writes them into the text). Modify `pwa/src/docs/mockup/load.ts#buildMockupSrcdoc`: it takes
+an optional `memory: MemoryOpening`; given one on a scripted build, it writes the helper, with the seed for `keep` and
+`read-only`, as the first script of the head, before the fetch shim. Modify `pwa/src/docs/MockupFrame.tsx`: an optional
+prop `memory?: Extract<MemoryOpening, { mode: 'keep' }>`, from which the frame opens the port by `openMemoryPort` on
+its first `load`; the view passes none until M2b. M2a's view gives the builder no opening, so nothing shipped changes.
+
+**Interfaces (Produces):** `memoryHelperScript(opening: MemoryOpening): string`, the one writer of the helper and its
+seed; and `MEMORY_FRAME_MAX_CHARS`, the most characters it can return, derived from the writer itself, never a literal:
+the writer's text for a `keep` opening with an empty seed at the largest numbers (`epoch`, `revision` and each `rev` at
+`Number.MAX_SAFE_INTEGER`), plus `PAGE_MEMORY_MAX_KEYS` times one entry's own characters (the writer's text with two
+empty entries less its text with one, so the comma is counted), plus six characters for each byte of
+`PAGE_MEMORY_MAX_PAGE_BYTES` (design §3.3: `scriptJson` grows a byte to at most six characters; a value's JSON text
+written as a string grows `"` and `\` to two, which six covers). LIB-2 adds it to the cap (LIB.7).
+
+**The seed (plan's call).** `PageMemorySeed` (M1.1), written by `pwa/src/docs/mockup/modules.ts#scriptJson` as the
+helper's argument, every value as the JSON text the store keeps, which the helper parses on every `read` so the page
+gets a fresh copy (design §4.1). Seed text is never written by any other function (design T5: "written by scriptJson,
+which no byte can end").
 
 The helper defines `window.pageMemory` (`read`, `save`), replaces `window.localStorage` by `Object.defineProperty`
 (`getItem`, `setItem`, `removeItem`, `clear`, `key`, `length`, strings, through the helper's coalescing; `setItem`
 throws `QuotaExceededError` only for a value or page over its size limit), and answers `sessionStorage` with a copy that
-lives for the visit. It holds the frame's one `message` listener for the `hello`. Without a seed or port, `read` answers
-`undefined` and `save` `{ok: false, why: 'no-memory-here'}`.
+lives for the visit. It holds the frame's one `message` listener for the `hello`. By opening (design §4.1, §5.2):
+- `keep`: the seed's values, and saves posted on the port once `hello` has come;
+- `read-only` (an earlier version): the seed's values; every `save` answers `{ok: false, why: 'not-kept-here'}` at once,
+  and nothing is posted, since no port is opened **(plan's call: the design says such saves are refused
+  `not-kept-here` and leaves who refuses open; with no port, nothing a page does can write)**;
+- `none`: `read` answers `undefined` and `save` `{ok: false, why: 'no-memory-here'}`, so a page written for memory
+  still runs (design §4.1: "An opening that has no memory still gets the helper").
 
 - [ ] **Step 1: Write the failing tests:**
   - `pwa/test/docs-memory-helper.test.ts` (the text run in a jsdom realm): "read sees a save at once"; "a refusal falls
     back" to the last confirmed value; "page-full in the frame": the 1 001st key answers at once and is never posted;
-    "flush": many saves inside 500 ms post one message per changed key; "no memory": `undefined` and `no-memory-here`.
+    "flush": many saves inside 500 ms post one message per changed key; "no memory": a `none` opening's `read` answers
+    `undefined` and `save` `no-memory-here`, and `localStorage.setItem` does not throw; "read only": a `read-only`
+    opening's `read` answers the seed's value and `save` answers `not-kept-here`, posting nothing; "fresh copy": mutating
+    what `read` answered does not change the next `read`.
+  - `pwa/test/mockup-load.test.ts` "helper on every given opening": a scripted build given each of the three openings
+    writes the helper as the head's first script (the `none` one with no seed); a build given none writes no helper, as
+    on `main`; a static (not scripted) build given one writes none.
+  - `mockup-load.test.ts` "a seed no byte can end" (design T5): a seed whose keys and values hold `</script>`, `<!--`,
+    `<script`, `-->` and U+2028 builds a page whose parsed head holds exactly the scripts it held without the seed plus
+    one, the helper, and whose helper text, run, reads every value back exactly.
+  - `pwa/test/docs-memory-helper.test.ts` "the frame term holds": a worst-case seed (1 000 keys, keys and values
+    totalling 256 KiB, every value made of characters `scriptJson` writes as six, every number at
+    `Number.MAX_SAFE_INTEGER`) gives `memoryHelperScript` a text no longer than `MEMORY_FRAME_MAX_CHARS`. No stored page
+    is larger than that seed, because the server refuses past the page's limits (M1.3, "room").
   - `pwa/test/w7-storage-keys.test.ts`: unchanged, and green (the helper is text, never an owner of the console's
     storage).
   - `pwa/browser/docs-memory-port.browser.test.ts` (the frame mounted by the test with a `memory` prop and a stubbed
@@ -752,10 +1041,21 @@ still has none; checked, not edited), `pwa/src/review/main.ts` (likewise), and `
 
 **Files:** Create `pwa/src/docs/mockup/memoryPlace.ts`. Test: `pwa/test/docs-memory-place.test.ts`.
 
-**Interfaces (Produces):** `memoryPlaceOf(route: <the route the view parsed>, reads: {tree: DocsTreeOk, show: DocsShowOk | null,
-anchorRead: DocsShowOk | 'unmeasured' | null}, row: {anchor, defaultRef} | null, outsideHostLoaded: boolean):
-{kind: 'memory', key, place, readOnly: boolean} | {kind: 'none', why: NoMemoryWhy}` (design §5, Figure 3).
-`NoMemoryWhy` names one sentence of design §5.3's table.
+**Interfaces (Produces):**
+```ts
+export type NoMemoryWhy = 'outside-host' | 'earlier-off-view' | 'earlier-branch' | 'draft' | 'local-default'
+  | 'default-changed' | 'unmeasured' | 'folder-gone';   // one per row of design §5.3's table, in its order
+export type MemoryPlaceVerdict =
+  | { readonly kind: 'keep'; readonly target: PageMemoryTarget; readonly place: PageMemoryPlace }
+  | { readonly kind: 'read-only'; readonly target: PageMemoryTarget }
+  | { readonly kind: 'none'; readonly why: NoMemoryWhy };
+export function memoryPlaceOf(route: DocsRoute, reads: { tree: DocsTreeOk; show: DocsShowOk | null;
+  anchorRead: DocsShowOk | 'unmeasured' | null }, row: { anchor: string; defaultRef: string } | null,
+  outsideHostLoaded: boolean): MemoryPlaceVerdict;   // design §5, Figure 3
+```
+`DocsRoute` is the route type the walls view already parses (read it from `MockupView.tsx`'s props; if it has another
+name there, use that name). M2b.3 turns the verdict and the seed into M2a's `MemoryOpening`: `keep` and `read-only`
+with the seed built from the read, `none` with none.
 
 - [ ] **Step 1: Write the failing tests**, one per box of Figure 3 and row of §5.2:
   - "a branch named default": `?ref=default` keys `refs/heads/default`, never `:default`.
@@ -786,36 +1086,54 @@ test pins each against the design's text **(plan's call: the test holds the sent
 design, so a design edit and a words edit must move together)**.
 
 The words the design leaves open, settled here **(plan's call)**:
-- Count words: "1 thing", "{n} things"; sizes as the console's existing size formatter writes them ("3 KB").
+- Count words: "1 thing", "{n} things", written by one function, `thingsCount(n)`, wherever the design writes "{n}
+  things" (the bar's first line, both sheets, a card row); sizes as the console's existing size formatter writes them
+  ("3 KB").
 - An outside folder's card row: "{label} · {section}/{path}", and for an earlier folder "{label} (an earlier folder of
   this name) · {section}/{path}".
-- The card's Clear on one row asks the bar's sheet: "Clear what this page remembers? It forgets {n} things on every
-  device. This cannot be undone." with **Clear** and **Keep**.
+- The card's Clear on one row asks the bar's sheet: "Clear what this page remembers? It forgets {count} on every
+  device. This cannot be undone." with **Clear** and **Keep**, `{count}` being `thingsCount(n)`, so one page's sheet
+  reads "It forgets 1 thing". The words test pins both "1 thing" and "12 things" in the sheet.
 
 - [ ] **Steps:** red, implement, green, commit `feat(docs): the words of pages that remember (M2b.2)`.
 
 ### Task M2b.3: The view opens the port
 
 **Files:** Modify `pwa/src/docs/MockupView.tsx` (read the page's memory only after Run scripts; check the place; build
-the seed; mount with the `memory` prop; on a confirmed Load external with a seed held, re-mount without seed and port
-before the host loads; the bar's two lines, its Clear, and every sentence of M2b.2; the TW sentence replaced by line 2
-when the port is open). Modify `pwa/src/lib/api.ts`. Test: `pwa/test/mockup-view.test.tsx`.
+the seed; give every scripted build an opening, `keep`, `read-only` or `none`, so every scripted opening has the
+helper (design §4.1, review 5044's F9); mount with the `memory` prop for a `keep` opening; on a confirmed Load external
+with a seed held, re-mount without seed and port before the host loads; the bar's two lines, its Clear, and every
+sentence of M2b.2; the TW sentence replaced by line 2 when the opening has a seed or a port). Modify `pwa/src/lib/api.ts`.
+Test: `pwa/test/mockup-view.test.tsx`.
 
 **Interfaces:** Consumes TW's `MOCKUP_TEXT.scriptsCanSend` and its place under the frame, and changes its condition and
-words: shown on a scripted opening with no memory port, as TW left it; replaced, in the same place, by §6.5's second
-line on an opening whose port is open. The case "both lines while scripts run with memory" pins both forms. Consumes
-M2a's `openMemoryPort` and `MockupFrame`'s `memory` prop, and M1's doors through `pwa/src/lib/api.ts`.
+words: shown on an inline scripted opening with a drawn frame and neither a seed nor a port (a `none` opening), as TW
+left it; replaced, in the same place, by §6.5's second line on an opening with a seed or a port (`keep`, and
+`read-only`, whose seed's values can leave by T18 too; the coordinator's ruling of 2026-12-05 on review 5044's F10, and
+design §6.5 as amended in this plan's pull request). The bar follows TW's rule: inline only, and absent wherever no
+frame is drawn. The case "both lines while scripts run with memory" pins both forms. Consumes M2a's `MemoryOpening`,
+`memoryHelperScript` through `buildMockupSrcdoc`, `openMemoryPort` and `MockupFrame`'s `memory` prop, and M1's doors
+through `pwa/src/lib/api.ts`. Consumes LIB's grown cap, `frameCap.ts#MOCKUP_MAX_SRCDOC_CHARS` (LIB-2), which carries the
+seed's term: M2b is the first wave to write a seed into a shipped page, so it starts after LIB-2 as well as M1 (review
+5's C3; if LIB.8 kept the cap, the seed counts against the unchanged cap, and a page over it answers `overPageCap`).
 
 - [ ] **Step 1: Write the failing tests:** "no read with scripts off" (the read is never called before Run scripts);
-  "outside host before Run scripts": no seed, no port, §5.4's sentence; "outside host after seed": the frame re-mounts
-  without seed and port before the host loads; "both lines while scripts run with memory": line 1 once a value is kept,
-  line 2 whenever the port is open, TW's sentence then absent; "earlier version": the read-only line and no port write
-  (saves answered `not-kept-here`); "Clear": the sheet's words, then the page reloads empty.
+  "helper on every scripted opening": an outside-host, a draft, a local-default, an unmeasured, an earlier-off-view and a
+  no-longer-registered-folder opening each build a page whose head carries the helper, and in which a fixture page that
+  calls `pageMemory.save` and `localStorage.setItem` runs to its end; "outside host before Run scripts": no seed, no
+  port, §5.4's sentence; "outside host after seed": the frame re-mounts without seed and port before the host loads;
+  "both lines while scripts run with memory": line 1 once a value is kept, line 2 whenever the opening has a seed or a
+  port, TW's sentence then absent; "the short form only with neither": a `none` opening shows TW's sentence and not
+  line 2; "earlier version": the read-only line, line 2, no port, and saves answered `not-kept-here` by the helper;
+  "bar inline only": with memory, nothing of the bar in full screen, under the over-budget, page-cap or navigated-away
+  notes, or after Stop scripts; "too fast": a `refused` `too-fast` shows §4.2's sentence under the page; "Clear": the
+  sheet's words, then the page reloads empty.
 - [ ] **Steps 2-5:** red, implement, green, commit `feat(docs): a page remembers, under its view (M2b.3)`.
 
 ### Task M2b.4: Two devices and the focus check
 
-**Files:** `pwa/src/docs/MockupView.tsx` (on window focus with a remembering page open, read the revision door; a moved
+**Files:** `pwa/src/docs/MockupView.tsx`, `pwa/src/lib/api.ts` (`readPageMemoryRevision(target)`, with the marker)
+(on window focus with a remembering page open, read the revision door; a moved
 revision or epoch not of this opening's own batches shows "This page changed in another tab or on another device." with
 Reload). Test: `pwa/test/mockup-view.test.tsx`, `pwa/browser/docs-memory-port.browser.test.ts`.
 
@@ -827,7 +1145,8 @@ Reload). Test: `pwa/test/mockup-view.test.tsx`, `pwa/browser/docs-memory-port.br
 ### Task M2b.5: The Settings card
 
 **Files:** Create `pwa/src/screens/settings/PagesThatRememberSection.tsx`; modify
-`pwa/src/screens/settings/IntegrationsSection.tsx` (after `DocsSettingsSection`). Test: new
+`pwa/src/screens/settings/IntegrationsSection.tsx` (after `DocsSettingsSection`) and `pwa/src/lib/api.ts`
+(`listPageMemory()` and `clearPageMemory(form: PageMemoryClear)`, with the marker). Test: new
 `pwa/test/settings-pages-that-remember.test.tsx`, `pwa/test/settings-integrations.test.tsx`.
 
 - [ ] **Step 1: Write the failing tests:** the card follows the two Docs cards; it lists rows with their counts, size
@@ -863,19 +1182,47 @@ appears in the page.
 
 ### Task AP.2: The lab rows
 
-The lab rows are AP's checklist. Each is recorded in `docs/superpowers/programs/native-docs-reader/ap-lab.md` with the
-device, browser and version, and a difference becomes a recorded gap for that engine, never a pass.
+The lab rows are AP's checklist, each as design §10 approved it: the plan cuts or narrows none (the coordinator's
+ruling of 2026-12-05 on review 5044's F13). Each is recorded in `docs/superpowers/programs/native-docs-reader/ap-lab.md`
+with the device, browser and version, and a difference becomes a recorded gap for that engine, never a pass.
 
-| Row | What it measures | Needs the operator's phone | The act, for the item the coordinator raises |
+**When they run.** Only once the release that holds M2b is on the server box. A merge makes a prerelease; the rollout
+is the operator's. The coordinator raises the item for the rows then, never at AP's merge.
+
+**The lab pages (the coordinator's ruling of 2026-12-05).**
+- Small pages, committed beside the authors' page under `docs/conventions/interactive-pages-lab/`, so the Docs reader
+  serves them: `walls.html` (IP-L1), `libraries.html` and `model.html` with its small `.glb` (IP-L2), `two-devices.html`
+  (IP-L3), and `busy-loop.html`, `flood-strings.html` and `flood-objects.html` (IP-L5). Each prints its own results
+  table, and each is written for this repository.
+- The heavy worst-case page (IP-L4), about 7 MiB with its assets, is never committed to `main`. AP's worker runs
+  `pwa/browser/write-worst-case-page.mjs` (LIB.8's generator) into its session's temp root, makes one commit of its
+  output under `docs/conventions/interactive-pages-lab/worst-case/` by git plumbing (a temporary index,
+  `git commit-tree`), never by switching its workspace's branch, and pushes it as the branch
+  `lab/interactive-pages-worst-case`, which is never merged and never has a pull request. This is the stated exception
+  to its one branch (§ "What no build worker does"). The row opens it by its branch view
+  (`?ref=lab/interactive-pages-worst-case`). The branch is deleted once the row is recorded: by AP's worker, when the
+  coordinator relays the result, or by the coordinator if AP's run has closed.
+
+**How each page shows its own result.**
+- **IP-L1's network rows.** The page opens a peer connection to a public STUN host it names (the page says which) and
+  shows whether a server-reflexive candidate comes back. One that comes back shows that a packet left the frame,
+  reached the host the page named and was answered, and that the name was looked up. The page makes that attempt in
+  each way a page can carry `webrtc 'block'` (design §1.3's table): with none; under its own meta in the frame's
+  document, beside the console's; from a nested frame carrying the directive in its `csp` attribute; and both. The
+  walls table's other rows show each channel's refusal as the page sees it (a rejected call or a
+  `securitypolicyviolation` event). If the coordinator or a reviewer finds the arrival proof unsound, the worker mails
+  the coordinator and does not reword the row around it.
+- **IP-L4's time.** The page shows the figure LIB.8 compared with the harness: `performance.now()` at its own `load`,
+  counted from its document's time origin. The row reads it only if LIB.8 found the two clocks agreeing within its
+  stated margin.
+
+| Row | What it measures (design §10) | Needs the operator's phone | The act, for the item the coordinator raises |
 |---|---|---|---|
-| IP-L1 | Design §1.3's walls table in WebKit and Firefox, the peer-connection rows, `webrtc 'block'` in every delivery, and the name lookup | Yes (WebKit); Firefox on a desktop | "On your phone, open the walls lab page in the console, tap Run scripts, and send the screenshot of its results table." |
-| IP-L2 | A three.js page, a Chart.js page and a Mermaid page, online then offline; a model page | Yes | "On your phone, open the three example pages once online, then turn on flight mode and open them again; say which drew." |
-| IP-L3 | A save on the desktop, then the phone; a clear on one while the other is open | Yes, with a desktop | "Tick two boxes on the example page on your desktop, open it on your phone and say whether they are ticked; then press Clear on the phone and tick one on the desktop." |
-| IP-L4 | The worst-case page's render time on the phone, against 4.0 s | Yes | "On your phone, open the worst-case page, tap Run scripts, and send the time it shows." |
-| IP-L5 | A busy-loop page and the two flood pages, with the port worker | Yes | "On your phone, open each of the three flood pages, tap Run scripts, and say whether the console stayed responsive while it ran." |
-
-**(plan's call)** AP builds the lab pages as committed fixtures under `docs/conventions/` beside the authors' page, so
-the Docs reader serves them; each prints its own results table.
+| IP-L1 | Design §1.3's walls table in WebKit and Firefox, the peer-connection rows, `webrtc 'block'` in every delivery, and the name lookup | Yes (WebKit); Firefox on a desktop | "On your phone, open the walls lab page in the console (Docs, Conventions, interactive-pages-lab, walls), tap Run scripts, wait until its table says done (the page contacts the public STUN host it names), and send a screenshot of the table. Then do the same in Firefox on a desktop." |
+| IP-L2 | A three.js scene page, a Chart.js page and a Mermaid page on the phone, online and then offline; a model page | Yes | "On your phone, open the libraries page and the model page once while online and tap Run scripts on each; then turn on flight mode, open both again, tap Run scripts, and say which of the three drawings and the model appeared each time." |
+| IP-L3 | A save on the desktop, then the phone; a clear on one while the other is open | Yes, with a desktop | "On your desktop, open the two-devices lab page, tap Run scripts and tick two boxes. Open it on your phone, tap Run scripts, and say whether they are ticked. Then press Clear on the phone, tick one box on the desktop, and say what the desktop's bar says." |
+| IP-L4 | The worst-case page's render time on the phone | Yes | "On your phone, open the worst-case page on the lab branch (the item gives the link), tap Run scripts, and wait until it says its memory is full; tap Reload, tap Run scripts again, and send the time it shows. Then press Clear under the page." |
+| IP-L5 | On the phone: a busy-loop page and §1.3's two flood pages, with the port worker | Yes | "On your phone, open each of the three lab pages busy-loop, flood-strings and flood-objects, tap Run scripts, and say whether the console's own buttons still answered while each ran." |
 
 ---
 
@@ -888,10 +1235,17 @@ Each row is measured red and restored from a saved copy, with the failing count 
 | LIB-M1 | `libraries.ts` | a digest's last hex digit changed | `mockup-libraries` "digests" |
 | LIB-M2 | `libraries.ts#listedFileOf` | the version not compared | `mockup-libraries` "addresses" (`three@0.187.0`) |
 | LIB-M3 | `load.ts` | the digest check skipped before writing a listed file | `mockup-load` "wrong digest" |
-| LIB-M4 | `policy.ts` | `mockupCspWithThree` used for every scripted page | `mockup-policy` "chosen by the plan" |
+| LIB-M4 | `load.ts` | `mockupCspWithThree` used for every scripted page | `mockup-load` "chosen by the plan" |
 | LIB-M5 | `policy.ts` | `connect-src data: blob:` added to `MOCKUP_CSP` | `mockup-policy` "one directive" |
 | LIB-M6 | `vite.config.ts` | a library chunk out of `globIgnores` | `mockup-libraries-built` "not precached" |
-| LIB-M7 | `policy.ts` | the seed term dropped from the cap | `mockup-policy` "cap terms" |
+| LIB-M7 | `frameCap.ts` | the seed and helper term dropped from the cap | `mockup-policy` "cap terms" |
+| LIB-M8 | `frameCap.ts` | the meta term counted from `MOCKUP_CSP` only | `mockup-policy` "cap terms" |
+| LIB-M9 | `modules.ts#readImportMap` | `scopes` admitted beside `integrity` | `mockup-loader` "integrity key admitted" |
+| LIB-M10 | `plan.ts` | an import resolved by exact keys only, the prefix entry skipped | `mockup-plan` "prefix form" |
+| LIB-M11 | `exportMockup.ts#missingWhy` | the two listed arms removed, so they fall to `default` | `mockup-export` "listed is external in the export" |
+| LIB-M12 | `policy.ts` | `mockupCspWithThree` appends `connect-src data: blob: http:` | browser "still refused" |
+| LIB-M13 | `MockupView.tsx` (a planted static import of `libraryAssets.ts`) | a library reachable from the entry | `mockup-libraries-built` "no entry reaches a library" |
+| LIB-M14 | `vite.config.ts` | the library rule's handler `NetworkFirst` | `mockup-libraries-built` "cache first" |
 | M1-M1 | `pageMemoryPolicy.ts` | step 1 (epoch) removed | `page-memory-batch` "stale epoch" |
 | M1-M2 | `pageMemoryPolicy.ts` | step 2 compares only the last batch | `page-memory-batch` "retried batch" |
 | M1-M3 | `pageMemoryPolicy.ts` | a local `via` admitted | `page-memory-batch` "place" |
@@ -901,9 +1255,21 @@ Each row is measured red and restored from a saved copy, with the failing count 
 | M1-M7 | `pageMemoryRoutes.ts` | the folder twins' dark refusal removed | `page-memory-routes` "folder twins refuse dark" |
 | M1-M8 | `pageMemoryRoutes.ts` | the list answers the folder label while dark | `page-memory-routes` "list carries no key or value" |
 | M1-M9 | `pageMemoryRoutes.ts` | the route's `bodyLimit` written as the literal `1048576` (Fastify's default equals it, so no behaviour shows it) | `page-memory-routes` "body limit from shared": a scan of the file that the PUT routes' `bodyLimit` is `PAGE_MEMORY_MAX_BODY_BYTES` |
+| M1-M10 | `server.ts` | the page memory registrar moved out of the docs plugin's scope, after it | `page-memory-routes` "the docs wall, by behaviour" |
+| M1-M11 | `box-token-census.test.ts` | the docs-route case admits `pageMemoryRoutes.ts` for every path | its planted `/api/docs-other` control |
+| M1-M12 | `pageMemoryRoutes.ts` | the list's rows carry the folder scope (label and digest) | `page-memory-routes` "no path, no digest" |
+| M1-M13 | `shared/pageMemory.ts#folderScope` | the digest left out (`folder:<label>`) | `page-memory-routes` "earlier folder" |
+| M1-M14 | `pageMemoryRoutes.ts` | the section left out of a folder page's key | `page-memory-routes` "two sections, two keys" |
+| M1-M15 | `pageMemoryPolicy.ts` | the `looks-secret` step removed | `page-memory-batch` "room" and `page-memory-routes` "looks-secret" |
+| M1-M16 | `pageMemoryStore.ts` | a clear that does not raise the epoch | `page-memory-routes` "clear" |
+| M1-M17 | `pageMemoryStore.ts` | a clear that keeps `anchor` and `defaultRef` | `page-memory-routes` "clear" |
+| M1-M18 | `pageMemoryPolicy.ts` | a default-view write whose `servedRef` differs from the row's admitted | `page-memory-batch` "place" |
+| M1-M19 | `pageMemoryPolicy.ts` | a branch write with no `servedAt` on a row with no anchor admitted | `page-memory-batch` "place" |
+| M1-M20 | `pageMemoryStore.ts` | the handle minted as the row count | `page-memory-store` "handles" |
+| M1-M21 | `pageMemoryStore.ts` | `readPage` reads by scope only, every page of it | `page-memory-routes` "never another page's values" |
 | M2-M1 | `memoryWire.ts` | the window not sliding (a fixed bucket) | `docs-memory-wire` "sliding window" |
 | M2-M2 | `memoryWire.ts` | the ports check removed | `docs-memory-wire` "every grammar refusal" |
-| M2-M3 | `memoryWire.ts` | 413 sorted `retry` | `docs-memory-wire` "answer sorting" |
+| M2-M3 | `memoryWire.ts` | `bad-query` sorted `retry` | `docs-memory-wire` "answer sorting" |
 | M2-M4 | `memoryPort.ts` | a second batch sent while one is in flight | `docs-memory-port` "one batch in flight" |
 | M2-M5 | `memoryPort.ts` | a fresh id on retry | `docs-memory-port` "retry" |
 | M2-M6 | `memoryHelper.ts` | `setItem` throws for rate | browser "keystroke writer" |
@@ -912,7 +1278,25 @@ Each row is measured red and restored from a saved copy, with the failing count 
 | M2-M9 | `memoryPlace.ts` | the anchor check skipped | `docs-memory-place` "anchor" |
 | M2-M10 | `MockupView.tsx` | the seed kept after a confirmed Load external | `mockup-view` "outside host after seed" |
 | M2-M11 | `PagesThatRememberSection.tsx` | a row's key list rendered | `settings-pages-that-remember` |
+| M2-M12 | `MockupView.tsx` | the page's memory read on mount, before Run scripts | `mockup-view` "no read with scripts off" |
+| M2-M13 | `MockupView.tsx` | a `keep` opening given while an outside host is already loaded | `mockup-view` "outside host before Run scripts" |
+| M2-M14 | `memoryWire.ts` and `memoryPort.ts` | the parser admits a `page` field on `save`, and the port's PUT names that page | browser "a save lands for the mounted page and only it" |
+| M2-M15 | `memoryWire.ts` | the `ready` nonce not compared | `docs-memory-wire` "every grammar refusal" (wrong nonce) |
+| M2-M16 | `memoryPort.ts` | a second `load` leaves the port open | `docs-memory-port` "hello once" |
+| M2-M17 | `MockupFrame.tsx` | the port sent on any `load`, not only the first | browser "a navigated frame never acts" |
+| M2-M18 | `memoryHelper.ts` | the seed written by `JSON.stringify`, not `scriptJson` | `mockup-load` "a seed no byte can end" |
+| M2-M19 | `load.ts` | no helper written for a `none` opening | `mockup-load` "helper on every given opening" |
+| M2-M20 | `MockupView.tsx` | no opening given to an outside-host scripted build | `mockup-view` "helper on every scripted opening" |
+| M2-M21 | `MockupView.tsx` | line 2 keyed on the port alone | `mockup-view` "earlier version" (a seed and no port shows line 2) |
+| M2-M22 | `MockupView.tsx` | the bar drawn in full screen | `mockup-view` "bar inline only" |
+| M2-M23 | `memoryPortWorker.ts` | a `messageerror` not counted as a drop | `docs-memory-port` "messageerror counts" |
+| M2-M24 | `memoryHelper.ts#MEMORY_FRAME_MAX_CHARS` | one character per byte instead of six | `docs-memory-helper` "the frame term holds" |
+| M2-M25 | `MockupView.tsx` | a `too-fast` refusal shows no sentence | `mockup-view` "too fast" |
+| M2-M26 | the committed read's `onRef` (the reader's read path, found from the anchor test's own trace) | the ancestry check answering `contains` always | `docs-page-memory-anchor` (the re-made branch's `not-contained`) |
 | TW-M1 | `MockupView.tsx` | the sentence shown with scripts off | `mockup-view` "scripts can send" |
+| TW-M2 | `MockupView.tsx` | the sentence shown in full screen | `mockup-view` "scripts can send" (`frame=full`) |
+| TW-M3 | `MockupView.tsx` | the sentence shown whenever `scripted` is true, a frame drawn or not | `mockup-view` "scripts can send" (over-budget, page-cap and navigated-away notes) |
+| TW-M4 | `MockupView.tsx` | the sentence kept after Stop scripts | `mockup-view` "scripts can send" (after Stop scripts) |
 
 ## The ten "For the plan" items of design §10, by owner
 
@@ -932,13 +1316,17 @@ Each row is measured red and restored from a saved copy, with the failing count 
 ## Later
 
 - Everything under the design's "Later" and "Left out", unchanged.
-- **(plan's call)** A follow-up, if IP-L4 measures the phone over 4.0 s: take LIB.7's two terms out again.
+- **(plan's call)** The phone's budget, 4.0 s, and its rollback. If IP-L4 measures the worst-case page over 4.0 s on the
+  phone, the coordinator opens a ticket that takes LIB.7's two terms out again, built as its own small wave (the
+  coordinator's ruling of 2026-12-05, review 5044's N2). Until IP-L4 is recorded, the grown cap stands on the desktop's
+  measurement alone.
 
 ## Deviations found
 
-The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375). The last two numbers of the block issued
-to this wave, 9376 and 9377, are unused (written here without their prefix, so the ledger's floor scan does not read an
-undefined number as a reference). Each build wave defines the numbers issued for it.
+The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), and one departure this plan found in its
+first review round (D-9376). The last number of the block issued to this wave, 9377, is unused (written here without
+its prefix, so the ledger's floor scan does not read an undefined number as a reference). Each build wave defines the
+numbers issued for it.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -966,7 +1354,13 @@ undefined number as a reference). Each build wave defines the numbers issued for
   unchanged". Instead: the walls frame gains the memory port; `MOCKUP_CSP` is unchanged.
 - **D-9374** (row 9; LIB-2) — the parity spec §4.8, recording the operator's ruling of 2026-11-19 on C3, "the mockup
   policy and budgets stay as they are". Instead: the page's budgets stay (64 assets, 5 MiB, a 2 MiB page);
-  `MOCKUP_MAX_SRCDOC_CHARS` gains two derived terms, the listed files and the seed, only if LIB.8's worst case renders
-  within 2.0 s; the policy changes for three.js pages only (Q3).
+  `MOCKUP_MAX_SRCDOC_CHARS` (moved to `frameCap.ts`) gains two derived terms, the listed files and the seed with its
+  helper, only if LIB.8's worst case renders within 2.0 s; the policy changes for three.js pages only (Q3).
 - **D-9375** (row 10; M2a) — the browser test "no parent messages", `parent.postMessage` changes nothing. Instead: still
   true and still tested; a new case proves a save on the port lands and the same save by `parent.postMessage` does not.
+- **D-9376** (LIB-2; found by review 5044's F6, the coordinator's ruling of 2026-12-05) — D-8662's record (the
+  completion plan, 2026-11-16): `MOCKUP_MAX_SRCDOC_CHARS` is "the Budgets worst case (about 9.1 M, inside E4's 11.2 M)",
+  pinned by `pwa/test/mockup-policy.test.ts` as at most 11 200 000, E4's measured render ceiling. Instead, only if
+  LIB.8's terms land: the cap passes 11.2 M, and the case's bound becomes the length of the worst-case page LIB.8
+  measured rendering within 2.0 s, recorded there with its date and LIB.8's note. If the terms do not land, the bound
+  stays at 11 200 000, nothing departs, and LIB-2's note says so.
