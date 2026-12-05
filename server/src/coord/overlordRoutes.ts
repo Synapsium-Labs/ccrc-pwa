@@ -447,7 +447,9 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
         console.warn(`ccrc-server: Start now could not record the start consent: ${'authority' in r ? `${r.authority}: ${r.detail}` : r.reason}`);
         return { recorded: false, word, detail };
       }
-      // The journal answered row-only and no consent row stands: nothing was recorded (review 4869 A1's arm).
+      // A guard, not a path today: `changed: false` is the writer's answer to a row-only append with no consent row (review 4869
+      // A1's arm), and an `on` record always widens, which the journal refuses rather than lands row-only, so an `on` never
+      // reaches it. Kept so a future writer answer is said as "not recorded", never as recorded.
       if (!r.changed) return { recorded: false, word: 'journal-unreadable', detail: 'the authority journal could not record the consent' };
       return { recorded: true };
     } catch (err) {

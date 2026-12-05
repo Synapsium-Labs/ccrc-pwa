@@ -641,6 +641,10 @@ const CONTROLS: Record<string, string> = {
   'overlord/AccountSetFieldset.tsx <input> (none)':
     'SELECTOR .ov-account-hit. One account pool, or untagged accounts, in the set the Overlord is started on or saved with: a '
     + 'checkbox inside its label, whose rule carries the floor, so the whole label line toggles it.',
+  // Auto-start PR 4: the consent's one "Set these live too" box, in the confirm and in Start now's form.
+  'overlord/ConsentConfirm.tsx <input> (none)':
+    'SELECTOR .ov-account-hit. The one box that sets the listed consent lanes live with the consent: a checkbox inside its label, '
+    + 'whose rule (the account set\'s) carries the floor, so the whole label line toggles it.',
   // Overlord W2 Settings: the secret field's multiline form, the private-name list's box in Settings › Overlord.
   'accounts/SecretField.tsx <textarea> acct-secret-text font-mono':
     'TOKEN. The secret field\'s multiline form (the private-name list): `.acct-secret-text` is '

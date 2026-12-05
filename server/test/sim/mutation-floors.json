@@ -565,5 +565,16 @@
   "pwa/src/overlord/consentWords.ts#consentPasskeyShown": 1,
   "pwa/src/overlord/consentWords.ts#consentRowOf": 1,
   "pwa/src/overlord/placeWords.ts#startNoteOf": 1,
-  "pwa/src/overlord/placeWords.ts#stoppedNoteOf": 1
+  "pwa/src/overlord/placeWords.ts#stoppedNoteOf": 1,
+  "pwa/src/overlord/consentWords.ts#consentSwitchOf": 1,
+  "pwa/src/overlord/consentWords.ts#consentValuesText": 1,
+  "pwa/src/overlord/consentWords.ts#startNowConsentText": 1,
+  "pwa/src/overlord/consentWords.ts#consentRefusalOf": 1,
+  "pwa/src/overlord/consentWords.ts#startNowLabelOf": 1,
+  "pwa/src/overlord/consentWords.ts#consentConfirmStartOf": 1,
+  "pwa/src/overlord/consentWords.ts#consentStartsWithText": 1,
+  "pwa/src/overlord/consentWords.ts#consentPickersShown": 1,
+  "pwa/src/overlord/consentWords.ts#consentLanesNotLive": 1,
+  "pwa/src/overlord/consentWords.ts#consentLanesToPost": 1,
+  "pwa/src/overlord/startLine.ts#laneArmKeyOf": 1
 }

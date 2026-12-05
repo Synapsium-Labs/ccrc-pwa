@@ -104,9 +104,23 @@ export function consentProposalOfCases(mod: M): Record<string, SuiteCase> {
     'proposal: a switched-off account counts nowhere': () => {
       expect(mod.consentProposalOf(afacts(healthy({ 'lane-a': limit({ disabled: true }), 'lane-c': limit({ disabled: true }) })))?.accountPools.pools).toEqual(['pool-b']);
     },
-    'proposal: with no pool holding a counted account the set is untagged only': () => {
+    // C84: "It leaves untagged accounts out when pools exist" (review of #4358: the earlier rule read "no pool holds a counted
+    // account", which proposed the untagged accounts whenever the tagged ones were signed out or unmeasured).
+    'proposal: pools that exist but hold no counted account propose the empty set, never the untagged accounts': () => {
       const dead = healthy({ 'lane-a': limit({ authDead: true }), 'lane-b': limit({ authDead: true }), 'lane-c': limit({ authDead: true }) });
-      expect(mod.consentProposalOf(afacts(dead))).toEqual({ model: 'opus', accountPools: { pools: [], untagged: true } });
+      expect(mod.consentProposalOf(afacts(dead))).toEqual({ model: 'opus', accountPools: { pools: [], untagged: false } });
+    },
+    'proposal: with no pool tagged at all the set is the untagged accounts only': () => {
+      const base = afacts();
+      const roster = { ...base.roster, accounts: base.roster.accounts.map(({ pool: _pool, ...a }) => a) };
+      expect(mod.consentProposalOf(afacts(healthy(), { roster }))).toEqual({ model: 'opus', accountPools: { pools: [], untagged: true } });
+    },
+    'proposal: a pool tagged only centrally still counts as tagged': () => {
+      const base = afacts();
+      const roster = { ...base.roster, accounts: base.roster.accounts.map(({ pool: _pool, ...a }) => a) };
+      const edges = new Map<string, readonly string[]>([['lane-d', ['pool-z']]]);
+      const dead = healthy({ 'lane-d': limit({ authDead: true }) });
+      expect(mod.consentProposalOf(afacts(dead, { roster, edges }))?.accountPools).toEqual({ pools: [], untagged: false });
     },
     'proposal: an account\'s central pools override its declared one, in roster order': () => {
       const edges = new Map<string, readonly string[]>([['lane-a', ['pool-z']], ['lane-b', ['pool-y', 'pool-x']]]);
@@ -194,10 +208,11 @@ export const CONSENT_PROPOSAL_OF_SET = set(consentProposalOfCases, [
   { id: 'PR-2 every pool proposed, counted or not', old: '    if (!counted.has(a.id)) continue;\n', new: '' },
   { id: 'PR-3 a pool named once per account', old: 'if (!pools.includes(name)) pools.push(name);', new: 'pools.push(name);' },
   { id: 'PR-4 the class is fable', old: "overlordAccounts({ pools: tagged, untagged: false }, 'opus', f)", new: "overlordAccounts({ pools: tagged, untagged: false }, 'fable', f)" },
-  { id: 'PR-5 the proposal\'s class is fable', old: "return { model: 'opus', accountPools: { pools, untagged: pools.length === 0 } };", new: "return { model: 'fable', accountPools: { pools, untagged: pools.length === 0 } };" },
-  { id: 'PR-6 untagged never proposed', old: 'untagged: pools.length === 0', new: 'untagged: false' },
-  { id: 'PR-7 untagged always proposed', old: 'untagged: pools.length === 0', new: 'untagged: true' },
-  { id: 'PR-8 untagged read inverted', old: 'untagged: pools.length === 0', new: 'untagged: pools.length !== 0' },
+  { id: 'PR-5 the proposal\'s class is fable', old: "return { model: 'opus', accountPools: { pools, untagged: tagged.length === 0 } };", new: "return { model: 'fable', accountPools: { pools, untagged: tagged.length === 0 } };" },
+  { id: 'PR-6 untagged never proposed', old: 'untagged: tagged.length === 0', new: 'untagged: false' },
+  { id: 'PR-7 untagged always proposed', old: 'untagged: tagged.length === 0', new: 'untagged: true' },
+  { id: 'PR-8 untagged read inverted', old: 'untagged: tagged.length === 0', new: 'untagged: tagged.length !== 0' },
+  { id: 'PR-8b untagged read from the counted pools (the earlier rule)', old: 'untagged: tagged.length === 0', new: 'untagged: pools.length === 0' },
   { id: 'PR-9 no pool is gathered to ask the count', old: 'if (p.state === \'tagged\') for (const name of p.pools) if (!tagged.includes(name)) tagged.push(name);', new: '' },
   { id: 'PR-10 the pools in alphabetical order', old: 'return { model: \'opus\', accountPools: { pools, untagged', new: 'return { model: \'opus\', accountPools: { pools: [...pools].sort(), untagged' },
   { id: 'PR-11 the declared pool only, central edges ignored', old: 'const p = resolvedAccountPool(a.id, a, f.edges);\n    if (p.state === \'tagged\') for (const name of p.pools) if (!pools.includes(name))',

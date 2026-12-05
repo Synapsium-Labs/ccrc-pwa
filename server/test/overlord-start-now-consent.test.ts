@@ -153,6 +153,17 @@ describe('a start whose body carries lanes records the consent after the body (D
     expect(consentRow(r)).toMatchObject({ state: 'on', model: 'opus', lanes: JSON.stringify(['continuity']) });
     expect(consentRow(r)?.['opKey']).not.toBe('op-seed');
   });
+
+  it('a start by hand over a consent the operator switched off turns it on again with a fresh key (C83, C84: "it records the consent too")', async () => {
+    const r = await rig();
+    r.db.prepare("INSERT INTO overlord_consent (id, state, opKey, model, accountPools, lanes, actor, actorKind, actorIssuer, actorStrength, updatedAt) "
+      + "VALUES (1, 'off', 'op-off', 'opus', '{\"pools\":[\"pool-a\"],\"untagged\":false}', '[]', 'device:device-a', 'operator', 'account-gate', 'operator', 1)").run();
+    expect(r.coord.consentRead()).toMatchObject({ word: 'off' });
+    expect((await post(r, { ...PAYLOAD, lanes: [] })).json()).toMatchObject({ consent: { recorded: true } });
+    expect(r.coord.consentRead()).toMatchObject({ word: 'on', values: { model: PAYLOAD.model, accountPools: PAYLOAD.accountPools, lanes: [] } });
+    expect(consentRow(r)?.['opKey']).not.toBe('op-off');
+    expect(consentMoves(r)).toEqual([expect.objectContaining({ state: 'on', lanes: [] })]);
+  });
 });
 
 describe('a start that records nothing', () => {

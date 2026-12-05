@@ -144,6 +144,27 @@ describe('(c) only session-gated Overlord doors write the consent; no box-token 
     expect(BOX_TOKEN.test(code('if (!requireMailToken(req, reply)) return;'))).toBe(true);
     expect(EXEMPT.has('GET /health')).toBe(true);
   });
+
+  // Start now's consent write sits in a closure, `startNowConsentOf`, which the route-by-position scan above credits to the
+  // designate door by where it is written. So the closure's callers are pinned too (review of #4358): one call, inside
+  // `designate(` (the door's body, after the account gate's step-up), and none from any other route.
+  const startNowCalls = (src: string): { inDesignate: number; elsewhere: number } => {
+    const from = src.indexOf('async function designate(');
+    const to = src.indexOf('function startNowConsentOf(');
+    let inDesignate = 0; let elsewhere = 0;
+    for (const m of src.matchAll(/(?<!function )\bstartNowConsentOf\(/g)) {
+      if (from !== -1 && to !== -1 && m.index > from && m.index < to) inDesignate += 1; else elsewhere += 1;
+    }
+    return { inDesignate, elsewhere };
+  };
+  it('Start now\'s consent writer is called once, from the designate door\'s body, and from nowhere else', () => {
+    expect(startNowCalls(code(text))).toEqual({ inDesignate: 1, elsewhere: 0 });
+  });
+  it('CONTROL: a call from another route is seen', () => {
+    const planted = "async function designate(r) {\n  startNowConsentOf(a, b, c);\n}\nfunction startNowConsentOf(a, b, c) {}\n"
+      + "app.post('/api/x', async () => { startNowConsentOf(a, b, c); });";
+    expect(startNowCalls(planted)).toEqual({ inDesignate: 1, elsewhere: 1 });
+  });
 });
 
 // ── (d) one SQL writer module per table ───────────────────────────────────────────────────────────────────────────────────

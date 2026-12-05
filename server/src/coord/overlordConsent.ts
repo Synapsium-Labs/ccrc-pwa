@@ -108,8 +108,10 @@ export function consentWireOf(read: ConsentRead): ConsentWire {
 
 /** What the product proposes on the confirm (C84, D-9428): class `opus`, and every pool that holds a COUNTED account for that
  *  class, in roster order (`overlordAccounts`' own count: serviceable, not signed out, not switched off), with untagged accounts
- *  only where no pool holds one. The facts are the designation read's own account facts; unread facts (`null`) propose nothing,
- *  never an empty set. A pool with no counted account is left out: a start would find no account in it. */
+ *  only where no pool is tagged at all (C84: "It leaves untagged accounts out when pools exist", C46). So pools that exist but
+ *  hold no counted account right now propose the empty set, which counts zero and waits on `overlord-single-account` (Table
+ *  3.2a's row 8), never the untagged accounts. The facts are the designation read's own account facts; unread facts (`null`)
+ *  propose nothing. A pool with no counted account is left out: a start would find no account in it. */
 export function consentProposalOf(f: AccountFacts | null): ConsentProposal | null {
   if (f === null) return null;
   const tagged: string[] = [];
@@ -125,7 +127,7 @@ export function consentProposalOf(f: AccountFacts | null): ConsentProposal | nul
     const p = resolvedAccountPool(a.id, a, f.edges);
     if (p.state === 'tagged') for (const name of p.pools) if (!pools.includes(name)) pools.push(name);
   }
-  return { model: 'opus', accountPools: { pools, untagged: pools.length === 0 } };
+  return { model: 'opus', accountPools: { pools, untagged: tagged.length === 0 } };
 }
 
 /** The class and set a start will use, for the console (review 4869 R1, C83): the row's once a designate has gone live
