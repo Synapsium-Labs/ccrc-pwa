@@ -233,7 +233,7 @@ describe('in the drawer: returning to the list', () => {
     expect(programme).toHaveBeenCalledTimes(1);
   });
 
-  it('the tab order is the bar, Previous, the head, then the list; the headings and a switched-off row are no stops', async () => {
+  it('the tab order is line one from Previous to Close, then line two, then the first list row; headings and a switched-off row are no stops', async () => {
     renderDrawer(SPEC_HREF);
     let dialog = await dialogNamed(SPEC);
     act(() => { caught.host!.follow(LIST); });
@@ -241,17 +241,17 @@ describe('in the drawer: returning to the list', () => {
     await within(dialog).findByRole('heading', { level: 1 });
     const stops = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea, [tabindex]')]
       .filter((e) => e.getAttribute('tabindex') !== '-1');
-    const bar = within(dialog).getByRole('button', { name: DRAWER_WORDS.expand });
+    const expand = within(dialog).getByRole('button', { name: DRAWER_WORDS.expand });
+    const close = within(dialog).getByRole('button', { name: DRAWER_WORDS.close });
     const prev = previous(dialog)!;
     const head = dialog.querySelector('.docs-head')!;
-    const headStop = stops.find((e) => head.contains(e));
-    const listStop = rowLink(dialog);
-    expect(headStop, 'the head has a stop').toBeDefined();
-    const at = (e: HTMLElement | undefined): number => stops.indexOf(e as HTMLElement);
-    expect([at(bar), at(prev), at(headStop), at(listStop)].every((i) => i >= 0)).toBe(true);
-    expect(at(bar)).toBeLessThan(at(prev));
-    expect(at(prev)).toBeLessThan(at(headStop));
-    expect(at(headStop)).toBeLessThan(at(listStop));
+    const lineOne = head.firstElementChild!;
+    const lineOneStops = stops.filter((e) => lineOne.contains(e));
+    const followingHeadStops = stops.filter((e) => head.contains(e) && !lineOne.contains(e));
+    expect(lineOneStops).toEqual([prev, expand, close]);
+    expect(followingHeadStops.length, 'line two has navigation stops').toBeGreaterThan(0);
+    expect(stops.slice(0, lineOneStops.length + followingHeadStops.length + 1))
+      .toEqual([prev, expand, close, ...followingHeadStops, rowLink(dialog)]);
     for (const h of dialog.querySelectorAll('h1, h2')) expect(stops).not.toContain(h);
     const off = dialog.querySelector<HTMLElement>('.docs-row-off')!;
     expect(off, 'the switched-off row is drawn').not.toBeNull();

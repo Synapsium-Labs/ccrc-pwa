@@ -216,7 +216,7 @@ describe.each(WIDTHS)('the programme list at %i px', (width) => {
       await openDrawer(page);
       await expectDrawn(page, PANEL);
       await page.locator(`${PANEL} .docs-programme a.docs-row[href="${SPEC_HREF}"]`).click();
-      const previous = page.locator(`${PANEL} .docs-drawer-previous button`);
+      const previous = page.locator(PANEL).getByRole('button', { name: 'Previous', exact: true });
       await previous.waitFor({ timeout: 30_000 });
       await page.locator(`${PANEL} .docs-programme`).waitFor({ state: 'detached', timeout: 30_000 });
       await previous.click();

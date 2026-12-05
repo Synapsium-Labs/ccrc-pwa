@@ -961,7 +961,8 @@ sits under the bar when there is a step back (D-9236). The list scrolls inside t
 Row order and keys are the tree view's rules, unchanged. Every row that opens is a link in the tab order, a
 switched-off row is not, and Enter on a row follows it. Group headings are headings (`h2`) for screen-reader
 navigation, not tab stops. In the drawer the order is the bar, Previous, the head, then the list (§6.3 of the drawer
-spec).
+spec). *Amended 2026-12-05 by wave 93 (D-9286):* the [drawer design's amended order](2026-11-30-docs-session-drawer-design.md#71-the-heads-row)
+holds: line one from Previous to Close, then line two, then the list.
 
 **Returning to the list is new behaviour (N21).**
 - *In the drawer.* When a row is opened, the list records the row's address in the current history entry's state

@@ -1,8 +1,8 @@
 // Every word the session document drawer shows (spec 2026-11-30 6.3, plan Global Constraints; build wave 2, Task 2.5), and the
 // one derivation of its name: `drawerTitle(address)` over the screen's own parser (`parseDocsPage`), so the dialog is named
 // by the page it shows and the name follows a link the drawer followed. Ring L1 words: pure, no React, no DOM.
-import { parseDocsPage } from '../../../shared/docs';
 import { SECTION_LABEL } from './docsTree';
+import { parseDrawerAddress } from './docsDrawerPolicy';
 import type { ProgrammePage } from './programmeList';
 
 /** The bar's controls, by the names the Sheet's `stops` arm takes (it owns no words), and the name of a page that has none. */
@@ -30,8 +30,7 @@ export function drawerProgrammeName(programme?: ProgrammePage | null): string | 
 export function drawerTitle(address: string, programme?: ProgrammePage | null): string {
   const named = drawerProgrammeName(programme);
   if (named !== null) return named;
-  const cut = address.indexOf('?');
-  const parsed = cut < 0 ? parseDocsPage(address, '') : parseDocsPage(address.slice(0, cut), address.slice(cut));
+  const parsed = parseDrawerAddress(address);
   if (!parsed.ok) return DRAWER_WORDS.fallbackTitle;
   const loc = parsed.loc;
   switch (loc.kind) {

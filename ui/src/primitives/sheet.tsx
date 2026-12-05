@@ -90,6 +90,12 @@ export type SheetProps = SheetBaseProps & (
         /** Pixels the on-screen keyboard covers at the bottom, 0 when it is down. The design system cannot import the
          *  app's keyboard hook, so the caller reads it and passes it, as the terminal drawer applies its own. */
         readonly keyboardInset: number;
+        /** WHO DRAWS THE BAR (native Docs reader wave 93, D-9286). Absent or `'sheet'`: the arm draws it, as it always has.
+         *  `'caller'`: the arm draws no visible bar and no control of its own, so the caller draws Expand or Collapse (from
+         *  `stop`, `restAllowed` and `onStop`) and Close in its own first row; the title stays the dialog's name, visually
+         *  hidden; and the handle loses the panel's top padding and its own margin under it, keeping its 44 px hit area and
+         *  its third of the width. `labels` are then the caller's to use. */
+        readonly bar?: 'sheet' | 'caller';
       };
       full?: never;
       footer?: never;
@@ -612,6 +618,9 @@ export const SHEET_REST_SHARE = 0.66;
 const TAP_MOVE_PX = 10;
 /** A release this far (px) past its press, in the stop's direction, moves the stop: up from rest, down from expanded. */
 const STOP_DRAG_PX = 40;
+/** The handle's classes after its name and its margin (the margin is the arm's bar's alone, D-9286): 44 px tall, a third of the
+ *  panel wide, and the visible bar its `::before`. */
+const STOPS_HANDLE = "h-tap! w-1/3! flex-none touch-none overscroll-contain bg-transparent! before:absolute before:left-1/2 before:top-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-edge-strong before:content-['']";
 
 /** THE STOPS ARM (session drawer, build wave 2; spec 2026-11-30 §5.2, plan Task 2.0 Step 3 and Task 2.4). A bottom panel at
  *  every width (never the centred desk arm) on `z-sheet` (never `z-drawer`), sized by its own `height` between two stops.
@@ -647,6 +656,8 @@ function StopsSheet({
   stops,
 }: SheetProps & { stops: NonNullable<SheetProps['stops']> }): ReactNode {
   const { onStop, restAllowed, labels, returnFocus, keyboardInset } = stops;
+  // The caller draws the bar's controls (D-9286): none here, and no padding around the handle that only the bar needed.
+  const callerBar = stops.bar === 'caller';
   const portalContainer = useContext(SheetPortalContext);
   // Held in a ref, written every render and read in the give-back's cleanup (`useSheetFocus`): never the open render's.
   const giveBack = useRef(returnFocus);
@@ -765,7 +776,7 @@ function StopsSheet({
             VAUL_MOTION,
             SHEET_MOTION_VARS,
             '[transition-property:transform,height]!',
-            'rounded-t-xl bg-sheet shadow-sheet px-card pt-2 pb-[var(--safe-bottom)]',
+            callerBar ? 'rounded-t-xl bg-sheet shadow-sheet px-card pb-[var(--safe-bottom)]' : 'rounded-t-xl bg-sheet shadow-sheet px-card pt-2 pb-[var(--safe-bottom)]',
             className,
           )}
         >
@@ -773,7 +784,7 @@ function StopsSheet({
               vaul's unlayered rule sizes and paints it (5 px, 32 px wide, a light ground), so each of these is important;
               the visible bar is its `::before`. `touch-action: none` leaves every touch on it to the pointer events. */}
           <Drawer.Handle
-            className="sheet-stops-handle mb-1 h-tap! w-1/3! flex-none touch-none overscroll-contain bg-transparent! before:absolute before:left-1/2 before:top-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-edge-strong before:content-['']"
+            className={callerBar ? `sheet-stops-handle ${STOPS_HANDLE}` : `sheet-stops-handle mb-1 ${STOPS_HANDLE}`}
             onPointerDownCapture={onDown}
             onPointerMoveCapture={onMove}
             onPointerUpCapture={onUp}
@@ -784,22 +795,27 @@ function StopsSheet({
             onClick={onTap}
             {...ownPress}
           />
-          <div className="sheet-stops-bar flex flex-none items-center gap-2 pb-2">
-            <div className="min-w-0 flex-1">
-              {eyebrow ? <p className={`sheet-eyebrow mb-1 ${EYEBROW} text-ink-tertiary [overflow-wrap:anywhere]`}>{eyebrow}</p> : null}
-              <Drawer.Title className="sheet-title line-clamp-2 font-ui text-lg font-semibold leading-tight text-ink-primary [overflow-wrap:anywhere]">
-                {title ?? 'Sheet'}
-              </Drawer.Title>
+          {callerBar ? (
+            // The caller's bar (D-9286): the dialog keeps its name, drawn for assistive technology only.
+            <Drawer.Title className="sheet-title sr-only">{title ?? 'Sheet'}</Drawer.Title>
+          ) : (
+            <div className="sheet-stops-bar flex flex-none items-center gap-2 pb-2">
+              <div className="min-w-0 flex-1">
+                {eyebrow ? <p className={`sheet-eyebrow mb-1 ${EYEBROW} text-ink-tertiary [overflow-wrap:anywhere]`}>{eyebrow}</p> : null}
+                <Drawer.Title className="sheet-title line-clamp-2 font-ui text-lg font-semibold leading-tight text-ink-primary [overflow-wrap:anywhere]">
+                  {title ?? 'Sheet'}
+                </Drawer.Title>
+              </div>
+              {restAllowed
+                ? (
+                  <Button variant="ghost" size="fit" onClick={() => { onStop(stop === 'rest' ? 'expanded' : 'rest'); }}>
+                    {stop === 'rest' ? labels.expand : labels.collapse}
+                  </Button>
+                )
+                : null}
+              <CloseButton label={labels.close} onClick={onClose} />
             </div>
-            {restAllowed
-              ? (
-                <Button variant="ghost" size="fit" onClick={() => { onStop(stop === 'rest' ? 'expanded' : 'rest'); }}>
-                  {stop === 'rest' ? labels.expand : labels.collapse}
-                </Button>
-              )
-              : null}
-            <CloseButton label={labels.close} onClick={onClose} />
-          </div>
+          )}
           <div ref={bodyRef} className="sheet-body -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
             {children}
           </div>

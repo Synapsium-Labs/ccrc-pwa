@@ -11,12 +11,16 @@
 //
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Button, Sheet, SHEET_REST_SHARE } from '@overlord/ui';
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { DOCS_COMPACT_QUERY } from './DocsHead';
 import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
+import { drawerBarHome } from './docsDrawerPolicy';
+import { DrawerBarContext, DrawerBarLead, DrawerBarTail, type DrawerBar } from './drawerBar';
 import type { ProgrammePage } from './programmeList';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
 import './docsDrawer.css';
@@ -40,6 +44,41 @@ const REST_MIN_PX = 320;
 /** Whether rest would be too short: the arm's own rest height (its share of the window's height less the keyboard's inset,
  *  `SHEET_REST_SHARE`, the one definition) under `REST_MIN_PX`. */
 const restTooShort = (height: number, inset: number): boolean => Math.round(SHEET_REST_SHARE * (height - inset)) < REST_MIN_PX;
+
+/** Measure clearance for native scrolling and the space left for the frame. One observer follows the pin and the body's viewport. */
+function watchDrawerPin(drawer: HTMLDivElement | null): (() => void) | void {
+  const body = drawer?.parentElement;
+  if (drawer === null || body == null || typeof ResizeObserver === 'undefined') return;
+  let row: HTMLElement | null = null;
+  const measure = (): void => {
+    const pin = row?.getBoundingClientRect().height ?? 0;
+    const screen = row?.closest('.docs-screen');
+    // The Sheet body is the viewport; the screen's trailing padding also follows the frame at the end of its scroll.
+    const bottom = parseFloat(getComputedStyle(body).paddingBlockEnd)
+      + (screen == null ? 0 : parseFloat(getComputedStyle(screen).paddingBlockEnd));
+    body.style.setProperty('--docs-drawer-pin-height', `${pin}px`);
+    body.style.setProperty('--docs-drawer-reader-room', `${body.clientHeight - pin - bottom}px`);
+  };
+  const resized = new ResizeObserver(measure);
+  resized.observe(body);
+  const bind = (): void => {
+    const next = drawer.querySelector<HTMLElement>(':scope > .docs-screen > .docs-head > :first-child, :scope > .docs-drawer-bar');
+    if (row === next) return;
+    if (row !== null) resized.unobserve(row);
+    row = next;
+    if (row !== null) resized.observe(row, { box: 'border-box' });
+    measure();
+  };
+  const changed = new MutationObserver(bind);
+  bind();
+  changed.observe(drawer, { childList: true, subtree: true });
+  return () => {
+    changed.disconnect();
+    resized.disconnect();
+    body.style.removeProperty('--docs-drawer-pin-height');
+    body.style.removeProperty('--docs-drawer-reader-room');
+  };
+}
 
 export function DocsDrawer(p: {
   open: DocsDrawerOpen | null;
@@ -111,6 +150,28 @@ function Opening(p: {
   const address = dh.address.path + dh.address.search;
   // The screen's `programmePageOf` answer, with the address it was given for: the bar reads it only while that address shows.
   const [programmePage, setProgrammePage] = useState<{ readonly at: string; readonly answer: ProgrammePage | null } | null>(null);
+  const compact = useMediaQuery(DOCS_COMPACT_QUERY);
+  // THE DRAWER'S BAR (native Docs reader wave 93, D-9286): Previous, Expand or Collapse and Close, which the head draws in its
+  // first row (`drawerBar.tsx`). PREVIOUS (spec 2026-11-30, Waiting on you item 2; D-9236, whose residual this closes): one step
+  // back through the documents opened in this drawer, in memory, never the browser's history, offered only when there is one.
+  // When it leaves with the focus on it, the dialog's own focus scope moves the focus to the panel (measured), so it stays in the
+  // drawer. While there is history left, a Previous pressed with the focus on it keeps the focus (review 4866 F5): below 600 px
+  // the head is drawn again for the page it steps to, so the arrival it pressed for is kept, and the Previous drawn for that
+  // arrival takes the focus as it mounts (`DrawerBarLead`).
+  const [previousFocusAt, setPreviousFocusAt] = useState<number | null>(null);
+  const restShown = restAllowed ? stop : 'expanded';
+  const bar: DrawerBar = {
+    previous: dh.canGoBack ? () => {
+      const held = document.activeElement instanceof HTMLElement && document.activeElement.closest('.docs-drawer-previous') !== null;
+      dh.goBack();
+      setArrival(arrival + 1);
+      setPreviousFocusAt(held ? arrival + 1 : null);
+    } : null,
+    previousFocus: previousFocusAt === arrival,
+    stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
+    close: p.onClose,
+    compact,
+  };
   return (
     <>
       {!p.suspended && (
@@ -125,33 +186,32 @@ function Opening(p: {
             dh.closeFigure();
           }}
           stops={{
-            stop: restAllowed ? stop : 'expanded',
+            stop: restShown,
             onStop: setStop,
             restAllowed,
             labels: { expand: DRAWER_WORDS.expand, collapse: DRAWER_WORDS.collapse, close: DRAWER_WORDS.close },
             returnFocus,
             keyboardInset: inset,
+            bar: 'caller',
           }}
         >
-          <div className="docs-drawer" data-docs-drawer="">
-            {dh.canGoBack && (
-              // PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): one step back through
-              // the documents opened in this drawer, in memory, never the browser's history. Drawn as the body's first row,
-              // under the Sheet's bar (which takes no control of the caller's) and above the Docs head, whose row keeps its
-              // room (spec 7.1). Offered only when there is a document to go back to. When it leaves with the focus on it,
-              // the dialog's own focus scope moves the focus to the panel (measured), so it stays in the drawer.
-              <div className="docs-drawer-previous">
-                <Button variant="ghost" size="fit" onClick={() => { dh.goBack(); setArrival((n) => n + 1); }}>
-                  {DRAWER_WORDS.previous}
-                </Button>
-              </div>
-            )}
-            <DocsHostContext value={dh.host}>
-              <DocsScreen
-                surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival}
-                onProgrammePage={(answer, at) => { setProgrammePage({ at, answer }); }} {...p.testSeam}
-              />
-            </DocsHostContext>
+          {/* The rest stop's share of the window, the Sheet's own, so an open Page details is held to the body it can show (docsDrawer.css). */}
+          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin} style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
+            <DrawerBarContext value={bar}>
+              {drawerBarHome(address) === 'drawer' && (
+                // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
+                <div className="docs-drawer-bar">
+                  <DrawerBarLead />
+                  <DrawerBarTail />
+                </div>
+              )}
+              <DocsHostContext value={dh.host}>
+                <DocsScreen
+                  surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival}
+                  onProgrammePage={(answer, at) => { setProgrammePage({ at, answer }); }} {...p.testSeam}
+                />
+              </DocsHostContext>
+            </DrawerBarContext>
           </div>
         </Sheet>
       )}
