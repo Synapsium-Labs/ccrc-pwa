@@ -143,7 +143,7 @@ describe('LIB.4: the built listed libraries', () => {
   });
 
   it('cache first: one CacheFirst route, whose pattern matches every library chunk and no other asset', () => {
-    const routes = [...sw().matchAll(/registerRoute\((\/(?:\\.|[^/\n])+\/[a-z]*),new \w+\.(\w+)\(/g)]
+    const routes = [...sw().matchAll(/registerRoute\((\/(?:\\.|[^/\n\\])+\/[a-z]*),new \w+\.(\w+)\(/g)]
       .map((m) => ({ pattern: m[1]!, handler: m[2]! }));
     const first = routes.filter((r) => r.handler === 'CacheFirst');
     expect(first, JSON.stringify(routes)).toHaveLength(1);
@@ -162,7 +162,7 @@ describe('LIB.4: the built listed libraries', () => {
     // that page would be kept under a library chunk's address for good. The route's options are taken from the
     // generated worker as written and evaluated, with the worker's library namespace stood in, and the check they hold
     // is called with stand-in answers.
-    const route = /registerRoute\(\/(?:\\.|[^/\n])+\/[a-z]*,new (\w+)\.CacheFirst\((\{.*?\})\),"GET"\)/s.exec(sw());
+    const route = /registerRoute\(\/(?:\\.|[^/\n\\])+\/[a-z]*,new (\w+)\.CacheFirst\((\{.*?\})\),"GET"\)/s.exec(sw());
     expect(route, 'sw.js registers the cache-first route with options').not.toBeNull();
     const namespace = { ExpirationPlugin: class { config: unknown; constructor(config: unknown) { this.config = config; } } };
     const options = runInNewContext(`(${route![2]!})`, { [route![1]!]: namespace }) as {

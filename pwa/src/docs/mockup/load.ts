@@ -947,9 +947,18 @@ export function buildMockupSrcdoc(
         const child = childRow(ref);
         if (child !== undefined) out.push(child.ref.key, ...keysBelow(unitKeyOf(child.ref), depth + 1));
       }
+    } else if (loaded !== null && loaded.row.verdict.kind === 'script') {
+      for (const row of classicListed(fileKey, loaded)) out.push(row.ref.key);
     }
     return out;
   };
+  /** LIB-1 fix round 1 (F1): the listed rows a classic sibling script names, each a literal dynamic import of a listed
+   *  module's address, in the order the script names them (the loader's own scan, so the keys agree). */
+  const classicListed = (fileKey: string, loaded: { row: InlineRow; bytes: Uint8Array<ArrayBuffer> }): ListedRow[] =>
+    importsOf(fileKey, loaded).refs.flatMap((ref) => {
+      const row = rowByKey.get(ref.key);
+      return row !== undefined && row.verdict.v === 'listed' ? [row as ListedRow] : [];
+    });
   /** THE CUT: this use does not fit, so it and every later use stay as written (a stylesheet's references with it). */
   const refuse = (key: string, fileKey: string, depth: number): null => {
     cut = true;
@@ -1243,7 +1252,13 @@ export function buildMockupSrcdoc(
     if (canon.verdict.kind !== 'css') {
       const url = plain.get(fileKey) ?? dataUrl(canon.verdict.mime, bytes);
       plain.set(fileKey, url);
-      return admit(url);
+      const out = admit(url);
+      // LIB-1 fix round 1 (F1): a classic sibling is written as its bytes, as before, and a literal dynamic import of a listed
+      // module in it keeps its argument as written, so the frame's import map names that address, with the entries of the
+      // files it imports, each checked and charged as the same import in an inline script is. The sibling is decided first;
+      // a listed import the cap then cannot hold is the cut's, and one under a sibling the cut kept out is skipped with it.
+      if (out !== null && canon.verdict.kind === 'script') for (const child of classicListed(fileKey, loaded)) listedUse(child, 0);
+      return out;
     }
     const at = `${fileKey}@${depth}`;
     const known = full.get(at);

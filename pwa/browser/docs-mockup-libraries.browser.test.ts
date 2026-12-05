@@ -9,7 +9,8 @@
 //   each listed address renders   three.js (a scene built in code, drawn by WebGL: canvas pixels read back), Chart.js (a bar
 //                                 chart: canvas pixels), D3 (an SVG axis: its ticks), Mermaid (a flowchart by its documented
 //                                 module address: an SVG); and the design's own example page, its addon imported through the
-//                                 import map's prefix. No request leaves for a CDN in any row (the context counts them).
+//                                 import map's prefix; and a classic script file whose `import()` names the three.js address
+//                                 (fix round 1, F1). No request leaves for a CDN in any row (the context counts them).
 //   Mermaid's defaults            (the coordinator's ruling of 2026-12-05 on the front module) the import alone draws;
 //                                 `initialize({startOnLoad: true})` draws; with `false` nothing is drawn until the page calls
 //                                 `run`, then it draws; the page's theme is kept; a page naming `elk` gets the build's own
@@ -101,14 +102,21 @@ const pinOf = (p: string): DocPin => ({ kind: 'committed', commit: COMMIT_A, ser
 
 interface Built { readonly page: string; readonly plan: MockupAssetPlan }
 
-/** The page's bytes for the frame, built as the viewer builds them, with no sibling files and no listed origin (no Load
- *  external): the listed files come from the console's own reader. */
-async function build(html: string): Promise<Built> {
+/** The page's bytes for the frame, built as the viewer builds them, with `files` as its sibling files (none unless given) and
+ *  no listed origin (no Load external): the listed files come from the console's own reader. */
+async function build(html: string, files: Readonly<Record<string, string>> = {}): Promise<Built> {
   const parsed = parseMockup(html);
   if (!parsed.ok) throw new Error(`the fixture was refused by the pre-scan: ${JSON.stringify(parsed.prescan)}`);
-  const context: MockupContext = { project: PROJECT, pin: pinOf('m.html'), tree: treeOk({ entries: [entry(SECTION, 'm.html')] }) };
+  const bytes = new Map(Object.entries(files).map(([p, t]) => [p, new TextEncoder().encode(t)]));
+  const siblings = [...bytes].map(([p, b]) => entry(SECTION, p, { committed: { kind: 'file', blob: BLOB_1, size: b.byteLength } }));
+  const context: MockupContext = { project: PROJECT, pin: pinOf('m.html'), tree: treeOk({ entries: [entry(SECTION, 'm.html'), ...siblings] }) };
   const plan = planMockupAssets(extractMockupRefs(parsed.doc, `${SECTION}/m.html`).refs, context);
-  const reader = { read: async () => ({ kind: 'failed' as const, failure: 'missing' }) };
+  const reader = {
+    read: async (pin: DocPin) => {
+      const b = bytes.get(pin.path);
+      return b === undefined ? { kind: 'failed' as const, failure: 'missing' } : { kind: 'ok' as const, bytes: new Uint8Array(b) };
+    },
+  };
   const result = await loadMockupAssets(plan, reader, new AbortController().signal);
   const built = buildMockupSrcdoc(parsed.doc, result, [], true);
   if (!built.ok) throw new Error('the fixture is too large to build');
@@ -117,8 +125,10 @@ async function build(html: string): Promise<Built> {
 
 /** The page built, its references' verdicts checked against `verdicts` (each `listed` unless given), then opened in the
  *  production frame (scripted) on a host page with the built shell meta. Answers the frame. */
-async function open(html: string, verdicts: number | readonly string[] | null): Promise<{ readonly page: Page; readonly frame: Frame; readonly built: Built }> {
-  const built = await build(html);
+async function open(
+  html: string, verdicts: number | readonly string[] | null, files: Readonly<Record<string, string>> = {},
+): Promise<{ readonly page: Page; readonly frame: Frame; readonly built: Built }> {
+  const built = await build(html, files);
   const want = typeof verdicts === 'number' ? Array.from({ length: verdicts }, () => 'listed') : verdicts;
   if (want !== null) expect(built.plan.rows.map((r) => r.verdict.v)).toEqual(want);
   const frame = renderToStaticMarkup(createElement(MockupFrame, mockupFrameProps(built.page, true, 'Mockup: m.html', () => undefined)));
@@ -256,6 +266,20 @@ window.__out = { centre: [...px], controls: typeof controls.target, painted: pai
     expect(out.centre.slice(0, 3)).toEqual([255, 0, 0]);
     expect(out.controls).toBe('object');
     expect(out.painted).toBeGreaterThan(1000);
+  });
+
+  it('a classic script file\'s import() of the three.js address resolves to the console\'s copy, and no request leaves', async () => {
+    // LIB-1 fix round 1 (F1): the sibling is a classic script (a relative src, no module type) that takes the module by a
+    // literal dynamic import, the usual way a classic script does. The sibling is written as its bytes; the frame's import map
+    // names the address.
+    const files = { 'scene.js': `import('${THREE}').then((THREE) => {${THREE_SCENE}
+window.__out = { revision: THREE.REVISION, centre: [...px] };
+});\n` };
+    const { frame, built } = await open(doc('', '<script src="scene.js"></script>'), ['inline', 'listed'], files);
+    expect(built.plan.rows.map((r) => r.ref.raw)).toEqual(['scene.js', THREE]);
+    const out = await outOf<{ revision: string; centre: number[] }>(frame, 'the scene from the classic script');
+    expect(out.revision).toBe('185');
+    expect(out.centre.slice(0, 3)).toEqual([255, 0, 0]);
   });
 });
 

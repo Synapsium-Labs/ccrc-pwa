@@ -865,6 +865,51 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
   });
 
+  // LIB-1 fix round 1 (F1): a classic sibling script (a relative src, no module type) that takes a listed module by a literal
+  // dynamic import. The sibling is written as its bytes, as before; the frame's import map names the address.
+  const SIBLING = { 'app.js': `window.go = () => import('${THREE}');\n` };
+  const SIBLING_PAGE = '<!doctype html><html><head><script src="./app.js"></script></head><body></body></html>';
+
+  it('a classic sibling\'s import() of a listed module: the planner and the build both say listed, and the map names the address', async () => {
+    const r = await listedRun(SIBLING_PAGE, { files: SIBLING });
+    const three = file('build/three.module.min.js');
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toEqual({ v: 'listed', file: three });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'listed', file: three });
+    // The entry is the checked module, its own import rewritten to the core build's entry, which is written too.
+    expect(decodeJs(r.map?.imports[THREE])).toContain("from 'three/build/three.core.min.js'");
+    expect(decodeJs(r.map?.imports['three/build/three.core.min.js'])).toBe(TEXTS['build/three.core.min.js']);
+    // The sibling itself is unchanged: inline, its bytes as written, the argument still the address.
+    expect(builtRow(r, './app.js').verdict).toMatchObject({ v: 'inline' });
+    const src = r.out.querySelector('script[src]')?.getAttribute('src') ?? undefined;
+    expect(decodeJs(src)).toBe(SIBLING['app.js']);
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBeNull();
+  });
+
+  it('a classic sibling\'s listed import the cap cannot hold is the cap\'s cut: skipped over-budget, never module-depth', async () => {
+    const big = `export const X = 1;\n/*${'a'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const r = await listedRun(SIBLING_PAGE, { files: SIBLING, texts: { ...TEXTS, 'build/three.module.min.js': big } });
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(builtRow(r, './app.js').verdict).toMatchObject({ v: 'inline' });
+    expect(r.map).toBeNull();
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+    expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  });
+
+  it('a listed module named by the page\'s own map entry is charged: with too little room left it is cut, and the page fits', async () => {
+    // LIB-1 fix round 1 (F2): the entry's rewrite is the only place that module's data: URL joins the running total.
+    const html = `<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`;
+    const fits = await listedRun(html);
+    expect(builtRow(fits, THREE).verdict).toMatchObject({ v: 'listed' });
+    const big = `export const X = 1;\n/*${'a'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const over = await listedRun(html, { texts: { ...TEXTS, 'build/three.module.min.js': big } });
+    if (!over.build.ok) throw new Error('the build was refused');
+    expect(builtRow(over, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(over.result.plan.rows, over.build.plan.rows)).toBe('page');
+    expect(over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+    expect(over.map?.imports.three).toBeUndefined();
+  });
+
   // The Mermaid front module (the coordinator's ruling of 2026-12-05 on Mermaid's defaults).
   it('Mermaid: the page\'s address names the front module and the checked build sits under the second key: both entries', async () => {
     const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`);
@@ -921,6 +966,17 @@ describe('LIB.2: a listed library written in', () => {
     expect(keys.filter((k) => k.startsWith(MOCKUP_MODULE_ID_PREFIX) && k !== MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(12);
     expect(keys.filter((k) => k === MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(1);
     expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+  });
+
+  it('Mermaid: a page whose own map names the second key does not take it: the build\'s entry wins', async () => {
+    // LIB-1 fix round 1 (F6).
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"${MOCKUP_MERMAID_BUILD_KEY}":`
+      + '"https://cdn.example/other.js"}}</script></head><body><script type="module">'
+      + `import mermaid from '${MERMAID_UNPKG}';</script></body></html>`);
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toMatchObject({ v: 'listed' });
+    expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+    expect(decodeJs(r.map!.imports[MERMAID_NAME])).toBe(MOCKUP_MERMAID_FRONT);
+    expect(Object.values(r.map!.imports)).not.toContain('https://cdn.example/other.js');
   });
 
   // Task LIB.3: the three.js builder is chosen by the plan.

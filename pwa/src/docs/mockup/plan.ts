@@ -218,10 +218,11 @@ function decide(plan: MockupAssetPlan, refs: readonly MockupRef[]): MockupAssetP
  *  sibling and a kind the table refuses all refuse the map, as an unreadable one is refused. An entry over the asset budget
  *  or over its class cap (`skipped`) keeps its own row, so the over-budget answer stands for it (the coordinator's ruling in
  *  fix round 1 of review 4066); the build leaves it out of the map it writes. A listed address (LIB.2) is written in from
- *  the console's own copy, so it keeps the map too; one that could not be is left out of the map, as a failed read is. */
+ *  the console's own copy, so it keeps the map too; one that could not be is left out of the map, as a failed read is. Its
+ *  one caller passes plan-time rows, where no row is yet `listed-failed` (the load's word), so that word has no clause here. */
 export function importMapRefusedBy(rows: readonly MockupAssetRow[]): boolean {
   return rows.some((r) => r.ref.spec === 'map' && r.verdict.v !== 'inline' && r.verdict.v !== 'external' && r.verdict.v !== 'skipped'
-    && r.verdict.v !== 'listed' && r.verdict.v !== 'listed-failed');
+    && r.verdict.v !== 'listed');
 }
 
 /** The plan of one attempt's first references (the page's own), decided from `ctx` alone. Throws

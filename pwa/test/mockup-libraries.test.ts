@@ -3,7 +3,7 @@
 // answers, the texts written inline, the module rows' own imports, and the notices file the build serves.
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../../server/test/scan/parse';
 import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
@@ -164,5 +164,64 @@ describe('LIB.5: the notices', () => {
     // Each licence's copyright line is there, so a cut or a rewrap of the text would be seen.
     for (const line of ['Copyright © 2010-2026 three.js authors', 'Copyright (c) 2014-2024 Chart.js Contributors',
       'Copyright 2010-2026 Mike Bostock', 'Copyright (c) 2014 - 2022 Knut Sveidqvist']) expect(text).toContain(line);
+  });
+
+  // LIB-1 fix round 1 (F3, the coordinator's ruling): the licence file, as installed, of every package whose code a shipped
+  // file bundles. The set is derived from the installed packages, never kept by hand.
+  const pkgDir = (name: string, from?: string): string => {
+    const nested = from === undefined ? null : path.join(from, 'node_modules', name);
+    return nested !== null && existsSync(path.join(nested, 'package.json')) ? nested : path.join(root, 'node_modules', name);
+  };
+  const pkgJson = (dir: string): { name: string; version: string; module?: string; main?: string; dependencies?: Record<string, string> } =>
+    JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  /** The packages `library`'s shipped file bundles: its own dependencies, and each one's dependencies in turn, less a
+   *  dependency only the package's command-line scripts (`bin/`) import, which its module build does not name (d3-dsv's). */
+  function bundledIn(library: string): Map<string, { readonly dir: string; readonly version: string }> {
+    const out = new Map<string, { dir: string; version: string }>();
+    const visit = (name: string, from: string): void => {
+      const dir = pkgDir(name, from);
+      if (out.has(name)) return;
+      const p = pkgJson(dir);
+      out.set(name, { dir, version: p.version });
+      const bin = path.join(dir, 'bin');
+      const scripts = existsSync(bin) ? readdirSync(bin).map((f) => readFileSync(path.join(bin, f), 'utf8')) : [];
+      const build = readFileSync(path.join(dir, p.module ?? p.main ?? 'index.js'), 'utf8');
+      for (const dep of Object.keys(p.dependencies ?? {})) {
+        const imports = new RegExp(`(?:from\\s*|require\\(\\s*|import\\(\\s*)["']${dep.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?:/[^"']*)?["']`);
+        if (scripts.some((s) => imports.test(s)) && !imports.test(build)) continue;
+        visit(dep, dir);
+      }
+    };
+    const top = pkgDir(library);
+    for (const dep of Object.keys(pkgJson(top).dependencies ?? {})) visit(dep, top);
+    return out;
+  }
+  /** The file's entries, each as its header (the lines before the dashed line) and its body. */
+  const entriesOf = (text: string): Array<{ readonly header: string; readonly body: string }> =>
+    text.split(`\n${'='.repeat(80)}\n`).slice(1).map((e) => {
+      const at = e.indexOf(`\n${'-'.repeat(80)}\n`);
+      return { header: e.slice(0, at), body: e.slice(at) };
+    });
+
+  it('bundled code: each package inside a shipped file has one entry, which holds its installed licence file exactly', () => {
+    const entries = entriesOf(readFileSync(NOTICES, 'utf8'));
+    const d3 = bundledIn('d3');
+    const chart = bundledIn('chart.js');
+    // d3's own thirty modules, and the code packages they bring into the bundle; Chart.js's colour package.
+    const modules = Object.keys(pkgJson(pkgDir('d3')).dependencies ?? {});
+    expect(modules).toHaveLength(30);
+    for (const m of modules) expect(d3.has(m), m).toBe(true);
+    expect([...d3.keys()].filter((n) => !modules.includes(n)).sort()).toEqual(['delaunator', 'internmap', 'robust-predicates']);
+    expect([...chart.keys()]).toEqual(['@kurkle/color']);
+    for (const [name, { dir, version }] of [...d3, ...chart]) {
+      const named = new RegExp(`(?:^|[\\s,])${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} ${version.replace(/\./g, '\\.')}(?=[\\s,(]|$)`);
+      const holding = entries.filter((e) => named.test(e.header));
+      expect(holding.length, `${name} ${version}: one entry names it`).toBe(1);
+      const files = readdirSync(dir).filter((f) => /^licen[sc]e/i.test(f));
+      expect(files, `${name}: one licence file`).toHaveLength(1);
+      const own = readFileSync(path.join(dir, files[0]!), 'utf8');
+      expect(own.length).toBeGreaterThan(300);
+      expect(holding[0]!.body.includes(`\n${files[0]}:\n\n${own}`), `${name}: its entry holds ${files[0]} as installed`).toBe(true);
+    }
   });
 });

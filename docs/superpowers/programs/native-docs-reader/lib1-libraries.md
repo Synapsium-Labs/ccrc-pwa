@@ -17,7 +17,8 @@ numbers, D-9382 and D-9383. Both are defined in the plan's "Deviations found" (d
   each row, of that row's own small module under `pwa/src/docs/mockup/listed/`, which reads the file as text.
 - **LIB.2:** a page that names a listed file by its public address (jsDelivr or unpkg, `.js` or `.min.js`) now draws in the
   frame with Run scripts and no Load external. The address can sit in a `<script src>`, an import map entry, a static
-  `import`, or a literal dynamic `import()` of the address.
+  `import`, or a literal dynamic `import()` of the address, in the page's own script or in a classic or module script file
+  beside it.
   - The planner marks such a reference `listed`.
   - The loader reads the console's copy and checks its SHA-256 before anything is written. A copy that fails the check, or
     whose chunk does not load, is `listed-failed` (`digest` or `load`) and writes nothing.
@@ -35,7 +36,9 @@ numbers, D-9382 and D-9383. Both are defined in the plan's "Deviations found" (d
 - **LIB.4:** each listed file is a lazy chunk of its own, named with the prefix `listed-lib-` by the name of the module that
   reads it. The service worker does not precache those chunks, and it answers them by one cache-first rule. Proven in the
   built output and in the real console. The config's three rows for this landed alone first (departure 18).
-- **LIB.5:** `pwa/public/licenses/listed-libraries-NOTICES.txt` holds each library's installed licence text byte for byte.
+- **LIB.5:** `pwa/public/licenses/listed-libraries-NOTICES.txt` holds each library's installed licence text byte for byte,
+  and, since fix round 1, the installed licence file of each package whose code the Chart.js and D3 files bundle
+  (departure 20).
 
 ## Measured
 
@@ -71,13 +74,15 @@ listed file's text.
 
 ### The browser file
 
-`pwa/browser/docs-mockup-libraries.browser.test.ts` has 16 rows, all green on the shared Chrome.
+`pwa/browser/docs-mockup-libraries.browser.test.ts` has 17 rows, all green on the shared Chrome (16 at the first push; fix
+round 1 added the classic script file's row).
 
 - **Each listed address renders (LIB.2).** A three.js scene built in code is drawn by WebGL: the centre pixel is the box's
   red and a corner is the clear colour. Chrome runs headless with SwiftShader's WebGL (`--use-angle=swiftshader`,
   `--enable-unsafe-swiftshader`). A Chart.js bar chart paints its canvas. A D3 axis draws 11 ticks. A Mermaid flowchart loads
   by its documented module address and draws 2 nodes. The design's own example page also draws: three.js through its map, an
-  addon through the `three/addons/` prefix, and Chart.js. No row sends a CDN host anything. Every context routes those
+  addon through the `three/addons/` prefix, and Chart.js. A classic script file beside the page that takes three.js by
+  `import()` of its address draws the same scene from the console's copy (fix round 1, F1). No row sends a CDN host anything. Every context routes those
   requests, counting and cutting each one, and the count is 0. A route sees only a request that would leave the box, not
   one the frame's policy refuses first. The first version listened for every request, and on one runner Chrome reported
   the unlisted-version control's refused import there too. A planted fetch from a page with no policy is counted, and
@@ -118,17 +123,17 @@ each. See the departures below for why the coordinator's runner was not used.
 | Mutant | What was changed | Red |
 |---|---|---|
 | LIB-M1 | a digest's last hex digit | 2 cases ("digests", "loaders") |
-| LIB-M2 | the version not compared in `listedFileOf` | 1 case ("addresses", on `three@0.187.0`) |
+| LIB-M2 | the version not compared in `listedFileOf` | 3 cases ("addresses", on `three@0.187.0`; "near miss" among the planner's cases; "chosen by the plan" among the load cases; the last two counted by the review) |
 | LIB-M3 | the digest check skipped before writing (every text passes) | 3 cases ("wrong digest", the module whose import did not check, Mermaid's digest) |
 | LIB-M4 | `mockupCspWithThree` used for every page | 1 case ("chosen by the plan") |
 | LIB-M5 | `connect-src data: blob:` added to `MOCKUP_CSP` | 2 cases ("one directive") |
 | LIB-M6 | `globIgnores` narrowed to the Mermaid chunk, so every other library chunk is precached | 1 case ("not precached") |
-| LIB-M9 | `scopes` admitted beside `integrity` in `readImportMap` | 1 case ("integrity key admitted") |
+| LIB-M9 | `scopes` admitted beside `integrity` in `readImportMap` | 2 cases ("integrity key admitted", and the import map reader's older case that refuses `scopes`, counted by the review) |
 | LIB-M10 | the prefix key skipped, exact keys only (`longestMapKey`) | 3 cases ("prefix form") |
 | LIB-M11 | the two listed arms of `missingWhy` removed | survives: the arms cannot be reached (departure 12) |
 | LIB-M12 | `mockupCspWithThree` appends `connect-src data: blob: http:` | browser "still refused" (the `fetch` was answered) |
 | LIB-M13 | Chart.js's text made a static import in `libraryAssets.ts` | 4 cases, "no entry reaches a library" among them |
-| LIB-M14 | the library rule's handler `NetworkFirst` | 1 case ("cache first") |
+| LIB-M14 | the library rule's handler `NetworkFirst` | 2 cases ("cache first", "kept only as a script"; the second counted by the review) |
 | LIB-M16 | `integrity` kept on a substituted module `<script src>` | 1 case ("integrity removed") |
 | LIB-M17 | the first matching prefix key taken, not the longest | 1 case ("prefix form", the two keys that both match) |
 | Mermaid a | the layout default removed from the front module | the pinned text, and 3 browser rows (the import alone, `false` then `run`, the theme) |
@@ -138,6 +143,10 @@ each. See the departures below for why the coordinator's runner was not used.
 | Mermaid e | the front module written when its build's map entry does not fit | 1 case (a build too large: neither entry is written) |
 | Cache check a | the check taken out of the generated worker's library route, in the text the case reads | 1 case ("kept only as a script": the route holds no check) |
 | Cache check b | the check made to keep every answer (`?s:null` read as `?s:s`), in the text the case reads | 1 case ("kept only as a script": the app page, 200, is kept) |
+| FR1 F1 | a classic script file's listed `import()` rows not visited by the build | 2 of 66 load cases (the classic file's import: `listed` became `unsupported` `module-depth`; the cap's cut: the same word, not `over-budget`) |
+| FR1 F2 | a page map entry's listed module charged nothing | 1 of 66 load cases (a listed module named by the page's own map entry is charged: it stayed `listed` with the cap left too small) |
+| FR1 F6 | the build's Mermaid entry not written when the page's map holds that key (two forms: in the map's writing loop, and the review's, in the entry writer) | 1 of 66 load cases each ("the build's entry wins") |
+| FR1 F3 | the delaunator entry removed from the notices; and, alone, one byte of d3-geo's text changed | 1 of 7 library cases each ("bundled code": "one entry names it"; "its entry holds LICENSE as installed") |
 
 LIB-M7, LIB-M8 and LIB-M15 change `frameCap.ts`, which this wave does not build. The cap's value is unchanged here, by the
 coordinator's ruling (departure 14).
@@ -174,6 +183,10 @@ The page always wins. A page that names `elk` gets the build's error. A page wit
 `run`. Every other property of the default export is the build's own. It adds no theme or security level, and it rewords
 no error.
 
+The `dagre` default lives in the wrapped `initialize` only (review F7). The deprecated `init` and the API object's
+`initialize` (`mermaidAPI.initialize`) are the build's own and outside it, so a page that names no layout and calls either
+meets the ELK error. The coordinator carries this to the authors' page wave.
+
 When the build's digest fails, or its entry does not fit the cap, neither entry is written. No listed address and no page
 asset can take `#mockup/mermaid-build`: a page asset's module name is `#mockup/<n>`, a number, and a case runs a page with
 twelve module assets to show it. A page map key equal to it is overridden by the build's entry, which is written after the
@@ -203,7 +216,10 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
 6. **The kind must match.** A listed address named as the other kind (a classic file as a module, or a module as a classic
    script) keeps today's path: `external`, offered by Load external.
 7. **A literal dynamic `import()` of a listed address** (in an inline script too) is named in the frame's import map by the
-   address itself, since its argument is not rewritten.
+   address itself, since its argument is not rewritten. So is one in a classic script file beside the page (fix round 1,
+   review F1). The file is still written as its own bytes; the build visits its listed `import()` rows after it, and checks
+   and charges each, with the files the module imports, as it does the same import in an inline script. One the cap cannot
+   hold is the cap's cut, `skipped` `over-budget`; one in a file the cut kept out is skipped with it.
 8. **Dependencies are written though the page does not name them.** A listed module's own imports of other listed files
    (`three.core.min.js` for `three.module.js`, `three` for each addon) are read, checked and written under their map names. A
    map name the page's own map holds is the page's to resolve.
@@ -218,6 +234,8 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
     never lists a script or module as missing (`omit` returns for those kinds first). So `missingWhy` never sees a listed
     verdict, and arms for it would be code no test can reach. The export case proves instead that a written-in and a failed
     listed address export the same file. That file holds the page as written, with no console copy and no front module.
+    For the same reason fix round 1 removed the `listed-failed` clause from `importMapRefusedBy` (review F12): its one
+    caller passes plan-time rows, and only the load gives a row that word.
 13. **LIB-M6 and LIB-M13 were run as variants.**
     - LIB-M6: removing the listed pattern from `globIgnores` makes the build throw on Mermaid's 3.7 MB chunk, over
       workbox's 2 MiB precache ceiling, before any case runs. The variant precaches every library chunk but Mermaid's.
@@ -260,6 +278,34 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
     byte-identical to 4.6.2's, copyright line included. Its file is 210 082 bytes; the table, the notices, every listed
     address the tests spell and the browser file's chart row say 4.6.1. The cap's value is unchanged in this wave
     (departure 14), so no cap term moves. The design's own rows are amended by a later wave.
+20. **The notices carry the licence texts of bundled code (the review raised it as F3; the coordinator ruled it into this
+    pull request).** The plan asked for each library's own licence file, and the wave met that. The gap was the plan's:
+    two shipped files hold other packages' code. The notices now also carry, as installed, the licence file of every
+    package whose code is inside a shipped file:
+    - in Chart.js's file, its colour package, `@kurkle/color` (the file's own banner names 0.3.2, the version Chart.js was
+      built with; the entry is the installed 0.3.4's file, which the lock installs);
+    - in D3's file, each of the thirty d3 modules the pinned d3 depends on, and the three code packages they bring in:
+      `internmap` (through d3-array), `delaunator` (through d3-delaunay) and `robust-predicates` (through delaunator).
+
+    How the set was measured. The thirty are d3's own dependency list. Each module's module build inlines its code
+    dependencies: d3-array's holds `InternMap`, and d3-delaunay's holds delaunator and robust-predicates' `orient2d`.
+    The unminified `d3.js` beside the shipped file holds `class InternMap`, `class Delaunator` and `function orient2d`.
+    d3-dsv's other three dependencies, `commander`, `iconv-lite` and `rw`, are imported only by its command-line scripts
+    under `bin/`, and its module build names none of them, so they are not in the bundle and get no entry. Mermaid's
+    bundled texts stay the reader library's open item (above).
+
+    Twenty-two d3 modules carry d3's own text byte for byte, so it stands once, under d3's header, which names them. Each
+    other text differs in holder, year or wording and is its own entry. d3-ease is BSD-3-Clause, with Robert Penner's line.
+    d3-geo adds GeographicLib's MIT text and d3-scale-chromatic ColorBrewer's Apache text, each inside the package's own
+    licence file, so they travel with it. The guard derives the set from the installed packages: d3's dependency list,
+    then each package's dependencies in turn, less one that only its `bin/` scripts import. It goes red when a package of
+    the set has no entry, or its entry's text is not the installed file's, byte for byte.
+
+**Fix round 1, the smaller points.** The cap charge for a listed module that the page's own import map names now has a case
+(review F2): with too little room left, the entry is cut and the page fits. A page whose own map names the Mermaid build's
+second key does not take it; the build's entry wins (F6). The two expressions that read the generated worker in the built
+case no longer backtrack exponentially (F9): their second branch excludes the backslash too, and a temporary case measured
+both forms capturing the same route and options on the real build before it was removed.
 
 ### Open item for a later wave
 
