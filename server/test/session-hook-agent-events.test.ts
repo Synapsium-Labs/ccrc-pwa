@@ -182,15 +182,10 @@ describe('the carry engages only behind the server\'s word (D-5232, spec §6.1)'
     const src = fs.readFileSync(HOOK, 'utf8');
     const words = [...src.matchAll(/^[^#\n]*_hook_server_cap ([a-z0-9-]+)/gm)].map((m) => m[1]!);
     expect(words).toContain(WORD);
-    // PENDING (collaboration G, D-9332): the work-state slot asks `work-state-v1` before any server advertises it, so the slot
-    // stays dark until section 3's server adds the word. It must NOT be listed yet: this goes red the day it is, and that
-    // change empties the set.
-    const PENDING = ['work-state-v1'];
-    for (const w of PENDING) {
-      expect(words, w).toContain(w);
-      expect(SERVER_CAPS as readonly string[], `${w} is advertised now: remove it from PENDING`).not.toContain(w);
-    }
-    for (const w of words.filter((x) => !PENDING.includes(x))) expect(SERVER_CAPS as readonly string[], w).toContain(w);
+    // Every word the hook asks is one the server advertises, the work-state slot's `work-state-v1` included (D-9332's
+    // PENDING emptied when section 3 added the word).
+    expect(words).toContain('work-state-v1');
+    for (const w of words) expect(SERVER_CAPS as readonly string[], w).toContain(w);
     expect(SERVER_CAPS).toContain(WORD);
     // One gate, Task 10's (D-5239), with the file name and the lease as its literals.
     expect([...src.matchAll(/^_hook_server_cap\(\)/gm)]).toHaveLength(1);

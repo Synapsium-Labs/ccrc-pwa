@@ -8,7 +8,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { registerWorkStateRoutes, type WorkStateRouteDeps } from '../src/continuity/workStateRoutes.js';
-import { MASKED_GET_ROUTES } from '../src/server.js';
+import { buildServer, MASKED_GET_ROUTES } from '../src/server.js';
+import { testDeps } from './helpers.js';
 import { CARD_REGISTRY_UNREAD } from '../src/continuity/card.js';
 import type { ChildMark } from '../../shared/api.js';
 import { WORK_STATE_HOOK_MAX_BYTES } from '../../shared/work-state.js';
@@ -317,6 +318,14 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', dark: true });
     });
 
+    it('an absent row (the seed gone) reads as not live: dark, with no text', async () => {
+      const a = await open();
+      await seed(a);
+      expect(coord.db.prepare("DELETE FROM lane_arm_settings WHERE lane = 'work-state'").run().changes).toBe(1);
+      expect(coord.laneArmSetting('work-state')).toEqual({ kind: 'absent' });
+      expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', dark: true });
+    });
+
     it('live and printable: the text, under the hook bound, with the prefix', async () => {
       const a = await open();
       await seed(a);
@@ -377,5 +386,13 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
 describe('the work-state doors: wiring', () => {
   it('the GET is masked by the one answer hook', () => {
     expect(MASKED_GET_ROUTES.has('/api/sessions/:id/work-state')).toBe(true);
+  });
+
+  // Task 9: the word lands after the client rows and the hook's print, so /health may advertise it.
+  it("/health's caps list work-state-v1", async () => {
+    const srv = await buildServer(testDeps());
+    const res = await srv.inject({ method: 'GET', url: '/health' });
+    expect((res.json() as { caps: string[] }).caps).toContain('work-state-v1');
+    await srv.close();
   });
 });
