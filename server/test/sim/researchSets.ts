@@ -124,7 +124,9 @@ const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
   { id: 'RA-STOR-1 a normalized match across runs is ignored', ...drop('  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;') },
   { id: 'RA-STOR-2 a registered match crossing tokens is left readable', old: 'if (!mark(parts, direct)) return EGRESS_MASK;', new: 'if (!mark(parts, direct)) return raw;' },
   { id: 'RA-STOR-3 an uninspected field is left readable', old: 'if (direct === null || folded === null) return EGRESS_MASK;', new: 'if (direct === null || folded === null) return raw;' },
-  { id: 'RA-STOR-4 the control-joined span is not checked', ...drop('    if (joined !== run && maskStorageRun(joined, () => false) !== joined) return EGRESS_MASK;') },
+  { id: 'RA-STOR-4 opaque runs including controls are kept', ...drop('  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;') },
+  { id: 'RA-STOR-7 normalized registered matches are skipped', old: 'const folded = normalized === raw ? [] : registered(normalized);', new: 'const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-8 only the registered rewrite is kept when both masks change text', old: 'return masked === raw ? exact : EGRESS_MASK;', new: 'return exact;' },
   { id: 'RA-STOR-5 a seed with literal whitespace is kept', ...drop('  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;') },
   { id: 'RA-STOR-6 the opaque path is not checked', old: " || (!isHttp(parts.url) && parts.decoded[0].includes('@'))", new: '' },
 ]);
@@ -198,7 +200,9 @@ const RQ = 'server/src/coord/researchQuestion.ts';
 export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   // The plan's rows: drop each of the four checks, skip the seeds' hosts, skip the seeds' address rule, read an unreadable
   // list as none, lengthen a cap by one, accept an extra key.
-  { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t)) || textParts.some((t) => maskStorageTokens(t, f.maskChanges) !== t)) return refused('mask');") },
+  { id: 'RA-Q-1 no mask check', ...drop("  if (f.storage.text || parts.some((t) => f.maskChanges(t))) return refused('mask');") },
+  { id: 'RA-Q-25 storage text rewrites do not refuse', old: 'f.storage.text || parts.some', new: 'parts.some' },
+  { id: 'RA-Q-26 storage seed rewrites do not refuse', ...drop("    if (f.storage.seeds[seed]) return { verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed, reason: 'secret' };") },
   { id: 'RA-Q-2 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
   { id: 'RA-Q-19 overlord-only check reads seed hosts only', old: '  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];', new: '  const quoted = parts;' },
   { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, decodedRawOf(seed), ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed, decodedRawOf(seed)];' },
@@ -338,12 +342,12 @@ export const SHADOW_ASK_SET = setOver<ShadowAskModule>(RA, SHADOW_ASK_CASES, [
   { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });") },
   { id: 'RA-ASK-4 a throttled ask counted', old: 'throttled: verdicts.refused === RESEARCH_THROTTLED', new: 'throttled: false' },
   { id: 'RA-ASK-5 a malformed body recorded', ...drop("  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };") },
-  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const question = masked(shape, f);', new: '  const question = shape;' },
+  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const { question, storage } = masked(shape, f);', new: '  const { storage } = masked(shape, f);\n  const question = shape;' },
   { id: 'RA-ASK-11 the whole-field fallback is skipped', old: 'return inherited === text ? tokens : EGRESS_MASK;', new: 'return tokens;' },
   { id: 'RA-ASK-7 a refused check not counted', old: 'egress: verdicts.refused === null ? null', new: "egress: verdicts.refused === null || verdicts.refused === 'private-name' ? null" },
   { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } });", new: 'seed: null });' },
-  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n  const v = researchQuestionVerdict(body, f.question);\n",
-    new: "  const v = researchQuestionVerdict(body, f.question);\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n" },
+  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n  const v = researchQuestionVerdict(body, { ...f.question, storage });\n",
+    new: "  const v = researchQuestionVerdict(body, { ...f.question, storage });\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n" },
   { id: 'RA-ASK-10 a throttled ask writes no egress row', old: 'egress: verdicts.refused === null ? null',
     new: 'egress: verdicts.refused === null || verdicts.refused === RESEARCH_THROTTLED ? null' },
 ]);

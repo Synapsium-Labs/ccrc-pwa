@@ -199,8 +199,8 @@ value. A value joined directly to other letters or digits can survive; this roun
 ## Fix round 6 — registered substrings and control-joined userinfo
 
 The stored copy now checks registered fingerprints at every character boundary, using the fingerprint owner's existing
-byte lengths, generation keys and hash routine. Only match offsets reach the research policy. It checks original and
-normalized spellings across the field and the bounded decoded token spellings. A match masks the original token; a match
+byte lengths, generation keys and hash routine. Only match offsets reach the research policy. At this round it checked
+original and normalized spellings across the field, and bounded decodes of the normalized tokens. A match masks the original token; a match
 across tokens, one that cannot be mapped safely, or an unfinished fingerprint lookup masks the field. The lookup caps
 both hash count and hashed bytes. The shared transcript masker's boundary rule is unchanged: `w2r-masker-glued` covers that
 shared behaviour only, not the research storage path. The substring lookup does not participate in the question's refusal.
@@ -230,6 +230,32 @@ The first fast run after the merge failed the masker census: it listed 25 of the
 private research write. The route returns the fixed shadow answer and question id, not the offsets or the stored text.
 The census failed in isolation before the change, and all 96 tests in the secret-ledger file passed after it.
 No production code changed.
+
+## Closing round — refuse and mask opaque storage tokens
+
+Storage now masks a whole run when its NFKC spelling contains a percent escape or a character outside printable ASCII.
+It checks that class before splitting on punctuation; it does not decode tokens to decide what to store. Controls stay in
+runs, so a control does not become a boundary that leaves pieces readable. This deliberately masks ordinary encoded paths,
+words outside the accepted alphabet, and words joined by line controls. Space-delimited English prose and plain seeds still
+pass. Field names already reject characters outside their closed grammar; valid ASCII names still pass the registered lookup.
+The fingerprint lookup still checks the original and normalized spellings. Unmeasured, cross-token, and incompatible
+rewrites still fail closed. It remains distinct from the transcript masker because storage checks any character boundary.
+
+The refusal uses the very same storage assessment, not a second pass over its budget. A changed text part refuses as `mask`;
+a changed seed that would otherwise pass its URL check refuses as `secret` at that seed's index. Existing URL refusal reasons
+keep precedence. The shadow answer, ledger transaction, throttling, and absence of an outbound fetch are unchanged. The
+blind-egress census now describes lookups that affect only this box's writes.
+
+The URL spelling helper trims the same control and space range with one scan from each end, then removes tab and line
+breaks as before. This replaces the superlinear trim without changing the address verdict. A 64 KiB synthetic normalization
+case checks the output and a generous time bound on the repaired helper. It does not replay the scanner's adversarial input.
+The other scanner alert is fixture-only: the fixture is built with exactly one percent sign, so its first-occurrence replace
+changes every percent sign it contains. The flagged expression was not changed.
+
+Before the fix, four new stored-row cases failed (three opacity classes and the refusal for an embedded registered value).
+After it, 294 scoped tests across six files and all six selected mutation sets passed. The normalized registered lookup
+and the two-rewrite fallback are pinned by mutation rows; the budget test failed against a temporary partial-return mutant
+and passed after restoration. No new test file or full-suite run. This round does not edit either migration.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

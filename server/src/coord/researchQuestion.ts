@@ -5,24 +5,30 @@
 // IN ORDER. First the body's shape (`ask`, `fields`, `seeds` and nothing else, within Table 3.9c's caps): a breach answers
 // `malformed` with a closed reason, and the door answers its body-shape word, like any malformed body. Then the four checks,
 // over the ask, every field's name, every choice's options and every seed's host, each answering `egress-refused` with no
-// detail at the door: the egress mask changes a part; a part, or any seed read whole (its path, query and fragment decoded),
+// detail at the door: the egress or storage mask changes a text part; a part, or any seed read whole (its path, query and fragment decoded),
 // quotes an `overlord-only` entry (none exist before W4, so the check refuses nothing yet, and a case pins that it runs; the
 // seed's own check answers this question's word, before its address rule answers it as a seed's reason); the private-name list
 // hits a part, or cannot be read (`none`, no list ever uploaded, passes, as the decision model's screen reads it); the fleet
 // names cannot be read (fix round 1, C1), or `fleetNameHits` hits a part. Last, every seed passes `fetchUrlVerdict`, which runs
-// the same four checks over the whole URL. The verdict carries each check's own word for the research log (PR 3) beside the
-// one answer word.
+// the same four checks over the whole URL. A passing seed still refuses if the storage mask rewrote it. The verdict carries
+// each check's own word for the research log (PR 3) beside the one answer word.
 import {
   RESEARCH_BOUNDS, RESEARCH_EGRESS_REFUSED, RESEARCH_FIELD_NAME_SOURCE, RESEARCH_FIELD_TYPES,
   type FetchUrlReason, type ResearchField, type ResearchFieldType, type ResearchQuestion, type ResearchQuestionCheck,
   type ResearchQuestionMalformed,
 } from '../../../shared/research.js';
 import { decisionEgressOf } from './decisionModel.js';
-import { decodedRawOf, fetchUrlVerdict, hostSpellingsOf, maskStorageTokens, type FetchUrlFacts } from './researchFetchTarget.js';
+import { decodedRawOf, fetchUrlVerdict, hostSpellingsOf, type FetchUrlFacts } from './researchFetchTarget.js';
 import { fleetNameHits } from './researchNames.js';
 
 /** A URL's facts, the texts of the `overlord-only` entries among them (since fix round 1, A1, every URL's). */
 export type QuestionFacts = FetchUrlFacts;
+
+/** Whether the same pass that prepared this question for storage rewrote text parts or individual seeds. */
+export interface QuestionStorageChanges {
+  readonly text: boolean;
+  readonly seeds: readonly boolean[];
+}
 
 export type ResearchQuestionVerdict =
   | { readonly verdict: 'ok'; readonly question: ResearchQuestion }
@@ -94,12 +100,14 @@ const seedTextsOf = (seed: string): string[] => {
 };
 
 /** The question's verdict: its shape, then the four checks, then the seeds' address rule. */
-export function researchQuestionVerdict(body: unknown, f: QuestionFacts): ResearchQuestionVerdict {
+export function researchQuestionVerdict(
+  body: unknown, f: QuestionFacts & { readonly storage: QuestionStorageChanges },
+): ResearchQuestionVerdict {
   const question = questionOf(body);
   if (typeof question === 'string') return malformed(question);
   const textParts = [question.ask, ...question.fields.map((x) => x.name), ...question.fields.flatMap((x) => x.options ?? [])];
   const parts = [...textParts, ...question.seeds.flatMap(hostOf)];
-  if (parts.some((t) => f.maskChanges(t)) || textParts.some((t) => maskStorageTokens(t, f.maskChanges) !== t)) return refused('mask');
+  if (f.storage.text || parts.some((t) => f.maskChanges(t))) return refused('mask');
   const entries = f.overlordOnly.map(fold).filter((e) => e !== '');
   const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];
   if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');
@@ -112,6 +120,7 @@ export function researchQuestionVerdict(body: unknown, f: QuestionFacts): Resear
   for (const [seed, url] of question.seeds.entries()) {
     const v = fetchUrlVerdict(url, f);
     if (v.verdict !== 'ok') return { verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed, reason: v.reason };
+    if (f.storage.seeds[seed]) return { verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed, reason: 'secret' };
   }
   return { verdict: 'ok', question };
 }

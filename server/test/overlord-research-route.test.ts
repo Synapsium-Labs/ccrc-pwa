@@ -393,13 +393,13 @@ describe('the shadow ask through the server composition', () => {
     expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
   });
 
-  it('masks a seed whose second decode reveals a credential shape but keeps a safe seed at the bound', async () => {
+  it('masks escaped seeds without depending on the number of decoding passes', async () => {
     const r = await rig({ composed: true });
     const risky = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
-    const safe = 'https://docs.example.org/%25252541';
+    const nested = 'https://docs.example.org/%25252541';
     const opaque = 'https://docs.example.org/%2525252541';
-    expect((await ask(r, { ...QUESTION, seeds: [risky, safe, opaque] })).statusCode).toBe(200);
-    expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]', safe, '[REDACTED]']);
+    expect((await ask(r, { ...QUESTION, seeds: [risky, nested, opaque] })).statusCode).toBe(200);
+    expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]', '[REDACTED]', '[REDACTED]']);
   });
 
   const registered = 'fixturecredentialonlyunit';
@@ -447,12 +447,12 @@ describe('the shadow ask through the server composition', () => {
     ['decoded markers across a quote', 'ask', "See demo%3Areader%3Afixture'pw%40docs.example.org now.", 'See [REDACTED] now.'],
     ['an ignorable byte-order mark between userinfo markers', 'ask', 'See demo:reader:fixture﻿pw@docs.example.org now.', 'See [REDACTED] now.'],
     ['B3: bracketed userinfo without slashes', 'ask', 'See [https:reader:fixture-pw@docs.example.org],keep.', 'See [[REDACTED]],keep.'],
-    ['B4: malformed UTF-8 beside a valid escape', 'option', `See %ff${encoded},keep.`, 'See [REDACTED],keep.'],
+    ['B4: malformed UTF-8 beside a valid escape', 'option', `See %ff${encoded},keep.`, 'See [REDACTED]'],
     ['B4: malformed hex escapes', 'ask', 'See %GG,keep.', 'See [REDACTED],keep.'],
     ['B5: two decoding passes for a registered value', 'ask', `Check %25${encoded.slice(1)} now.`, 'Check [REDACTED] now.'],
     ['B5: two decoding passes for userinfo', 'option', 'See https%253Areader:fixture-pw%2540docs.example.org', 'See [REDACTED]'],
     ['B7: glued prefix and tab after a scheme', 'option', 'See 1.https://reader:fixture-pw@docs.example.org and http:\t//reader:fixture-pw@docs.example.org', 'See [REDACTED] and [REDACTED]'],
-    ['the decoding bound, with a safe token at the bound', 'ask', 'See %25252541 and %2525252541 now.', 'See %25252541 and [REDACTED] now.'],
+    ['escapes at different depths', 'ask', 'See %25252541 and %2525252541 now.', 'See [REDACTED] and [REDACTED] now.'],
     ['N2: full-width registered text', 'option', 'Check ｆixturecredentialonlyunit', 'Check [REDACTED]'],
   ] as const)('stores only the masked tokens for %s', async (_label, location, text, stored) => {
     const r = await rig({ composed: true, registeredSecret: registered });
@@ -480,7 +480,7 @@ describe('the shadow ask through the server composition', () => {
   });
 
   it.each([
-    ['curly quotes', `“${registered}”`, '“[REDACTED]”'],
+    ['non-ASCII curly quotes', `“${registered}”`, null],
     ['non-ASCII punctuation', `—${registered}。`, '[REDACTED]'],
     ['a symbol', `★${registered}`, '[REDACTED]'],
     ['an emoji', `🔑${registered}`, '[REDACTED]'],
@@ -492,7 +492,7 @@ describe('the shadow ask through the server composition', () => {
   ])('masks a registered substring beside %s in stored text', async (_label, token, masked) => {
     const r = await rig({ composed: true, registeredSecret: registered });
     const text = `Check ${token} now.`;
-    const stored = `Check ${masked} now.`;
+    const stored = masked === null ? '[REDACTED]' : `Check ${masked} now.`;
     const res = await ask(r, { ...QUESTION, ask: text, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] });
     expect(res.statusCode, res.body).toBe(200);
     const row = r.questions()[0]!;
@@ -541,6 +541,40 @@ describe('the shadow ask through the server composition', () => {
     const r = await rig({ composed: true });
     expect((await ask(r, { ...QUESTION, ask: 'Ｂearer abcdef1234567890' })).statusCode).toBe(200);
     expect(r.questions()[0]?.ask).toBe('[REDACTED]');
+  });
+
+  it.each([
+    ['an escaped token', 'sample%20label'],
+    ['a non-printable character inside a token', 'sample￹label'],
+    ['a mark that composes under NFKC', 'café'],
+  ] as const)('masks %s in every free-text field and rejects it as a field name', async (_label, token) => {
+    const r = await rig({ composed: true });
+    const question = {
+      ...QUESTION, ask: `Check ${token} now.`,
+      fields: [{ name: 'variant', type: 'choice', options: [token, 'plain English'] }],
+      seeds: [`https://docs.example.org/${token}`, 'https://docs.example.org/plain'],
+    };
+    const malformed = await ask(r, { ...question, fields: [{ name: token, type: 'text' }] });
+    expect(malformed.statusCode).toBe(400);
+    expect(r.questions()).toEqual([]);
+    const res = await ask(r, question);
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(row.ask).toBe('Check [REDACTED] now.');
+    expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'plain English'] }]);
+    expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]', 'https://docs.example.org/plain']);
+  });
+
+  it('counts a refusal when the registered storage check masks an embedded fixture value', async () => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const res = await ask(r, { ...QUESTION, ask: `Check x${registered}7 now.` });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(row).toMatchObject({ ask: 'Check [REDACTED] now.', state: 'refused' });
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+    expect(r.refusals()).toMatchObject([{ door: 'research', throttled: 0 }]);
   });
 
   it('runs field names through the storage masker and leaves ordinary prose alone', async () => {

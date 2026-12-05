@@ -18,7 +18,7 @@ import {
 } from '../../../shared/research.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
 import { maskStorageTokens, seedNeedsMask, type RegisteredStorageSpans } from './researchFetchTarget.js';
-import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
+import { questionOf, researchQuestionVerdict, type QuestionFacts, type QuestionStorageChanges } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
 const RESEARCH_MOVE_REFUSAL_MAP = {
@@ -71,38 +71,47 @@ export type ShadowAskVerdict =
     readonly answer: typeof RESEARCH_SHADOW;
   };
 
-const masked = (q: ResearchQuestion, { maskText: mask, registeredSpans }: ShadowAskFacts): ResearchQuestion => {
+const masked = (
+  q: ResearchQuestion, { maskText: mask, registeredSpans }: ShadowAskFacts,
+): { readonly question: ResearchQuestion; readonly storage: QuestionStorageChanges } => {
   const changes = (text: string): boolean => mask(text) !== text;
   const storeText = (text: string, kind: 'text' | 'seed' = 'text'): string => {
-    if (kind === 'seed' && seedNeedsMask(text, changes)) return EGRESS_MASK;
     const tokens = maskStorageTokens(text, changes, registeredSpans);
+    if (kind === 'seed' && (tokens === EGRESS_MASK || seedNeedsMask(text, changes))) return EGRESS_MASK;
     const inherited = mask(text);
     if (tokens === text) return inherited;
     // As with the two inherited masks, two rewrites can erase each other's boundaries.
     return inherited === text ? tokens : EGRESS_MASK;
   };
-  return {
-    ask: storeText(q.ask),
+  let textChanged = false;
+  const part = (text: string): string => {
+    const stored = storeText(text);
+    textChanged ||= stored !== text;
+    return stored;
+  };
+  const question: ResearchQuestion = {
+    ask: part(q.ask),
     fields: q.fields.map(({ name, type, options }) => ({
-      name: storeText(name), type,
-      ...(options === undefined ? {} : { options: options.map((text) => storeText(text)) }),
+      name: part(name), type,
+      ...(options === undefined ? {} : { options: options.map(part) }),
     })),
     seeds: q.seeds.map((text) => storeText(text, 'seed')),
   };
+  return { question, storage: { text: textChanged, seeds: question.seeds.map((seed, i) => seed !== q.seeds[i]) } };
 };
 
 /** The shadow ask's verdict: what to record and what to answer (see the header). */
 export function researchShadowAskVerdict(body: unknown, f: ShadowAskFacts): ShadowAskVerdict {
   const shape = questionOf(body);
   if (typeof shape === 'string') return { kind: 'malformed', reason: shape };
-  const question = masked(shape, f);
+  const { question, storage } = masked(shape, f);
   const record = (state: 'recorded' | 'refused', verdicts: Omit<ResearchVerdicts, 'addresses'>): ShadowAskVerdict => ({
     kind: 'record', state, question, verdicts: { ...verdicts, addresses: RESEARCH_ADDRESS_UNRESOLVED },
     egress: verdicts.refused === null ? null : { door: 'research', throttled: verdicts.refused === RESEARCH_THROTTLED },
     answer: RESEARCH_SHADOW,
   });
   if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });
-  const v = researchQuestionVerdict(body, f.question);
+  const v = researchQuestionVerdict(body, { ...f.question, storage });
   if (v.verdict === 'malformed') return { kind: 'malformed', reason: v.reason };
   if (v.verdict === 'ok') return record('recorded', { refused: null, seed: null });
   if (v.check === 'seed') return record('refused', { refused: 'seed', seed: { index: v.seed, reason: v.reason } });

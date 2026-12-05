@@ -113,8 +113,8 @@ interface Rig {
 /** The egress methods a blind rig answers from a masker that holds no fingerprint (shapes only): everything the server SENDS. */
 const EGRESS = new Set(['maskText', 'maskTextSliced', 'maskDeep', 'maskWithCarry', 'drawer', 'version', 'fingerprintMax']);
 /** Every other member of `SecretMasker`: registration, its lifecycle and the private helpers the egress methods call on
- *  themselves. With `EGRESS` it must name the whole prototype (review 1416 A-R4), so a new method is a red suite until it is
- *  placed: an egress method left out of `EGRESS` would let the real masker hide an echo from the scan. */
+ *  themselves, plus lookups whose results are used only for this box's own writes. With `EGRESS` it must name the whole
+ *  prototype (review 1416 A-R4), so an egress method left out of `EGRESS` would let the real masker hide an echo. */
 const NOT_EGRESS = new Set([
   'constructor', 'load', 'staleRows', 'syncKeys', 'scheduleRekey', 'attemptRekey', 'close', 'ingest', 'ingestSecret', 'catchesWhole',
   'retireSecret', 'retain', 'offer', 'flushHeld', 'write', 'liveKeys', 'fingerprintSpans', 'firstCandidate',
@@ -1805,6 +1805,18 @@ describe('the start-up sweep removes every slot\'s leftover temps across the sto
     chmodSync(top, 0o700);
     sweepOperatorSecretTemps(r.ccrcDir);
     expect(existsSync(planted['gone1']!)).toBe(false);
+  });
+});
+
+describe('bounded research storage lookup', () => {
+  it('returns unmeasured rather than partial matches when inspection runs out of budget', async () => {
+    const r = await rig();
+    const value = 'fixturecredentialonlyunit';
+    expect(r.masker.ingestSecret('operator-secret:prog-a:research-fixture', value)).toBe('masked');
+    const spans = r.masker.researchSubstringSpans();
+    expect(spans(value)).toEqual([[0, value.length]]);
+    expect(spans(`${value}${'x'.repeat(9000)}`)).toBeNull();
+    expect(r.masker.researchSubstringSpans()(value)).toEqual([[0, value.length]]);
   });
 });
 

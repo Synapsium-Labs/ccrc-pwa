@@ -85,7 +85,13 @@ const credentialShaped = (key: string): boolean => {
 const foldText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 /** The URL parser's own first step: leading and trailing controls and spaces stripped, every tab and newline removed. */
-const strippedOf = (raw: string): string => raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+const strippedOf = (raw: string): string => {
+  let first = 0;
+  let end = raw.length;
+  while (first < end && raw.charCodeAt(first) <= 0x20) first += 1;
+  while (end > first && raw.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return raw.slice(first, end).replace(/[\t\n\r]/g, '');
+};
 
 /** Decode the seed name check's raw spelling without form semantics. URL validity is decided separately. */
 const decodePercentRuns = (text: string): string =>
@@ -146,58 +152,33 @@ const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol =
 
 const storageSpelling = (text: string): string => stripMaskIgnorables(text.normalize('NFKC'));
 const STORAGE_DELIMITERS = /([\p{White_Space}"'`“”‘’()[\]{}<>,;|]+)/u;
-const STORAGE_RUN = /[^\p{White_Space}]+/gu;
 const CONTROL_JOINED_RUN = /(?:[^\p{White_Space}]|\p{Cc})+/gu;
 const SEED_WHITE_OR_CONTROL = /[﻿\p{White_Space}\p{Cc}]/u;
-const STORAGE_DECODE_LIMIT = 4;
-const hasPercentEscape = (text: string): boolean => text.includes('%') && !/^\d+(?:\.\d+)?%$/.test(text);
-interface StorageToken { readonly mask: boolean; readonly colon: boolean; readonly at: boolean }
-const OPAQUE_STORAGE_TOKEN: StorageToken = { mask: true, colon: true, at: true };
+const OPAQUE_STORAGE_RUN = /[^\x21-\x7e]|%[0-9A-Fa-f]{2}/;
+const hasOpaquePercent = (text: string): boolean => text.includes('%') && !/^\d+(?:\.\d+)?%$/.test(text);
 
 /** Exact registered matches in the supplied spelling as UTF-16 offsets, in start order; null if inspection was bounded out. */
 export type RegisteredStorageSpans = (text: string) => readonly (readonly [start: number, end: number])[] | null;
 
-/** Inspect every decoded spelling, never store one. Unknown spellings might contain either userinfo marker. */
-const inspectStorageToken = (
-  token: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans,
-): StorageToken => {
-  let text = token;
-  let colon = false;
-  let at = false;
-  let mask = false;
-  const hits = (spelling: string): boolean => {
-    const spans = registered?.(spelling);
-    return spans === null || (spans !== undefined && spans.length > 0) || maskChanges(spelling);
-  };
-  for (let depth = 0; ; depth += 1) {
-    const firstColon = text.indexOf(':');
-    const lastAt = text.lastIndexOf('@');
-    colon ||= firstColon !== -1;
-    at ||= lastAt !== -1;
-    mask ||= firstColon !== -1 && firstColon < lastAt;
-    if (!hasPercentEscape(text)) return { mask, colon, at };
-    if (depth === STORAGE_DECODE_LIMIT) return OPAQUE_STORAGE_TOKEN;
-    let decoded: string;
-    try { decoded = decodeURIComponent(text); } catch { return OPAQUE_STORAGE_TOKEN; }
-    text = storageSpelling(decoded);
-    mask ||= hits(decoded) || (text !== decoded && hits(text));
-  }
-};
-
-const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans): string => {
-  const text = storageSpelling(raw);
+/** An opaque run cannot be kept in the original spelling, even if punctuation would split its printable pieces. */
+const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges']): string => {
+  const text = raw.normalize('NFKC');
+  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;
   const tokens = text.split(STORAGE_DELIMITERS);
   let earlierColon = false;
   for (let i = 0; i < tokens.length; i += 2) {
-    const token = inspectStorageToken(tokens[i]!, maskChanges, registered);
-    // Punctuation can be inside userinfo. A marker on each side makes the whole whitespace run unsafe.
-    if (earlierColon && token.at) return EGRESS_MASK;
-    earlierColon ||= token.colon;
-    if (token.mask) tokens[i] = EGRESS_MASK;
+    const token = tokens[i]!;
+    const firstColon = token.indexOf(':');
+    const lastAt = token.lastIndexOf('@');
+    const opaque = hasOpaquePercent(token);
+    // Punctuation can be inside userinfo. A marker on each side makes the whole run unsafe.
+    if (earlierColon && (opaque || lastAt !== -1)) return EGRESS_MASK;
+    earlierColon ||= opaque || firstColon !== -1;
+    if (opaque || (firstColon !== -1 && firstColon < lastAt)) tokens[i] = EGRESS_MASK;
   }
   const masked = tokens.join('');
   if (text !== raw) {
-    // Normalization can move token boundaries. Keep the original run only when no inspected spelling matched.
+    // Normalization can move boundaries. Never store normalized text or reuse its offsets here.
     return masked !== text || maskChanges(text) ? EGRESS_MASK : raw;
   }
   return masked;
@@ -234,13 +215,8 @@ const maskRegisteredTokens = (raw: string, normalized: string, registered: Regis
 export function maskStorageTokens(raw: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans): string {
   const normalized = storageSpelling(raw);
   const normalizedHit = normalized !== raw && maskChanges(normalized);
-  const masked = raw.replace(CONTROL_JOINED_RUN, (run) => {
-    // Read the userinfo shape with controls removed; a match covers the original run on both sides of the break.
-    const joined = run.replace(/\p{Cc}/gu, '');
-    if (joined !== run && maskStorageRun(joined, () => false) !== joined) return EGRESS_MASK;
-    // Unlike ECMAScript \s, Unicode whitespace does not split a run at an ignorable byte-order mark.
-    return run.replace(STORAGE_RUN, (piece) => maskStorageRun(piece, maskChanges, registered));
-  });
+  // Controls are part of the run, not separators that could split a stored secret into readable pieces.
+  const masked = raw.replace(CONTROL_JOINED_RUN, (run) => maskStorageRun(run, maskChanges));
   // A shared-mask match across runs (for example a header) has no reliable whole-token span in the original.
   if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;
   if (registered === undefined || masked === EGRESS_MASK) return masked;
