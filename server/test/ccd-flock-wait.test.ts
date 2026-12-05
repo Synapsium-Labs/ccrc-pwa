@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, CCD, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
 import { plantHomebrewFlock } from './flockShim.js';
 
 const ID = 'lane-a-project-a';
@@ -56,7 +56,7 @@ describe('the compaction lock under Homebrew\'s flock', () => {
 });
 
 describe('every bounded flock in ccd passes a wait that can be 0 only through the one helper', () => {
-  const src = fs.readFileSync(CCD, 'utf8');
+  const src = ccdSource();   // ccd with its libraries spliced in, so a flock moved into a library is scanned too
   const lines = src.split('\n');
   const fnBody = (name: string): string => {
     const at = src.indexOf(`\n${name}() {`);
@@ -83,7 +83,7 @@ describe('every bounded flock in ccd passes a wait that can be 0 only through th
       seen += 1;
       const m = /\bflock -w ("?\$\{?([A-Z][A-Z0-9_]*)\}?"?|[0-9]+(?:\.[0-9]+)?)\s/.exec(l);
       const ok = m !== null && (m[2] !== undefined ? (consts.get(m[2]) ?? 0) > 0 : Number(m[1]) > 0);
-      if (!ok) bad.push(`ccd/ccd:${i + 1}: ${l.trim()}`);
+      if (!ok) bad.push(`ccd source line ${i + 1}: ${l.trim()}`);
     });
     expect(seen, 'the scan saw the bounded flocks').toBeGreaterThan(0);
     expect(bad, 'a wait that can be 0 goes through _compact_lock_flock, which spells it -n').toEqual([]);
