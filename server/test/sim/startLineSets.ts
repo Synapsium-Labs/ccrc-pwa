@@ -690,8 +690,8 @@ const NEXT_SLOT_SET: MutantSet<ConsentWordsModule> = {
 const NEXT_WEEK_SET: MutantSet<ConsentWordsModule> = {
   modulePath: CONSENT_WORDS,
   mutants: [
-    { id: 'W1', old: 'return isoWeekOf(now + WEEK_MS);', new: 'return isoWeekOf(now);' },
-    { id: 'W2', old: 'const WEEK_MS = 7 * DAY_MS;', new: 'const WEEK_MS = 6 * DAY_MS;' },
+    { id: 'W1', old: 'd.getUTCDate() + 7))', new: 'd.getUTCDate()))' },
+    { id: 'W2', old: 'd.getUTCDate() + 7))', new: 'd.getUTCDate() + 6))' },
     { id: 'W3', old: '((d.getUTCDay() + 6) % 7)', new: '(d.getUTCDay() % 7)' },
     { id: 'W4', old: 'monday + 3 * DAY_MS', new: 'monday + 2 * DAY_MS' },
     { id: 'W5', old: "String(week).padStart(2, '0')", new: "String(week).padStart(1, '0')" },

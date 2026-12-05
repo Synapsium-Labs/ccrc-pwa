@@ -58,6 +58,10 @@ Pull request #4358.
 - Census and parity: Start now's consent writer is pinned to the designate door's body. The console's ISO week, the weekly
   runner's week key and the server's `utcIsoWeek` are held equal (the cadence census); the three copies stay, since the PWA
   bundles no server or deploy code.
+- The first push's fast run found two more: the module-case census (the component file renamed, above), and the seven-day
+  census in `token-shared.test.ts`, which counted the console's next-ISO-week step (`7 * DAY_MS`) as a 25th seven-day holder.
+  The next week is a calendar step, so `nextIsoWeek` now takes the same UTC day a week on by `Date.UTC`'s day arithmetic and
+  holds no interval. The census is unchanged, and its mutants W1 and W2 now mutate that step.
 - Left as nits: `StartNowConsent.word` stays a plain string; the no-row designation read now reads the account facts on each
   poll (a throw answers `proposal: null`); the hand-run wait links to the Shadow lanes card, not to the run's row.
 

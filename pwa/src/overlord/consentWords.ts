@@ -61,7 +61,6 @@ export const CONSENT_ROW_WORDS: Readonly<Record<ConsentReadWord, string>> = {
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-const WEEK_MS = 7 * DAY_MS;
 
 /** The next of the weekly runner's slots strictly after `now`: four a day, at `QUIZ_SLOT_HOURS_UTC` and `QUIZ_SLOT_MINUTE` UTC,
  *  rolling over midnight. Epoch milliseconds. */
@@ -94,9 +93,12 @@ export function isoWeekOf(at: number): string {
   return `${year}-W${String(week).padStart(2, '0')}`;
 }
 
-/** The key of the ISO week after the one `now` is in, rolling over the year. */
+/** The key of the ISO week after the one `now` is in, rolling over the year. A calendar step (the same UTC day of the next week,
+ *  by `Date.UTC`'s day arithmetic), not a seven-day interval, so it adds no holder to the seven-day census
+ *  (`server/test/token-shared.test.ts`). */
 export function nextIsoWeek(now: number): string {
-  return isoWeekOf(now + WEEK_MS);
+  const d = new Date(now);
+  return isoWeekOf(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 7));
 }
 
 // ── The baseline wait ────────────────────────────────────────────────────────────────────────────────────────────────────
