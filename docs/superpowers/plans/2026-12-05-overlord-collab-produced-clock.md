@@ -50,8 +50,10 @@ folded in below; each fix names its finding (C1 to C14, M1 to M4), and the build
   older hook (or an unreadable value), which answers `unmeasured`.
 - `producedAt` is written only on a child's line (`$REG/<id>.child`), so every non-child marker line is byte-identical to
   `main`'s.
-- The hook adds no fork. `producedAt` rides the jq program that already runs. The done path already tests `.child`; the
-  StopFailure path gains one builtin file test (`[[ -e … ]]`, no fork) (M2). No new hook event and no new payload field.
+- The hook adds no fork. `producedAt` rides the jq program that already runs. `_hook_turn_mark` gains one builtin file
+  test, the done path's own form (`[[ -f … && ! -L … ]]`, no fork), for every kind it writes: the done path's test sits in
+  `_hook_turn_end_read`, which no other kind reaches, and StopFailure had none (M2). No new hook event and no new
+  payload field.
 - The plumbing grammar exists only in `transcript.jq`. The server never parses a command; it reads the counts.
 - `stall.ts` stays inside its growth cap with no exemption (C10 ruling); see **Growth**.
 - Every hook test runs in a fixture HOME (`mkTmp`), on a `.child` row and on a row without one (§9).
@@ -159,6 +161,19 @@ then by peer packet `ccd/lib/transcript.jq` (the grammar and its header comment)
 | A single `&` | never | always (settled as G counted it) |
 | `$(…)` or a backtick | every word of the segment is an assignment, and each assignment word whose value holds a substitution has exactly `$(…)` or `"$(…)"` as its **whole** value, whose text is a plumbing call by these same rules with no substitution of its own (one level) (C4) | every other place: an argument, a head, a partial value (`x=a$(…)`), two adjacent substitutions, a nested one, a backtick, a process substitution `<(…)` or `>(…)` |
 
+Five more rows close what the build's adversarial review measured (bash ran `make all`, the grammar said plumbing); three of
+the holes were new with this grammar, the rest stood on `main`, and one of those also reached through the new carriers:
+
+| Form | Plumbing when | Work when |
+|---|---|---|
+| A backslash-newline | outside a heredoc body, as today | anywhere in an unquoted heredoc body, the delimiter line included (bash joins the lines, so `$\` newline `(…)` is a substitution and `EO\` newline `F` a delimiter) |
+| `<<-` | the `-` stands right after `<<` | `<< -EOF`: the delimiter is the word `-EOF`, with no tab strip |
+| A parameter expansion that runs code | `${name}`, `${#name}` and `${name<op>…}` whose text holds no substitution | `$[…]`, `${!…}`, `${name[…]}`, `${#name[…]}` and `${name@…}`, outside single quotes and in an unquoted body or a here-string: each can evaluate a subscript or a prompt string, which runs `$(…)` held in a variable |
+| ANSI-C quoting `$'…'` | never | always (its `\'` escape puts the quote count out of step) |
+| A redirection on the client's segment | `2>&1`, `>&2`, `>/dev/null` and `2>/dev/null` | any other unquoted `>` or `>>` (a write) |
+| A client variable | assigned a client path by an earlier segment, and not assigned again since | after any later assignment of the same name to anything else |
+| A prefix assignment | `NAME=value` before the head, as today | `BASH_ENV=…` or `ENV=…` (the client is a bash script and sources it), or a word whose name part is quoted (`"x"=1` is a command, not an assignment) |
+
 Three rules complete the substitution row (C4, C5):
 - **The inner call's variables.** The substitution's text is judged with the client variables assigned by earlier
   segments of the same command, as a segment at that point would be, and it assigns none outward. So the skill's own
@@ -210,7 +225,8 @@ Three rules complete the substitution row (C4, C5):
 - [ ] Run `ccrc test -- ./node_modules/.bin/vitest run test/ccd-plumbing-grammar.test.ts test/ccd-transcript-turn-reply.test.ts test/hook-plumbing-list.test.ts`.
 - [ ] Commit: `Collaboration 6.1 A task 1: the plumbing grammar's remaining forms (X2)`.
 
-**Mutation rows** (`mutation-run.py`, over `transcript.jq`):
+**Mutation rows** (over `transcript.jq`; every task's rows are measured by hand, a mutant applied with the Edit tool,
+its test run red, then reverted, because `mutation-run.py` runs Python modules only):
 
 | Mutant | Test that goes red |
 |---|---|
@@ -233,11 +249,14 @@ Three rules complete the substitution row (C4, C5):
 **Files:** `server/test/session-hook-produced-at.test.ts` (new), then `ccd/session-hook.sh` (by peer packet).
 
 **Interfaces:**
-- `_hook_turn_mark` passes `--arg child "1"` when the row carries `$REG/<id>.child`: the done path's existing test, and
-  one builtin `[[ -e … ]]` on the StopFailure path, which has none today (M2).
+- `_hook_turn_mark` passes `--arg child "1"` when the row carries `$REG/<id>.child`, by one builtin test in the done
+  path's own form, for every kind (the StopFailure path had none) (M2).
 - `TURN_MARK_PROGRAM`, on a child line only, in this order:
-  1. **Set**: a `done` with `tools` absent (not measured: `start-not-in-tail`, a cut read, or the turn-end sibling's X5b
-     key-last Stop, which writes no counts) or `tools > 0`, and a `failed`: `producedAt = $at`.
+  1. **Set**: a `done` with `tools` absent (not measured: `start-not-in-tail`, or a read that failed or did not run) or
+     `tools > 0`, and a `failed`: `producedAt = $at`. The one exception is the seam with the turn-end wave (its review 5076
+     F4): that wave sets the shell word `tet_word` before the done line, and a done with no counts whose word is `nothing`
+     (its X5b: a repeated or early Stop with nothing after the key, no turn ran) **carries**. The hook passes the word as
+     `--arg tword "${tet_word:-}"`; nothing on this branch sets it, so the test runs the marker program by itself.
   2. **Carry**: otherwise, when the previous line parses, is `v:1` and carries `producedAt` (a time or `none`), copy it,
      **for any session id**: the fact belongs to the registry row, not to one Claude Code session (D-9388). A measured
      `tools == 0` (a turn of plumbing or text only) carries. Every other kind, `clear` included, carries.
@@ -358,8 +377,9 @@ term dropped; the gate ignoring the ball; the false ring without `r1Sent`.
   its SQL in one named constant (**Migration slot**).
 - `runTipStore.ts` (L3, C5), in `limitSamplesStore.ts`'s idiom, each function taking `coord.db` (the port's `db`):
   `noteRunTip(db, runId, tip, now): { changed: boolean; seenAt: number }`, the one writer: no row inserts `(tip, now)`;
-  a different tip updates both; the same tip writes nothing and answers the stored `seenAt`. `runTipSeen(db, runId)`, the
-  one reader. The first sighting counts as produced at `now`: once per run, the safe direction (D-9386). The table is the
+  a different tip updates both; the same tip writes nothing and answers the stored `seenAt`, so the lane makes no second
+  read and the store has no reader of its own (built: a `runTipSeen` reader had no production caller and was dropped;
+  the tests read the row with SQL). The first sighting counts as produced at `now`: once per run, the safe direction (D-9386). The table is the
   tip time's only home (D-9387).
 - `STALL_PRODUCED_LANE = 'stall-produced'`, last in `LANE_ARM_LANES`; no shadow log (its record is the feed); no gate;
   the row's words say what shadow records and what live changes; its Live confirm line says it moves only the first
@@ -401,7 +421,8 @@ rewind fixture without its drop (that fixture's replay).
 - **`producedLane.ts#producedPass(deps, store, input, tick, now): { input: StallInput; verdict: StallVerdict }`**, which
   `judgeStall` calls where it calls `stallVerdict` today, and whose `input` it keeps for `applyStall` and the coordinator
   re-measure:
-  1. The row reads `off`, or `producedConsulted` is false: `{ input, verdict: stallVerdict(input, now) }`, no read.
+  1. `producedConsulted` is false: `{ input, verdict: stallVerdict(input, now) }`, no read. (The row has two choices,
+     `shadow` and `live`; a row that is absent or unreadable is not live, `laneArmRowViewOf`, so it runs as shadow.)
   2. Read the tip; compute `producedStart`. `unmeasured`: as in 1, after the read.
   3. **Live:** `p = { ...input, producedFrom: start }`; answer `{ input: p, verdict: stallVerdict(p, now) }`.
   4. **Shadow (C8):** `v0 = stallVerdict(input, now)` is the answer, with `input` unchanged. `vP = stallVerdict(p, now)`.
@@ -420,7 +441,7 @@ rewind fixture without its drop (that fixture's replay).
     the produced start and today's start holds nothing; the held line is the one `main` writes;
   - live: an unmeasured tip read: r1 by today's clock, no feed line;
   - no tip read (the counting IO): a busy worker, a coordinator's ball, wave 1's ladder, a foreign or a stale marker
-    (C14), the row `off`; and no registry read in any case;
+    (C14); and no registry read in any case;
   - a restart of the server: no line twice.
 - [ ] Measure `stall.ts` against its cap again.
 - [ ] Commit the extraction first: `Collaboration 6.1 A task 6a: the done branch's pure resolver, pulled out`. Then:
@@ -437,8 +458,9 @@ r1-sent case); `stallTimerHold` reading `producedFrom` (the timer-hold case); `s
 **Files:** `server/test/stall-produced-lane.test.ts`.
 
 - [ ] `stall-sweep.test.ts`'s lane scenarios cannot be looped from outside (their inputs are built in local helpers,
-  M4), so this proof runs the lane's own scenario set twice, row `shadow` and row `off`, and compares the mail tables,
-  `run_events` and the notices, less the two feed keys. The shared `timerHoldCases` (`server/test/sim/timerSets.ts`,
+  M4), so this proof runs the lane's own scenario set in shadow, through `judgeStall`, and compares the verdict, the mail
+  tables, `run_events` and the notices, less the two feed keys, with the same scenario judged by `stallVerdict` alone (the
+  path `main` takes). The shared `timerHoldCases` (`server/test/sim/timerSets.ts`,
   which `stall-timer-hold.test.ts` runs) are looped
   through `producedPass` in shadow: each answer equals `stallVerdict` on the same input. `LANE_ARM_LANES` gains exactly
   `stall-produced` against the merge base `2ecbd81407` (M3). A non-child marker line is byte-identical to `main`'s
@@ -469,7 +491,7 @@ r1-sent case); `stallTimerHold` reading `producedFrom` (the timer-hold case); `s
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | **A turn whose start is not in the tail.** §6.5 A says it restarts nothing, because its count is unmeasured. That rings a worker whose one long turn did real work. | Restart on it (`producedAt = $at`), and on a `toolsCut` turn and on the turn-end sibling's X5b key-last Stop (a `done` with no counts): only a **measured** plumbing-only or text-only turn leaves the start where it was. This keeps G's safe direction; a repeated Stop restarts the clock once per repeat, which only delays a check. D-9384. |
+| Q1 | **A turn whose start is not in the tail.** §6.5 A says it restarts nothing, because its count is unmeasured. That rings a worker whose one long turn did real work. | Restart on it (`producedAt = $at`), and on a `toolsCut` turn: only a **measured** plumbing-only or text-only turn, or the turn-end wave's `nothing` Stop (no turn ran), leaves the start where it was. This keeps G's safe direction. D-9384. |
 | Q2 | **The tip's first sighting.** The lane cannot tell a tip the worker made before the first read from the base it started on. | The first sighting counts as produced at that read, once per run. A run in flight when the row ships restarts once. D-9386. |
 | Q3 | **Where the tip's time lives.** A `run_events` observation would need no migration, but every reader of `run_events` (notices, `casesDue`, the run's last move) would have to skip it. | A table of its own, one row per run, one writer, one reader, in the migration that seeds the lane row anyway. D-9387. |
 | Q4 | **`producedAt` across a session change.** The marker carries most fields only for the same session. | Carry it for any `v:1` line of the registry row: a renewal, a resume or a `/clear` keeps the last work time, and a new dispatch's `dispatchedAt` passes it anyway. D-9388. |
@@ -485,7 +507,8 @@ Issued by the allocator on 2026-12-05 for this plan's departures; each is define
 
 - **D-9384** `unmeasured-turn-restarts-the-clock` (Q1): §6.5 A says a turn whose start is not in the tail restarts
   nothing. Here every turn whose tool count is not measured (start not in the tail, a cut read, a key-last Stop with no
-  counts) sets `producedAt`; only a measured plumbing-only or text-only turn leaves it. The safe direction.
+  counts, except the turn-end wave's `nothing` Stop, where no turn ran) sets `producedAt`; only a measured plumbing-only
+  or text-only turn, or that `nothing` Stop, leaves it. The safe direction.
 - **D-9385** `interrupted-turn-restarts-the-clock` (Q9, M1): an interrupted turn restarts the produced clock at the
   view's `stopAt`, a term no spec section names.
 - **D-9386** `first-tip-sighting-counts` (Q2): the first read of a run's branch tip counts as produced at that read, once

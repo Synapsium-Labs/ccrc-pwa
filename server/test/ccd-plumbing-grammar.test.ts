@@ -76,3 +76,32 @@ for (const jq of jqBinaries()) {
     }
   });
 }
+
+// The grammar's cost on the turn budget (Task 8, section 6.4): the longest heredoc form the grammar reads, a command at
+// `tt_max` (8192 characters; a longer one is work unread), timed beside the short form. `tt_budget` (32768) admits four such
+// calls in one turn, so a turn's worst case is four times the long median. Perf job only (D-6929).
+describe.runIf(process.env['CCRC_PERF'] === '1')('the grammar\'s cost: a heredoc at the turn budget (CCRC_PERF=1 only)', () => {
+  const head = 'ccrc-api mail ack 7 --json - <<\'EOF\'\n';
+  const line = '{"fromId":"lane-a","note":"a long body line"}\n';
+  const body = line.repeat(Math.floor((8192 - head.length - 'EOF'.length) / line.length));
+  const long = `${head}${body}EOF`;
+  const short = `${head}${line}EOF`;
+  const timed = (jq: string, command: string): number => {
+    const t: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const t0 = Date.now();
+      expect(countsOf(jq, command)).toEqual({ tools: 0, plumb: 1 });
+      t.push(Date.now() - t0);
+    }
+    return t.sort((x, y) => x - y)[5]!;
+  };
+  for (const jq of jqBinaries()) {
+    it(`${jq}: the long form stays uncut and plumbing, and reports its median beside the short form's`, () => {
+      expect(long.length).toBeLessThanOrEqual(8192);
+      const s = timed(jq, short);
+      const l = timed(jq, long);
+      console.log(`plumbing grammar perf (${jq}): short median ${s} ms, budget-length heredoc (${long.length} chars) median ${l} ms`);
+      expect(l).toBeLessThan(5000);
+    });
+  }
+});
