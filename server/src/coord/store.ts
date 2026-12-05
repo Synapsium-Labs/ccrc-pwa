@@ -14,8 +14,10 @@ import {
 import type { LandingIntentHold } from '../../../shared/landingIntents.js';
 import { tx } from './tx.js'; // D-5896: the primitive, not the db adapter
 import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from '../../../shared/ledgers.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
+import { quizBaselineRead, type QuizBaselineRead } from '../continuity/quizStore.js';
 import * as calls from './coordCallsStore.js';
 import { answerActsIn } from './overlordActsStore.js';
 import * as advisor from './advisorStore.js';
@@ -49,6 +51,7 @@ import * as builds from './claudeBuildsStore.js';
 import * as deliveries from './claudeBuildDeliveriesStore.js';
 import * as framesStore from './claudeBuildFramesStore.js';
 import * as limitSamples from './limitSamplesStore.js';
+import * as namePool from './namePoolStore.js';
 import type { LimitSample } from '../poolRunway.js';
 import type { BuildCaptureResult, BuildCaptureTry, ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import type { DeliveryRow } from '../../../shared/deliveryLane.js';
@@ -73,6 +76,10 @@ import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
 import * as designation from './overlordDesignationStore.js';
+import * as consent from './overlordConsentStore.js';
+import * as autostart from './overlordAutoStartStore.js';
+import type { AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
+import type { RecordedActor } from '../auth/callerIdentity.js';
 import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
@@ -95,7 +102,8 @@ import type { Invitation } from './peerBound.js';
 import type { KeyedMail } from './mailKey.js';
 import { urgentSenderVerdict, type UrgentFacts, type UrgentRole, type UrgentRunIds, type UrgentVerdict } from './urgentMail.js';
 import type { ChildMark } from '../../../shared/api.js';
-import type { CapMode } from '../../../shared/runCap.js';
+import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '../../../shared/runCap.js';
+import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
@@ -206,7 +214,11 @@ import { incarnationOfMark, type RunLastMovesRead } from './runWire.js';
 import { reviveDec, reviveMeas, reviveObs, type JournalRow } from './journalparse.js';
 import { BRIEF_NOTICE_DETAIL, BRIEF_RETRY_DETAIL, WAVE_BRIEF_SUBJECT, briefTakenStartDetail, type BriefTakenHow, type UnlandedBrief } from './briefwatch.js';
 import { MAIL_REPLAY_CEILING_ERROR } from './delivery.js';
-import { DEFAULT_CHARACTER, isCharacter, type Character } from '../../../shared/face.js';
+import {
+  DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
+} from '../../../shared/face.js';
+import type { FaceChange } from '../face/faceBody.js';
+import type { PoolAskRow, PoolServedRow } from '../face/namePool.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -269,6 +281,7 @@ import {
   type WorkItemState, type LastReviewReport, type RunRefuseCode,
 } from '../../../shared/api.js'; import { programmeNameFromSlug, PEER_MAIL_WINDOW_MS } from '../../../shared/api.js'; import { isNodeRole } from '../../../shared/node-role.js';
 import { type ApprovalParkWord, isApprovalParkWord } from '../../../shared/approval-park.js';
+import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
 
 /** One entry in `$REG/<id>.prhistory` (appended by ccd/ccd's `_pr_py`). Re-declared as a TYPE
  *  here rather than parsed twice: `coord/prhistory.ts` owns the reader.
@@ -953,7 +966,14 @@ export interface AskRow {
   releaseReason: AskReleaseReason | null;
   /** The row's revision (Overlord W2): raised by each write that changes what an answer acts on, 0 at insert. */
   revision: number;
+  /** The class the parent released it with (the ask list, collaboration spec §4.3): O1 to O8, `unclassed` in shadow, `unknown`
+   *  for a word this build cannot read, NULL for an ask its parent never released or one from before the column. Its proof is
+   *  O7's `notInferable` or O8's `reservedBy`. One writer: `declineAsk`. */
+  releaseClass: StoredClass | 'unknown' | null;
+  releaseClassProof: string | null;
 }
+/** The class `declineAsk` writes with the parent's release, as `askClass.ts#classToStore` answers it. */
+export interface AskReleaseClass { readonly cls: StoredClass; readonly proof: string | null }
 
 /** `takeAskForAnswer`'s two refusals are DIFFERENT conditions a caller acts on
  *  differently (D-2170/D-2171): `not-held` means THE ROW IS NO LONGER
@@ -5879,6 +5899,22 @@ export class CoordStore {
   stopDone(sessionId: string): designation.StopDoneResult { return designation.stopDone(this.db, sessionId); }
   setModelClass(j: designation.AuthorityAppender, i: Parameters<typeof designation.setModelClass>[2]): designation.SettingResult { return designation.setModelClass(this.db, j, i); }
   setAccountSet(j: designation.AuthorityAppender, i: Parameters<typeof designation.setAccountSet>[2]): designation.SettingResult { return designation.setAccountSet(this.db, j, i); }
+  /** Overlord §3.2.1, C83 to C85 (auto-start PR 1; `overlordConsentStore.ts`, `overlordAutoStartStore.ts`): the start consent's
+   *  read and its one writer module, the start lane's boot record, and the lane's arm under the consent actor. */
+  consentRead(): ConsentRead { return consent.consentRead(this.db); }
+  /** PR 2: the start lane's row, and one pass's record of it (one transaction; refuses over a consent that changed since the pass read it). */
+  autoStartRow(): AutoStartRowSeen { return consent.autoStartRowRead(this.db); }
+  recordStartPass(i: autostart.RecordStartPassInput): autostart.RecordStartPassResult { return tx(this.db, () => autostart.recordStartPassInTx(this.db, i)); }
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
+  requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
+  recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
+  armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
+    return tx(this.db, () => autostart.armLaneUnderConsentInTx(this.db, {
+      read: (lane) => this.laneArmSetting(lane),
+      write: (lane, choice, at) => { this.setLaneArm(lane, choice, at); },
+      baseline: () => { const b = quizBaselineRead(this.db); return b.ok ? { ok: true, exists: b.exists } : { ok: false, detail: b.detail }; },
+    }, i));
+  }
   /** Overlord §7.5, H25 (`overlordLadderStore.ts`): the ladder's reads and writers; the three door writers open their own `tx()`
    *  through the journal's `txWithAuthorityReceipt`, so a throw after a durable append fences the guard (review 3646 F4). */
   ladderRows(): ladder.LadderRowsRead { return ladder.ladderRows(this.db); }
@@ -6677,6 +6713,58 @@ export class CoordStore {
     return rows.map((r) => ({ runId: r.runId, program: r.program, claimedBy: r.claimedBy, since: r.since, lastRefusedAt: r.lastRefusedAt, sendBack: r.state !== 'planned' }));
   }
 
+  /** The adaptive cap's demand (collaboration spec 2026-12-01 §5.2): whether any run still waits on the cap, stamped and
+   *  parked in an idle state, woken or not (a woken coordinator that has not dispatched yet still waits). Wider than
+   *  `admissionWaiters`, which leaves out a run already woken. Read by `adaptiveCapLane.ts` alone. */
+  admissionDemand(): boolean {
+    return this.db.prepare(
+      `SELECT 1 AS one FROM runs WHERE admissionWaitSince IS NOT NULL AND state IN ${IDLE_RUN_STATES_SQL} LIMIT 1`,
+    ).get() !== undefined;
+  }
+
+  // ── the adaptive cap's row (collaboration spec 2026-12-01 §5.3) ───────────
+
+  /** `adaptive_cap_state`, read: the one row, `absent` (the cap has never moved: it is at the ceiling), or `unreadable`
+   *  with a detail, never a throw. A row holding a value its writer never writes (a count below 1, a move or signal word
+   *  this build does not know) is `unreadable`, and its reader (`adaptiveCap.ts#adaptiveInForce`) answers the ceiling. */
+  adaptiveCapRead(): AdaptiveCapRead {
+    try {
+      const r = this.db.prepare(
+        'SELECT effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt FROM adaptive_cap_state WHERE id = 1',
+      ).get() as Record<string, unknown> | undefined;
+      if (r === undefined) return { kind: 'absent' };
+      const int = (v: unknown, min: number): number | null => {
+        const n = typeof v === 'number' || typeof v === 'bigint' ? Number(v) : NaN;
+        return Number.isSafeInteger(n) && n >= min ? n : null;
+      };
+      const stamp = (v: unknown): number | null | undefined => (v === null ? null : int(v, 0) ?? undefined);
+      const effective = int(r['effective'], 1), ceiling = int(r['ceiling'], 1), movedAt = int(r['movedAt'], 0);
+      const lastLowerAt = stamp(r['lastLowerAt']), lastRaiseAt = stamp(r['lastRaiseAt']);
+      const move = r['move'], text = r['signals'];
+      const words: unknown[] | null = typeof text === 'string' ? (text === '' ? [] : text.split(',')) : null;
+      if (effective === null || ceiling === null || movedAt === null || lastLowerAt === undefined || lastRaiseAt === undefined
+        || !isCapAdaptiveMove(move) || words === null || !words.every(isCapSignal)) {
+        return { kind: 'unreadable', detail: 'adaptive_cap_state holds a value its writer never writes' };
+      }
+      return { kind: 'row', row: { effective, ceiling, movedAt, move, signals: words as CapSignal[], lastLowerAt, lastRaiseAt } };
+    } catch (err) {
+      return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** THE ONE WRITER of `adaptive_cap_state`: an upsert of the one row, in one statement. Its one caller is the adaptive
+   *  cap lane (`adaptiveCapLane.ts`), whenever a step changed the row (a move, a hold that brought the ceiling up to date,
+   *  or a hold that re-stamped a row stamped in the future to now); `adaptive-cap-store` pins the one SQL writer and
+   *  `adaptive-cap-lane` the one caller. */
+  setAdaptiveCap(row: AdaptiveState): void {
+    this.db.prepare(
+      'INSERT INTO adaptive_cap_state (id, effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt) '
+      + 'VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET effective = excluded.effective, '
+      + 'ceiling = excluded.ceiling, movedAt = excluded.movedAt, move = excluded.move, signals = excluded.signals, '
+      + 'lastLowerAt = excluded.lastLowerAt, lastRaiseAt = excluded.lastRaiseAt',
+    ).run(row.effective, row.ceiling, row.movedAt, row.move, row.signals.join(','), row.lastLowerAt, row.lastRaiseAt);
+  }
+
   // ── the automatic roll's setting (D-7453) ─────────────────────────────────
 
   /** The "Roll idle sessions" row as read: a row, no row, or a read that failed, never one `null`. Nothing is decided
@@ -6756,6 +6844,85 @@ export class CoordStore {
     this.db.prepare('INSERT INTO face_settings (id, character, updatedAt) VALUES (1, ?, ?) ' +
       'ON CONFLICT(id) DO UPDATE SET character = excluded.character, updatedAt = excluded.updatedAt').run(c, at);
   }
+
+  // ── the character's name (delegated rulings design 2026-12-02 section 4.4; plan `2026-12-03-dr-naming.md` Task 2) ──
+
+  /** The saved names and the one-time card's end. `names` holds one key per named character: a row whose character
+   *  `isCharacter` refuses (a newer build's) or whose name `parseCharacterName` no longer accepts reads as never named.
+   *  `nameCardEnded` is true once the card's Save or "Not now" was recorded, whatever happened to the name since. */
+  faceNames(): { names: FaceNames; nameCardEnded: boolean } {
+    const names: FaceNames = {};
+    const rows = this.db.prepare('SELECT character, name FROM face_names').all() as { character: unknown; name: unknown }[];
+    for (const r of rows) {
+      const parsed = parseCharacterName(r.name);
+      if (isCharacter(r.character) && parsed.kind === 'name') names[r.character] = parsed.value;
+    }
+    const s = this.db.prepare('SELECT nameCardEndedAt FROM face_settings WHERE id = 1').get() as
+      { nameCardEndedAt: unknown } | undefined;
+    return { names, nameCardEnded: s !== undefined && s.nameCardEndedAt !== null };
+  }
+
+  /** The one writer of `face_names`; it validates nothing: the face door's decider has parsed the value. A `clear` deletes
+   *  the row, so a cleared name reads as never named. Called inside `writeFace`'s transaction. */
+  setFaceName(c: Character, parsed: ParsedCharacterName & { kind: 'name' | 'clear' }, actor: string, at: number): void {
+    if (parsed.kind === 'clear') {
+      this.db.prepare('DELETE FROM face_names WHERE character = ?').run(c);
+      return;
+    }
+    this.db.prepare('INSERT INTO face_names (character, name, updatedAt, actor) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(character) DO UPDATE SET name = excluded.name, updatedAt = excluded.updatedAt, actor = excluded.actor')
+      .run(c, parsed.value, at, actor);
+  }
+
+  /** The one writer of `face_settings.nameCardEndedAt`: the first stamp stands (`COALESCE`), so the card never returns. A
+   *  lost row is put back with the default's seed word and `updatedAt` 0, which reads as never chosen. */
+  endNameCard(at: number): void {
+    this.db.prepare("INSERT INTO face_settings (id, character, updatedAt, nameCardEndedAt) VALUES (1, 'orb', 0, ?) " +
+      'ON CONFLICT(id) DO UPDATE SET nameCardEndedAt = COALESCE(face_settings.nameCardEndedAt, excluded.nameCardEndedAt)').run(at);
+  }
+
+  /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
+   *  name, the card's end and a pool name's used mark (the name pool, delegated rulings PR 13), each only when the decision
+   *  carries it. A `poolUsed` row the pool does not hold unused, for that character under `poolGeneration` (the private-name
+   *  list's generation in force; `'unreadable'`, the default, while the list cannot be read, so no mark lands), rolls the whole
+   *  body back and answers `unknown-pool-name`. */
+  writeFace(change: FaceChange, actor: string, at: number, poolGeneration: number | 'unreadable' = 'unreadable'):
+    { ok: true } | { ok: false; error: 'unknown-pool-name' } {
+    const unknownPoolName = new Error('unknown-pool-name');
+    try {
+      tx(this.db, () => {
+        if (change.poolUsed !== undefined) {
+          const { id, character } = change.poolUsed;
+          if (poolGeneration === 'unreadable'
+            || !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id, character, generation: poolGeneration, at }).ok) {
+            throw unknownPoolName;
+          }
+        }
+        if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+        if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+        if (change.nameCard === 'ended') this.endNameCard(at);
+      });
+    } catch (err) {
+      if (err === unknownPoolName) return { ok: false, error: 'unknown-pool-name' };
+      throw err;
+    }
+    return { ok: true };
+  }
+
+  // ── the name pool (delegated rulings PR 13; `coord/namePoolStore.ts`, whose functions own the SQL) ──
+
+  /** The pool's one writer, one transaction per op. */
+  writeNamePool(op: namePool.NamePoolOp): namePool.NamePoolWrite { return namePool.writeNamePool(this.db, op); }
+  /** One ask by its id, or null. */
+  namePoolAsk(askId: number): PoolAskRow | null { return namePool.namePoolAsk(this.db, askId); }
+  /** Every open ask, oldest first. */
+  namePoolOpenAsks(): { askId: number; character: Character; askedAt: number }[] { return namePool.namePoolOpenAsks(this.db); }
+  /** When the character's newest batch was answered, or null. */
+  namePoolLastAnswer(c: Character): number | null { return namePool.namePoolLastAnswer(this.db, c); }
+  /** Every name the character's pool has held, used or not. */
+  namePoolHeld(c: Character): { joined: string; folded: string }[] { return namePool.namePoolHeld(this.db, c); }
+  /** The character's unused rows, with the generation each was checked under. */
+  namePoolUnused(c: Character): PoolServedRow[] { return namePool.namePoolUnused(this.db, c); }
 
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────
 
@@ -6903,8 +7070,10 @@ export class CoordStore {
     }
   }
 
-  /** A row's one choice writer, called only by `POST /api/coord/lane-arm`: an upsert of the lane's row, in one statement,
-   *  then the read back. The route has validated `lane` and `choice`. The import columns are left as they are. */
+  /** A row's one choice writer: an upsert of the lane's row, in one statement, then the read back. Its callers are
+   *  `POST /api/coord/lane-arm`, the replay quiz's Live door, and the start lane's arm under the consent
+   *  (`armLaneUnderConsent`, through `overlordAutoStartStore.ts#armLaneUnderConsentInTx`); each has validated `lane` and
+   *  `choice`. The import columns are left as they are. */
   setLaneArm(lane: LaneArmLane, choice: LaneArmChoice, at: number): LaneArmRead {
     this.db.prepare(
       'INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES (?, ?, ?) '
@@ -9989,13 +10158,14 @@ export class CoordStore {
   private static readonly ASK_COLS =
     'CAST(id AS TEXT) AS idText, at, childId, parentId, CAST(runId AS TEXT) AS runIdText, ' +
     'askKey, askAt, dialogId, question, options, ' +
-    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision';
+    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision, releaseClass, releaseClassProof';
 
   private hydrateAsk(r: {
     idText: string; at: number; childId: string; parentId: string; runIdText: string | null;
     askKey: string; askAt: number; dialogId: string; question: string; options: string;
     state: string; answeredBy: string | null; answer: string | null;
     answeredAt: number | null; releasedAt: number | null; releaseReason: string | null; revision: number;
+    releaseClass: string | null; releaseClassProof: string | null;
   }): { ok: true; ask: AskRow } | { ok: false; detail: string } {
     const id = persistedInt(r.idText, 'ask id');
     if (!id.ok) return id;
@@ -10024,6 +10194,8 @@ export class CoordStore {
         // hold minted it), a word this build does not know reads `unknown`.
         releaseReason: r.releaseReason === null ? null
           : isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown',
+        // The ask list: the class through its one reader, so a newer build's word reads `unknown`, never NULL.
+        releaseClass: readStoredClass(r.releaseClass),
       },
     };
   }
@@ -10331,12 +10503,15 @@ export class CoordStore {
    *  so the row is terminal and its later answer is refused `declined`, where
    *  a lapsed row stays answerable until a principal acts. Same "did THIS call
    *  move it" return as `releaseAsk`, and the same `releasedAt` column: the
-   *  instant the operator's push was released. */
-  declineAsk(id: number, now: number): boolean;
-  declineAsk(id: number, now: number, bound: outbox.BoundWrite): outbox.BoundRowRef | false;
-  declineAsk(id: number, now: number, bound?: outbox.BoundWrite): boolean | outbox.BoundRowRef {
-    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
-    const move = (): boolean => Number(cas.run(now, id).changes) > 0;
+   *  instant the operator's push was released. The class the parent released it with (collaboration spec 2026-12-01 §4.3, the
+   *  ask list Task 3) rides the same CAS: this is the one writer of `asks.releaseClass` and its proof, so a decline that loses
+   *  the CAS writes no class, and the lapse (`releaseAsk`) never writes one. Left out, both stay NULL, as on a row from before
+   *  the columns. */
+  declineAsk(id: number, now: number, bound?: undefined, cls?: AskReleaseClass): boolean;
+  declineAsk(id: number, now: number, bound: outbox.BoundWrite, cls?: AskReleaseClass): outbox.BoundRowRef | false;
+  declineAsk(id: number, now: number, bound?: outbox.BoundWrite, cls?: AskReleaseClass): boolean | outbox.BoundRowRef {
+    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, releaseClass = ?, releaseClassProof = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
+    const move = (): boolean => Number(cas.run(now, cls?.cls ?? null, cls?.proof ?? null, id).changes) > 0;
     return bound === undefined ? move() : tx(this.db, () => move() && outbox.reachInTx(this.db, 'ask', id, bound, now));
   }
 
@@ -12092,6 +12267,10 @@ export class CoordStore {
   openCloseRefusedItems(): ItemRow[] { return ledgers.openCloseRefusedItems(this.db); }
   /** D-8293: the release-review items that still wait, held or not (`ledgersStore.ts`). */
   openReleaseReviewItems(): ItemRow[] { return ledgers.openReleaseReviewItems(this.db); }
+  /** Overlord wave 311: the switch items that still wait, held or not (`ledgersStore.ts`), for the raise's one-open-per-row check. */
+  openLaneArmItems(): ItemRow[] { return ledgers.openLaneArmItems(this.db); }
+  /** Overlord wave 311: the replay quiz's confirmed baseline, the read the Shadow lanes door and a switch item's act both decide on. */
+  quizBaseline(): QuizBaselineRead { return quizBaselineRead(this.db); }
   /** D-8293: whether a release-review item was ever raised for this review run. */
   releaseReviewItemRaised(reviewRunId: number): boolean { return ledgers.releaseReviewItemRaised(this.db, reviewRunId); }
   /** D-8293: whether the operator released this review run's report (`ledgersStore.ts`, the one read of the fact). */
@@ -12114,6 +12293,8 @@ export class CoordStore {
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }
+  /** The Docs reader's programme facts for one slug (`ledgers.programmeDocFacts`): no row is `unrecorded`, a throw `unreadable`. */
+  programmeDocFacts(slug: string): DocsProgrammeFactsAnswer { return ledgers.programmeDocFacts(this.db, slug); }
   /** The newest tick mail of an item by its subject, whoever it went to, or null (the duplicate guard's and the stale label's one reader, plan PL4). */
   newestTickMail(subject: string): { state: MailDeliveryState; toId: string } | null { return ledgers.newestTickMail(this.db, subject); }
   pinnedProgrammes(): string[] { return ledgers.pinnedProgrammes(this.db); }

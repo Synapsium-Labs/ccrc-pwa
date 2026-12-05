@@ -26,13 +26,16 @@ describe('the door table the gate reads', () => {
   // The history door (W1 PR B1) is a fenced read of class `other` too.
   // Board B2 (slug history-and-board-reads-attributed-not-proven): the history door is no longer fenced, and the board joins as an unfenced read of class `other`. The title
   // names every row the `notStart` set holds (review 3978 F5: it had left out the sequence and the three timer doors).
-  it('every Overlord row but the team link (D-8809), the inbox piece\'s three, the history door, the sequence and board reads and the three timer doors is a start door today, and the fenced reads are the card recording page and the inbox\'s two', () => {
+  it('every Overlord row but the team link (D-8809), the inbox piece\'s three, the history door, the sequence and board reads, the five reader doors, the name pool\'s two and the three timer doors is a start door today, and the fenced reads are the card recording page, the inbox\'s two and the name pool read', () => {
     expect(GATE_DOOR_KEYS.length).toBeGreaterThan(0);
-    // The Overlord's timers (W1): the three timer doors are of class `other` too, and name no act kind.
-    const notStart = new Set(['link-team', 'inbox', 'messages', 'acknowledge', 'history', 'sequence', 'board', 'timer-set', 'timer-list', 'timer-cancel']);
+    // The Overlord's timers (W1): the three timer doors are of class `other` too, and name no act kind. So are the five reader
+    // doors (W2r PR 1, C94), unfenced views as the board, and the name pool's two (delegated rulings PR 13), fenced as the
+    // inbox's reads.
+    const notStart = new Set(['link-team', 'inbox', 'messages', 'acknowledge', 'history', 'sequence', 'board', 'docs', 'item', 'programme-story',
+      'landing', 'feed', 'name-pool-read', 'name-pool', 'timer-set', 'timer-list', 'timer-cancel']);
     for (const k of GATE_DOOR_KEYS) expect(isStart(OVERLORD_DOORS[k] as never), k).toBe(!notStart.has(k));
     const reads = GATE_DOOR_KEYS.filter((k) => { const r = doorRow(k) as { write: boolean; act: string }; return r.write && r.act === 'read'; });
-    expect(reads).toEqual(['card-record', 'inbox', 'messages']);
+    expect(reads).toEqual(['card-record', 'inbox', 'messages', 'name-pool-read']);
   });
   // Board B2 (slug history-and-board-reads-attributed-not-proven, the coordinator's point 6): a reader's call never passes a fenced row directly. It carries no act key (the read tool
   // runs unfenced), and its hook report is a reader-scope witness; each alone refuses at every fenced read row.

@@ -335,15 +335,6 @@ const GRANDFATHERED_UNCOVERED = new Set([
   '.slash-name',
   '.slash-badge',
   '.slash-desc',
-  '.history-when',
-  '.history-act',
-  '.history-verb',
-  '.history-outcome',
-  '.history-obs, .history-dec',
-  '.history-corr',
-  '.history-refusal',
-  '.history-row--gap, .history-gap',
-  '.history-loading, .history-empty, .history-error',
   '.shell-accounts .acct-win',
   '.shell-accounts .acct-pct',
   '.shell-accounts .acct-reset',
@@ -1170,6 +1161,7 @@ describe('every stylesheet under src/ is audited', () => {
       'src/fleet/programmeBox.css', // a programme as a box in its project card (Task G2): the frame, the kicker, the hues
       'src/ledgers/ledgers.css',  // the Waiting on you list and the item view (desktop-polish PL5a, D-7712): pills and the programme band
       'src/ledgers/migration.css',  // the migration map and report bodies' structure lists (D-8186): spacing and wrapping only, no colour
+      'src/ledgers/programmeWork.css', // the programme screen's header, tabs, goals panel and Work map (desktop polish wave 234): every ink under a root that names its ground
       'src/kit/kit.css', // the Kit place (Kit W1 B1): every ink beside its ground, the page's --bg-page or a card's --bg-surface
       'src/labels/labels.css', // the label cards on Waiting on you (Overlord W2, the label queue): the section on --bg-page and each card on --bg-raised, self-grounded
       'src/inspector/inspector.css', // the inspector's shared sections (W2 Task S8, D-5474); layout only
@@ -1189,6 +1181,7 @@ describe('every stylesheet under src/ is audited', () => {
       'src/screens/settings/settings.css', // Settings' frame (R2b1, D-5504); one ink since R2b2: `.settings-when`
       'src/review/review.css', // the draft review page, a separate document (SEPARATE_DOCUMENTS): walked and read by every structural check, left out of the console-palette measurement only
       'src/session/chat.css',
+      'src/session/history-timeline.css', // the History sheet's timeline (desktop polish wave 230): self-grounded on --bg-sheet, its opened panel on --bg-raised
       'src/session/pasteChips.css', // the composer's paste-chip row (desktop-polish wave 169): grounded on --bg-raised; its controls' ink is measured in the browser leg
       'src/skins/instrument/instrument.css', // Instrument's shell (W2 Task S9, D-5472): the top bar door's tooltip is self-grounded
       'src/skins/refined/refined.css',       // W2 Task S2b: header-only until S4b

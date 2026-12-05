@@ -79,7 +79,21 @@ export interface OverlordAttemptPort {
 /** The watcher's one port into the designation (designation B): the attempt port, and the write-set step bound as `beforeRenew`. */
 export type OverlordLanePort = OverlordAttemptPort & {
   beforeRenew(sessionId: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
+  /** The start lane's shadow pass (auto-start PR 2, Task 9; `coord/overlordStartPass.ts#startPassOf`): records what the lane would
+   *  do and acts on nothing. Absent: no pass (a test port, a server with no consent store wired). */
+  readonly startPass?: () => Promise<unknown>;
 };
+
+/** Run the start lane's pass once a generations sweep, after the attempt action. A pass that throws is logged in one line and
+ *  never thrown, so the sweep goes on. */
+export async function runOverlordStartPass(port: Pick<OverlordLanePort, 'startPass'>, log: (line: string) => void): Promise<void> {
+  if (port.startPass === undefined) return;
+  try {
+    await port.startPass();
+  } catch (e) {
+    log(`ccrc-server: overlord start lane: the pass failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /** Run the pass's one attempt action through the port, live only (the caller's `pass.live`), and log what it did, so each retry
  *  of a lost or stale settle is in the log (sandbox B's carried constraint). A port that throws is logged, never thrown. */
@@ -253,6 +267,9 @@ function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAc
     why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about)}`,
     how: ['Open the session and check that it is working.', 'Nothing else is needed while it works: its next hard trigger renews it again.'],
     options: null, neededBy: 'soon', soonLabel: 'renewal', secretSlot: null,
+    // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; whether the session works is a
+    // fact only the operator can check.
+    operatorClass: 'O5',
   }, now, 'ccrc');
   deps.memo?.add(raisedKey);
   r.raised += 1;

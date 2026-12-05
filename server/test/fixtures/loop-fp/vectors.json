@@ -1,0 +1,13 @@
+{
+  "about": "Collaboration G (design 2026-12-01 §6.2; D-9330): a deny's loop fingerprint. text = source, tool, then arm:rule (rule null reads empty), one per line, cut to 120 characters; fp = the first 16 hex of the SHA-256 of text. The hook's LOOP_FP_JQ and _apr_sha256 make them; session-hook-collab-g.test.ts holds both to this file.",
+  "vectors": [
+    { "source": "deny", "tool": "Agent", "arm": "fable-model", "rule": null, "text": "deny\nAgent\nfable-model:", "fp": "c06e16a93a6527d8" },
+    { "source": "deny", "tool": "Agent", "arm": "fan-out-model", "rule": "agent", "text": "deny\nAgent\nfan-out-model:agent", "fp": "cfcf107aa5dd72cb" },
+    { "source": "deny", "tool": "Bash", "arm": "forbidden-call", "rule": "prune", "text": "deny\nBash\nforbidden-call:prune", "fp": "2c0fb9781cb9079c" },
+    { "source": "deny", "tool": "Bash", "arm": "test-slice", "rule": "heavy", "text": "deny\nBash\ntest-slice:heavy", "fp": "52f52132aea1ea18" },
+    { "source": "deny", "tool": "Grep", "arm": "graph-gate", "rule": null, "text": "deny\nGrep\ngraph-gate:", "fp": "fbbc91c7bf8c2a70" },
+    { "source": "deny", "tool": "Bash", "arm": "reader-guard", "rule": null, "text": "deny\nBash\nreader-guard:", "fp": "3f4cee64496f40e0" },
+    { "source": "deny", "tool": "mcp__door__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "arm": "forbidden-call", "rule": "prune", "text": "deny\nmcp__door__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfor", "fp": "89f6337533728e18" },
+    { "source": "deny", "tool": "mcp__door__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "arm": "forbidden-call", "rule": "build", "text": "deny\nmcp__door__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nfor", "fp": "89f6337533728e18" }
+  ]
+}

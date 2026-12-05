@@ -114,6 +114,9 @@ export const OWNED = [
   // could see an app sheet or an app component reaching for one.
   'ask-live', 'ask-unanswered',                                  // ToolCard
   'tool-dot--run', 'tool-dot--ok', 'tool-dot--err',              // ToolCard
+  // ToolCard's in-place form (desktop polish wave 228): the card's own class and its modifier are written in one
+  // conditional, so they read as emitted literals; its sheet selects both.
+  'toolcard', 'toolcard--in-place',
   'attach-btn',                                                  // AttachButton
   'build-line-side--warn',                                       // BuildLine
   'task-card-status--ok', 'task-card-status--bad',               // TaskCard

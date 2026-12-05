@@ -6,9 +6,11 @@ import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowProgrammeRow, Flo
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
 import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
+import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
 import type { ArchiveAnswer, CallView, StopAnswer, StopBody, DialogAnswered, DialogTabRequest, DigestAnswer, DigestCorrectAnswer, DigestCorrectBody, InterruptRouteSource, QuestionAnswerBody } from '../../../shared/api';
 import type { GoalsVersion, GoalsView, ItemActBody, ItemView, WaitingView } from '../../../shared/ledgers';
+import type { ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
 import type { AnswerMarkKind, AnswerMarkName, AnswerMarkView } from '../../../shared/answerMarks';
 import type { LinearConnectionView } from '../../../shared/linear';
 import type { DispatchAbandonRequest, DispatchAbandonView } from '../../../shared/dispatch-abandon';
@@ -29,7 +31,7 @@ import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
 import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
-import type { Character as CharacterName } from '../../../shared/face';
+import type { Character as CharacterName, FaceNames } from '../../../shared/face';
 import { LONG_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
@@ -38,12 +40,13 @@ import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLab
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
   type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin, type DocsWhereResponse,
+  type DocsProgrammeResponse,
 } from '../../../shared/docs';
 import type { DocCommentSendAsk } from '../../../shared/docComments';
 import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
-  type DocsHistoryLoader, type DocsWhereLoader,
+  type DocsHistoryLoader, type DocsProgrammeLoader, type DocsWhereLoader,
 } from '../docs/failures';
 import type {
   DocsFolderAddResponse, DocsFolderFileResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
@@ -88,7 +91,18 @@ export type QuizRuleAction = 'confirm' | 'discard';
 /** That door's 200: the run's new state and whether it became the baseline (a ruling that is refused rejects instead). */
 export interface QuizRuleAnswer { readonly ok: true; readonly id: number; readonly state: string; readonly baseline: boolean }
 /** `GET`/`POST /api/face`'s answer. */
-export interface FaceAnswer { readonly character: CharacterName; readonly updatedAt: number }
+export interface FaceAnswer {
+  readonly character: CharacterName;
+  readonly updatedAt: number;
+  /** The saved names, one key per named character (delegated rulings PR 1). Absent from an older server, which the console
+   *  reads as "names not supported" and draws no name field; its one reader is `lib/character.ts`. */
+  readonly names?: FaceNames;
+  /** Whether the one-time "Meet your Overlord" card has ended. Absent with `names`. */
+  readonly nameCardEnded?: boolean;
+  /** The name pool (delegated rulings PR 13): each character's unused pool names with their ids, and whether its pool is empty.
+   *  Absent from an older server, and when the server could not read the pool; `lib/character.ts` reads both as an empty pool. */
+  readonly pool?: FacePool;
+}
 
 /** `GET`/`POST /api/coord/roll-idle`'s answer (D-7453). */
 export interface RollIdleView {
@@ -1008,6 +1022,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      *  session only. It abandons nothing: the item closes done and the child reclaim sweep takes the workspace on its next passes. */
     releaseReviewItem: (itemId: number) =>
       postJson<{ readonly ok: true; readonly released: true; readonly item: ItemView }>(`/api/items/${itemId}/act`),
+    /** `POST /api/items/:id/act` on a switch item (overlord wave 311): set the Shadow lanes row the item names. Body-less, or
+     *  `{confirm}` with the key Live's 409 `confirm-required` answered; session only. `switched` is false when the row already
+     *  read the target and the item closed with nothing written. */
+    switchItem: (itemId: number, confirm?: string) =>
+      postJson<{ readonly ok: true; readonly switched: boolean; readonly item: ItemView }>(`/api/items/${itemId}/act`, confirm === undefined ? undefined : { confirm }),
     /** `POST /api/runs/:id/reclaim` — point a program's runs at a LIVING
      *  coordinator after the one they name has died. The wedge it opens is the
      *  one two readers create between them by answering the lowest-id
@@ -1147,7 +1166,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     saveFlowDraft: async (id: number, doc: FlowDoc): Promise<{ ok: true; problems: FlowProblem[] }> => (await request(`/api/flows/${id}/draft`, {
       method: 'PUT', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ doc }),
     })).json() as Promise<{ ok: true; problems: FlowProblem[] }>,
-    publishFlow: (id: number) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`),
+    /** Kit wave 15 PR A (D-9306): the publish carries the draft it publishes, and the door refuses it `superseded` when the
+     *  stored draft is no longer that one. */
+    publishFlow: (id: number, doc: FlowDoc) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`, { doc }),
     deleteFlow: async (id: number): Promise<void> => { await request(`/api/flows/${id}`, { method: 'DELETE' }); },
     /** Wave 2: the flow new programmes pin (null: none). */
     setDefaultFlow: async (flowId: number | null): Promise<{ ok: true; defaultFlowId: number | null }> => (await request('/api/flows/default', {
@@ -1156,6 +1177,16 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     getFace: () => getJson<FaceAnswer>('/api/face'),
     /** `POST /api/face` `{ character }`: answers the row; a refusal (400 `bad-request`) rejects with `ApiError`. */
     setFace: (character: CharacterName) => postJson<FaceAnswer>('/api/face', { character }),
+    /** `POST /api/face` `{ name: {character, value} }`, and `nameCard: 'ended'` when `endCard` (the card's Save, the Start
+     *  form's success): answers the row; an empty value clears the name; a refusal (400 `bad-request`) rejects with `ApiError`. */
+    setFaceName: (character: CharacterName, value: string, endCard = false) =>
+      postJson<FaceAnswer>('/api/face', { name: { character, value }, ...(endCard ? { nameCard: 'ended' } : {}) }),
+    /** `POST /api/face` `{ nameCard: 'ended' }`: the one-time card's "Not now". */
+    endNameCard: () => postJson<FaceAnswer>('/api/face', { nameCard: 'ended' }),
+    /** `POST /api/face` `{ poolUsed: {id, character} }`: marks the pool name the die has just shown as used, so it is never
+     *  shown again. The die never waits on it; a row the pool does not hold unused for that character under the private-name
+     *  list in force (409 `unknown-pool-name`) rejects with `ApiError`. */
+    markPoolNameUsed: (character: CharacterName, id: number) => postJson<FaceAnswer>('/api/face', { poolUsed: { id, character } }),
     /** `GET /api/coord/collect-lane` (path-identity spec 2026-10-12 §5.6, §5.7): the Settings page's Temp root
      *  collector section reads it through `useCollectLaneView`, whose `asCollectLaneView` (`fleet/collectLaneRead.ts`) is the wire guard, so the
      *  type here is what the server promises, not what arrived. `getJson`, as `stallWatch` is: a read changes
@@ -1376,6 +1407,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       (await request(`/api/programmes/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(slot)}`, {
         method: 'DELETE', headers: { accept: 'application/json' },
       })).json() as Promise<SecretRemoveAnswer>,
+    /** `POST /api/programmes/:slug/state` (programme lifecycle W2): the operator's Pause or Resume of one programme, with the
+     *  why the door requires. Pause works while sign-in is dark (recorded `flag-off`); Resume takes the account gate's step-up.
+     *  A refusal (`why-required`, `not-paused`, `programme-ended`, `step-up-required`, ...) rejects with an `ApiError` like every
+     *  non-2xx. The programme screen's header calls it; programme lifecycle W6 adds the other edges here, never a second client. */
+    programmeState: (slug: string, body: { readonly edge: Extract<ProgrammeStateEdge, 'pause' | 'resume'>; readonly why: string }) =>
+      postJson<{ readonly ok: true; readonly slug: string; readonly state: string; readonly changed: boolean }>(
+        `/api/programmes/${encodeURIComponent(slug)}/state`, body),
     /** `POST /api/items/:id/dismiss` (PL4): refused `programme-live` while the programme has an open run. */
     dismissItem: (id: number) => postJson<{ readonly ok: true; readonly item: ItemView }>(`/api/items/${id}/dismiss`),
     /** `POST /api/answer-marks` (Overlord W1, §9.2.1): one of the operator's two marks on a row, ticked or not; it answers the
@@ -1417,7 +1455,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & DocsProgrammeLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1531,6 +1569,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         // W88: which branches carry one doc path, beside `history` (`DocsWhereLoader`).
         where: (project, section, path) =>
           read<DocsWhereResponse>(docsApi.where(project, section, path), ['where'], { headers: marker }),
+        // W96: one programme's list of documents, beside `where` (`DocsProgrammeLoader`). A server with no programme route
+        // answers the plain 404, which `read` makes the `no-docs-route` slot; `programmeWordOf` names it for this read.
+        programme: (project, slug, ref) =>
+          read<DocsProgrammeResponse>(docsApi.programme(project, slug, ref), ['programme'], { headers: marker }),
         // X2 P1.3: the range read's loader (`docs/range/readRange.ts`'s `RangeLoader`), beside `DocsLoaders` and not in it,
         // as `history` is: each call resolves the answer's inner value (`prepared`, `frame`), with the same union.
         range: {

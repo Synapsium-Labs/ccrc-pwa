@@ -188,6 +188,31 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
     }
   }, 60_000);
 
+  // Kit wave 15 PR A: Publish takes the account gate's step-up. A publish answered `step-up-required` shows the editor's one
+  // step (the passphrase arm: the fixture box has no passkey) and says nothing changed; nothing scrolls sideways.
+  it('Kit wave 15: a publish answered step-up-required shows the step and says nothing changed', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows/1', '.flow-step');
+    try {
+      const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const posts: string[] = [];
+      await ctx.route('**/api/flows/1/publish', async (route) => {
+        posts.push(route.request().method());
+        await route.fulfill(json({ ok: false, error: 'step-up-required' }, 403));
+      });
+      await ctx.route('**/api/auth/step-up/start', (route) => route.fulfill(json({ allowCredentialIdsB64url: [] })));
+      await page.getByRole('button', { name: 'Publish v1' }).click();
+      await expect.poll(() => page.getByText("Changing this flow needs a fresh check that it's you.").isVisible()).toBe(true);
+      expect(await page.getByText("Nothing changed yet. Confirm it's you, then press Publish again.").isVisible()).toBe(true);
+      await expect.poll(() => page.getByLabel('Passphrase').isVisible()).toBe(true);
+      expect(posts, 'one publish, never re-sent by the step').toEqual(['POST']);
+      expect(await page.evaluate(sideways), 'sideways scroll with the step showing').toBe(0);
+      await shoot(page, `flows-step-up-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
   // Flows wave 2: the operator names the flow new programmes pin, a pinned flow says so, and its delete is refused in words.
   it('wave 2: Use for new programmes sends one PUT, the default and the pin show, and a pinned flow is not deleted', async () => {
     const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');

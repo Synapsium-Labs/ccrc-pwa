@@ -655,7 +655,7 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
       return answer;
     }
     console.warn(`ccrc-server: update catalogue: the release repository's name ${asked} answered with a redirect; `
-      + `this poll asks ${other}, and later polls only once ${other} answers 200 or 304`);
+      + `this poll asks ${other}, and later polls only once ${other} answers 200, or 304 to a conditional request`);
     retriedThisPoll = true;
     pollRepo = other;
     return send(other);

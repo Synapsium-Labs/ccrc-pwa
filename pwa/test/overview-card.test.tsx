@@ -226,7 +226,8 @@ describe('the column (B3)', () => {
       expect(card()!.getAttribute('aria-label')).toBe('Overview');
       expect(card()!.closest('main')).not.toBeNull();
       expect(document.querySelector('main aside')).toBeNull();
-      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1' })).toBeInTheDocument();
+      // The pill reads the running task's place over the total (wave 231): the one task runs.
+      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1 / 1' })).toBeInTheDocument();
       expect(button()!.getAttribute('aria-expanded')).toBe('true');
 
       expect(press('i'), 'the key was taken').toBe(false);
@@ -525,11 +526,11 @@ describe('the command and the button (B2)', () => {
         expect(door.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING, other.className).toBeTruthy();
       }
       // The last of the header's one action family (desktop polish wave 219, review 4645 F1): the group holds exactly the
-      // four doors, in order, and this door is its last child.
+      // three doors, in order (the PR door left the header in desktop polish wave 229), and this door is its last child.
       const group = header().querySelector<HTMLElement>('.chat-head-actions')!;
       expect(group.getAttribute('role')).toBe('group');
       expect([...group.querySelectorAll('.keycap')].map((k) => k.getAttribute('data-command')))
-        .toEqual(['open-terminal', 'session-pr', null, 'toggle-overview']);
+        .toEqual(['open-terminal', null, 'toggle-overview']);
       expect(group.lastElementChild).toBe(door);
       // One tap, one door event naming the command: the layer runs it.
       const heard: unknown[] = [];

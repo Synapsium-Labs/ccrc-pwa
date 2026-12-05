@@ -37,7 +37,7 @@ export function SessionChrome(): ReactNode {
       {/* The doors as one group (`HeaderDoors`, desktop polish wave 219), the overview card's door rightmost among them, only
           while the session screen places a card (session overview card wave B; the inspector's toggle stood here, desktop
           polish T3e, D-6385). */}
-      <HeaderDoors view={view} openMenu={openMenu} />
+      <HeaderDoors openMenu={openMenu} />
     </header>
   );
 }

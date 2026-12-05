@@ -128,12 +128,14 @@ export function plantAuthHelper(tree: string): void {
 /** Wave 204 (review 3971 A4): the console's unit as ccrc installs it into a fixture home, the tree's
  *  `deploy/ccrc.service` and the installed copy (on a Mac, the job the installer's writer prints for this home), so
  *  `ccrc auth off`'s own checks that need no service manager pass, and `ccrc expose`'s "run ccrc auth off first" may be
- *  said. The expose suites plant it where that hint is the point. */
-export function plantConsoleUnit(home: string): void {
+ *  said. The expose suites plant it where that hint is the point. `os` is the platform the run under test speaks, the
+ *  host's by default: a suite that forces ccrc's platform (`OSTYPE`) passes the same one, so a run forced to Linux on a
+ *  Mac meets the systemd unit it looks for, and one forced to Darwin meets the launchd job (overlord wave 330). */
+export function plantConsoleUnit(home: string, os: 'linux' | 'darwin' = process.platform === 'darwin' ? 'darwin' : 'linux'): void {
   const unit = join(REPO, 'deploy', 'ccrc.service');
   mkdirSync(join(home, 'ccrc', 'deploy'), { recursive: true });
   copyFileSync(unit, join(home, 'ccrc', 'deploy', 'ccrc.service'));
-  if (process.platform !== 'darwin') {
+  if (os !== 'darwin') {
     mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true });
     copyFileSync(unit, join(home, '.config', 'systemd', 'user', 'ccrc.service'));
     return;

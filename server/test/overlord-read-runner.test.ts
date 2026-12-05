@@ -294,6 +294,25 @@ describe('the other 200, and a refusal\'s own fields (Overlord W1, PR B1)', () =
     expect(json(res)).toEqual({ ok: false, error: 'history-unreachable', cause: 'no-agent', refusal: 'oversize' });
   });
 
+  it('a refusal\'s recovery words ride its answer beside its word, and the line carries its outcome', async () => {
+    const { store, db } = storeOnFile();
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'refuse', word: 'landing-fenced', extra: { recovery: 'some remedy words' }, scope: 'landing', outcome: 'fenced' }) });
+    const res = await get(r);
+    expect(REFUSAL_STATUS['landing-fenced']).not.toBe(200);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['landing-fenced']);
+    expect(json(res)).toEqual({ ok: false, error: 'landing-fenced', recovery: 'some remedy words' });
+    expect(lines(db).map((l) => [l.scope, l.outcome, l.count])).toEqual([['landing', 'fenced', 0]]);
+  });
+
+  it('a refusal with no recovery carries no recovery key', async () => {
+    const { store } = storeOnFile();
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'refuse', word: 'landing-fenced', scope: 'landing', outcome: 'fenced' }) });
+    const res = await get(r);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['landing-fenced']);
+    expect(Object.keys(json(res))).not.toContain('recovery');
+    expect(json(res)).toEqual({ ok: false, error: 'landing-fenced' });
+  });
+
   it('an answer whose line did not land sends nothing but write-failed', async () => {
     const { store } = storeOnFile();
     const r = await rig({ ledger: { servedReadsSince: store.servedReadsSince.bind(store), recordRead: () => ({ ok: false, error: 'refused', detail: 'x' }) as never },

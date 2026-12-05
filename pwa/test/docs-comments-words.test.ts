@@ -28,9 +28,15 @@ const ROW: DocCommentListRow = {
 };
 
 describe('commentOffer (spec section 3 table)', () => {
-  const base = { place: 'project' as const, path: 'docs/a.md', bytes: 10, body: 'reader' as const, fileOk: true };
+  const base = {
+    place: 'project' as const, path: 'docs/a.md', bytes: 10, body: 'reader' as const, fileOk: true, sectionTakesComments: true,
+  };
   it('offers nothing on a docs-folder page: an outside folder has no git version', () => {
     expect(commentOffer({ ...base, place: 'folder' })).toEqual({ offered: false });
+  });
+  it('offers nothing in a section that takes no comments, a programme ledger or task note (spec 2026-12-03 N16)', () => {
+    expect(commentOffer({ ...base, sectionTakesComments: false })).toEqual({ offered: false });
+    expect(commentOffer({ ...base, sectionTakesComments: true })).toEqual({ offered: true });
   });
   it('offers a Markdown reader render, up to the render gate and not one byte over', () => {
     expect(commentOffer(base)).toEqual({ offered: true });

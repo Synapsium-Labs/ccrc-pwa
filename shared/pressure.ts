@@ -146,6 +146,37 @@ export function readHostMachine(x: unknown): HostMachineReading {
   return { kind: 'measured', machine: { memTotalBytes, cores, sessionMemLimit } };
 }
 
+/** The test slots' queue as the agent measured it (collaboration spec §5.2's `test-queue`, D-9334): the `wait-<pid>`
+ *  files in the test wrapper's slot directory whose pid is alive, and the oldest one's modification time in epoch ms
+ *  (`null` when none waits). The agent sends it as the `pressure` op reply's optional `testQueue`: a missing directory is
+ *  `{ waiting: 0, oldestSince: null }`, a read that failed is `null`. */
+export interface TestQueueWire { waiting: number; oldestSince: number | null }
+
+/** The test queue as the server holds it. `unmeasured` carries its reason, as the host's size does: `agent-older` (the
+ *  reply has no `testQueue`), `read-failed` (it is `null` or not a queue) or `no-reading` (nothing fresh). An
+ *  unmeasured queue never fires a signal. */
+export type TestQueueReading =
+  | { readonly kind: 'measured'; readonly waiting: number; readonly oldestSince: number | null }
+  | { readonly kind: 'unmeasured'; readonly why: HostUnmeasuredWhy };
+
+const nonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+/** THE ONE READER of the reply's `testQueue` (D-9334), keeping every condition it can tell apart: a reply that is not an
+ *  object, `null` and a value in no queue's shape are `read-failed`; no `testQueue` key (or `undefined`) is an agent that
+ *  predates the field (`agent-older`). A valid queue is `waiting` a non-negative safe integer and `oldestSince` null or a
+ *  non-negative safe integer, null exactly when nobody waits: a queue that disagrees with itself is no reading. */
+export function readTestQueue(reply: unknown): TestQueueReading {
+  if (!isObj(reply)) return { kind: 'unmeasured', why: 'read-failed' };
+  if (!('testQueue' in reply) || reply['testQueue'] === undefined) return { kind: 'unmeasured', why: 'agent-older' };
+  const q = reply['testQueue'];
+  if (!isObj(q)) return { kind: 'unmeasured', why: 'read-failed' };
+  const { waiting, oldestSince } = q;
+  if (!nonNegInt(waiting)) return { kind: 'unmeasured', why: 'read-failed' };
+  if (oldestSince !== null && !nonNegInt(oldestSince)) return { kind: 'unmeasured', why: 'read-failed' };
+  if ((waiting === 0) !== (oldestSince === null)) return { kind: 'unmeasured', why: 'read-failed' };
+  return { kind: 'measured', waiting, oldestSince };
+}
+
 /** The worst `full` share across both resources and both windows: the one figure the level and the link read. */
 export function worstFull(psi: HostPsi): number {
   return Math.max(psi.memory.full.avg10, psi.memory.full.avg60, psi.io.full.avg10, psi.io.full.avg60);

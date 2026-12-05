@@ -133,9 +133,11 @@ describe('the six doors and the table agree (a door this file does not drive wou
     // and the history door (`history`, W1 PR B1) in `overlord-history-door.test.ts`, and the cursor read (`sequence`, W1 sequence C)
     // in `overlord-sequence-route.test.ts`, and the board (`board`, W1 PR B2) in `overlord-board-door.test.ts`. The three timer doors (the Overlord's
     // timers, W1) are driven through the real server's gate for every other session in `timer-doors-characterization.test.ts`,
-    // and on the role's path in `continuity-timers-route.test.ts`.
+    // and on the role's path in `continuity-timers-route.test.ts`. The five reader doors (W2r PR 1, C94: `docs`, `item`,
+    // `programme-story`, `landing`, `feed`) are driven through the real gate in `overlord-reader-doors.test.ts`, and the name
+    // pool's two (`name-pool-read`, `name-pool`; delegated rulings PR 13) in `overlord-name-pool-doors.test.ts`.
     expect(rows.sort()).toEqual([...DOORS.map((d) => d.key), 'card-record', 'link-team', 'inbox', 'messages', 'acknowledge', 'history', 'sequence', 'board',
-      'timer-set', 'timer-list', 'timer-cancel'].sort());
+      'timer-set', 'timer-list', 'timer-cancel', 'docs', 'item', 'programme-story', 'landing', 'feed', 'name-pool-read', 'name-pool'].sort());
   });
 });
 

@@ -1,1 +1,1 @@
-install: gate: a PWA passphrase file is at <home>/.ccrc/auth.scrypt, but the gate is OFF. To arm it: ccrc auth on (it writes the sign-in lines and restarts the server itself)
+install: gate: a PWA passphrase file is at <home>/.ccrc/auth.scrypt, but the gate is OFF. To arm it: overlord auth on (it writes the sign-in lines and restarts the server itself)

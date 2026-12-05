@@ -27,13 +27,13 @@
 // here can recover a secret that cut split) and SEC-3 (an externally killed helper orphans git's process group; this
 // wave's lever is the runner budget invariant that `docs-budget.test.ts` holds, so the agent never kills ccd first).
 import { createHash } from 'node:crypto';
-import { CCD_ARGV, DOCS_SECTIONS_CAP, capSupported, ccdCan, type DocsFolderRead } from '../ccdargv.js';
+import { CCD_ARGV, DOCS_SECTIONS_CAP, DOCS_SECTIONS_V3_CAP, capSupported, ccdCan, type DocsFolderRead } from '../ccdargv.js';
 import { ccdEnding, type CcdResult, type CcdRunner } from '../lifecycle.js';
 import type { FleetState } from '../fleetstate.js';
 import {
   DOCS_CCD_FAILURES, docsFailureBlob, docsRefText, isDocsMtimeNs, redactDocsText,
   type DocFilePin, type DocPin, type DocsFailure, type DocsFailureBody, type DocsFetchOk, type DocsIndexOk, type DocsLogAsk, type DocsLogOk, type DocSectionSlug, type DocsWhereOk,
-  type DocsRefSpec,
+  type DocsRefSpec, type DocsSectionsAsk,
   type DocsShowOk, type DocsTreeOk, type DocsVerb,
   DOCS_RANGE_MAX_BYTES, docsRangePinText, type DocsRangeFrame, type DocsRangeFrameOk, type DocsRangePin, type DocsRangePrepared,
   type DocsRangePreparedOk,
@@ -42,7 +42,7 @@ import {
 } from '../../../shared/docs.js';
 import {
   DOCS_SECTION_GATED, HISTORY_JOB, LISTING_JOB, RANGE_PREPARE_JOB, docsAnswerShape, docsFolderAnswerShape, docsRangeAnswerShape, rangeFrameJob,
-  type DocsFolderFileAsk, type DocsFolderRangeTarget, type DocsJob,
+  type DocsFolderFileAsk, type DocsFolderRangeTarget, type DocsJob, type DocsSectionGate,
   type DocsRangeFrameAsk,
   type DocsRangeTarget,
 } from './policy.js';
@@ -84,8 +84,8 @@ const ON_REF_WORDS: Readonly<Record<NonNullable<DocsShowOk['onRef']>, true>> =
 
 /** A read call, one arm per argv shape `readDocs` builds. `ref: null` is the default view (no `--ref`). */
 type DocsReadCall =
-  | { verb: 'docs-index' }
-  | { verb: 'docs-tree'; project: string; ref: DocsRefSpec | null }
+  | { verb: 'docs-index'; sections: DocsSectionsAsk }
+  | { verb: 'docs-tree'; project: string; ref: DocsRefSpec | null; sections: DocsSectionsAsk }
   | { verb: 'docs-show'; project: string; pin: DocFilePin; ask: DocsShowAsk }
   | { verb: 'docs-log'; project: string; log: DocsLogAsk }
   | { verb: 'docs-where'; project: string; section: DocSectionSlug; path: string }
@@ -122,11 +122,41 @@ function stderrHeadOf(s: string): string {
   return utf8Head(redactDocsText(s), STDERR_HEAD_BYTES);
 }
 
-/** Whether this box's ccd serves the sections that came with `DOCS_SECTIONS_CAP` (rich-docs spec G1, W5b), refusing on
- *  no evidence. Module-level on purpose: a `capSupported(` inside `readDocs` would read to `verb-gate.test.ts` as a gate
- *  for every docs argv there, and hide a lost `ccdCan(` row gate. */
-function docsSectionsServed(state: CcdDocsDeps['fleetState']): boolean {
-  return capSupported(state, DOCS_SECTIONS_CAP);
+/** The capability word each gate tag of `DOCS_SECTION_GATED` stands for: L1 spells no capability word, so the adapter
+ *  holds the one map from a tag to its `ccd caps` token (rich-docs spec G1, W5b; spec 2026-12-03 section 3.2). */
+const SECTION_GATE_CAP: Readonly<Record<Exclude<DocsSectionGate, null>, string>> = {
+  'sections-v2': DOCS_SECTIONS_CAP,
+  'sections-v3': DOCS_SECTIONS_V3_CAP,
+};
+
+/** Whether this box's ccd serves `section`: a section with no gate tag always, any other only when the measured list
+ *  carries its tag's word (`capSupported`, refusing on no evidence). Module-level on purpose: a `capSupported(` inside
+ *  `readDocs` or `readFolder` would read to `verb-gate.test.ts` as a gate for every docs argv there, and hide a lost
+ *  `ccdCan(` row gate. */
+function docsSectionsServed(state: CcdDocsDeps['fleetState'], section: DocSectionSlug): boolean {
+  const gate = DOCS_SECTION_GATED[section];
+  return gate === null || capSupported(state, SECTION_GATE_CAP[gate]);
+}
+
+/** The sections word this box's listings are read with (spec 2026-12-03 section 3.2, N13; D-9299): `v3` when the measured
+ *  caps list `DOCS_SECTIONS_V3_CAP`, else `base`. A read of the measured capability words and nothing else: no default
+ *  of its own, no memo and no retry; a list that measured nothing answers `base`, and the read itself then fails on the
+ *  docs gate's own word. The composition hands it to the routes, which key the listing's flight (or the index cache) with
+ *  it and pass the same value to the reader, so a key and the argv it stands for cannot disagree. */
+export function docsSectionsAsk(state: CcdDocsDeps['fleetState']): DocsSectionsAsk {
+  return capSupported(state, DOCS_SECTIONS_V3_CAP) ? 'v3' : 'base';
+}
+
+/** Whether this box serves the seventh section, in the docs gate's own words, before any exec (W96's programme read, spec
+ *  2026-12-03 section 5.1): a list that measured nothing is `caps-unknown`, as `readDocs`'s first gate line answers; a
+ *  measured list without `DOCS_SECTIONS_V3_CAP` is `unsupported`. Unlike `docsSectionsAsk`, which folds both into `base`
+ *  because the base listing still answers there, this keeps the two apart: the programme read has nothing to answer on
+ *  either, and the two have two remedies. */
+export type DocsSectionsV3Word = 'supported' | Extract<DocsFailure, 'unsupported' | 'caps-unknown'>;
+export function docsSectionsV3Word(state: CcdDocsDeps['fleetState']): DocsSectionsV3Word {
+  const verbs = state?.ccdVerbs ?? null;
+  if (verbs === null || !verbs.includes('caps')) return 'caps-unknown';
+  return capSupported(state, DOCS_SECTIONS_V3_CAP) ? 'supported' : 'unsupported';
 }
 
 /**
@@ -137,7 +167,8 @@ function docsSectionsServed(state: CcdDocsDeps['fleetState']): boolean {
  * - a measured list without `docs-v1`: `unsupported`. Asked as `ccdCan` of the call's own row (D-5866), whose token is
  *   `docs-v1` and which refuses on no evidence: a box can echo the four verb names without the token, and
  *   `verbSupported` would permit it.
- * - a section that needs `DOCS_SECTIONS_CAP`, on a measured list without it: `unsupported` too (rich-docs spec G1), asked through `docsSectionsServed`.
+ * - a section whose gate tag's word is not on the measured list: `unsupported` too (rich-docs spec G1; spec 2026-12-03
+ *   section 3.2), asked through `docsSectionsServed`.
  */
 async function readDocs(deps: CcdDocsDeps, call: DocsReadCall): Promise<DocsRan> {
   const verbs = deps.fleetState?.ccdVerbs ?? null;
@@ -149,21 +180,21 @@ async function readDocs(deps: CcdDocsDeps, call: DocsReadCall): Promise<DocsRan>
           : call.verb === 'docs-show-range' ? 'docsShowRange'
             : call.pin.kind === 'committed' ? 'docsShowCommitted' : 'docsShowDraft');
   if (!can) return fail('unsupported');
-  // The rich-docs spec's G1 (W5b): a section that came with DOCS_SECTIONS_CAP is named to ccd only on a box that lists
-  // that token, so a new server only ever under-calls an old fleet. `null`: this call names no section. Decided before
-  // any exec, like the two answers above.
+  // The rich-docs spec's G1 (W5b) and spec 2026-12-03 section 3.2: a section that came with a word is named to ccd only on
+  // a box that lists that word, so a new server only ever under-calls an old fleet. `null`: this call names no section.
+  // Decided before any exec, like the two answers above.
   const section = call.verb === 'docs-show' ? call.pin.section : call.verb === 'docs-log' ? call.log.section
     : call.verb === 'docs-where' ? call.section : call.verb === 'docs-show-range' ? call.target.section : null;
-  if (section !== null && DOCS_SECTION_GATED[section] && !docsSectionsServed(deps.fleetState)) {
+  if (section !== null && !docsSectionsServed(deps.fleetState, section)) {
     return fail('unsupported');
   }
   switch (call.verb) {
     case 'docs-index':
-      return { ok: true, res: await deps.runCcd(CCD_ARGV.docsIndex()) };
+      return { ok: true, res: await deps.runCcd(CCD_ARGV.docsIndex(call.sections)) };
     case 'docs-tree':
       return {
         ok: true,
-        res: await deps.runCcd(CCD_ARGV.docsTree(call.project, call.ref === null ? null : docsRefText(call.ref))),
+        res: await deps.runCcd(CCD_ARGV.docsTree(call.project, call.ref === null ? null : docsRefText(call.ref), call.sections)),
       };
     case 'docs-show':
       return {
@@ -427,10 +458,10 @@ function settle<T extends { ok: true }>(ran: DocsRan, verb: DocsVerb, job: DocsJ
  *  answer is held to `LISTING_JOB`, a show answer to its own `ask.job` (check 9). */
 export function ccdDocsReader(deps: CcdDocsDeps): DocsReader {
   return {
-    index: async () => settle(await readDocs(deps, { verb: 'docs-index' }), 'docs-index', LISTING_JOB,
+    index: async (_at, sections) => settle(await readDocs(deps, { verb: 'docs-index', sections }), 'docs-index', LISTING_JOB,
       (line) => ({ ok: true, answer: line as unknown as DocsIndexOk })),
-    tree: async (src, ref) => settle(await readDocs(deps, { verb: 'docs-tree', project: src.project, ref }), 'docs-tree',
-      LISTING_JOB, (line) => ({ ok: true, answer: line as unknown as DocsTreeOk })),
+    tree: async (src, ref, sections) => settle(await readDocs(deps, { verb: 'docs-tree', project: src.project, ref, sections }),
+      'docs-tree', LISTING_JOB, (line) => ({ ok: true, answer: line as unknown as DocsTreeOk })),
     show: async (src, pin, ask): Promise<DocsShowRead> => settle(
       await readDocs(deps, { verb: 'docs-show', project: src.project, pin, ask }), 'docs-show', ask.job, (line) => {
         const answer = line as unknown as DocsShowOk;
@@ -498,11 +529,16 @@ type DocsFolderReadCall =
 /** A folder registry write call: Add names the label and the path, Remove the label alone. */
 type DocsFolderWriteCall = { mode: 'add'; label: string; path: string } | { mode: 'remove'; label: string };
 
-/** The gated folder read executor: the gate (two answers, both decided before any exec), then the argv. */
+/** The gated folder read executor: the gate (three answers, each decided before any exec), then the argv. The third is the
+ *  project reads' own section gate (spec 2026-12-03 section 3.2): a show, prepare or range of a section whose word the box
+ *  does not list answers `unsupported`, never a bad-section word from an older ccd. */
 async function readFolder(deps: CcdDocsDeps, call: DocsFolderReadCall): Promise<DocsRan> {
   const verbs = deps.fleetState?.ccdVerbs ?? null;
   if (verbs === null || !verbs.includes('caps')) return fail('caps-unknown');
   if (!ccdCan(deps.fleetState, call.verb === 'docs-folder' ? 'docsFolderList' : 'docsFolderRead')) return fail('unsupported');
+  if (call.verb === 'docs-folder-read' && call.read.op !== 'tree' && !docsSectionsServed(deps.fleetState, call.read.section)) {
+    return fail('unsupported');
+  }
   return {
     ok: true,
     res: await deps.runCcd(call.verb === 'docs-folder' ? CCD_ARGV.docsFolderList() : CCD_ARGV.docsFolderRead(call.label, call.read)),
@@ -553,8 +589,8 @@ export function ccdDocsFolderReader(deps: CcdDocsDeps): DocsFolderReader {
         const shape = docsFolderAnswerShape('list', line);
         return shape.ok ? { ok: true, answer: line as unknown as DocsFolderListOk } : shape;
       }),
-    tree: async (src): Promise<DocsFolderTreeRead> => settle(
-      await readFolder(deps, { verb: 'docs-folder-read', label: src.label, read: { op: 'tree' } }), 'docs-folder-read',
+    tree: async (src, sections): Promise<DocsFolderTreeRead> => settle(
+      await readFolder(deps, { verb: 'docs-folder-read', label: src.label, read: { op: 'tree', sections } }), 'docs-folder-read',
       LISTING_JOB, (line) => {
         const shape = docsFolderAnswerShape('tree', line);
         if (!shape.ok) return shape;

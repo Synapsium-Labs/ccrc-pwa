@@ -46,11 +46,12 @@ function gatedTable(src: string): Map<string, string> {
   return out;
 }
 
-const wordDoors = (doors: Readonly<Record<string, unknown>>): [string, OverlordDoorRow][] => Object.entries(doors)
-  .filter((e): e is [string, OverlordDoorRow] => (e[1] as OverlordDoorRow).group === 'overlord' && (e[1] as OverlordDoorRow).word === WORD);
-/** A door's client row: the ROUTES row with its method and path (`{id}` read as `:id`). */
+const wordDoors = (doors: Readonly<Record<string, unknown>>, word: string = WORD): [string, OverlordDoorRow][] => Object.entries(doors)
+  .filter((e): e is [string, OverlordDoorRow] => (e[1] as OverlordDoorRow).group === 'overlord' && (e[1] as OverlordDoorRow).word === word);
+/** A door's client row: the ROUTES row with its method and path (`{id}` read as `:id`, and a door's named parameter, such as
+ *  the story's `:slug`, read as `:id` too). */
 const clientRowOf = (routes: readonly ClientRoute[], d: OverlordDoorRow): ClientRoute | undefined =>
-  routes.find((r) => r.method === d.method && r.path.replaceAll('{id}', ':id') === d.path);
+  routes.find((r) => r.method === d.method && r.path.replaceAll('{id}', ':id') === d.path.replace(/:[A-Za-z]+/g, ':id'));
 
 interface Tool { readonly name: string; readonly verb: string | null; readonly class: string; readonly fenced: boolean; readonly reader: boolean }
 
@@ -74,8 +75,8 @@ describe('the client census of overlord-v1 (strict, both directions; ruled F1 an
   const doors = wordDoors(OVERLORD_DOORS);
   const tools = DOOR_TOOLS as readonly Tool[];
 
-  it('reads the table and the doors it is held to: seven doors on main at this build', () => {
-    expect(doors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'sequence']);
+  it('reads the table and the doors it is held to: nine doors on main at this build', () => {
+    expect(doors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'name-pool', 'name-pool-read', 'sequence']);
     // The plan rows' entries read too, so the parser reads the block it means.
     expect(table.get('plan.phase-ref')).toBe('plan-phases-v1');
     expect(table.get('plan.triage')).toBe('plan-inbound-v1');
@@ -135,6 +136,9 @@ const ROWS: Readonly<Record<string, { readonly args: readonly string[]; readonly
   'linking.confirm': { args: ['linking', 'confirm', '--json', '-'], stdin: '{"team":"AAA"}' },
   'overlord.sequence': { args: ['overlord', 'sequence', '--after', '7'] },
   'overlord.board': { args: ['overlord', 'board'] },
+  // The name pool (delegated rulings PR 13).
+  'overlord.name-pool-read': { args: ['overlord', 'name-pool-read', '4'] },
+  'overlord.name-pool': { args: ['overlord', 'name-pool', '--json', '-'], stdin: '{"askId":4,"character":"orb","names":[]}' },
 };
 
 let home: string;
@@ -220,4 +224,86 @@ describe('ccrc-api\'s Overlord rows follow overlord-v1 (Task 2 Step 1)', () => {
     expect((await run(['sessions', 'card', PANE_ID])).status).toBe(0);
     expect(seen.map((s) => s.method)).toEqual(['GET', 'GET']);
   });
+});
+
+// ── the reader doors' word, overlord-readers-v1 (Overlord W2r PR 1, C94) ──────────────────────────────────────────────────
+// The same census and the same client rule over the second word: every reader door has a client row, a gated row of its word
+// and a door tool; every gated row of the word is such a door's row; and every one of the word's tools is a reader's door that
+// the read tool admits.
+
+const READERS_WORD = 'overlord-readers-v1';
+const READERS_DETAIL = "the server this box talks to does not answer the Overlord's reader doors yet (it does not advertise overlord-readers-v1); nothing was sent";
+const READER_TOOLS = ['docs', 'item', 'programme_story', 'landing', 'feed'] as const;
+
+describe('the client census of overlord-readers-v1 (strict, both directions)', () => {
+  const src = fs.readFileSync(CCRC_API, 'utf8');
+  const routes = clientRoutes(src);
+  const table = gatedTable(src);
+  const doors = wordDoors(OVERLORD_DOORS, READERS_WORD);
+  const tools = DOOR_TOOLS as readonly Tool[];
+
+  it('reads the five reader doors', () => {
+    expect(doors.map(([k]) => k).sort()).toEqual(['docs', 'feed', 'item', 'landing', 'programme-story']);
+  });
+
+  it('every reader door has a client row by its method and path, a gated row of the word, and one door tool', () => {
+    for (const [k, d] of doors) {
+      const r = clientRowOf(routes, d);
+      expect(r, k).toBeDefined();
+      expect(table.get(r!.key), `${k} -> ${r!.key}`).toBe(READERS_WORD);
+      expect(tools.filter((t) => t.verb === r!.key), `${k} -> ${r!.key}`).toHaveLength(1);
+    }
+    const keys = new Set(doors.map(([, d]) => clientRowOf(routes, d)?.key));
+    for (const [k, w] of table) if (w === READERS_WORD) expect(keys.has(k), k).toBe(true);
+  });
+
+  it('the word\'s readable tools are exactly the five, and the read tool admits each', () => {
+    const keys = new Set(doors.map(([, d]) => clientRowOf(routes, d)!.key));
+    expect(readerCheck(tools, keys, READER_TOOLS)).toBeNull();
+    expect(admitCheck(tools, READER_TOOLS, readableDoorRow)).toBeNull();
+    const swap = (name: string, over: Partial<Tool>): Tool[] => tools.map((t) => (t.name === name ? { ...t, ...over } : t));
+    expect(readerCheck(swap('feed', { reader: false }), keys, READER_TOOLS)).not.toBeNull();
+    expect(admitCheck(swap('docs', { fenced: true }), READER_TOOLS, readableDoorRow)).not.toBeNull();
+  });
+});
+
+/** Each reader row, by its client key, with an argv that sends. */
+const READER_ROWS: Readonly<Record<string, { readonly args: readonly string[]; readonly stdin?: string }>> = {
+  'overlord.docs': { args: ['overlord', 'docs', '--json', '-'], stdin: '{"view":"projects"}' },
+  'overlord.item': { args: ['overlord', 'item', '12'] },
+  'overlord.story': { args: ['overlord', 'story', 'prog-a'] },
+  'overlord.landing': { args: ['overlord', 'landing', '--project', 'project-a'] },
+  'overlord.feed': { args: ['overlord', 'feed'] },
+};
+
+describe('ccrc-api\'s reader rows follow overlord-readers-v1', () => {
+  it('the rows this file drives are exactly the gated rows of the word', () => {
+    const t = gatedTable(fs.readFileSync(CCRC_API, 'utf8'));
+    expect(Object.keys(READER_ROWS).sort()).toEqual([...t].filter(([, w]) => w === READERS_WORD).map(([k]) => k).sort());
+  });
+
+  for (const [key, row] of Object.entries(READER_ROWS)) {
+    it(`${key}: a current cap file without the word refuses capability-missing, exit 2, and sends nothing`, async () => {
+      writeCaps(without(READERS_WORD));
+      const r = await run(row.args, row.stdin);
+      expect([r.status, JSON.parse(r.stdout)], r.stderr).toEqual([2, { ok: false, error: 'capability-missing', detail: READERS_DETAIL }]);
+      expect(seen).toEqual([]);
+    });
+
+    it(`${key}: a current file with the word sends, even without overlord-v1; so do an absent, a stale and a torn file`, async () => {
+      const sends = async (why: string): Promise<void> => {
+        seen = [];
+        const r = await run(row.args, row.stdin);
+        expect([r.status, seen.length], `${why}: ${r.stdout}${r.stderr}`).toEqual([0, 1]);
+      };
+      writeCaps(without(WORD));
+      await sends('current, with the word, without overlord-v1');
+      fs.rmSync(capFile(), { force: true });
+      await sends('absent');
+      writeCaps(without(READERS_WORD), nowS() - 181);
+      await sends('stale');
+      fs.writeFileSync(capFile(), 'at 1\ncaps plan-v1\n');
+      await sends('torn');
+    });
+  }
 });

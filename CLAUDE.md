@@ -94,9 +94,9 @@ real values: `deploy/reference-fleet.md` (gitignored).
   runtime** — it drives the fleet only through whitelisted agent frames. `local` mode (default, dev) shells out
   to ccd/tmux on the server's own box and never touches the agent.
 - **Tailscale is NOT part of the machinery.** No shipped code invokes the `tailscale` binary. The hits in
-  `server/src`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
-  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `webauthn.ts`'s
-  `PUBLIC_SUFFIX_TRAPS` (a refusal list), and one systemd ORDERING line — `After=… tailscaled.service` in
+  `server/src`, `shared/`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
+  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `shared/suffixTraps.ts`'s
+  `PUBLIC_SUFFIX_TRAPS` (a refusal list, which `webauthn.ts` and the research fetcher's refused suffixes read), and one systemd ORDERING line — `After=… tailscaled.service` in
   `ccd/claude-session@.service`, which nothing `Wants=` or `Requires=`, so the unit starts without it. No doctor check
   requires it. Never add a tailnet dependency,
   and never read a live `tailscale serve` mapping on a box as the product's path — those are operator plumbing
@@ -170,7 +170,8 @@ real values: `deploy/reference-fleet.md` (gitignored).
   option word after a redirection that follows the destination; for the credential value, after a `cd` into `~/.cc-sessions`
   or its `kit` a `grep -r` or `rg` with no path or of a relative directory and a `find`, a `find` of `~/.cc-sessions` with
   a reading `-exec` or piped into `xargs cat` (a `find` of its `kit` with a reading `-exec` is refused by the kit package's
-  write arm, not by a credential row; piped into `xargs cat` it is open), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
+  write arm, not by a credential row; piped into `xargs cat` it is open; a `find` naming `kit/cred` itself is refused, as any
+  word naming that path is), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
   brace in the grep root, a recursive `grep` of an ancestor above the registry (`~`, `/`), an archive or copy of the whole
   registry, and a `..` climb; and a hand run (`ccrc run` or `overlord run`) is the person's own session, where the session hook finds no
   fleet session and refuses nothing and no account deny file is passed, so its credential is guarded by its file mode alone.
@@ -662,7 +663,14 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   ceiling counts every attributed served line; its handler is in `server/src/coord/overlordSequenceRoutes.ts`, a lane source of its own for the
   census). So does the Overlord's board, `GET /api/overlord/board` (Overlord W1 PR B2: one composed read of the fleet, ids, counts and
   marked one-liners, its row not fenced, so its read ceiling counts every attributed served line; its handler is in
-  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
+  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). So do the Overlord's reader doors,
+  `POST /api/overlord/docs`, `GET /api/overlord/items/:id`, `GET /api/overlord/programmes/:slug/story`, `GET /api/overlord/landing`
+  and `GET /api/overlord/feed` (Overlord W2r PR 1, C94: views over readers the console already reads, committed documents only,
+  their rows not fenced, so each door's read ceiling counts every attributed served line; their handlers are in
+  `server/src/coord/overlordReaderRoutes.ts`, a lane source of its own for the census). So do the name pool's two doors,
+  `GET /api/overlord/name-pool/:askId` and `POST /api/overlord/name-pool` (delegated rulings PR 13: the read of one open ask, its
+  character, theme line and every name the pool has held, and the batch of names that answers it with counts only; both rows
+  fenced; their handlers are in `server/src/coord/overlordNamePoolRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
   the programme goals read `GET /api/programmes/:slug/goals` (D-8126: a coordinator reads the pin, its definition of done and
   the open items cookieless through `ccrc-api`, the console with a session), the landing line's read `GET /api/landing`
   (landing order wave 5j, D-9048: a coordinator reads it cookieless through `ccrc-api landing show`, the console with a session),
@@ -722,7 +730,10 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   Abandon run and Keep the run on an end-request item: body-less, the act running the abandon arm inside the coordination hold as
   the operator and closing its item, the decline mailing the asker; on a programme end proposal, programme lifecycle W2, the act
   confirms the end behind the step-up and the decline keeps the programme open, working while sign-in is dark and recording
-  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
+  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up; on a switch item, overlord wave 311, the act sets
+  the Shadow lanes row the item names through that door's own decision and answers its refusals alike, behind the account
+  gate with no step-up, so it refuses while sign-in is dark; the decline ("Not now") closes it and sets nothing, working while
+  sign-in is dark as the Keep does, and a tick never closes it), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
   `GET /api/programmes/:slug/secrets` and `DELETE /api/programmes/:slug/secrets/:slot` (the PL6 follow-up), `GET /api/portfolio`
   and `POST /api/portfolio/rank` (Overlord W1: the operator's portfolio read and the rank door, which works while sign-in is dark
   and records `flag-off` then; Overlord W2 overlaps B: the read also answers the standing programme pairs and their firing rate),
@@ -765,7 +776,9 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   takes the step-up. Confirm the restore (authority journal C), `GET /api/overlord/restore` (the guard's state) and
   `POST /api/overlord/restore/confirm` (behind the step-up), consults no box token either and is session-gated when armed, and
   refuses `auth-off` dark. `POST /api/overlord/witness` (the console's authority witness exchange) consults no box token and
-  is session-gated when armed with no step-up; it refuses `auth-off` dark. The operator's reads of the chat, `GET /api/overlord/chat` (the thread) and `GET /api/overlord/chat/earlier` (an
+  is session-gated when armed with no step-up; it refuses `auth-off` dark. `POST /api/overlord/auto-start` (the start
+  consent, §3.2.1 of the Overlord design: on behind the step-up, off and Try again with none) consults no box token either,
+  is session-gated when armed, and refuses `auth-off` while sign-in is dark. The operator's reads of the chat, `GET /api/overlord/chat` (the thread) and `GET /api/overlord/chat/earlier` (an
   earlier generation's page; Overlord W1 chat), behind the account gate, consult no box token either and are session-gated when armed;
   each refuses `auth-off` dark, before any read. These doors all register from `server/src/coord/overlordRoutes.ts`
   and the census keeps their names in a hand-kept `OVERLORD_OPERATOR_DOORS`, checked against that file in both directions. The operator's decision-model doors (Overlord W2, decision model B), `GET /api/decision-model`, `POST /api/decision-model/rows/:id/arm`, `POST /api/decision-model/rows/:id/off`, `POST /api/decision-model/rows/:id/ceiling`, and `PUT` and `DELETE /api/decision-model/key`, consult no box token either and are session-gated when armed: the five writes refuse `auth-off` while sign-in is dark and ask the account gate's step-up for a widening only (arming and setting a key always; switching an armed gate off and raising a ceiling; never a narrowing, so an emergency off is one tap), and the read never answers any part of the key; they register from `server/src/coord/decisionModelRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `DECISION_MODEL_DOORS` in both directions. The operator's label card doors (Overlord W2, the label queue), `GET /api/labels` and `POST /api/labels/:id`, consult no box token either and are session-gated when armed: both ask the account gate with no step-up, so both refuse `auth-off` while sign-in is dark, and a label records the gate's actor; they register from `server/src/coord/labelCardRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `LABEL_DOORS` in both directions. The Overlord's Seen door, `POST /api/acts/:id/seen` (Overlord W2 act reads: the operator's Seen on an act, behind the account gate with no step-up, so it refuses while sign-in is dark), consults no box token either and is session-gated when armed; it registers from `server/src/coord/overlordActRoutes.ts`, beside the act read, which the census reads as a lane source of its own and checks against a hand-kept `ACT_DOORS` in both directions. The Models sheet's write door, `POST /api/models/:lane` (Revert of a class only, behind a fresh read that the fleet box ends a revert's hold by itself; the answer re-read, never inferred), consults no box token either and is session-gated when armed, its audit line naming the device; it registers from `server/src/laneModelsRoutes.ts` (the read beside it, `GET /api/models/:lane`, is in `server.ts`), which the census reads as a lane source of its own and checks against a hand-kept `MODELS_DOORS` in both directions. The approval census's read, `GET /api/approvals/census` (approvals PR 1: counts by path, state, class, thread, deny currency, programme and authority, M38 and the redacted rows, never an input), consults no box token either and is session-gated when armed; it registers from `server/src/coord/approvalCensusRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `APPROVAL_CENSUS_DOORS` in both directions. The door of the one-time pass over the delegation broker's unmeasured records (session helpers S2, D-8874), `GET /api/coord/delegation-backfill` (the dry run, which writes nothing) and `POST /api/coord/delegation-backfill` (the pass, which carries the dry run's count and refuses `count-changed` on any other, or its undo), consults no box token either and is session-gated when armed: the pass refuses `sign-in-unarmed` while sign-in is dark or the caller holds no session; it registers from `server/src/coord/delegationBackfillRoutes.ts`, which the census reads as a lane source of its own and checks against a hand-kept `DELEGATION_BACKFILL_DOORS` in both directions. The replay quiz's
@@ -816,8 +829,10 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
   `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is, derived from their runs on the read and
   masked by the one answer hook), are session-gated when
-  armed and consult no box token: a session never writes a flow. They ask no account gate yet, so the five writes also work
-  while sign-in is dark. All nine register from
+  armed and consult no box token: a session never writes a flow. The four reads ask no account gate, but each of the five
+  writes asks it first (Kit wave 15), so every write refuses `auth-off` while sign-in is dark and `unauthenticated` without
+  a session. Publish and setting the default to a flow take the step-up, Publish by the Kit ledger's carried constraint and the
+  default by D-9305; a new flow, a draft, a delete and clearing the default take none. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
   Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §6 to §10) have two sets of doors.

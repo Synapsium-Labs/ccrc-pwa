@@ -205,6 +205,10 @@ bootPushOutbox(coord, time.clock);
 // response row this process writes carries this boot's epoch (or `unmeasured` when the row could not be written).
 const responseBoot = coord.recordResponseBoot(build?.sha ?? null, time.clock.wall());
 if (!responseBoot.ok) console.warn(`ccrc-server: response record: ${responseBoot.detail}; this process's response rows are stamped unmeasured`);
+// The Overlord's start lane records its boot (spec §3.2.1, C84; auto-start PR 1, Task 9): right after this process's own
+// `response_boots` row and before the responses lane's first retention pass, so a boot of a build without the lane since the
+// lane last recorded one is still a row here, and holds the consent's `on` record (it reads `unconfirmed` until a new confirm).
+for (const line of coord.recordLaneBoot(responseBoot.ok ? responseBoot.epoch : 'unwritten', time.clock.wall())) console.warn(`ccrc-server: ${line}`);
 // The Overlord authority journal (Overlord W1, `coord/overlordAuthorityJournal.ts`, spec §7.6): built once, its guard
 // passed to the writer as its port, and its boot coherence (Table 7.6a, after the torn-tail heal) run before the fleet link,
 // the HTTP server, the watchers and every timer. A detected rollback fences the doors, never the boot: the server starts

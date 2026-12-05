@@ -1,8 +1,19 @@
 // The Flows doors (spec 2026-11-19 §8). Ring: L4, context Coordination (C5): the operator's doors, session-gated when
 // the auth gate is armed, and no box token — a session never edits a flow. They decide nothing: each asks
 // `doors.ts` (L1) and acts on the answer through the store's delegates.
+//
+// THE ACCOUNT GATE (Kit wave 15 PR A, `flows-doors-account-gate`). The four reads carry none: the server's session gate
+// covers them while sign-in is armed, and they work dark, like Kit's reads. Every write asks the account gate
+// (`accounts/gate.ts`, `cap: null`: no ccd verb) FIRST, before the store or the body is read, so each refuses `auth-off`
+// while sign-in is dark and `unauthenticated` without a session. Publish takes the step-up: a published version is what a
+// programme pins, and with the `flows-engine` row Live its prompts are sent; and it carries the draft it publishes, so the
+// step-up binds the text the operator saw (D-9306). Setting the default flow takes it too
+// (D-9305), since it decides the version every new programme pins; it asks the gate once with no step-up, then again with
+// the step-up only when `decideDefault` answers that the body widens (it names a flow), as Kit's layer write does. Clearing the default, a new flow, a draft and a
+// delete take none: a draft governs nothing, a cleared default only narrows, and a pinned flow cannot be deleted.
 import type { FastifyInstance } from 'fastify';
 import type { FlowAnswer, FlowProgrammeRow, FlowsListAnswer } from '../../../shared/flows.js';
+import type { AccountGate } from '../accounts/gate.js';
 import { refuseRoute } from '../refuse.js';
 import type { CoordStore } from '../coord/store.js';
 import { decideCreate, decideDefault, decideDraft, decidePublish, flowIdOf, problemsOf, type DoorRefusal } from './doors.js';
@@ -12,6 +23,8 @@ import { flowBlockTitleOf, flowPositionOf } from './position.js';
 export interface FlowsRouteOpts {
   /** The coordination store; undefined (a test, a script): `unavailable`. */
   coord: CoordStore | undefined;
+  /** The account gate every write asks first (`server.ts`'s `accountGate`). */
+  gate: AccountGate;
   now?: () => number;
 }
 
@@ -30,9 +43,12 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
 
   // Wave 2: the flow new programmes pin. Registered before the `:id` routes.
   app.put('/api/flows/default', async (req, reply) => {
+    // First ask: who is calling, before a body or the store is read. The step-up waits for the body that names a flow.
+    if (!opts.gate(req, reply, { cap: null, stepUp: false }).pass) return reply;
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const d = decideDefault(req.body);
     if (!d.ok) return refuse(reply, d);
+    if (d.widens && !opts.gate(req, reply, { cap: null, stepUp: true }).pass) return reply;
     const done = opts.coord.setDefaultFlow(d.flowId);
     if (!done.ok) {
       return done.refused === 'not-found' ? refuseRoute(reply, 'not-found')
@@ -96,6 +112,7 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
   });
 
   app.post('/api/flows', async (req, reply) => {
+    if (!opts.gate(req, reply, { cap: null, stepUp: false }).pass) return reply;
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const d = decideCreate(req.body);
     if (!d.ok) return refuse(reply, d);
@@ -103,6 +120,7 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
   });
 
   app.put('/api/flows/:id/draft', async (req, reply) => {
+    if (!opts.gate(req, reply, { cap: null, stepUp: false }).pass) return reply;
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const id = flowIdOf((req.params as { id?: unknown }).id);
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'id' });
@@ -113,19 +131,25 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
   });
 
   app.post('/api/flows/:id/publish', async (req, reply) => {
+    if (!opts.gate(req, reply, { cap: null, stepUp: true }).pass) return reply;
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const id = flowIdOf((req.params as { id?: unknown }).id);
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'id' });
     const read = opts.coord.readFlow(id);
     if (!read.ok) return refuseRoute(reply, 'unavailable', { detail: read.detail });
-    const d = decidePublish(read.value?.draft ?? null);
+    const d = decidePublish(read.value?.draft ?? null, req.body);
     if (!d.ok) return refuse(reply, d);
+    // D-9306: the shown draft, published only while the stored draft is the same; otherwise `superseded`.
     const done = opts.coord.publishFlow(id, d.doc, now());
-    if (!done.ok) return done.reason === 'absent' ? refuseRoute(reply, 'not-found') : refuseRoute(reply, 'superseded');
+    if (!done.ok) {
+      return done.reason === 'absent' ? refuseRoute(reply, 'not-found')
+        : refuseRoute(reply, 'superseded', { detail: 'the draft changed since it was shown' });
+    }
     return { ok: true, version: done.version };
   });
 
   app.delete('/api/flows/:id', async (req, reply) => {
+    if (!opts.gate(req, reply, { cap: null, stepUp: false }).pass) return reply;
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const id = flowIdOf((req.params as { id?: unknown }).id);
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'id' });

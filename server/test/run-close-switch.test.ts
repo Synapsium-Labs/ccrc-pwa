@@ -92,7 +92,16 @@ describe('the store: three states per group, default shadow', () => {
     const file = path.join(mkTmp('ccrc-runclose-migrate-'), 'coord.db');
     const fresh = openCoordDb(file);
     fresh.prepare("UPDATE run_close_settings SET neverStarted = 'on', claimantCrashed = 'off', updatedAt = 9").run();
-    // Back to version 53: undo migrations 152 (the kit-gateway row, Kit W4, gone with lane_arm_settings below),
+    // Back to version 53: undo migrations 159 (adaptive_cap_state and the cap-adaptive row, collaboration section 5, the row
+    // gone with lane_arm_settings below),
+    // 158 (operator_items.operatorClass and classProof, asks.releaseClass and
+    // releaseClassProof, and the ask-class row, overlord wave 320, the row gone with lane_arm_settings below),
+    // 157 (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
+    // 156 (the start lane's counts, auto-start PR 2, gone with overlord_autostart below),
+    // 155 (overlord_consent and overlord_autostart, auto-start PR 1),
+    // 154 (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1, the column gone with face_settings below),
+    // 153 (kit_service_sign_ins and the kit-gateway-oauth row, Kit W5, the row gone with lane_arm_settings below),
+    // 152 (the kit-gateway row, Kit W4, gone with lane_arm_settings below),
     // 151 (flow_outcomes.evidence, Flows wave 4a, gone with flow_outcomes below),
     // 150 (the three kit rows, Kit W3, gone with lane_arm_settings below),
     // 149 (flow_outcomes, Flows wave 3b),
@@ -128,12 +137,21 @@ describe('the store: three states per group, default shadow', () => {
     // D-8395), 61 (nodes.reportedSweep, D-8386), 60 (claude_builds, D-8289), 59 (the plan model, D-8181), 58 (practice_cases,
     // Overlord W1a), 57 (testbox_events, D-8166), 56 (lane_arm_settings, D-8274) and 55 (coordinator_calls, D-8126) as well
     // as 54 (100, the replay quiz run's state and counts, goes with continuity_quiz_runs), so the reopen replays
-    // 54 through 153, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
+    // 54 through 159, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
     // the account holds (133), the box frames table (134), the request record's three tables (135), the act rows (136),
     // the label queue's two tables (137), the request ids (138), the frames' shape column (139), the act journal's two (140),
     // the witness checks' operation key (141), the follow-up's six columns (142), the kit store's four tables (143), the
     // kit-launch row (144), the flows' two tables (145), the automatic tickets' three tables and column (146), the flow
-    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150), the outcomes' evidence column (151), the kit-gateway row (152) and the sign-in table with the kit-gateway-oauth row (153).
+    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150), the outcomes' evidence column (151), the kit-gateway row (152), the sign-in table with the kit-gateway-oauth row (153), the character names (154; its column goes
+    // with face_settings, dropped below), the start consent's two tables (155), the start lane's counts (156), the name
+    // pool's two tables (157), the ask list's four class columns with the ask-class row (158) and the adaptive cap's
+    // table (159).
+    fresh.exec('DROP TABLE adaptive_cap_state;');
+    fresh.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
+      + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
+    fresh.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    fresh.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
+    fresh.exec('DROP TABLE face_names;');
     fresh.exec('DROP TABLE kit_service_sign_ins;');
     fresh.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
     fresh.exec('DROP TABLE doc_comments;');

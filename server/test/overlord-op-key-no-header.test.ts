@@ -35,7 +35,7 @@ const DESIGNATED = {
   kind: 'designated', sessionId: BODY, term: 1,
   row: { bound: { sessionId: BODY, generation: INC }, pending: null, term: 1, designatedTerm: 1 },
 } as unknown as DesignationRead;
-const WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1'];
+const WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1', 'overlord-readers-v1'];
 
 let s: CoordStore;
 let seq = 0;
@@ -178,6 +178,15 @@ const EXPECTED: Record<string, Record<string, Seen | Seen[]>> = {
   history: { ...READ, other: REFUSED },
   sequence: { ...READ, other: REFUSED },
   board: { ...READ, other: REFUSED },
+  // The reader doors (W2r PR 1, C94): unfenced views, as the board.
+  docs: { ...READ, other: REFUSED },
+  item: { ...READ, other: REFUSED },
+  'programme-story': { ...READ, other: REFUSED },
+  landing: { ...READ, other: REFUSED },
+  feed: { ...READ, other: REFUSED },
+  // The name pool's two (delegated rulings PR 13): fenced, as the inbox's reads.
+  'name-pool-read': { ...WRITE, other: REFUSED },
+  'name-pool': { ...WRITE, other: REFUSED },
   'timer-set': { ...WRITE, other: HOOK },
   'timer-list': { ...READ, other: HOOK },
   'timer-cancel': { ...WRITE, other: HOOK },

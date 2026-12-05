@@ -2545,8 +2545,9 @@ export const MIGRATIONS: readonly string[] = [
   // D-8274 (worktree economy spec 2026-10-28 R-6): `lane_arm_settings`, Settings › Automation › Shadow lanes. ONE ROW PER
   // LANE, keyed by its `LaneArmLane` name, seeded `shadow` at updatedAt 0 (the seed is what "never written" means to the
   // marker import). `choice` carries NO CHECK, `collect_lane_settings.choice`'s reason: a token a newer build writes reads
-  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called only by
-  // `POST /api/coord/lane-arm`, writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
+  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called by
+  // `POST /api/coord/lane-arm`, by the replay quiz's Live door and by the start lane's arm under the consent
+  // (`CoordStore.armLaneUnderConsent`), writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
   // one-time import, writes `importedAt` and `imported` (and `choice` once, for a never-written row whose marker stood).
   // Its readers go through `CoordStore.laneArmSetting`. A later lane joins with a migration that inserts its seed row.
   //
@@ -5196,6 +5197,183 @@ export const MIGRATIONS: readonly string[] = [
     updated_at   INTEGER NOT NULL
   );
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway-oauth', 'shadow', 0);
+  `,
+
+  // ── 154: user_version 153 -> 154 ──────────────────────────────────────────
+  // The character's name (delegated rulings design 2026-12-02 section 4.4; plan docs/superpowers/plans/2026-12-03-dr-naming.md,
+  // Task 2): `face_names`, one row per named character, keyed by character so a third character is a row, not a column; and
+  // `face_settings.nameCardEndedAt`, the one-time "Meet your Overlord" card's end, NULL until its Save or "Not now". Writers:
+  // `CoordStore.setFaceName` (a clear deletes the row) and `CoordStore.endNameCard` (written once, its first stamp kept), both
+  // behind `POST /api/face`; reader `CoordStore.faceNames`, which drops a row whose character `isCharacter` refuses or whose name
+  // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
+  // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
+  // The slot is POSITIONAL (it stays 154: #4136's entry landed after it as 155): whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_names (
+    character TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    actor     TEXT NOT NULL
+  );
+  ALTER TABLE face_settings ADD COLUMN nameCardEndedAt INTEGER;
+  `,
+
+  // ── 155: user_version 154 -> 155 ──────────────────────────────────────────
+  // The Overlord's start consent and the start lane's own row (Overlord spec §3.2.1, C84 to C86; plan
+  // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md`, Task 4). `overlord_consent` is an authority table
+  // (`overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES`): its row carries the last `authority-consent` record's values,
+  // written only after that record by `overlordConsentStore.ts`, and `tryAgainAt` is the Try again flag, never journalled.
+  // `overlord_autostart` holds no authority value: the last boot epoch the lane recorded, the `on` record held after a foreign
+  // boot, and the spent marks of the lanes the consent ticked; its one writer is `overlordAutoStartStore.ts`, and PR 2 and PR 3
+  // add their columns by their own entries (D-9296). Neither is seeded: an absent consent row reads `unconfirmed`, an absent
+  // autostart row "no boot recorded, nothing held, nothing spent". TWO NEW TABLES: an older build opening a file at this
+  // `user_version` takes `db.ts` rule 3 and ignores both (Table 11.5). The slot is POSITIONAL: whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 154 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE overlord_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    opKey TEXT NOT NULL,
+    model TEXT NOT NULL CHECK (model IN ('opus', 'fable')),
+    accountPools TEXT NOT NULL,
+    lanes TEXT NOT NULL,
+    tryAgainAt INTEGER,
+    actor TEXT NOT NULL,
+    actorKind TEXT NOT NULL,
+    actorIssuer TEXT NOT NULL,
+    actorStrength TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE overlord_autostart (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    lastBootEpoch INTEGER,
+    heldOpKey TEXT,
+    lanesSpent TEXT NOT NULL DEFAULT '[]',
+    lanesSpentFor TEXT,
+    updatedAt INTEGER NOT NULL
+  );
+  `,
+
+  // ── 156: user_version 155 -> 156 ──────────────────────────────────────────
+  // The start lane's counts and its last pass (Overlord spec §3.2.1, C83 and C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`, Task 7): the failed-start and the restart-and-rebind
+  // times (JSON arrays of ms), the back-off count, the next try, the digest, the stop, the last verdict word with its cause
+  // and gate, when the probe was last asked, the attempt the lane started, the binding last seen live and when, and the last
+  // Try again consumed. One writer, `overlordAutoStartStore.ts` (D-9296). Every column has a default or allows NULL, so a row
+  // PR 1 wrote reads "nothing counted". FIFTEEN ADDED COLUMNS: an older build opening a file at this `user_version` takes
+  // `db.ts` rule 3 and never reads them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 155 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedStarts TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN recoveries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN backoffCount INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE overlord_autostart ADD COLUMN nextTryAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN digest TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN stopped TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN lastOutcome TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN cause TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN gate TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN probeAskedAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN attemptId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveSessionId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveGeneration TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN wentLiveAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN tryAgainConsumedAt INTEGER;
+  `,
+
+  // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
+  // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
+  // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
+  // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
+  // generation it was checked under (0: no list was ever uploaded) and when the die showed it (`usedAt`, NULL while unused); and
+  // `face_name_pool_asks`, the batch ask's record, which holds counts and server words only, never a name. One writer of both,
+  // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
+  // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, and never reads them.
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_name_pool (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    character      TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    joined         TEXT NOT NULL,
+    folded         TEXT NOT NULL,
+    askId          INTEGER NOT NULL,
+    listGeneration INTEGER NOT NULL,
+    storedAt       INTEGER NOT NULL,
+    usedAt         INTEGER
+  );
+  CREATE UNIQUE INDEX face_name_pool_folded ON face_name_pool (character, folded);
+  CREATE TABLE face_name_pool_asks (
+    askId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    character TEXT NOT NULL,
+    askedAt   INTEGER NOT NULL,
+    endedAt   INTEGER,
+    ended     TEXT,
+    stored    INTEGER,
+    dropped   INTEGER,
+    why       TEXT
+  );
+  `,
+
+  // ── 158: user_version 157 -> 158 ──────────────────────────────────────────
+  // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
+  // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
+  // (`asks.releaseClass`, one writer: `CoordStore.declineAsk`), each with its proof beside it, O7's `notInferable` or O8's
+  // `reservedBy` (D-9314). A stated class O1 to O8, or `unclassed` for one raised or released in shadow with none (D-9318);
+  // NULL is a row from before this entry. No CHECK on any of the four: the delegated rulings' PR 2 adds the word `none`, and a
+  // word a newer build writes must not stop an older build opening the file. And the Shadow lanes card's `ask-class` row,
+  // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
+  // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
+  // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
+  // reservation (the coordinator's go, call 3270); it sat at 157 after #4219's entry (the coordinator's land-sync, 49770) and
+  // sits at 158 after #4211's (the coordinator's land-sync, 49965). Whoever lands later merges main and renumbers this entry,
+  // its comment, the counts and every rewind fixture that undoes it by position, on the actual landing base; RE-MEASURE (it
+  // must print 157 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;
+  ALTER TABLE operator_items ADD COLUMN classProof TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClass TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
+  `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
+  // The adaptive cap's one row and its Shadow lanes row (collaboration spec 2026-12-01 §5.3; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-adaptive-cap.md`, Task 5, which plans slot 159 behind the queue).
+  // `adaptive_cap_state` holds the effective cap between 1 and the ceiling it was decided against, its last move and the
+  // signals that moved it, and the last lowering and raise for the cooldown and the raise rate. One writer,
+  // `CoordStore.setAdaptiveCap`, called by the adaptive cap lane alone; one reader, `CoordStore.adaptiveCapRead`. No seed
+  // row: absent reads "at the ceiling, never moved". `move` and `signals` carry NO CHECK, `face_settings.character`'s
+  // reason: a word a newer build writes must not stop an older build opening the file (the reader reads it unreadable,
+  // which answers the ceiling). `cap-adaptive` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE
+  // SEED ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table,
+  // and reads the `cap-adaptive` row as no lane it knows. The slot is POSITIONAL: whoever lands later merges main and
+  // renumbers this entry, its comment and the counts by position (#4222's entry is 158); RE-MEASURE (it must print 158
+  // before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE adaptive_cap_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    effective   INTEGER NOT NULL CHECK (effective >= 1),
+    ceiling     INTEGER NOT NULL CHECK (ceiling >= 1),
+    movedAt     INTEGER NOT NULL,
+    move        TEXT NOT NULL,
+    signals     TEXT NOT NULL,
+    lastLowerAt INTEGER,
+    lastRaiseAt INTEGER
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('cap-adaptive', 'shadow', 0);
   `,
 ];
 

@@ -49,7 +49,8 @@ const SESSION = fleetSession({
   },
 });
 /** An idle session with no PR: the disabled-door case (Review Focus 4). Idle, so the touch header's `esc` is drawn disabled;
- *  the PR door is drawn whatever the PR is (enabled, `unchecked`), so `esc` is the header's one door that is ever disabled. */
+ *  `esc` is the header's one door that is ever disabled. Its PR is not checked yet (`unchecked`): the header draws no PR door
+ *  for it, nor for any other PR (desktop polish wave 229). */
 const NO_PR = fleetSession({
   ...SESSION, id: 'project-a-ws-b', workspace: 'ws-b', name: 'ws-b', pr: null, status: 'idle', bucket: 'idle', ctxPct: 20,
   statusUpdatedAt: NOW_MS - 60_000,
@@ -162,7 +163,8 @@ async function openSession(view: AppView, id: string = SESSION.id): Promise<Open
   await page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
   await page.waitForSelector('.chat-item .msg-assist > p', { timeout: 30_000 });
   // Open the tool output: every closed disclosure in the transcript, pass after pass, since each opened one can show the next
-  // (Refined nests three: the activity row, the grouped row, then the tool card's own; Instrument two).
+  // (until desktop polish wave 228 Refined nested three: the activity row, the grouped row, then the tool card's own;
+  // Instrument two. Since then the fixture's one call is one disclosure in both).
   const closedToggles = page.locator('.chat-item [aria-expanded="false"]');
   for (let pass = 0; pass < 4 && await closedToggles.count() > 0; pass += 1) {
     for (const toggle of await closedToggles.all()) await toggle.click({ timeout: 5_000 });
@@ -363,7 +365,8 @@ describe('the pilot holds under the Review Focus', () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         const m = await measureSessionScreen(page);
-        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(3);
+        // Terminal and More at least (the PR door left the header in desktop polish wave 229; Refined's phone header has no other).
+        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(2);
         for (const d of m.doorBoxes) {
           expect(d.x, `${d.command} left`).toBeGreaterThanOrEqual(0);
           expect(d.y, `${d.command} top`).toBeGreaterThanOrEqual(0);
@@ -391,7 +394,8 @@ describe('the pilot holds under the Review Focus', () => {
         const after = await page.evaluate(() => document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop);
         expect(before, 'the transcript opens scrolled').toBeGreaterThan(0);
         expect(after, 'the transcript scrolled up').toBeLessThan(before);
-        // The family (review 4645 F1): exactly the four doors at a desk, in order, the overview card's door the group's last.
+        // The family (review 4645 F1): exactly the three doors at a desk, in order, the overview card's door the group's last
+        // (the PR door left the header in desktop polish wave 229).
         const family = await page.evaluate(() => {
           const group = document.querySelector<HTMLElement>('.chat-head .chat-head-actions')!;
           return {
@@ -399,7 +403,7 @@ describe('the pilot holds under the Review Focus', () => {
             last: group.lastElementChild?.getAttribute('data-command') ?? null,
           };
         });
-        expect(family.doors).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
+        expect(family.doors).toEqual(['open-terminal', 'More', 'toggle-overview']);
         expect(family.last).toBe('toggle-overview');
         const doors = page.locator('.chat-head-actions .keycap');
         const count = await doors.count();
@@ -451,9 +455,9 @@ describe('the pilot holds under the Review Focus', () => {
         await page.waitForTimeout(500);
         const m = await measureSessionScreen(page);
         expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
-        // Every door still there and one row of them (review 4645 F7): the four of the family and nothing lost.
+        // Every door still there and one row of them (review 4645 F7): the three of the family and nothing lost.
         const family = m.doorBoxes.filter((d) => d.command !== 'Stop');
-        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
+        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'More', 'toggle-overview']);
         for (const d of m.doorBoxes) expect(d.h, `${d.command} height`).toBeGreaterThanOrEqual(44);
         expect(new Set(family.map((d) => Math.round(d.y))).size, `the doors' tops: ${family.map((d) => d.y).join(', ')}`).toBe(1);
         expect(await page.evaluate(() => document.querySelectorAll('.chat-head').length)).toBe(1);
@@ -464,9 +468,9 @@ describe('the pilot holds under the Review Focus', () => {
     });
   }
 
-  // (4) A disabled door beside the quiet family. In the header only `esc` is ever disabled (idle, on touch); the PR door is
-  // drawn enabled with no PR (`unchecked`). Disabled keeps today's ground and its own hairline, in the disabled ink; the
-  // family's doors draw no hairline of their own and rest in the secondary ink, so the two differ by more than colour.
+  // (4) A disabled door beside the quiet family. In the header only `esc` is ever disabled (idle, on touch). Disabled keeps
+  // today's ground and its own hairline, in the disabled ink; the family's doors draw no hairline of their own and rest in the
+  // secondary ink, so the two differ by more than colour.
   for (const view of THEMES.map((theme) => ({ skin: INSTRUMENT, theme, width: 390 }))) {
     it(`(4) a disabled door reads as disabled beside the enabled family (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view, NO_PR.id);
@@ -565,5 +569,357 @@ describe('the pilot holds under the Review Focus', () => {
         `${columnMin} column`, `${columnMin - 1} float`, `${deskMin} float`, `${deskMin - 1} sheet`,
       ]);
     }, 180_000);
+  }
+});
+
+// ---- the conversation (desktop polish wave 228; spec 2026-12-01 §3.1, R2-B) ------------------------------------------
+/** What the transcript's first view measures: the first assistant paragraph's characters on its widest full line (each
+ *  character's own box, grouped by the line it sits on, the last line left out as a short one), its box's width and left
+ *  edge, the assistant turn's column, the wide fixture's code block, and the opened tool output's well. */
+interface Reading {
+  chars: number;
+  lines: number;
+  proseWidth: number;
+  proseLeft: number;
+  column: number;
+  columnLeft: number;
+  code: number;
+  codeScrolls: boolean;
+  well: number;
+  stretch: number;
+  /** A markdown image's paragraph, as the renderer draws one (a paragraph holding the image's link). */
+  image: number;
+  pageOverflowX: boolean;
+}
+async function measureReading(page: Page): Promise<Reading> {
+  return page.evaluate((): Reading => {
+    const p = document.querySelector<HTMLElement>('.chat-item .msg-assist > p')!;
+    const assist = p.closest<HTMLElement>('.msg-assist')!;
+    const text = p.firstChild!;
+    const s = text.textContent ?? '';
+    const range = document.createRange();
+    const perLine = new Map<number, string>();
+    for (let i = 0; i < s.length; i += 1) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const r = range.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const top = Math.round(r.top);
+      perLine.set(top, (perLine.get(top) ?? '') + s[i]);
+    }
+    // A line's characters are what it shows: the space it breaks at is not one of them.
+    const counts = [...perLine.entries()].sort((a, b) => a[0] - b[0]).map(([, line]) => line.trim().length);
+    const code = document.querySelector<HTMLElement>('.chat-item .msg-assist .code-block')!;
+    const scroller = code.querySelector<HTMLElement>('pre') ?? code;
+    const well = document.querySelector<HTMLElement>('.chat-item .tool-activity .well');
+    const stretch = document.querySelector<HTMLElement>('.chat-item .tool-activity')!;
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    // A markdown image as the renderer draws one, a paragraph holding its link (`markdown.tsx`'s `ImageLink`), placed in
+    // the reply for the read and taken out again: wider than any pane, so its paragraph's width is the cap it meets.
+    const figure = document.createElement('p');
+    const link = document.createElement('a');
+    link.className = 'msg-img-link';
+    const img = document.createElement('img');
+    img.className = 'msg-img';
+    img.width = 2400;
+    img.height = 8;
+    img.alt = '';
+    link.append(img);
+    figure.append(link);
+    assist.append(figure);
+    const image = round(figure.getBoundingClientRect().width);
+    figure.remove();
+    return {
+      chars: Math.max(...counts.slice(0, -1)),
+      lines: counts.length,
+      proseWidth: round(p.getBoundingClientRect().width),
+      proseLeft: round(p.getBoundingClientRect().left),
+      column: round(assist.getBoundingClientRect().width),
+      columnLeft: round(assist.getBoundingClientRect().left),
+      code: round(code.getBoundingClientRect().width),
+      codeScrolls: scroller.scrollWidth > scroller.clientWidth + 1,
+      well: well === null ? Number.NaN : round(well.getBoundingClientRect().width),
+      stretch: round(stretch.getBoundingClientRect().width),
+      image,
+      pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
+    };
+  });
+}
+
+describe('the conversation reads at a measure, and one call is one row (wave 228)', () => {
+  const reading: Record<string, Reading> = {};
+  afterAll(() => {
+    const shots = shotsDir();
+    if (shots !== null && Object.keys(reading).length > 0) {
+      mkdirSync(shots, { recursive: true });
+      writeFileSync(path.join(shots, 'reading-figures.json'), `${JSON.stringify(reading, null, 2)}\n`);
+    }
+  });
+
+  // A pane wider than the measure: at a desk (1280, 1440) and a tablet's pane (768). The prose holds 72 to 80 characters a
+  // line from the column's left edge; the code block, its 300-column line scrolling inside it, and the opened tool output
+  // take the whole column.
+  for (const view of SKINS.flatMap((skin) => THEMES.flatMap((theme) => [768, 1280, 1440].map((width) => ({ skin, theme, width }))))) {
+    it(`prose at 72 to 80 characters a line, code and tool output at the column (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureReading(page);
+        reading[`${view.skin}-${view.theme}-${view.width}`] = m;
+        expect(m.lines, 'not vacuous: the paragraph wraps').toBeGreaterThan(3);
+        expect(m.chars, JSON.stringify(m)).toBeGreaterThanOrEqual(72);
+        expect(m.chars, JSON.stringify(m)).toBeLessThanOrEqual(80);
+        expect(m.proseWidth, 'the prose is narrower than its column').toBeLessThan(m.column - 40);
+        expect(Math.abs(m.proseLeft - m.columnLeft), 'the prose starts at the column\'s left edge').toBeLessThanOrEqual(1);
+        expect(Math.abs(m.code - m.column), 'the code block takes the column').toBeLessThanOrEqual(1);
+        expect(m.codeScrolls, 'the wide line scrolls inside its block').toBe(true);
+        expect(m.well, 'the tool output takes the stretch').toBeGreaterThan(m.proseWidth);
+        expect(Math.abs(m.stretch - m.column), 'the stretch takes the column').toBeLessThanOrEqual(1);
+        expect(Math.abs(m.image - m.column), 'an image keeps the column, as code does').toBeLessThanOrEqual(1);
+        expect(m.pageOverflowX).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // A pane narrower than the measure: the prose fills its column, as before.
+  for (const view of SKINS.flatMap((skin) => [320, 390].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`prose fills a pane narrower than the measure (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureReading(page);
+        reading[`${view.skin}-${view.theme}-${view.width}`] = m;
+        expect(m.chars).toBeLessThan(72);
+        expect(Math.abs(m.proseWidth - m.column), JSON.stringify(m)).toBeLessThanOrEqual(1);
+        expect(m.pageOverflowX).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // The fixture's one call: one row, one disclosure, its output in place once that one is opened.
+  for (const view of SKINS.flatMap((skin) => THEMES.flatMap((theme) => [390, 1280].map((width) => ({ skin, theme, width }))))) {
+    it(`a stretch of one call draws one disclosure row (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const stretch = await page.evaluate(() => {
+          const box = document.querySelector<HTMLElement>('.chat-item .tool-activity')!;
+          const row = box.querySelector<HTMLElement>('.tool-activity-row')!;
+          return {
+            toggles: [...box.querySelectorAll<HTMLElement>('[aria-expanded]')].map((t) => `${t.className.split(' ')[0]}=${t.getAttribute('aria-expanded')}`),
+            row: (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            rowHeight: row.getBoundingClientRect().height,
+          };
+        });
+        expect(stretch.toggles).toEqual(['tool-activity-row=true']);
+        expect(stretch.row).toContain('Ran npm');
+        expect(stretch.row).not.toContain('Tool activity');
+        // The tap floor holds on the one row.
+        expect(stretch.rowHeight).toBeGreaterThanOrEqual(44);
+        expect(await page.locator('.chat-item .tool-activity').getByText('line 80: checked module-80').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+// Round 2, row R2-C (desktop polish wave 229; the spec's §3.1): the session's title is one line at every width, in both skins,
+// cut with an ellipsis, the whole title on hover (`title`) and once to a screen reader. The header draws no PR door, and
+// neither does the ⋯ menu, whatever the PR is: open, none, or not checked yet (the operator, 2026-12-03: nobody opens a PR by
+// hand). The overview card's PR section still shows the PR's state and opens its sheet. The header's height in every view is
+// the first describe's figure (`headHeight`), before and after.
+describe('round 2, the session header: one line of title, and no PR door', () => {
+  /** A workspace with no PR yet (`none`): the third PR state the header and the menu must not offer a door for. */
+  const NONE_PR = fleetSession({
+    ...NO_PR, id: 'project-a-ws-c', workspace: 'ws-c', name: 'ws-c',
+    pr: { ...SESSION.pr!, phase: 'none', number: null, checks: null, ahead: 0 },
+  });
+  const HEADER_FIXTURE: AppFixture = { ...POLISH_FIXTURE, fleetFrames: [{ type: 'fleet', sessions: [SESSION, NO_PR, NONE_PR] }] };
+
+  /** Open `id`'s session screen at `view` with the transcript loaded and the fonts ready. */
+  async function openHeader(view: AppView, id: string): Promise<OpenedApp> {
+    const opened = await openApp(browser!, view, HEADER_FIXTURE);
+    await opened.ctx.routeWebSocket(/\/ws\/session\//, (ws) => {
+      servedSocket(ws);
+      const status = id === SESSION.id ? 'busy' : 'idle';
+      for (const frame of [backlog(), { type: 'status', status, statusUpdatedAt: null }]) ws.send(JSON.stringify(frame));
+    });
+    await opened.page.goto(`${server!.origin}/s/${id}`);
+    await opened.page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
+    await opened.page.evaluate(async () => { await document.fonts.ready; });
+    await opened.page.waitForTimeout(400);
+    return opened;
+  }
+
+  for (const view of views([320, 390, 768, 1280])) {
+    it(`the long title is one line, cut, whole on hover and once to a screen reader (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      try {
+        const m = await page.evaluate(() => {
+          const h1 = document.querySelector<HTMLElement>('.chat-head .chat-title')!;
+          const text = h1.querySelector<HTMLElement>('.chat-title-text')!;
+          // Every box the title's text draws, clipped or not: one line draws them all at one top.
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
+          const cs = getComputedStyle(text);
+          // The heading's drawn line: its box less its padding, which on a touch screen grows the title's hit area and not the
+          // header (carry G4, desktop polish wave 231: equal padding and negative margin).
+          const hs = getComputedStyle(h1);
+          return {
+            lines: new Set(tops).size, boxes: tops.length,
+            height: h1.getBoundingClientRect().height - parseFloat(hs.paddingTop) - parseFloat(hs.paddingBottom),
+            lineHeight: parseFloat(getComputedStyle(h1).lineHeight),
+            style: `${cs.whiteSpace} ${cs.overflowX} ${cs.textOverflow}`, hover: text.getAttribute('title'),
+            // Cut, not merely styled to be: the text is wider than the box that shows it (review fix round 1, F5).
+            scroll: text.scrollWidth, client: text.clientWidth,
+          };
+        });
+        expect(m.boxes, 'the title drew its text').toBeGreaterThan(0);
+        expect(m.lines, 'the title draws on one line').toBe(1);
+        expect(m.scroll, `the title is cut: its text ${m.scroll} px, its box ${m.client} px`).toBeGreaterThan(m.client);
+        expect(m.height, `the heading is one line high (${m.lineHeight} px a line)`).toBeLessThan(m.lineHeight * 1.5);
+        expect(m.style, 'cut with an ellipsis where it does not fit').toBe('nowrap hidden ellipsis');
+        expect(m.hover, 'the whole title on hover').toBe(TITLE);
+        // Once to a screen reader: the heading's accessible name (the snapshot's first line; the lines under it are the heading's
+        // own content, which that name is computed from) holds the whole title exactly once, and the heading carries no
+        // description to repeat it: the hover text sits on the title's own box, not on the heading.
+        const snap = await page.locator('.chat-head h1').ariaSnapshot();
+        const nameLine = snap.split('\n')[0] ?? '';
+        expect(nameLine.split(TITLE).length - 1, snap).toBe(1);
+        expect(snap, 'no description on the heading').not.toContain('/description');
+        expect(await page.locator('.chat-head h1').evaluate((h) => [h.getAttribute('title'), h.getAttribute('aria-describedby')]))
+          .toEqual([null, null]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  const PR_CASES = [['an open PR', SESSION.id], ['a PR not checked yet', NO_PR.id], ['no PR yet', NONE_PR.id]] as const;
+  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    for (const [what, id] of PR_CASES) {
+      it(`no PR door in the header or the ⋯ menu with ${what} (${named(view)})`, async () => {
+        const { ctx, page, errors } = await openHeader(view, id);
+        try {
+          expect(await page.locator(".chat-head .keycap--pr, .chat-head [data-command='session-pr']").count()).toBe(0);
+          // The control: the header drew its doors.
+          expect(await page.locator(".chat-head [data-command='open-terminal']").count()).toBe(1);
+          await page.locator('.chat-head .keycap--more').click();
+          await page.waitForSelector('.menu-item', { timeout: 10_000 });
+          const items = await page.evaluate(() => [...document.querySelectorAll('.menu-item')].map((r) => r.getAttribute('data-command')));
+          expect(items, 'the menu drew its items').toContain('open-terminal');
+          expect(items).not.toContain('session-pr');
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  }
+
+  for (const view of SKINS.map((skin) => ({ skin, theme: PHOSPHOR, width: 1440 }))) {
+    it(`the card's PR section still shows the PR and opens its sheet (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      try {
+        await openCard(page);
+        const door = page.locator(".overview [data-section='pr'] [data-command='session-pr']");
+        await expect.poll(() => door.count()).toBe(1);
+        expect(await door.textContent()).toContain('#123');
+        await door.click();
+        await page.waitForSelector('.pr-sheet', { timeout: 10_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // Review fix round 1 (F2): a touch screen has no hover, so a cut title is read whole by a tap on it. The title's box is a
+  // real button: a tap (a click at a desk), Enter or Space shows the whole title, wrapped, and the next cuts it to one line
+  // again, with `aria-expanded` saying which. The header is taller only while the title is open, and back to its height
+  // after; the page never scrolls sideways. Another session starts cut. With `CCRC_SHOTS` it keeps a picture of the header
+  // closed and open (`polish-title-<skin>-<theme>-<width>-closed.png`, `-open.png`).
+  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`a tap on the cut title shows it whole, the next cuts it, and another session starts cut (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      const shots = process.env['CCRC_SHOTS'];
+      try {
+        const read = () => page.evaluate(() => {
+          const head = document.querySelector<HTMLElement>('.chat-head')!;
+          const text = head.querySelector<HTMLElement>('.chat-title-text')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
+          const doc = document.documentElement;
+          return {
+            tag: text.tagName, expanded: text.getAttribute('aria-expanded'), lines: new Set(tops).size,
+            scroll: text.scrollWidth, client: text.clientWidth, head: head.getBoundingClientRect().height,
+            sideways: doc.scrollWidth > doc.clientWidth,
+          };
+        });
+        const title = page.locator('.chat-head .chat-title-text');
+        // Each act waits for the state it asks for before the case reads the page: React commits the toggle after the event.
+        const expanded = (to: 'true' | 'false', what: string): Promise<void> =>
+          expect.poll(() => title.getAttribute('aria-expanded'), { message: what, timeout: 5_000 }).toBe(to);
+        const press = async (to: 'true' | 'false', what: string): Promise<void> => {
+          if (view.width < 900) await title.tap(); else await title.click();
+          await expanded(to, what);
+        };
+        const closed = await read();
+        expect(closed.tag, 'the title is a real button').toBe('BUTTON');
+        expect(closed.expanded).toBe('false');
+        expect(closed.lines, 'cut: one line').toBe(1);
+        expect(closed.scroll, 'cut: the text is wider than its box').toBeGreaterThan(closed.client);
+        if (shots !== undefined) {
+          mkdirSync(shots, { recursive: true });
+          await page.locator('.chat-head').screenshot({ path: path.join(shots, `polish-title-${view.skin}-${view.theme}-${view.width}-closed.png`) });
+        }
+
+        await press('true', 'a tap opens it');
+        const open = await read();
+        expect(open.lines, 'open: the whole title, wrapped').toBeGreaterThan(1);
+        expect(open.scroll, 'open: nothing of it is cut').toBeLessThanOrEqual(open.client);
+        expect(open.head, 'the header grows while the title is open').toBeGreaterThan(closed.head);
+        expect(open.sideways, 'no sideways scroll').toBe(false);
+        if (shots !== undefined) {
+          await page.locator('.chat-head').screenshot({ path: path.join(shots, `polish-title-${view.skin}-${view.theme}-${view.width}-open.png`) });
+        }
+
+        await press('false', 'the next tap cuts it');
+        const again = await read();
+        expect(again.lines).toBe(1);
+        expect(again.head, 'and the header is its closed height again').toBeCloseTo(closed.head, 1);
+
+        // The keyboard: Enter opens it, Space cuts it again.
+        await title.focus();
+        await page.keyboard.press('Enter');
+        await expanded('true', 'Enter opens it');
+        await page.keyboard.press(' ');
+        await expanded('false', 'Space cuts it');
+
+        // Open, then another session, then back: each starts cut.
+        await press('true', 'a tap opens it again');
+        const go = (id: string): Promise<void> => page.evaluate((to) => {
+          history.pushState(null, '', `/s/${to}`);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, id);
+        await go(NONE_PR.id);
+        await page.waitForFunction(() => document.querySelector('.chat-head .chat-title-text')?.getAttribute('title') === 'ws-c');
+        expect(await title.getAttribute('aria-expanded'), 'another session starts cut').toBe('false');
+        await go(SESSION.id);
+        await page.waitForFunction((t) => document.querySelector('.chat-head .chat-title-text')?.getAttribute('title') === t, TITLE);
+        expect(await title.getAttribute('aria-expanded'), 'and so does the first, back again').toBe('false');
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });

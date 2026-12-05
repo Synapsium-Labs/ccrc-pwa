@@ -201,6 +201,9 @@ export function raiseReadinessItem(
       const itemId = raiseItemCheckedInTx(db, {
         program: OVERLORD_ITEM_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', title: r.text.title, why: r.text.why, how,
         options: null, neededBy, soonLabel: null, secretSlot: null,
+        // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; what the Overlord needs
+        // before it may start is a setup or a sign-in only the operator can give.
+        operatorClass: 'O4',
       }, at, 'ccrc', itemReach && ((id) => { reachInTx(db, 'item', id, itemReach({ title: r.text.title, neededBy })(id), at); }));
       const res = db.prepare('INSERT INTO overlord_readiness_items (item, key, itemId, raisedAt) VALUES (?, ?, ?, ?)')
         .run(r.item, r.key, itemId, at);

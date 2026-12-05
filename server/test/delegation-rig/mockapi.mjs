@@ -26,7 +26,9 @@
 //   `PreToolUse:<tool> hook additional context: ` (the reader contract in
 //   docs/superpowers/programs/overlord/mid-turn-mail-e-rig.md). A missing "match" means "main".
 // Response (one of): { "text" } | { "tool_use": { "name" | "nameAny": [...], "input", "id"? } }
-//   | { "blocks": [ {thinking}|{text}|{tool_use} ] } | { "status": 4xx|5xx, "headers"?, "body"? }
+//   | { "blocks": [ {thinking}|{text}|{tool_use}|{raw} ] } | { "status": 4xx|5xx, "headers"?, "body"? }
+//   ({raw}: one content block sent exactly as written, whole in its content_block_start with no delta, such as a
+//   server tool use and its search result; Overlord W2r PR 2's ov-researcher-search)
 //   plus optional "label", "hang_ms" (N<0 never answers), "headers", "usage", "stop_reason",
 //   "chunk_ms", "stall_ms", "repeat", and (W0) "pad": N filler characters appended to the text (lines of
 //   `w0 pad ` words), with "chunk_chars": the text delta size (default 12), so a run can grow a transcript to a
@@ -187,6 +189,7 @@ function contentBlocks(entry, offered) {
       return { type: 'tool_use', id: b.tool_use.id || `toolu_rig${String(toolSeq).padStart(6, '0')}`, name: toolName(b.tool_use, offered), input: b.tool_use.input || {} };
     }
     if (b.thinking !== undefined) return { type: 'thinking', thinking: b.thinking, signature: 'rigsig' };
+    if (b.raw !== undefined) return b.raw;   // W2r: a block sent as written (a server tool use, a search result)
     return { type: 'text', text: b.text ?? '' };
   });
 }
@@ -260,6 +263,8 @@ async function answer(res, req, entry) {
       ev('content_block_start', { index: i, content_block: { type: 'thinking', thinking: '', signature: '' } });
       for (const c of chunks(b.thinking)) { ev('content_block_delta', { index: i, delta: { type: 'thinking_delta', thinking: c } }); await afterDelta(); }
       ev('content_block_delta', { index: i, delta: { type: 'signature_delta', signature: 'rigsig' } });
+    } else if (b.type !== 'tool_use') {
+      ev('content_block_start', { index: i, content_block: b });   // a raw block arrives whole, with no delta
     } else {
       ev('content_block_start', { index: i, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } });
       for (const c of chunks(JSON.stringify(b.input), 20)) { ev('content_block_delta', { index: i, delta: { type: 'input_json_delta', partial_json: c } }); await afterDelta(); }

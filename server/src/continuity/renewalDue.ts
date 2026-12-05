@@ -78,6 +78,7 @@ export const RENEWAL_ROWS: Readonly<Record<FleetRole, readonly RenewalTrigger[]>
     'compaction-refused', 'class-changed', 'evaluation-due'],
   auditor: [],
   replay: [],
+  researcher: [],
   worker: [],
   reviewer: [],
   coordinator: ['operator', 'hard-cap', 'not-local', 'resumed-long',

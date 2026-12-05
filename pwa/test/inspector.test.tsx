@@ -5,8 +5,7 @@
 //   the column keeps the task strip at 1600 ............................... "…one instance per width"
 //   `useInspectorSession` reads the id from a prop the frame never passes .. "…nothing off a session route"
 //   the section ignores `tasksTouchedAt` (D-5372 lost at >=1600) ............ "…a stale plan is a plan left open"
-//   the model and effort doors named by their value alone .................. "…named by their field"
-//   the routing tail's nowrap rule removed from inspector.css ................ "…its rule is nowrap"
+//   the screen not handing the routing line's words to the Session chips .... "…hands the routing line's words…"
 //   "set effort" typed again in routingLine.ts or the header (C12 item 1) ... "…the header chip's, written once"
 //   the rail's strip handed the card section's clock, frozen (wave 223) ...... "the rail's Mail section (no fold) leaves the strip…"
 //   the idle clock's old tick on the render mail arrives in (wave 223) ....... "the first commit after mail arrives reads…"
@@ -19,14 +18,13 @@ import {
   MAIL_GATE_HELD_COUNT, MAIL_GATE_HELD_MS, TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem,
 } from '../../shared/api';
 import {
-  HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
+  HelpersSection, HistorySection, InspectorSections, MailSection, PrSection, TasksSection,
 } from '../src/inspector/InspectorSections';
+import { LaneMeter } from '../src/inspector/LaneMeter';
 import { FEWER_LABEL, OVERVIEW_ROWS, SEE_ALL_LABEL } from '../src/inspector/overviewWords';
 import { setSectionFolded } from '../src/inspector/sectionFold';
 import { navigate } from '../src/lib/router';
 import { clearScreenCache, laneModelsKey, put } from '../src/lib/screenCache';
-import { routeView } from '../src/session/routeView';
-import { routingLine } from '../src/session/routingLine';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { SkinSetProvider } from '../src/skins/frame';
 import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
@@ -114,21 +112,16 @@ describe('the inspector sections', () => {
     // From the fleet row.
     expect(section('pr').textContent).toContain('#123');
     expect(section('pr').querySelector("[data-command='session-pr']")).not.toBeNull();
-    expect(within(section('routing')).getByText('model-x')).toBeInTheDocument();
-    expect(within(section('routing')).getByText('high')).toBeInTheDocument();
-    expect(section('routing').querySelector("[data-command='session-model']")).not.toBeNull();
-    expect(section('routing').querySelector("[data-command='session-effort']")).not.toBeNull();
-    // The lane: one meter, the binding (7d) window, its name in mono.
-    expect(section('lane').querySelectorAll('.meter')).toHaveLength(1);
-    expect(section('lane').querySelector('.insp-lane-name')?.textContent).toBe('Lane A');
-    expect(section('lane').textContent).toContain('64%');
+    // Routing and Lane are no sections since wave 231 (spec §2.8): the card's Session section holds them.
+    expect(container.querySelector("[data-section='routing']")).toBeNull();
+    expect(container.querySelector("[data-section='lane']")).toBeNull();
     expect(section('history').querySelector("[data-command='open-history']")).not.toBeNull();
     unmount();
 
     // Off a session route, every section renders nothing; a route with a param of its own is not a session either.
     for (const p of ['/runs', '/settings/nope']) {
       goTo(p);
-      for (const S of [TasksSection, MailSection, PrSection, RoutingSection, LaneSection, HistorySection]) {
+      for (const S of [TasksSection, MailSection, PrSection, LaneMeter, HistorySection]) {
         const r = render(<S />);
         expect(r.container.innerHTML, `${p} ${S.name}`).toBe('');
         r.unmount();
@@ -188,33 +181,6 @@ describe('the inspector sections', () => {
     r.unmount();
   });
 
-  it('the model and effort doors are named by their field, not by their value alone', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    render(<RoutingSection />);
-    expect(screen.getByRole('button', { name: 'Model: model-x, change' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Effort: high, change' })).toBeInTheDocument();
-  });
-
-  it("an unread or inert door keeps its old name, and shows a word its name says", () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    const named = (name: string): void => {
-      const door = screen.getByRole('button', { name });
-      expect(name, door.textContent ?? '').toContain(door.textContent ?? '\u0000');
-    };
-    act(() => useFleetStore.setState({ sessions: [{ ...ROW, model: null, effort: null }] }));
-    let r = render(<RoutingSection />);
-    named('Model: not read yet, change');
-    named('Effort: set effort, change');
-    r.unmount();
-    act(() => useFleetStore.setState({
-      sessions: [{ ...ROW, route: { fields: { effort: 'max' }, degraded: null, inert: ['effort'], unreadable: [] } }],
-    }));
-    r = render(<RoutingSection />);
-    named('Effort: set by the lane, change');
-    r.unmount();
-  });
 });
 
 /** A session id the `seed()` never fills: its store holds no tasks and no mail. */
@@ -238,7 +204,10 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     });
     // A workspace row the PR sweep has not read at all carries no PR object (`FleetSession.pr` is nullable).
     const workspaceNullPr = { ...workspaceNoPr, pr: null };
-    for (const row of [workspaceNoPr, workspaceNullPr, mainCheckout]) {
+    // A branch with no commits past its base has no PR yet either: like `none`, it draws nothing (desktop polish wave 229,
+    // review fix round 1: the operator removed "Open PR" on purpose).
+    const workspaceNoCommits = { ...workspaceNoPr, pr: { ...workspaceNoPr.pr!, phase: 'no-commits' as const } };
+    for (const row of [workspaceNoPr, workspaceNullPr, workspaceNoCommits, mainCheckout]) {
       act(() => useFleetStore.setState({ sessions: [row] }));
       const { container, unmount } = render(<InspectorSections />);
       for (const id of ['tasks', 'mail', 'pr']) {
@@ -262,6 +231,68 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     expect(container.querySelector("[data-section='history']")).not.toBeNull();
   });
 
+  // Desktop polish wave 229, review fix round 1 (F3): the header's PR door, which drew every PR state, is gone, so a PR
+  // state with no number that the console has not read yet (`unchecked`) or could not read (`unknown`) is drawn here, as
+  // one row: the sheet's own words (with the reason and the retry time for a failed read) and its action, a door that
+  // opens the PR sheet, where Check now and Retry live. A failed read that kept its last number draws the cap as before.
+  describe('a PR with no number that is not read yet, or could not be read', () => {
+    const noNumber = (pr: Partial<NonNullable<FleetSession['pr']>>): FleetSession => fleetSession({
+      id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'calm-ridge', model: 'model-x',
+      effort: 'high',
+      pr: { phase: 'unchecked', number: null, url: null, title: null, checks: null, checkNames: null, ahead: 0,
+        reason: null, checkedAt: null, mergedAt: null, retryAt: null, ...pr } as never,
+    });
+    const prSection = (row: FleetSession): HTMLElement => {
+      stubWidth(1920);
+      goTo(`/s/${BARE}`);
+      act(() => useFleetStore.setState({ sessions: [row] }));
+      const { container } = render(<InspectorSections />);
+      const section = container.querySelector<HTMLElement>("[data-section='pr']");
+      expect(section, 'the PR section is drawn').not.toBeNull();
+      return section!;
+    };
+
+    it('not checked yet: one row, its words and a Check door that opens the PR sheet', () => {
+      const section = prSection(noNumber({ phase: 'unchecked' }));
+      const row = section.querySelector<HTMLElement>('.insp-pr')!;
+      expect(row.querySelector('.keycap--pr'), 'no numberless cap').toBeNull();
+      expect(row.querySelector('.insp-pr-words')?.textContent).toBe('Pull request: not checked yet.');
+      const door = within(row).getByRole('button', { name: 'Check' });
+      expect(door.getAttribute('data-command')).toBe('session-pr');
+      expect(door, 'the door is described by the words').toHaveAccessibleDescription('Pull request: not checked yet.');
+    });
+
+    it('a failed read: one row, its reason and retry time, and a Retry door that opens the PR sheet', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: 'rate-limit', retryAt: Date.now() + 12 * 60_000 }));
+      const row = section.querySelector<HTMLElement>('.insp-pr')!;
+      const words = row.querySelector('.insp-pr-words')?.textContent ?? '';
+      expect(words).toContain('GitHub is rate-limiting this token.');
+      expect(words).toMatch(/Retrying in 1[12]m\./);
+      const door = within(row).getByRole('button', { name: 'Retry' });
+      expect(door.getAttribute('data-command')).toBe('session-pr');
+      expect(door).toHaveAccessibleDescription(words);
+    });
+
+    it('a failed read whose reason was not kept still says so, with its Retry door', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: null }));
+      expect(section.querySelector('.insp-pr-words')?.textContent).toContain('the reason was not kept');
+      expect(within(section).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    it("the row's door is a 44 px target however short its word", () => {
+      const css = readFileSync(path.join(SRC, 'inspector/inspector.css'), 'utf8');
+      expect(css).toMatch(/\.insp-pr \.insp-link\s*\{[^}]*min-width:\s*var\(--tap-min\);/);
+      expect(css).toMatch(/\.insp-link\s*\{[^}]*min-height:\s*var\(--tap-min\);/);
+    });
+
+    it('a failed read that kept its last number draws the cap, as before, and no Retry row', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: 'offline', number: 77 }));
+      expect(section.querySelector('.keycap--pr')?.textContent).toContain('#77');
+      expect(section.querySelector('.insp-pr-words')).toBeNull();
+      expect(within(section).queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+  });
+
   it('History renders alone when nothing else has content', () => {
     stubWidth(1920);
     goTo(`/s/${BARE}`);
@@ -271,72 +302,89 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     expect(sectionIds(r.container)).toEqual(['history']);
     r.unmount();
 
-    // A main checkout with a row: what runs is content, so Routing joins History and nothing else does.
+    // A main checkout with a row: what runs is the card's Session section's since wave 231, so History stays alone.
     act(() => useFleetStore.setState({
       sessions: [fleetSession({ id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', model: 'model-x', effort: 'high' })],
       usage: [],
     }));
     r = render(<InspectorSections />);
-    expect(sectionIds(r.container)).toEqual(['routing', 'history']);
+    expect(sectionIds(r.container)).toEqual(['history']);
     r.unmount();
   });
 
-  it('the lane section renders only with a reading', () => {
+  // The Lane section's case, kept for its meter (wave 231: the Session section draws `LaneMeter` under the lane chip).
+  it('the lane meter draws only with a reading', () => {
     stubWidth(1920);
     goTo(`/s/${ID}`);
     // The last shape has a reading for this lane but no figure in either window, so no window binds (`bindingWindow`).
     const unmeasured = [{ ...USAGE, five: null, seven: null }];
     for (const usage of [null, [{ ...USAGE, wrapper: 'lane-b' }], [], unmeasured] as (AccountUsage[] | null)[]) {
       act(() => useFleetStore.setState({ usage }));
-      const r = render(<LaneSection />);
-      expect(r.container.querySelector("[data-section='lane']"), JSON.stringify(usage)).toBeNull();
-      expect(r.container.textContent).not.toMatch(/not read yet|No usage/i);
+      const r = render(<LaneMeter />);
+      expect(r.container.innerHTML, JSON.stringify(usage)).toBe('');
       r.unmount();
     }
-    // A session whose row is not read yet has no lane to name.
+    act(() => useFleetStore.setState({ usage: [USAGE] }));
+    let r = render(<LaneMeter />);
+    // One meter, the binding (7d) window.
+    expect(r.container.querySelectorAll('.meter')).toHaveLength(1);
+    expect(r.container.textContent).toContain('64%');
+    r.unmount();
+    // A session whose row is not read yet has no lane to read.
     act(() => useFleetStore.setState({ sessions: [], usage: [USAGE] }));
-    const r = render(<LaneSection />);
+    r = render(<LaneMeter />);
     expect(r.container.innerHTML).toBe('');
     r.unmount();
   });
 
-  it('the routing section is one line that says what runs', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    const routed = (live: string, fields: NonNullable<FleetSession['route']>['fields']): FleetSession => ({
-      ...ROW, model: live, route: { fields, degraded: null, inert: [], unreadable: [] },
+  // Wave 231 (spec §2.8): the Routing section is gone; the session screen hands the routing line's `chipMarks` to the
+  // header's view, so the card's Session chips say what the section said. RED FIRST: the screen not passing them on, or the
+  // roster row not reaching the line (a managed Codex lane names its class by its own list, D-8686), reds here.
+  const sessionChips = (): HTMLElement => {
+    const store = createSessionStore(ID, {
+      makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close() {} }) as unknown as WebSocket,
+      api: { prompt: async () => {} },
     });
-    const line = (): HTMLElement => {
-      const { container } = render(<RoutingSection />);
-      const el = container.querySelector<HTMLElement>('.insp-routing-row');
-      expect(el).not.toBeNull();
-      return el!;
-    };
+    // jsdom lays nothing out: the session pane's mount read is stood in for, wide enough for the card's column.
+    const pane = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('session-pane') ? 1400 : 0;
+    });
+    const r = render(<SkinSetProvider set={REFINED_SET}><SessionScreen id={ID} store={store} /></SkinSetProvider>);
+    pane.mockRestore();
+    const section = r.container.querySelector<HTMLElement>("[data-section='session']");
+    expect(section, 'the card\'s Session section').not.toBeNull();
+    return section!;
+  };
 
-    let el = line();
-    expect(el.textContent).toBe('Runs model-x on Lane A · effort high');
-    expect(el.querySelector("[data-command='session-model']")).not.toBeNull();
-    expect(el.querySelector("[data-command='session-effort']")).not.toBeNull();
-    cleanup();
-
+  it("the session screen hands the routing line's words to the Session chips: an ask, only where it can be measured", () => {
+    stubWidth(1440);
+    goTo(`/s/${ID}`);
     // A class asked for, and the roster entry carries no provider: not measurable, so nothing is asked or queued.
-    act(() => useFleetStore.setState({ sessions: [routed('Sonnet 5', { class: 'opus' })] }));
-    el = line();
-    expect(el.textContent).not.toMatch(/asked|queued/);
+    act(() => useFleetStore.setState({
+      sessions: [{ ...ROW, model: 'Sonnet 5', route: { fields: { class: 'opus' }, degraded: null, inert: [], unreadable: [] } }],
+    }));
+    let s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")).toBeNull();
     cleanup();
-
-    // The same ask on a lane known to be Anthropic's: asked, in the header's pending style.
+    // The same ask on a lane known to be Anthropic's: asked, on the model chip's pending mark.
     act(() => useFleetStore.setState({
       roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true, provider: 'anthropic' } as never],
     }));
-    el = line();
-    expect(el.textContent).toMatch(/ · asked Opus class$/);
-    // The pill holds the asked words only: the separator is plain text beside it, so the pill never wraps it.
-    expect(el.querySelector('.route-queued')?.textContent).toBe('asked Opus class');
+    s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('asked Opus class');
+    // The Routing section's door names ride the chip's accessible name, with the mark's words.
+    expect(s.querySelector("[data-command='session-model']")?.getAttribute('aria-label')).toMatch(/^Model: .*, asked Opus class, change$/);
+    cleanup();
+    // An inert effort: the effort chip's mark says the lane sets it.
+    act(() => useFleetStore.setState({
+      sessions: [{ ...ROW, route: { fields: { effort: 'max' }, degraded: null, inert: ['effort'], unreadable: [] } }],
+    }));
+    s = sessionChips();
+    expect(s.querySelector("[data-command='session-effort'] .route-queued")?.textContent).toBe('set by the lane');
   });
 
-  it('the routing section passes the roster row on: a managed Codex lane asks its class by its own list (D-8686)', () => {
-    stubWidth(1920);
+  it('the session screen passes the roster row on: a managed Codex lane asks its class by its own list (D-8686)', () => {
+    stubWidth(1440);
     goTo(`/s/${ID}`);
     // `lane-b` is a neutral second Codex lane; the lane's read is seeded where `useLaneModels` finds it at once.
     put(laneModelsKey('lane-b'), {
@@ -359,74 +407,8 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
         telemetry: 'codex',
       } as never],
     }));
-    const { container } = render(<RoutingSection />);
-    expect(container.querySelector('.route-queued')?.textContent).toBe('asked Gamma 6.1');
-  });
-
-  it('the routing line reads exactly the sentence, whichever parts it carries', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    act(() => useFleetStore.setState({
-      roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true, provider: 'anthropic' } as never],
-    }));
-    const route = (over: Partial<NonNullable<FleetSession['route']>>): FleetSession['route'] =>
-      ({ fields: {}, degraded: null, inert: [], unreadable: [], ...over });
-    const cases: [string, Partial<FleetSession>, string][] = [
-      ['an asked class', { model: 'Sonnet 5', route: route({ fields: { class: 'opus' } }) }, ' · asked Opus class'],
-      ['an asked effort', { route: route({ fields: { effort: 'max' } }) }, ' · asked effort max'],
-      ['an inert class', { route: route({ fields: { class: 'opus' }, inert: ['class'] }) }, ' · model set by the lane'],
-      ['an unreadable field', { route: route({ unreadable: ['effort'] }) }, ' · routing could not be read'],
-      ['no model yet', { model: null }, 'Runs a model not read yet on Lane A'],
-      ['no effort yet', { effort: null }, ' · set effort'],
-      ['ultracode', { effort: 'xhigh', ultracode: true }, ' · effort ultracode'],
-      ['an inert effort', { route: route({ fields: { effort: 'max' }, inert: ['effort'] }) }, ' · effort set by the lane'],
-    ];
-    for (const [name, over, expected] of cases) {
-      const row: FleetSession = { ...ROW, ...over };
-      act(() => useFleetStore.setState({ sessions: [row] }));
-      const { container, unmount } = render(<RoutingSection />);
-      const el = container.querySelector<HTMLElement>('.insp-routing-row')!;
-      const sentence = routingLine(row, routeView(row, row.wrapper, undefined, 'anthropic', null), 'Lane A', null).sentence;
-      // The shape really carries its part, and the component prints the sentence and nothing else.
-      expect(sentence, name).toContain(expected);
-      expect(el.textContent, name).toBe(sentence);
-      // The separator travels with what follows it, so a narrow rail never ends a line on a lone "·": the effort door,
-      // each ask and each note sit in a tail that opens on " · ", and no "·" stands outside a tail.
-      const pieces = el.querySelectorAll("[data-command='session-effort'], .route-queued, .insp-note");
-      expect(pieces.length, name).toBeGreaterThan(0);
-      for (const piece of pieces) {
-        const tail = piece.parentElement;
-        expect(tail?.classList.contains('insp-routing-tail'), `${name}: ${piece.textContent}`).toBe(true);
-        expect(tail?.textContent?.startsWith(' · '), `${name}: ${tail?.textContent}`).toBe(true);
-      }
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) {
-        if (!t.textContent?.includes('·')) continue;
-        expect(t.parentElement?.classList.contains('insp-routing-tail'), `${name}: lone '${t.textContent}'`).toBe(true);
-      }
-      // Two tails in a row would hold no break between them, so each tail opens on a break opportunity.
-      for (const tail of el.querySelectorAll('.insp-routing-tail')) {
-        expect(tail.previousSibling?.nodeName, `${name}: ${tail.textContent}`).toBe('WBR');
-      }
-      unmount();
-    }
-
-    // An inert effort on an ultracode pane draws a plain door, not the accent one around 'set by the lane'.
-    const inertUltra: FleetSession = {
-      ...ROW, effort: 'xhigh', ultracode: true, route: route({ fields: { effort: 'max' }, inert: ['effort'] }),
-    };
-    act(() => useFleetStore.setState({ sessions: [inertUltra] }));
-    const r = render(<RoutingSection />);
-    const door = r.container.querySelector<HTMLElement>("[data-command='session-effort']")!;
-    expect(door.textContent).toBe('set by the lane');
-    expect(door.className).not.toContain('ultra');
-    r.unmount();
-  });
-
-  // The markup keeps each "·" with what follows; the stylesheet is what makes that tail unbreakable.
-  it('a routing tail never breaks inside itself: its rule is nowrap', () => {
-    const css = readFileSync(path.join(SRC, 'inspector/inspector.css'), 'utf8');
-    expect(css).toMatch(/\.insp-routing-tail\s*\{[^}]*white-space:\s*nowrap;/);
+    const s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('asked Gamma 6.1');
   });
 
   it("the effort door's word before the pane reports one is the header chip's, written once", () => {
@@ -493,7 +475,7 @@ describe('the strips beside the overview card', () => {
 //   Helpers' finished rows sliced, or counted out ........................... "…Helpers slices its running rows only"
 //   the fold or the count reaching the rail ................................. "…the rail's section at the same rows"
 describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A1)", () => {
-  const SEVEN: TaskItem[] = Array.from({ length: 7 }, (_, i) => task(`t${i}`, `step ${i}`, 'pending'));
+  const SEVEN: TaskItem[] = Array.from({ length: 7 }, (_, i) => task(String(i + 1), `step ${i}`, 'pending'));
   const SEVEN_MAIL: MailSummary[] = Array.from({ length: 7 }, (_, i) => ({
     ...MAIL[0]!, id: 100 + i, deliveryId: 100 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
   }));
@@ -509,35 +491,65 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     goTo(`/s/${ID}`);
   });
 
-  it('a section carries its count in the heading a reader hears', () => {
+  it('a section carries its count in the heading a reader hears: Tasks with none running, the done count over the total', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     render(<TasksSection fold />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 7' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 0 / 7' })).toBeInTheDocument();
   });
 
-  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then See all, which opens them all, and Show fewer', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
+  // TASKS FOLLOW THE WORK (wave 231, spec §2.8). RED FIRST, and what each case catches:
+  //   the card's first four rows kept (the old cut) ............................ "…50 tasks, task 25 running…"
+  //   the window read in the status order, so nothing stands before the running one … "…50 tasks, task 25 running…"
+  //   a gap row missing, or not read with its count ............................... "…50 tasks, task 25 running…"
+  //   the pill still the total ..................................................... "…the pill reads its place"
+  //   See all not opening every task, or opening them in another order ............ "…See all opens all fifty…"
+  const FIFTY: TaskItem[] = Array.from({ length: 50 }, (_, i) => task(
+    String(i + 1), `step ${i + 1}`, i < 24 ? 'completed' : i === 24 ? 'in_progress' : 'pending',
+  ));
+  /** The rows as drawn: a task by its subject, a gap row as `…`. */
+  const rows = (c: HTMLElement): string[] => [...c.querySelectorAll('.insp-tasks > li')].map((li) => (
+    li.classList.contains('insp-task-gap') ? (li.querySelector('[aria-hidden="true"]')?.textContent ?? '?') : li.querySelector('.insp-task-subject')?.textContent ?? '?'
+  ));
+
+  it('50 tasks, task 25 running: 22 to 27, in the list\'s number order, with a gap row each side, each read with its count', () => {
+    // Handed in the status order the strip draws, so a window read in that order would put the running task first.
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: [...FIFTY].reverse() }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(rows(container)).toEqual(['…', 'step 22', 'step 23', 'step 24', 'step 25', 'step 26', 'step 27', '…']);
+    const gaps = [...container.querySelectorAll<HTMLElement>('.insp-task-gap')];
+    expect(gaps.map((g) => g.querySelector('.sr-only')?.textContent)).toEqual(['21 more tasks', '23 more tasks']);
+    expect(gaps.map((g) => g.title)).toEqual(['21 more tasks', '23 more tasks']);
+    expect(container.querySelector('.insp-task[data-status="in_progress"] .insp-task-subject')?.textContent).toBe('step 25');
+  });
+
+  it('the pill reads its place: "25 / 50" while task 25 runs', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: FIFTY }));
+    render(<TasksSection fold />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 25 / 50' })).toBeInTheDocument();
+  });
+
+  it('See all opens all fifty, in the number order, with no gap row, and Show fewer folds back to the window', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: FIFTY }));
+    const { container } = render(<TasksSection fold />);
     const more = screen.getByRole('button', { name: SEE_ALL_LABEL });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     const list = container.querySelector('.insp-tasks')!;
     expect(list.id).not.toBe('');
     expect(more).toHaveAttribute('aria-controls', list.id);
     fireEvent.click(more);
-    expect(subjects(container)).toHaveLength(7);
+    expect(rows(container)).toEqual(FIFTY.map((t) => t.subject));
     const fewer = screen.getByRole('button', { name: FEWER_LABEL });
     expect(fewer).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(fewer);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(subjects(container)).toHaveLength(6);
   });
 
-  it('at OVERVIEW_ROWS or fewer the card draws every row and no fold', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, OVERVIEW_ROWS) }));
+  it('six or fewer: the card draws every row, no gap and no fold', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(subjects(container)).toHaveLength(6);
     expect(container.querySelector('.insp-more')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
+    expect(container.querySelector('.insp-task-gap')).toBeNull();
   });
 
   // Wave B, B0 (review 4450 F1, the coordinator's ruling), kept in wave H as the departure `card-mail-unsliced`: the
@@ -710,14 +722,14 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(plain.querySelector('.insp-task-detail')!.classList.contains('sr-only')).toBe(false);
   });
 
-  it('a list of six shows four and See all, which opens six and Show fewer', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
+  it('a list of seven shows six and See all, which opens seven and Show fewer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(4);
-    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
     expect(subjects(container)).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+    expect(subjects(container)).toHaveLength(7);
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
-    expect(subjects(container)).toHaveLength(4);
+    expect(subjects(container)).toHaveLength(6);
   });
 
   it('Helpers rows are one line in the card: line 2 visually hidden but read, the whole row in its title', () => {

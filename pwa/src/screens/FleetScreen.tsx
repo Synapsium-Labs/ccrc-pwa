@@ -234,6 +234,16 @@ export function FleetScreen({
   // neither while that list is drawn. A part fact, never a skin name. With no list drawn yet (loading, or the first-run
   // panel) the head keeps the readout.
   const listHead = FleetList !== null && !runsLine && sessions.length > 0;
+  // THE COLUMN'S TOP ON TWO LINES AT A DESK (desktop polish wave 227; spec 2026-12-01 §3.1, R2-A). It was five loose rows:
+  // the count, the runs line, the chooser's own line (wave 182), the bucket counts, and their gaps. Where the runs line is
+  // drawn at a desk over a populated list of the shared cards (the bucket counts are theirs), the count opens the runs line (the door and New project beside it) and the
+  // chooser opens the bucket counts' line (`BucketBar`'s `lead`), so the top is those two lines. Nothing is dropped: the
+  // first-run panel and the loading list draw no counts, so there the chooser keeps its own line, and the phone keeps its
+  // head's count and its one runs line (the chooser on it) as before. On that runs line New project is its "+" icon,
+  // named and titled "New project" (the coordinator's ruling on a busy fleet's top): with its words, a busy fleet's count,
+  // door and New project need about 412 px of the 287 px column. A busy fleet still wraps the line and the chips, never
+  // overlapping and never cutting a word.
+  const deskTop = runsLine && desk && sessions.length > 0 && FleetList === null;
 
   // Task 4: which card each run belongs on — the card its WORKER renders on —
   // is decided with every row's card by `fleetTree` (D-5527), from the whole
@@ -244,7 +254,7 @@ export function FleetScreen({
     <section id={FLEET_ID} aria-label="Fleet" className="fleet" data-conn={conn} tabIndex={-1}>
       {Head !== null ? <Head /> : (
         <FleetHead
-          countLine={headCount && sessions.length > 0 ? countLine : null}
+          countLine={headCount && sessions.length > 0 && !deskTop ? countLine : null}
           poolLag={listHead ? null : poolLag}
           chrome={headChrome}
         />
@@ -300,6 +310,7 @@ export function FleetScreen({
           drawn (every width but Instrument's desk, `runsLine`). */}
       {runsLine && (
         <div className="fleet-runs-line">
+          {deskTop && headCount && <span className="fleet-count">{countLine}</span>}
           <BareRow
             className="fleet-runs-row"
             aria-label={`Runs · ${runsLabel}`}
@@ -310,13 +321,14 @@ export function FleetScreen({
           {!desk && <ClassChooser />}
           {/* The New project door rides this line where there is a list to add to (`NewProjectDoor`); the first-run
               panel has its own. */}
-          {sessions.length > 0 && <NewProjectDoor inline onNewProject={flows.openAddProject} />}
+          {sessions.length > 0 && <NewProjectDoor inline icon={deskTop} onNewProject={flows.openAddProject} />}
         </div>
       )}
-      {/* At a desk the chooser has a line of its own under the runs line (desktop polish wave 182, the coordinator's ruling
-          A, as in Instrument's Project mode): the door, the chooser and New project do not fit the desk column's one line,
-          and the door's words are never squeezed. The column's own gap spaces it; the phone keeps its one line. */}
-      {runsLine && desk && <div className="fleet-chooser-line flex min-w-0"><ClassChooser /></div>}
+      {/* At a desk the chooser is not on the runs line (desktop polish wave 182, the coordinator's ruling A): the door, the
+          chooser and New project do not fit the desk column's one line, and the door's words are never squeezed. Over a
+          populated list it opens the bucket counts' line below (`deskTop`, wave 227); with no counts drawn (the first-run
+          panel, the loading list) it keeps a line of its own, which the column's own gap spaces. */}
+      {runsLine && desk && !deskTop && <div className="fleet-chooser-line flex min-w-0"><ClassChooser /></div>}
 
       {/* Build 9's contested-files signal (D12 ruling 3) — renders itself or
           nothing, so it mounts unconditionally, the AccountsStrip rule. */}
@@ -358,7 +370,14 @@ export function FleetScreen({
           {/* Where no runs line carries the New project door and no skin list heads itself (a bare screen), a row of its own
               heads the list; a skin's list carries it on its own first row (`listHead`, wave 182). */}
           {!runsLine && !listHead && <NewProjectDoor inline={false} onNewProject={flows.openAddProject} />}
-          {FleetList === null && <BucketBar sessions={sessions} acks={acks} ackAll={ackAll} />}
+          {FleetList === null && (
+            <BucketBar
+              sessions={sessions} acks={acks} ackAll={ackAll}
+              // The trigger keeps the button's tap floor (44), as tall as the select it replaced: this line's skins draw
+              // `--row-h` as a list row's 52 (tokens.css), so `rowHeight` is Instrument's alone (`FleetTable`).
+              {...(deskTop ? { lead: <ClassChooser /> } : {})}
+            />
+          )}
 
           {/* The list itself: the skin's own (Instrument's status-grouped table, W2 Task S10, D-5473), or the shared
               project cards (`FleetCards`), which that table also places in its project mode. */}

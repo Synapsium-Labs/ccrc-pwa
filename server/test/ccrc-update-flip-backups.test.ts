@@ -1654,8 +1654,9 @@ describe('ccrc backup and update: the coordination snapshot callers (delegation 
     const pairs = sourcedCcrc(home, '_upd_backup_pairs');
     expect(pairs.code, pairs.stderr).toBe(0);
     const names = pairs.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')[2]);
-    const at = ['ccd-shared-redact.mjs', 'ccd-shared-redact-cli.mjs', 'ccd-door-process.mjs', 'ccd-lib-disk-retention.sh', 'ccd-body'].map((n) => names.indexOf(n));
-    expect(at.every((i) => i >= 0), `the listing names all five: ${JSON.stringify(names)}`).toBe(true);
+    // The name decider (rebrand phase 3, install-decider-beside-body) is listed before the body it sits beside.
+    const at = ['ccd-shared-redact.mjs', 'ccd-shared-redact-cli.mjs', 'ccd-door-process.mjs', 'ccd-lib-disk-retention.sh', 'ccd-second-names', 'ccd-body'].map((n) => names.indexOf(n));
+    expect(at.every((i) => i >= 0), `the listing names all six: ${JSON.stringify(names)}`).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 

@@ -188,6 +188,10 @@ export const LEDGER_ROUTE_REFUSALS = {
   // stands (`pair-changed`, with the standing episode or null), the standing pair is not a goal conflict this build can rule,
   // or the standing row could not be read (`pair-unreadable`: unread is never "no pair", nor "cannot be ruled").
   pairChanged: 'pair-changed', pairNotRulable: 'pair-not-rulable', pairUnreadable: 'pair-unreadable',
+  // Switch items (overlord wave 311): a raise whose Shadow lanes row already reads the target (`lane-already`), a raise for a
+  // row an open switch item already names (`switch-item-open`), and an actor the act's decider does not entrust
+  // (`actor-not-entrusted`; only the account-gated operator today).
+  laneAlready: 'lane-already', switchItemOpen: 'switch-item-open', actorNotEntrusted: 'actor-not-entrusted',
 } as const;
 export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LEDGER_ROUTE_REFUSALS];
 
@@ -290,6 +294,10 @@ export const OVERLORD_REFUSALS = {
   'overlord-body-alive': 409,
   // Rebind: an attempt is pending on the designation's one slot (designation B; the designation plan, question 9). 409.
   'overlord-attempt-pending': 409,
+  // The start consent's Try again (auto-start PR 1): the consent is off. 409, a state of the world.
+  'consent-off': 409,
+  // The start consent's Try again (auto-start PR 1, D-9289): the consent is not confirmed, never or held by a foreign boot. 409.
+  'consent-unconfirmed': 409,
   // Designate, rebind and the account set's Settings row: fewer than two accounts (designation A and C). 409.
   'overlord-single-account': 409,
   // Designate and rebind: a property of the sandbox check failed (sandbox B). 409.
@@ -419,6 +427,9 @@ export const DOC_COMMENT_REFUSALS = {
   // SC3 (spec §7, §10): the coordinator's doors answer one word for a comment that is missing, of another programme, or of one
   // the caller no longer leads; an answer after another one, and a Notify of a comment already Read, are states.
   'comment-not-yours': 404, 'already-answered': 409, 'not-queued': 409,
+  // Programme documents (spec 2026-12-03 section 3.3): a section whose `takesComments` is false (programme ledgers and task
+  // notes) takes no comment, at the destination read and at the send alike.
+  'section-no-comments': 400,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
@@ -428,11 +439,28 @@ export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 export const FRAMES_READ_REFUSALS = { 'bad-build': 400, 'bad-frame': 400, 'no-text': 404, 'unreadable': 503 } as const;
 export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 
+/** The class an item raise and an ask release state (collaboration spec 2026-12-01 §4.5): a missing class while the
+ *  `ask-class` Shadow lanes row is live, a class outside the list, a not-an-ask code (with its own text in the detail), and
+ *  O8 or O7 without its proof. Decided by `server/src/coord/askClass.ts`. CHOSEN, not measured: 400 for each, a body the
+ *  coordinator can fix, as `bad-request`. */
+export const ASK_CLASS_REFUSALS = {
+  'class-required': 400, 'bad-class': 400, 'not-an-ask': 400, 'needs-reservation': 400, 'needs-reason': 400,
+} as const;
+export type AskClassRefusal = keyof typeof ASK_CLASS_REFUSALS;
+
 /** The Flows doors' own word (Flows wave 2, D-9211): `DELETE /api/flows/:id` on a flow a programme pins, refused with
  *  "pinned by N programmes" and nothing deleted. CHOSEN, not measured: 409, a state that exists and is not this caller's to
  *  change. Its own word, not `conflict`, which the same doors answer for a document that breaks the flow rules. */
 export const FLOW_DOOR_REFUSALS = { 'flow-pinned': 409 } as const;
 export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
+
+/** The name pool's own words (delegated rulings PR 13; design 2026-12-02 section 6.1), each with its one status, spread into
+ *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). They are the pool's, not the gate's, so they stay out of spec Table 11.6
+ *  (slug name-pool-words-outside-table-11-6). CHOSEN, not measured: 409 for an ask that is not open (none, answered, expired or
+ *  of the other character) and for a used mark naming a pool row the face door does not hold, each a state of the world; 429
+ *  for the second batch of a character within the hour, a rate. A batch longer than an ask allows reuses `too-many` (429). */
+export const NAME_POOL_REFUSALS = { 'not-asked': 409, 'pool-ceiling': 429, 'unknown-pool-name': 409 } as const;
+export type NamePoolRefusal = keyof typeof NAME_POOL_REFUSALS;
 
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
@@ -482,8 +510,13 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | TestboxAdminRouteRefusal
   // The box frames read (Desktop polish wave 187): its four words, each with its status in `FRAMES_READ_REFUSALS`.
   | FramesReadRefusal
+  // The class on an item raise and an ask release (collaboration spec §4.5): five words, with their status in `ASK_CLASS_REFUSALS`.
+  | AskClassRefusal
   // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
   | FlowDoorRefusal
+  // The name pool's doors and the face door's used mark (delegated rulings PR 13): their three words, each with its status in
+  // `NAME_POOL_REFUSALS`.
+  | NamePoolRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -822,6 +855,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // it is 409, not the 503 of a read that may work on a retry.
   [LEDGER_ROUTE_REFUSALS.pairChanged]: 409, [LEDGER_ROUTE_REFUSALS.pairNotRulable]: 409,
   [LEDGER_ROUTE_REFUSALS.pairUnreadable]: 409,
+  // Switch items (overlord wave 311): CHOSEN, not measured. 409 for the two raise refusals, as `lane-gated`: the row or the item
+  // is there, in a state this raise does not fit; 403 for an actor the act does not entrust, as `sign-in-unarmed`.
+  [LEDGER_ROUTE_REFUSALS.laneAlready]: 409, [LEDGER_ROUTE_REFUSALS.switchItemOpen]: 409,
+  [LEDGER_ROUTE_REFUSALS.actorNotEntrusted]: 403,
   // The Linear proxy (#1444, spec §6.8): CHOSEN, not measured — new words, the statuses the spec's table gives them. 400
   // for a body or query field the caller can fix; 404 for a team, a workspace or a name no slot or directory holds; 409
   // for a call that names more than one, or names an issue that now lives in another team; 403 for the policy point's
@@ -851,7 +888,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // Programme work map WM1 (D-8727): evidence that does not verify is a refusal of a state that exists.
   'evidence-unverified': 409,
   ...FRAMES_READ_REFUSALS,
+  ...ASK_CLASS_REFUSALS,
   ...FLOW_DOOR_REFUSALS,
+  // The name pool (delegated rulings PR 13): CHOSEN, not measured, each status declared once in `NAME_POOL_REFUSALS`.
+  ...NAME_POOL_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

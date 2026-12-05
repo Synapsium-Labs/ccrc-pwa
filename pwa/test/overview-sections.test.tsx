@@ -63,12 +63,14 @@ const childRun = (coordinator: string | null = 'programme coordinator'): ChildRu
 
 /** The header's own view, as the session screen builds it, from the facts the fleet card reads. */
 function viewOf(input: FactInput | null, over: { repo?: string | null; programme?: { slug: string; title: string } | null;
-  session?: FleetSession | null } = {}): SessionHeaderView {
+  session?: FleetSession | null; marks?: { model: string | null; effort: string | null }; queuedField?: 'class' | 'effort' | null;
+} = {}): SessionHeaderView {
   const facts = input === null ? null : sessionFacts(input);
   const session = over.session !== undefined ? over.session : (input?.session ?? null);
   return sessionHeaderView({
     session, status: session?.status ?? null, statusUpdatedAt: null, facts, now: NOW, finePointer: true,
-    repo: over.repo ?? null, programme: over.programme ?? null,
+    repo: over.repo ?? null, programme: over.programme ?? null, queuedField: over.queuedField ?? null,
+    ...(over.marks === undefined ? {} : { marks: over.marks }),
     fallback: { title: 'ws-a', crumb: 'project-a', wrapper: 'lane-a' },
   });
 }
@@ -162,8 +164,8 @@ describe('the Session section (A3)', () => {
       restart: { kind: 'restart', text: 'restarted', title: 'restarted', cause: 'unknown' as never },
       repo: { kind: 'repo', text: 'org-a/repo-a' },
       archived: { kind: 'archived', text: 'archived', parts: ['archived'] },
-      model: { kind: 'model', text: 'model-x', queued: false },
-      effort: { kind: 'effort', text: 'high', ultra: false, queued: false },
+      model: { kind: 'model', text: 'model-x', queued: false, mark: null },
+      effort: { kind: 'effort', text: 'high', ultra: false, queued: false, mark: null },
       branch: { kind: 'branch', text: 'ws/ws-a' },
     };
     // The list is the table's, in the fact chips' order, and every sample kind is in it.
@@ -185,10 +187,67 @@ describe('the Session section (A3)', () => {
     const detailsOnly = render(<SessionSection view={detailsAlone} />);
     expect(detailsOnly.container.querySelector('[data-section="session"] .chat-facts')).not.toBeNull();
     detailsOnly.unmount();
-    const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
+    const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);
     expect(container.innerHTML).toBe('');
+  });
+
+  // Wave 231 (spec §2.8): the Lane section is gone, and its meter is drawn here, under the lane chip, through the accounts'
+  // own meter row. RED FIRST: no meter in Session, a copy of the row, or a meter drawn over no reading reds here.
+  it("draws the lane's meter under the lane chip, through the accounts' meter row, and none without a reading", () => {
+    const SID = 'lane-a-project-a-ws-a';
+    act(() => navigate(`/s/${SID}`));
+    act(() => useFleetStore.setState({
+      sessions: [row()],
+      usage: [{ wrapper: 'lane-a', five: 12, seven: 64, ts: null, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false,
+        sevenRolledOver: false, disabled: false, authDead: false } as never],
+      roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true } as never],
+    }));
+    const view = viewOf({ session: row(), now: NOW });
+    const { container, unmount } = render(<SessionSection view={view} />);
+    const section = container.querySelector<HTMLElement>('[data-section="session"]')!;
+    const meter = section.querySelector<HTMLElement>('.insp-lane-meter > .acct-row')!;
+    expect(meter, 'the meter row').not.toBeNull();
+    // The binding window, the fuller of the two: the week at 64%.
+    expect(meter.querySelector('.acct-win')?.textContent).toBe('7d');
+    expect(visible(meter)).toContain('64%');
+    // Under the chips: the chips' row first, the meter after it, then the details.
+    const chips = section.querySelector('.insp-session-chips')!;
+    expect(chips, 'the chips row').not.toBeNull();
+    expect(chips.compareDocumentPosition(meter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips.querySelector('.chip')?.textContent).toContain('lane-a');
+    unmount();
+    act(() => useFleetStore.setState({ usage: null }));
+    const bare = render(<SessionSection view={view} />);
+    expect(bare.container.querySelector('.acct-row'), 'no reading, no meter').toBeNull();
+    expect(bare.container.querySelector('[data-section="session"]'), 'the section still draws').not.toBeNull();
+  });
+
+  // Wave 231 (spec §2.8): the Routing section is gone; the words for a model or effort asked and not read back yet ride the
+  // chips' own pending mark. RED FIRST: the mark saying "queued" over a known ask, or only one field marked, reds here.
+  it("the routing record's words ride the model and effort chips' pending mark; the local write's mark still says queued", () => {
+    const asked = viewOf({ session: row(), now: NOW }, { marks: { model: 'asked Opus class', effort: 'asked effort max' } });
+    const { container, unmount } = render(<SessionSection view={asked} />);
+    const model = container.querySelector<HTMLElement>("[data-command='session-model']")!;
+    const effort = container.querySelector<HTMLElement>("[data-command='session-effort']")!;
+    expect(model.querySelector('.route-queued')?.textContent).toBe('asked Opus class');
+    expect(effort.querySelector('.route-queued')?.textContent).toBe('asked effort max');
+    // Named by their field, as the Routing section's doors were, with the mark's words before "change".
+    expect(model).toHaveAccessibleName('Model: model-x, asked Opus class, change');
+    expect(effort).toHaveAccessibleName('Effort: high, asked effort max, change');
+    unmount();
+    const local = viewOf({ session: row(), now: NOW }, { queuedField: 'effort' });
+    const plain = render(<SessionSection view={local} />);
+    expect(plain.container.querySelector("[data-command='session-effort'] .route-queued")?.textContent).toBe('queued');
+    expect(plain.container.querySelector("[data-command='session-model'] .route-queued")).toBeNull();
+    expect(plain.container.querySelector("[data-command='session-model']")).toHaveAccessibleName('Model: model-x, change');
+    plain.unmount();
+    // The Routing section's two notes ride the same mark: a field the lane sets, a read that failed.
+    const notes = viewOf({ session: row(), now: NOW }, { marks: { model: 'model set by the lane', effort: 'routing could not be read' } });
+    const n = render(<SessionSection view={notes} />);
+    expect(n.container.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('model set by the lane');
+    expect(n.container.querySelector("[data-command='session-effort'] .route-queued")?.textContent).toBe('routing could not be read');
   });
 });
 
@@ -323,12 +382,15 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
     });
     const view = viewOf({ session: PR_ROW, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
     const { container } = render(<OverviewSections view={view} landingSlot={LANDING} />);
+    // Wave 231 (spec §2.8): no Routing and no Lane section; the lane's meter is the Session section's.
     expect(sectionIds(container)).toEqual([
-      'overview', 'session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers', 'routing', 'lane',
+      'overview', 'session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers',
     ]);
+    expect(container.querySelector('[data-section="session"] .acct-row'), 'the lane meter, in Session').not.toBeNull();
     // The list sections are the card's: each carries its count.
-    for (const [id, n] of [['tasks', 1], ['mail', 1], ['helpers', 1]] as const) {
-      expect(container.querySelector(`[data-section="${id}"] .insp-count`)?.textContent, id).toBe(String(n));
+    // Tasks' pill reads the running task's place over the total (wave 231).
+    for (const [id, n] of [['tasks', '1 / 1'], ['mail', '1'], ['helpers', '1']] as const) {
+      expect(container.querySelector(`[data-section="${id}"] .insp-count`)?.textContent, id).toBe(n);
     }
     // History is a door of the Overview section, never a section of its own.
     expect(container.querySelector('[data-section="history"]')).toBeNull();
@@ -378,13 +440,13 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
     return folded;
   };
 
-  it('the defaults: Mail, Helpers, Routing and Lane folded, the rest open; the Overview section has no fold', () => {
+  it('the defaults: Mail and Helpers folded, the rest open; the Overview section has no fold', () => {
     const c = fullCard();
     const folds = Object.fromEntries(
-      ['session', 'programme', 'pr', 'tasks', 'mail', 'helpers', 'routing', 'lane'].map((id) => [id, isFolded(c, id)]),
+      ['session', 'programme', 'pr', 'tasks', 'mail', 'helpers'].map((id) => [id, isFolded(c, id)]),
     );
     expect(folds).toEqual({
-      session: false, programme: false, pr: false, tasks: false, mail: true, helpers: true, routing: true, lane: true,
+      session: false, programme: false, pr: false, tasks: false, mail: true, helpers: true,
     });
     const overview = section(c, 'overview');
     expect(overview.querySelector('h2 button')).toBeNull();

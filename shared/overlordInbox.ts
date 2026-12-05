@@ -19,13 +19,14 @@ export const INBOX_BANDS = Object.keys(INBOX_BAND_MAP) as InboxBand[];
 export const isInboxBand = (v: unknown): v is InboxBand =>
   typeof v === 'string' && Object.prototype.hasOwnProperty.call(INBOX_BAND_MAP, v);
 export function bandRank(b: InboxBand): number { return INBOX_BAND_MAP[b]; }
-/** The bands this build serves. W2 adds `moves`; W3 adds `deadline`, then `background`. */
-export const INBOX_SERVED_BANDS: readonly InboxBand[] = ['probe', 'operator'];
+/** The bands this build serves. The name pool (delegated rulings PR 13) serves `background`; W2 adds `moves`, W3 `deadline`. */
+export const INBOX_SERVED_BANDS: readonly InboxBand[] = ['probe', 'operator', 'background'];
 
-/** Each row kind: its band and the door that serves its content. W2 and W3 add rows; none changes. */
+/** Each row kind: its band and the door that serves its content. Later pieces add rows; none changes. */
 export const INBOX_KIND_MAP = {
   'probe-round': { band: 'probe', door: 'probe' },
   'operator-message': { band: 'operator', door: 'messages' },
+  'name-pool': { band: 'background', door: 'name-pool-read' },
 } as const;
 export type InboxKind = keyof typeof INBOX_KIND_MAP;
 export const INBOX_KINDS = Object.keys(INBOX_KIND_MAP) as InboxKind[];
@@ -51,7 +52,7 @@ export const PROBE_ROUND_NUDGE: Readonly<Record<ProbeRoundKind, RowNudge>> = {
 
 export type InboxDue = { readonly kind: 'none' } | { readonly kind: 'by'; readonly at: number };
 interface InboxRowBase {
-  readonly key: string;       // `<kind>:<id>`, stable across reads: `probe-round:<roundId>`, `operator-message:<id>`
+  readonly key: string;       // `<kind>:<id>`, stable across reads: `probe-round:<roundId>`, `operator-message:<id>`, `name-pool:<askId>`
   readonly band: InboxBand; readonly at: number; readonly due: InboxDue; readonly door: string;
 }
 export interface ProbeRoundRow extends InboxRowBase {
@@ -61,7 +62,12 @@ export interface MessageInboxRow extends InboxRowBase {
   readonly kind: 'operator-message'; readonly messageId: number; readonly term: number;
   readonly state: MessageState | 'unknown'; readonly cut: boolean;
 }
-export type InboxRow = ProbeRoundRow | MessageInboxRow;
+/** One open name pool ask (delegated rulings design section 6.3): its id alone. The character, the theme and the names the
+ *  pool has held are the read door's, inside its fence. */
+export interface NamePoolInboxRow extends InboxRowBase {
+  readonly kind: 'name-pool'; readonly askId: number;
+}
+export type InboxRow = ProbeRoundRow | MessageInboxRow | NamePoolInboxRow;
 
 const INBOX_BEHIND_KIND_MAP = {
   'probe-first': 'a probe round is served alone; the count waits behind it',
@@ -95,6 +101,11 @@ export const READ_CEILINGS: Readonly<Record<ReadDoor, { readonly perHour: number
   // W2 request ids B: a mail fetch's quote reads, one per cited message. Recorded for the count only: the fetch never refuses on
   // it, since a quote it could not read is an unmeasured line, never a failed fetch.
   'mail-quote': { perHour: 240 },
+  // W2r PR 1, the reader doors (C94; plan 2026-12-03-overlord-reader-doors.md, ceilings ruled by call 3110): the board's and
+  // history's scale; an item is small and read one by one from a list of ids, as the inbox's; the feed answers a page.
+  docs: { perHour: 120 }, item: { perHour: 240 }, 'programme-story': { perHour: 120 }, landing: { perHour: 120 }, feed: { perHour: 60 },
+  // The name pool read (delegated rulings PR 13, Q4 ruled by call 3233): at most one open ask a character, one batch an hour.
+  'name-pool-read': { perHour: 30 },
 };
 
 /** A path id: a positive safe integer, no sign, no leading zero. A refusal's detail never echoes the input. */

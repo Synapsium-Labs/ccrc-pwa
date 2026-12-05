@@ -43,8 +43,9 @@ const N = DOCS_INDEX_READY.projects.length;
 const K = DOCS_INDEX_READY.projects.filter((p) => p.state === 'ready').length;
 const DOCS_LINE = `${N} projects under ccd's projects root, ${K} served by Docs`;
 const DOCS_TAIL = 'so Docs here lacks per-doc history, the vision and promise sections, large-file reads or outside folders';
-// The four `ccd caps` words the docs check names (X2 P2.1 Step 0 adds P1's range word and P2's folders word).
-const DOCS_WORDS = ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1'] as const;
+// The five `ccd caps` words the docs check names (X2 P2.1 Step 0 adds P1's range word and P2's folders word; the
+// programmes section's word, `docs-sections-v3`, comes last).
+const DOCS_WORDS = ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3'] as const;
 
 describe('docs: what the caps read measured', () => {
   it('a measured list holding every word: PASS', () => {
@@ -55,18 +56,27 @@ describe('docs: what the caps read measured', () => {
     expect(r.code).toBe(0);
   });
 
-  it('a measured list without the range and folders words: WARN naming both, remedy ccrc update (X2 P2.1 Step 0)', () => {
+  it('a measured list without the range, folders and programmes words: WARN naming all three, remedy ccrc update (X2 P2.1 Step 0)', () => {
     const home = healthy('ccrc-caps-docs-norange-');
     plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-log-v1', 'docs-sections-v2']));
     const r = check(home, 'docs');
-    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-range-v1 docs-folders-v1, ${DOCS_TAIL}`);
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-range-v1 docs-folders-v1 docs-sections-v3, ${DOCS_TAIL}`);
+    expect(r.next).toBe('  remedy: ccrc update');
+    expect(r.code).toBe(2);
+  });
+
+  it('a measured list holding the four older words but not docs-sections-v3: WARN naming it alone, remedy ccrc update', () => {
+    const home = healthy('ccrc-caps-docs-nov3-');
+    plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+    const r = check(home, 'docs');
+    expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-sections-v3, ${DOCS_TAIL}`);
     expect(r.next).toBe('  remedy: ccrc update');
     expect(r.code).toBe(2);
   });
 
   it('a measured list without docs-log-v1: WARN naming it, remedy ccrc update', () => {
     const home = healthy('ccrc-caps-docs-nolog-');
-    plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+    plantCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = check(home, 'docs');
     expect(r.line).toBe(`WARN docs: ${DOCS_LINE}; this ccd does not list docs-log-v1, ${DOCS_TAIL}`);
     expect(r.next).toBe('  remedy: ccrc update');

@@ -14,13 +14,13 @@ import {
   DOCS_LOG_MAX_WIRE_BYTES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_MAX_LISTING_WIRE_BYTES, DOCS_PIN_KEYS,
   DOCS_QUALIFIED_PREFIX_RE_BODY, DOCS_RANGE_FRAME_BYTES, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES,
   DOCS_ORIGIN_NAME_PREFIX, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
-  DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
+  DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsLookupPlace, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
   isDocsFingerprint, isDocsMtimeNs, isDocsProject, isDocsQualifiedRef, isDocsRangeSnapshot, isDocsRelPath, isDocsSection,
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
   type DocContentClass, type DocFilePin, type DocPin, type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsFailureBody,
   type DocsFetchOk, type DocsFileResponse, type DocsFolderFileResponse, type DocsFolderLabelRow, type DocsFolderListRow,
-  type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsRangePin, type DocsRefreshFetch,
-  type DocsRefreshResponse, type DocsRefSpec,
+  type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsProgrammeOk, type DocsRangePin, type DocsRefreshFetch,
+  type DocsRefreshResponse, type DocsRefSpec, type DocsSectionsAsk,
   type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type DocsWhereOk, type RasterMime, type RasterType,
 } from '../../../shared/docs.js';
 
@@ -123,6 +123,15 @@ export const DOCS_FAILURE_HTTP: Record<DocsFailure, number> = {
   // request without a session 401.
   'auth-off': 501,
   'unauthenticated': 401,
+  // The programme read (W96): a slug it cannot take is a 400 like every argument word; a programme or a ledger that is not
+  // there a 404 as `absent-path` is; a programme that lives in another project a 409 conflict; a ledger over the cap a 413 as
+  // `too-large` is; a read that could not be measured a 503 as `docs-busy` is.
+  'bad-programme': 400,
+  'no-such-programme': 404,
+  'no-ledger': 404,
+  'programme-elsewhere': 409,
+  'ledger-too-large': 413,
+  'programme-unmeasured': 503,
 };
 
 /** `caps-unknown`'s `Retry-After`, in seconds (section 3.7: 503, `Retry-After: 5`; section 7.1, C1). */
@@ -222,7 +231,7 @@ export function refreshDue(tree: DocsTreeOk): boolean {
  *  `parseDocsApiQuery` reads (Remove's takes no key, like the listings'). The refresh POST's body is
  *  `parseDocsRefreshBody`'s and the folder Add's `parseDocsFolderAddBody`'s. */
 export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'where' | 'range' | 'folder-list' | 'folder-tree'
-  | 'folder-file' | 'folder-range' | 'folder-remove';
+  | 'folder-file' | 'folder-range' | 'folder-remove' | 'programme';
 
 /** Where a range read's leaf is: a committed doc at its commit, or a draft at its branch and head, as ccd's
  *  `docs-show-range` takes it. The file route's `servedRef` and `fp` are not here: ccd never reads them, and the range pin
@@ -261,7 +270,8 @@ export type DocsApiRequest =
   | { route: 'folder-remove' }
   | { route: 'folder-tree' }
   | { route: 'folder-file'; ask: DocsFolderFileAsk }
-  | { route: 'folder-range'; query: DocsFolderRangeQuery };
+  | { route: 'folder-range'; query: DocsFolderRangeQuery }
+  | { route: 'programme'; slug: string; ref: DocsRefSpec | null };
 
 /** The pin keys by name, in `DOCS_PIN_KEYS`'s order: a committed pin's two, then a draft pin's three. */
 const [PIN_COMMIT, PIN_SERVED_REF, PIN_BRANCH, PIN_HEAD, PIN_FP] = DOCS_PIN_KEYS;
@@ -284,6 +294,8 @@ const API_KEYS: Readonly<Record<DocsApiRoute, readonly string[]>> = {
   'folder-tree': [],
   'folder-file': ['section', 'path', PIN_FP],
   'folder-range': ['section', 'path', 'pin', 'prepare', 'snapshot', 'offset', 'length'],
+  // W96: one programme's documents, in the default view or under `?ref=`.
+  programme: ['slug', 'ref'],
 };
 
 /** The refresh body's keys: exactly these two (section 3.4). */
@@ -503,25 +515,50 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
     return place.ok ? { ok: true, req: { route, ask: { commit, section: place.section, path: place.path } } } : place;
   }
   if (route === 'where') {
-    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The path also
-    // never starts with `-` (the argv boundary: ccd refuses it too, and no flag-shaped value reaches the verb).
+    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The place goes
+    // through L0's one gate, `docsLookupPlace` (W96 2.2), which also refuses a path that starts with `-` (the argv
+    // boundary: ccd refuses it too, and no flag-shaped value reaches the verb). A value that is no string reads as the
+    // empty string, which the gate refuses with the same word (`bad-section`, `bad-path`) a non-string got before.
     if (!Object.hasOwn(query, 'section') || !Object.hasOwn(query, 'path')) return badQuery('pin-shape');
-    const place = parsePinPlace(query);
-    if (!place.ok) return place;
-    return place.path.startsWith('-') ? refused('bad-path') : { ok: true, req: { route, section: place.section, path: place.path } };
+    const section = own(query, 'section');
+    const path = own(query, 'path');
+    const place = docsLookupPlace(isText(section) ? section : '', isText(path) ? path : '');
+    return place.ok ? { ok: true, req: { route, section: place.section, path: place.path } } : refused(place.why);
   }
   if (route === 'range') {
     const range = parseRangeQuery(query);
     return range.ok ? { ok: true, req: { route, query: range.query } } : range;
   }
+  if (route === 'programme') {
+    // W96 (spec 2026-12-03 section 5.1): `slug` is required, then `ref` in its grammar. A slug that is no string answers
+    // `bad-programme`. The slug's own grammar (`isProgramSlug`, not the template's name, no leading `-`) is the set
+    // decision's, `programmeSlugOk` (`programmeSet.ts`), which the route asks next, before any read: this file imports
+    // `shared/docs.ts` alone, and the programme grammar lives in `shared/ledgers.ts`.
+    if (!Object.hasOwn(query, 'slug')) return badQuery('pin-shape');
+    const slug = own(query, 'slug');
+    if (!isText(slug)) return refused('bad-programme');
+    if (!Object.hasOwn(query, 'ref')) return { ok: true, req: { route, slug, ref: null } };
+    const text = own(query, 'ref');
+    const ref = isText(text) ? parseDocsRef(text) : null;
+    return ref === null ? refused('bad-ref') : { ok: true, req: { route, slug, ref } };
+  }
   const pin = parseFilePin(query);
   return pin.ok ? { ok: true, req: { route, pin: pin.pin } } : pin;
 }
 
-/** Whether a section came to ccd with the sections token (rich-docs spec G1, W5b; `ccdargv.ts#DOCS_SECTIONS_CAP`, which
- *  this file never spells), so the adapter names it to ccd only on a box that lists that token. Keyed by the L0 type: a seventh section does not compile here until it is placed. */
-export const DOCS_SECTION_GATED: Readonly<Record<DocSectionSlug, boolean>> = {
-  specs: false, plans: false, 'product-design': false, conventions: false, vision: true, promise: true,
+/** A section's gate tag: the group of sections that came to ccd with one `ccd caps` word, or `null` for the first four,
+ *  which every ccd serves. This file never spells a capability word; the adapter maps each tag to its word
+ *  (`ccdsource.ts`'s `SECTION_GATE_CAP`: `sections-v2` is `ccdargv.ts#DOCS_SECTIONS_CAP`, `sections-v3` is
+ *  `#DOCS_SECTIONS_V3_CAP`). */
+export type DocsSectionGate = 'sections-v2' | 'sections-v3' | null;
+
+/** The tag each section needs (rich-docs spec G1, W5b; spec 2026-12-03 section 3.2), so the adapter names a section to
+ *  ccd only on a box that lists its tag's word, for the project reads and the outside-folder file reads alike. Keyed by the
+ *  L0 type: a new section does not compile here until it is placed. ccd's `SECTIONS_V3` is the slugs tagged
+ *  `sections-v3` (`docs-parity.test.ts` holds the two equal). */
+export const DOCS_SECTION_GATED: Readonly<Record<DocSectionSlug, DocsSectionGate>> = {
+  specs: null, plans: null, 'product-design': null, conventions: null,
+  vision: 'sections-v2', promise: 'sections-v2', programs: 'sections-v3',
 };
 
 /** The `:project` route parameter: the project grammar, else `bad-project` (section 3.4), before any exec. */
@@ -1221,6 +1258,12 @@ export const DOCS_INDEX_CACHE_MS = 30000;
  *  served for 30 s, at most 256 answers are held, least recently used out first. A Refresh retires them by generation. */
 export const DOCS_WHERE_CACHE_MS = 30000;
 export const DOCS_WHERE_CACHE_ENTRIES = 256;
+/** The programme read's micro-cache (W96, spec 2026-12-03 section 5.1): a believed answer is served for 30 s, at most 64
+ *  are held, least recently used out first, and a Refresh retires them by generation. A ledger's scan is memoised by the
+ *  blob its listing entry carries, at most 16 blobs (a blob never changes, so one version is scanned once). */
+export const DOCS_PROGRAMME_CACHE_MS = 30000;
+export const DOCS_PROGRAMME_CACHE_ENTRIES = 64;
+export const DOCS_PROGRAMME_SCAN_MEMO = 16;
 /** The most entries the draft `fp -> size` map holds (section 6.5, section 3.12). */
 export const DOCS_DRAFT_SIZE_ENTRIES = 10000;
 /** The shortest gap between two log lines for the same refusal reason (section 3.8: "at most once a minute"). */
@@ -1241,6 +1284,15 @@ export function docsBusyBody(lane: DocsLaneName): DocsFailureBody {
     ok: false, failure: 'docs-busy', lane,
     retryAfterMs: lane === 'read' ? DOCS_READ_BUSY_RETRY_MS : DOCS_FETCH_BUSY_RETRY_MS,
   };
+}
+
+/**
+ * A read the Overlord's documents door could not make at all (Overlord W2r PR 1, C94): no Docs reader on the primary node, or an
+ * index its read folded to one failure. The reader's own catch-all word, with the door's detail; decided here so the L4 adapter
+ * (`routes.ts#overlordDocsReadOver`) quotes no failure word. A fresh object every call.
+ */
+export function docsUnreadBody(detail: string): DocsFailureBody {
+  return { ok: false, failure: 'unknown-failure', detail };
 }
 
 /**
@@ -1350,6 +1402,7 @@ const KEY_SHOW = 'show';
 const KEY_REFRESH = 'refresh';
 const KEY_LOG = 'log';
 const KEY_WHERE = 'where';
+const KEY_PROGRAMME = 'programme';
 const KEY_RANGE = 'range';
 const KEY_PROJECT = 'project';
 const KEY_BLOB = 'blob';
@@ -1368,15 +1421,18 @@ function docsKey(kind: string, fields: readonly string[]): string {
 
 /** The index flight: one per node (`docs-index --all` names no project) and per node generation (`docsNodeKey`'s
  *  counter, bumped when a refresh's fetch half settles), so a GET after a refresh never joins an index begun
- *  before its fetch, as a refresh's tree never joins an older tree. */
-export function docsIndexFlightKey(node: string, gen: number): string {
-  return docsKey(KEY_INDEX, [node, String(gen)]);
+ *  before its fetch, as a refresh's tree never joins an older tree. The sections word it was asked with (spec 2026-12-03
+ *  section 3.2, N13) is a field, so a six-section index is never joined as the seven-section one. */
+export function docsIndexFlightKey(node: string, gen: number, sections: DocsSectionsAsk): string {
+  return docsKey(KEY_INDEX, [node, String(gen), sections]);
 }
 
-/** A tree flight (section 6.4): the requested ref's text, the empty field for the default view (`null`), and the
- *  project's generation, so a refresh's tree never joins a flight that started before its fetch. */
-export function docsTreeFlightKey(node: string, project: string, ref: DocsRefSpec | null, gen: number): string {
-  return docsKey(KEY_TREE, [node, project, ref === null ? '' : docsRefText(ref), String(gen)]);
+/** A tree flight (section 6.4): the requested ref's text, the empty field for the default view (`null`), the
+ *  project's generation, so a refresh's tree never joins a flight that started before its fetch, and the sections word,
+ *  as the index flight's. */
+export function docsTreeFlightKey(node: string, project: string, ref: DocsRefSpec | null, gen: number,
+  sections: DocsSectionsAsk): string {
+  return docsKey(KEY_TREE, [node, project, ref === null ? '' : docsRefText(ref), String(gen), sections]);
 }
 
 /** A show flight (section 6.4): the pin's kind and every pin field in `docsApi`'s order, then `--max-bytes`. */
@@ -1412,6 +1468,22 @@ export function docsWhereCacheable(answer: DocsWhereOk): boolean {
   return (answer.counts.unmeasured ?? 0) === 0;
 }
 
+/** A programme flight (W96, spec 2026-12-03 section 5.1): the slug, the requested ref's text (the empty field for the
+ *  default view), and the project's generation, so a Refresh's bump retires every answer of the project at once, and the
+ *  micro-cache (keyed by this same text) with it. */
+export function docsProgrammeFlightKey(node: string, project: string, slug: string, ref: DocsRefSpec | null,
+  gen: number): string {
+  return docsKey(KEY_PROGRAMME, [node, project, slug, ref === null ? '' : docsRefText(ref), String(gen)]);
+}
+
+/** Whether a programme answer fills the micro-cache (section 5.1): not when a lookup, the facts read or the default
+ *  listing was left unmeasured, so the reader's Retry asks again rather than meeting the same held answer for 30 s. */
+export function docsProgrammeCacheable(answer: DocsProgrammeOk): boolean {
+  if (answer.facts === 'unreadable' || answer.pin === 'unmeasured' || answer.keyFrom === 'unmeasured') return false;
+  if (answer.ledger.onDefault === 'unmeasured') return false;
+  return answer.groups.every((g) => g.entries.every((e) => e.where.word !== 'unmeasured' && e.onDefault !== 'unmeasured'));
+}
+
 /** A range flight (X2 P1): the leaf's place, section, path and range pin, then the step: `prepare`, or the snapshot,
  *  offset and length. The same prepare, or the same frame of one snapshot, is the same answer for every joiner. */
 export function docsRangeFlightKey(node: string, project: string, target: DocsRangeTarget,
@@ -1438,9 +1510,9 @@ export function docsFolderListFlightKey(node: string, gen: number): string {
   return docsKey(KEY_FOLDER_LIST, [node, String(gen)]);
 }
 
-/** A folder tree flight: the label and its generation. */
-export function docsFolderTreeFlightKey(node: string, label: string, gen: number): string {
-  return docsKey(KEY_FOLDER_TREE, [node, label, String(gen)]);
+/** A folder tree flight: the label, its generation and the sections word, as the index flight's. */
+export function docsFolderTreeFlightKey(node: string, label: string, gen: number, sections: DocsSectionsAsk): string {
+  return docsKey(KEY_FOLDER_TREE, [node, label, String(gen), sections]);
 }
 
 /** A folder show flight: the leaf's place and fingerprint, the `--max-bytes` asked, and the folder's generation. */

@@ -375,3 +375,146 @@ describe('moving a step on the canvas (flows wave 5a)', () => {
     expect(calls.filter((c) => c.method === 'POST'), 'no publish, no other write').toEqual([]);
   });
 });
+
+// Kit wave 15 PR A: every Flows write asks the account gate. The step's client is a double (jsdom has no passkey, so the step
+// offers the passphrase), and the doors answer through the stubbed fetch.
+describe('the account gate on the Flows writes (Kit wave 15 PR A)', () => {
+  const stepClient = () => ({
+    stepUpStart: vi.fn().mockResolvedValue({ allowCredentialIdsB64url: [] }),
+    stepUpFinish: vi.fn(),
+    stepUpPassphrase: vi.fn().mockResolvedValue({ stepUpFreshUntil: Date.now() + 300_000 }),
+  });
+  const confirmWithPassphrase = async (): Promise<void> => {
+    fireEvent.change(await screen.findByLabelText('Passphrase'), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm with passphrase' }));
+    await waitFor(() => expect(screen.queryByLabelText('Passphrase')).toBeNull());
+  };
+
+  // Red when Publish stops going through the step (a refused publish would then only say its wire word).
+  it('a publish refused step-up-required shows the step and says nothing changed; pressed again after it, it publishes', async () => {
+    let posts = 0;
+    const calls = stubServer((c) => {
+      if (c.method === 'POST') {
+        posts += 1;
+        return posts === 1 ? { status: 403, body: { ok: false, error: 'step-up-required' } } : { body: { ok: true, version: 1 } };
+      }
+      return { body: answerFor(skeletonFlowDoc('Mine'), posts > 1 ? [1] : []) };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText("Changing this flow needs a fresh check that it's you.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing changed yet. Confirm it's you, then press Publish again.")).toBeInTheDocument();
+    await confirmWithPassphrase();
+    // The step never sends the act by itself: one publish so far.
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Published as version 1.')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2);
+  });
+
+  // Red when "Use for new programmes" stops going through the step (D-9305).
+  it('naming the flow the default refused step-up-required shows the step; stopping needs none', async () => {
+    let isDefault = false;
+    let puts = 0;
+    stubServer((c) => {
+      if (c.method === 'PUT' && c.url === '/api/flows/default') {
+        puts += 1;
+        if (puts === 1) return { status: 403, body: { ok: false, error: 'step-up-required' } };
+        isDefault = (c.body as { flowId: number | null }).flowId === 4;
+        return { body: { ok: true, defaultFlowId: isDefault ? 4 : null } };
+      }
+      return { body: { ...answerFor(skeletonFlowDoc('Mine'), [1]), isDefault } };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use for new programmes' }));
+    expect(await screen.findByText("Nothing changed yet. Confirm it's you, then press Use for new programmes again.")).toBeInTheDocument();
+    await confirmWithPassphrase();
+    fireEvent.click(screen.getByRole('button', { name: 'Use for new programmes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop using for new programmes' }));
+    expect(await screen.findByRole('button', { name: 'Use for new programmes' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Passphrase')).toBeNull();
+  });
+
+  // D-9306: red when Publish stops carrying the draft on screen, or a superseded publish stops reading the draft again.
+  it('Publish carries the draft on screen; refused superseded, it says the draft changed and reads it again', async () => {
+    const shown = skeletonFlowDoc('Mine');
+    const changed = { ...shown, title: 'Changed elsewhere' };
+    let reads = 0;
+    const calls = stubServer((c) => {
+      if (c.method === 'POST') return { status: 409, body: { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' } };
+      reads += 1;
+      return { body: answerFor(reads === 1 ? shown : changed) };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Not published: the draft changed since this page read it. It has been read again; check it, then publish.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ doc: shown });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere'));
+    expect(screen.queryByText(/fresh check that it's you/)).toBeNull();
+  });
+
+  // Review 4863 F4: red when a superseded publish's re-read puts the stored draft over text typed while the publish was in
+  // flight (the answer handler's rule).
+  it('text typed while a Publish is in flight survives a superseded, and stays unsaved', async () => {
+    const shown = skeletonFlowDoc('Mine');
+    let release: (() => void) | undefined;
+    let reads = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'POST') {
+        await new Promise<void>((r) => { release = r; });
+        return json(409, { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' });
+      }
+      reads += 1;
+      return json(200, answerFor(reads === 1 ? shown : { ...shown, title: 'Changed elsewhere' }));
+    }));
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish v1' }));
+    await waitFor(() => expect(release).toBeDefined());
+    fireEvent.change(title, { target: { value: 'Typed while it was in flight' } });
+    release!();
+    expect(await screen.findByText('Not published: the draft changed since this page read it. What you typed since is kept, not saved; saving it replaces the stored draft.')).toBeInTheDocument();
+    expect(reads).toBe(2);
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed while it was in flight');
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
+  // Review 4863 F4: red when a failed re-read after a superseded publish replaces the editor with the failure page.
+  it('a superseded publish whose re-read fails keeps the editor and says the draft changed', async () => {
+    let reads = 0;
+    stubServer((c) => {
+      if (c.method === 'POST') return { status: 409, body: { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' } };
+      reads += 1;
+      return reads === 1 ? { body: answerFor(skeletonFlowDoc('Mine')) } : { status: 503, body: { ok: false, error: 'unavailable' } };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Not published: the draft changed since this page read it, and it could not be read again (unavailable). What is on screen is kept.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Mine');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // Red when the gate's refusal words are dropped: the note would read the bare wire word `auth-off`.
+  it('a write refused auth-off on a dark console says so in words, and shows no step', async () => {
+    stubServer((c) => (c.method === 'PUT'
+      ? { status: 501, body: { ok: false, error: 'auth-off' } }
+      : { body: answerFor(skeletonFlowDoc('Mine')) }));
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Not saved: sign-in is off on this console, and only a signed-in operator can change a flow')).toBeInTheDocument();
+    expect(screen.queryByText(/fresh check that it's you/)).toBeNull();
+  });
+
+  // Red when a refused create replaces the list with "could not be read" again.
+  it('a new flow refused auth-off keeps the list and says why', async () => {
+    const list: FlowsListAnswer = { flows: [], templates: [{ id: 'ccrc', version: 1, title: 'ccrc', note: 'ccrc\'s own method.', doc: skeletonFlowDoc('ccrc') }] };
+    stubServer((c) => (c.method === 'POST' ? { status: 501, body: { ok: false, error: 'auth-off' } } : { body: list }));
+    render(<FlowsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use template' }));
+    expect(await screen.findByText('Not created: sign-in is off on this console, and only a signed-in operator can change a flow')).toBeInTheDocument();
+    expect(screen.getByText('ccrc\'s own method.')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+});

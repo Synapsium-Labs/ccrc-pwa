@@ -36,7 +36,9 @@ _plat_cgroup	K
 _plat_timeout	K
 _plat_timeout_capability	K
 _plat_timeout_strict	K
+_svc_label_to	C2
 _svc_label	C2
+_svc_plist_to	C2
 _svc_plist	C2
 _svc_domain	C2
 _have_systemctl	C2
@@ -867,8 +869,10 @@ cmd_docs_folder_read	C9
 cmd_kit_homes	C12
 cmd_kit_launches	C12
 cmd_kit_run	C12
+_kit_run_bash_ok	C12
 _kit_present	C12
 _kit_json	C12
+_kit_signins	C12
 _kit_names	C12
 _kit_settings	C12
 _kit_plugin_parts	C12

@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-seventeen rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-twenty-four rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -153,7 +153,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-seventeen rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-twenty-four rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -459,6 +459,20 @@ declare -A ROUTES=(
   # The Overlord's board (Overlord W1, PR B2): one composed read of the fleet, no keys of its own; the pane's pair rides the query,
   # as the inbox's reads.
   [overlord.board]='GET|/api/overlord/board|no|-'
+  # The Overlord's reader doors (Overlord W2r PR 1, C94): five views over readers the console already reads. `docs` is a POST so a
+  # path rides the body, never a URL; the client adds the pane's pair to that body, last, and refuses a body that names either.
+  # The four GETs carry the pair in the query after any declared key, as the board's. `item`'s `{id}` is the item's id, positive
+  # digits only (`bad-id` otherwise, unsent); `story`'s is the programme's slug.
+  [overlord.docs]='POST|/api/overlord/docs|no|-'
+  [overlord.item]='GET|/api/overlord/items/{id}|yes|-'
+  [overlord.story]='GET|/api/overlord/programmes/{id}/story|yes|-'
+  [overlord.landing]='GET|/api/overlord/landing|no|project,pr'
+  [overlord.feed]='GET|/api/overlord/feed|no|program,limit'
+  # The name pool's two Overlord doors (delegated rulings PR 13): the read of one open ask, whose `{id}` is the ASK's id, positive
+  # digits only (`bad-id` otherwise, unsent), with the pane's pair in the query as the inbox's reads; and the door, one batch of
+  # names on `--json`, to which the client adds the pane's pair last, refusing a body that names either.
+  [overlord.name-pool-read]='GET|/api/overlord/name-pool/{id}|yes|-'
+  [overlord.name-pool]='POST|/api/overlord/name-pool|no|-'
   # The kit a hand run starts with (Kit W3 PR B): `ccrc run`'s one read, the operator's own shell on the fleet box. A GET with the
   # role and the project in the query, answered to the box token alone; no body, no splice, no fill. The server answers `{ route }`.
   # A project name may carry a dot, which SAFE_RE refuses, so its `project` value is checked against KIT_PROJECT_RE below.
@@ -493,6 +507,8 @@ LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHI
 # `shared/gateway.ts#LAUNCH_CREDENTIAL_HEADER`, held equal by `ccrc-mcp.test.ts`.
 HAND_LAUNCH_RE='^hand-[0123456789abcdef]{12}$'
 GATEWAY_NAME_RE='^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789_]{0,63}$'
+# A tool name is `<service>_<remote name>`, the remote name in letters, digits, `_` and `-` (`shared/gateway.ts#passthroughToolName`).
+GATEWAY_TOOL_RE='^[abcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{0,63}$'
 LAUNCH_CRED_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{43}$'
 LAUNCH_CREDENTIAL_HEADER='x-ccrc-launch-credential'
 
@@ -929,7 +945,7 @@ parse_gateway() {   # verb, then the verb's arguments
         [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --service is a service name (lowercase letters, digits and _)'
         service="$2"
       elif [[ "$flag" == '--tool' && -z "$tool" ]]; then
-        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (lowercase letters, digits and _)'
+        [[ "$2" =~ $GATEWAY_TOOL_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (a lowercase service, then letters, digits, _ and -)'
         tool="$2"
       elif [[ "$flag" == '--json' && -z "$src" ]]; then
         src="$2"
@@ -1416,8 +1432,11 @@ main() {
   if [[ "$needs" == 'yes' ]]; then
     [[ -n "$id" ]] || refuse 'no-id' "$group $verb needs an id"
     [[ "$id" =~ $SAFE_RE ]] || refuse 'bad-id' 'id is not a plain id'
-    if [[ "$group" == 'overlord' ]]; then
-      [[ "$id" =~ ^[1-9][0-9]{0,9}$ ]] || refuse 'bad-id' 'the message id is not a positive number'
+    if [[ "$group" == 'overlord' && "$key" != 'overlord.story' ]]; then
+      local id_noun='message'
+      [[ "$key" != 'overlord.item' ]] || id_noun='item'
+      [[ "$key" != 'overlord.name-pool-read' ]] || id_noun='ask'
+      [[ "$id" =~ ^[1-9][0-9]{0,9}$ ]] || refuse 'bad-id' "the $id_noun id is not a positive number"
     fi
     if [[ "$key" == 'comments.read' || "$key" == 'comments.answer' ]]; then
       [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]] || refuse 'bad-id' 'the comment id is not a positive number'
@@ -1747,9 +1766,40 @@ main() {
   # THE OVERLORD INBOX ROWS' IDENTITY (and the sequence and board reads'): the pane's, derived here, never typed. The reads carry the pair in the query after
   # any declared key (`--byId` is `unknown-query`); `acknowledge` is attributed to this pane and carries nothing else, so a
   # `--json` of any kind is refused `bad-body`, unsent, and the body is built here over `{}`, byId then byUuid, LAST.
-  if [[ "$key" == 'overlord.inbox' || "$key" == 'overlord.messages' || "$key" == 'overlord.sequence' || "$key" == 'overlord.board' ]]; then
+  if [[ "$key" == 'overlord.inbox' || "$key" == 'overlord.messages' || "$key" == 'overlord.sequence' || "$key" == 'overlord.board' || "$key" == 'overlord.name-pool-read' ]]; then
     derive_identity
     query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  # THE NAME POOL DOOR'S IDENTITY (delegated rulings PR 13): the documents read's rule, a body that names either field is refused
+  # `bad-body`, unsent, and the pane's pair is appended last.
+  if [[ "$key" == 'overlord.name-pool' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'overlord name-pool needs a body on --json'
+    local poolbody="${body//[[:space:]]/}"
+    case "$poolbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; this batch is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the batch is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the batch is not a JSON object; byUuid cannot be added'
+  fi
+  # THE READER DOORS' IDENTITY (C94): the four GETs as the board's, the pair in the query after any declared key; the documents
+  # read's body is the caller's request, the remaining-work door's rule: a body that names either field is refused `bad-body`,
+  # unsent, and the pair is appended last.
+  if [[ "$key" == 'overlord.item' || "$key" == 'overlord.story' || "$key" == 'overlord.landing' || "$key" == 'overlord.feed' ]]; then
+    derive_identity
+    query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  if [[ "$key" == 'overlord.docs' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'overlord docs needs a body on --json'
+    local docsbody="${body//[[:space:]]/}"
+    case "$docsbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; this read is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the documents request is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the documents request is not a JSON object; byUuid cannot be added'
   fi
   if [[ "$key" == 'overlord.acknowledge' ]]; then
     [[ -z "$body_src" ]] \
@@ -1933,9 +1983,12 @@ main() {
   # door is an Overlord door carrying the word, held to the door table both ways by `ccrc-api-overlord-word.test.ts`.
   local gate='' gate_msg=''
   case "$key" in
-    overlord.inbox|overlord.messages|overlord.acknowledge|overlord.history|overlord.sequence|overlord.board|linking.confirm)
+    overlord.inbox|overlord.messages|overlord.acknowledge|overlord.history|overlord.sequence|overlord.board|linking.confirm|overlord.name-pool-read|overlord.name-pool)
       gate='overlord-v1'
       gate_msg="the server this box talks to does not answer the Overlord's doors yet (it does not advertise $gate); nothing was sent" ;;
+    overlord.docs|overlord.item|overlord.story|overlord.landing|overlord.feed)
+      gate='overlord-readers-v1'
+      gate_msg="the server this box talks to does not answer the Overlord's reader doors yet (it does not advertise $gate); nothing was sent" ;;
     plan.phase-ref)
       gate='plan-phases-v1'
       gate_msg="the server this box talks to does not answer this verb yet (it does not advertise $gate); nothing was changed" ;;

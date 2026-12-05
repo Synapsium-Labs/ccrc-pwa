@@ -30,11 +30,9 @@ import { CAPS_FEED_TITLE, capAutomaticNotice, capNowWord, decideCaps } from './c
 import type { CoordCapNow } from '../../../shared/runCap.js';
 import { tx } from './db.js';
 import { LEDGER_ALLOC_MAX } from './ledger.js';
-import { landingViewOf } from './landingLine.js';
-import { landingReadView } from './landingReadView.js';
+import { landingLineRead } from './landingRead.js';
 import { landingCommandOf, parseLandingDoor, parseLandingReadQuery, parseLandingWrite } from './landingWrites.js';
 import { actLandingWrite, type LandingWritePorts } from './landingWritesAct.js';
-import type { LandingLineView } from '../../../shared/landingLine.js';
 import { measureLedgerFloor, type FloorMeasurement } from './ledgerseed.js';
 import { LedgerLog, defaultLedgerLogPath } from './ledgerlog.js';
 import { RUNS_PAGE_LIMIT_MAX, reclaimAttentionRunIds } from './runsPage.js';
@@ -88,8 +86,9 @@ import {
 } from './stallsettings.js';
 import { dispatchAbandonViewOf } from './deadDispatch.js';
 import { isDispatchAbandonChoice } from '../../../shared/dispatch-abandon.js';
-import { decideLaneArmBody, decideLaneArmPost, laneArmChangeLine, laneArmRowViewOf, laneArmViewOf, rosterCardFieldOf } from './laneArm.js';
-import { LANE_ARM_FEED_TITLE, LANE_ARM_TEXT, ROSTER_CARD_LANE, RUNS_ROSTER_CARD_FIELD } from '../../../shared/lane-arm.js';
+import { decideLaneArmBody, decideLaneArmPost, laneArmRowViewOf, laneArmViewOf, rosterCardFieldOf } from './laneArm.js';
+import { sendLaneArmRefusal, writeLaneArm } from './laneArmAnswer.js';
+import { ROSTER_CARD_LANE, RUNS_ROSTER_CARD_FIELD } from '../../../shared/lane-arm.js';
 import { quizBaselineRead, quizCardReads } from '../continuity/quizStore.js';
 import { isRunCloseChoice, isRunCloseGroup, type RunCloseView } from '../../../shared/run-close.js';
 import { RUN_CLOSE_TALLY_MS, closedByGroup, runCloseHeldOf, runCloseViewOf } from './runCloseSwitch.js';
@@ -358,7 +357,10 @@ function sendDispatchOutcome(reply: FastifyReply, r: DispatchOutcome) {
       // not narrow a distinction it received, and this field distinguishes by
       // PRESENCE. Its own spread rather than a member of `extra`, whose value
       // type is `number` and must stay so: `by` is the project's NAME.
+      // Collaboration spec section 5.3: `cap-concurrency`'s adaptive fields, PRESENT together exactly when a live effective
+      // cap set the limit. Spread for the same reason as `by`: they distinguish by presence, and neither is a number.
       return reply.code(409).send({ ok: false, refused: r.code, ...extra,
+        ...(r.source === undefined ? {} : { source: r.source }), ...(r.signals === undefined ? {} : { signals: r.signals }),
         ...(r.by === undefined ? {} : { by: r.by }),
         ...(r.detail === undefined ? {} : { detail: r.detail }),
         ...(r.key === undefined ? {} : { key: r.key }), ...(r.holder === undefined ? {} : { holder: r.holder }) });
@@ -728,6 +730,8 @@ export function registerCoordRoutes(
     workerFacts: (sessionId: string) => workerFactsFor(turnReads, sessionId),
     ...(watcher?.admitFreedSlot === undefined ? {} : { admitFreedSlot: () => watcher.admitFreedSlot() }),
     ...(watcher?.hostMachine === undefined ? {} : { hostMachine: () => watcher.hostMachine() }),
+    // D-9364: when the adaptive cap's lane last finished a pass; its stored row is the cap in force only while the lane lives.
+    ...(watcher?.adaptiveLanePass === undefined ? {} : { adaptiveLanePass: () => watcher.adaptiveLanePass() }),
   };
 
   /** `closeRun`'s abandon arm exactly as `POST /api/runs/:id/abandon` runs it — `{intent:'abandon'}` built here and
@@ -2695,7 +2699,7 @@ export function registerCoordRoutes(
    *  asks (`dispatch.ts#capNow`), over the doors' own host port. `caps` stays the STORED number, as an older console
    *  reads it. */
   const capsView = (store: NonNullable<Deps['coord']>): CoordCapsView & { capNow: CoordCapNow } =>
-    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine) });
+    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine, capPorts.adaptiveLanePass) });
   /** D-8792: `view` (by default `capsView`) with the cap reader's two additive fields, `usage.waiting` (how many of
    *  `running`'s runs have a worker measured waiting or gone, over the same worker port the two doors use) and
    *  `usage.workingOnly` (whether the armed `cap-counts-working` row leaves them out). The readings are bounded by
@@ -2704,7 +2708,7 @@ export function registerCoordRoutes(
   const capsViewMeasured = async (store: NonNullable<Deps['coord']>, view = capsView(store)): Promise<CoordCapsView> => {
     const readings = await workerReadings(store, capPorts.workerFacts);
     if (readings === null) return view;
-    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store)).usage;
+    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store), capPorts.adaptiveLanePass).usage;
     return waiting === undefined ? view : { ...view, usage: { ...view.usage, waiting, workingOnly: workingOnly === true } };
   };
 
@@ -2798,7 +2802,7 @@ export function registerCoordRoutes(
       // timestamp belongs to the write that actually won the lock.
       // D-8920: the cap in force before the write, read under the lock for `before`'s reason, and the
       // mode the body asked for written in the same statement as the number (`setCaps`, the one writer of both).
-      const was = capNow(coord, capPorts.hostMachine);
+      const was = capNow(coord, capPorts.hostMachine, capPorts.adaptiveLanePass);
       coord.setCaps(merged.next, Date.now(), merged.mode);
       return { before: was, view: capsView(coord) };
     });
@@ -3252,18 +3256,10 @@ export function registerCoordRoutes(
     const before = laneArmRowViewOf(lane, coord.laneArmSetting(lane));
     const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';
     const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db) });
-    if (decided.kind === 'gated') return refuseRoute(reply, 'lane-gated', { detail: decided.reason });
-    if (decided.kind === 'baseline-missing') return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
-    if (decided.kind === 'sign-in-unarmed') return refuseRoute(reply, 'sign-in-unarmed');
-    if (decided.kind === 'unreadable') return refuseRoute(reply, 'state-unreadable', { detail: decided.detail });
-    if (decided.kind === 'confirm') return reply.code(409).send(decided.body);
-    const after = laneArmRowViewOf(lane, coord.setLaneArm(decided.lane, decided.choice, Date.now()));
+    if (decided.kind !== 'write') return sendLaneArmRefusal(reply, decided);
     const actor = deps.cfg.authEnabled ? deviceActor(sessionAuth(req).device) : 'flag-off';
-    const change = laneArmChangeLine(before, after, actor);
-    if (change !== null && deps.notifyLog) {
-      notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null },
-        'record-only', { degraded: 'shadow lane switch written, feed archive degraded' });
-    }
+    writeLaneArm(coord, notice, { lane: decided.lane, choice: decided.choice, before, actor, at: Date.now(),
+      degraded: 'shadow lane switch written, feed archive degraded' });
     return reply.code(200).send({ ok: true, ...laneArmViewOf((l) => coord.laneArmSetting(l), quizCardReads(coord.db)) });
   });
 
@@ -4676,14 +4672,12 @@ export function registerCoordRoutes(
     const query = parseLandingReadQuery(req.query);
     if (!query.ok) return refuseRoute(reply, 'bad-request', { detail: query.detail });
     const { project, pr } = query;
-    const read = deps.coord.readLanding(project);
-    if (!read.ok) { const { ok: _ok, error, ...extra } = read; return refuseRoute(reply, error, extra); }
-    const { entries, recovery } = read.facts;
-    // One view of the hold: the order and the binding are decided from the same value (`landingReadView`), the route's own now.
+    // The landing line's one read (`landingRead.ts#landingLineRead`), which the Overlord's landing reader door calls too; the
+    // route's own now.
     const now = Date.now();
-    const { flags: held, binding } = landingReadView(read.facts, watcher?.currentLandingControl(project, now), now);
-    const view: LandingLineView = { project, ...held, ...landingViewOf(entries, held, recovery, pr, read.facts.stateWords), binding, recovery };
-    return reply.code(200).send({ ok: true, ...view });
+    const read = landingLineRead(deps.coord, watcher?.currentLandingControl(project, now), project, pr, now);
+    if (!read.ok) { const { ok: _ok, error, ...extra } = read; return refuseRoute(reply, error, extra); }
+    return reply.code(200).send({ ok: true, ...read.view });
   });
 
   /** The two attributed landing writes: body parse (L1), measured attribution, then ONE synchronous store call inside
@@ -5184,7 +5178,13 @@ export function registerCoordRoutes(
     const qid = parseQuestionId((req.params as { id: string }).id);
     if (qid === null) return refuseRoute(reply, 'bad-request');
     if (qid.kind === 'session' || qid.kind !== kind) return refuseRoute(reply, 'kind-mismatch');
-    return sendAnswer(reply, await questions.release({ kind, id: qid.id, fromId }, claimantDeps!));
+    // The ask list (collaboration spec 2026-12-01 §4.3): the ask arm carries its class; a permission prompt keeps its own class
+    // and window, so a class field on the approval arm is refused rather than taken in silence (D-9320).
+    const cls = { cls: body['class'], notInferable: body['notInferable'], reservedBy: body['reservedBy'] };
+    if (kind === 'approval' && (cls.cls !== undefined || cls.notInferable !== undefined || cls.reservedBy !== undefined)) {
+      return refuseRoute(reply, 'bad-request', { detail: 'a permission prompt carries no class: class, notInferable and reservedBy go with an ask' });
+    }
+    return sendAnswer(reply, await questions.release({ kind, id: qid.id, fromId, ...(kind === 'ask' ? { cls } : {}) }, claimantDeps!));
   });
 
   /**

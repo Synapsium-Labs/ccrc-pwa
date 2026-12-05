@@ -12,7 +12,7 @@ import {
   DOCS_FAILURE_RETRY, DOCS_FAILURES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES, contentClass, sniffRaster,
   type DocPin, type DocsFailure, type DocsFailureBody, type DocsFileResponse, type DocsHistoryResponse,
   type DocsLogAsk, type DocsProjectsResponse, type DocsRefreshResponse, type DocsRefSpec, type DocsTreeResponse,
-  type RasterMime, type RasterType, type DocSectionSlug, type DocsWhereResponse,
+  type RasterMime, type RasterType, type DocSectionSlug, type DocsProgrammeResponse, type DocsWhereResponse,
 } from '../../../shared/docs';
 // A type-only import, erased at build time: lib/api.ts imports this module, so a value import back would be a cycle.
 import type { ApiError } from '../lib/api';
@@ -62,6 +62,15 @@ export type DocsWhereAnswer = DocsAnswer<DocsWhereResponse>;
 
 /** The where loader, beside `DocsLoaders` as the history loader is, so no visit fake moves until a view asks. */
 export interface DocsWhereLoader { where(project: string, section: DocSectionSlug, path: string): Promise<DocsWhereAnswer> }
+
+/** A programme read's answer (W96, design 2026-12-03 section 5.2). */
+export type DocsProgrammeAnswer = DocsAnswer<DocsProgrammeResponse>;
+
+/** The programme loader, beside `DocsLoaders` as the where loader is, so no visit fake moves until a view asks. `ref: null` is
+ *  the default view (no `?ref=`). */
+export interface DocsProgrammeLoader {
+  programme(project: string, slug: string, ref: DocsRefSpec | null): Promise<DocsProgrammeAnswer>;
+}
 
 /** The loader seam (spec 4.3). `api.docs` is the default; tests inject their own.
  *  - `tree`'s `ref: null` is the default view (no `?ref=`).

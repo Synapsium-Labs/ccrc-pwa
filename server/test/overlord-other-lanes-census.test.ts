@@ -155,7 +155,8 @@ describe('3. no key at the wrong door', () => {
   });
 
   it('the designate door writes the profile word the decider refuses (one word, two sides)', () => {
-    const src = read('server/src/coord/overlordRoutes.ts');
+    // The create's route fields live in the steps the doors and the start lane share (#4219 moved them out of the routes).
+    const src = read('server/src/coord/overlordStartSteps.ts');
     const words = [...src.matchAll(/\bprofile: (?:'([a-z-]+)'|(OVERLORD_PROFILE)\b)/g)].map((m) => m[1] ?? OVERLORD_PROFILE);
     expect(words, 'the route the designate door creates the body with').toEqual([OVERLORD_PROFILE]);
     expect(src).toMatch(new RegExp(`launchDigestOf\\((?:'${OVERLORD_PROFILE}'|OVERLORD_PROFILE)\\)`));
@@ -331,6 +332,8 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/linking/confirm': ['overlord-door', 'an Overlord door (`link-team` in `OVERLORD_DOORS`, class `other`, others refused): it runs the Overlord gate, which refuses every caller that is not the designated Overlord and allows the act at `full` only (D-8809)'],
   'POST /api/overlord/messages/:id/acknowledge': ['overlord-door', 'an Overlord door (`acknowledge` in `OVERLORD_DOORS`, class `other`, others refused, fenced): it runs the Overlord gate, which refuses every caller that is not the designated Overlord (the W1 inbox piece)'],
   'POST /api/overlord/history': ['overlord-door', 'an Overlord door (`history` in `OVERLORD_DOORS`, class `other`, others refused, fenced): a read sent as a POST so its search words ride the body, behind the Overlord gate, which refuses every caller that is not the designated Overlord (W1 PR B1)'],
+  'POST /api/overlord/docs': ['overlord-door', 'an Overlord door (`docs` in `OVERLORD_DOORS`, class `other`, others refused, not fenced): a read of committed documents sent as a POST so a path rides the body, behind the Overlord gate, which refuses every caller that is not the designated Overlord (W2r PR 1, C94)'],
+  'POST /api/overlord/name-pool': ['overlord-door', 'an Overlord door (`name-pool` in `OVERLORD_DOORS`, class `other`, others refused, fenced, no act kind): the batch of names that answers one open ask, behind the Overlord gate, which refuses every caller that is not the designated Overlord (delegated rulings PR 13)'],
   'POST /api/auth/login': ['operator-sign-in', 'the operator\'s sign-in door; no session identity rides it'],
   'POST /api/auth/passkey/assert/start': ['operator-sign-in', 'the operator\'s passkey door'],
   'POST /api/auth/passkey/assert/finish': ['operator-sign-in', 'the operator\'s passkey door'],

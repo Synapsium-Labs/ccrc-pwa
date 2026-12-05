@@ -153,6 +153,14 @@ const OVERLORD_SEQUENCE_SRC = read('server/src/coord/overlordSequenceRoutes.ts')
 const OVERLORD_SEQUENCE_LANES = lanesIn(OVERLORD_SEQUENCE_SRC);
 const OVERLORD_BOARD_SRC = read('server/src/coord/overlordBoardRoutes.ts');
 const OVERLORD_BOARD_LANES = lanesIn(OVERLORD_BOARD_SRC);
+/** The Overlord's reader doors (Overlord W2r PR 1, C94), a routes file of its own beside the board's: five box-token machine lanes,
+ *  each behind the Overlord gate, and nothing else. */
+const OVERLORD_READER_SRC = read('server/src/coord/overlordReaderRoutes.ts');
+const OVERLORD_READER_LANES = lanesIn(OVERLORD_READER_SRC);
+/** The name pool's two doors (delegated rulings PR 13), a routes file of its own beside the readers': two box-token machine lanes,
+ *  each behind the Overlord gate, and nothing else. */
+const OVERLORD_NAME_POOL_SRC = read('server/src/coord/overlordNamePoolRoutes.ts');
+const OVERLORD_NAME_POOL_LANES = lanesIn(OVERLORD_NAME_POOL_SRC);
 /** The Overlord's act read and its Seen door (Overlord W2, act reads A), a routes file of its own: the read is its one box-token
  *  lane (a dual-credential read, IN EXEMPT) and the Seen door is the operator's, behind the account gate: `ACT_DOORS`. */
 const ACT_SRC = read('server/src/coord/overlordActRoutes.ts');
@@ -162,10 +170,10 @@ const ACT_LANES = lanesIn(ACT_SRC);
  *  `requireMailToken(req` check, then attribution and `claimsProgramme`. The reader's doors beside them are no lanes. */
 const DOC_COMMENT_COORD_SRC = read('server/src/coord/docCommentsCoordRoutes.ts');
 const DOC_COMMENT_COORD_LANES = lanesIn(DOC_COMMENT_COORD_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -270,6 +278,8 @@ const OVERLORD_OPERATOR_DOORS = ['/api/overlord/designation', '/api/overlord/des
   '/api/overlord/witness',
   // Confirm the restore (authority journal C): the guard's state, and the door behind the step-up
   '/api/overlord/restore', '/api/overlord/restore/confirm',
+  // the start consent (auto-start PR 1): the account gate, on behind the step-up, off and Try again with none, no box token
+  '/api/overlord/auto-start',
   // the chat's two reads (Overlord W1 chat): the account gate with no cap, no step-up, no box token
   '/api/overlord/chat', '/api/overlord/chat/earlier'];
 
@@ -426,7 +436,15 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   'one hundred and sixteen', 'one hundred and seventeen', 'one hundred and eighteen',
   // The credential gateway (Kit W4): POST /api/gateway/tools and POST /api/gateway/call, box-token lanes in the Kit module's
   // gateway routes file: one hundred and seventeen machine lanes, one hundred and twenty in all.
-  'one hundred and nineteen', 'one hundred and twenty'];
+  'one hundred and nineteen', 'one hundred and twenty',
+  // The Overlord's reader doors (W2r PR 1, C94): POST /api/overlord/docs, GET /api/overlord/items/:id, GET
+  // /api/overlord/programmes/:slug/story, GET /api/overlord/landing and GET /api/overlord/feed, box-token lanes in the reader
+  // routes file: one hundred and twenty-two machine lanes, one hundred and twenty-five in all.
+  'one hundred and twenty-one', 'one hundred and twenty-two', 'one hundred and twenty-three', 'one hundred and twenty-four',
+  'one hundred and twenty-five',
+  // The name pool's two doors (delegated rulings PR 13): GET /api/overlord/name-pool/:askId and POST /api/overlord/name-pool,
+  // box-token lanes in the name pool routes file: one hundred and twenty-four machine lanes, one hundred and twenty-seven in all.
+  'one hundred and twenty-six', 'one hundred and twenty-seven'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -609,6 +627,18 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     // …and the board's one (Overlord W1, PR B2).
     expect(OVERLORD_BOARD_LANES, 'coord/overlordBoardRoutes.ts lost its box-token lane, or gained a door with no census row')
       .toEqual(['GET /api/overlord/board']);
+    // …and the reader doors' five (Overlord W2r PR 1, C94), the only routes their file registers, each EXEMPT and box-token gated.
+    expect(OVERLORD_READER_LANES, 'coord/overlordReaderRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['POST /api/overlord/docs', 'GET /api/overlord/items/:id', 'GET /api/overlord/programmes/:slug/story', 'GET /api/overlord/landing', 'GET /api/overlord/feed']);
+    expect(registrationsIn(OVERLORD_READER_SRC).map((r) => r.key), 'coord/overlordReaderRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(OVERLORD_READER_LANES);
+    for (const k of OVERLORD_READER_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
+    // …and the name pool's two (delegated rulings PR 13), the only routes their file registers, each EXEMPT and box-token gated.
+    expect(OVERLORD_NAME_POOL_LANES, 'coord/overlordNamePoolRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['GET /api/overlord/name-pool/:askId', 'POST /api/overlord/name-pool']);
+    expect(registrationsIn(OVERLORD_NAME_POOL_SRC).map((r) => r.key), 'coord/overlordNamePoolRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(OVERLORD_NAME_POOL_LANES);
+    for (const k of OVERLORD_NAME_POOL_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
     // …and the coordinator's request doors' four (Overlord W2 coordinator doors).
     expect(REQUEST_LANES, 'coord/requestRoutes.ts lost a box-token lane, or gained a door with no census row')
       .toEqual(['POST /api/requests/:id/ack', 'POST /api/requests/:id/decline', 'POST /api/requests/:id/blocked', 'POST /api/requests/:id/failed']);
@@ -640,7 +670,7 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       .toEqual(['GET /api/programmes/:slug/doc-comments', 'POST /api/doc-comments/:id/read', 'POST /api/doc-comments/:id/answer']);
     expect(registrationsIn(DOC_COMMENT_COORD_SRC).map((r) => r.key), 'coord/docCommentsCoordRoutes.ts registers a route that is not a box-token lane')
       .toEqual(DOC_COMMENT_COORD_LANES);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + OVERLORD_READER_LANES.length + OVERLORD_NAME_POOL_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -669,7 +699,7 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect([...new Set(regs.map((k) => k.slice(k.indexOf(' ') + 1)))].sort(),
       'overlordRoutes.ts and OVERLORD_OPERATOR_DOORS disagree — a door was registered, or a name listed, on one side only')
       .toEqual([...OVERLORD_OPERATOR_DOORS].sort());
-    expect(regs.length, 'the Overlord doors file registers nineteen routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read, the chat\'s two reads and the act journal\'s head read)').toBe(19);
+    expect(regs.length, 'the Overlord doors file registers twenty routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read, the chat\'s two reads, the act journal\'s head read and the start consent)').toBe(20);
     expect(lanesIn(OVERLORD_SRC), 'a designation door consults the box token — they are the operator\'s').toEqual([]);
     for (const key of regs) expect(GATE_SRC, `${key} is EXEMPT — the operator's doors sit behind the auth gate`).not.toContain(`  ['${key}',`);
     for (const door of OVERLORD_OPERATOR_DOORS) {
@@ -1470,25 +1500,26 @@ describe('the draft review read surface', () => {
 
 // ── the docs surface (the native Docs reader's W3, design 2026-10-01 §3.13) ───
 //
-// `server/src/docs/routes.ts` is the FIFTH file that registers routes. Its twenty-one are session-gated, NOT EXEMPT and
+// `server/src/docs/routes.ts` is the FIFTH file that registers routes. Its twenty-two are session-gated, NOT EXEMPT and
 // consult no box token at all (§3.4: "No box token is used"), so the census here is the update surface's, minus the
 // one lane: every registration it reads is a door in `DOCS_DOORS`, in both directions, and no docs file consults the
 // token. EVERY file under `server/src/docs/` is read, not `routes.ts` alone: a box-token call in the plugin's own
-// hooks would gate all twenty-one routes as surely as one in a handler. `DOCS_DOORS` joins neither `SESSION_ONLY_ALL` nor
+// hooks would gate all twenty-two routes as surely as one in a handler. `DOCS_DOORS` joins neither `SESSION_ONLY_ALL` nor
 // `ALL_LANES`: a docs read or refresh is not a coordination write, so CLAUDE.md's box-token bullet owes it no
 // sentence and no number word moves. And the page grammar's prefix is never a SERVER route (§3.13's new scan): a
 // `/docs/...` URL is the PWA's page, answered by the SPA shell, under every file in `server/src`.
-describe('the docs surface: twenty-one session-gated doors, no box token, no /docs route (spec 2026-10-01 §3.13)', () => {
+describe('the docs surface: twenty-two session-gated doors, no box token, no /docs route (spec 2026-10-01 §3.13)', () => {
   const DOCS_SRC = read('server/src/docs/routes.ts');
   /** Every source file of the docs surface, by listing the directory, so a file added there is read without an edit
    *  here. */
   const DOCS_FILES = readdirSync(path.join(REPO, 'server', 'src', 'docs'))
     .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/docs/${f}`);
-  /** The twenty-one doors, by path (§3.4; the history door, rich-docs spec G4; the where door, W88 B4; the range door, X2 P1; the outside folders' seven, X2 P2; the settings pair, X2 P4.3; the artifact tier's five, X5 A2.3). Hand-kept for the NAMES only: the cases below derive the same set from the file
+  /** The twenty-two doors, by path (§3.4; the history door, rich-docs spec G4; the where door, W88 B4; the programme read, W96; the range door, X2 P1; the outside folders' seven, X2 P2; the settings pair, X2 P4.3; the artifact tier's five, X5 A2.3). Hand-kept for the NAMES only: the cases below derive the same set from the file
    *  and compare in both directions, so a route there cannot join or leave without this literal moving. */
   const DOCS_DOORS = ['/api/docs/projects', '/api/docs/:project/tree', '/api/docs/:project/file',
     '/api/docs/:project/history',
     '/api/docs/:project/where',
+    '/api/docs/:project/programme',
     '/api/docs/:project/range',
     '/api/docs/:project/refresh',
     // The outside folders (X2 P2.3, spec 2026-11-18 §7): the labels read and Add share a path (GET and POST), the
@@ -2096,7 +2127,9 @@ describe('the console sign-in doors: six session-only doors, no box token (Kit W
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
 // the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
-// (the programmes on a flow and where each one is, a read).
+// (the programmes on a flow and where each one is, a read). Kit wave 15 PR A puts the five writes behind the account gate
+// (publish and a default that names a flow with the step-up): the same nine doors, the same counts, and CLAUDE.md's
+// sentence says so, held below against the source's gate calls.
 describe('the Flows doors: nine session-only doors, no box token (flows design 2026-11-19 §8, waves 2 and 3a)', () => {
   const FLOWS_SRC = read('server/src/flows/routes.ts');
   /** Every source file of the flows directory, by listing it, so a file added there is read without an edit here. */
@@ -2123,6 +2156,23 @@ describe('the Flows doors: nine session-only doors, no box token (flows design 2
       '- **Box token gates every coordination WRITE**', '\n- **');
     expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/flows(?:[\/][^`]+)?`/g)?.sort())
       .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+  });
+
+  // Kit wave 15 PR A: red when CLAUDE.md still says the writes ask no account gate, or when the source's gate calls change
+  // without the sentence (a write that loses its ask, or a step-up added or dropped).
+  it("CLAUDE.md's Flows sentence says the writes ask the account gate, as the source does (Kit wave 15 PR A)", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    const at = bullet.indexOf('The Flows doors (flows design 2026-11-19 §8)');
+    expect(at, 'the Flows sentence moved out of the box-token bullet').toBeGreaterThan(-1);
+    const flows = bullet.slice(at, bullet.indexOf('All nine register from', at)).replace(/\s+/g, ' ');
+    expect(flows).not.toContain('ask no account gate yet');
+    expect(flows).toContain('each of the five writes asks it first');
+    expect(flows).toContain('Publish and setting the default to a flow take the step-up');
+    // The source: six asks, one per write and the default's second, two of them with the step-up (publish, a named default).
+    const asks = FLOWS_SRC.match(/opts\.gate\(req, reply, \{ cap: null, stepUp: (?:true|false) \}\)/g) ?? [];
+    expect(asks.length, 'a Flows write lost or gained an account-gate ask').toBe(6);
+    expect(asks.filter((a) => a.includes('stepUp: true')).length, 'a Flows step-up was added or dropped').toBe(2);
   });
 
   /** The one flows file that consults the box token by design: the flow outcome door (Flows wave 3b, the coordinator's call

@@ -21,6 +21,7 @@ import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
 import { drawerBarHome } from './docsDrawerPolicy';
 import { DrawerBarContext, DrawerBarLead, DrawerBarTail, type DrawerBar } from './drawerBar';
+import type { ProgrammePage } from './programmeList';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
 import './docsDrawer.css';
 
@@ -147,6 +148,8 @@ function Opening(p: {
   const [arrival, setArrival] = useState(0);
 
   const address = dh.address.path + dh.address.search;
+  // The screen's `programmePageOf` answer, with the address it was given for: the bar reads it only while that address shows.
+  const [programmePage, setProgrammePage] = useState<{ readonly at: string; readonly answer: ProgrammePage | null } | null>(null);
   const compact = useMediaQuery(DOCS_COMPACT_QUERY);
   // THE DRAWER'S BAR (native Docs reader wave 93, D-9286): Previous, Expand or Collapse and Close, which the head draws in its
   // first row (`drawerBar.tsx`). PREVIOUS (spec 2026-11-30, Waiting on you item 2; D-9236, whose residual this closes): one step
@@ -175,7 +178,7 @@ function Opening(p: {
         <Sheet
           open
           onClose={p.onClose}
-          title={drawerTitle(address)}
+          title={drawerTitle(address, programmePage?.at === address ? programmePage.answer : null)}
           // Escape closes an open figure first (spec 6.1); with none open the Sheet closes as usual.
           onEscapeKeyDown={(e) => {
             if (!dh.figureOpen()) return;
@@ -203,7 +206,10 @@ function Opening(p: {
                 </div>
               )}
               <DocsHostContext value={dh.host}>
-                <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
+                <DocsScreen
+                  surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival}
+                  onProgrammePage={(answer, at) => { setProgrammePage({ at, answer }); }} {...p.testSeam}
+                />
               </DocsHostContext>
             </DrawerBarContext>
           </div>

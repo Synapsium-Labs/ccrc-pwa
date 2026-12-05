@@ -5627,8 +5627,12 @@ export type QuestionRuleBody =
   | { readonly kind: 'approval'; readonly fromId: string; readonly fromUuid: string; readonly verdict: 'allow' | 'deny'; readonly reason: string };
 
 /** `POST /api/questions/<ask|approval>-<n>/release`'s body, the claimant's hand-over (replacing `/api/asks/:id/release`
- *  and `/api/approvals/:id/release`, retired in K5 Q3l). */
-export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string }
+ *  and `/api/approvals/:id/release`, retired in K5 Q3l). `class`, `notInferable` and `reservedBy` are the ask arm's only
+ *  (the ask list, collaboration spec 2026-12-01 §4.3): the class the parent releases it with, O1 to O8 (`shared/overlord.ts`),
+ *  with O7's `notInferable` or O8's `reservedBy`. An N code is refused `not-an-ask`; on the approval arm any of the three is
+ *  refused `bad-request` (D-9320). Optional on the wire: an older coordinator omits them. One code line: this file is at its
+ *  growth cap. */
+export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string; readonly class?: string; readonly notInferable?: string; readonly reservedBy?: string }
 
 /** The dialog arms of `QuestionAnswerBody`, read off a request body: the multiSelect set when `multi` is `true`, the
  *  free-text row when `text` is given, the plain row otherwise. `null` is `400 bad-request`: a field of the wrong type, a
@@ -12455,7 +12459,7 @@ export function backgroundOnlyRefusal(body: unknown): { count: number | null; ki
 
 /** One capability word the server advertises. Spelled once, as the keys of `SERVER_CAP_MAP`. */
 export type ServerCap = 'dispatch-live-gate-v1' | 'hook-main-state-v1' | 'ask-pairing-v1' | 'questions-v1' | 'review-rounds-v1' | 'goals-read-v1' | 'calls-v1' | 'plan-v1'
-  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1';
+  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1';
 
 /** Every word, with what it promises. The value is `true`; the promise is the comment, which a word's reader may
  *  rely on and nothing weaker. `PR_REASON_MAP`'s idiom: a word added to `ServerCap` and not here is TS2741. */
@@ -12541,8 +12545,12 @@ const SERVER_CAP_MAP: Readonly<Record<ServerCap, true>> = {
    *  `overlord-v1` (Overlord W1, Table 11.1d; on this line because the growth cap allows no new one): the Overlord's own
    *  doors pass step 2 of the gate (the designated session only; step 1 still refuses every other caller), `ccrc-api`'s
    *  Overlord rows send rather than refuse `capability-missing` unsent, the card door renders the Overlord's W1 card, and the
-   *  console draws the Overlord. Added by the change that completes W1, cut after every other W1 piece. */
-  'continuity-v1': true, 'overlord-v1': true,
+   *  console draws the Overlord. Added by the change that completes W1, cut after every other W1 piece.
+   *
+   *  `overlord-readers-v1` (Overlord W2r PR 1, C94; on this line for the growth cap): the Overlord's five reader doors
+   *  (`coord/overlordReaderRoutes.ts`: documents, one item, a programme's story, the landing line, the feed) pass step 2 of the
+   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent. */
+  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true,
 };
 
 /** The words this server advertises, in `GET /health`'s `caps`, and in the file a `server` or `both` node writes. */

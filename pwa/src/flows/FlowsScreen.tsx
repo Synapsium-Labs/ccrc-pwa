@@ -1,6 +1,11 @@
 // The Flows screen (flows design 2026-11-19 §9, wave 1): `/flows` lists the operator's flows and the templates;
 // `/flows/:id` edits one. Ring L4: a screen. It keeps the draft, runs `validateFlow` on every edit so its problems are
 // always on screen, and saves and publishes through the doors (`lib/api.ts`). Nothing here runs a flow.
+//
+// THE ACCOUNT GATE (Kit wave 15 PR A). Every write is the signed-in operator's, and the server's gate is the authority: the
+// screen acts first and shows the step on `step-up-required` (`useStepUp`, as the Kit page does), which Publish and "Use
+// for new programmes" can answer. The editor holds the one `ConfirmItsYou`; the operator presses the act again after it.
+// The gate's other refusals read through `refusalText` with `FLOW_GATE_TEXT`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Chip, EmptyState, ListRow, PageScaffold, QuickConfirm, SECTION_PURPOSE, Section, Select, TextInput } from '@ccrc/ui';
 import {
@@ -8,11 +13,15 @@ import {
   type BlockKind, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowPosition, type FlowProblem, type FlowProgrammeRow, type FlowRole, type FlowsListAnswer,
   type GateKind, type GatePrState,
 } from '../../../shared/flows';
+import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
+import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { saveBytes } from '../docs/objectUrls';
 import { api } from '../lib/api';
+import { refusalText } from '../lib/refusalWords';
 import { ApiError } from '../lib/apiError';
 import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
+import { FLOW_GATE_TEXT, FLOW_PUBLISH_REREAD_TEXT, FLOW_SUPERSEDED_KEPT_NOTE, flowStepNote, flowSupersededUnreadNote } from './flowWords';
 import './flows.css';
 import {
   EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
@@ -36,6 +45,9 @@ const LINE = 'flex flex-wrap items-center justify-between gap-3';
 const failWord = (e: unknown): string => {
   const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
   const word = e instanceof Error ? e.message : String(e);
+  // The account gate's refusals (Kit wave 15 PR A), said in words.
+  const gate = refusalText(e, FLOW_GATE_TEXT);
+  if (gate !== null) return gate;
   if (typeof detail !== 'string' || detail === '') return word;
   // The pinned delete's own word (D-9211): said in words, since the detail already counts the programmes.
   return word === 'flow-pinned' ? `it is ${detail}, and a pinned flow is kept` : `${word}: ${detail}`;
@@ -43,8 +55,13 @@ const failWord = (e: unknown): string => {
 /** Wave 2: how many programmes pin a flow. */
 const pinnedWord = (n: number): string => `pinned by ${n} programme${n === 1 ? '' : 's'}`;
 
-export function FlowsScreen(p: { readonly openId?: number }): ReactNode {
-  return p.openId === undefined ? <FlowsList /> : <FlowEditor key={p.openId} id={p.openId} />;
+const NO_STEP_UP_DEPS: StepUpDeps = {};
+/** The screen acts first and shows the step on `step-up-required` (`useStepUp`'s rule): the server's gate is the authority. */
+const ASSUME_FRESH = Infinity;
+
+export function FlowsScreen(p: { readonly openId?: number; readonly stepUpDeps?: StepUpDeps }): ReactNode {
+  return p.openId === undefined ? <FlowsList />
+    : <FlowEditor key={p.openId} id={p.openId} stepUpDeps={p.stepUpDeps ?? NO_STEP_UP_DEPS} />;
 }
 
 function FlowsList(): ReactNode {
@@ -60,7 +77,8 @@ function FlowsList(): ReactNode {
   }, []);
   const create = (body: { template?: string; import?: FlowDoc }): void => {
     setBusy(true);
-    api.createFlow(body).then((r) => navigate(flowPath(r.id)), (e: unknown) => { setBusy(false); setList({ failed: failWord(e) }); });
+    // A refused create keeps the list on screen and says why (a dark console refuses it `auth-off`): it is not a failed read.
+    api.createFlow(body).then((r) => navigate(flowPath(r.id)), (e: unknown) => { setBusy(false); setImportNote(`Not created: ${failWord(e)}`); });
   };
   // A shared file is untrusted (§14.1): the byte cap, the shape and the rules are checked here, and the operator reads every
   // prompt before the draft is made; the door checks all three again.
@@ -150,13 +168,16 @@ function FlowsList(): ReactNode {
 
 type Loaded = { answer: FlowAnswer; doc: FlowDoc | null; saved: string };
 
-function FlowEditor(p: { readonly id: number }): ReactNode {
+function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps }): ReactNode {
+  const stepUp = useStepUp(ASSUME_FRESH, p.stepUpDeps);
   const [state, setState] = useState<Loaded | 'loading' | { failed: string }>('loading');
   const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState<string>('');
   const [serverProblems, setServerProblems] = useState<FlowProblem[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The document on screen at the last render, for an answer that lands later (a superseded publish's re-read). */
+  const docNow = useRef<FlowDoc | null>(null);
 
   const load = (): void => {
     api.getFlow(p.id).then((answer) => {
@@ -167,6 +188,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
   useEffect(load, [p.id]);
 
   const doc = typeof state === 'object' && 'answer' in state ? state.doc : null;
+  docNow.current = doc;
   const problems = useMemo(() => (doc === null ? [] : validateFlow(doc)), [doc]);
   if (state === 'loading') return <PageScaffold title="Flow"><p role="status">Loading…</p></PageScaffold>;
   const back = { label: 'Flows', onClick: () => navigate('/flows') };
@@ -201,12 +223,34 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
   };
   const publish = async (): Promise<void> => {
     setBusy(true);
-    if (dirty && !(await save())) { setBusy(false); return; }
+    if (doc === null || (dirty && !(await save()))) { setBusy(false); return; }
+    const sent = canonicalFlowJson(doc);
     try {
-      const r = await api.publishFlow(p.id);
-      setNote(`Published as version ${r.version}.`);
-      refresh('Published');
+      let version = 0;
+      // D-9306: the publish carries the draft on screen (just saved when it had changes), so the door publishes this text or
+      // nothing.
+      const outcome = await stepUp.runAct(async () => { version = (await api.publishFlow(p.id, doc)).version; });
+      if (outcome === 'step-up') setNote(flowStepNote('Publish'));
+      else { setNote(`Published as version ${version}.`); refresh('Published'); }
     } catch (e) {
+      const reread = refusalText(e, FLOW_PUBLISH_REREAD_TEXT);
+      if (reread !== null) {
+        // The stored draft is not the one on screen: read it again, so what is published next is what is shown. The file's
+        // rule above holds here too (review 4863 F4): text typed since the publish left is never put under the re-read; it
+        // stays, unsaved, over the stored draft. A failed re-read keeps what is on screen and says the draft changed.
+        setBusy(false);
+        api.getFlow(p.id).then((fresh) => {
+          const storedDoc = fresh.draft.ok ? fresh.draft.doc : null;
+          const onScreen = docNow.current;
+          const kept = onScreen !== null && canonicalFlowJson(onScreen) !== sent;
+          setState((s) => (typeof s === 'object' && 'answer' in s
+            ? { answer: fresh, doc: kept ? s.doc : storedDoc, saved: storedDoc === null ? '' : canonicalFlowJson(storedDoc) }
+            : s));
+          setServerProblems(null);
+          setNote(kept ? FLOW_SUPERSEDED_KEPT_NOTE : reread);
+        }, (re: unknown) => setNote(flowSupersededUnreadNote(failWord(re))));
+        return;
+      }
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
       if (body?.problems) setServerProblems(body.problems);
       setNote(`Not published: ${failWord(e)}`);
@@ -221,8 +265,12 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
   };
   const setDefault = (on: boolean): void => {
     setBusy(true);
-    api.setDefaultFlow(on ? p.id : null).then(() => { setBusy(false); refresh('Changed'); },
-      (e: unknown) => { setBusy(false); setNote(`Not changed: ${failWord(e)}`); });
+    // Naming this flow the default takes the step-up (D-9305); stopping never does, so only "Use" can show the step.
+    stepUp.runAct(() => api.setDefaultFlow(on ? p.id : null)).then((outcome) => {
+      setBusy(false);
+      if (outcome === 'step-up') setNote(flowStepNote('Use for new programmes'));
+      else refresh('Changed');
+    }, (e: unknown) => { setBusy(false); setNote(`Not changed: ${failWord(e)}`); });
   };
   const remove = (): void => {
     api.deleteFlow(p.id).then(() => navigate('/flows'), (e: unknown) => setNote(`Not deleted: ${failWord(e)}`));
@@ -246,6 +294,8 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
         {(answer.flow.pinnedBy ?? 0) > 0 && <Chip>{pinnedWord(answer.flow.pinnedBy ?? 0)}</Chip>}
         <p className={SECTION_PURPOSE} role="status">{note}</p>
       </div>
+      {/* The one step of the editor: drawn only while an act was refused `step-up-required` (it draws nothing otherwise). */}
+      <ConfirmItsYou stepUp={stepUp} subject="this flow" />
       {doc === null ? (
         <Section title="This draft can't be read">
           <p className={SECTION_PURPOSE}>{answer.draft.ok ? '' : answer.draft.reason}. Its published versions are kept.</p>
