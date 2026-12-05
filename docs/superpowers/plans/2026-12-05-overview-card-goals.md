@@ -8,22 +8,26 @@ the bullet "Programme lists its goals" only.
 Unfolded, the card's Programme section keeps the coordination line and adds, under it, one row per plan epic of the
 session's programme: the epic's title, a small bar and a percentage ("Readable session chats 77%"), with the done and
 total ticket counts on hover and in the row's accessible name. A row is an ordinary in-app link to the programme's pinned
-spec at that goal (`#<epic key>`): in the Docs drawer under the session screen, on the Docs page elsewhere. The Goals door
-goes from the card and from the code. Nothing on the server changes and no new route or client call is added: the rows
-come from the plan read the programme screen's Work map already draws from, and the link from the pinned spec the left
-panel's programme box already links.
+spec at that goal (`#<epic key>`): in the Docs drawer under the session screen, on the Docs page elsewhere. Past four rows,
+"See all" links the programme screen, which opens on its Work map tab. The Goals door goes from the card and from the code.
+Nothing on the server changes and no new route or client call is added, but the card makes one new read: the plan read
+the programme screen's Work map already draws from, asked only while the Programme section is open (section 1.1). The link
+comes from the pinned spec the left panel's programme box already links.
 
 ```mermaid
 flowchart TB
   S["Session screen: the session's programme (sessionProgramme)"] --> V["Header view: programme slug and title"]
   V --> P["Programme section"]
   P --> C["Coordination line (unchanged)"]
-  P --> H["useProgrammeGoals(slug)"]
+  P --> F{"Section open?"}
+  F -- "folded: no body, no read" --> X["Nothing asked"]
+  F -- "open" --> W["GoalRows (new, L4)"]
+  W --> H["useProgrammeGoals(slug) (new, L4)"]
   H --> R["useWorkRead: GET plan read, refreshed by planKey (existing)"]
   H --> K["programmeSpecHref over the waiting frame's goals (existing)"]
   R --> D["goalSectionOf: rows, quiet or failed (new, L1)"]
   K --> L["goalHref: spec address, the epic key as fragment (new, L1)"]
-  D --> G["Goal rows: title, bar, percentage; See all past four"]
+  D --> G["Goal rows: title, bar, percentage; See all past four, to the Work map"]
   L --> G
 ```
 *Figure 1. Where each part of a goal row comes from.*
@@ -48,41 +52,47 @@ No knowledge graph exists in this workspace; the shared one predates `pwa/src/in
 
 ### 1.1 The read, and why it is the existing one
 
-The card fetches no new kind of data. The rows' figures are `WorkMapView.epics`, the same answer of the same read the
-Work map tab draws its epic rows from, held by the same hook (`useWorkRead`) and decided by the same module
-(`workRead.ts`, through `workMapReadOf` and `heldViewOf`). The pinned spec's address is `programmeSpecHref` over the
-waiting frame the store already holds, exactly as the programme box asks it. No new route, client function, decider of
-an epic's done or total, or second reader of the spec path is added.
+The rows' figures are `WorkMapView.epics`, the same answer of the same read the Work map tab draws its epic rows from,
+held by the same hook (`useWorkRead`) and decided by the same module (`workRead.ts`, through `workMapReadOf` and
+`heldViewOf`). The pinned spec's address is `programmeSpecHref` over the waiting frame the store already holds, exactly as
+the programme box asks it. No new route, client function, decider of an epic's done or total, or second reader of the spec
+path is added.
 
-One thing is new and is said plainly: **the session screen issues the plan read**, which today only the programme screen
-and the epic screen do. While a session in a programme is open with its card's Programme section mounted, the console asks
-`GET /api/programmes/<slug>/plan` once on arrival and again when `planKey` moves (the programme's runs and items in the
-frames the store already holds), as the programme screen does. A session in no programme asks nothing. The alternative,
-carrying epic figures on a pushed frame, is a server change for every session and is not this wave's.
+**The card makes one new read, and it is this one** (allowed at go as the design's own data source, with a bound): the
+session screen now asks `GET /api/programmes/<slug>/plan`, which before this wave only the programme screen and the epic
+screen asked. It is asked only while the card's Programme section is open and the session has a programme: once on arrival
+or unfold, and once more each time `planKey` moves (the programme's runs and items in the frames the store already holds).
+A folded section and a session in no programme ask nothing. The bound is structural: the hook that asks is called only by
+`GoalRows`, which the section draws in its body, and a folded section renders no body (`InspectorSection`); both halves are
+pinned by tests (a folded section makes no read; a move of the key makes exactly one more). The alternative, carrying epic
+figures on a pushed frame, is a server change for every session and is not this wave's.
 
-**Can the Work map's figures be reused?** Yes, the figures themselves (`WorkEpicView.done`, `total`, `dropped`) and the
-rounding (`barWords`' floor). Not the Work map's tree (`workTreeOf`): it joins phases, checkpoints and tickets the card
+**Can the Work map's figures be reused?** Yes, the figures themselves (`WorkEpicView.done`, `total`, `dropped`), and the
+rounding rule, floor, which moves into one function (`percentDown`, section 2) because `barWords`' copy of it floors
+`n / m × 100` and so reads 29 of 100 as 28%. Not the Work map's tree (`workTreeOf`): it joins phases, checkpoints and tickets the card
 does not draw, and the card's rows are the plan's epics in plan order, which `work.epics` already is.
 
 ## 2. Files
 
 | File | New or changed | Owns |
 |---|---|---|
-| `pwa/src/inspector/goalRows.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the row's words** (the accessible name, the hover counts, the failed line) |
-| `pwa/src/ledgers/workTreeWords.ts` | changed (held by wave 235) | **the percentage and its rounding**: `percentDown(n, m)` (floor, null with nothing to count), which `barWords` then calls, so one rule rounds both |
-| `pwa/src/ledgers/ledgerLinks.ts` | changed | **the link's address**: `goalHref(specHref, epicKey)`, the spec's Docs address plus `#` and the key encoded once; null without a spec address |
-| `pwa/src/ledgers/useWorkRead.ts` | changed | takes `slug: string \| null`; null asks nothing and answers `reading` (a hook cannot be skipped, and a session may be in no programme) |
-| `pwa/src/inspector/useProgrammeGoals.ts` | new, L4 | the hook the section calls: `useWorkRead(slug, planKey(...))`, one store selector for `planKey`'s runs and items and one for `programmeSpecHref`, then `goalSectionOf`; it decides nothing |
-| `pwa/src/inspector/ProgrammeSection.tsx` | changed | draws the coordination line, then the goal rows (link rows with a spec address, text rows without), "See all" past four (`shownRows`); no Goals door |
+| `pwa/src/inspector/goalRows.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the row's words** (the accessible name, the hover counts, the bar's fill, the list's name, See all's name, the failed line) |
+| `pwa/src/ledgers/percentDown.ts` | new, L1 | **the percentage and its rounding**: `percentDown(n, m)`, floor on `n × 100 / m` so a whole share stays whole, held to 0 and 100, null with nothing to count. Its own module because `workTreeWords.ts` was held by wave 235 at build time; moving `barWords` onto it is the follow-up in section 7 |
+| `pwa/src/ledgers/ledgerLinks.ts` | changed | **the link's address**: `goalHref(specAddress, epicKey)`, the spec's Docs address plus `#` and the key encoded once; null without a spec address |
+| `pwa/src/inspector/useProgrammeGoals.ts` | new, L4 | the hook `GoalRows` calls: `useWorkRead(slug, planKey(...))`, one store selector for `planKey`'s runs and items and one for `programmeSpecHref`, then `goalSectionOf`; it decides nothing |
+| `pwa/src/inspector/GoalRows.tsx` | new, L4 | draws the rows (link rows with a spec address, text rows with the same name without), "See all" past four as a link to the programme screen, the failed line. Drawn in the section's body, so a folded section never mounts it and never reads |
+| `pwa/src/inspector/ProgrammeSection.tsx` | changed | draws the coordination line, then `GoalRows` for the view's programme; no Goals door |
 | `pwa/src/session/sessionHeaderView.ts` | changed (held by wave 232) | `goals` goes; the view carries `programme: { slug, title } \| null` as given, which the section reads |
 | `pwa/src/inspector/overviewWords.ts` | changed (held by wave 232) | `programmeSectionShows`: a coordination clause, or a programme (the rows may show) |
 | `pwa/src/session/SessionDetails.tsx` | changed | `GoalsDoor` and `SessionCoordination`'s `goals` prop go |
 | `pwa/src/session/chat.css` | changed (held by wave 232) | the `.chat-coord-goals` rules go |
 | `pwa/src/inspector/overview.css` | changed (held by wave 232) | the goal row's layout: title cut with an ellipsis, the bar (in rem, no pixel inline size), the percentage; the tap floor on a touch screen; tokens only |
 
-Deciders are pure (`goalRows.ts`, `ledgerLinks.ts`, `workTreeWords.ts`); `useProgrammeGoals` and the section only read
-and draw. No new colour token, font, package or animation; `tokens.css` is untouched; no new storage key (the section's
-fold is the existing `programme` key, open by default, and "See all" is per visit, as in Tasks).
+Deciders are pure (`goalRows.ts`, `ledgerLinks.ts`, `percentDown.ts`); `useProgrammeGoals`, `GoalRows` and the section
+only read and draw. `useWorkRead` is unchanged: the plan proposed a null slug for a session in no programme, but a child
+component that is drawn only for a programme, and only in an open section, needs none. No new colour token, font, package
+or animation; `tokens.css` is untouched; no new storage key (the section's fold is the existing `programme` key, open by
+default).
 
 ## 3. The rows
 
@@ -92,10 +102,12 @@ fold is the existing `programme` key, open by default, and "See all" is per visi
 - **The row:** the title (one line, cut with an ellipsis), a small bar (the Work map's mini bar's look: track
   `--bg-raised` with `--edge-subtle`, fill `--status-done`, `aria-hidden`), and the percentage rounded down ("77%"). An
   epic with no counted ticket draws an empty bar and "none yet". A done epic reads "100%" only when done equals total.
-- **The counts:** "10 of 13 tickets done" in the row's `title` (hover) and in its accessible name, which reads
-  "Readable session chats, 77%, 10 of 13 tickets done" (an epic with none: "<title>, no tickets yet").
-- **Bounded:** four rows, then "See all" and "Show fewer" (`shownRows`, `OVERVIEW_ROWS`), so thirty epics draw four rows
-  and one door until opened.
+- **The counts:** "17 of 22 tickets done" in the row's `title` (hover) and in its accessible name, which reads
+  "Readable session chats, 77%, 17 of 22 tickets done" (an epic with none: "<title>, no tickets yet"; one ticket: "1 of 1
+  ticket done").
+- **Bounded:** four rows (`OVERVIEW_ROWS`), then "See all", a link to the programme screen (`programmePath`), which opens
+  on its Work map tab, where every goal is drawn. Its accessible name says where it goes and how many: "See all 30 goals on
+  the Work map". The card never draws more than four goal rows, so there is no "Show fewer".
 - **At 390** (the phone's sheet): the title takes the free width and cuts; the bar and the percentage keep their size; no
   sideways scroll.
 - **The Goals door goes**, with every place that reads or counts it: `sessionHeaderView`'s `goals` and its test, the door
@@ -120,12 +132,14 @@ fold is the existing `programme` key, open by default, and "See all" is per visi
 | Input | What the section draws | Test |
 |---|---|---|
 | A session in no programme | as today: the coordination line if it works for someone, else no section; no plan read asked | jsdom: no request, no list |
+| The Programme section folded | the heading only; no plan read asked; unfolding asks once | jsdom: no request while folded, one on unfold |
+| The plan key moves (a run or item of this programme moves) | the rows re-read; a frame that moves nothing of this programme asks nothing | jsdom: exactly one more request |
 | A programme with no plan (`work.source` is `runs`, whatever epics it lists; or a plan with no epic left after dropped ones) | the coordination line only | decider and jsdom |
 | An older server (no `work`) | the coordination line only | decider |
 | No pinned spec, or no home project | the rows, drawn as text: no link, no hover highlight, the same accessible name | decider (null address) and jsdom (no link role) |
 | An epic with no tickets | empty bar, "none yet" | decider and jsdom |
 | A 100% epic | full bar, "100%" | decider |
-| 30 epics | four rows and "See all"; open, thirty; "Show fewer" folds back | jsdom; browser measures the section's height at 390 |
+| 30 epics | four rows and "See all", a link to the programme screen's Work map | jsdom; browser measures the section's height at 390 |
 | A dropped epic | not drawn | decider |
 | The read still reading | the coordination line only, no placeholder | decider |
 | The read failed, no view held | the coordination line, then one quiet line: "The plan could not be read." | decider and jsdom |
@@ -135,7 +149,8 @@ fold is the existing `programme` key, open by default, and "See all" is per visi
 ## 6. Proof
 
 - **Red first per behaviour,** in the commit that touches its file: each decider's case fails before its code, each
-  drawn behaviour (rows, link, no door, text rows, See all, failed line) fails before the section changes.
+  drawn behaviour (rows, link, no door, text rows, See all, failed line, the fold's bound on the read) fails before the
+  section changes.
 - **Mutants** with the coordinator's mutation runner on a scratch clone, for `goalRowsOf`, `goalSectionOf`, `goalHref`
   and `percentDown`; every new guard red under at least one mutant; the counts reported.
 - **Pictures** (kept out of the repository; paths in the wave-done): the card before and after at 390 and 1280, Refined
@@ -161,31 +176,46 @@ Two waves hold files this one needs.
 | `pwa/test/header.test.tsx`, `session-header-view.test.ts`, `overview-sections.test.tsx`, `overview-words.test.ts`, `tap-targets.test.tsx`, `skin-switch.test.tsx`, `refined-session.test.tsx`, `docs-tab-links.test.tsx`, `control-census.test.ts` | wave 232 | Goals door cases turned; goal row cases |
 | `pwa/browser/overview-card.browser.test.ts`, `overview-phone.browser.test.ts`, `one-waiting-page.browser.test.ts` | wave 232 | the door's cases turned; the goal row case |
 | `pwa/src/inspector/OverviewSections.tsx` | wave 232 | not needed: the section takes `view` as today |
-| `pwa/src/ledgers/workTreeWords.ts`, `pwa/test/contrast.test.ts` | wave 235 | `percentDown`, one hunk; contrast needs no edit if the rows' rules sit in `overview.css`, which the gate already reads |
+| `pwa/src/ledgers/workTreeWords.ts`, `pwa/test/contrast.test.ts` | wave 235 | `barWords` onto `percentDown`, one hunk; contrast needs no edit if the rows' rules sit in `overview.css`, which the gate already reads |
 
-Free today: `goalRows.ts`, `useProgrammeGoals.ts` (new), `ProgrammeSection.tsx`, `SessionDetails.tsx`, `ledgerLinks.ts`,
-`useWorkRead.ts`, `coordinator-badge.test.tsx`, and new unit test files.
+Free at go: `goalRows.ts`, `GoalRows.tsx`, `useProgrammeGoals.ts` and `percentDown.ts` (new), `ledgerLinks.ts`, and new
+unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, but their change reads the header view's
+`programme` (wave 232's file) and turns cases in wave 232's suites, so they move with the rest.
 
-**Proposed order** (the coordinator rules at go): build the deciders, the link, the hook and their tests now on the free
-files; take `percentDown` by a peer packet to wave 235 or after it lands; take the rest after wave 232 lands, merged
-from main, rather than by packets, because wave 232 touches the same header view and section files in a way a hunk
-cannot be applied to blind.
+**The order, as ruled at go:**
+
+1. Build the free files and prove them (done: the deciders, the link, the rounding, the hook, the rows component, with
+   their tests red first and the mutants).
+2. `percentDown` was ruled to go into `workTreeWords.ts` by a peer packet to wave 235's worker. It went into its own
+   module instead, so the goal rows could be built and tested now: a packet applied there would exist on main only after
+   wave 235 lands. Once `workTreeWords.ts` is free, `barWords` calls `percentDown` (one hunk, with the 29-of-100 case red
+   first), so one rule rounds both.
+3. Every file wave 232 holds waits for wave 232 to land; then main is merged into this branch once and the wave finishes:
+   the header view's `programme`, `ProgrammeSection` drawing `GoalRows`, the Goals door out with every reader, the row CSS,
+   the census rows, the browser cases and the pictures. No peer packets go to wave 232.
 
 ## Deviations found
 
-None yet.
+- **The Work map's bars round a whole share down by one.** `barWords` floors `n / m × 100`, which is `28.999…` for 29 of 100,
+  so the bar reads 28%. `percentDown` computes the floor on `n × 100 / m`, exact for every whole share (checked for every
+  `n <= m <= 2000`). The bars move onto it when their file is free (section 7, step 2). Not numbered here: the coordinator
+  allocates the number.
+- **`percentDown` lives in its own module,** not in `workTreeWords.ts` as ruled at go (section 7, step 2).
 
 ## Where things stand
 
 ### Agreed
 
 - The scope: section 2.8's "Programme lists its goals", and only that.
+- The card's one new read, bounded by the section's fold (section 1.1).
+- The owners in section 2, and See all to the programme screen's Work map.
+- The order in section 7: the free files now, the rest after wave 232 lands.
 
 ### Waiting on you
 
-- Go, and the order in section 7: build after wave 232 lands, or by peer packets.
-- That the session screen issuing the existing plan read (section 1.1) is acceptable.
+- Nothing until wave 232 lands.
 
 ### Later
 
 - The anchors in each programme's pinned spec, by its coordinator.
+- `barWords` onto `percentDown`, once `workTreeWords.ts` is free.

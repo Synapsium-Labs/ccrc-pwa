@@ -5,11 +5,20 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
 
 ## State
 
-- Plan written, as a draft pull request; nothing built until the go.
+- Go given, with the order of plan section 7. Built and proved: the goal rows' deciders (`goalRows.ts`), the one rounding
+  (`percentDown.ts`), the link address (`goalHref`), the read (`useProgrammeGoals.ts`) and the rows (`GoalRows.tsx`), each
+  with its tests, red first.
+- Waiting for wave 232 to land: the header view's `programme`, the Programme section drawing the rows, the Goals door out
+  with every reader, the row CSS, the census rows, the browser cases and the pictures.
 
 ## For the ledger
 
-- The session screen now asks the programme's plan read (the same read and hook as the programme screen's Work map),
-  once on arrival and when the programme's runs or items move. No new route or client call.
-- The Goals door leaves the card and the code; the goal rows replace it.
-- Open questions for the go: the build order against waves 232 and 235 (plan section 7), and the read above.
+- **The card's one new read.** The session screen now asks the programme's plan read (`GET /api/programmes/:slug/plan`, the
+  same read and hook as the programme screen's Work map), and this is the only new read the card makes. It is asked only
+  while the card's Programme section is open and the session has a programme: once on arrival or unfold, and once more each
+  time the plan key moves (the programme's runs or items). A folded section asks nothing. No new route or client call.
+- The Goals door leaves the card and the code; the goal rows replace it. Past four rows, "See all" links the programme
+  screen, which opens on its Work map tab.
+- The Work map's bars read 29 of 100 as 28% (a floor of `n / m × 100`). `percentDown` rounds on `n × 100 / m`; the bars move
+  onto it once their words file is free. It lives in its own module, not the words file as ruled at go, because a packet
+  applied there would reach main only after wave 235 lands.
