@@ -53,7 +53,12 @@ function applied(v: BatchVerdict): Applied {
   if (v.kind !== 'apply') throw new Error(`expected apply, got ${v.kind}`);
   return v;
 }
-const resultsOf = (v: BatchVerdict): readonly PageMemoryResult[] => v.answer.results;
+/** A verdict's answer: every arm but `reused` carries one (D-9433). */
+function answerOf(v: BatchVerdict): Exclude<BatchVerdict, { kind: 'reused' }>['answer'] {
+  if (v.kind === 'reused') throw new Error('expected an answer, got reused');
+  return v.answer;
+}
+const resultsOf = (v: BatchVerdict): readonly PageMemoryResult[] => answerOf(v).results;
 /** The item bytes of a set: its key's UTF-8 bytes and its value's JSON text (design §6.1). */
 const itemBytes = (key: string, value: unknown): number => pageMemoryUtf8Bytes(key) + pageMemoryUtf8Bytes(JSON.stringify(value));
 
@@ -267,8 +272,8 @@ describe('retried removal', () => {
     // the same batch again: its key is absent now, so as a new batch its seenRev 2 would be refused changed-elsewhere
     const again = decide(p, stored, removal);
     expect(again.kind).toBe('retried');
-    expect(again.answer).toEqual(first.answer);
-    expect(again.answer.results).toStrictEqual([{ key: 'a', ok: true, rev: 0 }]);
+    expect(answerOf(again)).toEqual(first.answer);
+    expect(answerOf(again).results).toStrictEqual([{ key: 'a', ok: true, rev: 0 }]);
   });
 });
 
@@ -721,7 +726,7 @@ describe('a key that looks secret', () => {
     expect(JSON.stringify([...stored])).not.toContain(SECRET);
     const again = decide(p, stored, batchOf(plain()));
     expect(again.kind).toBe('retried');
-    expectKeyless(again.answer.results[1]);
+    expectKeyless(answerOf(again).results[1]);
     expect(JSON.stringify(again)).not.toContain(SECRET);
   });
 });

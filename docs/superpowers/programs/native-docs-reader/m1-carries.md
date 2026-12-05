@@ -142,7 +142,23 @@ Each is defined in the plan's "Deviations found" in this change. Every number of
 
 ## Proofs
 
-PENDING
+Each file alone through the fleet's test wrapper, two workers, in the foreground, at this branch's tip:
+
+- **Page memory files:** vocabulary 20, batch verdict 91, store 31, doors 27, single-definition pin 5.
+- **Coordination and vocabulary:** coordination database 160, core vocabulary 62, refusal statuses 29.
+- **Census, gate and mail:** box-token census 121, gate 498, mail words 63, secret mask 100 and 1 skipped. The secret mask
+  was red on its first run (1 case): it pins the answer hook's text, which the item path changed. Its pin is updated to
+  the new hook, and it is green.
+- **Rings and tables:** ring totality 11, L4 ring data 5, shared imports 6, the run-close table 21.
+- **Growth:** the default run 63 and 3 skipped; with the measuring switch on, 100 passed. Growth caps 12.
+- **The stores M1 touched:** limit samples 8, the start lane 38, the consent store 16.
+- **Whole-tree guards:** private names 47, topology 65, citations 4, anchors 9, deviation references 35 (against a fresh
+  fetch of `main`), the ledger guard's suite 32, and the ledger guard itself against `main`: passed by the trailer, layout
+  ok.
+- **Compile checks:** the server's is clean. The tests' shows 8 errors, all in `agent/src`, from the missing `ws` module, as
+  on `main`; it showed 4 more in the batch test (the `reused` arm has no answer) until the test narrowed them.
+- **Not run:** no browser suite and no browser install (the brief). The typecheck-tests file needs the PWA package's
+  dependencies, which this worktree does not install.
 
 ## Follow-ups
 
