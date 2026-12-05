@@ -820,9 +820,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[157] (the item and ask class columns and the ask-class row, seeded shadow, the ask list),
     // and MIGRATIONS[158] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5),
     // and MIGRATIONS[159] (operator_items.effect, delegated rulings PR 2),
-    // and MIGRATIONS[160] (overlord_autostart.failedItemId, the start lane's one failed item, auto-start PR 3).
-    expect(COORD_SCHEMA_VERSION).toBe(161);
-    expect(MIGRATIONS.length).toBe(161);
+    // and MIGRATIONS[160] (overlord_autostart.failedItemId, the start lane's one failed item, auto-start PR 3),
+    // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1).
+    expect(COORD_SCHEMA_VERSION).toBe(162);
+    expect(MIGRATIONS.length).toBe(162);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1025,8 +1026,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list),
     // and MIGRATIONS[158] (the adaptive cap's table, collaboration section 5),
     // and MIGRATIONS[159] (the item's effect, delegated rulings PR 2),
-    // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(161);
+    // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3),
+    // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(162);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -3390,5 +3392,25 @@ describe('coord.db: the item and ask class (collaboration spec 2026-12-01 §4, t
     db.exec("INSERT INTO operator_items (program, raisedBy, kind, title, why, how, neededBy, state, raisedAt, operatorClass) VALUES ('prog-a', 'c', 'do', 't', 'w', '[]', 'today', 'open', 1, 'none')");
     expect(db.prepare('SELECT operatorClass FROM operator_items').get()).toEqual({ operatorClass: 'none' });
     db.close();
+  });
+});
+
+describe('coord.db: page memory (Docs interactive pages M1)', () => {
+  it('an older build opens the newer file: the database reads as it is, an older table answers, the two new tables stand', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    const a = openCoordDb(p);
+    a.exec(`PRAGMA user_version = ${COORD_SCHEMA_VERSION + 3}`);
+    a.close();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const b = openCoordDb(p);
+    expect((b.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION + 3);
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).some((l) => /this build knows/i.test(l))).toBe(true);
+    warnSpy.mockRestore();
+    b.exec("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body, artifacts) VALUES (1, 'a', 'u', 'b', NULL, 'status', 's', 'b', '[]')");
+    expect(b.prepare('SELECT count(*) AS c FROM mail').get()).toEqual({ c: 1 });
+    expect((b.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'docs_page_memory%' ORDER BY name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(['docs_page_memory', 'docs_page_memory_pages']);
+    expect(b.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'docs_page_memory_pages_scope'").all()).toHaveLength(1);
+    b.close();
   });
 });

@@ -163,9 +163,6 @@ export function wholeEpicLine(epics: readonly WorkEpicView[]): string | null {
   return `takes on all of ${joinWords(epics.map((e) => (e.checkpointsTotal > 0 ? `${e.title} (◇ ${e.checkpointsMet} of ${e.checkpointsTotal})` : e.title)))}`;
 }
 
-export const PROVED_WORD = 'proved';
-export const NOT_PROVED_WORD = 'not proved';
-
 /** "Before the plan · 61 work runs": work runs with no ticket on a planned programme, one folded line, in no "N of M" (D12). */
 export const beforePlanLine = (n: number): string => `Before the plan · ${plural(n, 'work run', 'work runs')}`;
 
@@ -187,7 +184,7 @@ const couldNotRead = (why: string): string => `The work could not be read: ${why
 export const unreadableNote = (why: WorkUnreadable): string => couldNotRead(wordIn(UNREADABLE_WHY, why));
 /** The page's failed read, in the refusal's own word ("The work could not be read: not-found"). */
 export const readFailedNote = (word: string): string => couldNotRead(word);
-/** The card's section name, and the strip's. */
+/** The Work map's heading over the tree, after the goals panel's (review 4952 C7). */
 export const WORK_TITLE = 'Work';
 export const NOT_IN_PHASE_WORD = 'Not in a phase';
 

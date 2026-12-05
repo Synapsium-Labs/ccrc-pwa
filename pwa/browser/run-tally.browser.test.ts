@@ -114,8 +114,9 @@ for (const width of WIDTHS) {
             await expectStampedTheme(page, theme);
             // The programme page opens on its Work map; the runs card is the Runs & claims tab's.
             await page.locator('.ph-tab[data-tab="runs"]').click();
-            await page.locator('[data-testid="programme-runs"] li.run-row .run-commits').first().waitFor({ timeout: 30_000 });
-            const m = await page.evaluate(measure, { sels: ['li.run-row .run-tally', 'li.run-row .run-commits', 'li.run-row .run-seen'], within: '[data-testid="programme-runs"] li.run-row' });
+            // Since wave 235 the tally is the table's Items cell and the commits and heartbeat ride the row's notes line.
+            await page.locator('[data-testid="programme-runs"] li.prc-row .prc-commits').first().waitFor({ timeout: 30_000 });
+            const m = await page.evaluate(measure, { sels: ['li.prc-row [data-col="items"] .prc-value', 'li.prc-row .prc-commits', 'li.prc-row .prc-seen'], within: '[data-testid="programme-runs"] li.prc-row' });
             expect(m.parts.map((p) => p.text)).toEqual(['0/5 settled', '58 commits', 'last seen 5m ago']);
             for (const p of m.parts) {
               expect(p.inside, `${p.sel} inside its row`).toBe(true);

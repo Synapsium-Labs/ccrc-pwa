@@ -1729,6 +1729,12 @@ defined. Each build wave defines the numbers issued for it.
   seedless helper's own exact length, `MEMORY_HELPER_CHARS`, derived from the helper's text and pinned under a ceiling
   M2a measures and states, joins the cap on every outcome, because from M2b every scripted opening carries the helper
   and a page at today's cap must still open; only the listed-files and seed terms wait on the measurement.
+- **D-9380** (M1; the coordinator's ruling of 2026-12-05 on the review judge's `rules-mixed`) — M1.5 puts the root
+  instructions' page memory sentence, and the census case that pins it in both directions, in M1's pull request beside
+  the code. Instead: neither is in M1. A pull request that changes a rules file may change nothing else, so the sentence
+  lands alone in a rules-only change after M1 merges, copied from the fenced block in M1's task note
+  (`docs/superpowers/programs/native-docs-reader/m1-store.md`), and the census case rides a later server wave. The rest
+  of M1.5's census stays in M1. The comment doors went the same way.
 - **D-9382** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
   LIB.4's Files: `pwa/vite.config.ts` gains the listed chunks' `globIgnores` entry and their cache-first rule in LIB-1's
   own pull request, beside the code. Instead: that file also holds the hermetic test settings, so the review judge reads
