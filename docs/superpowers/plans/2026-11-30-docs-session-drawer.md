@@ -900,13 +900,15 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   Only the first row sticks to the Sheet body's top on the sheet's ground, including when a reader is drawn and whether
   Page details is shut or open (fix rounds 3 and 4, reviews 4885 and 4989). The listing's name moves from the crumbs to line one.
   The rest of the head stays in flow and scrolls under the pin. The measured first row sets the Sheet body's scroll padding,
-  so native focus and fragment scrolling can reveal a target below it; no focus handler is needed. The reader keeps its
-  minimum height, and the frame top clears the pin at the end of the body scroll in the measured short and wordy phone cases.
-  Residuals: only the open Page details panel is capped. The cap is a second derivation of the Sheet's rest body:
-  it takes the Sheet's share of the dynamic viewport, less the tap and safe-bottom, but
-  does not take the keyboard inset the Sheet subtracts. It stays for now so details remain reachable on short windows without
-  widening the shared Sheet's API in this wave; the coordinator ticketed a Sheet-provided value. Figures 1 and 2 still draw the
-  sheet's bar row (§7.1's amendment holds where they differ).
+  so native focus and fragment scrolling can reveal a target below it; no focus handler is needed. Round 5 keeps the pin
+  and lets the reader's minimum give way: at most 20rem, no taller than the body viewport less the pin and trailing padding
+  when at least 8rem fits. In that band the frame top clears the pin at the end of body scrolling.
+  Residuals: below 8rem of room, the frame keeps its 8rem floor and the pin can cover its top at the end. With a 44 px pin,
+  8 px of padding and a 16 px root font, that means a body shorter than 180 px (172 px at 844×240 expanded). Separately,
+  only the open Page details panel is capped. The cap is a second derivation of the Sheet's rest body: it takes the Sheet's share of the dynamic viewport,
+  less the tap and safe-bottom, but does not take the keyboard inset the Sheet subtracts. It stays for now so details
+  remain reachable on short windows without widening the shared Sheet's API in this wave; the coordinator ticketed a
+  Sheet-provided value. Figures 1 and 2 still draw the sheet's bar row (§7.1's amendment holds where they differ).
 - **D-9287** (wave 93) — the drawer drew the head's whole truth line under its row, most of it saying nothing new beside the
   branch and the commit. In the drawer only, line two draws the served branch, the short commit with its copy, the fresh chip, and
   whenever true: a draft's or a version's mark (with Back to latest), `committed (view=committed)`, "nothing opened", the via

@@ -297,8 +297,8 @@ typechecks passed.
   first row supplies native focus and fragment clearance via scroll padding; the focus handler and head-overhang measurement
   are gone. There is no Sheet change, and the keyboard-inset residual in D-9286 is unchanged.
 - **Forward Tab.** Starting at Close with the body scrolled, every focused control in the lower head was visible and hittable
-  at 320, 390, 900 and 1280 px, at both stops, on a listing and in plain view with Page details open. Before the fix, the 320 px
-  listing failed on the first Tab (Up one level was hidden).
+  at 320, 390, 900 and 1280 px, at both stops, on a listing and in plain view with Page details open. Restoring round 3's
+  two source files made all eight configurations fail; at 320 px on the listing the first Tab hid Up one level.
 - **Reader and controls.** At the end of the body scroll, the frame top and every enabled control in line one were hittable at
   320×480 and 390×480, and at 360×844 on the version page with Page details shut and open. At 320×480 the frame top was 84 px
   below the body top and the pin ended at 44 px. On the version page the frame top was 185 px below the body top in both states,
@@ -310,7 +310,7 @@ typechecks passed.
 
 | Guard | Mutant | Measured result |
 |---|---|---|
-| Native focus and fragment scrolling clear line one without a focus handler | Set Sheet body scroll padding to `0px` | The 320 px Shift+Tab target and footnote back-reference both land behind line one; both pass with padding restored. |
+| Native focus and fragment scrolling clear line one without a focus handler | Set Sheet body scroll padding to `0px` | Shift+Tab on the listing and the footnote back-reference in plain view both land behind line one at 320, 390, 900 and 1280 px: all eight cases fail. They pass with padding restored. |
 | Dragging either visible head row leaves the Sheet at its stop | Temporarily route pointer down and up from `.docs-head` through Sheet's existing stop handlers, with pointer capture on the panel | Both 390 px Refined and 1280 px Instrument fail on the mouse drag from line one (`expanded` instead of `rest`); both pass after removing the binding, including the real touch drags and the drags from line two. |
 
 Locally, all 36 drawer-head unit cases and 47 assertions across the CSS variable, design-system boundary, compact CSS and
@@ -322,6 +322,44 @@ The first hosted run failed both drag cases before any gesture because they aske
 round-four test follow-up checks a hit on each rendered row before dragging, and measures Previous's head span from
 its rendered rows rather than comparing zeros. All ten selected local cases passed after restoring Sheet: two head
 cases, four handle controls, and four Previous geometry cases. No shipped source or deviation changed.
+
+## Fix round 5: the reader's minimum gives way
+
+The round-four pin could cover the frame top on a short body: the old 20rem minimum plus the trailing 8 px of
+screen padding left less than 44 px for the pinned row. The same resize observer now watches the body's viewport
+as well as the pin, and measures the pin, the viewport and trailing padding (including the screen's). The frame's
+minimum is 20rem when that fits below the pin, the available room when it is between 8rem and 20rem, and 8rem
+otherwise. The row stays pinned. The standalone reader, Sheet, head layout, and budgets do not change.
+
+| View and stop | Body height | Frame top from body top, old → new | New frame height |
+|---|---:|---:|---:|
+| 320×568 rest | 331 px | 3 → 44 px | 279 px |
+| 1280×600 rest | 352 px | 24 → 44 px | 300 px |
+| 844×390 expanded | 322 px | −6 → 44 px | 270 px |
+
+Line one ends at 44 px in all three; the frame is hit at its own top point. At 320×568 real forward Tab from Close
+enters the reader, and its heading is visible and hit below the pin. The keyboard case also checks the heading
+with focus still in the frame at the end of body scrolling: local Chromium can scroll back up on entry when it
+focuses Reading settings. At that end position the old heading was 33 px behind the pin.
+
+| Guard | Mutant | Measured result |
+|---|---|---|
+| The reader top clears the pin at the measured short sizes, including with keyboard focus in the reader | Replace the adaptive minimum with bare `20rem` | All three end-of-scroll cases and the focused heading case fail on the same overlap as the old tip; all four pass when the rule is restored. |
+
+At the usual body sizes the fresh frame tops are still 144/144/144/132/132 px at 320/360/390/900/1280 px,
+with and without Previous. Row offsets stay 44 px for line one and 96 px for phone line two (92 px on desk).
+All 18 wordy phone cases pass with the same 339 px maximum and unchanged ceilings. At 360×844 with Page details
+shut and open, an end-position measurement gives the same 320 px frame and its top 185 px below the body top.
+
+**Lower-floor residual (D-9286).** With a 16 px root font, 44 px pin and 8 px trailing padding, the ordinary
+20rem floor fits at body heights of 372 px or more; the give-way band is 180 to 372 px. Below 180 px the pin
+can meet the frame again: at 844×240 expanded, a diagnostic measured a 172 px body, a 128 px frame, and the frame
+top 36 px below the body top (8 px under the pin). The 8rem floor preserves a usable reading area instead of
+letting the frame shrink toward zero. The open Page details keyboard-inset residual is separate and unchanged.
+
+Local verification: 166/166 unit and guard assertions across seven files, PWA typecheck, and 46/46 focused
+browser cases covering the changes and their neighbors. The one whole-file attempt did not finish inside the
+ten-minute foreground command limit and was stopped; no local whole-file result is claimed.
 
 ## Follow-up, not in this wave
 

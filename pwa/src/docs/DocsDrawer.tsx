@@ -44,19 +44,26 @@ const REST_MIN_PX = 320;
  *  `SHEET_REST_SHARE`, the one definition) under `REST_MIN_PX`. */
 const restTooShort = (height: number, inset: number): boolean => Math.round(SHEET_REST_SHARE * (height - inset)) < REST_MIN_PX;
 
-/** Native focus and fragment scrolling clear the drawer's first row. Measure it again when it wraps or is replaced. */
+/** Measure clearance for native scrolling and the space left for the frame. One observer follows the pin and the body's viewport. */
 function watchDrawerPin(drawer: HTMLDivElement | null): (() => void) | void {
   const body = drawer?.parentElement;
   if (drawer === null || body == null || typeof ResizeObserver === 'undefined') return;
   let row: HTMLElement | null = null;
   const measure = (): void => {
-    body.style.setProperty('--docs-drawer-pin-height', `${row?.getBoundingClientRect().height ?? 0}px`);
+    const pin = row?.getBoundingClientRect().height ?? 0;
+    const screen = row?.closest('.docs-screen');
+    // The Sheet body is the viewport; the screen's trailing padding also follows the frame at the end of its scroll.
+    const bottom = parseFloat(getComputedStyle(body).paddingBlockEnd)
+      + (screen == null ? 0 : parseFloat(getComputedStyle(screen).paddingBlockEnd));
+    body.style.setProperty('--docs-drawer-pin-height', `${pin}px`);
+    body.style.setProperty('--docs-drawer-reader-room', `${body.clientHeight - pin - bottom}px`);
   };
   const resized = new ResizeObserver(measure);
+  resized.observe(body);
   const bind = (): void => {
     const next = drawer.querySelector<HTMLElement>(':scope > .docs-screen > .docs-head > :first-child, :scope > .docs-drawer-bar');
     if (row === next) return;
-    resized.disconnect();
+    if (row !== null) resized.unobserve(row);
     row = next;
     if (row !== null) resized.observe(row, { box: 'border-box' });
     measure();
@@ -68,6 +75,7 @@ function watchDrawerPin(drawer: HTMLDivElement | null): (() => void) | void {
     changed.disconnect();
     resized.disconnect();
     body.style.removeProperty('--docs-drawer-pin-height');
+    body.style.removeProperty('--docs-drawer-reader-room');
   };
 }
 

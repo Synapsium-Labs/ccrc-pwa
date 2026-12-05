@@ -2406,6 +2406,54 @@ for (const view of STICKY_VIEWS.filter(compact)) {
   }, T);
 }
 
+const SHORT_READER_VIEWS = [
+  { width: 320, height: 568, skin: REFINED, stop: 'rest' },
+  { width: 1280, height: 600, skin: INSTRUMENT, stop: 'rest' },
+  { width: 844, height: 390, skin: INSTRUMENT, stop: 'expanded' },
+] as const;
+for (const { width, height, skin, stop } of SHORT_READER_VIEWS) {
+  it(`the short reader clears the pin at the end at ${width}×${height} ${stop}`, async () => {
+    await withSession({ width, skin, theme: 'light' }, async ({ page }) => {
+      await openDrawer(page, refLink(page));
+      await waitStop(page, stop);
+      await expectReaderAndBarAtEnd(page, `${width}×${height} ${stop}`);
+    }, { height });
+  }, T);
+}
+
+it('forward Tab into the short reader reveals its top row under the pin at 320×568 rest', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'rest');
+    const frame = await frameOf(page);
+    // On a phone the console owns the bar, so the first row inside the reader is the document heading.
+    const topRow = frame.getByRole('heading', { level: 1, name: 'X design', exact: true });
+    await topRow.waitFor({ timeout: 30_000 });
+    const close = control(page, DRAWER_CLOSE);
+    await close.focus();
+    for (let tabs = 0; tabs < 30 && !(await drawerFrameActive(page)); tabs++) {
+      await page.keyboard.press('Tab');
+      expect(await close.evaluate((el) => el === document.activeElement), 'Tab does not wrap to Close before reaching the frame').toBe(false);
+    }
+    expect(await drawerFrameActive(page), 'native forward Tab entered the reader').toBe(true);
+    await expectBelowLine(page, topRow);
+    // Chromium can scroll back up on entry when it focuses Reading settings. Also check the end position with this same
+    // keyboard focus held, so the case catches occlusion there regardless of where native scrolling chooses to stop.
+    await scrollBodyToEnd(page);
+    expect(await drawerFrameActive(page), 'keyboard focus is still in the reader at the end').toBe(true);
+    const reader = page.locator(`${PANEL} .docs-reader iframe`);
+    await expectBelowLine(page, topRow);
+    const row = (await topRow.boundingBox())!;
+    const point = { x: row.x + row.width / 2, y: row.y + 2 };
+    expect(await reader.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, point),
+      'the reader top row can be hit through the drawer').toBe(true);
+    expect(await topRow.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 2));
+    }), 'the hit inside the frame reaches the reader top row').toBe(true);
+  }, { height: 568 });
+}, T);
+
 it('an address the drawer refuses still has exactly one visible stop control and Close', async () => {
   const link = { text: 'the refused Docs address', href: '/docs/project-a/nowhere/a.md' };
   await withSession(STICKY_VIEWS[1]!, async ({ page }) => {
