@@ -13,7 +13,6 @@ import type * as ResearchNames from '../src/coord/researchNames.js';
 import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
 import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
-import type { QuestionFacts } from '../src/coord/researchQuestion.js';
 import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
 import type * as FleetRoles from '../../shared/fleetRoles.js';
@@ -255,6 +254,70 @@ export const NAME_CASES: { name: string; run: (m: NamesModule) => void }[] = [
   } },
 ];
 
+// ── Shadow storage policy (RA-STOR) ──────────────────────────────────────────────────────────────────────────────────
+
+export interface StorageSpellingModule { storageSpelling: (text: string, trimEdges?: boolean) => string }
+export const STORAGE_SPELLING_CASES: { name: string; run: (m: StorageSpellingModule) => void }[] = [
+  { name: 'strip ignorables before joining whitespace', run: (m) => {
+    expect(m.storageSpelling('  shape ​ marker  ')).toBe('shape marker');
+  } },
+  { name: 'normalize before folding compatibility spaces', run: (m) => {
+    expect(m.storageSpelling('shape ¨marker')).toBe('shape ̈marker');
+  } },
+  { name: 'normalize before stripping characters that separated combining marks', run: (m) => {
+    expect(m.storageSpelling('shape e​́ marker')).toBe('shape é marker');
+  } },
+];
+
+export type StorageModule = Pick<typeof ResearchFetchTarget, 'maskStorageTokens' | 'seedNeedsMask'>;
+export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] = [
+  { name: 'maskStorageTokens: a normalized match across runs is one field mask', run: (m) => {
+    expect(m.maskStorageTokens('Ｂearer fixture-value', (text) => text === 'Bearer fixture-value')).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a registered span crossing tokens masks the whole field', run: (m) => {
+    const value = 'fixturecredential-one fixturecredential-two';
+    const input = `See ${value} now.`;
+    expect(m.maskStorageTokens(input, () => false, (t) => t === input ? [[4, 4 + value.length]] : [])).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: an uninspected substring spelling is not kept', run: (m) => {
+    expect(m.maskStorageTokens('Unknown text', () => false, () => null)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a control-joined span is opaque, not two printable tokens', run: (m) => {
+    expect(m.maskStorageTokens('See demo:reader:fixture\r\npw@example.org now.', () => false)).toBe('See [REDACTED] now.');
+    expect(m.maskStorageTokens('See 10:30 in\r\nroom-a now.', () => false)).toBe('See 10:30 [REDACTED] now.');
+  } },
+  { name: 'maskStorageTokens: opacity is decided before any punctuation splits a run', run: (m) => {
+    expect(m.maskStorageTokens('See label%20one,plain now.', () => false)).toBe('See [REDACTED] now.');
+    expect(m.maskStorageTokens('See café now.', () => false)).toBe('See [REDACTED] now.');
+    expect(m.maskStorageTokens('See 100% complete now.', () => false)).toBe('See 100% complete now.');
+  } },
+  { name: 'maskStorageTokens: a malformed percent before punctuation makes a following at sign opaque', run: (m) => {
+    expect(m.maskStorageTokens('See left%ZZ,right@ now.', () => false)).toBe('See [REDACTED] now.');
+  } },
+  { name: 'maskStorageTokens: a folded match containing delimiters masks the whole field', run: (m) => {
+    const spans = (text: string) => text === 'before part(one) after' ? [[7, 16] as const] : [];
+    expect(m.maskStorageTokens('before part（one） after', () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a printable normalized match masks its original token', run: (m) => {
+    const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
+    expect(m.maskStorageTokens('Check ｆixture-value now.', () => false, spans)).toBe('Check [REDACTED] now.');
+  } },
+  { name: 'maskStorageTokens: a folded token uses original offsets after edge trim', run: (m) => {
+    const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
+    expect(m.maskStorageTokens('  Check ｆixture-value now.  ', () => false, spans)).toBe('  Check [REDACTED] now.  ');
+  } },
+  { name: 'maskStorageTokens: independent token and registered rewrites mask the whole field', run: (m) => {
+    const input = 'Check café fixture-value now.';
+    const spans = (text: string) => text === input ? [[11, 24] as const] : [];
+    expect(m.maskStorageTokens(input, () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'seedNeedsMask: literal whitespace or controls and encoded opaque userinfo', run: (m) => {
+    expect(m.seedNeedsMask('https://docs.example.org/a b', () => false)).toBe(true);
+    expect(m.seedNeedsMask('https://docs.example.org/a\u0001b', () => false)).toBe(true);
+    expect(m.seedNeedsMask('demo:reader%40docs.example.org', () => false)).toBe(true);
+  } },
+];
+
 // ── Task 6: fetchUrlVerdict and fetchTargetVerdict ──────────────────────────────────────────────────────────────────────
 
 export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict'>;
@@ -323,6 +386,11 @@ export const FETCH_URL_CASES: { name: string; run: (m: FetchModule) => void }[] 
       `https://${KEY_ID.slice(0, 10)}­${KEY_ID.slice(10)}.example.com/`, `https://reader@%41${rest}.example.com:443/a`]) {
       expect(m.fetchUrlVerdict(u, UPPER_MASK), u).toEqual({ verdict: 'fetch-refused', reason: 'secret' });
     }
+    // A whole-run matcher needs the decoded, case-preserving host on its own, not embedded in the decoded raw URL.
+    const hostMask = { ...URL_FACTS, maskChanges: (t: string) => t === `${KEY_ID}.example.com` };
+    expect(m.fetchUrlVerdict(`https://%41${rest}.example.com/a`, hostMask)).toEqual({ verdict: 'fetch-refused', reason: 'secret' });
+    expect(m.fetchUrlVerdict(`https://${KEY_ID.slice(0, 10)}­${KEY_ID.slice(10)}.example.com/a`, hostMask))
+      .toEqual({ verdict: 'fetch-refused', reason: 'secret' });
     for (const u of ['https://Example.COM/', 'https://GitHub.com/', 'https://AKIA.example.com/', 'https://SG.example.com/']) {
       expect(m.fetchUrlVerdict(u, UPPER_MASK), u).toMatchObject({ verdict: 'ok' });
     }
@@ -501,7 +569,9 @@ export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }
 // ── Task 7: researchQuestionVerdict ──────────────────────────────────────────────────────────────────────────────────────
 
 export type QuestionModule = Pick<typeof ResearchQuestion, 'researchQuestionVerdict'>;
-export const QUESTION_FACTS: QuestionFacts = { ...URL_FACTS, overlordOnly: [] };
+export const QUESTION_FACTS: Parameters<QuestionModule['researchQuestionVerdict']>[1] = {
+  ...URL_FACTS, overlordOnly: [], storage: { text: false, seeds: [] },
+};
 /** A well-formed question: every field type, a choice with options, one seed. */
 export const QUESTION = {
   ask: 'What is the latest release of the zlib library, and when was it published?',
@@ -565,6 +635,15 @@ export const QUESTION_CASES: { name: string; run: (m: QuestionModule) => void }[
   { name: 'researchQuestionVerdict: check 1, a part the egress mask changes', run: (m) => {
     expect(m.researchQuestionVerdict(q({ ask: `is ${SECRET} valid` }), QUESTION_FACTS)).toEqual(refused('mask'));
     expect(m.researchQuestionVerdict(q({ fields: [{ name: 'a', type: 'choice', options: [SECRET] }] }), QUESTION_FACTS)).toEqual(refused('mask'));
+  } },
+  { name: 'researchQuestionVerdict: a storage rewrite refuses, with the original seed reasons taking precedence', run: (m) => {
+    expect(m.researchQuestionVerdict(QUESTION, { ...QUESTION_FACTS, storage: { text: true, seeds: [] } })).toEqual(refused('mask'));
+    const storage = { text: false, seeds: [true] };
+    const facts = { ...QUESTION_FACTS, storage };
+    expect(m.researchQuestionVerdict(QUESTION, facts))
+      .toEqual({ verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed: 0, reason: 'secret' });
+    expect(m.researchQuestionVerdict(q({ seeds: ['not a url'] }), facts))
+      .toEqual({ verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed: 0, reason: 'bad-url' });
   } },
   { name: 'researchQuestionVerdict: check 2, a part that quotes an overlord-only entry, case folded; none listed refuses nothing', run: (m) => {
     const facts = { ...QUESTION_FACTS, overlordOnly: ['The Quiet Plan'] };

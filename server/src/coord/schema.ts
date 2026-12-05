@@ -5400,6 +5400,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
   `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
+  // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
+  // research ask door records the question with its verdict and answers `research-shadow`, and nothing leaves.
+  // The row is gated (`LANE_ARM_TEXT.rows['overlord-research'].gate`), so Live is refused `lane-gated` until the research lane's
+  // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
+  // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
+  // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
+  // reads the row as a lane it does not know. Positional slot 162 follows the start lane's failed item at 161 (#4255).
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

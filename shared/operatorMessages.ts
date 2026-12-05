@@ -166,6 +166,9 @@ const READ_DOOR_MAP = {
   feed: "the Overlord's read of the feed of run events",
   // The name pool (delegated rulings PR 13): one open ask's character, theme, most and the names its pool has held.
   'name-pool-read': "the Overlord's read of one name pool ask",
+  // The research ask door (W2r PR 3, C95): one line an ask, written with the question in one transaction; in shadow its outcome
+  // is the answer word, never a served line.
+  research: "the Overlord's research ask, recorded with its question",
 } as const;   // W4 adds model
 export type ReadDoor = keyof typeof READ_DOOR_MAP;
 export const READ_DOORS = Object.keys(READ_DOOR_MAP) as ReadDoor[];
