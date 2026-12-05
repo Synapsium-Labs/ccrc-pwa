@@ -8,15 +8,26 @@ import type { ReactNode } from 'react';
 import { SECTION_PURPOSE, Section } from '@overlord/ui';
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
+import { QUOTE as NOTE, QUOTE_FACTS as FACT, QUOTE_LABEL as LABEL } from './sectionClasses';
 import {
   WORK_STATE_WORDS as W, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty, type WorkStateRead,
 } from './workStateWords';
 
 const LIST = 'm-0 grid list-none gap-2 p-0';
-const LABEL = 'm-0 text-2xs uppercase tracking-caps text-ink-tertiary';
-const FACT = 'm-0 min-w-0 text-meta text-ink-primary';
-const NOTE = 'm-0 whitespace-pre-wrap border-l-2 border-edge-subtle pl-3 text-meta text-ink-secondary [overflow-wrap:anywhere]';
+const GROUP = 'grid gap-1';
 const STATUS = SECTION_PURPOSE;
+
+/** One labelled list of quoted lines a session wrote (the tried approaches, the artifacts). */
+function QuotedList({ label, lines }: { label: string; lines: readonly string[] }): ReactNode {
+  return (
+    <div className={GROUP}>
+      <p className={LABEL}>{label}</p>
+      <ul className={LIST}>
+        {lines.map((line, i) => <li key={i}><blockquote className={NOTE}>{line}</blockquote></li>)}
+      </ul>
+    </div>
+  );
+}
 
 type Read = WorkStateRead | { readonly kind: 'loading' };
 
@@ -57,35 +68,17 @@ export function WorkStateSection({ sessionId, mode, className }: {
     <Section title={W.title} level={3} className={className} data-work-state={sessionId}>
       {empty && <p className={STATUS} role="status">{W.empty}</p>}
       {state.goal !== null && (
-        <div className="grid gap-1">
+        <div className={GROUP}>
           <p className={LABEL}>{W.goalLabel}</p>
           <p className={LABEL}>{W.noteLabel}</p>
           <blockquote className={NOTE} data-work-goal>{state.goal}</blockquote>
         </div>
       )}
       {phase !== null && state.phase !== null && <p className={FACT} title={phaseMeaning(state.phase)}>{phase}</p>}
-      {state.tried.length > 0 && (
-        <div className="grid gap-1">
-          <p className={LABEL}>{W.triedLabel}</p>
-          <ul className={LIST}>
-            {state.tried.map((t, i) => (
-              <li key={i}><blockquote className={NOTE}>{`${t.what} — ${t.why}`}</blockquote></li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {state.artifacts.length > 0 && (
-        <div className="grid gap-1">
-          <p className={LABEL}>{W.artifactsLabel}</p>
-          <ul className={LIST}>
-            {state.artifacts.map((a, i) => (
-              <li key={i}><blockquote className={NOTE}>{`${a.label}: ${a.ref}`}</blockquote></li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {state.tried.length > 0 && <QuotedList label={W.triedLabel} lines={state.tried.map((t) => `${t.what} — ${t.why}`)} />}
+      {state.artifacts.length > 0 && <QuotedList label={W.artifactsLabel} lines={state.artifacts.map((a) => `${a.label}: ${a.ref}`)} />}
       {thread.kind === 'note' && (
-        <div className="grid gap-1">
+        <div className={GROUP}>
           <p className={LABEL}>{W.threadLabel}</p>
           <blockquote className={NOTE}>{thread.waitsOn === '' ? thread.next : `${thread.next} (waits on ${thread.waitsOn})`}</blockquote>
         </div>

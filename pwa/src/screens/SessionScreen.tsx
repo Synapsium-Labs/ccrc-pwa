@@ -165,6 +165,9 @@ export function useWakeOnOpen(
   return { asleepAt, waking: asleep && shown !== 'armed', pending: shown === 'pending', wake };
 }
 
+/** Where the session's own sections sit above the conversation (the timers, the work state). */
+const SESSION_SECTION = 'mx-4 mb-2 flex-none';
+
 /** The ids in a comma-joined key, as numbers (empty: none). */
 const idSet = (key: string): ReadonlySet<number> => new Set(key === '' ? [] : key.split(',').map(Number));
 
@@ -813,8 +816,8 @@ export function SessionScreen({
 
         {/* Overlord W1a, timers Task 13: the reminders this session set itself, with Cancel. Quiet: no line while it has
             no pending timer, as the workflow strip; a failed read says so. */}
-        <TimersSection sessionId={id} quiet className="mx-4 mb-2 flex-none" />
-        <WorkStateSection sessionId={id} mode="quiet" className="mx-4 mb-2 flex-none" />
+        <TimersSection sessionId={id} quiet className={SESSION_SECTION} />
+        <WorkStateSection sessionId={id} mode="quiet" className={SESSION_SECTION} />
 
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}
