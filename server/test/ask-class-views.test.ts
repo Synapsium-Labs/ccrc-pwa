@@ -119,7 +119,8 @@ describe('an ask\'s row carries the class it shows', () => {
   });
   it('a word a newer build stored shows unknown, never as no label', async () => {
     const r = await rig();
-    const id = ask(r, { state: 'declined', releaseClass: 'none' });
+    // Not `none`: that is a stated word since delegated rulings PR 2 (D-9355). `O9` is in no build's vocabulary yet.
+    const id = ask(r, { state: 'declined', releaseClass: 'O9' });
     expect(askClassOf(await waitingView(r), id)).toBe('unknown');
   });
 });

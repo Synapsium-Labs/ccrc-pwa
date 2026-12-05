@@ -6470,8 +6470,9 @@ export class FleetWatcher {
       });
       if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
-      // The start lane's shadow pass (auto-start PR 2): records what it would do, acts on nothing; a throw is logged, never thrown.
-      if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line));
+      // The start lane's pass (auto-start PR 2 recorded only; PR 3 acts under the start consent), with the item reach, so the
+      // item its stop raises pushes once (review 4992 F3); a throw is logged, never thrown.
+      if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line), this.itemReach);
       // The PreCompact field's retraction runs live or shadow (ruling F2 on review 2312): a `refuse` never outlives its reason.
       if (pass.retract.length > 0) await acts.retract(pass.retract);
     });

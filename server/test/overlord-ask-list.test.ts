@@ -13,8 +13,8 @@ describe('the O classes (§4.2)', () => {
   it('O1 to O8 then unknown, in that order', () => {
     expect(OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'unknown']);
   });
-  it('the stated classes are the eight, without unknown', () => {
-    expect(STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8']);
+  it('the stated words are the eight, then none (D-9355), without unknown', () => {
+    expect(STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'none']);
   });
   it('O7 and O8 take empty covers, so nothing but the operator can act on them (§4.4)', () => {
     expect(CLASS_COVERS.O7).toEqual([]);
@@ -25,9 +25,10 @@ describe('the O classes (§4.2)', () => {
     expect(overlordClassText('O7')).toMatch(/cannot be inferred/);
     expect(overlordClassText('O8')).toMatch(/reserved/);
   });
-  it('isStatedClass takes the eight and refuses unknown, none, an N code and a non-string', () => {
+  it('isStatedClass takes the eight and none, and refuses unknown, an N code and a non-string', () => {
     for (const c of STATED_CLASSES) expect(isStatedClass(c), c).toBe(true);
-    for (const v of ['unknown', 'none', 'N4', 'O9', 'o1', '', 1, null, undefined]) expect(isStatedClass(v), String(v)).toBe(false);
+    expect(isStatedClass('none')).toBe(true);
+    for (const v of ['unknown', 'None', 'N4', 'O9', 'o1', '', 1, null, undefined]) expect(isStatedClass(v), String(v)).toBe(false);
   });
 });
 
@@ -46,12 +47,13 @@ describe('the not-an-ask cases (§4.2)', () => {
 });
 
 describe('readStoredClass, the one reader of a stored class column', () => {
-  it('NULL is null, a stated class or unclassed is itself, any other text is unknown', () => {
+  it('NULL is null, a stated word (none included) or unclassed is itself, any other text is unknown', () => {
     expect(readStoredClass(null)).toBe(null);
     expect(readStoredClass('O3')).toBe('O3');
     expect(readStoredClass('O8')).toBe('O8');
+    expect(readStoredClass('none')).toBe('none');
     expect(readStoredClass('unclassed')).toBe('unclassed');
-    for (const v of ['none', 'unchecked', 'unknown', 'O9', 7]) expect(readStoredClass(v), String(v)).toBe('unknown');
+    for (const v of ['None', 'unchecked', 'unknown', 'O9', 7]) expect(readStoredClass(v), String(v)).toBe('unknown');
   });
 });
 

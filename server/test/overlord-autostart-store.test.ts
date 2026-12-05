@@ -75,14 +75,17 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     copyFileSync(template, file);
     const first = openCoordDb(file);
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
-    // Undo the subsequent research seed so its shadow row is restored by the reopen (W2r PR 3).
+    // Undo the research seed (162, W2r PR 3) so its shadow row is restored by the reopen.
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
-    // Undo 159 too (the adaptive cap's table, collaboration section 5); its `cap-adaptive` row is an INSERT OR IGNORE.
+    // Undo 160 (operator_items.effect, delegated rulings PR 2) before 159 (the adaptive cap's table);
+    // the `cap-adaptive` row is an INSERT OR IGNORE.
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec('DROP TABLE adaptive_cap_state');
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays every entry from 156 onward.
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 162 (the failed item's column at 161
+    // was dropped above with the counts).
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');

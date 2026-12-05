@@ -113,7 +113,7 @@ const RAISE_SITES: Record<string, { readonly n: number; readonly classFrom: stri
   'src/coord/programmeLifecycleActs.ts': { n: 1, classFrom: 'end-programme' },
   'src/coord/reviewRelease.ts': { n: 1, classFrom: 'release-review' },
   'src/coord/runCloseRefusals.ts': { n: 1, classFrom: 'close-refused' },
-  'src/coord/store.ts': { n: 5, classFrom: 'CoordStore\'s delegates, which pass the input through' },
+  'src/coord/store.ts': { n: 6, classFrom: 'CoordStore\'s delegates, which pass the input through (the sixth is the start lane\'s raise port; overlordAutoStartStore.ts#autoStartFailedItemInput names O4)' },
   'src/diskLaneStallLane.ts': { n: 1, classFrom: 'disk-lane-stall (diskLaneStallItemOf)' },
   'src/linear/driftPass.ts': { n: 4, classFrom: 'linear-drift (its private raiseItem and its two calls)' },
   'src/linear/inboundLane.ts': { n: 2, classFrom: 'linear-team-workspace (sharedKeyItemInput) and linear-owner (ownerItemInput)' },

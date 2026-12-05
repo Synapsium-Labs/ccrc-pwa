@@ -410,7 +410,7 @@ function renderAskBrief(
     `Answer with the index of the option you rule for ("$API", $id and $uuid are the ccrc-coordinator skill's):\n` +
     answers +
     `\nDecline (not yours to rule — fires the operator's own notification at once, and is final), naming its class, ` +
-    `O1 to O8 (shared/overlord.ts; O7 adds "notInferable", O8 "reservedBy"). An N case is yours to rule and is never released:\n` +
+    `O1 to O8, or none (shared/overlord.ts; O7 adds "notInferable", O8 "reservedBy"). An N case is yours to rule and is never released:\n` +
     `"$API" asks release ${askId} --json - <<JSON\n{${who},"class":"O<n>"}\nJSON\n\n` +
     `Run the ccrc-coordinator skill.`;
 }

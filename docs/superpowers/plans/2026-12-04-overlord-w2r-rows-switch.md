@@ -31,8 +31,7 @@ retention are product code; nothing here starts a session or reads a transcript.
 - **Two migrations, numbered in two separate sequences.** The private store's schema is its own list
   (`OPERATOR_MODEL_MIGRATIONS`, `server/src/operatorModel/schema.ts`), highest 4 on `main`, so its tables are private-store
   migration **5**; no open pull request touches that list. The Shadow lanes row is a seed of `lane_arm_settings` in
-  `coord.db` (`MIGRATIONS`), at migration **159, provisional**: #4222 took 158 and #4232 also uses 159 provisionally.
-  Renumber at land-sync on the coordinator's word.
+  `coord.db` (`MIGRATIONS`), at migration **162** after the land-sync: #4244 took 159, #4285 took 160 and #4255 took 161.
 - **The rows.** `research_questions` (the question, every check's verdict, its state through `RESEARCH_MOVES`),
   `research_pages`, `research_records`, and `egress_refusals` (the count the throttle reads, shared with W2's relay), all in the
   private store. In this pull request only the ask door writes, and only `research_questions` (state `recorded` or
@@ -84,7 +83,7 @@ retention are product code; nothing here starts a session or reads a transcript.
 | `server/src/operatorModel/researchStore.ts` (new) | L3, OM | the research tables' one writer: insert, move, the egress count, retention deletes, the wipe form | 2, 3, 4 |
 | `server/src/coord/researchFacts.ts` (new) | L3, C5 | measures `FetchUrlFacts`: fleet names, console hosts, the name list, the mask | 5 |
 | `shared/lane-arm.ts` | L0 | the `overlord-research` row, its gate text and shadow log | 7 |
-| `server/src/coord/schema.ts` | L3, C5 | coord.db migration 159 (provisional): the lane's seed | 7 |
+| `server/src/coord/schema.ts` | L3, C5 | coord.db migration 162: the lane's seed | 7 |
 | `server/src/coord/overlordResearchRoutes.ts` (new) | L4, C5 | `POST /api/overlord/research`, shadow only | 8 |
 | `server/src/coord/overlordDoors.ts`, `shared/operatorMessages.ts`, `shared/overlordInbox.ts` | L1/L0 | the door's row, its read-door word and its ceiling | 8 |
 | `server/src/server.ts` | L5 | registers the routes file | 8 |
@@ -230,11 +229,12 @@ coordinator's mutation runner. Every test runs through `ccrc test -- …`.
   for the research lane's last pull request, which first proves its bodies' transcripts closed: the history store skips the
   research project, and the history door refuses it. Until then each question is recorded in shadow and nothing leaves."
   (wording open to the coordinator).
-- [ ] coord.db migration 159 (provisional), one statement: `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt)
-  VALUES ('overlord-research', 'shadow', 0)`, with #4222's comment form (positional slot, re-measure line). The census of
+- [ ] coord.db migration 162, one statement: `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt)
+  VALUES ('overlord-research', 'shadow', 0)`. Keep landed migrations through 161 unchanged. The census of
   `'overlord-research'` (`research-callers.test.ts`) gains `server/src/coord/schema.ts` as the seed's named second home: a
-  frozen migration cannot import a constant. `coord-db.test.ts`'s counts and seed list, `continuity-generations-store.test.ts`'s
-  lane list, and one `DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'` in each rewind fixture.
+  frozen migration cannot import a constant. Update `coord-db.test.ts`'s counts and seed list and
+  `continuity-generations-store.test.ts`'s lane list. A rewind that keeps `lane_arm_settings` deletes the research row so it
+  can replay the seed; a rewind that drops the table already removes it.
 - **Mutation rows (by the runner):** the gate text set to null → the `lane-gated` case reds; the seed dropped → the coord-db
   seed list reds; the door reading the row live with the gate standing → the shadow-arm case reds.
 
@@ -279,8 +279,8 @@ coordinator's mutation runner. Every test runs through `ccrc test -- …`.
   `continuity`; the rows of Tables 11.1a to 11.1e for the four tables and `RESEARCH_MOVES`, the throttle, the facts reader and
   the ask door in shadow (never a door before its code); Table 11.5b's `research` ceiling and the throttle's starting values;
   Table 3.9c's retention note says where the pass runs (question 2).
-- [ ] Note `docs/superpowers/programs/overlord/w325-rows-switch.md`: what was built, the migrations and their provisional
-  slot, the mutation rows, the rulings, the residuals, and what PRs 4 to 6 inherit (the facts reader's gaps, the live arm, the
+- [ ] Note `docs/superpowers/programs/overlord/w325-rows-switch.md`: what was built, the two migrations and their slots,
+  the mutation rows, the rulings, the residuals, and what PRs 4 to 6 inherit (the facts reader's gaps, the live arm, the
   door process's row, the budget, the log, the removal of the gate text).
 - [ ] No refusal word joins `shared/refusal.ts` or Table 11.6: this pull request's door answers `unauthenticated`,
   `not-the-overlord`, `overlord-off`, `bad-request`, `write-failed` and the fence's words, all on `main`, and `research-shadow`

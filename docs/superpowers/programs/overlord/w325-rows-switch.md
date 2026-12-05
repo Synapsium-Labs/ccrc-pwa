@@ -49,10 +49,9 @@ are product code. Nothing in this pull request starts a body, calls the harness 
 ## Migrations and their slots
 
 - The private store: migration 5 (its own list; 4 on `main`).
-- `coord.db`: one entry, the row's seed. **Provisional and positional:** #4222 took 158 and #4244 took 159. The research
-  seed is next at 160 on the absorbed base; that is not a reservation. At land-sync, move the seed after the landed entries
-  on the coordinator's word, and update the migration marker, count pins and affected rewind fixtures together. The Shadow
-  lanes lists keep landing order, with the adaptive cap first.
+- `coord.db`: migration 162, one unchanged statement seeding the research row. The land-sync follows #4244 at 159,
+  #4285 at 160 and #4255 at 161. It updates the migration marker, count pins and affected rewind fixtures together.
+  The Shadow lanes lists keep landing order, with the adaptive cap first.
 
 ## Starting values, starred for the operator
 
@@ -284,6 +283,16 @@ passed. No new test file, migration change, or full-suite run.
 
 **Carry for `w2r-masker-confusables`:** visual lookalikes and deliberate ASCII respellings, such as using underscores or
 plus signs for spaces, are outside this storage rule. No code change for that ticket is included here.
+
+## Round 8 land-sync
+
+After #4255 landed, both file holders approved the exact six-file resolution against that base before the merge. The
+resolved files match both approved packets. The landed coordination migrations through 161 are byte-for-byte unchanged,
+and the former slot 160's research seed SQL is unchanged at 162. Private-store migration 5 did not move. The limit-samples
+rewind now replays 37 entries, the auto-start rewind replays 156–162, and the run-close rewind replays 54–162. The fixtures
+that keep the lane table remove the seed explicitly; the run-close fixture drops the table. The focused run passed 458 tests
+in nine files, including the round 8 route and storage tests, the coordination database and the migration slot pins. The
+tests-inclusive server typecheck passed. No full-suite run.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

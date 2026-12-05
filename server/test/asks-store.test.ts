@@ -502,7 +502,8 @@ describe('late answer wins; declined (D-5289)', () => {
     const declined = mint(s);
     expect(s.declineAsk(declined, 2)).toBe(true);
     expect(okAsk(s.askById(declined))).toMatchObject({ releaseClass: null, releaseClassProof: null });
-    s.db.prepare("UPDATE asks SET releaseClass = 'none' WHERE id = ?").run(declined);
+    // Not `none`: that is a stated word since delegated rulings PR 2 (D-9355). `O9` is in no build's vocabulary yet.
+    s.db.prepare("UPDATE asks SET releaseClass = 'O9' WHERE id = ?").run(declined);
     expect(okAsk(s.askById(declined))!.releaseClass).toBe('unknown');
   });
 

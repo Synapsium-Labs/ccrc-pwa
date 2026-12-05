@@ -10,8 +10,8 @@
 // answer): every field is named here, never spread from the input, so a caller cannot pass a grant through. On the catalogue's
 // real rows W2 can then answer `allow` (class none, and a relay carrying a widening an operator request names), `staged` with
 // mode `proposal` (the same, under a `proposal` cell), `operator-only`, `unmeasured` (an answer kind, a request whose naming is
-// unread, and an act under an `armed` cell that reaches the arming step, because the arming it passes is unread; today the
-// catalogue's armed rows are the carriers, which with no effect answer `operator-only` at the first step instead), and the
+// unread, and an act under an `armed` cell that reaches the arming step, because the arming it passes is unread; an armed
+// carrier with no effect answers `operator-only` at the first step instead), and the
 // ceiling's words: a refusing verdict's own (`act-ceiling` or `unavailable`), or `unavailable` when the door did not ask a
 // counted effect's ceiling (`not-asked`). Never `identity-too-weak` for a gathered strength, because every row a door performs
 // needs `attributed`, the weakest. "It re-exports nothing" is what the census sees in this file's syntax: a re-export from the

@@ -433,7 +433,7 @@ describe(TABLES_PIN, () => {
       // The migration's one-time pending-actor backfill is SQL in MIGRATIONS' string, so the scanner names its module.
       // Confirm the restore's inner writer (authority journal C, `applyDesignationRestoreInTx`): Table 11.1a names Confirm among the
       // row's writers.
-      overlord_designation: [...['applyDesignationRestoreInTx', 'bindPendingGeneration', 'designatePending', 'failPending', 'goLive', 'goLiveRebind', 'rebindPending', 'retire', 'setAccountSet', 'setModelClass', 'stopDone']
+      overlord_designation: [...['applyDesignationRestoreInTx', 'bindPendingGeneration', 'designatePending', 'failPendingInTx', 'goLive', 'goLiveRebind', 'rebindPending', 'retire', 'setAccountSet', 'setModelClass', 'stopDone']
         .map((f) => `server/src/coord/overlordDesignationStore.ts#${f}`), 'server/src/coord/schema.ts#(module)'],
       // The ladder (Overlord W1, C5): the rung row's two writers (the doors' and Confirm's) and the catch-up's stamp; each latch row's
       // raise, clear, Confirm's insert and stamp, and the catch-up's stamp.
@@ -1001,10 +1001,10 @@ describe('programme_pairs\' ruled and goals columns: each written by its one wri
   });
 });
 
-// The ask list (overlord wave 320, D-9314): an item's class and its proof are written by the raise's INSERT alone, and an ask's
-// by the release's decline CAS alone, so no later move, setter or lapse can restate what the coordinator stated. MAY ONLY
+// The ask list (overlord wave 320, D-9314) and delegated rulings PR 2: the raise's INSERT alone writes the item's class, proof
+// and effect; the release's decline CAS alone writes the ask's class and proof. No later move, setter or lapse restates them. MAY ONLY
 // SHRINK; the same known width as above.
-describe('the ask list\'s class columns: each written by its one writer alone', () => {
+describe('the ask list and item effect columns: each written by its one writer alone', () => {
   const plant = async (text: string, check: (f: string) => void): Promise<void> => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -1015,24 +1015,25 @@ describe('the ask list\'s class columns: each written by its one writer alone', 
       check(f);
     } finally { rmSync(d, { recursive: true, force: true }); }
   };
-  it('CONTROL: a second insert, a move that sets the class and a lapse that sets the proof are found; a read is not', async () => {
+  it('CONTROL: an insert, a move that sets the class and effect, and a lapse that sets the proof are found; a read is not', async () => {
     await plant([
-      "export function raise(): void { db.prepare('INSERT INTO operator_items (program, operatorClass, classProof) VALUES (?, ?, ?)'); }",
-      "export function move(): void { db.prepare('UPDATE operator_items SET state = ?, operatorClass = ? WHERE id = ?'); }",
+      "export function raise(): void { db.prepare('INSERT INTO operator_items (program, operatorClass, classProof, effect) VALUES (?, ?, ?, ?)'); }",
+      "export function move(): void { db.prepare('UPDATE operator_items SET state = ?, operatorClass = ?, effect = ? WHERE id = ?'); }",
       "export function decline(): void { db.prepare('UPDATE asks SET state = ?, releaseClass = ?, releaseClassProof = ? WHERE id = ?'); }",
       "export function lapse(): void { db.prepare('UPDATE asks SET state = ?, releaseClassProof = ? WHERE id = ?'); }",
-      "export function look(): void { db.prepare('SELECT operatorClass, releaseClass FROM operator_items, asks'); }",
+      "export function look(): void { db.prepare('SELECT operatorClass, effect, releaseClass FROM operator_items, asks'); }",
     ].join('\n'), (f) => {
       const names = (table: string, col: string) => columnWrites([f], table, col).map((x) => x.replace(/^.*#/, ''));
       expect(names('operator_items', 'operatorClass')).toEqual(['move SET', 'raise INSERT']);
       expect(names('operator_items', 'classProof')).toEqual(['raise INSERT']);
+      expect(names('operator_items', 'effect')).toEqual(['move SET', 'raise INSERT']);
       expect(names('asks', 'releaseClass')).toEqual(['decline SET']);
       expect(names('asks', 'releaseClassProof')).toEqual(['decline SET', 'lapse SET']);
     });
   });
-  it('operatorClass and classProof by raiseItemInTx\'s INSERT alone; releaseClass and releaseClassProof by declineAsk\'s SET alone', () => {
+  it('class, proof and effect by the raise INSERT alone; ask class and proof by the decline SET alone', () => {
     const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
-    for (const col of ['operatorClass', 'classProof']) {
+    for (const col of ['operatorClass', 'classProof', 'effect']) {
       expect(columnWrites(files, 'operator_items', col), col).toEqual(['server/src/coord/ledgersStore.ts#raiseItemInTx INSERT']);
     }
     for (const col of ['releaseClass', 'releaseClassProof']) {

@@ -78,6 +78,13 @@ const NAMES = [
   'history',
   'app-window',
   'git-pull-request',
+  // The session document drawer's bar below 600 px (native Docs reader wave 93, D-9288): Previous, a step back through the
+  // documents the drawer opened (a curved arrow, never the head's back chevron, which goes up a level), and Expand and Collapse.
+  'undo-2',
+  'maximize-2',
+  'minimize-2',
+  // The drawer's line two below 600 px (D-9288, the coordinator's 320 px ruling): copy commit as its icon.
+  'copy',
 ];
 
 const TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);

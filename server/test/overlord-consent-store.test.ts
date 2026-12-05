@@ -266,10 +266,12 @@ describe('the migrations from a database at the face-names version (review 4869 
     // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
     // dropping them and the version puts the file where a build of the face-names wave left it. The name pool's two tables
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
-    // ask-class lane-arm row (158, overlord wave 320). The adaptive cap's table (159, collaboration section 5) goes as
-    // well; its `cap-adaptive` row is an INSERT OR IGNORE, so it may stay.
-    // Undo the subsequent research seed so its shadow row is restored by the reopen (W2r PR 3).
+    // ask-class lane-arm row (158, overlord wave 320). Undo the research seed (162, W2r PR 3); the failed item column
+    // (161, auto-start PR 3) goes with the lane's table. Undo operator_items.effect (160, delegated rulings PR 2)
+    // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
+    // Remove the research row so it is restored by the reopen.
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
@@ -288,8 +290,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     expect(columns).toEqual(expect.arrayContaining([
       'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
       'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId',
     ]));
-    expect(columns).toHaveLength(21);
+    expect(columns).toHaveLength(22);
   });
 });

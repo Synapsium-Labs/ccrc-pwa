@@ -27,6 +27,7 @@ export const ATTEMPT_OUTCOME_MAP = {
   'deadline-passed': 'the first start never reported before its deadline',
   'authority-unrecorded': 'the check held, but the authority journal refused the go-live record until the deadline',
   retired: 'the operator retired the Overlord while this attempt was pending',
+  'consent-off': 'the start lane began this attempt, and its standing consent was no longer on when it went live (C83); it counts nowhere',
 } as const;
 export type AttemptOutcome = keyof typeof ATTEMPT_OUTCOME_MAP;
 export const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = Object.keys(ATTEMPT_OUTCOME_MAP) as AttemptOutcome[];
