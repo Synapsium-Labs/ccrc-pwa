@@ -24,7 +24,7 @@ const HOOK_REPORT_KIND_MAP = {
   // Collaboration G (design 2026-12-01 §2.2, §6.2, §6.3, §8): stored for later pieces, read by nothing in G.
   deny: "the hook denied a call: the arm's id, the tool and the arm's rule word, never the command",
   loop: 'the same deny repeated a third time in a row on the main thread: its fingerprint and count',
-  'turn-end': "a dispatched child's main-thread turn ended: its word, text and tool counts; answered with no act, never stored",
+  'turn-end': "a dispatched child's main-thread turn ended: its word, text and tool counts; the door runs the turn report's verdict and answers its word; the report itself is never stored (only the mail holds its text)",
 } as const;
 export type HookReportKind = keyof typeof HOOK_REPORT_KIND_MAP;
 export const HOOK_REPORT_KINDS = Object.keys(HOOK_REPORT_KIND_MAP) as HookReportKind[];
@@ -71,7 +71,7 @@ export type HookReport =
   /** The third repeat of one deny fingerprint on the main thread (§6.2). `tool` is the marker's own field (D-9328). */
   | { readonly kind: 'loop'; readonly fp: string; readonly n: number; readonly source: LoopSource; readonly tool: string;
       readonly firstAt: number; readonly lastAt: number; readonly at: number }
-  /** A child's main-thread turn end (§2.2). Never stored: the door answers it with no act in G. `text` only with the word
+  /** A child's main-thread turn end (§2.2). Never stored: the door runs the turn report's verdict over it (section 2) and answers the verdict's word. `text` only with the word
    *  `text`; the counts are null (unmeasured, never 0) on `start-not-in-tail`. `stopAt` is the marker's own time. `toolsCut`:
    *  the hook stopped reading commands at its per-turn budget, so the counts are cut, never complete (review 4958 F1).
    *  `sinceAt`: the previous Stop's `stopAt` from the hook's marker, the span the verdict reads (X5c, D-9413); `null` when the hook

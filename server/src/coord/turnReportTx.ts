@@ -43,6 +43,8 @@ export interface TurnReportActed {
   /** The mail a recorded `send` queued, else null. */
   readonly mail: { readonly mailId: number; readonly deliveryId: number } | null;
   readonly runId: number | null;
+  /** The run's `claimedBy` as this act read it (the recipient of a send, the one a shadow line names), else null. */
+  readonly coordinatorId: string | null;
 }
 
 /** Runs `read`; a throw is `'unmeasured'` (D-9417). */
@@ -95,7 +97,7 @@ export function turnReportAct(coord: CoordStore, input: TurnReportActInput, mask
       return read.kind === 'unreadable' ? 'unmeasured' : laneArmRowViewOf(TURN_REPORT_LANE, read).live ? 'live' : 'shadow';
     });
     const verdict = turnReportVerdict({ report, workerId, binding, mail, observed, openAsk, pendingTimer, marker, lane });
-    const quiet = { verdict, observation: null, mail: null, runId: run?.id ?? null } as const;
+    const quiet = { verdict, observation: null, mail: null, runId: run?.id ?? null, coordinatorId: run?.claimedBy ?? null } as const;
     if (run === null || row === null || verdict.act === 'quiet') return quiet;
     if (verdict.act === 'shadow') {
       return { ...quiet, observation: coord.insertObservation(run.id, `turn-report-shadow:${report.stopAt}`, at, { kind: 'active' }) };
@@ -116,6 +118,6 @@ export function turnReportAct(coord: CoordStore, input: TurnReportActInput, mask
     const q = insertSystemMailTx(coord, row, { fromId: 'operator', toId: run.claimedBy, runId: run.id, kind: body.kind,
       subject: body.subject, body: body.body });
     coord.supersedeTurnReports(run.id, q.mailId);
-    return { verdict, observation, mail: { mailId: q.mailId, deliveryId: q.deliveryId }, runId: run.id };
+    return { verdict, observation, mail: { mailId: q.mailId, deliveryId: q.deliveryId }, runId: run.id, coordinatorId: run.claimedBy };
   });
 }
