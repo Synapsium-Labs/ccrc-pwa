@@ -81,7 +81,9 @@ export function turnReportVerdict(f: TurnReportFacts): TurnReportVerdict {
   if (b.kind === 'unmeasured') return quiet('unmeasured');
   if (b.kind !== 'run') return quiet('not-the-runs');
   const run = b.run;
-  // 2. run-idle
+  // 2. run-idle. `unknown` is in the active set (it holds a dispatch slot) but is a state the store could not name, so it
+  // is unmeasured here, never a send (D-9417).
+  if (run.state === 'unknown') return quiet('unmeasured');
   if (!(ACTIVE_RUN_STATES as readonly string[]).includes(run.state)) return quiet('run-idle');
   // 3. no-coordinator
   if (run.claimedBy === null || run.claimedBy === '') return quiet('no-coordinator');

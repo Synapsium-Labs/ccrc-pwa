@@ -578,7 +578,8 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     `no-text` when the turn is found and its non-error assistant rows hold no non-blank text; `text` otherwise, the text joined
 #     as the reply's is and cut by `reply_cut($max)`.
 #   * `entryUuid`, the turn's last non-error assistant row's uuid when it has the 36-character shape, is the hook's next key; it is
-#     not part of the body the door takes.
+#     not part of the body the door takes. On `start-not-in-tail` it is the WINDOW's last such row (`tr_lastkey`, the skip key's
+#     rule), so one unproven start is followed by a keyed turn, never by a run of them (review 5076 follow-up, D-9411).
 #   * THE COUNTS (`turn_tools`): every `tool_use` block of the turn's main-thread assistant rows is `tools` (work) or `plumb`, by the
 #     §6.1 grammar. Only a Bash call can be plumbing (rule 1). Its command is split into segments at `;`, `&&`, `||`, `|`, `|&` and
 #     newlines outside quotes (rule 2, `tt_segs`); a segment's head is its first word after leading `NAME=value` words (rule 3); the
@@ -668,12 +669,14 @@ def turn_tools($rows; $p; $l): reduce ($rows[$p + 1:][] | select(.type == "assis
   | {tools, plumb} + (if .cut then {toolsCut: true} else {} end);
 def tr_postdates($row; $since): $row.timestamp | type == "string" and length >= 19
   and ((.[:19] | try (strptime("%Y-%m-%dT%H:%M:%S") | mktime) catch null) as $t | $t != null and $t > ($since / 1000 | floor));
+def tr_lastkey($rows): [$rows[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
+  | if . == [] then null else .[-1] end;
 def turn_end($w; $k; $max; $since):
   tr_rows($w) as $rows
   | tr_key($rows; $k; ($rows | length) - 1) as $kp
   | (if $kp != null then $kp else tr_find($rows; ($rows | length) - 1) as $f
       | if $f == null or ($since | type) != "number" or tr_postdates($rows[$f]; $since) then $f else null end end) as $p
-  | if $p == null then {word: "start-not-in-tail"}
+  | if $p == null then {word: "start-not-in-tail"} + (tr_lastkey($rows) | if . == null then {} else {entryUuid: .} end)
     else [$rows[$p + 1:][] | select(.type == "assistant" and .isApiErrorMessage != true)] as $a
     | if $kp != null and $a == [] then {word: "nothing"} else
       [$a[] | tr_texts[] | select(tr_nonblank)] as $t
@@ -688,5 +691,4 @@ def turn_end_report($w; $k; $id; $stopAt; $max; $since):
     ({kind: "turn-end", word: $e.word} + ($e | with_entries(select(.key == "text" or .key == "truncated" or .key == "tools" or .key == "plumb"
         or .key == "toolsCut")))
       + {stopAt: $stopAt} + (if ($since | type) == "number" then {sinceAt: $since} else {} end) + {fromId: $id} | tojson) end;
-def turn_end_skip_key($w): [tr_rows($w)[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
-  | if . == [] then "-" else .[-1] end;
+def turn_end_skip_key($w): tr_lastkey(tr_rows($w)) // "-";

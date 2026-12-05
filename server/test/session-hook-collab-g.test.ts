@@ -378,7 +378,7 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
     expect(Object.keys(of('turn-end')[0]!)).not.toContain('tools');
     expect(Object.keys(of('turn-end')[0]!)).not.toContain('plumb');
     expect(Object.keys(marker())).not.toContain('tools');
-    expect(fs.existsSync(reg(`${ID}.turnendkey`)), 'no key: nothing was found').toBe(false);
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8'), 'the key moves to the newest assistant row').toBe(`${TU(4)}\n`);
   });
 
   it('the Overlord\'s reply arm is unchanged beside it: a door\'s plain row sends its reply and no turn-end; a door\'s child the reverse', () => {
@@ -473,6 +473,12 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
       run(stop());
       expect(of('turn-end')).toEqual([expect.objectContaining({ word: 'start-not-in-tail', sinceAt: 15000 })]);
       expect(JSON.stringify(of('turn-end'))).not.toContain('reply B');
+      // One refusal, not a run of them: the key moved to the newest assistant row, so the next turn is read from it.
+      expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(6)}\n`);
+      transcript([at(u(1, 'the prompt'), 10), at(a(2, [said('A')]), 12), at(u(5, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'), 20),
+        at(a(6, [said('reply B')]), 22), at(u(7, '<task-notification><task-id>b2</task-id><status>completed</status></task-notification>'), 30), at(a(8, [said('reply C')]), 32)]);
+      run(stop());
+      expect(of('turn-end').map((r) => [r['word'], r['text']])).toEqual([['start-not-in-tail', undefined], ['text', 'reply C']]);
     });
 
     it('X5b through the hook: a repeated Stop over the same rows sends no body, keeps the key, and its done line has no counts', () => {

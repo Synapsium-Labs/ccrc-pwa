@@ -57,12 +57,19 @@ describe('turnReportVerdict: the arms, in order', () => {
     expect(turnReportVerdict(facts({ binding: { kind: 'none' } }))).toEqual(quiet('not-the-runs'));
     expect(turnReportVerdict(facts({ binding: { kind: 'ambiguous' } }))).toEqual(quiet('not-the-runs'));
   });
-  it('arm 2: a run outside the active set is run-idle, and every active state passes it', () => {
+  it('arm 2: a run outside the active set is run-idle, and every named active state passes it', () => {
     for (const state of ['planned', 'awaiting-review', 'merging', 'closing'] as RunState[]) {
       if ((ACTIVE_RUN_STATES as readonly string[]).includes(state)) continue;
       expect(turnReportVerdict(facts({ run: { state } }))).toEqual(quiet('run-idle'));
     }
-    for (const state of ACTIVE_RUN_STATES) expect(turnReportVerdict(facts({ run: { state } }))).toEqual({ act: 'send' });
+    for (const state of ACTIVE_RUN_STATES) {
+      if (state === 'unknown') continue;
+      expect(turnReportVerdict(facts({ run: { state } }))).toEqual({ act: 'send' });
+    }
+  });
+  it('arm 2: an unknown run state holds a slot but is unmeasured, so it never sends (D-9417)', () => {
+    expect((ACTIVE_RUN_STATES as readonly string[]).includes('unknown')).toBe(true);
+    expect(turnReportVerdict(facts({ run: { state: 'unknown' } }))).toEqual(quiet('unmeasured'));
   });
   it('arm 3: a null or empty claimedBy is no-coordinator', () => {
     expect(turnReportVerdict(facts({ run: { claimedBy: null } }))).toEqual(quiet('no-coordinator'));

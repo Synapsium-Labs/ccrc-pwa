@@ -681,13 +681,14 @@ for (const jq of jqBinaries()) {
         expect(got.body).toEqual({ kind: 'turn-end', word: 'no-text', tools: 1, plumb: 0, stopAt: 7, fromId: 'lane-a-child' });
       });
 
-      it('a window with neither the key row nor a prompt is `start-not-in-tail`: no key, no counts, never 0', () => {
-        const got = te([asst(2, [bash('npm test')]), toolResult(3, 'x', 'ok'), asst(4, [text('the tail of an older turn')])], U(99));
-        expect(got.head).toBe('- - -');
+      it('a window with neither the key row nor a prompt is `start-not-in-tail`: no counts, never 0, and the key moves to its newest assistant row', () => {
+        const got = te([asst(2, [bash('npm test')]), toolResult(3, 'x', 'ok'), asst(4, [text('the tail of an older turn')]), asst(5, [text('E')], { isApiErrorMessage: true })], U(99));
+        expect(got.head, 'the next turn starts after this one, never at an error row').toBe(`${U(4)} - -`);
         expect(got.body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, fromId: 'lane-a-child' });
       });
 
-      it('an empty window is `start-not-in-tail` too', () => {
+      it('an empty window is `start-not-in-tail` too, with no key', () => {
+        expect(te([]).head).toBe('- - -');
         expect(te([]).body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, fromId: 'lane-a-child' });
       });
 
@@ -753,7 +754,7 @@ for (const jq of jqBinaries()) {
 
       it('no key, a notice opened the turn, the previous Stop at 15 s: the start is not proven (never the earlier turn\'s text)', () => {
         const got = te(rows, '', 15000);
-        expect(got.head).toBe('- - -');
+        expect(got.head, 'the key moves to the newest assistant row, so the next turn is keyed').toBe(`${U(6)} - -`);
         expect(got.body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, sinceAt: 15000, fromId: 'lane-a-child' });
       });
 

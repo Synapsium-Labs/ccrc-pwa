@@ -556,7 +556,10 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       const masker = deps.masker ?? SHAPE_ONLY_MASKER;
       let acted: ReturnType<typeof turnReportAct>;
       try { acted = turnReportAct(coord, { report, workerId: id, mark: childMark, marker, at: deps.wall() }, (t) => masker.maskText(t)); } catch (e) {
-        console.warn(`ccrc-server: turn report: ${id}'s turn end was not acted on (${e instanceof Error ? e.message : String(e)})`);
+        // The error's code or name only, never its message: a masker or a write that fails may echo the reply it was given.
+        const code = e instanceof Error ? (e as { code?: unknown }).code : undefined;
+        const why = typeof code === 'string' ? code : e instanceof Error ? e.name : typeof e;
+        console.warn(`ccrc-server: turn report: ${id}'s turn end was not acted on (${why})`);
         return refuseRoute(reply, 'unmeasured', { detail: 'the turn report could not be acted on' });
       }
       if (acted.verdict.act === 'shadow' && acted.observation?.recorded === true && acted.runId !== null) {

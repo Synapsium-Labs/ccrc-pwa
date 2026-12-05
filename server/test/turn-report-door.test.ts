@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { TURN_REPORT_LANE } from '../../shared/lane-arm.js';
+import type { SecretMasker } from '../src/accounts/mask.js';
 import { openCoordDb } from '../src/coord/db.js';
 import type { TurnMarkRead } from '../src/coord/stall.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -28,12 +29,14 @@ let notices: Array<{ event: Record<string, unknown>; mode: string; opts: Record<
 let mark: ChildMark | typeof CARD_REGISTRY_UNREAD;
 let marker: TurnMarkRead;
 let withPort: boolean;
+let maskThrows: boolean;
 
 beforeEach(() => {
   warns = [];
   notices = [];
   mark = { kind: 'none' };
   withPort = true;
+  maskThrows = false;
   vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warns.push(a.map(String).join(' ')); });
 });
 afterEach(async () => {
@@ -61,6 +64,8 @@ async function open(attribute: ContinuityRouteDeps['attribute'] = async () => ({
     notice: ((event, mode, opts) => { notices.push({ event: event as unknown as Record<string, unknown>, mode, opts: opts as Record<string, unknown> | undefined });
       return { recorded: true } as never; }),
     ...(withPort ? { turnMark: async () => marker } : {}),
+    // A masker that fails with the text it was handed in its message: the worst error the act can raise.
+    ...(maskThrows ? { masker: { maskText: (t: string): string => { throw new Error(`cannot mask ${t}`); } } as unknown as SecretMasker } : {}),
   });
   await a.ready();
   app = a;
@@ -223,10 +228,23 @@ describe('the turn-end door: no answer, feed line or log line carries the reply\
     bodies.push((await post({ stopAt: 6_000, sinceAt: 5_000 })).body);   // send
     bodies.push((await post({}, COORD)).body);               // not the run's
     bodies.push((await post({ word: 'empty' })).body);       // refused
-    withPort = false;
     for (const b of bodies) expect(b).not.toContain(SPOKEN);
     expect(warns.join('\n')).not.toContain(SPOKEN);
     expect(JSON.stringify(notices)).not.toContain(SPOKEN);
     expect(details(run).join('\n')).not.toContain(SPOKEN);
+  });
+
+  it('a failed act answers 502 unmeasured, and neither its answer nor its log line names the reply', async () => {
+    maskThrows = true;
+    await open(); const run = workingRun(); live();
+    marker = okMark(5_000);
+    const res = await post({});
+    expect(res.statusCode).toBe(502);
+    expect((res.json() as { error?: string }).error).toBe('unmeasured');
+    expect(res.body).not.toContain(SPOKEN);
+    expect(warns.some((w) => w.includes('turn report'))).toBe(true);
+    expect(warns.join('\n')).not.toContain(SPOKEN);
+    expect(details(run)).toEqual([]);
+    expect(reports(run)).toEqual([]);
   });
 });
