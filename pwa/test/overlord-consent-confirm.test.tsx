@@ -2,13 +2,13 @@
 // step-up. It mounts no `useStepUp` of its own (F3): the host's handle is a prop, and a spy on the hook's module counts none.
 // Neutral names only: the repository is public.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { RosterWire } from '../../shared/api';
 import type { LaneArmQuizView, LaneArmRowView } from '../../shared/lane-arm';
 import { CONSENT_LANES, type ConsentAnswer, type ConsentStartsWith } from '../../shared/overlord-consent';
 import type { StepUp } from '../src/accounts/useStepUp';
 import { ApiError, api } from '../src/lib/api';
-import { ConsentConfirm } from '../src/overlord/ConsentConfirm';
+import { ConsentConfirm, useLaneArmRead } from '../src/overlord/ConsentConfirm';
 import { CONSENT_CONFIRM_WORDS as W, CONSENT_LANE_EFFECT, type LaneArmRead } from '../src/overlord/consentWords';
 import { useFleetStore } from '../src/stores/fleet';
 import { TEST_ROSTER } from './rosterFixture';
@@ -198,6 +198,69 @@ describe('the refusals', () => {
     const line = await waitFor(() => { const n = container.querySelector('[data-consent-refusal]'); expect(n).not.toBeNull(); return n!; });
     expect(line.textContent?.trim()).toBe('Refused: bad-request');
     expect(within(line as HTMLElement).queryByRole('link')).toBeNull();
+  });
+});
+
+describe('the Shadow lanes card still loading', () => {
+  it('says it is reading, offers no Confirm yet, and does not call the baseline unread', () => {
+    const { container } = draw(answer(PROPOSAL), { kind: 'loading' });
+    expect(container.querySelector('[data-consent-lanes-loading]')?.textContent).toBe(W.readingLanes);
+    expect(confirm()).toHaveProperty('disabled', true);
+    expect(container.querySelector('[data-consent-baseline-wait]')).toBeNull();
+    expect(screen.getByRole('button', { name: W.notByItself })).toHaveProperty('disabled', false);
+  });
+
+  it('Confirm is offered once the read has landed or failed; a failure says the baseline is unread', () => {
+    const { container, rerender } = draw(answer(PROPOSAL), { kind: 'loading' });
+    rerender(<ConsentConfirm consent={answer(PROPOSAL)} laneArm={{ kind: 'unread' }} now={NOW} stepUp={handle()} onDone={onDone} />);
+    expect(confirm()).toHaveProperty('disabled', false);
+    expect(container.querySelector('[data-consent-lanes-loading]')).toBeNull();
+    expect(container.querySelector('[data-consent-baseline-wait="unread"]')).not.toBeNull();
+  });
+
+  it('the hook starts at loading, then reads, and a failed read is unread', async () => {
+    let settle: (v: unknown) => void = () => {};
+    const laneArm = vi.spyOn(api, 'laneArm').mockImplementation(() => new Promise((res) => { settle = res; }) as never);
+    const { result } = renderHook(() => useLaneArmRead('confirm'));
+    expect(result.current.kind).toBe('loading');
+    settle({ lanes: [] });
+    await waitFor(() => expect(result.current.kind).toBe('read'));
+    cleanup();
+    laneArm.mockRejectedValue(new Error('down'));
+    const failed = renderHook(() => useLaneArmRead('confirm'));
+    expect(failed.result.current.kind).toBe('loading');
+    await waitFor(() => expect(failed.result.current.kind).toBe('unread'));
+  });
+});
+
+describe('a hidden picker never posts a stale pick', () => {
+  it('a class picked while the pickers showed is dropped when a live row decides the start', async () => {
+    const { rerender } = draw(answer(PROPOSAL));
+    fireEvent.click(screen.getByRole('radio', { name: 'Fable' }));
+    const row: ConsentStartsWith = { model: 'opus', accountPools: POOLS, from: 'row' };
+    rerender(<ConsentConfirm consent={answer(row)} laneArm={read()} now={NOW} stepUp={handle()} onDone={onDone} />);
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(confirm());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![0]).toMatchObject({ state: 'on', model: 'opus' });
+  });
+});
+
+describe('the heading and the second choice', () => {
+  it('its title is an h3 by default and an h4 where the host\'s card is an h3 itself', () => {
+    const { rerender } = draw(answer(PROPOSAL));
+    expect(screen.getByRole('heading', { name: W.title, level: 3 })).toBeTruthy();
+    rerender(<ConsentConfirm consent={answer(PROPOSAL)} laneArm={read()} now={NOW} stepUp={handle()} onDone={onDone} level={4} />);
+    expect(screen.getByRole('heading', { name: W.title, level: 4 })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: W.title, level: 3 })).toBeNull();
+    expect(confirm()).toBeTruthy();
+  });
+
+  it('"Not by itself" is not offered on a consent that already reads off (it would post off again)', () => {
+    const off: ConsentAnswer = { read: { word: 'off', values: { model: 'opus', accountPools: POOLS, lanes: [] } }, proposal: null, startsWith: PROPOSAL };
+    draw(off);
+    expect(screen.queryByRole('button', { name: W.notByItself })).toBeNull();
+    expect(confirm()).toHaveProperty('disabled', false);
   });
 });
 

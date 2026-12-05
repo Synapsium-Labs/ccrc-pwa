@@ -41,7 +41,7 @@ import { useConsent, useDesignationState, useOverlordStore, useReadiness } from 
 import { ActHeadLiveLine } from './ActHeadLine';
 import { CapacityLine } from './CapacityLine';
 import { ChatPart } from './ChatPart';
-import { useLaneArmRead } from './ConsentConfirm';
+import { useLaneArmRead, useSignInRead } from './ConsentConfirm';
 import { FacePart } from './FacePart';
 import { laneArmKeyOf, startOfReadiness } from './startLine';
 import { StartLine } from './StartLine';
@@ -67,6 +67,8 @@ export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepU
   const state = useDesignationState();
   const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const laneArm = useLaneArmRead(laneArmKeyOf(useConsent(), startOfReadiness(useOverlordStore((s) => s.readiness))));
+  // The console's sign-in, read once on mount and when the page comes back to the front: the prompt and the start line ask it.
+  const signIn = useSignInRead();
   const now = useNow(CLOCK_MS, true);
   const designation = useOverlordStore((s) => s.designation);
   const readiness = useReadiness();
@@ -91,11 +93,11 @@ export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepU
           <ThroneGear />
         </header>
         <div className="ov-throne-notes" data-throne-slot="notes">
-          <StartLine laneArm={laneArm} now={now} />
-          <ConsentPrompt stepUp={stepUp} laneArm={laneArm} now={now} />
-          <StoppedNote />
+          <StartLine laneArm={laneArm} signIn={signIn} now={now} />
+          <ConsentPrompt stepUp={stepUp} laneArm={laneArm} signIn={signIn} now={now} />
+          <StoppedNote signIn={signIn} />
           <LatchHolds />
-          <StartNote />
+          <StartNote signIn={signIn} />
           <NameCard />
         </div>
         <div className="ov-throne-banners" data-throne-slot="banners">

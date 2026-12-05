@@ -5,8 +5,9 @@ import { AUTOSTART_CAUSES, AUTOSTART_GATES, AUTOSTART_STOPS, type AutoStartCause
 import { CONSENT_LANES, type ConsentAnswer, type ConsentValuesWire } from '../../shared/overlord-consent';
 import type { LaneArmQuizView, LaneArmRowView } from '../../shared/lane-arm';
 import type { ReadinessStart } from '../../shared/overlord-readiness';
-import type { LaneArmRead } from '../src/overlord/consentWords';
+import type { LaneArmRead, SignInRead } from '../src/overlord/consentWords';
 import type { DesignationState } from '../src/overlord/homePlace';
+import { matchRoute } from '../src/lib/routes';
 import {
   GATE_PLACE_PATH, START_CAUSE_LINE, START_GATE_PLACE, laneArmKeyOf, startLineHeadOf, startLineOf, startLineShown, startOfReadiness,
   type StartLine,
@@ -38,11 +39,14 @@ const quiz = (over: Partial<LaneArmQuizView> = {}): LaneArmQuizView => ({
 const READ = (lanes: LaneArmRowView[] = CONSENT_LANES.map((l) => row(l, false)), q: LaneArmQuizView = quiz()): LaneArmRead =>
   ({ kind: 'read', view: { lanes, quizBaseline: q } });
 const UNREAD: LaneArmRead = { kind: 'unread' };
+const ARMED: SignInRead = { kind: 'read', mode: 'passphrase' };
+const SIGN_IN_OFF: SignInRead = { kind: 'read', mode: 'off' };
 const line = (over: {
   consent?: ConsentAnswer | undefined; designation?: DesignationState; start?: ReadinessStart | null; laneArm?: LaneArmRead;
+  signIn?: SignInRead;
 } = {}): StartLine | null => startLineOf({
   consent: 'consent' in over ? over.consent : ON, designation: over.designation ?? NONE, start: 'start' in over ? over.start : undefined,
-  laneArm: over.laneArm ?? READ(), now: NOW,
+  laneArm: over.laneArm ?? READ(), now: NOW, signIn: over.signIn ?? ARMED,
 });
 
 describe('no line', () => {
@@ -70,6 +74,39 @@ describe('the consent not yet confirmed', () => {
   });
   it('draws no Try again, whatever else', () => {
     expect(line({ consent: NEVER, start: cause('failed', { stop: 'third' }) })).not.toHaveProperty('tryAgain', true);
+  });
+  it('draws no line for a bound Overlord: the prompt confirms, and the stopped note says the dead body', () => {
+    for (const consent of [NEVER, HELD]) {
+      for (const start of [undefined, null, cause('live'), cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
+        expect(line({ consent, designation: BOUND, start })).toBeNull();
+        expect(startLineShown(consent, BOUND, start, ARMED)).toBe(false);
+      }
+    }
+  });
+  it('a pending or failed attempt still draws the confirm line', () => {
+    expect(line({ consent: NEVER, designation: PENDING })).toMatchObject({ kind: 'confirm-once' });
+    expect(line({ consent: HELD, designation: FAILED })).toMatchObject({ kind: 'confirm-again' });
+  });
+  it('with sign-in read off it is a wait on sign-in, which links Security, not a confirm', () => {
+    for (const consent of [NEVER, HELD]) {
+      for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' })]) {
+        expect(line({ consent, start, signIn: SIGN_IN_OFF })).toMatchObject({
+          kind: 'waiting', gate: 'auth-off', place: 'security', link: 'Settings › Security', baselineWait: null, lanes: null,
+        });
+        expect(startLineShown(consent, NONE, start, SIGN_IN_OFF)).toBe(true);
+      }
+    }
+  });
+  it('a bound Overlord with sign-in off is still no line; sign-in armed, locked out or unread confirms', () => {
+    expect(line({ consent: NEVER, designation: BOUND, signIn: SIGN_IN_OFF })).toBeNull();
+    for (const signIn of [{ kind: 'read', mode: 'locked-out' }, { kind: 'read', mode: 'passphrase' }, { kind: 'unread' }] as const) {
+      expect(line({ consent: NEVER, signIn })).toMatchObject({ kind: 'confirm-once' });
+      expect(line({ consent: HELD, signIn })).toMatchObject({ kind: 'confirm-again' });
+    }
+  });
+  it('sign-in off changes nothing for a consent that is on', () => {
+    expect(line({ consent: ON, start: cause('live'), signIn: SIGN_IN_OFF })).toBeNull();
+    expect(line({ consent: ON, start: cause('failed', { stop: 'third' }), signIn: SIGN_IN_OFF })).toMatchObject({ kind: 'failed' });
   });
 });
 
@@ -199,6 +236,8 @@ describe('the gates carry what the line adds', () => {
     expect(line({ start: cause('waiting', { gate: 'overlord-lanes-unarmed' }), laneArm: READ([]) }))
       .toMatchObject({ lanes: [...CONSENT_LANES] });
     expect(line({ start: cause('waiting', { gate: 'overlord-lanes-unarmed' }), laneArm: UNREAD })).toMatchObject({ lanes: null });
+    expect(line({ start: cause('waiting', { gate: 'overlord-lanes-unarmed' }), laneArm: { kind: 'loading' } })).toMatchObject({ lanes: null });
+    expect(line({ start: cause('waiting', { gate: 'baseline-missing' }), laneArm: { kind: 'loading' } })).toMatchObject({ baselineWait: { kind: 'loading' } });
   });
   it('another gate names no lanes', () => {
     expect(line({ start: cause('waiting', { gate: 'baseline-missing' }) })).toMatchObject({ lanes: null });
@@ -231,9 +270,12 @@ describe('startLineShown: whether a line is drawn at all, independent of the car
       undefined, null, ...AUTOSTART_CAUSES.filter((c) => c !== 'unmeasured').map((c) => cause(c as Exclude<AutoStartCause, 'unmeasured'>, { gate: 'auth-off' })),
       { cause: 'unmeasured', detail: 'x' },
     ];
-    for (const consent of consents) for (const designation of designations) for (const start of starts) for (const laneArm of [UNREAD, READ()]) {
-      const drawn = startLineOf({ consent, designation, start, laneArm, now: NOW }) !== null;
-      expect(startLineShown(consent, designation, start)).toBe(drawn);
+    const signIns: SignInRead[] = [ARMED, SIGN_IN_OFF, { kind: 'unread' }];
+    for (const consent of consents) for (const designation of designations) for (const start of starts) for (const laneArm of [UNREAD, READ(), { kind: 'loading' } as const]) {
+      for (const signIn of signIns) {
+        const drawn = startLineOf({ consent, designation, start, laneArm, now: NOW, signIn }) !== null;
+        expect(startLineShown(consent, designation, start, signIn)).toBe(drawn);
+      }
     }
   });
 });
@@ -259,6 +301,12 @@ describe('GATE_PLACE_PATH: one route for every place a gate names', () => {
     for (const [gate, place] of Object.entries(START_GATE_PLACE)) {
       expect(Object.hasOwn(GATE_PLACE_PATH, place.place), gate).toBe(true);
       expect(GATE_PLACE_PATH[place.place] === null, gate).toBe(place.link === null);
+    }
+  });
+  it('every route the line links to is one the console routes (the pwa router\'s own matcher)', () => {
+    for (const [place, path] of Object.entries(GATE_PLACE_PATH)) {
+      if (path === null) continue;
+      expect(matchRoute(path), place).not.toBeNull();
     }
   });
 });

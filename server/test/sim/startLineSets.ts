@@ -19,9 +19,10 @@ interface Quiz {
   pending: { ok: true; runs: { id: number; recordedAt: number }[] } | { ok: false; detail: string };
   unattended?: { state: 'none' } | ({ state: 'reported' } & Tick) | { state: 'unreadable'; detail: string };
 }
-type LaneArmRead = { kind: 'unread' } | { kind: 'read'; view: { lanes: LaneRow[]; quizBaseline?: Quiz } };
+type LaneArmRead = { kind: 'loading' } | { kind: 'unread' } | { kind: 'read'; view: { lanes: LaneRow[]; quizBaseline?: Quiz } };
+type SignIn = { kind: 'unread' } | { kind: 'read'; mode: 'off' | 'passphrase' | 'locked-out' };
 type Wait =
-  | { kind: 'unread' } | { kind: 'narrow'; lane: Lane } | { kind: 'hand-run'; runId: number } | { kind: 'stopped'; word: string }
+  | { kind: 'loading' } | { kind: 'unread' } | { kind: 'narrow'; lane: Lane } | { kind: 'hand-run'; runId: number } | { kind: 'stopped'; word: string }
   | { kind: 'next-week'; week: string } | { kind: 'slot'; at: number };
 interface Values { model: 'opus' | 'fable'; accountPools: { pools: string[]; untagged: boolean }; lanes: Lane[] }
 type ConsentRead =
@@ -42,19 +43,35 @@ interface ConsentWordsModule {
   nextIsoWeek(now: number): string;
   baselineWaitOf(laneArm: LaneArmRead, now: number): Wait | null;
   baselineWaitText(w: Wait): string;
-  consentPromptShown(consent: Consent | undefined, caps: CapRead): boolean;
+  consentPromptShown(consent: Consent | undefined, caps: CapRead, signIn: SignIn): boolean;
   consentPasskeyShown(
     consent: Consent | undefined, signIn: { mode?: string; passkeysEnrolled?: number },
     passkeys: { kind: string; list?: { credentials: unknown[] } }, caps: CapRead,
   ): boolean;
   consentRowOf(consent: Consent | undefined): { word: string; values: Values | null; switchOffered: boolean } | null;
+  consentSwitchOf(row: { word: string; values: Values | null; switchOffered: boolean }): 'turn-off' | 'turn-on' | null;
+  consentValuesText(v: Values): string;
+  startNowConsentText(c: { recorded: true } | { recorded: false; word: string; detail: string } | undefined): string | null;
+  consentRefusalOf(word: string | null, act: 'record' | 'try-again'): { text: string; link: boolean };
+  startNowLabelOf(consent: Consent | undefined, fallback: string): string;
+  consentConfirmStartOf(consent: FullConsent): StartsWith | null;
+  consentStartsWithText(s: StartsWith): string;
+  consentPickersShown(s: StartsWith): boolean;
+  consentLanesNotLive(laneArm: LaneArmRead): readonly Lane[];
+  consentLanesToPost(listed: readonly Lane[], ticked: boolean): readonly Lane[];
 }
+interface PoolsWire { pools: string[]; untagged: boolean }
+interface StartsWith { model: 'opus' | 'fable'; accountPools: PoolsWire; from: 'row' | 'consent' | 'proposal' }
+interface FullConsent { read: ConsentRead; proposal: { model: 'opus'; accountPools: PoolsWire } | null; startsWith: StartsWith | null }
 type Line = { kind: string; [k: string]: unknown };
 interface StartLineModule {
-  startLineOf(i: { consent: Consent | undefined; designation: DesignationState; start: Start | null | undefined; laneArm: LaneArmRead; now: number }): Line | null;
-  startLineShown(consent: Consent | undefined, designation: DesignationState, start: Start | null | undefined): boolean;
+  startLineOf(i: {
+    consent: Consent | undefined; designation: DesignationState; start: Start | null | undefined; laneArm: LaneArmRead; signIn: SignIn; now: number;
+  }): Line | null;
+  startLineShown(consent: Consent | undefined, designation: DesignationState, start: Start | null | undefined, signIn: SignIn): boolean;
   startLineHeadOf(line: Line, outcomeText: string | null): string;
   startOfReadiness(read: { state: string; value?: { start?: Start | null } }): Start | null | undefined;
+  laneArmKeyOf(consent: Consent | undefined, start: Start | null | undefined): string | null;
 }
 interface PlaceWordsModule {
   startNoteOf(d: DesignationState, startLineDrawn: boolean): { kind: string; outcome?: string } | null;
@@ -84,6 +101,10 @@ const quiz = (over: Partial<Quiz> = {}): Quiz => ({ baseline: { state: 'not-yet'
 const read = (q: Quiz | undefined, lanes: LaneRow[] = shadow()): LaneArmRead =>
   ({ kind: 'read', view: { lanes, ...(q === undefined ? {} : { quizBaseline: q }) } });
 const UNREAD: LaneArmRead = { kind: 'unread' };
+const LOADING: LaneArmRead = { kind: 'loading' };
+const ARMED: SignIn = { kind: 'read', mode: 'passphrase' };
+const SIGN_IN_OFF: SignIn = { kind: 'read', mode: 'off' };
+const SIGN_IN_UNREAD: SignIn = { kind: 'unread' };
 
 // ── consentWords.ts ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -161,10 +182,20 @@ export function baselineWaitCases(m: ConsentWordsModule): Record<string, SuiteCa
       expect(m.baselineWaitOf(read(quiz({ pending: { ok: true, runs: tie } })), NOW)).toEqual({ kind: 'hand-run', runId: 5 });
       expect(m.baselineWaitOf(read(quiz({ pending: { ok: true, runs: [{ id: 2, recordedAt: 5 }] } })), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
     },
-    'hand-run wins over a stopped tick; a pending list that failed to read is not a run': () => {
+    'hand-run wins over a stopped tick': () => {
       const q = quiz({ pending: { ok: true, runs: [{ id: 2, recordedAt: 5 }] }, unattended: { state: 'reported', ...tick({ outcome: 'failed', word: 'budget' }) } });
       expect(m.baselineWaitOf(read(q), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
-      expect(m.baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } })), NOW)).toEqual(slot);
+    },
+    'a pending list or a last tick that failed to read is unread, never a slot; a run known by hand or a live lane still wins': () => {
+      expect(m.baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } })), NOW)).toEqual({ kind: 'unread' });
+      expect(m.baselineWaitOf(read(quiz({ unattended: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual({ kind: 'unread' });
+      const run = quiz({ pending: { ok: true, runs: [{ id: 2, recordedAt: 5 }] }, unattended: { state: 'unreadable', detail: 'x' } });
+      expect(m.baselineWaitOf(read(run), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
+      expect(m.baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } }), [row('continuity', true)]), NOW)).toEqual({ kind: 'narrow', lane: 'continuity' });
+    },
+    'loading while the card is first read, and it draws no sentence': () => {
+      expect(m.baselineWaitOf(LOADING, NOW)).toEqual({ kind: 'loading' });
+      expect(m.baselineWaitText({ kind: 'loading' })).toBe('');
     },
     "stopped carries the week's word when the tick waits, was refused or failed; no word names the outcome": () => {
       for (const outcome of ['waiting', 'refused', 'failed'] as const) {
@@ -177,9 +208,8 @@ export function baselineWaitCases(m: ConsentWordsModule): Record<string, SuiteCa
       expect(m.baselineWaitOf(read(reported({ act: 'done', week: '2026-W48' })), NOW)).toEqual(slot);
       expect(m.baselineWaitOf(read(reported({ act: 'arms' })), NOW)).toEqual(slot);
     },
-    'else the next slot, also with no tick reported or one that cannot be read': () => {
+    'else the next slot, also with no tick reported': () => {
       expect(m.baselineWaitOf(read(quiz()), NOW)).toEqual(slot);
-      expect(m.baselineWaitOf(read(quiz({ unattended: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual(slot);
       expect(m.baselineWaitOf(read({ baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] } }), NOW)).toEqual(slot);
     },
     'the sentences': () => {
@@ -197,14 +227,22 @@ export function baselineWaitCases(m: ConsentWordsModule): Record<string, SuiteCa
 export function promptCases(m: ConsentWordsModule): Record<string, SuiteCase> {
   return {
     'drawn while the consent reads unconfirmed and the server advertises the Overlord': () => {
-      expect(m.consentPromptShown(NEVER, WITH_WORD)).toBe(true);
-      expect(m.consentPromptShown(HELD, WITH_WORD)).toBe(true);
+      expect(m.consentPromptShown(NEVER, WITH_WORD, ARMED)).toBe(true);
+      expect(m.consentPromptShown(HELD, WITH_WORD, ARMED)).toBe(true);
     },
     'not drawn for on, off, unmeasured, not served, or without the word': () => {
-      for (const c of [ON, OFF, UNMEASURED, undefined]) expect(m.consentPromptShown(c, WITH_WORD)).toBe(false);
-      expect(m.consentPromptShown(NEVER, NO_WORD)).toBe(false);
-      expect(m.consentPromptShown(NEVER, { kind: 'unmeasured' })).toBe(false);
-      expect(m.consentPromptShown(ON, NO_WORD)).toBe(false);
+      for (const c of [ON, OFF, UNMEASURED, undefined]) expect(m.consentPromptShown(c, WITH_WORD, ARMED)).toBe(false);
+      expect(m.consentPromptShown(NEVER, NO_WORD, ARMED)).toBe(false);
+      expect(m.consentPromptShown(NEVER, { kind: 'unmeasured' }, ARMED)).toBe(false);
+      expect(m.consentPromptShown(ON, NO_WORD, ARMED)).toBe(false);
+    },
+    'drawn with sign-in armed, locked out, or not read yet; not with sign-in read off': () => {
+      expect(m.consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'locked-out' })).toBe(true);
+      expect(m.consentPromptShown(HELD, WITH_WORD, SIGN_IN_UNREAD)).toBe(true);
+      expect(m.consentPromptShown(NEVER, WITH_WORD, SIGN_IN_OFF)).toBe(false);
+      expect(m.consentPromptShown(HELD, WITH_WORD, SIGN_IN_OFF)).toBe(false);
+      expect(m.consentPromptShown(ON, WITH_WORD, SIGN_IN_UNREAD)).toBe(false);
+      expect(m.consentPromptShown(NEVER, NO_WORD, SIGN_IN_UNREAD)).toBe(false);
     },
   };
 }
@@ -227,6 +265,7 @@ export function passkeyCases(m: ConsentWordsModule): Record<string, SuiteCase> {
     'not drawn with sign-in off or unknown': () => {
       expect(m.consentPasskeyShown(NEVER, { mode: 'off', passkeysEnrolled: 1 }, list, WITH_WORD)).toBe(false);
       expect(m.consentPasskeyShown(NEVER, { passkeysEnrolled: 1 }, list, WITH_WORD)).toBe(false);
+      expect(m.consentPasskeyShown(NEVER, { mode: 'constructor', passkeysEnrolled: 1 }, list, WITH_WORD)).toBe(false);
     },
     'not drawn once confirmed, off, unmeasured, not served, or without the word': () => {
       for (const c of [ON, OFF, UNMEASURED, undefined]) expect(m.consentPasskeyShown(c, armed, list, WITH_WORD)).toBe(false);
@@ -240,6 +279,9 @@ export function rowCases(m: ConsentWordsModule): Record<string, SuiteCase> {
     'no row for an older server': () => {
       expect(m.consentRowOf(undefined)).toBeNull();
     },
+    'no row for a read word this build does not know': () => {
+      expect(m.consentRowOf({ read: { word: 'paused' } as never, proposal: null, startsWith: null })).toBeNull();
+    },
     'the word, the recorded values and whether a switch is offered': () => {
       expect(m.consentRowOf(ON)).toEqual({ word: 'on', values: VALUES, switchOffered: true });
       expect(m.consentRowOf(OFF)).toEqual({ word: 'off', values: VALUES, switchOffered: true });
@@ -248,6 +290,156 @@ export function rowCases(m: ConsentWordsModule): Record<string, SuiteCase> {
     },
     'an unmeasured consent offers no switch': () => {
       expect(m.consentRowOf(UNMEASURED)).toEqual({ word: 'unmeasured', values: null, switchOffered: false });
+    },
+  };
+}
+
+const ROW = (word: string, switchOffered: boolean): { word: string; values: Values | null; switchOffered: boolean } => ({ word, values: null, switchOffered });
+const SW: StartsWith = { model: 'opus', accountPools: { pools: ['pool-a'], untagged: true }, from: 'consent' };
+
+export function switchCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'on turns off; every other offered word turns on': () => {
+      expect(m.consentSwitchOf(ROW('on', true))).toBe('turn-off');
+      expect(m.consentSwitchOf(ROW('off', true))).toBe('turn-on');
+      expect(m.consentSwitchOf(ROW('unconfirmed', true))).toBe('turn-on');
+    },
+    'no switch where none is offered': () => {
+      expect(m.consentSwitchOf(ROW('unmeasured', false))).toBeNull();
+      expect(m.consentSwitchOf(ROW('on', false))).toBeNull();
+    },
+  };
+}
+
+export function valuesTextCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'class, set and lanes, joined': () => {
+      expect(m.consentValuesText({ model: 'fable', accountPools: { pools: ['pool-a', 'pool-b'], untagged: true }, lanes: ['continuity', 'anchor-slot'] }))
+        .toBe('fable; pool-a, pool-b, untagged accounts; lanes set live: continuity, anchor-slot');
+    },
+    'no pool, no untagged, no lanes say so': () => {
+      expect(m.consentValuesText({ model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] })).toBe('opus; no pool; no lanes set live');
+      expect(m.consentValuesText({ model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: ['continuity'] }))
+        .toBe('opus; pool-a; lanes set live: continuity');
+    },
+  };
+}
+
+export function startNowTextCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'nothing to say when the answer carried none or it was recorded': () => {
+      expect(m.startNowConsentText(undefined)).toBeNull();
+      expect(m.startNowConsentText({ recorded: true })).toBeNull();
+    },
+    'a refused record is said with the word and the detail': () => {
+      expect(m.startNowConsentText({ recorded: false, word: 'auth-off', detail: 'sign-in is dark' }))
+        .toBe('The Overlord is starting, but the consent was not recorded (auth-off: sign-in is dark). Turn it on in the row above.');
+    },
+  };
+}
+
+export function refusalCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'a known word has its sentence and the Security link': () => {
+      expect(m.consentRefusalOf('auth-off', 'record')).toEqual({ text: 'Console sign-in is off, so the consent cannot be recorded.', link: true });
+    },
+    'on Try again the known word says the start needs sign-in, with the link': () => {
+      expect(m.consentRefusalOf('auth-off', 'try-again')).toEqual({ text: "Console sign-in is off, and the start's Try again needs it.", link: true });
+      expect(m.consentRefusalOf('step-up', 'try-again')).toEqual({ text: 'Refused: step-up', link: false });
+      expect(m.consentRefusalOf('constructor', 'try-again')).toEqual({ text: 'Refused: constructor', link: false });
+      expect(m.consentRefusalOf(null, 'try-again')).toEqual({ text: 'Refused', link: false });
+    },
+    'an unknown word is "Refused: word", with no link; a table name on the prototype is not a word it knows': () => {
+      expect(m.consentRefusalOf('step-up', 'record')).toEqual({ text: 'Refused: step-up', link: false });
+      expect(m.consentRefusalOf('constructor', 'record')).toEqual({ text: 'Refused: constructor', link: false });
+    },
+    'no word is "Refused"': () => {
+      expect(m.consentRefusalOf(null, 'record')).toEqual({ text: 'Refused', link: false });
+    },
+  };
+}
+
+export function labelCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'Start now where the consent is served, the fallback for an older server': () => {
+      expect(m.startNowLabelOf(undefined, 'Start')).toBe('Start');
+      expect(m.startNowLabelOf(NEVER, 'Start')).toBe('Start now');
+      expect(m.startNowLabelOf(ON, 'Begin')).toBe('Start now');
+    },
+  };
+}
+
+export function confirmStartCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  const proposal = { model: 'opus' as const, accountPools: { pools: ['pool-b'], untagged: false } };
+  return {
+    "the designation's startsWith is the one posted, as it is": () => {
+      const c: FullConsent = { read: NEVER.read, proposal, startsWith: SW };
+      expect(m.consentConfirmStartOf(c)).toBe(SW);
+    },
+    'else the proposal, marked as one': () => {
+      expect(m.consentConfirmStartOf({ read: NEVER.read, proposal, startsWith: null })).toEqual({ model: 'opus', accountPools: { pools: ['pool-b'], untagged: false }, from: 'proposal' });
+    },
+    'else none: the accounts could not be read': () => {
+      expect(m.consentConfirmStartOf({ read: NEVER.read, proposal: null, startsWith: null })).toBeNull();
+    },
+  };
+}
+
+export function startsWithTextCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'class, pools and untagged accounts, in one sentence': () => {
+      expect(m.consentStartsWithText(SW)).toBe('It will start with: opus, pool-a, untagged accounts.');
+      expect(m.consentStartsWithText({ ...SW, model: 'fable', accountPools: { pools: ['pool-a', 'pool-b'], untagged: false } })).toBe('It will start with: fable, pool-a, pool-b.');
+    },
+    'no pool says so': () => {
+      expect(m.consentStartsWithText({ ...SW, accountPools: { pools: [], untagged: false } })).toBe('It will start with: opus, no pool.');
+      expect(m.consentStartsWithText({ ...SW, accountPools: { pools: [], untagged: true } })).toBe('It will start with: opus, no pool, untagged accounts.');
+    },
+  };
+}
+
+export function pickersCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'drawn unless the row decides the start': () => {
+      expect(m.consentPickersShown({ ...SW, from: 'row' })).toBe(false);
+      expect(m.consentPickersShown({ ...SW, from: 'consent' })).toBe(true);
+      expect(m.consentPickersShown({ ...SW, from: 'proposal' })).toBe(true);
+    },
+  };
+}
+
+export function lanesNotLiveCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'all three while the card is unread or still loading': () => {
+      expect(m.consentLanesNotLive(UNREAD)).toEqual(LANES);
+      expect(m.consentLanesNotLive(LOADING)).toEqual(LANES);
+    },
+    'the lanes not read live, in the consent order, whatever order the rows come in': () => {
+      expect(m.consentLanesNotLive(read(quiz(), [row('anchor-slot', true), row('launch-profile', false)]))).toEqual(['continuity', 'launch-profile']);
+      expect(m.consentLanesNotLive(read(quiz(), [row('continuity', true)]))).toEqual(['launch-profile', 'anchor-slot']);
+      expect(m.consentLanesNotLive(read(quiz(), [row('roster-card', true)]))).toEqual(LANES);
+    },
+    'none when every lane is live; all when none is': () => {
+      expect(m.consentLanesNotLive(read(quiz(), LANES.map((l) => row(l, true))))).toEqual([]);
+      expect(m.consentLanesNotLive(read(quiz(), shadow()))).toEqual(LANES);
+    },
+  };
+}
+
+export function lanesToPostCases(m: ConsentWordsModule): Record<string, SuiteCase> {
+  return {
+    'ticked: the listed lanes, sorted by name': () => {
+      expect(m.consentLanesToPost(['launch-profile', 'continuity', 'anchor-slot'], true)).toEqual(['anchor-slot', 'continuity', 'launch-profile']);
+      expect(m.consentLanesToPost(['continuity'], true)).toEqual(['continuity']);
+    },
+    'ticked with none listed, or not ticked: none': () => {
+      expect(m.consentLanesToPost([], true)).toEqual([]);
+      expect(m.consentLanesToPost(['continuity', 'anchor-slot'], false)).toEqual([]);
+    },
+    'the list handed in is left as it was': () => {
+      const listed = Object.freeze(['launch-profile', 'continuity'] as Lane[]);
+      expect(m.consentLanesToPost(listed, true)).toEqual(['continuity', 'launch-profile']);
+      expect(listed).toEqual(['launch-profile', 'continuity']);
     },
   };
 }
@@ -270,12 +462,45 @@ const PLACE_OF: Record<(typeof GATES)[number], string> = {
 const cause = (c: string, over: Partial<Exclude<Start, { cause: 'unmeasured' }>> = {}): Start => ({ cause: c, gate: null, until: null, stop: null, ...over });
 
 export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
-  const line = (over: { consent?: Consent | undefined; designation?: DesignationState; start?: Start | null; laneArm?: LaneArmRead } = {}): Line | null =>
+  const line = (over: {
+    consent?: Consent | undefined; designation?: DesignationState; start?: Start | null; laneArm?: LaneArmRead; signIn?: SignIn;
+  } = {}): Line | null =>
     m.startLineOf({
       consent: 'consent' in over ? over.consent : ON, designation: over.designation ?? NONE, start: 'start' in over ? over.start : undefined,
-      laneArm: over.laneArm ?? read(quiz()), now: NOW,
+      laneArm: over.laneArm ?? read(quiz()), signIn: over.signIn ?? ARMED, now: NOW,
     });
   return {
+    'a bound Overlord draws no line for an unconfirmed consent, whatever the lane and the sign-in say': () => {
+      for (const c of [NEVER, HELD]) {
+        for (const start of [undefined, null, cause('live'), cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
+          expect(line({ consent: c, designation: BOUND, start }), c.read.word).toBeNull();
+        }
+        expect(line({ consent: c, designation: BOUND, signIn: SIGN_IN_OFF })).toBeNull();
+        expect(m.startLineShown(c, BOUND, undefined, ARMED)).toBe(false);
+      }
+      expect(line({ consent: NEVER, designation: PENDING })).toMatchObject({ kind: 'confirm-once' });
+      expect(line({ consent: HELD, designation: FAILED })).toMatchObject({ kind: 'confirm-again' });
+    },
+    'sign-in read off turns the confirm into a wait on sign-in; armed, locked out or unread it stays the confirm': () => {
+      for (const c of [NEVER, HELD]) {
+        for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' })]) {
+          expect(line({ consent: c, start, signIn: SIGN_IN_OFF })).toMatchObject({ kind: 'waiting', gate: 'auth-off', place: 'security', baselineWait: null, lanes: null });
+        }
+      }
+      for (const signIn of [ARMED, { kind: 'read', mode: 'locked-out' } as SignIn, SIGN_IN_UNREAD]) {
+        expect(line({ consent: NEVER, signIn })).toMatchObject({ kind: 'confirm-once' });
+        expect(line({ consent: HELD, signIn })).toMatchObject({ kind: 'confirm-again' });
+      }
+      expect(line({ consent: ON, start: cause('live'), signIn: SIGN_IN_OFF })).toBeNull();
+      expect(line({ consent: ON, start: cause('failed', { stop: 'third' }), signIn: SIGN_IN_OFF })).toMatchObject({ kind: 'failed' });
+    },
+    'a read word this build does not know draws no line': () => {
+      expect(line({ consent: { read: { word: 'paused' } as never, proposal: null, startsWith: null }, start: cause('failed', { stop: 'third' }) })).toBeNull();
+    },
+    'a card still loading says nothing yet: a loading baseline wait, no lanes list': () => {
+      expect(line({ start: cause('waiting', { gate: 'baseline-missing' }), laneArm: LOADING })).toMatchObject({ baselineWait: { kind: 'loading' } });
+      expect(line({ start: cause('waiting', { gate: 'overlord-lanes-unarmed' }), laneArm: LOADING })).toMatchObject({ lanes: null });
+    },
     'no line for an older server, the consent off, an absent start, and the live and consent-off causes': () => {
       expect(line({ consent: undefined, start: cause('waiting', { gate: 'auth-off' }) })).toBeNull();
       expect(line({ consent: OFF, start: cause('failed', { stop: 'third' }) })).toBeNull();
@@ -374,11 +599,14 @@ export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
         undefined, null, ...['unconfirmed', 'waiting', 'probe-due', 'recovering', 'backing-off', 'failed', 'live', 'consent-off', 'pending'].map((c) => cause(c, { gate: 'auth-off' })),
         { cause: 'unmeasured', detail: 'x' },
       ];
-      for (const c of consents) for (const d of [NONE, PENDING, BOUND, FAILED]) for (const s of starts) for (const laneArm of [UNREAD, read(quiz())]) {
-        expect(m.startLineShown(c, d, s)).toBe(m.startLineOf({ consent: c, designation: d, start: s, laneArm, now: NOW }) !== null);
+      for (const c of consents) for (const d of [NONE, PENDING, BOUND, FAILED]) for (const s of starts) for (const laneArm of [UNREAD, LOADING, read(quiz())]) {
+        for (const signIn of [ARMED, SIGN_IN_OFF, SIGN_IN_UNREAD]) {
+          expect(m.startLineShown(c, d, s, signIn)).toBe(m.startLineOf({ consent: c, designation: d, start: s, laneArm, signIn, now: NOW }) !== null);
+        }
       }
-      expect(m.startLineShown(ON, NONE, cause('failed', { stop: 'third' }))).toBe(true);
-      expect(m.startLineShown(ON, NONE, cause('live'))).toBe(false);
+      expect(m.startLineShown(ON, NONE, cause('failed', { stop: 'third' }), ARMED)).toBe(true);
+      expect(m.startLineShown(ON, NONE, cause('live'), ARMED)).toBe(false);
+      expect(m.startLineShown(NEVER, NONE, cause('live'), SIGN_IN_OFF)).toBe(true);
     },
     'the lane cause comes from the readiness read, answered or stale': () => {
       const c = cause('failed', { stop: 'third' });
@@ -393,6 +621,33 @@ export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
       expect(m.startLineHeadOf({ kind: 'confirm-again' }, null)).toBe('Confirm again to start the Overlord');
       expect(m.startLineHeadOf({ kind: 'starting' }, null)).toBe('Starting the Overlord');
       expect(m.startLineHeadOf({ kind: 'unread' }, null)).toBe('The start could not be read');
+    },
+  };
+}
+
+export function laneArmKeyCases(m: StartLineModule): Record<string, SuiteCase> {
+  return {
+    'an unconfirmed consent reads the card to confirm, whatever the lane says': () => {
+      for (const start of [undefined, null, cause('live'), cause('waiting', { gate: 'auth-off' }), cause('waiting', { gate: 'baseline-missing' })]) {
+        expect(m.laneArmKeyOf(NEVER, start)).toBe('confirm');
+        expect(m.laneArmKeyOf(HELD, start)).toBe('confirm');
+      }
+    },
+    'a wait on the baseline or the lanes reads it, keyed by the gate, with or without a consent': () => {
+      for (const c of [ON, OFF, UNMEASURED, undefined]) {
+        expect(m.laneArmKeyOf(c, cause('waiting', { gate: 'baseline-missing' }))).toBe('waiting:baseline-missing');
+        expect(m.laneArmKeyOf(c, cause('waiting', { gate: 'overlord-lanes-unarmed' }))).toBe('waiting:overlord-lanes-unarmed');
+      }
+    },
+    'no read for another gate, a wait with no gate, another cause, or no start': () => {
+      expect(m.laneArmKeyOf(ON, cause('waiting', { gate: 'auth-off' }))).toBeNull();
+      expect(m.laneArmKeyOf(ON, cause('waiting'))).toBeNull();
+      expect(m.laneArmKeyOf(ON, cause('failed', { stop: 'third', gate: 'baseline-missing' }))).toBeNull();
+      expect(m.laneArmKeyOf(ON, cause('live'))).toBeNull();
+      expect(m.laneArmKeyOf(ON, { cause: 'unmeasured', detail: 'x' })).toBeNull();
+      expect(m.laneArmKeyOf(ON, undefined)).toBeNull();
+      expect(m.laneArmKeyOf(ON, null)).toBeNull();
+      expect(m.laneArmKeyOf(undefined, undefined)).toBeNull();
     },
   };
 }
@@ -466,16 +721,27 @@ const BASELINE_SET: MutantSet<ConsentWordsModule> = {
     { id: 'B17', old: 'next slot at ${utcClockOf(w.at)}', new: 'next slot at ${w.at}' },
     { id: 'B18', old: '(#${w.runId})', new: '(#${w.runId + 1})' },
     { id: 'B19', old: 'set ${w.lane} back to shadow', new: 'set the lane back to shadow' },
+    { id: 'B20', old: "if (laneArm.kind === 'loading') return { kind: 'loading' };", new: '' },
+    { id: 'B21', old: "if (!q.pending.ok) return { kind: 'unread' };", new: '' },
+    { id: 'B22', old: "if (!q.pending.ok) return { kind: 'unread' };", new: "if (q.pending.ok) return { kind: 'unread' };" },
+    { id: 'B23', old: "if (tick !== undefined && tick.state === 'unreadable') return { kind: 'unread' };", new: '' },
+    { id: 'B24', old: "case 'loading': return '';", new: "case 'loading': return 'Reading';" },
+    { id: 'B25', old: "if (laneArm.kind === 'loading') return { kind: 'loading' };", new: "if (laneArm.kind === 'loading') return { kind: 'unread' };" },
   ],
   suite: baselineWaitCases,
 };
 const PROMPT_SET: MutantSet<ConsentWordsModule> = {
   modulePath: CONSENT_WORDS,
   mutants: [
-    { id: 'P1', old: 'return overlordShown(caps) && isUnconfirmed(consent);', new: 'return isUnconfirmed(consent);' },
-    { id: 'P2', old: 'return overlordShown(caps) && isUnconfirmed(consent);', new: 'return overlordShown(caps);' },
-    { id: 'P3', old: 'return overlordShown(caps) && isUnconfirmed(consent);', new: 'return overlordShown(caps) || isUnconfirmed(consent);' },
+    { id: 'P1', old: 'return overlordShown(caps) && isUnconfirmed(consent) &&', new: 'return isUnconfirmed(consent) &&' },
+    { id: 'P2', old: 'return overlordShown(caps) && isUnconfirmed(consent) &&', new: 'return overlordShown(caps) &&' },
+    { id: 'P3', old: 'return overlordShown(caps) && isUnconfirmed(consent) &&', new: 'return overlordShown(caps) || isUnconfirmed(consent) &&' },
     { id: 'P4', old: "consent?.read.word === 'unconfirmed'", new: "consent?.read.word !== 'on'" },
+    { id: 'P5', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: 'signInArmed(signIn.mode)' },
+    { id: 'P6', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: "signIn.kind === 'unread'" },
+    { id: 'P7', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: "signIn.kind === 'unread' || !signInArmed(signIn.mode)" },
+    { id: 'P8', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: 'true' },
+    { id: 'P9', old: "signIn.kind === 'unread' ||", new: "signIn.kind !== 'unread' ||" },
   ],
   suite: promptCases,
 };
@@ -484,11 +750,16 @@ const PASSKEY_SET: MutantSet<ConsentWordsModule> = {
   mutants: [
     { id: 'K1', old: 'if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;', new: 'if (!isUnconfirmed(consent)) return false;' },
     { id: 'K2', old: 'if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;', new: 'if (!overlordShown(caps)) return false;' },
-    { id: 'K4', old: "|| ARMED_SIGN_IN[signIn.mode] !== true", new: '|| false' },
+    { id: 'K3', old: 'if (!signInArmed(signIn.mode)) return false;', new: '' },
+    { id: 'K4', old: 'if (!signInArmed(signIn.mode)) return false;', new: 'if (signInArmed(signIn.mode)) return false;' },
+    { id: 'K9', old: 'ARMED_SIGN_IN, mode) &&', new: 'ARMED_SIGN_IN, mode) || true ||' },
+    { id: 'K10', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: true, passphrase: true, 'locked-out': true }" },
+    { id: 'K11', old: 'Object.hasOwn(ARMED_SIGN_IN, mode) && ', new: '' },
     { id: 'K5', old: "passkeys.kind === 'read' && passkeys.list.credentials.length > 0", new: "passkeys.kind === 'read'" },
     { id: 'K6', old: '(signIn.passkeysEnrolled ?? 0) > 0', new: '(signIn.passkeysEnrolled ?? 0) >= 0' },
     { id: 'K7', old: 'return listed || (signIn', new: 'return listed && (signIn' },
-    { id: 'K8', old: "{ passphrase: true, 'locked-out': true }", new: '{ passphrase: true }' },
+    { id: 'K8', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: false, passphrase: true, 'locked-out': false }" },
+    { id: 'K12', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: false, passphrase: false, 'locked-out': true }" },
   ],
   suite: passkeyCases,
 };
@@ -498,11 +769,172 @@ const ROW_SET: MutantSet<ConsentWordsModule> = {
     { id: 'R1', old: 'if (consent === undefined) return null;\n  const r', new: 'const r' },
     { id: 'R2', old: "values: r.why === 'held' ? r.values : null, switchOffered: true", new: "values: r.why === 'held' ? r.values : null, switchOffered: false" },
     { id: 'R3', old: "values: r.why === 'held' ? r.values : null", new: 'values: null' },
-    { id: 'R4', old: "values: null, switchOffered: false };\n  }", new: "values: null, switchOffered: true };\n  }" },
+    { id: 'R4', old: "case 'unmeasured': return { word: 'unmeasured', values: null, switchOffered: false };", new: "case 'unmeasured': return { word: 'unmeasured', values: null, switchOffered: true };" },
+    { id: 'R7', old: 'default: return null;', new: "default: return { word: 'unmeasured', values: null, switchOffered: false };" },
+    { id: 'R8', old: 'default: return null;', new: '' },
     { id: 'R5', old: "case 'off': return { word: 'off', values: r.values, switchOffered: true };", new: "case 'off': return { word: 'on', values: r.values, switchOffered: true };" },
     { id: 'R6', old: "case 'on': return { word: 'on', values: r.values, switchOffered: true };", new: "case 'on': return { word: 'on', values: null, switchOffered: true };" },
   ],
   suite: rowCases,
+};
+
+const SWITCH_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'S1', old: 'if (!row.switchOffered) return null;', new: '' },
+    { id: 'S2', old: 'if (!row.switchOffered) return null;', new: 'if (row.switchOffered) return null;' },
+    { id: 'S3', old: "row.word === 'on' ? 'turn-off' : 'turn-on'", new: "row.word === 'on' ? 'turn-on' : 'turn-off'" },
+    { id: 'S4', old: "row.word === 'on' ? 'turn-off'", new: "row.word !== 'off' ? 'turn-off'" },
+    { id: 'S5', old: "row.word === 'on' ? 'turn-off'", new: "row.word === 'unconfirmed' ? 'turn-off'" },
+  ],
+  suite: switchCases,
+};
+/** The mutants of `poolSetText`, the one text of an account set that the row (`consentValuesText`) and the confirm
+ *  (`consentStartsWithText`) both say: each set runs them through its own suite. */
+function POOL_TEXT_MUTANTS(prefix: string): { id: string; old: string; new: string }[] {
+  return [
+    { id: `${prefix}P1`, old: "p.pools.length === 0 ? 'no pool'", new: "p.pools.length !== 0 ? 'no pool'" },
+    { id: `${prefix}P2`, old: "p.pools.length === 0 ? 'no pool'", new: "p.pools.length === 0 ? 'none'" },
+    { id: `${prefix}P3`, old: "p.pools.join(', ')", new: "p.pools.join(',')" },
+    { id: `${prefix}P4`, old: "${p.untagged ? ', untagged accounts' : ''}", new: "${!p.untagged ? ', untagged accounts' : ''}" },
+    { id: `${prefix}P5`, old: "${p.untagged ? ', untagged accounts' : ''}", new: "${p.untagged ? ', untagged' : ''}" },
+  ];
+}
+const VALUES_TEXT_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    ...POOL_TEXT_MUTANTS('V'),
+    { id: 'V4', old: "v.lanes.length === 0 ? 'no lanes set live'", new: "v.lanes.length !== 0 ? 'no lanes set live'" },
+    { id: 'V5', old: "`lanes set live: ${v.lanes.join(', ')}`", new: "`lanes set live: ${v.lanes.join(' ')}`" },
+    { id: 'V6', old: "`lanes set live: ${v.lanes.join(', ')}`", new: '`lanes: ${v.lanes.join(\', \')}`' },
+    { id: 'V7', old: '${poolSetText(v.accountPools)}; ${lanes}', new: '${poolSetText({ ...v.accountPools, untagged: false })}; ${lanes}' },
+    { id: 'V8', old: '${poolSetText(v.accountPools)}; ${lanes}', new: '${poolSetText(v.accountPools)}, ${lanes}' },
+    { id: 'V9', old: '`${v.model}; ${poolSetText(v.accountPools)}', new: '`${poolSetText(v.accountPools)}' },
+    { id: 'V10', old: '`${v.model}; ${poolSetText(v.accountPools)}', new: '`${v.model}, ${poolSetText(v.accountPools)}' },
+  ],
+  suite: valuesTextCases,
+};
+const START_NOW_TEXT_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'T1', old: 'c === undefined || c.recorded', new: 'c === undefined' },
+    { id: 'T2', old: 'c === undefined || c.recorded', new: 'c.recorded' },
+    { id: 'T3', old: 'c === undefined || c.recorded', new: 'c === undefined || !c.recorded' },
+    { id: 'T4', old: '(${c.word}: ${c.detail})', new: '(${c.detail}: ${c.word})' },
+    { id: 'T5', old: ' Turn it on in the row above.', new: '' },
+    { id: 'T6', old: 'but the consent was not recorded', new: 'and the consent was recorded' },
+  ],
+  suite: startNowTextCases,
+};
+const REFUSAL_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'F1', old: 'Object.hasOwn(sentences, word)', new: 'word in sentences' },
+    { id: 'F2', old: 'Object.hasOwn(sentences, word)', new: 'false' },
+    { id: 'F3', old: 'sentences[word]!, link: true', new: 'sentences[word]!, link: false' },
+    { id: 'F4', old: 'word === null ? CONSENT_START_NOW_WORDS.refused :', new: 'word !== null ? CONSENT_START_NOW_WORDS.refused :' },
+    { id: 'F5', old: '`${CONSENT_START_NOW_WORDS.refused}: ${word}`, link: false', new: '`${CONSENT_START_NOW_WORDS.refused}: ${word}`, link: true' },
+    { id: 'F6', old: '`${CONSENT_START_NOW_WORDS.refused}: ${word}`', new: '`${CONSENT_START_NOW_WORDS.refused} ${word}`' },
+    { id: 'F7', old: "record: { 'auth-off': CONSENT_START_NOW_WORDS.signInOff }", new: "record: { 'auth-off': CONSENT_START_NOW_WORDS.refused }" },
+    { id: 'F10', old: "'try-again': { 'auth-off': CONSENT_START_NOW_WORDS.signInOffTryAgain }", new: "'try-again': { 'auth-off': CONSENT_START_NOW_WORDS.signInOff }" },
+    { id: 'F11', old: "signInOffTryAgain: \"Console sign-in is off, and the start's Try again needs it.\",", new: 'signInOffTryAgain: "Console sign-in is off.",' },
+    { id: 'F12', old: 'const sentences = CONSENT_REFUSAL_SENTENCE[act];', new: 'const sentences = CONSENT_REFUSAL_SENTENCE.record;' },
+    { id: 'F13', old: 'const sentences = CONSENT_REFUSAL_SENTENCE[act];', new: "const sentences = CONSENT_REFUSAL_SENTENCE['try-again'];" },
+    { id: 'F8', old: "signInOff: 'Console sign-in is off, so the consent cannot be recorded.',", new: "signInOff: 'Console sign-in is off.'," },
+    { id: 'F9', old: "refused: 'Refused',", new: "refused: 'Declined'," },
+  ],
+  suite: refusalCases,
+};
+const LABEL_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'N1', old: 'consent === undefined ? fallback :', new: 'consent !== undefined ? fallback :' },
+    { id: 'N2', old: ': CONSENT_START_NOW_WORDS.label;', new: ': fallback;' },
+    { id: 'N3', old: "label: 'Start now',", new: "label: 'Start'," },
+    { id: 'N4', old: 'consent === undefined ? fallback :', new: 'false ? fallback :' },
+  ],
+  suite: labelCases,
+};
+const CONFIRM_START_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'C1', old: 'if (consent.startsWith !== null) return consent.startsWith;', new: 'if (consent.startsWith === null) return consent.startsWith;' },
+    { id: 'C2', old: 'if (consent.startsWith !== null) return consent.startsWith;', new: '' },
+    { id: 'C3', old: 'consent.proposal === null ? null :', new: 'consent.proposal !== null ? null :' },
+    { id: 'C4', old: "model: consent.proposal.model, accountPools: consent.proposal.accountPools, from: 'proposal'", new: "model: consent.proposal.model, accountPools: consent.proposal.accountPools, from: 'consent'" },
+    { id: 'C5', old: "model: consent.proposal.model, accountPools", new: "model: 'fable', accountPools" },
+    { id: 'C6', old: 'accountPools: consent.proposal.accountPools, from', new: 'accountPools: { pools: [], untagged: false }, from' },
+    { id: 'C7', old: 'return consent.startsWith;', new: 'return { ...consent.startsWith };' },
+  ],
+  suite: confirmStartCases,
+};
+const STARTS_WITH_TEXT_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    ...POOL_TEXT_MUTANTS('X'),
+    { id: 'X5', old: '${poolSetText(s.accountPools)}.`', new: '${poolSetText(s.accountPools)}`' },
+    { id: 'X6', old: '${CONSENT_CONFIRM_WORDS.startsWith}: ${s.model}', new: '${CONSENT_CONFIRM_WORDS.startsWith} ${s.model}' },
+    { id: 'X7', old: ': ${s.model}, ${poolSetText(s.accountPools)}', new: ': ${poolSetText(s.accountPools)}' },
+    { id: 'X9', old: ': ${s.model}, ${poolSetText(s.accountPools)}', new: ': ${s.model}; ${poolSetText(s.accountPools)}' },
+    { id: 'X8', old: "startsWith: 'It will start with',", new: "startsWith: 'It starts with'," },
+  ],
+  suite: startsWithTextCases,
+};
+const PICKERS_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'K1', old: "return startsWith.from !== 'row';", new: "return startsWith.from === 'row';" },
+    { id: 'K2', old: "return startsWith.from !== 'row';", new: "return startsWith.from !== 'consent';" },
+    { id: 'K3', old: "return startsWith.from !== 'row';", new: "return startsWith.from !== 'proposal';" },
+    { id: 'K4', old: "return startsWith.from !== 'row';", new: 'return true;' },
+  ],
+  suite: pickersCases,
+};
+const LANES_NOT_LIVE_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'N1', old: "if (laneArm.kind !== 'read') return CONSENT_LANES;", new: '' },
+    { id: 'N2', old: "if (laneArm.kind !== 'read') return CONSENT_LANES;", new: "if (laneArm.kind !== 'read') return [];" },
+    { id: 'N3', old: "if (laneArm.kind !== 'read') return CONSENT_LANES;", new: "if (laneArm.kind === 'read') return CONSENT_LANES;" },
+    { id: 'N7', old: "if (laneArm.kind !== 'read') return CONSENT_LANES;", new: "if (laneArm.kind === 'unread') return CONSENT_LANES;" },
+    { id: 'N4', old: '(lane) => !laneLiveIn(laneArm.view, lane)', new: '(lane) => laneLiveIn(laneArm.view, lane)' },
+    { id: 'N5', old: 'CONSENT_LANES.filter((lane) => !laneLiveIn', new: '[...CONSENT_LANES].reverse().filter((lane) => !laneLiveIn' },
+    { id: 'N6', old: '(lane) => !laneLiveIn(laneArm.view, lane)', new: '() => true' },
+  ],
+  suite: lanesNotLiveCases,
+};
+const LANES_TO_POST_SET: MutantSet<ConsentWordsModule> = {
+  modulePath: CONSENT_WORDS,
+  mutants: [
+    { id: 'O1', old: 'ticked ? [...listed].sort() : []', new: 'ticked ? [...listed] : []' },
+    { id: 'O2', old: 'ticked ? [...listed].sort() : []', new: 'ticked ? listed.sort() : []' },
+    { id: 'O3', old: 'ticked ? [...listed].sort() : []', new: '!ticked ? [...listed].sort() : []' },
+    { id: 'O4', old: 'ticked ? [...listed].sort() : []', new: 'ticked ? [...listed].sort() : listed' },
+    { id: 'O5', old: 'ticked ? [...listed].sort() : []', new: '[...listed].sort()' },
+    { id: 'O6', old: 'ticked ? [...listed].sort() : []', new: 'ticked ? [...listed].sort().reverse() : []' },
+    { id: 'O7', old: 'ticked ? [...listed].sort() : []', new: 'ticked ? CONSENT_LANES : []' },
+  ],
+  suite: lanesToPostCases,
+};
+const LANE_ARM_KEY_SET: MutantSet<StartLineModule> = {
+  modulePath: START_LINE,
+  mutants: [
+    { id: 'A1', old: "if (consent?.read.word === 'unconfirmed') return 'confirm';", new: '' },
+    { id: 'A2', old: "if (consent?.read.word === 'unconfirmed') return 'confirm';", new: "if (consent?.read.word !== 'unconfirmed') return 'confirm';" },
+    { id: 'A3', old: "return 'confirm';", new: "return 'confirmed';" },
+    { id: 'A4', old: "consent?.read.word === 'unconfirmed') return 'confirm'", new: "consent?.read.word === 'unconfirmed' && start === undefined) return 'confirm'" },
+    { id: 'A5', old: 'start === undefined || start === null || start.cause', new: 'start === null || start.cause' },
+    { id: 'A6', old: 'start === undefined || start === null || start.cause', new: 'start === undefined || start.cause' },
+    { id: 'A7', old: "start.cause !== 'waiting') return null;", new: "start.cause === 'waiting') return null;" },
+    { id: 'A8', old: "start === null || start.cause !== 'waiting') return null;", new: 'start === null) return null;' },
+    { id: 'A9', old: "start.gate === 'baseline-missing' || start.gate === 'overlord-lanes-unarmed'", new: "start.gate === 'overlord-lanes-unarmed'" },
+    { id: 'A10', old: "start.gate === 'baseline-missing' || start.gate === 'overlord-lanes-unarmed'", new: "start.gate === 'baseline-missing'" },
+    { id: 'A11', old: "start.gate === 'baseline-missing' || start.gate === 'overlord-lanes-unarmed'", new: "start.gate === 'baseline-missing' && start.gate === 'overlord-lanes-unarmed'" },
+    { id: 'A12', old: '`waiting:${start.gate}`', new: "'waiting'" },
+    { id: 'A13', old: '`waiting:${start.gate}` : null', new: '`waiting:${start.gate}` : start.gate' },
+    { id: 'A14', old: '`waiting:${start.gate}`', new: '`waiting ${start.gate}`' },
+  ],
+  suite: laneArmKeyCases,
 };
 
 const placeMutants = GATES.map((g, i) => {
@@ -526,7 +958,7 @@ const START_LINE_SET: MutantSet<StartLineModule> = {
   modulePath: START_LINE,
   mutants: [
     { id: 'L1', old: 'if (consent === undefined) return null;\n  const read', new: 'const read' },
-    { id: 'L2', old: "if (read.word === 'off') return null;", new: '' },
+    // L2 (the `off` line dropped) is L28 now: the one guard `read.word !== 'on'` answers `off` and an unknown word alike.
     { id: 'L3', old: "if (read.word === 'unmeasured') return { kind: 'unread' };", new: '' },
     { id: 'L4', old: "read.why === 'held' ? 'confirm-again' : 'confirm-once'", new: "read.why === 'held' ? 'confirm-once' : 'confirm-again'" },
     { id: 'L5', old: "if (d.kind === 'pending') return { kind: 'starting' };", new: '' },
@@ -554,12 +986,21 @@ const START_LINE_SET: MutantSet<StartLineModule> = {
     { id: 'L14b', old: "baselineWait: core.gate === 'baseline-missing' ? baselineWaitOf(input.laneArm, input.now) : null,", new: 'baselineWait: null,' },
     { id: 'L14c', old: "lanes: core.gate === 'overlord-lanes-unarmed' ? lanesNotLiveOf(input.consent, input.laneArm) : null,", new: 'lanes: lanesNotLiveOf(input.consent, input.laneArm),' },
     { id: 'L14d', old: "lanes: core.gate === 'overlord-lanes-unarmed' ? lanesNotLiveOf(input.consent, input.laneArm) : null,", new: 'lanes: null,' },
-    { id: 'L15a', old: "if (laneArm.kind === 'unread') return null;", new: '' },
+    { id: 'L15a', old: "if (laneArm.kind !== 'read') return null;", new: '' },
+    { id: 'L15f', old: "if (laneArm.kind !== 'read') return null;", new: "if (laneArm.kind === 'unread') return null;" },
+    { id: 'L23', old: "if (d.kind === 'bound') return null;", new: '' },
+    { id: 'L24', old: "if (signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]) return { kind: 'waiting', gate: 'auth-off' };", new: '' },
+    { id: 'L25', old: "signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]", new: "signIn.kind === 'read' && ARMED_SIGN_IN[signIn.mode]" },
+    { id: 'L26', old: "signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]", new: "signIn.kind !== 'read' || !ARMED_SIGN_IN[signIn.mode]" },
+    { id: 'L27', old: "return { kind: 'waiting', gate: 'auth-off' };", new: "return { kind: 'waiting', gate: 'insecure-origin' };" },
+    { id: 'L28', old: "if (read.word !== 'on') return null;", new: '' },
+    { id: 'L29', old: "if (d.kind === 'bound') return null;", new: "if (d.kind !== 'bound') return null;" },
     { id: 'L15b', old: "read !== undefined && read.word === 'on' ? read.values.lanes : []", new: 'CONSENT_LANES' },
     { id: 'L15c', old: 'ticked.includes(lane) && !laneLiveIn', new: '!laneLiveIn' },
     { id: 'L15d', old: '&& !laneLiveIn(laneArm.view, lane)', new: '&& laneLiveIn(laneArm.view, lane)' },
     // L15e (the live test's own `&& r.live` dropped) moved with the test into `consentWords.ts#laneLiveIn`: B6 mutates it there.
-    { id: 'L16', old: 'return coreLineOf(consent, designation, start) !== null;', new: 'return coreLineOf(consent, designation, start) === null;' },
+    { id: 'L16', old: 'return coreLineOf(consent, designation, start, signIn) !== null;', new: 'return coreLineOf(consent, designation, start, signIn) === null;' },
+    { id: 'L30', old: 'const core = coreLineOf(input.consent, input.designation, input.start, input.signIn);', new: 'const core = coreLineOf(input.consent, input.designation, input.start, { kind: \'unread\' });' },
     { id: 'L17', old: "read.state === 'answered' || read.state === 'stale' ? read.value.start : undefined", new: "read.state === 'answered' ? read.value.start : undefined" },
     { id: 'L18', old: "'Confirm once to start the Overlord'", new: "'Confirm to start the Overlord'" },
     { id: 'L19', old: "line.recoveries === 1 ? 'restart or rebind'", new: "line.recoveries === 0 ? 'restart or rebind'" },
@@ -592,6 +1033,17 @@ export const START_LINE_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'pwa/src/overlord/consentWords.ts#consentPromptShown': PROMPT_SET as MutantSet<never>,
   'pwa/src/overlord/consentWords.ts#consentPasskeyShown': PASSKEY_SET as MutantSet<never>,
   'pwa/src/overlord/consentWords.ts#consentRowOf': ROW_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentSwitchOf': SWITCH_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentValuesText': VALUES_TEXT_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#startNowConsentText': START_NOW_TEXT_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentRefusalOf': REFUSAL_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#startNowLabelOf': LABEL_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentConfirmStartOf': CONFIRM_START_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentStartsWithText': STARTS_WITH_TEXT_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentPickersShown': PICKERS_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentLanesNotLive': LANES_NOT_LIVE_SET as MutantSet<never>,
+  'pwa/src/overlord/consentWords.ts#consentLanesToPost': LANES_TO_POST_SET as MutantSet<never>,
+  'pwa/src/overlord/startLine.ts#laneArmKeyOf': LANE_ARM_KEY_SET as MutantSet<never>,
   'pwa/src/overlord/placeWords.ts#startNoteOf': START_NOTE_SET as MutantSet<never>,
   'pwa/src/overlord/placeWords.ts#stoppedNoteOf': STOPPED_NOTE_SET as MutantSet<never>,
 };

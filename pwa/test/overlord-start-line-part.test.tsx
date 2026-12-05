@@ -36,7 +36,7 @@ function draw(start: ReadinessStart | null, opts: { consent?: ConsentAnswer | un
     readiness: { state: 'answered', at: AT, value: { ...READY, start } },
     consent: 'consent' in opts ? opts.consent : consent(),
   }));
-  return render(<StartLine laneArm={opts.laneArm ?? armRead()} now={AT} />);
+  return render(<StartLine laneArm={opts.laneArm ?? armRead()} now={AT} signIn={{ kind: 'read', mode: 'passphrase' }} />);
 }
 const line = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-throne-start-line]');
 const tryAgain = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-start-line-control="try-again"]');
@@ -82,6 +82,39 @@ describe('Try again, on a stop only', () => {
     fireEvent.click(tryAgain()!);
     await waitFor(() => expect(document.querySelector('[data-start-line-refusal]')?.textContent).toBe('Refused: unmeasured'));
     expect(tryAgain()).not.toBeNull();
+  });
+});
+
+describe('Try again refused for sign-in, and the status role', () => {
+  it('auth-off says sign-in is off and the start\'s Try again needs it, with the Security link', async () => {
+    post.mockRejectedValue(new ApiError(501, { ok: false, error: 'auth-off' }));
+    draw(startOf({ cause: 'failed', stop: 'third' }));
+    fireEvent.click(tryAgain()!);
+    const refusal = await waitFor(() => { const n = document.querySelector<HTMLElement>('[data-start-line-refusal]'); expect(n).not.toBeNull(); return n!; });
+    expect(refusal.textContent).toContain('sign-in is off');
+    expect(refusal.textContent).toContain('Try again');
+    expect(refusal.textContent).not.toContain('cannot be recorded');
+    expect(within(refusal).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
+  });
+
+  it('only the headline is a status; the button and the alert are not inside one', () => {
+    draw(startOf({ cause: 'failed', stop: 'third' }));
+    expect(line()?.getAttribute('role')).toBeNull();
+    const status = within(line()!).getAllByRole('status');
+    expect(status).toHaveLength(1);
+    expect(status[0]!.tagName).toBe('P');
+    expect(status[0]!.textContent).toContain('Could not start');
+    expect(status[0]!.contains(tryAgain())).toBe(false);
+  });
+
+  it('with sign-in read off and the consent unconfirmed, the line waits on sign-in', () => {
+    act(() => useOverlordStore.setState({
+      designation: { state: 'answered', at: AT, value: NO_ROW },
+      readiness: { state: 'answered', at: AT, value: { ...READY, start: null } },
+      consent: { read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null },
+    }));
+    render(<StartLine laneArm={armRead()} now={AT} signIn={{ kind: 'read', mode: 'off' }} />);
+    expect(line()?.getAttribute('data-throne-start-gate')).toBe('auth-off');
   });
 });
 

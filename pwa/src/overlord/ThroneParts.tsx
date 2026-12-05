@@ -30,7 +30,7 @@ import { NameSave } from './NameField';
 import { inAppClick } from '../fleet/settingsText';
 import { refreshOverlord, useConsent, useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
 import { ConsentConfirm } from './ConsentConfirm';
-import { consentPromptShown, type LaneArmRead } from './consentWords';
+import { consentPromptShown, type LaneArmRead, type SignInRead } from './consentWords';
 import { capReadOf } from './homePlace';
 import { latchHoldsOf } from './ladderWords';
 import { startLineShown, startOfReadiness } from './startLine';
@@ -84,21 +84,22 @@ export function NameCard(): ReactNode {
 
 /** Whether the start line is drawn, which the two notes below yield to (F8): the slot holds one line. Reads only; `startLineShown`
  *  decides. */
-function useStartLineDrawn(): boolean {
-  return startLineShown(useConsent(), useDesignationState(), startOfReadiness(useReadiness()));
+function useStartLineDrawn(signIn: SignInRead): boolean {
+  return startLineShown(useConsent(), useDesignationState(), startOfReadiness(useReadiness()), signIn);
 }
 
 /** The one-time prompt (C84, auto-start PR 4): the consent's confirm in the notes slot while the consent reads `unconfirmed`
  *  (`consentPromptShown`, L1). The step-up handle is the place's one (F3), and the place draws its step (`hostDrawsStep`), so the
  *  restore banner beside it never draws a second. A confirm or "Not by itself" reads the designation again, which takes the
  *  prompt away. */
-export function ConsentPrompt({ stepUp, laneArm, now }: {
-  readonly stepUp: ComponentProps<typeof ConsentConfirm>['stepUp']; readonly laneArm: LaneArmRead; readonly now: number;
+export function ConsentPrompt({ stepUp, laneArm, signIn, now }: {
+  readonly stepUp: ComponentProps<typeof ConsentConfirm>['stepUp']; readonly laneArm: LaneArmRead; readonly signIn: SignInRead;
+  readonly now: number;
 }): ReactNode {
   const consent = useConsent();
   const caps = useOverlordStore((s) => s.caps);
   const capRead = useMemo(() => capReadOf(caps), [caps]);
-  if (consent === undefined || !consentPromptShown(consent, capRead)) return null;
+  if (consent === undefined || !consentPromptShown(consent, capRead, signIn)) return null;
   return (
     <div className="ov-throne-note" data-throne-consent-prompt="">
       <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} hostDrawsStep />
@@ -106,8 +107,8 @@ export function ConsentPrompt({ stepUp, laneArm, now }: {
   );
 }
 
-export function StartNote(): ReactNode {
-  const note = startNoteOf(useDesignationState(), useStartLineDrawn());
+export function StartNote({ signIn }: { readonly signIn: SignInRead }): ReactNode {
+  const note = startNoteOf(useDesignationState(), useStartLineDrawn(signIn));
   if (note === null) return null;
   return (
     <p className="ov-throne-note" role="status" data-throne-start-note={note.kind}>
@@ -117,11 +118,11 @@ export function StartNote(): ReactNode {
   );
 }
 
-export function StoppedNote(): ReactNode {
+export function StoppedNote({ signIn }: { readonly signIn: SignInRead }): ReactNode {
   const pending = pendingOf(useOverlordStore((s) => s.designation));
   // The clock ticks only while an attempt is pending, so the line leaves "under way" once its deadline passes.
   const now = useNow(PENDING_TICK_MS, pending !== null);
-  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now, useStartLineDrawn());
+  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now, useStartLineDrawn(signIn));
   if (note === null) return null;
   const words = note.kind === 'pending' ? pendingStoppedWords(note.attempt) : STOPPED_LINE_WORDS[note.kind];
   return (

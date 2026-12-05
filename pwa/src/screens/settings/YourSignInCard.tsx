@@ -85,7 +85,7 @@ function ConsentAtSignIn({ consent, stepUpDeps }: { readonly consent: ConsentAns
   const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const laneArm = useLaneArmRead('confirm');
   const now = useNow(CONSENT_CLOCK_MS, true);
-  return <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} />;
+  return <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} level={4} />;
 }
 
 /** Whether to draw it is `consentPasskeyShown`'s (L1): sign-in armed, a passkey known, the consent unconfirmed, the Overlord

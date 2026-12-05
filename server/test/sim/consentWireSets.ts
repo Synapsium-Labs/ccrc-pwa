@@ -85,6 +85,12 @@ const healthy = (over: Record<string, ReturnType<typeof limit>> = {}) => ({
   'lane-a': limit(), 'lane-b': limit(), 'lane-c': limit(), 'lane-d': limit(), 'lane-pay': limit(), 'lane-off': limit({ disabled: true }), ...over,
 });
 
+/** The fixture roster with no account declaring a pool. */
+const untaggedRoster = () => {
+  const base = afacts().roster;
+  return { ...base, accounts: base.accounts.map((a) => ({ ...a, pool: null })) };
+};
+
 export function consentProposalOfCases(mod: M): Record<string, SuiteCase> {
   return {
     'proposal: unread facts propose nothing': () => { expect(mod.consentProposalOf(null)).toBeNull(); },
@@ -111,13 +117,11 @@ export function consentProposalOfCases(mod: M): Record<string, SuiteCase> {
       expect(mod.consentProposalOf(afacts(dead))).toEqual({ model: 'opus', accountPools: { pools: [], untagged: false } });
     },
     'proposal: with no pool tagged at all the set is the untagged accounts only': () => {
-      const base = afacts();
-      const roster = { ...base.roster, accounts: base.roster.accounts.map(({ pool: _pool, ...a }) => a) };
+      const roster = untaggedRoster();
       expect(mod.consentProposalOf(afacts(healthy(), { roster }))).toEqual({ model: 'opus', accountPools: { pools: [], untagged: true } });
     },
     'proposal: a pool tagged only centrally still counts as tagged': () => {
-      const base = afacts();
-      const roster = { ...base.roster, accounts: base.roster.accounts.map(({ pool: _pool, ...a }) => a) };
+      const roster = untaggedRoster();
       const edges = new Map<string, readonly string[]>([['lane-d', ['pool-z']]]);
       const dead = healthy({ 'lane-d': limit({ authDead: true }) });
       expect(mod.consentProposalOf(afacts(dead, { roster, edges }))?.accountPools).toEqual({ pools: [], untagged: false });

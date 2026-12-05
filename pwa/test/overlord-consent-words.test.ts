@@ -7,8 +7,8 @@ import {
   type LaneArmQuizTick, type LaneArmQuizView, type LaneArmRowView, type LaneArmView,
 } from '../../shared/lane-arm';
 import {
-  baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
-  consentPromptShown, consentRowOf, nextIsoWeek, nextQuizSlot, utcClockOf, type LaneArmRead,
+  ARMED_SIGN_IN, baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
+  consentPromptShown, consentRowOf, nextIsoWeek, nextQuizSlot, utcClockOf, type LaneArmRead, type SignInRead,
   consentConfirmStartOf, consentRefusalOf, consentLanesNotLive, consentLanesToPost, consentPickersShown, consentStartsWithText, consentSwitchOf, consentValuesText, startNowConsentText, startNowLabelOf,
 } from '../src/overlord/consentWords';
 import type { CapRead } from '../src/overlord/homePlace';
@@ -143,7 +143,19 @@ describe('baselineWaitOf: one answer, first match', () => {
       pending: { ok: true, runs: [pendingRun(2, 5)] }, unattended: { state: 'reported', ...tick({ outcome: 'failed', word: 'budget' }) },
     });
     expect(baselineWaitOf(read(stopped), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
-    expect(baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
+  });
+  it('a pending list or a last tick that failed to read is unread, never a slot', () => {
+    expect(baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } })), NOW)).toEqual({ kind: 'unread' });
+    expect(baselineWaitOf(read(quiz({ unattended: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual({ kind: 'unread' });
+    // a run waiting by hand is known whatever the tick says; a live lane narrows before either read matters
+    const run = quiz({ pending: { ok: true, runs: [pendingRun(2, 5)] }, unattended: { state: 'unreadable', detail: 'x' } });
+    expect(baselineWaitOf(read(run), NOW)).toEqual({ kind: 'hand-run', runId: 2 });
+    expect(baselineWaitOf(read(quiz({ pending: { ok: false, detail: 'x' } }), [row(CONTINUITY_LANE, true)]), NOW))
+      .toEqual({ kind: 'narrow', lane: CONTINUITY_LANE });
+  });
+  it('loading is its own answer, not a failed read, and draws no sentence', () => {
+    expect(baselineWaitOf({ kind: 'loading' }, NOW)).toEqual({ kind: 'loading' });
+    expect(baselineWaitText({ kind: 'loading' })).toBe('');
   });
   it('stopped carries the week\'s word when the tick waits, was refused or failed', () => {
     for (const outcome of ['waiting', 'refused', 'failed'] as const) {
@@ -165,9 +177,8 @@ describe('baselineWaitOf: one answer, first match', () => {
     const running = quiz({ unattended: { state: 'reported', ...tick({ act: 'arms', outcome: 'ok' }) } });
     expect(baselineWaitOf(read(running), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
   });
-  it('else the next slot, also with no tick reported or one that cannot be read', () => {
+  it('else the next slot, also with no tick reported', () => {
     expect(baselineWaitOf(read(quiz()), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
-    expect(baselineWaitOf(read(quiz({ unattended: { state: 'unreadable', detail: 'x' } })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
     expect(baselineWaitOf(read(quiz({ unattended: undefined })), NOW)).toEqual({ kind: 'slot', at: nextQuizSlot(NOW) });
   });
   it('the sentences', () => {
@@ -187,14 +198,26 @@ describe('baselineWaitOf: one answer, first match', () => {
 });
 
 describe('consentPromptShown (the Throne Room\'s panel)', () => {
+  const ARMED_READ: SignInRead = { kind: 'read', mode: 'passphrase' };
   it('is drawn while the consent reads unconfirmed and the server advertises the Overlord', () => {
-    expect(consentPromptShown(NEVER, WITH_WORD)).toBe(true);
-    expect(consentPromptShown(HELD, WITH_WORD)).toBe(true);
+    expect(consentPromptShown(NEVER, WITH_WORD, ARMED_READ)).toBe(true);
+    expect(consentPromptShown(HELD, WITH_WORD, ARMED_READ)).toBe(true);
   });
   it('is not drawn for on, off, unmeasured, not served or without the word', () => {
-    for (const c of [ON, OFF, UNMEASURED, undefined]) expect(consentPromptShown(c, WITH_WORD)).toBe(false);
-    expect(consentPromptShown(NEVER, NO_WORD)).toBe(false);
-    expect(consentPromptShown(NEVER, { kind: 'unmeasured' })).toBe(false);
+    for (const c of [ON, OFF, UNMEASURED, undefined]) expect(consentPromptShown(c, WITH_WORD, ARMED_READ)).toBe(false);
+    expect(consentPromptShown(NEVER, NO_WORD, ARMED_READ)).toBe(false);
+    expect(consentPromptShown(NEVER, { kind: 'unmeasured' }, ARMED_READ)).toBe(false);
+  });
+  it('is drawn on a box whose sign-in is armed (passphrase, locked out), and while the read is in flight or failed', () => {
+    expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'locked-out' })).toBe(true);
+    expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'unread' })).toBe(true);
+  });
+  it('is not drawn while sign-in is read off (C84: only on a box whose sign-in is already armed)', () => {
+    expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'off' })).toBe(false);
+    expect(consentPromptShown(HELD, WITH_WORD, { kind: 'read', mode: 'off' })).toBe(false);
+  });
+  it('ARMED_SIGN_IN names every mode: only off is not armed', () => {
+    expect(ARMED_SIGN_IN).toEqual({ off: false, passphrase: true, 'locked-out': true });
   });
 });
 
@@ -234,6 +257,9 @@ describe('consentRowOf (the Its session card\'s row)', () => {
   it('an unmeasured consent offers no switch, never folded into on or off', () => {
     expect(consentRowOf(UNMEASURED)).toEqual({ word: 'unmeasured', values: null, switchOffered: false });
   });
+  it('is no row for a read word this build does not know (a newer server), never a throw', () => {
+    expect(consentRowOf({ read: { word: 'paused' }, proposal: null, startsWith: null } as never)).toBeNull();
+  });
   it('has a word for every read word', () => {
     for (const w of ['on', 'off', 'unconfirmed', 'unmeasured'] as const) expect(CONSENT_ROW_WORDS[w].length).toBeGreaterThan(0);
   });
@@ -242,10 +268,17 @@ describe('consentRowOf (the Its session card\'s row)', () => {
 describe('the confirm\'s and Start now\'s rules (auto-start PR 4, Tasks 9 and 11)', () => {
   const POOLS = { pools: ['pool-a'], untagged: false };
   it('consentRefusalOf: auth-off says sign-in is off and links Security; any other word is quoted', () => {
-    expect(consentRefusalOf('auth-off')).toEqual({ text: expect.stringContaining('sign-in is off'), link: true });
-    expect(consentRefusalOf('bad-request')).toEqual({ text: 'Refused: bad-request', link: false });
-    expect(consentRefusalOf('toString')).toEqual({ text: 'Refused: toString', link: false });
-    expect(consentRefusalOf(null)).toEqual({ text: 'Refused', link: false });
+    expect(consentRefusalOf('auth-off', 'record')).toEqual({ text: expect.stringContaining('sign-in is off'), link: true });
+    expect(consentRefusalOf('bad-request', 'record')).toEqual({ text: 'Refused: bad-request', link: false });
+    expect(consentRefusalOf('toString', 'record')).toEqual({ text: 'Refused: toString', link: false });
+    expect(consentRefusalOf(null, 'record')).toEqual({ text: 'Refused', link: false });
+  });
+  it('consentRefusalOf: auth-off on Try again says the start needs sign-in, not that a consent cannot be recorded', () => {
+    const r = consentRefusalOf('auth-off', 'try-again');
+    expect(r).toEqual({ text: expect.stringContaining('Try again'), link: true });
+    expect(r.text).toContain('sign-in is off');
+    expect(r.text).not.toContain('cannot be recorded');
+    expect(consentRefusalOf('bad-request', 'try-again')).toEqual({ text: 'Refused: bad-request', link: false });
   });
   it('startNowLabelOf: "Start now" only where the consent is served', () => {
     expect(startNowLabelOf(ON, 'Start The Overlord')).toBe('Start now');
@@ -288,6 +321,7 @@ describe('the confirm\'s and Start now\'s rules (auto-start PR 4, Tasks 9 and 11
   });
   it('consentLanesNotLive: every live lane left out, all three while the card is unread', () => {
     expect(consentLanesNotLive({ kind: 'unread' })).toEqual([...CONSENT_LANES]);
+    expect(consentLanesNotLive({ kind: 'loading' })).toEqual([...CONSENT_LANES]);
     expect(consentLanesNotLive(read(undefined, shadowRows()))).toEqual([...CONSENT_LANES]);
     expect(consentLanesNotLive(read(undefined, [row(CONTINUITY_LANE, true), row(LAUNCH_PROFILE_LANE, false), row(ANCHOR_SLOT_LANE, false)])))
       .toEqual([LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE]);

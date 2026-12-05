@@ -4,16 +4,19 @@
 // the card, under the card's step-up (the host's handle, passed down: no `useStepUp` here, F3); turning it OFF posts `off` with no
 // step-up; an unmeasured consent shows the reader's detail and offers no switch. Both answers read the designation again.
 import { useState, type ReactNode } from 'react';
-import { Button } from '@overlord/ui';
+import { Button, TextLink } from '@overlord/ui';
 import type { ConsentAnswer } from '../../../shared/overlord-consent';
 import type { StepUp } from '../accounts/useStepUp';
+import { inAppClick } from '../fleet/settingsText';
 import { ApiError, api } from '../lib/api';
 import { ConsentConfirm } from './ConsentConfirm';
 import {
-  CONSENT_CONFIRM_WORDS, CONSENT_ROW_WORDS, CONSENT_SWITCH_WORDS, consentRefusalOf, consentRowOf, consentSwitchOf, consentValuesText,
+  CONSENT_CONFIRM_WORDS, CONSENT_ROW_WORDS, CONSENT_START_NOW_WORDS, CONSENT_SWITCH_WORDS, consentRefusalOf, consentRowOf, consentSwitchOf, consentValuesText,
   type LaneArmRead,
 } from './consentWords';
 import { refusalWordOf } from './placeWords';
+
+const SECURITY_PATH = '/settings/security';
 
 export function ConsentRow({ consent, laneArm, now, stepUp, onDone }: {
   readonly consent: ConsentAnswer | undefined;
@@ -25,7 +28,7 @@ export function ConsentRow({ consent, laneArm, now, stepUp, onDone }: {
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ readonly text: string; readonly link: boolean } | null>(null);
   const row = consentRowOf(consent);
   if (row === null || consent === undefined) return null;
   const sw = consentSwitchOf(row);
@@ -38,7 +41,7 @@ export function ConsentRow({ consent, laneArm, now, stepUp, onDone }: {
       await api.overlordAutoStart({ state: 'off' });
       await onDone();
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 401)) setRefusal(consentRefusalOf(err instanceof ApiError ? refusalWordOf(err.body) : null).text);
+      if (!(err instanceof ApiError && err.status === 401)) setRefusal(consentRefusalOf(err instanceof ApiError ? refusalWordOf(err.body) : null, 'record'));
     } finally {
       setBusy(false);
     }
@@ -63,8 +66,22 @@ export function ConsentRow({ consent, laneArm, now, stepUp, onDone }: {
           </Button>
         </div>
       )}
-      {open && <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={done} hostDrawsStep />}
-      {refusal !== null && <p className="overlord-body-refusal" role="alert" data-settings-consent-refusal>{refusal}</p>}
+      {open && (
+        <>
+          <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={done} hostDrawsStep level={4} />
+          <div className="overlord-body-actions">
+            <Button variant="ghost" size="fit" data-settings-control="consent-cancel" onClick={() => setOpen(false)}>
+              {CONSENT_CONFIRM_WORDS.cancel}
+            </Button>
+          </div>
+        </>
+      )}
+      {refusal !== null && (
+        <p className="overlord-body-refusal" role="alert" data-settings-consent-refusal>
+          {refusal.text}
+          {refusal.link && <>{' '}<TextLink href={SECURITY_PATH} onClick={inAppClick(SECURITY_PATH)}>{CONSENT_START_NOW_WORDS.signInLink}</TextLink></>}
+        </p>
+      )}
     </div>
   );
 }

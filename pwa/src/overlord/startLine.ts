@@ -14,7 +14,7 @@ import type { AutoStartCause, AutoStartGate, AutoStartStop } from '../../../shar
 import type { ConsentAnswer, ConsentLane } from '../../../shared/overlord-consent';
 import { CONSENT_LANES } from '../../../shared/overlord-consent';
 import type { ReadinessStart, ReadinessWire } from '../../../shared/overlord-readiness';
-import { baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead } from './consentWords';
+import { ARMED_SIGN_IN, baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead, type SignInRead } from './consentWords';
 import type { DesignationState } from './homePlace';
 import type { ReadState } from './readState';
 
@@ -160,13 +160,23 @@ type CoreLine = Exclude<StartLine, { kind: 'waiting' }> | { readonly kind: 'wait
 
 const outcomeOf = (d: DesignationState): string | null => (d.kind === 'failed-start' ? d.outcome : null);
 
-/** The line from the consent, the designation and the lane's cause alone; null for no line. */
-function coreLineOf(consent: ConsentAnswer | undefined, d: DesignationState, start: ReadinessStart | null | undefined): CoreLine | null {
+/** The line from the consent, the designation, the lane's cause and the console's sign-in alone; null for no line.
+ *  An `unconfirmed` consent draws NO line for a bound Overlord (its body lives, and the prompt still confirms: that is
+ *  `consentPromptShown`'s), so the stopped note says a dead body. Otherwise, with sign-in read off, it is a wait on the `auth-off`
+ *  gate rather than a confirm the door would refuse; sign-in unread or armed, it is the confirm. */
+function coreLineOf(
+  consent: ConsentAnswer | undefined, d: DesignationState, start: ReadinessStart | null | undefined, signIn: SignInRead,
+): CoreLine | null {
   if (consent === undefined) return null;
   const read = consent.read;
-  if (read.word === 'off') return null;
   if (read.word === 'unmeasured') return { kind: 'unread' };
-  if (read.word === 'unconfirmed') return { kind: read.why === 'held' ? 'confirm-again' : 'confirm-once' };
+  if (read.word === 'unconfirmed') {
+    if (d.kind === 'bound') return null;
+    if (signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]) return { kind: 'waiting', gate: 'auth-off' };
+    return { kind: read.why === 'held' ? 'confirm-again' : 'confirm-once' };
+  }
+  // Only `on` runs the lane's line: `off` draws none, and so does a word this build does not know (a newer server's).
+  if (read.word !== 'on') return null;
   if (d.kind === 'pending') return { kind: 'starting' };
   if (start === undefined || start === null) return d.kind === 'failed-start' ? { kind: 'could-not-start', outcome: d.outcome } : null;
   const kind = START_CAUSE_LINE[start.cause];
@@ -191,8 +201,10 @@ export function startOfReadiness(read: ReadState<ReadinessWire>): ReadinessStart
 }
 
 /** Whether a line is drawn at all (the notes that yield to it ask this, F8). Independent of the Shadow lanes card's read. */
-export function startLineShown(consent: ConsentAnswer | undefined, designation: DesignationState, start: ReadinessStart | null | undefined): boolean {
-  return coreLineOf(consent, designation, start) !== null;
+export function startLineShown(
+  consent: ConsentAnswer | undefined, designation: DesignationState, start: ReadinessStart | null | undefined, signIn: SignInRead,
+): boolean {
+  return coreLineOf(consent, designation, start, signIn) !== null;
 }
 
 export interface StartLineInput {
@@ -200,13 +212,14 @@ export interface StartLineInput {
   readonly designation: DesignationState;
   readonly start: ReadinessStart | null | undefined;
   readonly laneArm: LaneArmRead;
+  readonly signIn: SignInRead;
   readonly now: number;
 }
 
 /** The ticked lanes the card does not read live: those the consent carries, minus the rows that read live. Null when the card
- *  was not read, since a lane's state cannot be vouched for. */
+ *  was not read (loading or failed), since a lane's state cannot be vouched for. */
 function lanesNotLiveOf(consent: ConsentAnswer | undefined, laneArm: LaneArmRead): readonly ConsentLane[] | null {
-  if (laneArm.kind === 'unread') return null;
+  if (laneArm.kind !== 'read') return null;
   const read = consent?.read;
   const ticked: readonly ConsentLane[] = read !== undefined && read.word === 'on' ? read.values.lanes : [];
   return CONSENT_LANES.filter((lane) => ticked.includes(lane) && !laneLiveIn(laneArm.view, lane));
@@ -214,7 +227,7 @@ function lanesNotLiveOf(consent: ConsentAnswer | undefined, laneArm: LaneArmRead
 
 /** The one line under the header, or null (§4). */
 export function startLineOf(input: StartLineInput): StartLine | null {
-  const core = coreLineOf(input.consent, input.designation, input.start);
+  const core = coreLineOf(input.consent, input.designation, input.start, input.signIn);
   if (core === null) return null;
   if (core.kind !== 'waiting') return core;
   const place = START_GATE_PLACE[core.gate];

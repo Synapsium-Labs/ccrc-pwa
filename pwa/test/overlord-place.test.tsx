@@ -699,6 +699,43 @@ describe('the start line and the consent prompt (auto-start PR 4)', () => {
     expect(document.querySelector('[data-throne-consent-prompt]')).toBeNull();
   });
 
+  describe('the console\'s sign-in, read once at the place', () => {
+    const signInIs = (mode: string | null): void => {
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        if (mode === null) throw new TypeError('offline');
+        return { ok: true, json: async () => ({ mode }) };
+      }));
+    };
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('sign-in off: no prompt (C84 asks an armed box), and the line is a wait on sign-in with its link, not a confirm', async () => {
+      signInIs('off');
+      showStart('none', NEVER, null);
+      await waitFor(() => expect(line()?.getAttribute('data-throne-start-line')).toBe('waiting'));
+      expect(line()?.getAttribute('data-throne-start-gate')).toBe('auth-off');
+      expect(line()?.textContent).toContain('Waiting on sign-in');
+      expect(within(line()!).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
+      expect(document.querySelector('[data-throne-consent-prompt]')).toBeNull();
+    });
+
+    it.each([['armed', 'passphrase'], ['locked out', 'locked-out'], ['unread (offline)', null]] as const)('sign-in %s: the prompt and the confirm line', async (_n, mode) => {
+      signInIs(mode);
+      showStart('none', NEVER, null);
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      expect(document.querySelector('[data-throne-consent-prompt]')).not.toBeNull();
+      expect(line()?.getAttribute('data-throne-start-line')).toBe('confirm-once');
+    });
+
+    it('a bound Overlord with its consent unconfirmed: the prompt still confirms, no line, and the stopped note says a dead body', async () => {
+      signInIs('passphrase');
+      showStart('bound', NEVER, null, { word: 'dead', why: 'asleep', restartable: true });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      expect(line()).toBeNull();
+      expect(document.querySelector('[data-throne-stopped]')).not.toBeNull();
+      expect(document.querySelector('[data-throne-consent-prompt]')).not.toBeNull();
+    });
+  });
+
   it('Confirm in the prompt posts the consent on through the place\'s step-up and reads the designation again', async () => {
     showStart('none', NEVER, null);
     await waitFor(() => expect(document.querySelector('[data-consent-baseline-wait="slot"]')).not.toBeNull());

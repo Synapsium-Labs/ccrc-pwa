@@ -76,9 +76,16 @@ describe('drawn beside the first passkey', () => {
     expect(confirm()).not.toBeNull();
   });
 
+  it('its title is an h4 under the Your sign-in card\'s h3', () => {
+    draw(NEVER);
+    expect(screen.getByRole('heading', { name: 'Start the Overlord by itself', level: 4 })).toBeTruthy();
+  });
+
   it('Confirm posts the consent on through that handle, and a step-up-required refusal draws one Confirm it\'s you', async () => {
     post.mockRejectedValueOnce(new ApiError(403, { ok: false, error: 'step-up-required' }));
     draw(NEVER);
+    // Confirm waits for the Shadow lanes card's read (loading, then read or failed) before it is offered.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(document.querySelectorAll('[data-step-up]')).toHaveLength(1));
     expect(post).toHaveBeenCalledTimes(1);

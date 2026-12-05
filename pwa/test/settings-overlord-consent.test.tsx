@@ -112,6 +112,24 @@ describe('turning it on', () => {
     expect(card().querySelector('[data-consent-confirm]')).toBeNull();
   });
 
+  it('the opened confirm sits an h4 under the card\'s h3, and Cancel closes it without posting', async () => {
+    await show(NEVER);
+    fireEvent.click(within(row()!).getByRole('button', { name: 'Turn on' }));
+    const confirm = card().querySelector<HTMLElement>('[data-consent-confirm]')!;
+    expect(within(confirm).getByRole('heading', { name: CW.title, level: 4 })).toBeTruthy();
+    fireEvent.click(within(card()).getByRole('button', { name: CW.cancel }));
+    expect(card().querySelector('[data-consent-confirm]')).toBeNull();
+    expect(autoStart).not.toHaveBeenCalled();
+    expect(within(row()!).getByRole('button', { name: 'Turn on' })).toBeTruthy();
+  });
+
+  it('from an off consent, "Not by itself" is not offered (it would post off again)', async () => {
+    await show(OFF);
+    fireEvent.click(within(row()!).getByRole('button', { name: 'Turn on' }));
+    expect(within(card()).queryByRole('button', { name: CW.notByItself })).toBeNull();
+    expect(within(card()).getByRole('button', { name: CW.confirm })).toBeTruthy();
+  });
+
   it('a step-up-required refusal draws ONE Confirm it\'s you, in this card, from the section\'s handle', async () => {
     autoStart.mockRejectedValueOnce(stepUpRequired()).mockResolvedValue({ ok: true });
     await show(OFF);
@@ -139,6 +157,21 @@ describe('turning it off', () => {
     fireEvent.click(within(row()!).getByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(row()?.querySelector('[data-settings-consent-refusal]')?.textContent).toBe('Refused: step-up-required'));
     expect(document.querySelector('[data-step-up]')).toBeNull();
+  });
+
+  it('an auth-off refusal links Settings › Security', async () => {
+    autoStart.mockRejectedValue(new ApiError(501, { ok: false, error: 'auth-off' }));
+    await show(ON);
+    fireEvent.click(within(row()!).getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(row()?.querySelector('[data-settings-consent-refusal]')).not.toBeNull());
+    const refusal = row()!.querySelector<HTMLElement>('[data-settings-consent-refusal]')!;
+    expect(refusal.textContent).toContain('sign-in is off');
+    expect(within(refusal).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
+  });
+
+  it('a read word this build does not know draws no row and does not throw', async () => {
+    await show({ read: { word: 'paused' }, proposal: null, startsWith: null } as never);
+    expect(row()).toBeNull();
   });
 
   it('a refusal is said in words and nothing is read again', async () => {

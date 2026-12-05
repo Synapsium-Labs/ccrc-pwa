@@ -12,6 +12,7 @@ import {
   CONSENT_LANES, type ConsentAnswer, type ConsentLane, type ConsentReadWord, type ConsentStartsWith, type ConsentValuesWire,
   type StartNowConsent,
 } from '../../../shared/overlord-consent';
+import type { AuthStatus } from '../../../shared/api';
 import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmView } from '../../../shared/lane-arm';
 import { overlordShown, type CapRead } from './homePlace';
 
@@ -44,6 +45,8 @@ export const CONSENT_CONFIRM_WORDS = {
   setLiveNote: 'Nothing is armed now. Each lane goes live only after the replay quiz has made its first baseline.',
   confirm: 'Confirm',
   notByItself: 'Not by itself',
+  cancel: 'Cancel',
+  readingLanes: 'Reading the Shadow lanes card…',
 } as const;
 
 /** The Its session card's row words, one per read word. */
@@ -98,11 +101,15 @@ export function nextIsoWeek(now: number): string {
 
 // ── The baseline wait ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The Shadow lanes card's read as the line takes it: not read yet or failed (`unread`, never folded into a wait), or its view. */
-export type LaneArmRead = { readonly kind: 'unread' } | { readonly kind: 'read'; readonly view: LaneArmView };
+/** The Shadow lanes card's read as the line takes it: in flight (`loading`, the first read of a key), failed (`unread`, never
+ *  folded into a wait or into `loading`), or its view. */
+export type LaneArmRead =
+  | { readonly kind: 'loading' } | { readonly kind: 'unread' } | { readonly kind: 'read'; readonly view: LaneArmView };
 
-/** Why and how long the start waits for the replay quiz's first baseline. Null from `baselineWaitOf` means no wait: it is recorded. */
+/** Why and how long the start waits for the replay quiz's first baseline. Null from `baselineWaitOf` means no wait: it is recorded.
+ *  `loading` is the read still in flight: nothing is said yet. */
 export type BaselineWait =
+  | { readonly kind: 'loading' }
   | { readonly kind: 'unread' }
   | { readonly kind: 'narrow'; readonly lane: ConsentLane }
   | { readonly kind: 'hand-run'; readonly runId: number }
@@ -119,11 +126,13 @@ export function laneLiveIn(view: LaneArmView, lane: ConsentLane): boolean {
 const STOP_OUTCOMES: Readonly<Record<string, true>> = { waiting: true, refused: true, failed: true };
 
 /** The baseline wait, one answer, first match (C85): nothing when the baseline is recorded; `unread` when it or the view cannot
- *  be read; `narrow` naming the first of the three consent lanes that reads live (the quiz runs only with all three in shadow);
+ *  be read (the view, its baseline, its pending list, or the last tick, each a failed read and never a slot); `loading` while the
+ *  card's first read is in flight; `narrow` naming the first of the three consent lanes that reads live (the quiz runs only with all three in shadow);
  *  `hand-run` naming the oldest pending run, which waits for the operator's confirm; `stopped` with the week's stop word when the
  *  last tick waits, was refused or failed; `next-week` when this ISO week's tick is done and ok with no baseline (a week that
  *  confirmed as a non-baseline runs nothing more); else `slot`, the timer's next one. */
 export function baselineWaitOf(laneArm: LaneArmRead, now: number): BaselineWait | null {
+  if (laneArm.kind === 'loading') return { kind: 'loading' };
   if (laneArm.kind === 'unread') return { kind: 'unread' };
   const q = laneArm.view.quizBaseline;
   if (q === undefined) return { kind: 'unread' };
@@ -131,11 +140,13 @@ export function baselineWaitOf(laneArm: LaneArmRead, now: number): BaselineWait 
   if (q.baseline.state === 'unreadable') return { kind: 'unread' };
   const live = CONSENT_LANES.find((lane) => laneLiveIn(laneArm.view, lane));
   if (live !== undefined) return { kind: 'narrow', lane: live };
-  if (q.pending.ok && q.pending.runs.length > 0) {
+  if (!q.pending.ok) return { kind: 'unread' };
+  if (q.pending.runs.length > 0) {
     const oldest = q.pending.runs.reduce((a, b) => (b.recordedAt < a.recordedAt || (b.recordedAt === a.recordedAt && b.id < a.id) ? b : a));
     return { kind: 'hand-run', runId: oldest.id };
   }
   const tick = q.unattended;
+  if (tick !== undefined && tick.state === 'unreadable') return { kind: 'unread' };
   if (tick !== undefined && tick.state === 'reported') {
     if (STOP_OUTCOMES[tick.outcome] === true) return { kind: 'stopped', word: tick.word ?? tick.outcome };
     if (tick.act === 'done' && tick.outcome === 'ok' && tick.week === isoWeekOf(now)) return { kind: 'next-week', week: nextIsoWeek(now) };
@@ -146,6 +157,7 @@ export function baselineWaitOf(laneArm: LaneArmRead, now: number): BaselineWait 
 /** The wait's sentence, as the confirm, the prompt and the line say it. */
 export function baselineWaitText(w: BaselineWait): string {
   switch (w.kind) {
+    case 'loading': return '';
     case 'unread': return "The replay quiz's baseline could not be read";
     case 'narrow': return `The replay quiz can make its baseline only while all three lanes are in shadow: set ${w.lane} back to shadow`;
     case 'hand-run': return `A replay quiz run recorded by hand (#${w.runId}) waits for your confirm on the Shadow lanes card`;
@@ -159,9 +171,24 @@ export function baselineWaitText(w: BaselineWait): string {
 
 const isUnconfirmed = (consent: ConsentAnswer | undefined): boolean => consent?.read.word === 'unconfirmed';
 
-/** The Throne Room's one-time prompt (C84): drawn while the consent reads `unconfirmed` and the server advertises the Overlord. */
-export function consentPromptShown(consent: ConsentAnswer | undefined, caps: CapRead): boolean {
-  return overlordShown(caps) && isUnconfirmed(consent);
+/** The console's sign-in modes, each armed or not: a total table over `AuthStatus['mode']`, so a mode added to the wire is a compile
+ *  error here until it says which. `locked-out` is armed (the limiter's window is closed, the gate stands). */
+export const ARMED_SIGN_IN: Readonly<Record<AuthStatus['mode'], boolean>> = { off: false, passphrase: true, 'locked-out': true };
+
+/** Whether the table says `mode` is armed: a mode this build does not know (or none) is not, so a rule that wants the armed
+ *  posture is never met by a guess. */
+function signInArmed(mode: string | undefined): boolean {
+  return mode !== undefined && Object.hasOwn(ARMED_SIGN_IN, mode) && ARMED_SIGN_IN[mode as AuthStatus['mode']];
+}
+
+/** The console's sign-in as the Throne Room reads it (`GET /api/auth/status`): not read yet or failed (`unread`: the door is the
+ *  authority, so a read in flight never hides what the door will decide), or the posture it said. */
+export type SignInRead = { readonly kind: 'unread' } | { readonly kind: 'read'; readonly mode: AuthStatus['mode'] };
+
+/** The Throne Room's one-time prompt (C84): drawn while the consent reads `unconfirmed`, the server advertises the Overlord and
+ *  the box's sign-in is already armed (or not read yet). */
+export function consentPromptShown(consent: ConsentAnswer | undefined, caps: CapRead, signIn: SignInRead): boolean {
+  return overlordShown(caps) && isUnconfirmed(consent) && (signIn.kind === 'unread' || signInArmed(signIn.mode));
 }
 
 /** The sign-in posture as the card reads it (`GET /api/auth/status`, a subset of `Partial<AuthStatus>`). */
@@ -171,16 +198,13 @@ export type ConsentPasskeys =
   | { readonly kind: 'read'; readonly list: { readonly credentials: readonly unknown[] } }
   | { readonly kind: 'unasked' | 'pending' | 'failed' };
 
-/** The console's armed sign-in modes (`passphrase`, and `locked-out` while the limiter's window is closed). */
-const ARMED_SIGN_IN: Readonly<Record<string, true>> = { passphrase: true, 'locked-out': true };
-
 /** The confirm beside the first passkey (Settings › Security, open choice 3): sign-in armed, at least one passkey known from the
  *  status count or the list, the consent `unconfirmed`, and the Overlord advertised. */
 export function consentPasskeyShown(
   consent: ConsentAnswer | undefined, signIn: ConsentSignIn, passkeys: ConsentPasskeys, caps: CapRead,
 ): boolean {
   if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;
-  if (signIn.mode === undefined || ARMED_SIGN_IN[signIn.mode] !== true) return false;
+  if (!signInArmed(signIn.mode)) return false;
   const listed = passkeys.kind === 'read' && passkeys.list.credentials.length > 0;
   return listed || (signIn.passkeysEnrolled ?? 0) > 0;
 }
@@ -193,7 +217,8 @@ export interface ConsentRow {
   readonly switchOffered: boolean;
 }
 
-/** The row, or null for an older server that serves no `consent` (no row is drawn). */
+/** The row, or null for an older server that serves no `consent` (no row is drawn) and for a read word this build does not know
+ *  (a newer server's: the wire is additive, so the row is left out rather than drawn from a guess). */
 export function consentRowOf(consent: ConsentAnswer | undefined): ConsentRow | null {
   if (consent === undefined) return null;
   const r = consent.read;
@@ -202,6 +227,7 @@ export function consentRowOf(consent: ConsentAnswer | undefined): ConsentRow | n
     case 'off': return { word: 'off', values: r.values, switchOffered: true };
     case 'unconfirmed': return { word: 'unconfirmed', values: r.why === 'held' ? r.values : null, switchOffered: true };
     case 'unmeasured': return { word: 'unmeasured', values: null, switchOffered: false };
+    default: return null;
   }
 }
 
@@ -214,11 +240,16 @@ export function consentSwitchOf(row: ConsentRow): ConsentSwitch | null {
   return row.word === 'on' ? 'turn-off' : 'turn-on';
 }
 
+/** An account set as the row and the confirm say it: the pools joined, or "no pool", then ", untagged accounts" when it takes them.
+ *  The one text of a set, so the row and the confirm cannot word it two ways. */
+function poolSetText(p: { readonly pools: readonly string[]; readonly untagged: boolean }): string {
+  return `${p.pools.length === 0 ? 'no pool' : p.pools.join(', ')}${p.untagged ? ', untagged accounts' : ''}`;
+}
+
 /** The values a record holds, as the row says them: class, set and lanes. */
 export function consentValuesText(v: ConsentValuesWire): string {
-  const pools = v.accountPools.pools.length === 0 ? 'no pool' : v.accountPools.pools.join(', ');
   const lanes = v.lanes.length === 0 ? 'no lanes set live' : `lanes set live: ${v.lanes.join(', ')}`;
-  return `${v.model}; ${pools}${v.accountPools.untagged ? ', untagged accounts' : ''}; ${lanes}`;
+  return `${v.model}; ${poolSetText(v.accountPools)}; ${lanes}`;
 }
 
 // ── The confirm's and Start now's rules (auto-start PR 4, Tasks 9 and 11) ────────────────────────────────────────────────
@@ -229,6 +260,7 @@ export const CONSENT_START_NOW_WORDS = {
   alsoOn: 'Starting now also turns on "Start the Overlord by itself".',
   noAccounts: 'The accounts could not be read, so the class and set are not known yet.',
   signInOff: 'Console sign-in is off, so the consent cannot be recorded.',
+  signInOffTryAgain: "Console sign-in is off, and the start's Try again needs it.",
   signInLink: 'Settings › Security',
   refused: 'Refused',
 } as const;
@@ -240,15 +272,20 @@ export function startNowConsentText(c: StartNowConsent | undefined): string | nu
   return `The Overlord is starting, but the consent was not recorded (${c.word}: ${c.detail}). Turn it on in the row above.`;
 }
 
-/** The words a consent door's refusal is said with. A table read by `Object.hasOwn`, never a comparison to a literal. */
-const CONSENT_REFUSAL_SENTENCE: Readonly<Record<string, string>> = {
-  'auth-off': CONSENT_START_NOW_WORDS.signInOff,
+/** What the operator was doing when the door refused: recording the consent (the confirm, the row, Start now) or the line's Try again. */
+export type ConsentAct = 'record' | 'try-again';
+
+/** The words a consent door's refusal is said with, per act. A table read by `Object.hasOwn`, never a comparison to a literal. */
+const CONSENT_REFUSAL_SENTENCE: Readonly<Record<ConsentAct, Readonly<Record<string, string>>>> = {
+  record: { 'auth-off': CONSENT_START_NOW_WORDS.signInOff },
+  'try-again': { 'auth-off': CONSENT_START_NOW_WORDS.signInOffTryAgain },
 };
 
-/** A consent door's refusal in words: the sentence for a word the table knows (with `link` true where Settings › Security
+/** A consent door's refusal in words: the sentence for a word the act's table knows (with `link` true where Settings › Security
  *  fixes it), else "Refused: <word>" (or "Refused" when the answer carried none). */
-export function consentRefusalOf(word: string | null): { readonly text: string; readonly link: boolean } {
-  if (word !== null && Object.hasOwn(CONSENT_REFUSAL_SENTENCE, word)) return { text: CONSENT_REFUSAL_SENTENCE[word]!, link: true };
+export function consentRefusalOf(word: string | null, act: ConsentAct): { readonly text: string; readonly link: boolean } {
+  const sentences = CONSENT_REFUSAL_SENTENCE[act];
+  if (word !== null && Object.hasOwn(sentences, word)) return { text: sentences[word]!, link: true };
   return { text: word === null ? CONSENT_START_NOW_WORDS.refused : `${CONSENT_START_NOW_WORDS.refused}: ${word}`, link: false };
 }
 
@@ -266,8 +303,7 @@ export function consentConfirmStartOf(consent: ConsentAnswer): ConsentStartsWith
 
 /** The class and set a start will use, as one sentence: "It will start with: opus, pool-a, untagged accounts." */
 export function consentStartsWithText(s: ConsentStartsWith): string {
-  const pools = s.accountPools.pools.length === 0 ? 'no pool' : s.accountPools.pools.join(', ');
-  return `${CONSENT_CONFIRM_WORDS.startsWith}: ${s.model}, ${pools}${s.accountPools.untagged ? ', untagged accounts' : ''}.`;
+  return `${CONSENT_CONFIRM_WORDS.startsWith}: ${s.model}, ${poolSetText(s.accountPools)}.`;
 }
 
 /** Whether the class picker and the set fieldset are drawn: only where they decide the start. A row that went live decides it
@@ -276,10 +312,10 @@ export function consentPickersShown(startsWith: ConsentStartsWith): boolean {
   return startsWith.from !== 'row';
 }
 
-/** The consent lanes the Shadow lanes card does not read live, in the consent's order; all three while the card is unread (a
- *  lane's state cannot be vouched for). */
+/** The consent lanes the Shadow lanes card does not read live, in the consent's order; all three while the card is loading or
+ *  unread (a lane's state cannot be vouched for). */
 export function consentLanesNotLive(laneArm: LaneArmRead): readonly ConsentLane[] {
-  if (laneArm.kind === 'unread') return CONSENT_LANES;
+  if (laneArm.kind !== 'read') return CONSENT_LANES;
   return CONSENT_LANES.filter((lane) => !laneLiveIn(laneArm.view, lane));
 }
 
