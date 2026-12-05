@@ -835,16 +835,21 @@ unset CCD_TIMEOUT_CAPABILITY _CCD_TIMEOUT_PROVED_PATH
 # THE UNIT NAME IS THE INTERFACE. Every function below takes the systemd
 # spelling (`claude-session@<id>.service`, `ccrc.service`) because that is what
 # ~90 call sites across ccd and ccrc already say, and translating at this
-# boundary keeps the port out of all of them. `_svc_label` is the ONE place a
-# unit name becomes a launchd label.
-_svc_label() {   # <unit> -> the launchd label for it
-  local u="${1%.service}"
-  case "$u" in
-    claude-session@*) printf 'app.ccrc.session.%s' "${u#claude-session@}" ;;
-    *)                printf 'app.ccrc.%s' "$u" ;;
+# boundary keeps the port out of all of them. `_svc_label_to` is the ONE place a
+# unit name becomes a launchd label; `_svc_label` and both plist forms derive from it.
+# The two out-var forms fill a variable with builtins and fork nothing, so a supervise tick
+# can ask for a plist path at no cost (the darwin arm of `_pool_sync_installed` forked
+# two subshells per call, measured on the tick's fork budget).
+_svc_label_to() {   # <var> <unit> -> sets var to the launchd label for the unit, no fork
+  local __u="${2%.service}"
+  case "$__u" in
+    claude-session@*) printf -v "$1" 'app.ccrc.session.%s' "${__u#claude-session@}" ;;
+    *)                printf -v "$1" 'app.ccrc.%s' "$__u" ;;
   esac
 }
-_svc_plist() { printf '%s/Library/LaunchAgents/%s.plist' "$HOME" "$(_svc_label "$1")"; }
+_svc_label() { local __l; _svc_label_to __l "$1"; printf '%s' "$__l"; }   # <unit> -> the launchd label for it
+_svc_plist_to() { local __l; _svc_label_to __l "$2"; printf -v "$1" '%s/Library/LaunchAgents/%s.plist' "$HOME" "$__l"; }   # <var> <unit> -> sets var to its plist path, no fork
+_svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <unit> -> its plist path
 # `$UID`, NOT `id -u`. It is a bash variable, so this costs no fork and — the
 # part that bit — needs nothing on PATH. The forking version wrote
 # `id: command not found` to stderr on every contained-PATH run, which is both

@@ -169,7 +169,9 @@ const TICK_BUDGET: Record<FixtureName, { forks: number; execs: number }> = {
 
 /** The `fable` fixture's steady tick for a session whose `poolset` exists (see its case), measured: 101/34 against `fable`'s 92/34. The pool rule's own set reads cost 6 of the 9
  *  (the same fixture on the tree before the Overlord's arms measures 98/34); the arms cost 3, one `$( )` each for the side
- *  read, the continuity read and the billing read. No exec: the reads are shell functions. */
+ *  read, the continuity read and the billing read. No exec: the reads are shell functions. The same on macOS: it measured
+ *  105/34 there until `_pool_sync_installed`'s darwin arm stopped forking two `$( )` per call (two calls a tick), and
+ *  the forced-darwin case below holds it at 101/34 on every runner. */
 const SET_SIDE_FABLE_BUDGET = { forks: 101, execs: 34 };
 
 /** The `leaving` fixture's steady tick with every candidate labelled (see its case): `leaving`'s own figure, because the
@@ -194,17 +196,19 @@ const NO_TMUX_ENV = { TMUX: undefined, TMUX_PANE: undefined, TMUX_TMPDIR: undefi
 // directory goes in FRONT of what `ghContainedEnv` returns: its bin holds the
 // poisoned tmux the tmux shim must displace, and every passthrough shim execs
 // what that same bin resolves first, so a poisoned tool stays poisoned.
-const tickEnv = (home: string, shims: string): NodeJS.ProcessEnv => {
+// `extra` is laid over last: the forced-darwin case passes `OSTYPE`, which bash keeps from its environment, so ccd's
+// `CCD_OS` reads darwin on a Linux runner.
+const tickEnv = (home: string, shims: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const contained = ghContainedEnv(home, { ...process.env, ...NO_TMUX_ENV, HOME: home }, { systemd: true, tmux: true });
-  return { ...contained, PATH: `${shims}:${contained['PATH'] ?? ''}` };
+  return { ...contained, PATH: `${shims}:${contained['PATH'] ?? ''}`, ...extra };
 };
-const supervise = (home: string, shims: string): SpawnSyncReturns<string> =>
+const supervise = (home: string, shims: string, extra: NodeJS.ProcessEnv = {}): SpawnSyncReturns<string> =>
   spawnSyncGroup('bash', ['-c', `source "${CCD}"; ${supervisePrelude()}cmd_supervise ${ID}`],
-    { encoding: 'utf8', cwd: home, timeout: 60000, env: tickEnv(home, shims) });
+    { encoding: 'utf8', cwd: home, timeout: 60000, env: tickEnv(home, shims, extra) });
 /** `type -t` of each word, from a shell that sourced ccd under the run's PATH. */
-const typesOf = (home: string, shims: string, words: readonly string[]): Map<string, string> => {
+const typesOf = (home: string, shims: string, words: readonly string[], extra: NodeJS.ProcessEnv = {}): Map<string, string> => {
   const r = spawnSyncGroup('bash', ['-c', `source "${CCD}"; for w in "$@"; do printf '%s\\t%s\\n' "$w" "$(type -t -- "$w")"; done`,
-    'types', ...words], { encoding: 'utf8', cwd: home, timeout: 60000, env: tickEnv(home, shims) });
+    'types', ...words], { encoding: 'utf8', cwd: home, timeout: 60000, env: tickEnv(home, shims, extra) });
   return new Map((r.stdout ?? '').split('\n').filter(Boolean).map((l) => l.split('\t') as [string, string]));
 };
 
@@ -215,10 +219,10 @@ interface Measured {
 const harnesses: CcdHarness[] = [];
 afterAll(() => { for (const h of harnesses) h.cleanup(); });
 
-const measure = (h: CcdHarness, opts: ShimOpts = {}): Measured => {
+const measure = (h: CcdHarness, opts: ShimOpts = {}, extra: NodeJS.ProcessEnv = {}): Measured => {
   const shims = plantShims(h.home, opts);
-  const r = supervise(h.home, shims);
-  const types = typesOf(h.home, shims, commandWords(h.home));
+  const r = supervise(h.home, shims, extra);
+  const types = typesOf(h.home, shims, commandWords(h.home), extra);
   return {
     counts: countTicks(h.home, r.pid),
     status: r.status,
@@ -289,18 +293,35 @@ describe(`the supervise tick's fork budget: the real loop, ${N} ticks per fixtur
   // has none, so its figure is unmoved. A set-side session pays `$(_session_pool_side …)` and one `$( )` per fact read at
   // each `_serviceable` call that holds its id. This one plants a set that admits every lane and a continuity record and an
   // `included` billing fact on all of them, so the session is held where it is, and pins the exact figure.
-  it('a `fable` session whose `poolset` exists pays the side read and the fact reads, and no other fixture does', () => {
-    const h = makeCcdHarness('ccrc-ccd-tick-budget-set-');
+  const measureSetSide = (prefix: string, extra: NodeJS.ProcessEnv = {}): Measured => {
+    const h = makeCcdHarness(prefix);
     harnesses.push(h);
     plantFixture(h.home, ID, 'fable');
     seedAccountsSh(h.home, rosterWithFacts(Object.fromEntries(
       ['claude', 'claude-a', 'claude-b', 'claude-d'].map((w) => [w, { fableBilling: 'included' as const, continuity: 1_790_000_000 }]))));
     fs.writeFileSync(path.join(h.home, '.cc-sessions', `${ID}.poolset`), 'pool-a+untagged');
-    const m = measure(h);
+    return measure(h, {}, extra);
+  };
+  it('a `fable` session whose `poolset` exists pays the side read and the fact reads, and no other fixture does', () => {
+    const m = measureSetSide('ccrc-ccd-tick-budget-set-');
     expect(m.stderr).toContain('ended; exiting for systemd restart');
     const ticks = steady(m);
     expect(ticks.map(fe), 'steady').toEqual(Array(ticks.length).fill(fe(ticks[0]!)));
     expect({ forks: ticks[0]!.forks, execs: ticks[0]!.execs }).toEqual(SET_SIDE_FABLE_BUDGET);
+  }, 120_000);
+
+  // THE SAME SESSION THROUGH ccd's DARWIN ARMS, ON ANY RUNNER: `OSTYPE=darwin23` makes `CCD_OS` darwin, so the tick takes
+  // the macOS branches (`_pool_sync_installed`'s plist arm among them) under Linux's bash. The macOS legs run nightly and
+  // off the pull request, so this is the case that turns a darwin-only fork red on every pull request. Same budget: the
+  // darwin arms fork what the linux arms fork. Before `_svc_plist_to` it measured 105/34, the Mac's own figure.
+  it('the same set-side `fable` session costs the same budget through ccd\'s darwin arms (OSTYPE forced)', () => {
+    const m = measureSetSide('ccrc-ccd-tick-budget-set-darwin-', { OSTYPE: 'darwin23' });
+    expect(m.stderr).toContain('ended; exiting for systemd restart');
+    const ticks = steady(m);
+    expect(ticks.map(fe), 'steady').toEqual(Array(ticks.length).fill(fe(ticks[0]!)));
+    expect({ forks: ticks[0]!.forks, execs: ticks[0]!.execs },
+      'a darwin arm of the tick forks more than its linux arm: fill a variable (`printf -v`, the `_to` forms) instead of '
+      + 'a `$( )`').toEqual(SET_SIDE_FABLE_BUDGET);
   }, 120_000);
 
   // THE ORGANIZATION TIE-BREAK COSTS THE SAME LABELLED AS UNLABELLED (account organization plan, Task C1, fix round

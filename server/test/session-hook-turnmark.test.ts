@@ -479,7 +479,11 @@ describe('the turn marker (§5.1)', () => {
     // would end the constant early, and this is where that shows.
     expect(body.trimEnd().endsWith('else empty end'), 'the constant ends where the program does').toBe(true);
     const names = [...new Set([...body.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]!))].sort();
-    expect(names).toEqual(['at', 'b', 'bg', 'bgi', 'bgk', 'crons', 'err', 'ev', 'k', 'kind', 'p', 'prev', 'raw', 'same', 'sid']);
+    // Collaboration G's five (`lfp`, `ltool`, `tools`, `plumb`, and `cut`, review 4958 F1) are read through `$ARGS.named` with
+    // defaults, so a caller that passes only the older arguments (the watchdog's and the swap guard's suites run the program
+    // themselves) still compiles.
+    expect(names).toEqual(['ARGS', 'at', 'b', 'bg', 'bgi', 'bgk', 'crons', 'cut', 'err', 'ev', 'k', 'kind', 'lfp', 'ltool', 'p', 'plumb', 'prev', 'raw', 'same',
+      'sid', 'tools']);
     expect(src.split('"$TURN_MARK_PROGRAM"').length - 1, 'one use, one jq').toBe(1);
   });
 });

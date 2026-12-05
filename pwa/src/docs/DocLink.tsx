@@ -13,6 +13,7 @@ import { useDocsHost } from './browserDocsHost';
 import { DOCS_HEAD_TEXT, DOC_LINK_OUTSIDE_PAGE } from './docsText';
 import { docLinkTarget, type DetachedUrls } from './docsLinks';
 import { ExplicitPlaceContext } from './explicitPlace';
+import { fragmentTarget } from './fragmentMark';
 
 /** The page a link is resolved from (spec 4.11's `{project, pageRef, view, section, path, tree, pageSource}`; refinement
  *  (p)), plus the detached tree's map and the fragment hand-off. `pageRef: null` is the default view (the page names
@@ -48,30 +49,22 @@ export const DocLinkContext = createContext<DocLinkContextValue | null>(null);
  *  link. An inert link is a span with no action and does not set it. */
 export const DocInLinkContext = createContext(false);
 
-/** The element inside `article` whose id is `fragment`, or `fragment` percent-decoded once. The ids are compared as
- *  strings, so no selector is ever built from document text (spec 4.11 names `CSS.escape`; this needs no escaping, and
- *  jsdom has no `CSS`). An empty fragment names nothing. */
-export function fragmentTarget(article: Element, fragment: string): Element | null {
-  if (fragment === '') return null;
-  let decoded: string | null;
-  try {
-    decoded = decodeURIComponent(fragment);
-  } catch {
-    decoded = null;
-  }
-  for (const el of article.querySelectorAll('[id]')) {
-    if (el.id === fragment || el.id === decoded) return el;
-  }
-  return null;
-}
+/** Marks, for a moment, the place an arrival at `fragment` names inside `root` (wave 97): the leaf's one actor
+ *  (`DocsLeaf.tsx`'s `useArrivalMark`), which owns the mark and its deadline. `null`, the default, has ONE meaning: no Docs leaf
+ *  is around this link, and nothing is marked. */
+export const ArrivalMarkContext = createContext<((root: ParentNode, fragment: string) => void) | null>(null);
 
 /** A fragment link's click, whatever the button or modifier: prevented, so there is never a history entry (a new tab
  *  would open this same page), and the element the fragment names inside this link's `<article>` is scrolled into
- *  view; nothing outside the article is. */
-function scrollToFragment(e: MouseEvent<HTMLAnchorElement>, fragment: string): void {
+ *  view, then marked for a moment by `mark` (wave 97); nothing outside the article is. */
+function scrollToFragment(
+  e: MouseEvent<HTMLAnchorElement>, fragment: string, mark: ((root: ParentNode, fragment: string) => void) | null,
+): void {
   e.preventDefault(); // no history entry, whatever the click
   const article = e.currentTarget.closest('article');
-  if (article !== null) fragmentTarget(article, fragment)?.scrollIntoView();
+  if (article === null) return;
+  fragmentTarget(article, fragment)?.scrollIntoView();
+  mark?.(article, fragment);
 }
 
 /** The Markdown `a` of a Docs page (spec 4.11). Its URL comes only from the detached map, through `node`; every other
@@ -79,7 +72,7 @@ function scrollToFragment(e: MouseEvent<HTMLAnchorElement>, fragment: string): v
  *  - `in-app`: `href` is the page URL plus `#fragment` when the link names one (a new tab keeps it); a plain left
  *    click is prevented, tells the screen's explicit place (Open in browser) the document and fragment, hands the fragment to
  *    `onFragment`, and navigates to the URL without it. A modified click is the browser's and reports nothing.
- *  - `fragment`: `scrollToFragment`, on any click, which also tells the explicit place this page's fragment.
+ *  - `fragment`: `scrollToFragment`, on any click, which also tells the explicit place this page's fragment and marks the place.
  *  - `external` and `github`: `target="_blank" rel="noopener noreferrer"`, opened with `openExternal` on tap only;
  *    a GitHub link carries the trailing "↗ GitHub" mark, titled with the may-differ caution when
  *    `githubBlobUrl` gave one.
@@ -89,6 +82,7 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
   const ctx = useContext(DocLinkContext);
   // The screen's receiver of explicit places (Open in browser): a link the reader follows is a place they chose.
   const explicit = useContext(ExplicitPlaceContext);
+  const mark = useContext(ArrivalMarkContext);
   const host = useDocsHost();
   if (ctx === null) return <span className="doc-link-inert" title={DOC_LINK_OUTSIDE_PAGE}>{children}</span>;
   const raw = (node === undefined ? undefined : ctx.urls.get(node)?.attrs['href']) ?? '';
@@ -109,7 +103,7 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
       // it resolves to the same absolute address as the bare `#fragment` did.
       return <a {...rest} href={`${host.here()}#${t.fragment}`} onClick={(e) => {
         explicit?.(t.fragment, host.here());
-        scrollToFragment(e, t.fragment);
+        scrollToFragment(e, t.fragment, mark);
       }}>
         <DocInLinkContext value={true}>{children}</DocInLinkContext>
       </a>;

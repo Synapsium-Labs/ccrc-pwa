@@ -18,9 +18,9 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   `autoStartItemOf` (the one item, D-9344), and the own go-live's fold in the counts (mutants R68 to R70).
 - **The lane's writer and the migration** (Task 5): `recordActIntentInTx` writes the record, the second decision, the intent
   and the item in one transaction, refusing `consent-changed` when the consent's key moved; `consumeTryAgainUnderKeyInTx`
-  consumes Try again only under the key the pass read. One positional migration (159, provisional, after absorbing #4211's 157 and #4222's
-  158 on the coordinator's conflict-sync; the plan said 160, and whoever lands later renumbers at land-sync) adds the item's
-  column.
+  consumes Try again only under the key the pass read. One positional migration (161: 159 after absorbing #4211's 157 and #4222's
+  158 on the coordinator's conflict-sync, then 161 after absorbing #4244's 159 and #4285's 160 at the coordinator's land-sync;
+  the plan said 160) adds the item's column.
 - **Go-live's consent re-check** (Task 6, D-9342): `goLiveConsentVerdict` re-reads the consent for the lane's own attempt only
   (its actor is the consent actor); off fails it `consent-off` through `failPending`'s own step, its stop owed. Another door's
   attempt is never re-checked.
@@ -50,7 +50,7 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   consent was off when it would have gone live."), added with Task 3 because every attempt outcome needs one; the plan did not
   list the console file (review 4992 A4).
 - The auto-start store test's drop list gained `failedItemId` (Task 5's column). Its holder licensed exactly that diff at the time
-  (run 4865, #4211); the comment beside it was rewritten in the coordinator's conflict-sync merge to name migration 159. The
+  (run 4865, #4211); the comment beside it was rewritten in the coordinator's conflict-sync merge to name migration 159, and in the land-sync merge to name 161. The
   reverted slip below was a different, earlier edit of that file (review 4992 A6).
 - **Fix round 2 (review 4992):**
   - A restart's answer is now written by the lane's own writer after the act (`autoStartRestartOutcomeOf`,

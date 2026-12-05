@@ -87,7 +87,7 @@ export interface BoardWiring {
   /** The server's one project-walk cache, the projects route's own, so a board read does not walk the projects again; read when a
    *  board is gathered, since the composition root declares it after the doors are registered. */
   readonly cache: () => ProjectWalkCache;
-  readonly watcher: Pick<FleetWatcher, 'runVerdicts' | 'currentFleetListing' | 'liveSpendReading' | 'hostMachine'> | undefined;
+  readonly watcher: Pick<FleetWatcher, 'runVerdicts' | 'currentFleetListing' | 'liveSpendReading' | 'hostMachine' | 'adaptiveLanePass'> | undefined;
   /** The live signal for an ask, the one the ledger routes take. */
   readonly liveAsk: LiveAskRead;
   readonly ladder: (() => LadderRead) | undefined;
@@ -111,7 +111,8 @@ export function boardPortsOf(w: BoardWiring): BoardGatherPorts {
       const now = w.now();
       return portfolioFor(coord.portfolioFacts(now, w.liveAsk, (sid) => (w.watcher === undefined ? { kind: 'not-ready' as const } : w.watcher.liveSpendReading(sid))), now);
     },
-    capNow: coord === undefined ? undefined : () => capNow(coord, w.watcher === undefined ? undefined : () => w.watcher!.hostMachine()),
+    capNow: coord === undefined ? undefined : () => capNow(coord, w.watcher === undefined ? undefined : () => w.watcher!.hostMachine(),
+      w.watcher === undefined ? undefined : () => w.watcher!.adaptiveLanePass()),
     ladder: w.ladder,
     readiness: w.readiness === undefined ? undefined : () => w.readiness!.read(),
     isolation: w.isolation === undefined ? undefined : () => w.isolation!.read(),

@@ -17,6 +17,7 @@ import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
+import type { ProgrammePage } from './programmeList';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
 import './docsDrawer.css';
 
@@ -108,13 +109,15 @@ function Opening(p: {
   const [arrival, setArrival] = useState(0);
 
   const address = dh.address.path + dh.address.search;
+  // The screen's `programmePageOf` answer, with the address it was given for: the bar reads it only while that address shows.
+  const [programmePage, setProgrammePage] = useState<{ readonly at: string; readonly answer: ProgrammePage | null } | null>(null);
   return (
     <>
       {!p.suspended && (
         <Sheet
           open
           onClose={p.onClose}
-          title={drawerTitle(address)}
+          title={drawerTitle(address, programmePage?.at === address ? programmePage.answer : null)}
           // Escape closes an open figure first (spec 6.1); with none open the Sheet closes as usual.
           onEscapeKeyDown={(e) => {
             if (!dh.figureOpen()) return;
@@ -144,7 +147,10 @@ function Opening(p: {
               </div>
             )}
             <DocsHostContext value={dh.host}>
-              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
+              <DocsScreen
+                surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival}
+                onProgrammePage={(answer, at) => { setProgrammePage({ at, answer }); }} {...p.testSeam}
+              />
             </DocsHostContext>
           </div>
         </Sheet>

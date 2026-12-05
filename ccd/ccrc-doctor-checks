@@ -12089,14 +12089,23 @@ _check_pane-scope-stop() {
 # timer unit is older than two periods. With a run in flight, the bound is a run plus two ticks (TimeoutStartSec's 12 h + two
 # periods, 24 h), measured from the last tick or, with no record, from the lock; past it the run is stuck, whatever the record's
 # outcome (a real run cannot outlive its 12 h, so that is a stale lock). SKIPs on a server-role box (no history store); on macOS
-# the timer is never installed, so the record and the unit are absent and it PASSes. Re-run doctor after the next tick: a
-# refusal is the runner's own and clears itself.
+# the runner is not installed (no timer, no job), so it PASSes there before any lock, cadence or unit read, and a record found
+# there is not judged (overlord wave 330). Re-run doctor after the next tick: a refusal is the runner's own and clears itself.
 _check_quiz-weekly() {
   local role="" rec="$HOME/.ccrc/quiz/unattended.json" lockf="$HOME/.ccrc/quiz/unattended.lock" vd out at wk act oc word det st age win cad_rc=0
   local pid="" why="" inflight=0 unit="" placed
   [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
   if [ "$role" = server ]; then
     _dr_skip quiz-weekly "this box records CCRC_ROLE=server, so it keeps no history store and runs no weekly replay quiz"; return 3
+  fi
+  # The runner is not installed on macOS, so no tick is due there: PASS before any lock, cadence or unit read (overlord wave 330).
+  if [ "${CCD_OS:-linux}" = darwin ]; then
+    if [ -e "$rec" ]; then
+      _dr_pass quiz-weekly "the weekly replay quiz's runner is not installed on macOS, so the record at $rec is not judged here"
+    else
+      _dr_pass quiz-weekly "no unattended run recorded yet ($rec is absent), and the weekly replay quiz's runner is not installed on macOS"
+    fi
+    return 0
   fi
   # In flight: the runner's own lock (`unattended.lock`, its pid on the first line) names a live process, by the runner's own
   # rule (`pidAlive`): a pid it may signal, or one it may not (EPERM, read under LC_ALL=C), is alive. Read, never taken.
@@ -12106,7 +12115,7 @@ _check_quiz-weekly() {
     case "$why" in *"not permitted"*) inflight=1 ;; esac
   fi
   if [ ! -e "$rec" ]; then
-    [ "${CCD_OS:-linux}" = darwin ] || unit="$CCRC_UNIT_DIR/$(_dr_unit_file ccd-quiz-weekly.timer)"
+    unit="$CCRC_UNIT_DIR/$(_dr_unit_file ccd-quiz-weekly.timer)"
     # A run in flight with no record yet (run 3508 review F3): its lock's age stands for the run's, so a lock left by a dead run
     # whose pid was reused is stuck past a run plus two ticks, not a first run for ever.
     if [ "$inflight" -eq 1 ] && placed="$(_plat_mtime "$lockf" 2>/dev/null)" && [[ "$placed" =~ ^[0-9]+$ ]]; then

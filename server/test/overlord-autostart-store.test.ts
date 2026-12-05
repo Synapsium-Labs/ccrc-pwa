@@ -77,8 +77,12 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
+    // Undo 160 (operator_items.effect, delegated rulings PR 2) before 159 (the adaptive cap's table);
+    // the `cap-adaptive` row is an INSERT OR IGNORE.
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    first.exec('DROP TABLE adaptive_cap_state');
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156, 157, 158 and 159 (the failed item's column,
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 161 (161 is the failed item's column,
     // auto-start PR 3, dropped above with the counts).
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '

@@ -471,7 +471,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
    * (Overlord W1 chat, PR B) is the designated session's at its current term only (403 `not-the-overlord`, an unreadable
    * designation 502 `unmeasured`), masked, recorded once by `recordReply` (a resend is `replay: true`; the same entry with other
    * text 409 `conflict`; a store refusal its own word), then its response row; 200 `{ ok, replyId, replay }`, even when the
-   * response row could not be written (the boot pass inserts it). Every other kind is
+   * response row could not be written (the boot pass inserts it). A `turn-end` (collaboration G) is answered 200 `{ ok }` with
+   * no act. Every other kind is
    * one `insertHookReport` row, 200 `{ ok, id }`. A failed write is 502 `unmeasured`. The witness key is a call digest of a
    * tool's input, so no line this door logs names one, and a reply is the Overlord's words, so no line names its text.
    */
@@ -531,6 +532,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       }
       return reply.code(200).send({ ok: true, replyId: recorded.value.id, replay: recorded.value.replay });
     }
+    // A child's turn end (collaboration G, design 2026-12-01 §2.2, §8): taken and answered with no act. No row, no verdict, no
+    // observation, no log line, and no store is read; section 2 brings the verdict behind this same arm.
+    if (report.kind === 'turn-end') return reply.code(200).send({ ok: true });
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
     const stored = insertHookReport(coord.db, id, report, deps.wall());

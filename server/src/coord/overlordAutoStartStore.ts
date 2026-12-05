@@ -102,7 +102,7 @@ export function autoStartFailedItemInput(stop: AutoStartStop): RaiseItemInput {
 /** The settle's note: the stop it waited on is no longer stored (a lift, a new setup or the lane's own go-live). */
 export const AUTOSTART_FAILED_ITEM_SETTLED = 'the start lane no longer holds a stop';
 
-/** The lane's own item column (migration 159, provisional and positional, D-9344), read by its one writer: the id of the item the lane raised on its stop, or
+/** The lane's own item column (migration 161, provisional and positional, D-9344), read by its one writer: the id of the item the lane raised on its stop, or
  *  null. It is not on `AutoStartRowSeen`: no decider and no reader but this writer needs it. A value that is not an id refuses. */
 function failedItemIdRead(db: DatabaseSync): { readonly ok: true; readonly id: number | null } | { readonly ok: false; readonly detail: string } {
   let v: unknown;
