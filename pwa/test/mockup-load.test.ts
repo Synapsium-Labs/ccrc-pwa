@@ -720,7 +720,7 @@ describe('LIB.2: a listed library written in', () => {
   };
   const CDN = 'https://cdn.jsdelivr.net/npm';
   const THREE = `${CDN}/three@0.185.1/build/three.module.js`;
-  const CHART = `${CDN}/chart.js@4.6.2/dist/chart.umd.min.js`;
+  const CHART = `${CDN}/chart.js@4.6.1/dist/chart.umd.min.js`;
   const MERMAID_UNPKG = 'https://unpkg.com/mermaid@12.1.0/dist/mermaid.esm.mjs';
   const MERMAID_NAME = file('mermaid/mermaid.mjs').mapName!;
   const TEXTS: Record<string, string> = {

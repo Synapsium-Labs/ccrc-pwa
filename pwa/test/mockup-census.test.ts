@@ -253,8 +253,8 @@ describe('censusOf (base 5.6.7: one row per reference, in this order, with the v
   it('a listed row is loaded, a listed-failed row is not loaded', () => {
     const chart = LISTED_FILES.find((f) => f.library === 'chart.js')!;
     const rows = [
-      row('k0', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js', { v: 'listed', file: chart }),
-      row('k1', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js', { v: 'listed-failed', file: chart, why: 'load' }),
+      row('k0', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', { v: 'listed', file: chart }),
+      row('k1', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', { v: 'listed-failed', file: chart, why: 'load' }),
     ];
     expect(census(rows).map((r) => r.state)).toEqual(['loaded', 'not-loaded']);
   });

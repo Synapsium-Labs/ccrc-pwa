@@ -496,7 +496,7 @@ describe('LIB.2: the planner and a listed address', () => {
 
   it('a listed address named as the other kind keeps today\'s path', () => {
     const plan = planMockupAssets([
-      ref('https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js', { kind: 'module' }),
+      ref('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', { kind: 'module' }),
       ref('https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js', { kind: 'script' }),
       ref('https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js', { kind: 'image' }),
     ], committedCtx([]));

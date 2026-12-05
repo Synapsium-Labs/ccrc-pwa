@@ -49,7 +49,8 @@ const threeAddon = (file: string, bytes: number, sha256: string): ListedFile => 
  *  `mermaid.esm.mjs` spelling. Its map name is the canonical jsDelivr address. */
 const MERMAID_MAP_NAME = 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs';
 
-/** The list: design §1.3's files at §3.1's versions, in that order. */
+/** The list: design §1.3's files at §3.1's versions, in that order, except Chart.js at 4.6.1 (D-9383: 4.6.2's registry
+ *  entry declares a provenance record the registry does not serve, so the install's signature check refuses it). */
 export const LISTED_FILES: readonly ListedFile[] = [
   threeBuild('three.core', 'three/build/three.core.min.js', 385_386, '05b2609338c76cd65daf74f3ac515bc9a5045e1b3b33edc07d8c9bd55250fa90'),
   threeBuild('three.module', 'three', 365_552, '86bcee248b64f44bcfc23c331ae74619061957d59cab040171dcb6fb5900beb6'),
@@ -60,8 +61,8 @@ export const LISTED_FILES: readonly ListedFile[] = [
   threeAddon('utils/BufferGeometryUtils.js', 37_621, '5c552223a9309883743b80538d6e9cdb45e3227f30d3ec56fb2c39b46e78d595'),
   threeAddon('utils/SkeletonUtils.js', 11_535, 'b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f'),
   {
-    library: 'chart.js', version: '4.6.2', file: 'dist/chart.umd.min.js', spellings: ['dist/chart.umd.js', 'dist/chart.umd.min.js'],
-    kind: 'classic', mapName: null, bytes: 212_619, digest: { sha256: '3f288f4f26882c26b58931fb586a9b4f30370b5de38d69dc005b0bd05b08e113' },
+    library: 'chart.js', version: '4.6.1', file: 'dist/chart.umd.min.js', spellings: ['dist/chart.umd.js', 'dist/chart.umd.min.js'],
+    kind: 'classic', mapName: null, bytes: 210_082, digest: { sha256: '87364cc2b2a76a6684929e7d6b80b18a897794db38400caff1fcf1791c6925d2' },
   },
   {
     library: 'd3', version: '7.9.2', file: 'dist/d3.min.js', spellings: ['dist/d3.js', 'dist/d3.min.js'],

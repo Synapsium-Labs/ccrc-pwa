@@ -1729,3 +1729,12 @@ defined. Each build wave defines the numbers issued for it.
   seedless helper's own exact length, `MEMORY_HELPER_CHARS`, derived from the helper's text and pinned under a ceiling
   M2a measures and states, joins the cap on every outcome, because from M2b every scripted opening carries the helper
   and a page at today's cap must still open; only the listed-files and seed terms wait on the measurement.
+- **D-9382** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.4's Files: `pwa/vite.config.ts` gains the listed chunks' `globIgnores` entry and their cache-first rule in LIB-1's
+  own pull request, beside the code. Instead: that file also holds the hermetic test settings, so the review judge reads
+  it as a rules file, and a pull request that changes one may change nothing else. The config's three rows (the
+  `listed-lib-` prefix constant, the one `globIgnores` pattern and the one cache-first rule, each inert while no such
+  chunk is built) landed alone first, in a config-only pull request. Each listed file's chunk takes that prefix from the
+  name of the small module that reads the file (`pwa/src/docs/mockup/listed/listed-lib-*.ts`), as the PDF assets' chunk
+  takes its name from `pdfAssets.ts`, so the config reads nothing from the listed-files table and names no chunk by
+  function.

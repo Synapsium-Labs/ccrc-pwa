@@ -798,7 +798,7 @@ describe('inlining (base 5.6.9 Step 2): a held file becomes data: with the ROW M
 // the page as written, a listed address stays external there, and neither the console's copy nor the Mermaid front module
 // is ever written into it.
 describe('LIB.2: listed is external in the export', () => {
-  const CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js';
+  const CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js';
   const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs';
   const TEXTS: Record<string, string> = {
     'dist/chart.umd.min.js': 'window.ChartFromTheConsole = 1;\n',

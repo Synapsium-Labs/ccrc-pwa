@@ -47,7 +47,7 @@ describe('LIB.1: the list and its digests', () => {
     }
     // The versions are the plan's, exactly, and the manifest pins each package at that version with no range.
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    expect([pkg.dependencies['three'], pkg.dependencies['chart.js'], pkg.dependencies['d3']]).toEqual(['0.185.1', '4.6.2', '7.9.2']);
+    expect([pkg.dependencies['three'], pkg.dependencies['chart.js'], pkg.dependencies['d3']]).toEqual(['0.185.1', '4.6.1', '7.9.2']);
     for (const lib of ['three', 'chart.js', 'd3'] as const) {
       const installed = JSON.parse(readFileSync(path.join(root, 'node_modules', lib, 'package.json'), 'utf8')) as { version: string };
       for (const f of LISTED_FILES.filter((x) => x.library === lib)) expect(f.version).toBe(installed.version);
@@ -74,7 +74,7 @@ describe('LIB.1: the list and its digests', () => {
     expect(listedFileOf('https://unpkg.com/three@0.185.1/build/three.module.js')).toBe(module);
     expect(listedFileOf('https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.js'))
       .toBe(row('three', 'examples/jsm/controls/OrbitControls.js'));
-    expect(listedFileOf('https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js')).toBe(row('chart.js', 'dist/chart.umd.min.js'));
+    expect(listedFileOf('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js')).toBe(row('chart.js', 'dist/chart.umd.min.js'));
     expect(listedFileOf('https://unpkg.com/d3@7.9.2/dist/d3.js')).toBe(row('d3', 'dist/d3.min.js'));
     for (const spelling of [
       'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs', 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.mjs',

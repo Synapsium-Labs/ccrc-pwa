@@ -3,14 +3,14 @@
 Run 5066, wave 104, the native Docs reader programme, ticket `x5-n3-pages-lib1-libraries`. The plan is
 `docs/superpowers/plans/2026-12-05-docs-interactive-pages.md`, wave LIB-1, Tasks LIB.0 to LIB.6. The design is
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md`, §3. The coordinator issued this wave two deviation
-numbers. The first is D-9382, defined in the plan's "Deviations found" (departure 18). The second is unused, and this note
-does not spell it out: a tracked number the ledger never defined would raise the project's floor.
+numbers, D-9382 and D-9383. Both are defined in the plan's "Deviations found" (departures 18 and 19).
 
 ## What the wave ships
 
 - **LIB.0:** the design's task note, `w99-interactive-pages-design.md`, written byte for byte from the text the coordinator
   supplied, in a commit of its own.
-- **LIB.1:** three 0.185.1, chart.js 4.6.2 and d3 7.9.2 are installed at exact versions, with no range. Mermaid 12.1.0's bytes
+- **LIB.1:** three 0.185.1, chart.js 4.6.1 (not the plan's 4.6.2: departure 19) and d3 7.9.2 are installed at exact versions,
+  with no range. Mermaid 12.1.0's bytes
   come from the reader library the console already pins, `@synapsium-labs/pinax-lib` 1.2.0. `pwa/src/docs/mockup/libraries.ts`
   is the table of the eleven listed files: library, version, file, accepted spellings, kind, import-map name, size and
   digest. `listedFileOf` is the one address matcher. `pwa/src/docs/mockup/libraryAssets.ts` holds one literal lazy import for
@@ -41,7 +41,8 @@ does not spell it out: a tracked number the ledger never defined would raise the
 
 ### The table against the installed bytes
 
-Every row's size and SHA-256 were computed from the installed package's file and match the plan's figures to the byte. Mermaid's
+Every row's size and SHA-256 were computed from the installed package's file and match the plan's figures to the byte, except
+Chart.js's: it ships 4.6.1 (departure 19), whose `dist/chart.umd.min.js` is 210 082 bytes, 2 537 fewer than 4.6.2's. Mermaid's
 row does not repeat a digest: it names the reader library's own manifest entry, `mermaid/mermaid.mjs` (3 748 365 bytes). The
 test reads that entry from the installed manifest and checks it against the bytes.
 
@@ -60,7 +61,7 @@ literal, so it is a little larger than the file. Gzip is `gzip -c`'s default lev
 | `listed-lib-three-gltf-loader` | 115 029 | 25 274 |
 | `listed-lib-three-buffer-geometry-utils` | 37 682 | 8 735 |
 | `listed-lib-three-skeleton-utils` | 11 579 | 3 277 |
-| `listed-lib-chart` | 212 752 | 72 091 |
+| `listed-lib-chart` | 210 197 | 71 111 |
 | `listed-lib-d3` | 280 765 | 92 481 |
 | `listed-lib-mermaid` | 3 771 683 | 1 036 530 |
 
@@ -240,6 +241,15 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
     `pwa/src/docs/mockup/listed/`, whose name starts with the prefix, and Vite names the chunk after that module, as the PDF
     assets' chunk takes its name from `pdfAssets.ts`. The built cases prove that the prefix is on every listed chunk and on
     no other. LIB-M6 and LIB-M14 were run again on the config's three rows and are red.
+19. **Chart.js ships at 4.6.1, not 4.6.2 (D-9383).** The design's table and example page, and the plan's LIB.1, name 4.6.2.
+    The build's install step runs npm's signature check, which asks the registry for the provenance record a version
+    declares. Chart.js 4.6.2's registry entry declares one, but the registry does not serve it: it answered 404 here and a
+    body that is not a record to the CI runner, so the check failed on both tries of the pull request's first run. 4.6.1's
+    record is served, and the check passes on the new lock (every package's signature verified). The advisory check
+    reports the same eight findings as `main`'s lock, none in Chart.js or its colour package. 4.6.1's `LICENSE.md` is
+    byte-identical to 4.6.2's, copyright line included. Its file is 210 082 bytes; the table, the notices, every listed
+    address the tests spell and the browser file's chart row say 4.6.1. The cap's value is unchanged in this wave
+    (departure 14), so no cap term moves. The design's own rows are amended by a later wave.
 
 ### Open item for a later wave
 
@@ -252,5 +262,5 @@ console's copy.
 
 - **D-9382**, defined in the plan's "Deviations found": LIB.4's config rows landed alone first, and the listed chunks are
   named by their modules (departure 18).
-
-The second number issued to this wave is unused.
+- **D-9383**, defined in the plan's "Deviations found": Chart.js ships at 4.6.1, because 4.6.2's provenance record is not
+  served and the install's signature check refuses it (departure 19).

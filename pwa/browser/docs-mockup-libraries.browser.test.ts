@@ -41,7 +41,7 @@ const SECTION = DOC_SECTION_SLUGS[0]!;
 const JSD = 'https://cdn.jsdelivr.net/npm';
 const THREE = `${JSD}/three@0.185.1/build/three.module.js`;
 const THREE_ADDONS = `${JSD}/three@0.185.1/examples/jsm/`;
-const CHART = `${JSD}/chart.js@4.6.2/dist/chart.umd.min.js`;
+const CHART = `${JSD}/chart.js@4.6.1/dist/chart.umd.min.js`;
 const D3 = `${JSD}/d3@7.9.2/dist/d3.min.js`;
 /** Mermaid's documented module address (its README's ESM example, at the listed version). */
 const MERMAID = `${JSD}/mermaid@12.1.0/dist/mermaid.esm.min.mjs`;
@@ -201,7 +201,7 @@ new Chart(document.getElementById('c'), { type: 'bar', options: { animation: fal
 window.__out = { version: Chart.version, painted: painted(document.getElementById('c')) };</script>`,
     ), 1);
     const out = await outOf<{ version: string; painted: number }>(frame, 'the chart');
-    expect(out.version).toBe('4.6.2');
+    expect(out.version).toBe('4.6.1');
     expect(out.painted).toBeGreaterThan(1000);
   });
 
@@ -483,7 +483,7 @@ window.__out = { painted: painted(document.getElementById('c')) };</script>`);
 function chartChunkPath(): string {
   const assets = path.join(dist, 'assets');
   const found = readdirSync(assets).filter((f) => f.startsWith('listed-lib-') && f.endsWith('.js'))
-    .filter((f) => readFileSync(path.join(assets, f), 'utf8').includes('Chart.js v4.6.2'));
+    .filter((f) => readFileSync(path.join(assets, f), 'utf8').includes('Chart.js v4.6.1'));
   if (found.length !== 1) throw new Error(`expected one listed chunk holding Chart.js, found ${JSON.stringify(found)}`);
   return `/assets/${found[0]!}`;
 }
@@ -574,7 +574,7 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
     await app.ctx.unroute(refuse);
     await page.reload({ waitUntil: 'load' });
     await framed(page);
-    expect(await verdicts(page)).toEqual([fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: 'chart.js', version: '4.6.2' })]);
+    expect(await verdicts(page)).toEqual([fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: 'chart.js', version: '4.6.1' })]);
     expect((await runChart(page)).painted).toBeGreaterThan(1000);
   }, 180_000);
 });
