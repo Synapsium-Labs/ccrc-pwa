@@ -134,6 +134,8 @@ import { GATEWAY_SERVICES } from '../../shared/gateway.js';
 import { registerLinkingRoutes } from './linking/routes.js';
 import { registerContinuityRoutes, settleFactOf, settleLoads, type SandboxSettlePort } from './continuity/routes.js';
 import { registerWorkStateRoutes } from './continuity/workStateRoutes.js';
+import { workStateOf } from './continuity/workState.js';
+import { workStateEntriesOf } from './continuity/workStateStore.js';
 import { expectedSurfaceOf } from './continuity/sandboxCheck.js';
 import { registerQuizRoutes } from './continuity/quizRoutes.js';
 import { witnessPorts } from './continuity/witnessPorts.js';
@@ -172,7 +174,7 @@ import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from './coord/overlordGateStore.js';
-import { CONTINUITY_LANE, KIT_GATEWAY_LANE, laneArmGate } from '../../shared/lane-arm.js';
+import { CONTINUITY_LANE, KIT_GATEWAY_LANE, WORK_STATE_LANE, laneArmGate } from '../../shared/lane-arm.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
 import { generationsOf } from './continuity/continuityStore.js';
@@ -2556,6 +2558,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     },
     incarnation: (id: string) => childReclaimGenerationRead(deps.io, deps.cfg.registryDir, id),
     declaredIntent: (id: string, incarnation: string) => intentOfCheckpoint(watcher?.delegationCheckpointIfReady() ?? null, id, incarnation),
+    // The card's work state (Task 6): the stored entries folded, and whether the Shadow lanes row is Live (unreadable or absent: no).
+    workState: (id: string, incarnation: string, runId: number | null) => { if (deps.coord === undefined) return { ok: false as const }; const r = workStateEntriesOf(deps.coord.db, id, incarnation, runId); return r.ok ? { ok: true as const, state: workStateOf(r.entries, r.unreadable) } : { ok: false as const }; },
+    workStateLive: () => { try { return deps.coord !== undefined && laneArmRowViewOf(WORK_STATE_LANE, deps.coord.laneArmSetting(WORK_STATE_LANE)).live; } catch { return false; } },
   };
   const continuitySetterStamp = (id: string) => incarnationOf({ io: deps.io, registryDir: deps.cfg.registryDir }, id);
   // The work state's doors (collaboration section 3, Task 4): a session's own typed state, beside the continuity routes.
