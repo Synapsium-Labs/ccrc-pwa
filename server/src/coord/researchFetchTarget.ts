@@ -145,18 +145,30 @@ const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].s
 const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
 
 const storageSpelling = (text: string): string => stripMaskIgnorables(text.normalize('NFKC'));
-const STORAGE_DELIMITERS = /([\s"'`“”‘’()[\]{}<>,;|]+)/u;
+const STORAGE_DELIMITERS = /([\p{White_Space}"'`“”‘’()[\]{}<>,;|]+)/u;
+const STORAGE_RUN = /[^\p{White_Space}]+/gu;
+const CONTROL_JOINED_RUN = /(?:[^\p{White_Space}]|\p{Cc})+/gu;
+const SEED_WHITE_OR_CONTROL = /[﻿\p{White_Space}\p{Cc}]/u;
 const STORAGE_DECODE_LIMIT = 4;
 const hasPercentEscape = (text: string): boolean => text.includes('%') && !/^\d+(?:\.\d+)?%$/.test(text);
 interface StorageToken { readonly mask: boolean; readonly colon: boolean; readonly at: boolean }
 const OPAQUE_STORAGE_TOKEN: StorageToken = { mask: true, colon: true, at: true };
 
+/** Exact registered matches in the supplied spelling as UTF-16 offsets, in start order; null if inspection was bounded out. */
+export type RegisteredStorageSpans = (text: string) => readonly (readonly [start: number, end: number])[] | null;
+
 /** Inspect every decoded spelling, never store one. Unknown spellings might contain either userinfo marker. */
-const inspectStorageToken = (token: string, maskChanges: FetchUrlFacts['maskChanges']): StorageToken => {
+const inspectStorageToken = (
+  token: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans,
+): StorageToken => {
   let text = token;
   let colon = false;
   let at = false;
   let mask = false;
+  const hits = (spelling: string): boolean => {
+    const spans = registered?.(spelling);
+    return spans === null || (spans !== undefined && spans.length > 0) || maskChanges(spelling);
+  };
   for (let depth = 0; ; depth += 1) {
     const firstColon = text.indexOf(':');
     const lastAt = text.lastIndexOf('@');
@@ -168,16 +180,16 @@ const inspectStorageToken = (token: string, maskChanges: FetchUrlFacts['maskChan
     let decoded: string;
     try { decoded = decodeURIComponent(text); } catch { return OPAQUE_STORAGE_TOKEN; }
     text = storageSpelling(decoded);
-    mask ||= maskChanges(decoded) || (text !== decoded && maskChanges(text));
+    mask ||= hits(decoded) || (text !== decoded && hits(text));
   }
 };
 
-const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges']): string => {
+const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans): string => {
   const text = storageSpelling(raw);
   const tokens = text.split(STORAGE_DELIMITERS);
   let earlierColon = false;
   for (let i = 0; i < tokens.length; i += 2) {
-    const token = inspectStorageToken(tokens[i]!, maskChanges);
+    const token = inspectStorageToken(tokens[i]!, maskChanges, registered);
     // Punctuation can be inside userinfo. A marker on each side makes the whole whitespace run unsafe.
     if (earlierColon && token.at) return EGRESS_MASK;
     earlierColon ||= token.colon;
@@ -191,21 +203,60 @@ const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges']):
   return masked;
 };
 
+/** Locate matches in original token boundaries. A match crossing a boundary, or one we cannot map, masks the field. */
+const maskRegisteredTokens = (raw: string, normalized: string, registered: RegisteredStorageSpans): string => {
+  const direct = registered(raw);
+  const folded = normalized === raw ? [] : registered(normalized);
+  if (direct === null || folded === null) return EGRESS_MASK;
+  if (direct.length === 0 && folded.length === 0) return raw;
+  const parts = raw.split(STORAGE_DELIMITERS);
+  const marked = new Set<number>();
+  const mark = (pieces: readonly string[], spans: NonNullable<ReturnType<RegisteredStorageSpans>>): boolean => {
+    let i = 0;
+    let offset = 0;
+    for (const [from, to] of spans) {
+      while (i < pieces.length && offset + pieces[i]!.length <= from) offset += pieces[i++]!.length;
+      if (i === pieces.length || i % 2 !== 0 || to > offset + pieces[i]!.length) return false;
+      marked.add(i);
+    }
+    return true;
+  };
+  if (!mark(parts, direct)) return EGRESS_MASK;
+  if (folded.length !== 0) {
+    const spellings = parts.map(storageSpelling);
+    if (spellings.join('') !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))
+      || !mark(spellings, folded)) return EGRESS_MASK;
+  }
+  return parts.map((part, i) => marked.has(i) ? EGRESS_MASK : part).join('');
+};
+
 /** Mask a stored text's unsafe tokens without depending on a URL's scheme, host, or parser. */
-export function maskStorageTokens(raw: string, maskChanges: FetchUrlFacts['maskChanges']): string {
+export function maskStorageTokens(raw: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans): string {
   const normalized = storageSpelling(raw);
   const normalizedHit = normalized !== raw && maskChanges(normalized);
-  // Unlike ECMAScript \s, Unicode whitespace does not split a run at an ignorable byte-order mark.
-  const masked = raw.replace(/[^\p{White_Space}]+/gu, (run) => maskStorageRun(run, maskChanges));
+  const masked = raw.replace(CONTROL_JOINED_RUN, (run) => {
+    // Read the userinfo shape with controls removed; a match covers the original run on both sides of the break.
+    const joined = run.replace(/\p{Cc}/gu, '');
+    if (joined !== run && maskStorageRun(joined, () => false) !== joined) return EGRESS_MASK;
+    // Unlike ECMAScript \s, Unicode whitespace does not split a run at an ignorable byte-order mark.
+    return run.replace(STORAGE_RUN, (piece) => maskStorageRun(piece, maskChanges, registered));
+  });
   // A shared-mask match across runs (for example a header) has no reliable whole-token span in the original.
-  return normalizedHit && maskChanges(storageSpelling(masked)) ? EGRESS_MASK : masked;
+  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;
+  if (registered === undefined || masked === EGRESS_MASK) return masked;
+  const exact = maskRegisteredTokens(raw, normalized, registered);
+  if (exact === raw || exact === masked) return masked;
+  return masked === raw ? exact : EGRESS_MASK;
 }
 
-/** Keep URL-only storage checks in addition to the token policy applied to every field. */
+/** Seeds also reject literal whitespace and controls, unparseable spellings, and URL-specific credential forms. */
 export function seedNeedsMask(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
+  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;
   let parts: ReturnType<typeof urlPartsOf>;
   try { parts = urlPartsOf(raw); } catch { return true; }
-  return hasUserPart(parts.url) || hasCredentialParam(parts.url) || urlPartsMaskChanges(parts, maskChanges);
+  // A non-HTTP parser can put apparent userinfo in the path instead of username/password.
+  return hasUserPart(parts.url) || (!isHttp(parts.url) && parts.decoded[0].includes('@'))
+    || hasCredentialParam(parts.url) || urlPartsMaskChanges(parts, maskChanges);
 }
 
 /** The URL half: a URL alone, before anything resolves. */

@@ -17,7 +17,7 @@ import {
   type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
 } from '../../../shared/research.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
-import { maskStorageTokens, seedNeedsMask } from './researchFetchTarget.js';
+import { maskStorageTokens, seedNeedsMask, type RegisteredStorageSpans } from './researchFetchTarget.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
@@ -55,6 +55,7 @@ export interface ShadowAskFacts {
   readonly question: QuestionFacts;
   readonly throttled: boolean;
   readonly maskText: (text: string) => string;
+  readonly registeredSpans: RegisteredStorageSpans;
 }
 
 export type ShadowAskVerdict =
@@ -70,11 +71,11 @@ export type ShadowAskVerdict =
     readonly answer: typeof RESEARCH_SHADOW;
   };
 
-const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => {
+const masked = (q: ResearchQuestion, { maskText: mask, registeredSpans }: ShadowAskFacts): ResearchQuestion => {
   const changes = (text: string): boolean => mask(text) !== text;
   const storeText = (text: string, kind: 'text' | 'seed' = 'text'): string => {
     if (kind === 'seed' && seedNeedsMask(text, changes)) return EGRESS_MASK;
-    const tokens = maskStorageTokens(text, changes);
+    const tokens = maskStorageTokens(text, changes, registeredSpans);
     const inherited = mask(text);
     if (tokens === text) return inherited;
     // As with the two inherited masks, two rewrites can erase each other's boundaries.
@@ -94,7 +95,7 @@ const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuest
 export function researchShadowAskVerdict(body: unknown, f: ShadowAskFacts): ShadowAskVerdict {
   const shape = questionOf(body);
   if (typeof shape === 'string') return { kind: 'malformed', reason: shape };
-  const question = masked(shape, f.maskText);
+  const question = masked(shape, f);
   const record = (state: 'recorded' | 'refused', verdicts: Omit<ResearchVerdicts, 'addresses'>): ShadowAskVerdict => ({
     kind: 'record', state, question, verdicts: { ...verdicts, addresses: RESEARCH_ADDRESS_UNRESOLVED },
     egress: verdicts.refused === null ? null : { door: 'research', throttled: verdicts.refused === RESEARCH_THROTTLED },

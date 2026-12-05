@@ -2750,7 +2750,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir),
         maskText: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
       });
-      return { question: researchFactsOf(sources), maskText: sources.maskText };
+      return { question: researchFactsOf(sources), maskText: sources.maskText,
+        registeredSpans: (deps.masker ?? SHAPE_ONLY_MASKER).researchSubstringSpans() };
     }, now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.

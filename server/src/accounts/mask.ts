@@ -896,6 +896,53 @@ export class SecretMasker {
     return out;
   }
 
+  /** A bounded lookup for one stored research question. Only offsets leave this owner, not keys or fingerprints.
+   *  Unlike the transcript masker, a substring of the right byte length is a candidate at any character boundary.
+   *  Null means a generation key is missing or the budget could not inspect the value; storage must fail closed. */
+  researchSubstringSpans(): (text: string) => readonly (readonly [number, number])[] | null {
+    this.syncKeys();
+    const live = this.liveKeys();
+    if (live.length !== this.rows.size) return () => null;
+    const byLength = new Map<number, { hasher: FpHasher; fps: Set<string> }[]>();
+    for (const { key, fps, lens } of live) {
+      const entry = { hasher: hasherOf(key), fps };
+      for (const len of lens) {
+        let matchers = byLength.get(len);
+        if (matchers === undefined) byLength.set(len, (matchers = []));
+        matchers.push(entry);
+      }
+    }
+    const lengths = [...byLength].sort(([a], [b]) => a - b);
+    let hashes = RUNS_PER_CHUNK * MAX_CHUNKS;
+    let hashBytes = ROW_CHAIN_BYTES;
+    return (text) => {
+      if (lengths.length === 0 || text.length * 3 < lengths[0]![0]) return [];
+      if (hashes <= 0 || hashBytes <= 0) return null;
+      const ends = new Map<number, number>([[0, 0]]);
+      let bytes = 0;
+      let units = 0;
+      for (const ch of text) {
+        bytes += Buffer.byteLength(ch, 'utf8');
+        units += ch.length;
+        ends.set(bytes, units);
+      }
+      const spans: [number, number][] = [];
+      for (const [at, start] of ends) {
+        for (const [len, matchers] of lengths) {
+          if (at + len > bytes) break;
+          const end = ends.get(at + len);
+          if (end === undefined) continue;
+          const candidate = text.slice(start, end);
+          for (const { hasher, fps } of matchers) {
+            if (--hashes < 0 || (hashBytes -= len) < 0) return null;
+            if (fps.has(hasher.of(candidate))) { spans.push([start, end]); break; }
+          }
+        }
+      }
+      return spans;
+    };
+  }
+
   /** The longest byte length a held fingerprint row can match, or null: none can be matched (the shape-only mode).
    *  The drawer holds every open run while one can. */
   fingerprintMax(): number | null {

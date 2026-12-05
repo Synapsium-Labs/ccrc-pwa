@@ -121,7 +121,7 @@ export const THROTTLE_CASES: { name: string; run: (m: ThrottleModule) => void }[
 
 export type ShadowAskModule = Pick<typeof ResearchAsk, 'researchShadowAskVerdict'>;
 const MASK = (t: string): string => t.split(SECRET).join('[masked]');
-const facts = (throttled: boolean): ResearchAsk.ShadowAskFacts => ({ question: QUESTION_FACTS, throttled, maskText: MASK });
+const facts = (throttled: boolean): ResearchAsk.ShadowAskFacts => ({ question: QUESTION_FACTS, throttled, maskText: MASK, registeredSpans: () => [] });
 const recorded = { refused: null, seed: null, addresses: RESEARCH_ADDRESS_UNRESOLVED };
 
 export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void }[] = [
@@ -154,6 +154,11 @@ export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void
     expect(JSON.stringify(s)).not.toContain(SECRET);
     const f = m.researchShadowAskVerdict({ ...QUESTION, fields: [{ name: 'a', type: 'choice', options: [SECRET] }] }, facts(false));
     expect(JSON.stringify(f)).not.toContain(SECRET);
+  } },
+  { name: 'researchShadowAskVerdict: independent token and inherited matches mask the whole field', run: (m) => {
+    const ask = `See ${SECRET} and demo:reader:fixture-pw@docs.example.org now.`;
+    expect(m.researchShadowAskVerdict({ ...QUESTION, ask }, facts(false)))
+      .toMatchObject({ kind: 'record', question: { ask: '[REDACTED]' } });
   } },
   { name: 'researchShadowAskVerdict: throttled, the ask is recorded refused with throttled, counts nothing, and runs no check', run: (m) => {
     expect(m.researchShadowAskVerdict(QUESTION, facts(true))).toMatchObject({

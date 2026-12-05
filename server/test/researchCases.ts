@@ -255,6 +255,32 @@ export const NAME_CASES: { name: string; run: (m: NamesModule) => void }[] = [
   } },
 ];
 
+// ── Shadow storage policy (RA-STOR) ──────────────────────────────────────────────────────────────────────────────────
+
+export type StorageModule = Pick<typeof ResearchFetchTarget, 'maskStorageTokens' | 'seedNeedsMask'>;
+export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] = [
+  { name: 'maskStorageTokens: a normalized match across runs is one field mask', run: (m) => {
+    expect(m.maskStorageTokens('Ｂearer fixture-value', (text) => text === 'Bearer fixture-value')).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a registered span crossing tokens masks the whole field', run: (m) => {
+    const value = 'fixturecredential-one fixturecredential-two';
+    const input = `See ${value} now.`;
+    expect(m.maskStorageTokens(input, () => false, (t) => t === input ? [[4, 4 + value.length]] : [])).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: an uninspected substring spelling is not kept', run: (m) => {
+    expect(m.maskStorageTokens('Unknown text', () => false, () => null)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: controls cannot separate userinfo', run: (m) => {
+    expect(m.maskStorageTokens('See demo:reader:fixture\r\npw@example.org now.', () => false)).toBe('See [REDACTED] now.');
+    expect(m.maskStorageTokens('See 10:30 in\r\nroom-a now.', () => false)).toBe('See 10:30 in\r\nroom-a now.');
+  } },
+  { name: 'seedNeedsMask: literal whitespace or controls and encoded opaque userinfo', run: (m) => {
+    expect(m.seedNeedsMask('https://docs.example.org/a b', () => false)).toBe(true);
+    expect(m.seedNeedsMask('https://docs.example.org/a\u0001b', () => false)).toBe(true);
+    expect(m.seedNeedsMask('demo:reader%40docs.example.org', () => false)).toBe(true);
+  } },
+];
+
 // ── Task 6: fetchUrlVerdict and fetchTargetVerdict ──────────────────────────────────────────────────────────────────────
 
 export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict'>;

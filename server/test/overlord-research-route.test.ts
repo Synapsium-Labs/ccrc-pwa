@@ -16,7 +16,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { syncBuiltinESMExports } from 'node:module';
 import type { DatabaseSync } from 'node:sqlite';
-import { SecretMasker, SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
+import { fingerprintGeneration, fingerprintRow, SecretMasker, SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { issueActKey } from '../src/continuity/actKeyStore.js';
 import { genExpectOf, type GenRow, type MintInput } from '../src/continuity/continuityStore.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -151,7 +151,7 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
       if (o.registeredSecret !== undefined) {
         masker = new SecretMasker({ db: s.db, token: () => TOKEN });
         maskers.push(masker);
-        expect(masker.ingestSecret('fixture-slot', o.registeredSecret)).toBe('masked');
+        expect(masker.ingest({ gen: fingerprintGeneration(TOKEN), rows: [fingerprintRow(TOKEN, 'fixture-slot', o.registeredSecret)] })).toBe(true);
       }
       app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store, masker }, undefined, watcher as FleetWatcher);
     } finally { gateFactory.mockRestore(); }
@@ -163,7 +163,8 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
       store: o.storeUp === false ? undefined : store,
       laneArm: () => s.laneArmSetting(OVERLORD_RESEARCH_LANE),
       ...(o.laneGate === undefined ? {} : { laneGate: o.laneGate }),
-      facts: () => ({ question: o.facts === undefined ? QUESTION_FACTS : o.facts(), maskText: (t) => t.split(SECRET).join('[masked]') }),
+      facts: () => ({ question: o.facts === undefined ? QUESTION_FACTS : o.facts(), maskText: (t) => t.split(SECRET).join('[masked]'),
+        registeredSpans: () => [] }),
       now: () => NOW,
     });
   }
@@ -392,11 +393,13 @@ describe('the shadow ask through the server composition', () => {
     expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
   });
 
-  it('does not store the seed if one decode still leaves an escape', async () => {
+  it('masks a seed whose second decode reveals a credential shape but keeps a safe seed at the bound', async () => {
     const r = await rig({ composed: true });
-    const seed = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
-    expect((await ask(r, { ...QUESTION, seeds: [seed] })).statusCode).toBe(200);
-    expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]']);
+    const risky = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
+    const safe = 'https://docs.example.org/%25252541';
+    const opaque = 'https://docs.example.org/%2525252541';
+    expect((await ask(r, { ...QUESTION, seeds: [risky, safe, opaque] })).statusCode).toBe(200);
+    expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]', safe, '[REDACTED]']);
   });
 
   const registered = 'fixturecredentialonlyunit';
@@ -448,7 +451,7 @@ describe('the shadow ask through the server composition', () => {
     ['B4: malformed hex escapes', 'ask', 'See %GG,keep.', 'See [REDACTED],keep.'],
     ['B5: two decoding passes for a registered value', 'ask', `Check %25${encoded.slice(1)} now.`, 'Check [REDACTED] now.'],
     ['B5: two decoding passes for userinfo', 'option', 'See https%253Areader:fixture-pw%2540docs.example.org', 'See [REDACTED]'],
-    ['B7: glued prefix and tab after a scheme', 'option', 'See 1.https://reader:fixture-pw@docs.example.org and http:\t//reader:fixture-pw@docs.example.org', 'See [REDACTED] and http:\t[REDACTED]'],
+    ['B7: glued prefix and tab after a scheme', 'option', 'See 1.https://reader:fixture-pw@docs.example.org and http:\t//reader:fixture-pw@docs.example.org', 'See [REDACTED] and [REDACTED]'],
     ['the decoding bound, with a safe token at the bound', 'ask', 'See %25252541 and %2525252541 now.', 'See %25252541 and [REDACTED] now.'],
     ['N2: full-width registered text', 'option', 'Check ｆixturecredentialonlyunit', 'Check [REDACTED]'],
   ] as const)('stores only the masked tokens for %s', async (_label, location, text, stored) => {
@@ -476,6 +479,70 @@ describe('the shadow ask through the server composition', () => {
     expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
   });
 
+  it.each([
+    ['curly quotes', `“${registered}”`, '“[REDACTED]”'],
+    ['non-ASCII punctuation', `—${registered}。`, '[REDACTED]'],
+    ['a symbol', `★${registered}`, '[REDACTED]'],
+    ['an emoji', `🔑${registered}`, '[REDACTED]'],
+    ['CJK text', `前${registered}後`, '[REDACTED]'],
+    ['letters and digits', `x${registered}7`, '[REDACTED]'],
+    ['ASCII punctuation', `x!${registered}`, '[REDACTED]'],
+    ['a stripped character', `x​${registered}`, '[REDACTED]'],
+    ['a decoded value joined to other letters', `x${encoded}`, '[REDACTED]'],
+  ])('masks a registered substring beside %s in stored text', async (_label, token, masked) => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const text = `Check ${token} now.`;
+    const stored = `Check ${masked} now.`;
+    const res = await ask(r, { ...QUESTION, ask: text, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(row.ask).toBe(stored);
+    expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: [stored, 'Keep this option'] }]);
+  });
+
+  it('masks the entire stored field when a registered value spans tokens', async () => {
+    const value = 'fixturecredential=part.two,tail';
+    const r = await rig({ composed: true, registeredSecret: value });
+    const text = `Check before${value}after now.`;
+    expect((await ask(r, { ...QUESTION, ask: text })).statusCode).toBe(200);
+    expect(r.questions()[0]?.ask).toBe('[REDACTED]');
+  });
+
+  it.each([['tab', '\t'], ['LF', '\n'], ['CR', '\r'], ['CRLF', '\r\n']] as const)(
+    'masks all pieces of a stored userinfo span across %s', async (_label, separator) => {
+      const r = await rig({ composed: true });
+      const text = `See https://reader:fixture${separator}pw@docs.example.org now.`;
+      const res = await ask(r, { ...QUESTION, ask: text, fields: [{ name: 'variant', type: 'choice', options: [text] }] });
+      expect(res.statusCode, res.body).toBe(200);
+      const row = r.questions()[0]!;
+      expect(row.ask).toBe('See [REDACTED] now.');
+      expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['See [REDACTED] now.'] }]);
+    },
+  );
+
+  it.each([['space', ' '], ['tab', '\t'], ['LF', '\n'], ['CRLF', '\r\n'], ['control', '\u0001']] as const)(
+    'masks a seed containing a literal %s even without userinfo', async (_label, separator) => {
+      const r = await rig({ composed: true });
+      const res = await ask(r, { ...QUESTION, seeds: [`https://docs.example.org/part${separator}two`] });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]']);
+    },
+  );
+
+  it('masks a whole stored field when independent rewrites match the original', async () => {
+    const r = await rig({ composed: true });
+    const text = 'See demo:reader:fixture-pw@docs.example.org now.\nAuthorization: Basic Zml4dHVyZTp1bml0';
+    expect((await ask(r, { ...QUESTION, ask: text })).statusCode).toBe(200);
+    expect(r.questions()[0]?.ask).toBe('[REDACTED]');
+  });
+
+  it('masks a normalized header shape that spans whitespace runs', async () => {
+    const r = await rig({ composed: true });
+    expect((await ask(r, { ...QUESTION, ask: 'Ｂearer abcdef1234567890' })).statusCode).toBe(200);
+    expect(r.questions()[0]?.ask).toBe('[REDACTED]');
+  });
+
   it('runs field names through the storage masker and leaves ordinary prose alone', async () => {
     const r = await rig({ composed: true, registeredSecret: registered });
     const text = 'Check reader@example.org for the 100% complete report (https:/docs.example.org/x).';
@@ -484,7 +551,7 @@ describe('the shadow ask through the server composition', () => {
     const row = r.questions()[0]!;
     expect(row.ask).toBe(text);
     expect(JSON.parse(String(row.seeds))).toEqual(QUESTION.seeds);
-    expect(JSON.parse(String(row.fields))).toEqual([{ name: '‹secret masked›', type: 'text' }]);
+    expect(JSON.parse(String(row.fields))).toEqual([{ name: '[REDACTED]', type: 'text' }]);
     expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
   });
 

@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, SUFFIX_CASES,
+  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, SUFFIX_CASES,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
-  type RoleModule, type RoleOfModule, type SandboxListModule, type SuffixTrapsModule,
+  type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import {
   MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
@@ -120,6 +120,14 @@ export const NAME_SET = setOver<NamesModule>('server/src/coord/researchNames.ts'
 
 const FT = 'server/src/coord/researchFetchTarget.ts';
 const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`, new: '' });
+const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
+  { id: 'RA-STOR-1 a normalized match across runs is ignored', ...drop('  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;') },
+  { id: 'RA-STOR-2 a registered match crossing tokens is left readable', old: 'if (!mark(parts, direct)) return EGRESS_MASK;', new: 'if (!mark(parts, direct)) return raw;' },
+  { id: 'RA-STOR-3 an uninspected field is left readable', old: 'if (direct === null || folded === null) return EGRESS_MASK;', new: 'if (direct === null || folded === null) return raw;' },
+  { id: 'RA-STOR-4 the control-joined span is not checked', ...drop('    if (joined !== run && maskStorageRun(joined, () => false) !== joined) return EGRESS_MASK;') },
+  { id: 'RA-STOR-5 a seed with literal whitespace is kept', ...drop('  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;') },
+  { id: 'RA-STOR-6 the opaque path is not checked', old: " || (!isHttp(parts.url) && parts.decoded[0].includes('@'))", new: '' },
+]);
 
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   // One per reason row dropped (the plan's rows), then the edges of each.
@@ -330,7 +338,8 @@ export const SHADOW_ASK_SET = setOver<ShadowAskModule>(RA, SHADOW_ASK_CASES, [
   { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });") },
   { id: 'RA-ASK-4 a throttled ask counted', old: 'throttled: verdicts.refused === RESEARCH_THROTTLED', new: 'throttled: false' },
   { id: 'RA-ASK-5 a malformed body recorded', ...drop("  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };") },
-  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const question = masked(shape, f.maskText);', new: '  const question = shape;' },
+  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const question = masked(shape, f);', new: '  const question = shape;' },
+  { id: 'RA-ASK-11 the whole-field fallback is skipped', old: 'return inherited === text ? tokens : EGRESS_MASK;', new: 'return tokens;' },
   { id: 'RA-ASK-7 a refused check not counted', old: 'egress: verdicts.refused === null ? null', new: "egress: verdicts.refused === null || verdicts.refused === 'private-name' ? null" },
   { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } });", new: 'seed: null });' },
   { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n  const v = researchQuestionVerdict(body, f.question);\n",
@@ -356,6 +365,7 @@ export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
 ]);
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,
   [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,
   [`${RA}#researchShadowAskVerdict`]: SHADOW_ASK_SET as MutantSet<never>,
   [`${RT}#researchRetentionCutoffs`]: RETENTION_SET as MutantSet<never>,

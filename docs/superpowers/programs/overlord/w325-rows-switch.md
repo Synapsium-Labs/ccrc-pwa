@@ -197,6 +197,25 @@ five files; all five selected research mutation sets passed. No new test file or
 **Carry for `w2r-masker-glued` (N1):** the shared credential matcher still needs a token boundary to recognize a registered
 value. A value joined directly to other letters or digits can survive; this round does not change the shared matcher.
 
+## Fix round 6 — registered substrings and control-joined userinfo
+
+The stored copy now checks registered fingerprints at every character boundary, using the fingerprint owner's existing
+byte lengths, generation keys and hash routine. Only match offsets reach the research policy. It checks original and
+normalized spellings across the field and the bounded decoded token spellings. A match masks the original token; a match
+across tokens, one that cannot be mapped safely, or an unfinished fingerprint lookup masks the field. The lookup caps
+both hash count and hashed bytes. The shared transcript masker's boundary rule is unchanged: `w2r-masker-glued` covers that
+shared behaviour only, not the research storage path. The substring lookup does not participate in the question's refusal.
+
+The userinfo rule also inspects runs with controls removed; a match masks the original pieces across tab, CR, LF and CRLF.
+A seed with literal whitespace or a control is masked, and the non-HTTP decoded-path check for `@` is restored. The former
+rule masking any residual escape after one decode is not restored: all stored seeds pass the common four-decode rule, which
+masks a matching credential or an uninspectable spelling and keeps a safe source spelling at the bound. The seed URL and
+address verdicts themselves, the shadow response, the ledger transaction and the no-network path are unchanged.
+
+Nineteen stored-row assertions failed on the preceding implementation before the fix. The final slice passed 152 tests across
+five files. All six selected mutation sets passed, including rows for the whole-field and normalized cross-run fallbacks, cross-token
+registered matches, uninspected spellings, control-joined runs and the seed checks. No new test file or full-suite run.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held
