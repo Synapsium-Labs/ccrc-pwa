@@ -11,8 +11,9 @@ import { expect } from 'vitest';
 import {
   READINESS_DEAF_MS, READINESS_DIALOG_MS, READINESS_FRESH_MS, READINESS_HOOK_QUIET_MS, READINESS_LONG_TURN_MS,
   READINESS_RESTART_WINDOW_MS, READINESS_RESTARTS_PER_HOUR, READINESS_WORDS, STRAND_CAUSES, admitRank,
-  type ReadinessWire, type ReadinessWord, type StrandCause,
+  type ReadinessStart, type ReadinessWire, type ReadinessWord, type StrandCause,
 } from '../../../shared/overlord-readiness.js';
+import type { AutoStartRowSeen } from '../../src/coord/overlordConsent.js';
 import type { DesignationRead, DesignationView } from '../../../shared/overlord-designation.js';
 import { STOP_FAILURE_ERRORS } from '../../src/coord/stopFailure.js';
 import type { TurnMarkRead } from '../../src/coord/stall.js';
@@ -852,10 +853,91 @@ export const READINESS_COUNT_OF_SET = set(readinessCountOfCases, [
   { id: 'CO-4 an unmeasured list counts none', old: 'if (c.kind !== \'candidates\') return unmeasured(`count: ${c.kind}`);', new: "if (c.kind !== 'candidates') return measured(0);" },
 ]);
 
+// The start lane's cause on the wire and C23's hold (auto-start PR 3, Task 10, D-9345).
+export const READINESS_START_OF_KEY = 'server/src/coord/overlordReadiness.ts#readinessStartOf';
+export const START_HOLDS_RESTART_KEY = 'server/src/coord/overlordReadiness.ts#startHoldsRestart';
+
+type LaneRow = Extract<AutoStartRowSeen, { kind: 'row' }>;
+/** A lane row with every count column at rest, its cause, gate, wait and stop set by the case. */
+const laneRow = (over: { cause?: LaneRow['cause']; gate?: LaneRow['gate']; nextTryAt?: number | null; stopped?: LaneRow['counts']['stopped'] } = {}): AutoStartRowSeen => ({
+  kind: 'row', lastBootEpoch: null, heldOpKey: null, lanesSpent: [], lanesSpentFor: null,
+  counts: { failedStarts: [], recoveries: [], backoffCount: 0, nextTryAt: over.nextTryAt ?? null, digest: null, stopped: over.stopped ?? null, wentLiveAt: null, tryAgainConsumedAt: null },
+  lastOutcome: null, cause: over.cause ?? null, gate: over.gate ?? null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
+});
+
+export function readinessStartOfCases(mod: M): Record<string, SuiteCase> {
+  const full = { gate: 'auth-off', nextTryAt: 9_000, stopped: 'ceiling' } as const;
+  return {
+    'start: no row is null': () => { expect(mod.readinessStartOf({ kind: 'absent' })).toBeNull(); },
+    'start: a row with no pass recorded is null': () => { expect(mod.readinessStartOf(laneRow())).toBeNull(); },
+    'start: an unreadable row is unmeasured with the reader\'s detail, never null or a wait': () => {
+      expect(mod.readinessStartOf({ kind: 'unreadable', detail: 'backoffCount reads -1' })).toEqual({ cause: 'unmeasured', detail: 'backoffCount reads -1' });
+    },
+    'start: a recorded unmeasured cause carries a detail and nothing else': () => {
+      const s = mod.readinessStartOf(laneRow({ cause: 'unmeasured', ...full }));
+      expect(s).toMatchObject({ cause: 'unmeasured' });
+      expect(Object.keys(s ?? {}).sort()).toEqual(['cause', 'detail']);
+      expect((s as { detail: string }).detail.length).toBeGreaterThan(0);
+    },
+    'start: a wait carries its gate and nothing else': () => {
+      expect(mod.readinessStartOf(laneRow({ cause: 'waiting', ...full }))).toEqual({ cause: 'waiting', gate: 'auth-off', until: null, stop: null });
+    },
+    'start: a back-off carries its until and nothing else': () => {
+      expect(mod.readinessStartOf(laneRow({ cause: 'backing-off', ...full }))).toEqual({ cause: 'backing-off', gate: null, until: 9_000, stop: null });
+    },
+    'start: a failure carries its stop and nothing else': () => {
+      expect(mod.readinessStartOf(laneRow({ cause: 'failed', ...full }))).toEqual({ cause: 'failed', gate: null, until: null, stop: 'ceiling' });
+    },
+    'start: recovering, consent-off and unconfirmed carry nothing': () => {
+      for (const cause of ['recovering', 'consent-off', 'unconfirmed'] as const) {
+        expect([cause, mod.readinessStartOf(laneRow({ cause, ...full }))]).toEqual([cause, { cause, gate: null, until: null, stop: null }]);
+      }
+    },
+  };
+}
+
+export function startHoldsRestartCases(mod: M): Record<string, SuiteCase> {
+  const s = (cause: Exclude<ReadinessStart['cause'], 'unmeasured'>): ReadinessStart => ({ cause, gate: null, until: null, stop: null });
+  return {
+    'hold: no cause holds nothing': () => { expect([mod.startHoldsRestart(null, true), mod.startHoldsRestart(null, false)]).toEqual([false, false]); },
+    'hold: recovering holds, with or without a body bound': () => {
+      expect([mod.startHoldsRestart(s('recovering'), true), mod.startHoldsRestart(s('recovering'), false)]).toEqual([true, true]);
+    },
+    'hold: a back-off holds only with a body bound': () => {
+      expect([mod.startHoldsRestart(s('backing-off'), true), mod.startHoldsRestart(s('backing-off'), false)]).toEqual([true, false]);
+    },
+    'hold: every other cause holds nothing': () => {
+      for (const c of ['consent-off', 'unconfirmed', 'waiting', 'failed'] as const) expect([c, mod.startHoldsRestart(s(c), true)]).toEqual([c, false]);
+      expect(mod.startHoldsRestart({ cause: 'unmeasured', detail: 'x' }, true)).toBe(false);
+    },
+  };
+}
+
+export const READINESS_START_OF_SET = set(readinessStartOfCases, [
+  { id: 'ST-1 no row read as unmeasured', old: "if (row.kind === 'absent') return null;", new: "if (row.kind === 'absent') return { cause: 'unmeasured', detail: 'absent' };" },
+  { id: 'ST-2 an unreadable row read as no cause', old: "if (row.kind === 'unreadable') return { cause: 'unmeasured', detail: row.detail };", new: "if (row.kind === 'unreadable') return null;" },
+  { id: 'ST-3 the reader\'s detail dropped', old: "return { cause: 'unmeasured', detail: row.detail };", new: "return { cause: 'unmeasured', detail: '' };" },
+  { id: 'ST-4 a row with no pass carries a cause', old: '  if (cause === null) return null;\n', new: '' },
+  { id: 'ST-5 a recorded unmeasured carried as a measured cause', old: "  if (cause === 'unmeasured') return { cause: 'unmeasured', detail: 'the start lane could not measure its own inputs' };\n", new: '' },
+  { id: 'ST-6 the gate under any cause', old: "gate: cause === 'waiting' ? row.gate : null", new: 'gate: row.gate' },
+  { id: 'ST-7 the until under any cause', old: "until: cause === 'backing-off' ? row.counts.nextTryAt : null", new: 'until: row.counts.nextTryAt' },
+  { id: 'ST-8 the stop under any cause', old: "stop: cause === 'failed' ? row.counts.stopped : null", new: 'stop: row.counts.stopped' },
+]);
+
+export const START_HOLDS_RESTART_SET = set(startHoldsRestartCases, [
+  { id: 'SH-1 recovering holds nothing', old: "(start.cause === 'recovering' || ", new: '(' },
+  { id: 'SH-2 a back-off holds with no body bound', old: "(start.cause === 'backing-off' && bound)", new: "start.cause === 'backing-off'" },
+  { id: 'SH-3 a back-off holds nothing', old: "(start.cause === 'backing-off' && bound)", new: 'false' },
+  { id: 'SH-4 no cause holds', old: 'return start !== null && (', new: 'return start === null || (' },
+  { id: 'SH-5 a wait holds too', old: "start.cause === 'recovering' || ", new: "start.cause === 'recovering' || start.cause === 'waiting' || " },
+]);
+
 export const READINESS_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [OVERLORD_READINESS_KEY]: OVERLORD_READINESS_SET as MutantSet<never>,
   [READINESS_FACTS_OF_KEY]: READINESS_FACTS_OF_SET as MutantSet<never>,
   [READINESS_NOTICES_KEY]: READINESS_NOTICES_SET as MutantSet<never>,
   [SERVED_READINESS_KEY]: SERVED_READINESS_SET as MutantSet<never>,
   [READINESS_COUNT_OF_KEY]: READINESS_COUNT_OF_SET as MutantSet<never>,
+  [READINESS_START_OF_KEY]: READINESS_START_OF_SET as MutantSet<never>,
+  [START_HOLDS_RESTART_KEY]: START_HOLDS_RESTART_SET as MutantSet<never>,
 };

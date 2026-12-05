@@ -268,7 +268,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
     // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
-    // Undo page memory's two tables first (161, Docs interactive pages M1), newest first; their index goes with them.
+    // Undo page memory's two tables first (162, Docs interactive pages M1), newest first; their index goes with them. The
+    // start lane's failed item's column (161, auto-start PR 3) goes with overlord_autostart below.
     db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
@@ -289,8 +290,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     expect(columns).toEqual(expect.arrayContaining([
       'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
       'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId',
     ]));
-    expect(columns).toHaveLength(21);
+    expect(columns).toHaveLength(22);
   });
 });

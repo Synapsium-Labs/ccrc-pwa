@@ -5389,13 +5389,26 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 161: user_version 160 -> 161 ──────────────────────────────────────────
+  // The start lane's one `failed` item (Overlord spec §3.2.1, C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr3.md`, Task 5, D-9344): the id of the Waiting on you item the
+  // lane raised on its stop, or NULL, written in the same transaction as the stop and cleared when the item is settled. One
+  // writer, `overlordAutoStartStore.ts`. ONE ADDED COLUMN, NULL allowed, so a row PR 2 wrote reads "no item open": an older
+  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL and
+  // provisional (#4244's entry is 159 and #4285's is 160): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 160 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
+  `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
   // Page memory (Docs interactive pages design 2026-12-04 §6.1; plan docs/superpowers/plans/2026-12-05-docs-interactive-pages.md,
   // M1.2): `docs_page_memory_pages`, one row per page that ever kept a value (its key, a random `handle`, anchor, default ref,
   // revision, epoch, the last batches' answers, totals), and `docs_page_memory`, one row per kept value. One writer of both,
   // `coord/pageMemoryStore.ts`. The pages' scope index serves the project limit; the values' table needs none (its totals are
   // the pages' `bytes`). TWO NEW TABLES: an older build opening a file at this version takes `db.ts` rule 3 and boots, and never
   // names them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts;
-  // RE-MEASURE (it must print 160 before this entry is counted):
+  // RE-MEASURE (it must print 161 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE docs_page_memory_pages (

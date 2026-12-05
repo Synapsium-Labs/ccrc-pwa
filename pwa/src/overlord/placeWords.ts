@@ -131,6 +131,7 @@ export const ATTEMPT_OUTCOME_TEXT: Readonly<Record<AttemptOutcome, string>> = {
   'deadline-passed': 'The last start failed: the session never reported before its deadline.',
   'authority-unrecorded': 'The last start failed: the sandbox check held, but the authority journal would not record it before the deadline.',
   retired: 'The last Overlord was retired while its start was pending.',
+  'consent-off': 'The last automatic start was stopped: the start consent was off when it would have gone live.',
 };
 
 /** The outcome as a sentence. `ATTEMPT_OUTCOME_MAP` is the wire's vocabulary: a word outside it is drawn raw. */

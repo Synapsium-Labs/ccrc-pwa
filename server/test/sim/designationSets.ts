@@ -796,7 +796,7 @@ export function failPendingEndsGenerationCases(m: DesignationStoreModule): Recor
   };
 }
 const FAIL_END_SET: MutantSet<DesignationStoreModule> = { modulePath: STORE_MODULE, mutants: [
-    { id: 'E4 failPending leaves the generation live', old: 'endOverlordGeneration(db, sessionId, at);', new: '' },
+    { id: 'E4 failPending leaves the generation live', old: 'endOverlordGeneration(db, p.sessionId, at);', new: '' },
   ], suite: failPendingEndsGenerationCases };
 
 // ------------------------------------------------------------------------- designation B: rebind, Restart, the deadline sweep

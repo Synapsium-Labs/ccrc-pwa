@@ -155,7 +155,8 @@ function writeRow(db: DatabaseSync, state: 'on' | 'off', v: ConsentValues, actor
  *  stands. With no row a `row-only` writes nothing and answers `changed: false` (review 4831 F2), the same as Retire's keep arm:
  *  an authority row with no record and no head behind it would read as rolled back (`missing`) at the next boot, fencing every
  *  widening door until Confirm the restore. */
-export function setConsent(db: DatabaseSync, journal: AuthorityAppender, i: { write: ConsentWrite; actor: RecordedActor; at: number }): ConsentSetResult {
+export function setConsent(db: DatabaseSync, journal: AuthorityAppender, i: { write: ConsentWrite; actor: RecordedActor; at: number },
+  onOff?: (db: DatabaseSync, at: number) => void): ConsentSetResult {
   if (!isAccountGateOperator(i.actor)) return ACTOR_REFUSED;
   const { state, values } = i.write;
   return txWithAuthorityReceipt(db, journal, (held): ConsentSetResult => {
@@ -166,6 +167,9 @@ export function setConsent(db: DatabaseSync, journal: AuthorityAppender, i: { wr
     if (!a.ok) return { ok: false, authority: a.error, detail: a.detail };
     if (a.kind === 'row-only' && db.prepare('SELECT 1 FROM overlord_consent WHERE id = 1').get() === undefined) return { ok: true, changed: false };
     writeRow(db, state, values, i.actor, i.at);
+    // C86's lift (auto-start PR 3, Task 7; D-9343): an `off` written here lifts the start lane's stops in this same transaction,
+    // through the hook `CoordStore` hands, so this module imports no lane module. A refused write never reaches it.
+    if (state === 'off') onOff?.(db, i.at);
     return { ok: true, changed: true, journalled: a.kind === 'appended' };
   });
 }
