@@ -12459,7 +12459,7 @@ export function backgroundOnlyRefusal(body: unknown): { count: number | null; ki
 
 /** One capability word the server advertises. Spelled once, as the keys of `SERVER_CAP_MAP`. */
 export type ServerCap = 'dispatch-live-gate-v1' | 'hook-main-state-v1' | 'ask-pairing-v1' | 'questions-v1' | 'review-rounds-v1' | 'goals-read-v1' | 'calls-v1' | 'plan-v1'
-  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1';
+  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1' | 'work-state-v1';
 
 /** Every word, with what it promises. The value is `true`; the promise is the comment, which a word's reader may
  *  rely on and nothing weaker. `PR_REASON_MAP`'s idiom: a word added to `ServerCap` and not here is TS2741. */
@@ -12549,8 +12549,14 @@ const SERVER_CAP_MAP: Readonly<Record<ServerCap, true>> = {
    *
    *  `overlord-readers-v1` (Overlord W2r PR 1, C94; on this line for the growth cap): the Overlord's five reader doors
    *  (`coord/overlordReaderRoutes.ts`: documents, one item, a programme's story, the landing line, the feed) pass step 2 of the
-   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent. */
-  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true,
+   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent.
+   *
+   *  `work-state-v1` (collaboration section 3, D-9401; on this line because a cap word rides an existing line): this server
+   *  answers the work state's two doors (`POST` and `GET /api/sessions/:id/work-state`) and the hook's `?form=hook` answer
+   *  (`{ok, part:'work-state', dark:true}` while the work-state Shadow lanes row is not live), `ccrc-api`'s `work-state`
+   *  rows send rather than refuse `capability-missing` unsent, and the session hook's work-state slot asks it. Listed only
+   *  once the doors, the client rows and the hook's print all exist. */
+  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true, 'work-state-v1': true,
 };
 
 /** The words this server advertises, in `GET /health`'s `caps`, and in the file a `server` or `both` node writes. */

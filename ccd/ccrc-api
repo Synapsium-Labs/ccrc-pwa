@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-twenty-four rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-twenty-six rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -153,7 +153,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-twenty-four rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-twenty-six rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -403,6 +403,13 @@ declare -A ROUTES=(
   [note.close]='POST|/api/sessions/{id}/notes|yes|-'
   [note.list]='GET|/api/sessions/{id}/notes|yes|before,limit'
   [note.handover]='POST|/api/sessions/{id}/handover|yes|-'
+  # The work state (collaboration section 3, Task 7): a session's OWN typed work state. `work-state set --json -` writes it and
+  # `work-state show [--hook]` reads it; `{id}` is the PANE's, derived (no positional id: the session hook passes none). `set`
+  # takes the note door's rule (a body naming `byId` or `byUuid` refused unsent, a bodyless call refused, the pair appended LAST);
+  # `show` carries the pair in its query after any declared key, and `--hook` adds `form=hook`. Both are refused locally
+  # `capability-missing` when a CURRENT cap file omits `work-state-v1`.
+  [work-state.set]='POST|/api/sessions/{id}/work-state|yes|-'
+  [work-state.show]='GET|/api/sessions/{id}/work-state|yes|form'
   # The probe door (Overlord, the probes piece): a session reads and answers only its OWN open probe round. `ccrc-api probe`
   # (`cmd_probe`) reads ONE PAGE per call through `sessions.probe`; the pane's pair (`byId`, `byUuid`) rides its query, filled
   # from `derive_identity`, never typed. `probe answer --json -` posts every answer of the round in one call through
@@ -1422,9 +1429,9 @@ main() {
     command -v jq >/dev/null 2>&1 \
       || refuse 'no-jq' 'mail inbox reads the inbox answer with jq, and jq is not on PATH; nothing was read or acked'
     derive_identity
-  elif [[ "$key" == 'probe.answer' ]]; then
+  elif [[ "$key" == 'probe.answer' || "$key" == work-state.* ]]; then
     # The id is the PANE's, derived: a session answers only its own round, so no positional id is taken (one typed is
-    # `unexpected argument`, below).
+    # `unexpected argument`, below). The work state's two rows take the same pane-derived id.
     derive_identity
     id="$DERIVED_ID"
   elif [[ $# -gt 0 && "$1" != --* ]]; then id="$1"; shift; fi
@@ -1462,6 +1469,10 @@ main() {
         [[ "$key" == 'mail.send' ]] || refuse 'bad-args' "$group $verb takes no --key"
         [[ "$2" =~ $SAFE_RE ]] || refuse 'bad-key' '--key value is not a plain value (letters, digits, _ and -)'
         mail_key="$2"; shift 2 ;;
+      --hook)
+        # `work-state show --hook` (Task 7): the hook's form of the read, `form=hook`; a bare flag, this row's only.
+        [[ "$key" == 'work-state.show' ]] || refuse 'bad-args' "$group $verb takes no --hook"
+        query+="${query:+&}form=hook"; shift ;;
       --by)
         [[ $# -ge 2 ]] || refuse 'bad-args' '--by needs a value'
         [[ "$key" == 'ledger.allocate' ]] || refuse 'bad-args' "$group $verb takes no --by"
@@ -1809,9 +1820,22 @@ main() {
     append_body_field 'byId' "$DERIVED_ID" 'the acknowledgement body is not a JSON object; byId cannot be added'
     append_body_field 'byUuid' "$DERIVED_UUID" 'the acknowledgement body is not a JSON object; byUuid cannot be added'
   fi
-  if [[ "$key" == 'note.list' ]]; then
+  if [[ "$key" == 'note.list' || "$key" == 'work-state.show' ]]; then
     derive_identity
     query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
+  fi
+  # THE WORK STATE'S WRITE (Task 7), the note door's rule word for word: a body that names `byId` or `byUuid` is refused,
+  # unsent, a bodyless call is refused (`no-body`), and the pane's pair is appended LAST.
+  if [[ "$key" == 'work-state.set' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' "${key/./ } needs a body on --json"
+    local wsbody="${body//[[:space:]]/}"
+    case "$wsbody" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; a work state is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the work-state body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the work-state body is not a JSON object; byUuid cannot be added'
   fi
 
   # `approvals show` reads one row as the claimant it was held for (plan Task 16): the identity pair is the pane's,
@@ -2009,6 +2033,12 @@ main() {
   # a server without the doors then answers its own 404, which accepts no timer either.
   if [[ "$key" == timer.* ]] && ! _api_server_cap timers-v1 && _api_server_cap ''; then
     refuse 'capability-missing' 'the server this box talks to does not keep timers yet (it does not advertise timers-v1); no timer was set'
+  fi
+
+  # THE WORK STATE'S GATE (Task 7), the timers' fail direction: a CURRENT, well-formed cap file that omits `work-state-v1`
+  # refuses `capability-missing`, unsent; an absent, stale, torn or future file sends.
+  if [[ "$key" == work-state.* ]] && ! _api_server_cap work-state-v1 && _api_server_cap ''; then
+    refuse 'capability-missing' 'the server this box talks to does not keep a work state yet (it does not advertise work-state-v1); nothing was sent'
   fi
 
   # THE REQUEST DOORS' GATE (Overlord W2, plan RD2), the timers' fail direction: a CURRENT, well-formed cap file that omits

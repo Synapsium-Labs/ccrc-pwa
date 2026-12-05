@@ -28,17 +28,20 @@
 import { OUTSTANDING_DELIVERY_STATES, type ChildMark, type ChildReclaimGeneration, type RunKind } from '../../../shared/api.js';
 import {
   CARD_MAIL_MAX, type CardCharacterName, type CardCheckpoint, type CardClaim, type CardFacts, type CardGoal, type CardHistory, type CardItem, type CardMail,
-  type CardMessage, type CardNote, type CardProgramme, type CardRenderer, type CardRun, type CardTimer, type Fact,
+  type CardMessage, type CardNote, type CardProgramme, type CardRenderer, type CardRun, type CardTimer, type CardWorkState, type Fact,
 } from '../../../shared/continuity-card.js';
 import { noteKeyText } from '../../../shared/continuity.js';
 import { ratificationOf, type Ratification } from '../../../shared/ledgers.js';
 import { itemPlainText } from '../../../shared/itemText.js';
 import type { CoordStore } from '../coord/store.js';
+import type { Incarnation } from '../coord/runBinding.js';
+import type { WorkState } from '../../../shared/work-state.js';
+import { workStatePrintable, type WorkStateRun } from './workState.js';
 import { operatorWasShown, type ItemRow } from '../coord/ledgersStore.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
 import { designationFactFrom, identityOf, roleFactsOf, type DesignationFact } from '../roleOf.js';
 import { CARD_REGISTRY_UNREAD, cardRoleOf, oneLine, type CardRole } from './card.js';
-import { noteKeyReader, type NoteKeysCaller } from './noteKeys.js';
+import { callerIncarnation, noteKeyReader, type NoteKeysCaller } from './noteKeys.js';
 import { noteKeyFact } from './notes.js';
 import { timerPreview } from './timers.js';
 
@@ -60,6 +63,11 @@ export interface CardFactsDeps {
   /** The private store's text-free reads (a `miss` note's key, and the Overlord's unsettled list), resolved when the card is
    *  gathered; absent or null on a server without the store, where a `message` key reads `unmeasured` and so does the list. */
   readonly messages?: () => CardMessagesPort | null | undefined;
+  /** The session's folded work state under one key (session, registry incarnation, run or null), or that it could not be read.
+   *  Absent on a server without the store: the card then carries no work state field. */
+  readonly workState?: (sessionId: string, incarnation: string, runId: number | null) => { readonly ok: true; readonly state: WorkState } | { readonly ok: false };
+  /** Whether the work-state Shadow lanes row is Live; an unreadable or absent row is `false` (F15). */
+  readonly workStateLive?: () => boolean;
 }
 
 /** The private store's reads the card makes, declared by this consumer: a `message` note key's owner (`messageSessionOf`, the
@@ -86,6 +94,46 @@ function overlordMessagesOf(store: CardMessagesPort | null): Fact<readonly CardM
   }
   console.warn(`ccrc-server: the card could not read the private store's unsettled messages: ${oneLine(why)}`);
   return unmeasured(CARD_MESSAGES_UNREAD_WHAT);
+}
+
+const WORK_STATE_WHAT = 'your work state';
+
+/**
+ * The work state's card field (collaboration section 3, Task 6; Q1, F3, F4). ABSENT (`undefined`) unless the row is Live and
+ * there is a state worth printing, so a shadow row, an empty or `done` state and a closed run's state leave the facts, the
+ * snapshot id and the text as main's. A read that fails is an `unmeasured` fact, never an absent field: the registry
+ * incarnation unreadable, the binding unreadable, the entries unreadable. An `absent` incarnation (a stampless writer) holds no
+ * key, so no section. The run is the card's own binding read (`bindingsOf(id).card`), keyed as the door keys it: the open run,
+ * or the newest bound run when it is terminal (its state is then not printable), else null.
+ */
+function workStateFactOf(
+  deps: CardFactsDeps, id: string, stamp: ChildReclaimGeneration, binding: Incarnation | 'unmeasured',
+): Fact<CardWorkState> | undefined {
+  if (deps.workState === undefined || deps.workStateLive === undefined) return undefined;
+  try { if (!deps.workStateLive()) return undefined; } catch { return undefined; }
+  if (stamp.kind === 'absent') return undefined;
+  if (stamp.kind === 'unreadable') return unmeasured(`${WORK_STATE_WHAT} (the registry incarnation)`);
+  if (binding === 'unmeasured') return unmeasured(`${WORK_STATE_WHAT} (the session's runs)`);
+  let run: WorkStateRun;
+  let runId: number | null;
+  try {
+    const r = deps.coord.bindingsOf(id).card(binding);
+    if (!r.ok) return unmeasured(`${WORK_STATE_WHAT} (the session's runs)`);
+    run = r.openRun !== null ? { kind: 'open', id: r.openRun.id } : r.run !== null ? { kind: 'closed' } : { kind: 'none' };
+    runId = r.openRun !== null ? r.openRun.id : r.run !== null ? r.run.id : null;
+  } catch { return unmeasured(`${WORK_STATE_WHAT} (the session's runs)`); }
+  let state: WorkState;
+  try {
+    const s = deps.workState(id, stamp.v, runId);
+    if (!s.ok) return unmeasured(WORK_STATE_WHAT);
+    state = s.state;
+  } catch { return unmeasured(WORK_STATE_WHAT); }
+  if (!workStatePrintable(state, run)) return undefined;
+  return read({
+    goal: state.goal, phase: state.phase, reason: state.reason,
+    tried: state.tried.map((t) => ({ what: t.what, why: t.why })), artifacts: state.artifacts.map((a) => ({ label: a.label, ref: a.ref })),
+    unreadable: state.unreadable,
+  });
 }
 
 /** The history line's verb (C52). No read names a session's newest node yet (slug history-line-without-a-node). */
@@ -120,6 +168,8 @@ export interface SessionRoleRead extends CardRole {
   readonly intent: Fact<boolean>;
   /** The designation this read made, for the identity of the generation lookups after it; `unmeasured` fails them closed. */
   readonly designation: DesignationFact | 'unmeasured';
+  /** The registry incarnation this read made, so the card's later reads (the work state, Task 6) key by the same read. */
+  readonly incarnation: ChildReclaimGeneration;
 }
 
 /**
@@ -158,7 +208,7 @@ export async function sessionRoleRead(deps: RoleReadDeps, id: string): Promise<S
   const role = cardRoleOf(child === CARD_REGISTRY_UNREAD || designation === 'unmeasured' ? CARD_REGISTRY_UNREAD : roleFactsOf(id, {
     child, childRunKind, openCoordinators, intentDeclared: intent.kind === 'read' ? intent.value : 'unmeasured', designation,
   }));
-  return { ...role, intent, designation };
+  return { ...role, intent, designation, incarnation };
 }
 
 /** One session's card facts, and the renderer its role is drawn by. `now` is the server's time of rendering: it is
@@ -242,11 +292,12 @@ export async function gatherCardFacts(deps: CardFactsDeps, who: NoteKeysCaller, 
   const mailMore = mailRead.kind === 'read' && mailRead.value.length > CARD_MAIL_MAX;
 
   // The notes: the identity's live ones (the identity is the session id: notes stay keyed by it, slug notes-keyed-by-session-id), each with what its key's row is now.
-  const keyOf = noteKeyReader(coord, who, deps.messages?.() ?? undefined);
+  const binding = await callerIncarnation(coord, id, deps.childMark);
+  const keyOf = noteKeyReader(coord, who, deps.messages?.() ?? undefined, binding);
   const notes = attempt<readonly CardNote[]>('the notes', () => {
     const r = coord.liveNotes(id);
     return !r.ok ? null : r.notes.map((n) => ({
-      id: n.id, at: n.at, kind: n.kind, key: noteKeyText(n.key), keyFact: noteKeyFact(keyOf(n.key), id), waitsOn: n.waitsOn, next: n.next,
+      id: n.id, at: n.at, kind: n.kind, key: noteKeyText(n.key), keyFact: noteKeyFact(keyOf(n.key), id, n.kind), waitsOn: n.waitsOn, next: n.next,
     }));
   });
   // The checkpoint: what the generation the live one replaced stored when the lane renewed it (the renewal act), read only
@@ -300,12 +351,17 @@ export async function gatherCardFacts(deps: CardFactsDeps, who: NoteKeysCaller, 
     ? attempt<CardCharacterName>('your character name', () => ({ name: coord.faceNames().names[coord.faceSettings().character] ?? null }))
     : undefined;
 
+  // The work state (collaboration section 3): present only while its row is Live and the state is worth printing, so every
+  // other card's facts, snapshot JSON and snapshot id are main's (slug card-work-state-field-is-optional). The null card reads none.
+  const workState = role.renderer === 'none' ? undefined : workStateFactOf(deps, id, role.incarnation, binding);
+
   return {
     renderer: role.renderer,
     facts: {
       sessionId: id, role: role.role, roleWhy: role.roleWhy, at: now, runs, ledger, claims, intent, itemsRaised, mailOutstanding, mailMore,
       notes, checkpoint, timers, history: read(CARD_HISTORY), ...(messages === undefined ? {} : { messages }),
       ...(characterName === undefined ? {} : { characterName }),
+      ...(workState === undefined ? {} : { workState }),
     },
   };
 }

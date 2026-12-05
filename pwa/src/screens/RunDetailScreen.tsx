@@ -45,6 +45,7 @@ import { capWaiting } from '../fleet/reviewCapWords';
 import { RunTrail } from './RunTrail';
 import { RunCalls } from './RunCalls';
 import { TimersSection } from '../session/TimersSection';
+import { WorkStateSection } from '../session/WorkStateSection';
 import { runTimerSections } from '../session/timersWords';
 import { runQueryOf, programmeIsOpenable, programmePath, runPath, runsSearchPath, sessionPath } from '../lib/routes';
 import { useLocation } from '../lib/router';
@@ -365,6 +366,7 @@ export function RunDetailScreen({ id, store = useFleetStore, pane = false }: { i
         {...(resumable ? { onResume: () => setResumeOpen(true) } : {})} />
       <Facts groups={groups} />
       {runTimerSections(run).map((t) => <TimersSection key={t.sessionId} sessionId={t.sessionId} title={t.title} />)}
+      {run.sessionId ? <WorkStateSection sessionId={run.sessionId} mode="always" /> : null}
       <RunTrail events={state.answer.events} olderEvents={state.answer.olderEvents} />
       <RunCalls calls={state.answer.calls} />
       <ResumeSheet run={resumeOpen ? run : null} heirs={resumeHeirs(sessions, runHomeProject(run) ?? run.project, run.claimedBy, frameSeen)}

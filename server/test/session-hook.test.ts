@@ -12,6 +12,7 @@ import { tl, GRAPH, type GraphContent } from './compactCardFixtures.js';
 import { isScratchSlug } from './scratchSlugs.js';
 import { hasCommit, isAncestorOfHead, isShallow, readAtSha } from './frozenSource.js';
 import { itLinux, IS_DARWIN } from './platformFixtures.js'; import { anchorCites } from './anchors.js';
+import { WORK_STATE_CUT_LINE } from '../../shared/work-state.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 const realTool = (name: string): string => execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
@@ -2908,6 +2909,25 @@ describe('the compaction card — which context is compacting (spec §3.0)', () 
     expect(10_000 - sum, 'the characters left under Claude Code\'s cap on hook context').toBe(49);
     // The server fits the anchor under the same number (`shared/continuity-card.ts`), so its answer never meets this clip.
     expect(src).toContain('[ -z "${4:-}" ] || text="${4:0:$ANCHOR_CARD_MAX_CHARS}${text:+$\'\\n\'$text}"');
+  });
+
+  it('the work state\'s fifth argument keeps the emitter\'s worst case under 10000, and the hook\'s cut line is the L0 copy (collaboration section 3)', () => {
+    const src = fs.readFileSync(HOOK, 'utf8');
+    const decl = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'ANCHOR_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS', 'WORK_STATE_CUT_LINE']
+      .map((n) => new RegExp(`^ *${n}=.*$`, 'm').exec(src)?.[0] ?? '').join('\n');
+    const emitter = /^_hook_emit_context\(\) \{[\s\S]*?^\}/m.exec(src)?.[0] ?? '';
+    expect(emitter).not.toBe('');
+    // Every slot at its ceiling and the state at 5000 characters, then the slots that leave the most room for the state to fill.
+    for (const [s, c, r, a] of [[5000, 5000, 5000, 5000], [5000, 5000, 2048, 1292], [5000, 5000, 2048, 1291], [2400, 0, 0, 0], [0, 0, 0, 0]] as const) {
+      const out = spawnSync('bash', ['-c', `${decl}\n${emitter}\n_hook_emit_context "$S" "$C" "$R" "$A" "$W"`], {
+        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(s), C: 'c'.repeat(c), R: 'r'.repeat(r), A: 'a'.repeat(a), W: `ccrc-work-state: ${'w'.repeat(5000)}` },
+      });
+      expect(out.status, out.stderr).toBe(0);
+      const ctx = (JSON.parse(out.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+      expect(ctx.length, JSON.stringify([s, c, r, a])).toBeLessThan(10_000);
+    }
+    const line = /^WORK_STATE_CUT_LINE="(.*)"/m.exec(src)?.[1];
+    expect(line).toBe(WORK_STATE_CUT_LINE);
   });
 });
 

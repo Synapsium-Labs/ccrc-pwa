@@ -465,6 +465,13 @@ export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
 export const NAME_POOL_REFUSALS = { 'not-asked': 409, 'pool-ceiling': 429, 'unknown-pool-name': 409 } as const;
 export type NamePoolRefusal = keyof typeof NAME_POOL_REFUSALS;
 
+/** The work state door's own words (collaboration section 3, plan 2026-12-05 Task 1, D-9407), each with its one status, spread
+ *  into `REFUSAL_STATUS` (`NAME_POOL_REFUSALS`' idiom). CHOSEN, not measured: 400, each a malformed write: a phase moved
+ *  without its reason, and a phase that is not one of `WORK_STATE_PHASES`. The door's other refusals reuse `too-large`,
+ *  `not-owner`, `run-closed`, `bad-request`, `unmeasured` and `unavailable`. */
+export const WORK_STATE_REFUSALS = { 'phase-needs-reason': 400, 'bad-phase': 400 } as const;
+export type WorkStateRefusal = keyof typeof WORK_STATE_REFUSALS;
+
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
   | ApprovalRefusal | DigestRefusal | StepUpRefusal | AccountGateRefusal | WsCreateRefusal | WsTitleRefusal | ProjectAddRefusal
@@ -520,6 +527,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   // The name pool's doors and the face door's used mark (delegated rulings PR 13): their three words, each with its status in
   // `NAME_POOL_REFUSALS`.
   | NamePoolRefusal
+  // The work state door (collaboration section 3): its two words, each with its status in `WORK_STATE_REFUSALS`.
+  | WorkStateRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -895,6 +904,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...FLOW_DOOR_REFUSALS,
   // The name pool (delegated rulings PR 13): CHOSEN, not measured, each status declared once in `NAME_POOL_REFUSALS`.
   ...NAME_POOL_REFUSALS,
+  // The work state door (collaboration section 3): CHOSEN, not measured, each status declared once in `WORK_STATE_REFUSALS`.
+  ...WORK_STATE_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

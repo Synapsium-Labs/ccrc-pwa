@@ -72,11 +72,15 @@ export const ASK_CLASS_LANE = 'ask-class';
  *  it would make and the cap in force stays the ceiling (the operator's setting or the derived cap); live, the effective
  *  cap is the cap in force, lowered on two or more congestion signals and raised one step per clean window. */
 export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
+/** The work state's row (collaboration spec 2026-12-01 §3; plan `2026-12-05-overlord-collab-work-state.md`, Task 2): in
+ *  shadow a session can record its work state and the server logs the size of what it would print after a compaction;
+ *  live, each session is shown its own state after a compaction, a resume or a clear, and a coordinator's card carries it. */
+export const WORK_STATE_LANE = 'work-state';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, WORK_STATE_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -117,6 +121,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
   [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
+  [WORK_STATE_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -454,6 +459,14 @@ export const LANE_ARM_TEXT = {
       liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
         + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
         + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [WORK_STATE_LANE]: {
+      legend: 'Work state after a compaction',
+      shadowNote: 'Sessions can record their work state, and the server logs the size of what it would print after a '
+        + 'compaction. Nothing is printed and no card changes.',
+      liveNote: 'After a compaction, a resume or a clear, each session is shown its own work state: its goal, phase, '
+        + 'rejected approaches and artifacts, cut to fit. A coordinator\'s card carries it too.',
       gate: null,
     },
   },
