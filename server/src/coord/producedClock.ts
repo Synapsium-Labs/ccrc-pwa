@@ -1,6 +1,6 @@
 import {
   isWatchNotice, stallInt, stallR1MarkQuiet, stallReactivatedAt, stallSpan, stallUtc, STALL_REPLY_PREFIX,
-  type StallFacts, type StallInput, type StallMailRow, type StallRunRow, type TurnMark, type stallMarkView,
+  type StallFacts, type StallInput, type StallMailRow, type StallRunRow, type StallVerdict, type TurnMark, type stallMarkView,
 } from './stall.js';
 
 /**
@@ -64,6 +64,14 @@ export function producedStart(input: StallInput, mark: TurnMark, view: MarkView,
 export function producedFalseRing(f: { readonly ringed: boolean; readonly r1Sent: boolean; readonly producedFrom: number;
   readonly quietMs: number; readonly now: number }): boolean {
   return f.ringed && !f.r1Sent && f.now - f.producedFrom < f.quietMs;
+}
+
+/** A quiet r1 to the worker: the one verdict the shadow line is about. */
+const isQuietR1 = (v: StallVerdict): boolean => v.act === 'notify' && v.arm === 'quiet' && v.rung === 1;
+
+/** Whether shadow records the would-ring line: the verdict with the produced start is a quiet r1, and today's is not. */
+export function producedWouldRing(today: StallVerdict, produced: StallVerdict): boolean {
+  return isQuietR1(produced) && !isQuietR1(today);
 }
 
 /** One feed line: title, body and the key that makes it one line however often it is told. */

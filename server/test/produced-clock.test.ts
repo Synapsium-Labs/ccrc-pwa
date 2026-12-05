@@ -3,13 +3,13 @@
 // and the two feed notices. Nothing here touches a clock, a file or a store.
 import { describe, it, expect } from 'vitest';
 import {
-  producedConsulted, producedFalseRing, producedMail, producedNotices, producedStart, type ProducedTip,
+  producedConsulted, producedFalseRing, producedMail, producedNotices, producedStart, producedWouldRing, type ProducedTip,
 } from '../src/coord/producedClock.js';
 import {
   stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, STALL_CHECK_PREFIX, STALL_REPLY_PREFIX, STALL_SENDER,
 } from '../src/coord/stall.js';
 import type {
-  StallArming, StallInput, StallMailRow, StallNotice, StallRunRow, StallWorker, TurnMark, TurnMarkRead,
+  StallArming, StallInput, StallMailRow, StallNotice, StallRunRow, StallVerdict, StallWorker, TurnMark, TurnMarkRead,
 } from '../src/coord/stall.js';
 
 const MIN = 60_000;
@@ -25,7 +25,7 @@ const run = (over: Partial<StallRunRow> = {}, id = WORKER): StallRunRow => ({
   id: 67, kind: 'work', state: 'working', sessionId: id, claimedBy: COORD, dispatchedAt: DISPATCHED,
   program: 'demo-program', wave: 9, waveOf: 9, project: 'demo', workspace: 'demo-ws', ...over,
 });
-const idleSince = (since: number, word = 'idle'): StallWorker => ({
+const idleSince = (since: number, word = 'idle'): Extract<StallWorker, { present: true }> => ({
   present: true, unmeasured: false, lifecycle: 'running', limits: { five: 12, seven: 34 }, dialogPending: false,
   stranded: false, swapBlocked: false, live: { ok: true, word, since }, hookAsk: { kind: 'none' },
   askRow: { kind: 'none' }, autoContinueHeldAt: null,
@@ -174,6 +174,24 @@ describe('producedFalseRing: each condition alone flips it', () => {
     expect(producedFalseRing({ ...base, producedFrom: NOW - 31 * MIN })).toBe(false);
     expect(producedFalseRing({ ...base, producedFrom: NOW - 30 * MIN })).toBe(false);
     expect(producedFalseRing({ ...base, producedFrom: NOW - 30 * MIN + 1 })).toBe(true);
+  });
+});
+
+describe('producedWouldRing: the produced verdict is a quiet r1 and today\'s is not', () => {
+  const r1: StallVerdict = { act: 'notify', arm: 'quiet', rung: 1, key: 1, to: 'worker' };
+  const none: StallVerdict = { act: 'none' };
+  const hold: StallVerdict = { act: 'hold', why: 'unmeasured' };
+  const capR1: StallVerdict = { act: 'notify', arm: 'limit-cap', rung: 1, key: 1, to: 'operator' };
+  const r2: StallVerdict = { act: 'notify', arm: 'quiet', rung: 2, key: 1, to: 'coordinator', coordinatorId: 'c' };
+  it('rings when only the produced clock is due', () => {
+    expect(producedWouldRing(none, r1)).toBe(true);
+    expect(producedWouldRing(hold, r1)).toBe(true);
+  });
+  it('no line when both are due, or when the produced verdict is not a quiet r1', () => {
+    expect(producedWouldRing(r1, r1)).toBe(false);
+    expect(producedWouldRing(none, none)).toBe(false);
+    expect(producedWouldRing(none, capR1)).toBe(false);
+    expect(producedWouldRing(none, r2)).toBe(false);
   });
 });
 

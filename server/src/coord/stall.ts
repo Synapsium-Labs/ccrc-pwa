@@ -567,6 +567,7 @@ export interface StallInput {
   readonly w2?: StallW2Facts;                   // wave 2's facts; absent = the lane read none, and wave 1's verdict stands
   readonly quietMs?: number;                    // the resolved quiet time (stall-watch settings §7); absent = STALL_QUIET_MS
   readonly timers?: StallTimers;                // the worker's own timers (C65); absent = none, as `w2?` and `quietMs?`
+  readonly producedFrom?: number;               // the produced clock's start (producedLane.ts), under `producedConsulted` only; absent = today's
 }
 /** The worker's timers as the hold reads them (Overlord §3.3.12, C65): its earliest pending timer, and its newest one fired
  *  at or after `now - TIMER_HOLD_CAP_MS` (`timerHoldFacts`), or `unmeasured` when that read failed. A hold never rests on
@@ -1232,7 +1233,7 @@ function stallVerdictInner(input: StallInput, now: number): StallVerdict {
   if (stallWatchSays(live.word) === 'doubt') return holdVerdict('unmeasured');
   if (quietStart === null) return stallWaveOneLadder(input, f, live.word, live.since, key, now);
   const r1At = rungDoneAt(input, 'quiet', 1, key);
-  if (r1At === null) return now - quietStart >= stallBackoff(input).quietMs ? stallR1OrTimerHold(input, f, key, now) : VERDICT_NONE;
+  if (r1At === null) return now - (input.producedFrom ?? quietStart) >= stallBackoff(input).quietMs ? stallR1OrTimerHold(input, f, key, now) : VERDICT_NONE;
   if (rungDoneAt(input, 'quiet', 3, key) !== null) return VERDICT_NONE;
   const r2At = rungDoneAt(input, 'quiet', 2, key);
   if (r2At !== null) return now >= r2At + STALL_OPERATOR_MS ? r3Verdict(key, 'still-silent') : VERDICT_NONE;
@@ -1389,7 +1390,7 @@ const STALL_UNARMED_LINE = 'Escalation is not armed on this fleet yet: no one el
 export function stallCheckMail(input: StallInput, facts: StallFacts, now: number): StallNoticeText {
   const run = input.subject.primary;
   const id = stallInt(run.id);
-  const since = stallR1QuietFrom(input, facts);
+  const since = input.producedFrom ?? stallR1QuietFrom(input, facts);
   const quiet = stallSpan(now - since);
   const toCoordinator = now + STALL_ESCALATE_MS;
   const toOperator = toCoordinator + STALL_OPERATOR_MS;
