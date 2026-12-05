@@ -378,6 +378,9 @@
   background: var(--status-attention-tint); color: var(--status-attention-text);
   font: var(--weight-medium) var(--text-2xs) / var(--leading-normal) var(--font-mono);
 }
+/* the programme list's marks (`DocLinkRow`'s `marks`): "on {branch}" can be one unbroken word, so it wraps inside the row
+   rather than widening it past a 390 px screen, as the row's other long-text classes do */
+.docs-list-mark { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .docs-nodocs > summary { display: flex; align-items: center; min-height: var(--tap-min); cursor: pointer; }
 
 /* — the banners and the failure view: each paints its own ground — */
