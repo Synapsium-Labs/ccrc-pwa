@@ -19,15 +19,13 @@ import * as qpMod from '../../deploy/history-quiz-pilot.mjs';
 import { utcIsoWeek } from '../src/time/rules.js';
 import { QUIZ_BLOCKED_WORDS, QUIZ_SETUP_ACTS, quizLaneVerdict } from '../src/continuity/quiz.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { IS_DARWIN } from './platformFixtures.js';
+import { withoutMacRuntimeEnv } from './platformFixtures.js';
 
-/** The ONE key the Mac's runtime adds to a child's environment: CoreFoundation sets it as a process starts when it is absent,
- *  so a node child handed HOME, LANG and PATH alone still records it there (measured on the macOS legs, issue #3607). The
- *  runner builds the children's environment by name, so the pins below read the key set less this key on a Mac only, and
- *  any other extra key is still red there; Linux adds none and is pinned exactly. */
-const MAC_RUNTIME_ENV_KEY = '__CF_USER_TEXT_ENCODING';
-const childEnvKeys = (env: Record<string, unknown>): string[] =>
-  Object.keys(env).filter((k) => !(IS_DARWIN && k === MAC_RUNTIME_ENV_KEY)).sort();
+/** A node child handed HOME, LANG and PATH alone still records the keys the Mac's runtime adds after exec
+ *  (`MAC_RUNTIME_ENV_KEYS`, platformFixtures.ts). The runner builds the children's environment by name, so the pins below
+ *  read the key set less those keys on a Mac only, and any other extra key is still red there; Linux adds none and is
+ *  pinned exactly. */
+const childEnvKeys = (env: Record<string, unknown>): string[] => withoutMacRuntimeEnv(Object.keys(env)).sort();
 
 type R = Record<string, any>;
 const U = unMod as unknown as R;
