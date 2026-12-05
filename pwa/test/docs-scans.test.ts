@@ -233,9 +233,10 @@ const LIBRARY_HOMES: ReadonlyArray<readonly [(sub: string) => boolean, (file: st
   // wait for the frame assets' lazy loader. Before the general rule, which would otherwise claim it for `reader/assets.ts`.
   [(sub) => sub === '/assets/print.css?raw', (file) => file === 'src/docs/print/printSheet.ts'],
   // The listed libraries (interactive pages plan, LIB-1): Mermaid's module build, written into a page that names it, and
-  // the reader library's manifest, whose entry pins that build's digest. Each in the libraries' one loader file only, and
-  // before the general rule, which would otherwise claim them for `reader/assets.ts`.
-  [(sub) => sub === '/assets/mermaid/mermaid.mjs?raw', (file) => file === 'src/docs/mockup/libraryAssets.ts'],
+  // the reader library's manifest, whose entry pins that build's digest. The build in its own chunk's module only, the
+  // manifest in the libraries' loader file only, and both before the general rule, which would otherwise claim them for
+  // `reader/assets.ts`.
+  [(sub) => sub === '/assets/mermaid/mermaid.mjs?raw', (file) => file === 'src/docs/mockup/listed/listed-lib-mermaid.ts'],
   [(sub) => sub === '/assets/assets.json?raw', (file) => file === 'src/docs/mockup/libraryAssets.ts'],
   [(sub) => /^\/assets\/.+\?raw$/.test(sub), (file) => file === 'src/docs/reader/assets.ts'],
   [(sub) => sub === '/frame', (file) => ['src/docs/reader/bridge.ts', 'src/docs/reader/assets.ts', 'src/docs/reader/labPolicy.ts', 'src/docs/reader/appearance.ts'].includes(file)],
@@ -474,9 +475,9 @@ describe('clause W8a: the reader library has its homes (M8.10 amended, M8.21)', 
     expect(names(readerScan(dir).hits, 'library:')).toEqual([
       'src/docs/MockupView.tsx library:/assets', 'src/docs/MockupView.tsx library:/assets',
     ]);
-    // And their home is real: the loader file names both, so the rows are not green for want of anything to see.
+    // And their homes are real: each names its one, so the rows are not green for want of anything to see.
     expect(readerScan(PWA).uses).toEqual(expect.arrayContaining([
-      'src/docs/mockup/libraryAssets.ts @synapsium-labs/pinax-lib/assets/mermaid/mermaid.mjs?raw',
+      'src/docs/mockup/listed/listed-lib-mermaid.ts @synapsium-labs/pinax-lib/assets/mermaid/mermaid.mjs?raw',
       'src/docs/mockup/libraryAssets.ts @synapsium-labs/pinax-lib/assets/assets.json?raw',
     ]));
   });

@@ -3,8 +3,8 @@
 Run 5066, wave 104, the native Docs reader programme, ticket `x5-n3-pages-lib1-libraries`. The plan is
 `docs/superpowers/plans/2026-12-05-docs-interactive-pages.md`, wave LIB-1, Tasks LIB.0 to LIB.6. The design is
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md`, §3. The coordinator issued this wave two deviation
-numbers. Neither was needed, so both are unused, and this note does not spell them out: a tracked number the ledger never
-defined would raise the project's floor.
+numbers. The first is D-9382, defined in the plan's "Deviations found" (departure 18). The second is unused, and this note
+does not spell it out: a tracked number the ledger never defined would raise the project's floor.
 
 ## What the wave ships
 
@@ -14,7 +14,7 @@ defined would raise the project's floor.
   come from the reader library the console already pins, `@synapsium-labs/pinax-lib` 1.2.0. `pwa/src/docs/mockup/libraries.ts`
   is the table of the eleven listed files: library, version, file, accepted spellings, kind, import-map name, size and
   digest. `listedFileOf` is the one address matcher. `pwa/src/docs/mockup/libraryAssets.ts` holds one literal lazy import for
-  each row.
+  each row, of that row's own small module under `pwa/src/docs/mockup/listed/`, which reads the file as text.
 - **LIB.2:** a page that names a listed file by its public address (jsDelivr or unpkg, `.js` or `.min.js`) now draws in the
   frame with Run scripts and no Load external. The address can sit in a `<script src>`, an import map entry, a static
   `import`, or a literal dynamic `import()` of the address.
@@ -32,8 +32,9 @@ defined would raise the project's floor.
 - **LIB.3:** `mockupCspWithThree(extra)` is `mockupCsp(extra)` with `; connect-src data: blob:` appended. The build chooses
   it only when its plan holds a `listed` three.js row. Every other page keeps `mockupCsp`, and `MOCKUP_CSP` is byte-identical
   to `main`'s. The comments in `policy.ts` and `shim.ts` now say which policy governs `connect-src`.
-- **LIB.4:** each listed file is a lazy chunk of its own, named with the prefix `listed-lib-`. The service worker does not
-  precache those chunks, and it answers them by one cache-first rule. Proven in the built output and in the real console.
+- **LIB.4:** each listed file is a lazy chunk of its own, named with the prefix `listed-lib-` by the name of the module that
+  reads it. The service worker does not precache those chunks, and it answers them by one cache-first rule. Proven in the
+  built output and in the real console. The config's three rows for this landed alone first (departure 18).
 - **LIB.5:** `pwa/public/licenses/listed-libraries-NOTICES.txt` holds each library's installed licence text byte for byte.
 
 ## Measured
@@ -51,16 +52,16 @@ literal, so it is a little larger than the file. Gzip is `gzip -c`'s default lev
 
 | Chunk (name before the hash) | Bytes | Gzip |
 |---|---|---|
-| `listed-lib-three.core.min` | 385 555 | 101 455 |
-| `listed-lib-three.module.min` | 374 721 | 87 302 |
-| `listed-lib-three.webgpu.min` | 668 905 | 185 314 |
-| `listed-lib-three.tsl.min` | 23 706 | 6 684 |
-| `listed-lib-OrbitControls` | 40 640 | 8 562 |
-| `listed-lib-GLTFLoader` | 115 029 | 25 267 |
-| `listed-lib-BufferGeometryUtils` | 37 682 | 8 727 |
-| `listed-lib-SkeletonUtils` | 11 579 | 3 270 |
-| `listed-lib-chart.umd.min` | 212 752 | 72 099 |
-| `listed-lib-d3.min` | 280 765 | 92 485 |
+| `listed-lib-three-core` | 385 555 | 101 451 |
+| `listed-lib-three-module` | 374 721 | 87 298 |
+| `listed-lib-three-webgpu` | 668 905 | 185 310 |
+| `listed-lib-three-tsl` | 23 706 | 6 680 |
+| `listed-lib-three-orbit-controls` | 40 640 | 8 569 |
+| `listed-lib-three-gltf-loader` | 115 029 | 25 274 |
+| `listed-lib-three-buffer-geometry-utils` | 37 682 | 8 735 |
+| `listed-lib-three-skeleton-utils` | 11 579 | 3 277 |
+| `listed-lib-chart` | 212 752 | 72 091 |
+| `listed-lib-d3` | 280 765 | 92 481 |
 | `listed-lib-mermaid` | 3 771 683 | 1 036 530 |
 
 The reader library's manifest, read for Mermaid's digest, is a chunk of its own of about 5.8 KB (`assets-*.js`). The service
@@ -75,14 +76,18 @@ listed file's text.
   red and a corner is the clear colour. Chrome runs headless with SwiftShader's WebGL (`--use-angle=swiftshader`,
   `--enable-unsafe-swiftshader`). A Chart.js bar chart paints its canvas. A D3 axis draws 11 ticks. A Mermaid flowchart loads
   by its documented module address and draws 2 nodes. The design's own example page also draws: three.js through its map, an
-  addon through the `three/addons/` prefix, and Chart.js. No row asks a CDN host for anything; every context counts those
-  requests, and the count is 0.
+  addon through the `three/addons/` prefix, and Chart.js. No row sends a CDN host anything. Every context routes those
+  requests, counting and cutting each one, and the count is 0. A route sees only a request that would leave the box, not
+  one the frame's policy refuses first. The first version listened for every request, and on one runner Chrome reported
+  the unlisted-version control's refused import there too. A planted fetch from a page with no policy is counted, and
+  the row goes red.
 - **Mermaid's defaults in the frame (the ruling's browser proofs).**
   - The import alone draws, and the live configuration reads layout `dagre`.
   - `initialize({ startOnLoad: true })` draws.
   - With `startOnLoad: false`, nothing is drawn until the page calls `run`, then the diagram draws. The window is three
     times what the import alone took, and at least 1.5 s.
-  - `theme: 'dark'` and `flowchart.curve: 'step'` are kept, with layout `dagre` beside them.
+  - `theme: 'dark'` and `flowchart.curve: 'step'` are kept, with layout `dagre` beside them. The row reads Mermaid's theme
+    on its own, so the browser files' theme guard does not take it for a console theme.
   - A page naming `elk` gets the build's own error, word for word: "The ELK layout is not part of this Mermaid build (elkjs is
     left out), so this diagram cannot be drawn." The frame goes on: a later task still runs.
 - **LIB.3.**
@@ -101,7 +106,8 @@ listed file's text.
     network is then cut and the console reloaded. The chart's chunk is answered by the worker (one response, from the
     worker, 200), and the chart draws.
   - A refused chunk: with the chunk's request aborted, the census says the `listed-failed` `load` sentence. With the refusal
-    lifted and the console reloaded, the census says the `listed` sentence and the chart draws.
+    lifted and the console reloaded, the census says the `listed` sentence and the chart draws. The census is read once a
+    sentence is drawn: on one loaded runner a read straight after the frame drew found none.
 
 ### Mutants
 
@@ -176,9 +182,10 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
 
 ## Where the build departs from the plan
 
-1. The docs scan's two `LIBRARY_HOMES` rows (Mermaid's module build and the reader library's manifest, each read only by
-   `libraryAssets.ts`) are in LIB.1's commit, not LIB.4's. LIB.1 is the commit that adds those imports, so no commit leaves
-   the scan red.
+1. The docs scan's two `LIBRARY_HOMES` rows (Mermaid's module build and the reader library's manifest) are in LIB.1's
+   commit, not LIB.4's. LIB.1 is the commit that adds those imports, so no commit leaves the scan red. The plan names
+   `libraryAssets.ts` as the home of both. The manifest's row still names it, but Mermaid's build is read in its own chunk's
+   module, `listed/listed-lib-mermaid.ts` (departure 18).
 2. The reader library's manifest is imported as text (`assets/assets.json?raw`) and parsed with `JSON.parse`. pwa's
    TypeScript configuration does not resolve JSON modules, and the manifest needs nothing more.
 3. The mutants were not run with the coordinator's mutation runner, which runs Python only. Each was made by hand with the
@@ -225,6 +232,14 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
     reads through a `blob:` URL, and a `.gltf` whose buffer is a `data:` URI. It loads GLTFLoader by a literal dynamic import
     of its address. The plan's control, an unlisted version, is kept. A second control holds the same built page to the base
     policy, which shows the directive is what matters.
+18. **LIB.4's config rows are not in this pull request (D-9382).** They landed alone first, in a config-only pull request:
+    the `listed-lib-` prefix constant, the one `globIgnores` pattern and the one cache-first rule, each inert while no
+    such chunk is built. `pwa/vite.config.ts` also holds the hermetic test settings, so the review judge reads it as a rules
+    file, and a pull request that changes one may change nothing else. So the chunk names do not come from a config
+    function that reads the listed-files table. Each listed file is read by a small module of its own under
+    `pwa/src/docs/mockup/listed/`, whose name starts with the prefix, and Vite names the chunk after that module, as the PDF
+    assets' chunk takes its name from `pdfAssets.ts`. The built cases prove that the prefix is on every listed chunk and on
+    no other. LIB-M6 and LIB-M14 were run again on the config's three rows and are red.
 
 ### Open item for a later wave
 
@@ -235,4 +250,7 @@ console's copy.
 
 ## Deviations found
 
-None. Both numbers issued to this wave are unused.
+- **D-9382**, defined in the plan's "Deviations found": LIB.4's config rows landed alone first, and the listed chunks are
+  named by their modules (departure 18).
+
+The second number issued to this wave is unused.

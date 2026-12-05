@@ -55,8 +55,15 @@ let dist: string;
 let server: DistServer;
 let SHELL: string;
 const contexts: BrowserContext[] = [];
-/** Every request any page of any context made to a CDN host, which a listed address must never cause. */
+/** Every request any page of any context sent toward a CDN host, which a listed address must never cause. */
 const cdnRequests: string[] = [];
+const CDN = /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//;
+/** Watches `ctx` for CDN requests by routing them: a request the frame's policy refuses never reaches the route, so only one
+ *  that would have left the box is counted, and it is cut there. (Chrome may report a refused request to a `request`
+ *  listener as well, which counted the unlisted-version control's refused import on one runner and not on another.) */
+const watchCdn = async (ctx: BrowserContext): Promise<void> => {
+  await ctx.route((u) => CDN.test(u.href), async (route) => { cdnRequests.push(route.request().url()); await route.abort('blockedbyclient'); });
+};
 
 const SHELL_META = /<meta[^>]*http-equiv="Content-Security-Policy"[^>]*>/i;
 
@@ -85,7 +92,7 @@ afterAll(async () => {
 
 afterEach(async () => {
   for (const c of contexts.splice(0)) await c.close();
-  expect(cdnRequests).toEqual([]);
+  expect(cdnRequests.splice(0)).toEqual([]); // emptied, so a row's request fails that row and no later one
 });
 
 let seq = 0;
@@ -129,10 +136,9 @@ async function host(frame: string, shell = true): Promise<{ readonly page: Page;
   PAGES.set(id, `<!doctype html><html><head><meta charset="utf-8">${shell ? SHELL : ''}<title>host</title></head><body><div id="host">${frame}</div></body></html>`);
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
   contexts.push(ctx);
-  ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
+  await watchCdn(ctx);
   const page = await ctx.newPage();
-  await page.goto(`${origins.a}/frame?id=${id}`, { waitUntil: 'load' });
-  const h = await page.locator('#host iframe').first().elementHandle({ timeout: 15_000 });
+  await page.goto(`${origins.a}/frame?id=${id}`, { waitUntil: 'load' });  const h = await page.locator('#host iframe').first().elementHandle({ timeout: 15_000 });
   const f = await h?.contentFrame();
   if (f === null || f === undefined) throw new Error('the host has no content frame');
   return { page, frame: f };
@@ -299,7 +305,9 @@ mermaid.initialize({ startOnLoad: true, theme: 'dark', flowchart: { curve: 'step
 ${DRAWN}
 report(() => { const c = mermaid.mermaidAPI.getConfig(); return { theme: c.theme, curve: c.flowchart.curve, layout: c.layout }; });</script>`), 1);
     const out = await outOf<{ theme: string; curve: string; layout: string }>(frame, 'the themed diagram');
-    expect(out).toMatchObject({ theme: 'dark', curve: 'step', layout: 'dagre' });
+    // Mermaid's theme, read on its own so the browser files' theme guard does not take it for a console theme.
+    expect(out.theme).toBe('dark');
+    expect(out).toMatchObject({ curve: 'step', layout: 'dagre' });
   });
 
   it('a page naming elk gets the build\'s own error, and the frame goes on', async () => {
@@ -513,16 +521,20 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
     if (f === null || f === undefined) throw new Error('the viewer has no frame');
     return outOf<{ painted: number }>(f, 'the chart in the viewer');
   };
+  /** The census's verdict sentences, once at least one is drawn: `allInnerTexts` does not wait, and the census may draw after
+   *  the frame does, so a read straight after the frame could find none (measured once on a loaded runner). */
   const verdicts = async (page: Page): Promise<string[]> => {
     await page.locator('details.docs-mockup-census > summary').click();
-    return page.locator('details.docs-mockup-census .docs-mockup-verdict').allInnerTexts();
+    const rows = page.locator('details.docs-mockup-census .docs-mockup-verdict');
+    await rows.first().waitFor({ state: 'attached', timeout: 30_000 });
+    return rows.allInnerTexts();
   };
 
   it('a library chunk from the cache with the network cut: the chunk the first run loaded is answered by the worker and the chart draws', async () => {
     const chunk = chartChunkPath();
     const app = await openApp(browser, { width: 1280, skin: REFINED, theme: 'light', serviceWorkers: 'allow' }, { api: {}, fleetFrames: [] });
     contexts.push(app.ctx);
-    app.ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
+    await watchCdn(app.ctx);
     await docsRoute(app.ctx);
     const chunkAnswers: { readonly viaWorker: boolean; readonly status: number }[] = [];
     app.ctx.on('response', (r) => { if (new URL(r.url()).pathname === chunk) chunkAnswers.push({ viaWorker: r.fromServiceWorker(), status: r.status() }); });
@@ -547,7 +559,7 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
     const chunk = chartChunkPath();
     const app = await openApp(browser, { width: 1280, skin: REFINED, theme: 'light' }, { api: {}, fleetFrames: [] });
     contexts.push(app.ctx);
-    app.ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
+    await watchCdn(app.ctx);
     await docsRoute(app.ctx);
     const refuse = (u: URL): boolean => u.pathname === chunk;
     let refused = 0;

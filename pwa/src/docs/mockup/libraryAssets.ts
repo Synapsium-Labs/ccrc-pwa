@@ -1,30 +1,32 @@
 // The listed libraries' bytes, as inert strings (interactive pages plan, wave LIB-1, Task LIB.1; design 2026-12-04 §3.3).
-// Ring L3 adapter: it reads texts and runs nothing. Each listed file is written once, as the literal argument of its own
-// `import()` with Vite's `?raw`, as `pwa/src/docs/reader/assets.ts` does, so each is its own lazily loaded chunk and only
-// the files a page names are loaded; no entry chunk reaches one (`pwa/test/mockup-libraries-built.test.ts`), and the service
-// worker does not precache them (`pwa/vite.config.ts`'s `globIgnores`; one cache-first rule keeps them once loaded).
+// Ring L3 adapter: it reads texts and runs nothing. Each listed file is read through its own small module under `./listed/`,
+// named in the literal argument of one `import()`, so each is its own lazily loaded chunk and only the files a page names
+// are loaded; no entry chunk reaches one (`pwa/test/mockup-libraries-built.test.ts`). The module's file name gives the chunk
+// its name, and every one starts with the one prefix `pwa/vite.config.ts` names (`listed-lib-`), as `pdfAssets.ts` names the
+// PDF assets' chunk: the service worker does not precache those chunks (its `globIgnores`), and one cache-first rule keeps
+// each once it has loaded. The config reads nothing from here, so it stands on its own.
 //
-// three.js, Chart.js and D3 do not export these build files through their packages' `exports`, so each is named by its
-// path under the project root's `node_modules` (the form `pwa/src/docs/pdf/pdfAssets.ts` uses for pdf.js's fonts). Mermaid's
-// module build and the reader library's manifest come through that library's `./assets/*` export, in this file only
-// (`pwa/test/docs-scans.test.ts`'s `LIBRARY_HOMES`).
+// three.js, Chart.js and D3 do not export these build files through their packages' `exports`, so each module names its file
+// by its path under the project root's `node_modules` (the form `pwa/src/docs/pdf/pdfAssets.ts` uses for pdf.js's fonts).
+// Mermaid's module build comes through the reader library's `./assets/*` export in `./listed/listed-lib-mermaid.ts`, and the
+// library's manifest in this file (`pwa/test/docs-scans.test.ts`'s `LIBRARY_HOMES`).
 import type { ListedFile } from './libraries';
 
 type RawText = Promise<{ readonly default: string }>;
 
 /** One literal `import()` per listed file, keyed by the row's `file`. */
 const LOADERS: Readonly<Record<string, () => RawText>> = {
-  'build/three.core.min.js': () => import('/node_modules/three/build/three.core.min.js?raw'),
-  'build/three.module.min.js': () => import('/node_modules/three/build/three.module.min.js?raw'),
-  'build/three.webgpu.min.js': () => import('/node_modules/three/build/three.webgpu.min.js?raw'),
-  'build/three.tsl.min.js': () => import('/node_modules/three/build/three.tsl.min.js?raw'),
-  'examples/jsm/controls/OrbitControls.js': () => import('/node_modules/three/examples/jsm/controls/OrbitControls.js?raw'),
-  'examples/jsm/loaders/GLTFLoader.js': () => import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js?raw'),
-  'examples/jsm/utils/BufferGeometryUtils.js': () => import('/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js?raw'),
-  'examples/jsm/utils/SkeletonUtils.js': () => import('/node_modules/three/examples/jsm/utils/SkeletonUtils.js?raw'),
-  'dist/chart.umd.min.js': () => import('/node_modules/chart.js/dist/chart.umd.min.js?raw'),
-  'dist/d3.min.js': () => import('/node_modules/d3/dist/d3.min.js?raw'),
-  'mermaid/mermaid.mjs': () => import('@synapsium-labs/pinax-lib/assets/mermaid/mermaid.mjs?raw'),
+  'build/three.core.min.js': () => import('./listed/listed-lib-three-core'),
+  'build/three.module.min.js': () => import('./listed/listed-lib-three-module'),
+  'build/three.webgpu.min.js': () => import('./listed/listed-lib-three-webgpu'),
+  'build/three.tsl.min.js': () => import('./listed/listed-lib-three-tsl'),
+  'examples/jsm/controls/OrbitControls.js': () => import('./listed/listed-lib-three-orbit-controls'),
+  'examples/jsm/loaders/GLTFLoader.js': () => import('./listed/listed-lib-three-gltf-loader'),
+  'examples/jsm/utils/BufferGeometryUtils.js': () => import('./listed/listed-lib-three-buffer-geometry-utils'),
+  'examples/jsm/utils/SkeletonUtils.js': () => import('./listed/listed-lib-three-skeleton-utils'),
+  'dist/chart.umd.min.js': () => import('./listed/listed-lib-chart'),
+  'dist/d3.min.js': () => import('./listed/listed-lib-d3'),
+  'mermaid/mermaid.mjs': () => import('./listed/listed-lib-mermaid'),
 };
 
 /** A listed file's text. Rejects when its chunk does not load (offline before it was ever cached, say), and for a row this

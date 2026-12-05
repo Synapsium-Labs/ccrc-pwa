@@ -10,17 +10,13 @@ import path from 'node:path';
 import { compressAssets } from './build/compressAssets.js';
 import { REACT_SINGLETON } from './vite.react-singleton.js';
 import { PDF_ASSETS_INCLUDE } from './vite.pdf-assets.js';
-import { LISTED_FILES } from './src/docs/mockup/libraries.js';
 
-// The listed libraries' chunks (interactive pages plan, LIB-1, Task LIB.4; design 2026-12-04 §3.3 "Offline"). Each listed
-// file is its own lazy chunk (`src/docs/mockup/libraryAssets.ts`), named with one prefix so the service worker's two rules
-// below name exactly these chunks and no other asset: they are not precached (an install does not grow by megabytes it may
-// never use), and once loaded they are answered cache first under their hashed names. The table is the one definition of
-// which files are listed. Pinned by test/mockup-libraries-built.test.ts.
+// The listed libraries' chunks (interactive pages design 2026-12-04 §3.3 "Offline"). Each listed library file is a lazy
+// chunk of its own whose name starts with this prefix, because the module that reads it is named so, as the PDF assets'
+// chunk takes its name from its module. The service worker's two rules below name exactly these chunks and no other asset:
+// they are not precached (an install does not grow by megabytes it may never use), and once loaded they are answered cache
+// first under their hashed names. With no such chunk in the build, both rules match nothing.
 const LISTED_CHUNK_PREFIX = 'listed-lib-';
-const LISTED_SUFFIXES = LISTED_FILES.map((f) => `/${f.file}?raw`);
-const isListedChunk = (moduleIds: readonly string[]): boolean =>
-  moduleIds.length > 0 && moduleIds.every((id) => LISTED_SUFFIXES.some((s) => id.endsWith(s)));
 
 // The worker bundle resolves `decode-named-character-reference` (reached through
 // remark-gfm and micromark) to its plain `index.js`, never its `browser` entry,
@@ -205,8 +201,8 @@ export default defineConfig({
         // 4.4 MB, also over that ceiling. They load on demand, only when a PDF page opens, so they are not precached.
         // The draft review page is not precached either: an installed client would then answer `/review` from a cached
         // copy that carries none of the page's response headers (X3 R2.1; test/review-built.test.ts).
-        // The listed libraries' chunks are not precached either (LIB.4): they load only for a page that names one, and the
-        // runtime rule below keeps each once it has loaded.
+        // The listed libraries' chunks are not precached either: they load only for a page that names one, and the runtime
+        // rule below keeps each once it has loaded.
         globIgnores: ['**/mermaid.frame-*.js', `**/${LISTED_CHUNK_PREFIX}*.js`, '**/pdfAssets-*.js', 'review.html'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: swDenylist(process.env['CCRC_SW_DENYLIST']),
@@ -242,12 +238,6 @@ export default defineConfig({
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         review: fileURLToPath(new URL('./review.html', import.meta.url)),
-      },
-      // A listed library's chunk takes the one prefix the service worker's rules name (LIB.4, above); every other chunk keeps
-      // the default name.
-      output: {
-        chunkFileNames: (chunk) => (isListedChunk(chunk.moduleIds)
-          ? `assets/${LISTED_CHUNK_PREFIX}[name]-[hash].js` : 'assets/[name]-[hash].js'),
       },
     },
   },
