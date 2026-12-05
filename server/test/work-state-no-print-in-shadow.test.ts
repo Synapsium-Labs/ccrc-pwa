@@ -129,4 +129,34 @@ describe.each(['child', 'plain'] as const)('shadow prints nothing: on a %s regis
       expect(out.includes(PREFIX) && out.includes(GOAL), `${source} on a ${v} row`).toBe(expectPrint);
     }
   });
+
+  // The cost measure (plan Task 12; CCRC_PERF=1 only, as every wall-clock case): SessionStart `compact` with the word
+  // unlisted (main's path: the slot is never asked), with the row shadow and with it live, and `startup` with and without
+  // the word, which must not ask at all. It prints the medians for the task note and asserts no wall-clock budget.
+  it.runIf(process.env['CCRC_PERF'] === '1')('the cost: compact unlisted, shadow and live, and startup, medians of 15 runs', async () => {
+    await store();
+    // The modes interleave round by round, so a box whose load drifts during the run moves every mode alike.
+    const modes = {
+      compactUnlisted: { source: 'compact', listed: false, live: false }, startupUnlisted: { source: 'startup', listed: false, live: false },
+      compactShadow: { source: 'compact', listed: true, live: false }, startupListed: { source: 'startup', listed: true, live: false },
+      compactLive: { source: 'compact', listed: true, live: true },
+    } as const;
+    const times: Record<keyof typeof modes, number[]> = { compactUnlisted: [], startupUnlisted: [], compactShadow: [], startupListed: [], compactLive: [] };
+    for (let round = 0; round < 16; round++) {
+      for (const [name, m] of Object.entries(modes) as [keyof typeof modes, (typeof modes)[keyof typeof modes]][]) {
+        writeCaps(m.listed ? SERVER_CAPS : SERVER_CAPS.filter((w) => w !== WORD));
+        coord.setLaneArm('work-state', m.live ? 'live' : 'shadow', round + 1);
+        const s = process.hrtime.bigint();
+        await hook(m.source);
+        if (round > 0) times[name].push(Number(process.hrtime.bigint() - s) / 1e6);   // round 0 is a warm-up, discarded
+      }
+    }
+    const median = (t: number[]): number => [...t].sort((a, b) => a - b)[7]!;
+    const [compactUnlisted, startupUnlisted, compactShadow, startupListed, compactLive] = [times.compactUnlisted, times.startupUnlisted,
+      times.compactShadow, times.startupListed, times.compactLive].map(median) as [number, number, number, number, number];
+    writeCaps(SERVER_CAPS);
+    process.stderr.write(`work-state cost (${v} row, ms, median of 15): compact unlisted ${compactUnlisted.toFixed(1)}, shadow `
+      + `${compactShadow.toFixed(1)}, live ${compactLive.toFixed(1)}; startup unlisted ${startupUnlisted.toFixed(1)}, listed ${startupListed.toFixed(1)}\n`);
+    expect(await hook('startup')).not.toContain(PREFIX);
+  }, 300_000);
 });
