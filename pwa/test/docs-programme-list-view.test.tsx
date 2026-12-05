@@ -6,13 +6,18 @@
 //
 // Mutation table (each break, alone; the red cases are recorded in the build's note):
 //   W98-M10 the screen's programme redirect carries no fallback marker (`others` left off): "row 6 ... one replace" and "row 9"
-//   W98-M11 `DocsScreen` draws the list for `notes-no-ledger`: "a folder with notes and no ledger"
-//   W98-M18 the read slot ignores its carried list (the returned state is `loading` while a new read is out): the three cases of
-//           "a refresh keeps the list on screen"
+//   W98-M11 `DocsScreen` reads and draws the list for any non-null answer of `programmePageOf` (the slug from the path, and the draw
+//           condition `programmePage !== null`): the four directory pages of "the directory pages that stay today's" and the bar's
+//           answer for a notes-only folder. The draw condition's half alone reds nothing (redundant with the slug's, not proven)
+//   W98-M18 the read slot ignores its carried list (the returned state is `loading` while a new read is out): four cases of
+//           "a refresh keeps the list on screen" and the newer-ok case of "the carry's order"
+//   W98-M21 the carry's order check deleted (every settled answer moves its programme's carry): both cases of "the carry's order"
+//   W98-M22 one carry for the whole slot (a settled answer clears every other programme's): "a programme visited again keeps its
+//           own carry"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DocsProgrammeEntry, DocsProgrammeOk } from '../../shared/docs';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import type { DocsPageLocation, DocsProgrammeEntry, DocsProgrammeOk } from '../../shared/docs';
 import type { DocsSettingsResponse } from '../../shared/docsTracker';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import type {
@@ -20,6 +25,7 @@ import type {
 } from '../src/docs/failures';
 import { DOCS_VIEW_TEXT, fillSentence } from '../src/docs/docsText';
 import { PROGRAMME_LIST_TEXT, PROGRAMME_NO_ROUTE_SENTENCE, programmeArmSentence, type ProgrammePage } from '../src/docs/programmeList';
+import { useProgrammeRead } from '../src/docs/useProgrammeRead';
 import { clearAuthLost } from '../src/lib/auth';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
@@ -644,6 +650,9 @@ describe('a refresh keeps the list on screen (F2: the read slot carries the list
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(document.querySelector('.docs-row')).toBeNull();
     expect(loadingLine()).not.toBeNull();
+    await act(async () => { w.reads.at(-1)!.resolve(answerOk(listOk({ count: 5, listed: 5 }))); });
+    await waitFor(() => expect(countLine()).toBe('5 documents · 1 key'));
+    expect(loadingLine()).toBeNull();
   });
 
   it('another programme shows the loading line, never the first programme\'s rows', async () => {
@@ -659,6 +668,76 @@ describe('a refresh keeps the list on screen (F2: the read slot carries the list
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(document.querySelector('.docs-row')).toBeNull();
     expect(loadingLine()).not.toBeNull();
+  });
+
+  it('a programme visited again keeps its own carry: A, then B, back to A, and a new listing at A keeps A\'s rows', async () => {
+    const w = holding(['slug-a.md', 'slug-b.md']);
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    await act(async () => { navigate('/docs/demo/programs/slug-b/'); });
+    await waitFor(() => expect(w.reads).toHaveLength(2));
+    await act(async () => { w.reads[1]!.resolve(answerOk(listOk({ slug: 'slug-b', count: 2, listed: 2 }))); });
+    await waitFor(() => expect(heading().textContent).toBe('Slug b'));
+    await act(async () => { navigate(LIST); });
+    await waitFor(() => expect(heading().textContent).toBe('Slug a'));
+    const row = rowOf('b');
+    // The listing is asked again (the refresh the visit owes lands): A's new read is out, and A's own list stays drawn.
+    await act(async () => { w.land(); });
+    await waitFor(() => expect(w.reads).toHaveLength(3));
+    await tick();
+    expect(loadingLine()).toBeNull();
+    expect(heading().textContent).toBe('Slug a');
+    expect(countLine()).toBe('4 documents · 1 key');
+    expect(rowOf('b')).toBe(row);
+    await act(async () => { w.reads[2]!.resolve(answerOk(listOk({ count: 5, listed: 5 }))); });
+    await waitFor(() => expect(countLine()).toBe('5 documents · 1 key'));
+  });
+});
+
+/** The slot alone, under a tree key the case moves: each key is a new read of `slug-a` at the default view. */
+const SLOT_PAGE = {
+  kind: 'path', project: 'demo', section: 'programs', path: 'slug-a/', dirSlash: true, ref: null, at: null,
+  view: 'effective', frame: 'inline',
+} as const satisfies DocsPageLocation;
+function slot() {
+  const reads: Gate<DocsProgrammeAnswer>[] = [];
+  const programme = vi.fn<DocsProgrammeLoader['programme']>(() => { const g = gate<DocsProgrammeAnswer>(); reads.push(g); return g.promise; });
+  const hook = renderHook(({ tk }: { tk: string }) => useProgrammeRead(SLOT_PAGE, 'slug-a', { programme }, tk), { initialProps: { tk: 't1' } });
+  const count = (): number | string => { const s = hook.result.current.state; return s?.s === 'ok' ? s.answer.count : s?.s ?? 'none'; };
+  return { reads, hook, count };
+}
+
+describe('the carry\'s order: an older read that answers after a newer one moves nothing (fix round 2, G1 and G2)', () => {
+  it('after a newer ok answer: the newer list is carried under the read that follows, never the older one', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(answerOk(listOk({ count: 5, listed: 5 }))); });
+    expect(count()).toBe(5);
+    await act(async () => { reads[0]!.resolve(answerOk()); });
+    expect(count()).toBe(5);
+    hook.rerender({ tk: 't3' });
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(count()).toBe(5);
+  });
+
+  it('after a newer failure: a re-read of it shows the loading line, never the older list', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(failure('git-failed')); });
+    expect(count()).toBe('failed');
+    await act(async () => { reads[0]!.resolve(answerOk()); });
+    expect(count()).toBe('failed');
+    act(() => { hook.result.current.retry(); });
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(count()).toBe('loading');
+    await act(async () => { reads[2]!.resolve(answerOk(listOk({ count: 6, listed: 6 }))); });
+    expect(count()).toBe(6);
   });
 });
 

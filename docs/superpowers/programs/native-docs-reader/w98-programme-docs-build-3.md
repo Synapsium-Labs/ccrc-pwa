@@ -170,14 +170,15 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
     sideways (each asserted at 0).
 - **F3, the plan policy control is back.** See task 3.0 above: the row is restored, the sentence corrected, and build
   2's W96-M28 reds 2 of 127 with it, so build 2's note stands.
-- **F2, a refresh no longer blanks the list on screen.** `useProgrammeRead` keeps the newest ok answer of a programme
-  (project, slug and ref) and draws it while a new read of the same programme is out; the new answer, ok or not,
-  replaces it. The rows stay mounted, so focus stays where it was. A change of project, programme or ref still shows the
-  loading line and never another programme's rows. A not-ok answer ends the carry, so a failure on screen is never
-  replaced by the old list under the read that follows. Only the newest request's answer moves the carry, so a late
-  answer of an older read cannot overwrite a newer one. The second read is unchanged: a new listing is still a new read.
-  The limit the review named, an answer filed under a key a refresh already replaced and so never shown, is gone: that
-  answer now feeds the carry, and a case shows it drawn while the new read is out. Five cases in
+- **F2, a refresh no longer blanks the list on screen.** `useProgrammeRead` carries a programme's list (project, slug
+  and ref) and draws it while a new read of the same programme is out; the new answer, ok or not, replaces it. The rows
+  stay mounted, so focus stays where it was. A change of project, programme or ref still shows the loading line and
+  never another programme's rows. As fix round 2 corrected (below), each programme's carry is the answer of its newest
+  settled request, kept with that request's order whether it was ok or not, so a failure on screen is replaced by the
+  loading line under the read that follows, and an older read's late answer never moves the carry, whatever the newer
+  answer was. The second read is unchanged: a new listing is still a new read. The limit review 5010 named, an answer
+  filed under a key a refresh already replaced and so never shown, is gone: that answer now feeds the carry, and a case
+  shows it drawn while the new read is out. Five cases in
   `docs-programme-list-view`: the list stays drawn and its focused row keeps focus across a refresh (a MutationObserver
   sees no loading line at any moment); a new failure replaces the carried list and the old list is not drawn again; the
   dead-key answer is drawn; another ref, and another programme, each show the loading line and never the first rows.
@@ -201,6 +202,34 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
 - **The palettes.** This note and the pull request body say "light and Phosphor, 2 of 12 palettes", which is what the
   browser file measures.
 
+## Fix round 2 (review 5028, ruled 2026-12-05)
+
+- **G1, an older read's late answer could bring back the carry after a newer read failed.** At fix round 1's tip a
+  not-ok answer kept no order: it cleared the carry, or recorded nothing when none was held, so an older read's ok answer
+  landing afterwards became the carry again, and Retry or the automatic re-read drew that old list where the loading
+  line belongs. The carry now keeps, for each programme, the order of its newest settled request whatever its answer
+  was, and that answer only when it was ok. An older answer moves nothing after a newer one has settled, ok or not. The
+  hook's header and its `retry` contract, and the F2 sentences above, are true in both orders of arrival; no limit line
+  is taken.
+- **G2, the order check had no red case.** Two cases, "the carry's order: an older read that answers after a newer one
+  moves nothing", run the slot alone under a tree key the case moves: once with the newer answer ok (a third read is out
+  and the newer list is carried, never the older), once with the newer answer failed and Retry out (the loading line,
+  never the older list; then the new answer). The second is the order review 5028 measured. Row W98-M21.
+- **A-a, one carry per programme.** The carry was one slot for the whole hook, so after a visit to another programme a
+  new listing at the first blanked its list. It is now per programme (a map keyed by project, slug and ref, the choice
+  between the two the ruling offered), so a list is still never drawn under another address. A case through the screen:
+  A, then B, back to A, and the refresh that lands keeps A's rows (the same element) while A's new read is out. Row
+  W98-M22.
+- **A-b.** The plan's Task 3.3 rows state M11's exact mutant and the redundant half, and gain M18, M21 and M22; its Task
+  3.4 rows gain M19 and M20. The view test's header drops the old M11 wording.
+- **A-c.** The case "another ref shows the loading line, never the first ref's rows; its answer replaces it" now
+  resolves the second read and asserts the new list in place of the loading line.
+- **A-d, what M18's reds measure.** Under W98-M18 the case "a new failure replaces the carried list ..." goes red at its
+  setup (the heading is not drawn while read 2 is out), not at the property in its name; that property is pinned by
+  M18's second mutant, a not-ok answer that keeps the earlier carry (1 red).
+- **A-e.** Row W98-M11 reads 5 of 55 at fix round 1's tip, as review 5028 measured, and 5 of 58 at this round's tip,
+  the same five cases.
+
 ## Mutation rows
 
 Each row was measured red with its mutant in place and green once the mutant was removed. The counts are the cases
@@ -218,13 +247,15 @@ that went red.
 | W98-M8 | `programmeRedirect` ignores `reached` | `docs-programme-list` 1 |
 | W98-M9 | on the page, a record focuses the recorded row | `docs-programme-list` 1 |
 | W98-M10 | the screen's programme redirect carries no `others`, so it is not marked as a fallback | `docs-programme-list-view` 2 (rows 6 and 9: the landing page redirects again) |
-| W98-M11 | `DocsScreen` reads and draws the list for any non-null answer of `programmePageOf`: `programmeSlug` taken from the page's path whenever the answer is not null, and the draw condition `programmePage !== null` | `docs-programme-list-view` 5 of 50 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder), as review 5010 measured. The build first wrote 7, with "two that follow from them"; those two did not red. The draw condition's half alone reds nothing: `programmeSlug` already decides that no read is asked, so that half is redundant with the slug's, not proven. |
+| W98-M11 | `DocsScreen` reads and draws the list for any non-null answer of `programmePageOf`: `programmeSlug` taken from the page's path whenever the answer is not null, and the draw condition `programmePage !== null` | `docs-programme-list-view` 5 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder): 5 of 50 at the build's tip as review 5010 measured, 5 of 55 at fix round 1's tip as review 5028 measured, 5 of 58 at fix round 2's tip. The build first wrote 7, with "two that follow from them"; those two did not red. The draw condition's half alone reds nothing: `programmeSlug` already decides that no read is asked, so that half is redundant with the slug's, not proven. |
 | W98-M12 | `DocsPageLink` calls `beforeFollow` after the follow, so the record lands on the new entry | `docs-drawer-programme` 3 (Previous focuses the row; the record is on the entry left; on the page, Back focuses the heading) |
 | W98-M13 | `drawerTitle` ignores the answer | `docs-drawer-programme` 11 (the three name cases, and the eight that find the list's dialog by the programme's name) |
 | W98-M17 | `onProgrammePage` is called only when the answer changes, not the address | `docs-programme-list-view` 1 (a move to another ref and back, each with the same answer, reaches the asker with each address) |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
 | W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 2, as review 5010 measured: the case that the list's files are C9, and the live scan "no C5 file of server/src or pwa/src imports, names or calls the Docs reader's ledger list", because the pure file names `DocsProgramme*` identifiers. The build first wrote 1. |
-| W98-M18 | `useProgrammeRead` returns no carry: a loading or absent entry reads `{ s: 'loading' }` whatever was last drawn (fix round 1, F2) | `docs-programme-list-view` 3 of 55 (the list stays drawn across a refresh; a new failure replaces it; the dead-key answer is drawn). A second mutant, a not-ok answer that does not end the carry, reds 1 (the new failure case). |
+| W98-M18 | `useProgrammeRead` returns no carry: a loading or absent entry reads `{ s: 'loading' }` whatever was last drawn (fix round 1, F2) | `docs-programme-list-view` 3 of 55 at fix round 1's tip (the list stays drawn across a refresh; a new failure replaces it; the dead-key answer is drawn); 5 of 58 at fix round 2's tip (those three, the programme visited again, and the newer-ok order case). One of the reds, the new failure case, is red at its setup; the property in its name is pinned by the second mutant, a not-ok answer that keeps the earlier carry, which reds 1 (that case), at both tips. |
+| W98-M21 | the carry's order check deleted: every settled answer moves its programme's carry (fix round 2, G2) | `docs-programme-list-view` 2 of 58 (both cases of the carry's order: the newer ok, and the newer failure with Retry out); `docs-drawer-programme` stays 16 of 16 |
+| W98-M22 | one carry for the whole slot: a settled answer clears every other programme's carry (fix round 2, A-a) | `docs-programme-list-view` 1 of 58 (a programme visited again keeps its own carry); `docs-drawer-programme` stays 16 of 16 |
 | W98-M19 | `DocsDrawer`'s title argument drops the address check (`programmePage?.answer ?? null`), for the run only (fix round 1, A3) | `docs-drawer-programme` 1 of 16 (the bar never names the programme it left) |
-| W98-M20 | `ProgrammeListView`'s focus effect drops `\|\| decidedFor.current === arrival` (fix round 1, A4) | `docs-drawer-programme` 1 of 16 (focus is placed once per arrival); `docs-programme-list-view` stays 55 of 55 |
+| W98-M20 | `ProgrammeListView`'s focus effect drops `\|\| decidedFor.current === arrival` (fix round 1, A4) | `docs-drawer-programme` 1 of 16 (focus is placed once per arrival); `docs-programme-list-view` stays 55 of 55 (at fix round 1's tip) |

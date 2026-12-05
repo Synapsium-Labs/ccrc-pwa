@@ -991,6 +991,9 @@ W98-M8 (`programmeRedirect` ignores `reached`), W98-M9 (the page focuses the rec
   `DocsNotOk`; `retry()`. An auto-class word reads once more after its wait, as the tree does. *Fix round 1
   (2026-12-04, review 5010 F2):* a new tree answer for the same project, slug and ref keeps the last ok list drawn while
   its read is out, and the new answer replaces it; a change of project, slug or ref still shows the loading line.
+  *Fix round 2 (2026-12-05, review 5028 G1 and A-a):* the carry is per programme, and holds the order of that
+  programme's newest settled request whether its answer was ok or not, so an older read's late answer moves nothing and
+  a programme visited again keeps its own list.
 - `ProgrammeListView({ page, programme, read, surface, onRedirect, refresh })`: draws, in order, the list's heading
   (`h1`, the programme's name; the word above it per the plan-ready ruling), the count line and its notes, then each group
   as an `h2` and a list of rows: a `DocLinkRow` per `link` row, a `docs-row docs-row-off` `div` with its note per `off`
@@ -1013,7 +1016,12 @@ W98-M8 (`programmeRedirect` ignores `reached`), W98-M9 (the page focuses the rec
 - [ ] **Step 3: Commit** `feat(docs): the programme list on the Docs page and in the drawer (W98 3.3)`.
 
 **Mutation rows:** W98-M10 (the view's redirect written with no fallback note: the landing page redirects again),
-W98-M11 (`DocsScreen` draws the list for `notes-no-ledger`).
+W98-M11 (as built: `DocsScreen` reads and draws the list for any non-null answer of `programmePageOf`, with
+`programmeSlug` taken from the page's path whenever the answer is not null and the draw condition `programmePage !==
+null`; the draw condition's half alone reds nothing, so it is redundant with the slug's, not proven), W98-M18 (fix round
+1: the read slot returns no carry, so a new read blanks the list), W98-M21 (fix round 2: the carry's order check
+deleted, so an older read's late answer moves the carry), W98-M22 (fix round 2: one carry for the whole slot, so a
+programme visited again loses its own). Measured counts are in the build's note.
 
 ### Task 3.4: The bar's name and the focus record
 
@@ -1036,7 +1044,8 @@ new `pwa/test/docs-drawer-programme.test.tsx`.
 
 **Mutation rows:** W98-M12 (the record written after the follow, onto the new entry), W98-M13 (`drawerTitle` ignores the
 answer), W98-M17 (`onProgrammePage` called only when the answer changes, not the address: added in the build, with the
-keying fix).
+keying fix), W98-M19 (fix round 1: the drawer's title drops the address check, so a render after a move names the
+programme left), W98-M20 (fix round 1: the list's focus effect drops its once-per-arrival check).
 
 ### Task 3.5: The browser run at 1280, 900 and 390 px
 

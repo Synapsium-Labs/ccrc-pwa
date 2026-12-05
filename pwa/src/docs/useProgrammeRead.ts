@@ -4,9 +4,12 @@
 // loader with no `programme` member asks nothing and the slot is `null`: the screen then draws today's directory page.
 //
 // THE CARRY. A new tree answer for the SAME (project, slug, ref) is a new read, but the list already on screen stays drawn while it
-// is out (`lastOk`: the newest ok answer of that programme, whichever key filed it), and the new answer, ok or not, replaces it, so
-// the rows stay mounted and focus stays where it was. A change of project, programme or ref shows the loading line, never another
-// programme's rows; a failure on screen is not carried back over by a later read.
+// is out, and the new answer, ok or not, replaces it, so the rows stay mounted and focus stays where it was. Each programme has its
+// own carry (`carries`, by (project, slug, ref)): the answer of the newest request of that programme that has settled, whichever key
+// filed it, and nothing when that answer was not ok. An answer of an older request never moves it, whatever the newer answer was,
+// so an older list never comes back over a newer list or a newer failure, and a failure on screen is replaced by the loading line
+// under the read that follows. A change of project, programme or ref shows the loading line, never another
+// programme's rows; a programme visited again keeps its own carry, whatever was read in between.
 //
 // An auto-class word (`docsRetryPlan`'s `auto`) is read once more after its wait, once per key and visit, as the tree's is
 // (`useDocsVisit`); the second failure stays and shows Retry. The slot machinery (entries keyed by the read, one ask per key, a
@@ -43,8 +46,8 @@ function readKey(page: PathPage, slug: string, treeKey: string): string {
   return [readBase(page.project, slug, page.ref), treeKey].join(NUL);
 }
 
-/** The newest ok answer of one programme (`base`), and the order of the request that asked it. */
-interface Carried { readonly base: string; readonly seq: number; readonly answer: DocsProgrammeOk }
+/** One programme's carry: the order of its newest settled request, and that request's answer when it was ok (else `null`). */
+interface Carried { readonly seq: number; readonly answer: DocsProgrammeOk | null }
 
 export function useProgrammeRead(
   page: PathPage | null, slug: string | null, loaders: Partial<DocsProgrammeLoader>, treeKey: string,
@@ -57,7 +60,7 @@ export function useProgrammeRead(
   const retried = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const alive = useRef(false);
-  const lastOk = useRef<Carried | null>(null);
+  const carries = useRef(new Map<string, Carried>());
   const seqs = useRef(0);
 
   /** The key of what is asked now, or null when nothing is. */
@@ -80,13 +83,11 @@ export function useProgrammeRead(
     const settle = (state: ProgrammeReadState): void => {
       inflight.current.delete(key);
       entries.current.set(key, state);
-      // The carry follows the newest request's answer, whether or not its key is still current: an ok answer is the list a later
-      // read keeps on screen; a not-ok answer of the same programme is what is on screen then, so it ends the carry.
-      const held = lastOk.current;
-      if (held === null || seq > held.seq) {
-        if (state.s === 'ok') lastOk.current = { base, seq, answer: state.answer };
-        else if (held !== null && held.base === base) lastOk.current = null;
-      }
+      // The programme's carry follows its newest settled request, whether or not that request's key is still current: an ok answer is
+      // the list a later read keeps on screen; a not-ok answer is what is on screen then, so it carries nothing. Its order is kept
+      // either way, so an older request that answers later moves nothing.
+      const held = carries.current.get(base);
+      if (held === undefined || seq > held.seq) carries.current.set(base, { seq, answer: state.s === 'ok' ? state.answer : null });
       if (state.s === 'failed' && !retried.current.has(key)) {
         const plan = docsRetryPlan(state.body);
         if (plan.kind === 'auto') {
@@ -144,13 +145,12 @@ export function useProgrammeRead(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `fetchNow` reads the latest inputs through its ref
   }, [key, held]);
 
-  // The same programme's last ok list stays drawn while a new read of it is out (or not yet started); any other programme shows loading.
+  // This programme's carried list stays drawn while a new read of it is out (or not yet started); with none, the loading line.
   const entry = key === null ? undefined : entries.current.get(key);
-  const carry = lastOk.current;
-  const carried = page !== null && slug !== null && carry !== null && carry.base === readBase(page.project, slug, page.ref) ? carry : null;
+  const carried = page === null || slug === null ? null : carries.current.get(readBase(page.project, slug, page.ref))?.answer ?? null;
   const state: ProgrammeReadState | null = key === null ? null
     : entry !== undefined && entry.s !== 'loading' ? entry
-      : carried !== null ? { s: 'ok', answer: carried.answer } : { s: 'loading' };
+      : carried !== null ? { s: 'ok', answer: carried } : { s: 'loading' };
   return {
     state,
     retry: () => {
