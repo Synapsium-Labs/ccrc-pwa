@@ -49,8 +49,9 @@ and the boundaries that do not move.
 
 ### 1.1 What you decided
 
-Your own words on record are the two sentences of 2026-12-03 and your answer of 2026-12-05 to this design's three
-questions. On 2026-12-04 you chose an option as it was put to you;
+Your own words on record are the two sentences of 2026-12-03. Your answer of 2026-12-05 to this design's three
+questions is the option you picked, in the option's own words, not words you wrote (amended 2026-12-05; plan wave 100,
+review 5's C1). On 2026-12-04 you chose an option as it was put to you;
 the wording below is quoted from the programme coordinator's brief for this wave, which records it, and is not your
 words. The brief does not name the option; "option C" is the name the coordinator's rulings on this design give it,
 and this design uses that name.
@@ -429,7 +430,7 @@ bound.
 | One page | At most 256 KiB and 1 000 keys. The 256 KiB counts keys: a page's size is the UTF-8 bytes of its keys and of its values' JSON texts together |
 | One project | At most 4 MiB, outside folders counted together as one |
 | The whole box | At most 64 MiB |
-| Rate | Saves are coalesced before anything counts them. The frame's helper, and the `localStorage` face through it, keeps the latest state of each key and posts what changed at most once every 500 ms (a flush), one message per changed key, a removal counting as one just as a new value does. So one flush carries at most 2 000 messages: removals of the at most 1 000 keys the page holds, and at most 1 000 keys set, since a set past the page's 1 000 keys is refused `page-full` in the frame and never posted. The port worker counts messages over a sliding 500 ms window and refuses `too-fast` past 4 000: room for two whole flushes inside one window, because flushes posted 500 ms apart arrived as little as 432 ms apart (measured by the third review); 2 × (1 000 + 1 000) = 4 000. A page using the helper meets it only if three of its flushes arrive within one window, that is, only when delivery of its posts is held back by more than a window; a page that posts on the port itself can meet it at will. `memoryWire.ts` owns that verdict. The console then coalesces again and sends at most one batch per 500 ms, a part of a cut set counting as one (the row above) |
+| Rate | Saves are coalesced before anything counts them. The frame's helper, and the `localStorage` face through it, keeps the latest state of each key and posts what changed at most once every 500 ms (a flush), one message per changed key, a removal counting as one just as a new value does. So one flush carries at most 2 000 messages: removals of the at most 1 000 keys the page holds, and at most 1 000 keys set, since a set past the page's 1 000 keys is refused `page-full` in the frame and never posted. The port worker counts messages over a sliding 500 ms window and refuses `too-fast` past 4 000: room for two whole flushes inside one window, because flushes posted 500 ms apart arrived as little as 432 ms apart (measured by the third review); 2 × (1 000 + 1 000) = 4 000. A page using the helper meets it only if three of its flushes arrive within one window, that is, only when delivery of its posts is held back by more than a window; a page that posts on the port itself can meet it at will. `memoryWire.ts` owns that verdict. The console then coalesces again and sends at most one batch per 500 ms, a part of a cut set counting as one (the "One write request" row; amended 2026-12-05, plan wave 100, review 5's C5) |
 | A value that looks like a password or key | Refused `looks-secret`, as the Docs settings door refuses one: the console's answer mask would alter it on the way back, and a page has no business keeping one |
 
 **What the page is told at a limit.** `why` is one of a closed set, each with the sentence the console shows under the
@@ -892,21 +893,22 @@ the helper's powers, and the worker's checks, the parser, the limits and the con
 
 ### 7.3 Departures from approved designs and rulings
 
-Each row is a sentence of an approved design or a ruling this departs from, and what is done instead. A later plan
-numbers them.
+Each row is a sentence of an approved design or a ruling this departs from, and what is done instead. The plan
+(`docs/superpowers/plans/2026-12-05-docs-interactive-pages.md`) numbers them D-9366 to D-9375 in the table's order, and
+each row says its number in a dated clause (amended 2026-12-05; plan wave 100).
 
 | Approved row | It said | Instead |
 |---|---|---|
-| The decision of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your choice of option C on 2026-12-04, with its "approved libraries". The widening half is departed from as you chose on 2026-12-05 (Q3): `connect-src data: blob:` on three.js pages only, by its own builder, `MOCKUP_CSP` itself unchanged |
-| Base spec §5.6.1 | "No message channel in either direction. The parent never calls `postMessage` and never listens for `message`." | One port, owned by two files, carrying only `ready` and `save` in, `saved` and `refused` out; the parent calls `postMessage` once per mount, the `hello` (§7.2). Still no window listener |
-| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. It stops being true on three.js pages, as you chose (Q3), and those comments are corrected in the same wave |
-| Rich-docs A1 | The base rule "stays for `MockupFrame`" | It stays for every frame except a scripted walls frame, which receives the memory port |
-| Rich-docs A2b and M8.10 | No `postMessage(`, `MessageChannel` or `.onmessage` in `pwa/src/docs` | Allowed in `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts` only, with a planted control elsewhere still red. The window-listener half is unchanged |
-| Completion design spec, Figure 2's caption, W6 paragraph and Frame row | "mockups have no parent message channel"; "no MessageChannel or window-message listener" | The memory port in a scripted walls frame; still no window listener, and still not the reader's channel |
-| Completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; no second "protocol parser" | The memory port and its parser; still no window listener |
-| HTML artifacts spec §1.3 | "Frame and console: No message channel" and "`MOCKUP_CSP` unchanged" | The walls frame gains the memory port; `MOCKUP_CSP` is unchanged |
-| Parity spec §4.8, recording your ruling of 2026-11-19 on C3 | "C3 is ruled: the artifact tier runs them on its own site, and the mockup policy and budgets stay as they are." | The page's own budgets stay exactly as that ruling left them: 64 assets, 5 MiB, a 2 MiB page. The frame's internal size limit, `MOCKUP_MAX_SRCDOC_CHARS`, grows only to carry the listed libraries and the remembered values, with their own terms in its derivation, and only if wave LIB's render check at the worst case passes; if it does not, the limit stays (§3.3). The 2026-12-03 request needs it; the coordinator decided that, under Agreed. The policy changes for three.js pages only, as you chose (Q3) |
-| Browser test "no parent messages" | `parent.postMessage` changes nothing | Still true and still tested; a new case proves a save on the port lands, and one sent with `parent.postMessage` does not |
+| The decision of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your choice of option C on 2026-12-04, with its "approved libraries". The widening half is departed from as you chose on 2026-12-05 (Q3): `connect-src data: blob:` on three.js pages only, by its own builder, `MOCKUP_CSP` itself unchanged. Numbered D-9366 (2026-12-05, plan wave 100) |
+| Base spec §5.6.1 | "No message channel in either direction. The parent never calls `postMessage` and never listens for `message`." | One port, owned by two files, carrying only `ready` and `save` in, `saved` and `refused` out; the parent calls `postMessage` once per mount, the `hello` (§7.2). Still no window listener. Numbered D-9367 (2026-12-05, plan wave 100) |
+| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. It stops being true on three.js pages, as you chose (Q3), and those comments are corrected in the same wave. Numbered D-9368 (2026-12-05, plan wave 100) |
+| Rich-docs A1 | The base rule "stays for `MockupFrame`" | It stays for every frame except a scripted walls frame, which receives the memory port. Numbered D-9369 (2026-12-05, plan wave 100) |
+| Rich-docs A2b and M8.10 | No `postMessage(`, `MessageChannel` or `.onmessage` in `pwa/src/docs` | Allowed in `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts` only, with a planted control elsewhere still red. The window-listener half is unchanged. Numbered D-9370 (2026-12-05, plan wave 100) |
+| Completion design spec, Figure 2's caption, W6 paragraph and Frame row | "mockups have no parent message channel"; "no MessageChannel or window-message listener" | The memory port in a scripted walls frame; still no window listener, and still not the reader's channel. Numbered D-9371 (2026-12-05, plan wave 100) |
+| Completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; no second "protocol parser" | The memory port and its parser; still no window listener. Numbered D-9372 (2026-12-05, plan wave 100) |
+| HTML artifacts spec §1.3 | "Frame and console: No message channel" and "`MOCKUP_CSP` unchanged" | The walls frame gains the memory port; `MOCKUP_CSP` is unchanged. Numbered D-9373 (2026-12-05, plan wave 100) |
+| Parity spec §4.8, recording your ruling of 2026-11-19 on C3 | "C3 is ruled: the artifact tier runs them on its own site, and the mockup policy and budgets stay as they are." | The page's own budgets stay exactly as that ruling left them: 64 assets, 5 MiB, a 2 MiB page. The frame's internal size limit, `MOCKUP_MAX_SRCDOC_CHARS`, grows only to carry the listed libraries and the remembered values, with their own terms in its derivation, and only if wave LIB's render check at the worst case passes; if it does not, the limit stays (§3.3). The 2026-12-03 request needs it; the coordinator decided that, under Agreed. The policy changes for three.js pages only, as you chose (Q3). Numbered D-9374 (2026-12-05, plan wave 100) |
+| Browser test "no parent messages" | `parent.postMessage` changes nothing | Still true and still tested; a new case proves a save on the port lands, and one sent with `parent.postMessage` does not. Numbered D-9375 (2026-12-05, plan wave 100) |
 
 ## 8. Threat model
 
@@ -1018,7 +1020,7 @@ rows (wave AP) close both levels. Memory goes ahead, as you chose (Q1), and "alw
 5. LIB's plan states the render-time budget for the worst-case page, taking the rich-docs lab's 11.2 M-character
    measurement as its base, before LIB measures against it.
 6. The comments in `mockup/policy.ts` and `mockup/shim.ts` that say `connect-src` falls back to `'none'` change in LIB,
-   since Q3 is "yes".
+   since the answer to Q3 is "3D models allowed" (amended 2026-12-05; plan wave 100, review 5's C2).
 7. §7.1's rows are the list of places M2 edits for the walls frame's "no channel"; §7.3's rows are numbered by the plan.
 8. The Settings list answers each row an opaque handle that the clear door takes, so a folder row marked "an earlier
    folder of this name", which the console cannot name by its digest, can still be cleared (M1).
@@ -1060,8 +1062,9 @@ Nothing. You answered this design's three questions on 2026-12-05; your answers 
 - Following from option C's "approved libraries": the decision of 2026-10-13's "Vendoring a diagram library is rejected"
   is superseded for the listed libraries. Its "`MOCKUP_CSP` is never widened" stood until your answer to Q3 below,
   which departs from it for three.js pages only.
-- On 2026-12-05 you answered this design's three questions, in your words: "All three as recommended: page memory goes
-  ahead with the gap stated; a tap stays on every open; 3D models allowed". Each answer is the one recommended:
+- On 2026-12-05 you answered this design's three questions by picking the option worded "All three as recommended: page
+  memory goes ahead with the gap stated; a tap stays on every open; 3D models allowed" (the option's words, not yours;
+  amended 2026-12-05, plan wave 100, review 5's C1). Each answer is the one recommended:
   - **Q1. Page memory goes ahead, with the way out stated.** A page whose scripts you run can open a peer connection
     (WebRTC) to a computer it names and send data in it, and the name it looks up can carry data too. The frame's rules
     do not cover either, and no browser setting measured closes them (§1.3, T18). This was true before memory of every
