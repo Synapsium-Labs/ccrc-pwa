@@ -28,10 +28,11 @@ import { MockupFrame, mockupFrameProps } from '../src/docs/MockupFrame';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
+import { MOCKUP_CSP, metaFor, mockupCspWithThree } from '../src/docs/mockup/policy';
 import type { MockupAssetPlan, MockupContext } from '../src/docs/mockup/ports';
 import { COMMIT_A, entry, treeOk } from '../test/docsFixtures';
 import { sharedDist } from './app';
-import { resolveChrome, startOrigins, type Origins } from './harness';
+import { onePixelPng, resolveChrome, startOrigins, type Origins } from './harness';
 
 const PROJECT = 'demo';
 const SECTION = DOC_SECTION_SLUGS[0]!;
@@ -102,24 +103,32 @@ async function build(html: string): Promise<Built> {
 
 /** The page built, its references' verdicts checked against `verdicts` (each `listed` unless given), then opened in the
  *  production frame (scripted) on a host page with the built shell meta. Answers the frame. */
-async function open(html: string, verdicts: number | readonly string[]): Promise<{ readonly page: Page; readonly frame: Frame; readonly errors: string[] }> {
+async function open(html: string, verdicts: number | readonly string[] | null): Promise<{ readonly page: Page; readonly frame: Frame; readonly built: Built }> {
   const built = await build(html);
   const want = typeof verdicts === 'number' ? Array.from({ length: verdicts }, () => 'listed') : verdicts;
-  expect(built.plan.rows.map((r) => r.verdict.v)).toEqual(want);
+  if (want !== null) expect(built.plan.rows.map((r) => r.verdict.v)).toEqual(want);
   const frame = renderToStaticMarkup(createElement(MockupFrame, mockupFrameProps(built.page, true, 'Mockup: m.html', () => undefined)));
+  return { ...await host(frame), built };
+}
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+/** A hand-built frame (the controls): no `MockupFrame`, so no attribute the caller does not name. */
+const iframeMarkup = (srcdoc: string, csp?: string): string =>
+  `<iframe sandbox="allow-scripts"${csp === undefined ? '' : ` csp="${esc(csp)}"`} srcdoc="${esc(srcdoc)}"></iframe>`;
+
+/** `frame` in a host page on origin A (with the built shell meta unless `shell` is false), opened in a new context. */
+async function host(frame: string, shell = true): Promise<{ readonly page: Page; readonly frame: Frame }> {
   const id = `p${seq += 1}`;
-  PAGES.set(id, `<!doctype html><html><head><meta charset="utf-8">${SHELL}<title>host</title></head><body><div id="host">${frame}</div></body></html>`);
+  PAGES.set(id, `<!doctype html><html><head><meta charset="utf-8">${shell ? SHELL : ''}<title>host</title></head><body><div id="host">${frame}</div></body></html>`);
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
   contexts.push(ctx);
   ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
   const page = await ctx.newPage();
-  const errors: string[] = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`${origins.a}/frame?id=${id}`, { waitUntil: 'load' });
   const h = await page.locator('#host iframe').first().elementHandle({ timeout: 15_000 });
   const f = await h?.contentFrame();
   if (f === null || f === undefined) throw new Error('the host has no content frame');
-  return { page, frame: f, errors };
+  return { page, frame: f };
 }
 
 /** `window.__out` of the frame, polled every 50 ms until it is set, or `ms` pass (then it throws, naming `what`). */
@@ -297,5 +306,150 @@ setTimeout(() => { window.__out = { error, layout: mermaid.mermaidAPI.getConfig(
     // The reader library's build words its own error for the layout it leaves out; the front module rewords nothing.
     expect(out.error).toBe('The ELK layout is not part of this Mermaid build (elkjs is left out), so this diagram cannot be drawn.');
     expect(out.alive).toBe(true);
+  });
+});
+
+// ---- Task LIB.3: the three.js policy builder ------------------------------------------------------------------------------
+
+/** A binary glTF (a `.glb`) with its buffer embedded: one triangle whose material's base colour texture is a 1x1 PNG held in
+ *  the file's own binary chunk. three.js's GLTFLoader makes that image a `blob:` URL and reads it with `fetch` in Chrome
+ *  (its ImageBitmapLoader), which is the `connect-src` the base policy refuses. Base64, for the fixture page's script. */
+function glbBase64(): string {
+  const png = onePixelPng();
+  const geo = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1]);
+  const json = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    textures: [{ source: 0 }], images: [{ bufferView: 2, mimeType: 'image/png' }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
+    ],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }, { buffer: 0, byteOffset: 60, byteLength: png.length }],
+    buffers: [{ byteLength: 60 + png.length }],
+  };
+  const pad = (b: Buffer, fill: number): Buffer => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4, fill)]);
+  const jsonChunk = pad(Buffer.from(JSON.stringify(json)), 0x20);
+  const binChunk = pad(Buffer.concat([Buffer.from(geo.buffer), Buffer.from(png)]), 0);
+  const chunk = (type: number, body: Buffer): Buffer => {
+    const h = Buffer.alloc(8);
+    h.writeUInt32LE(body.length, 0);
+    h.writeUInt32LE(type, 4);
+    return Buffer.concat([h, body]);
+  };
+  const body = Buffer.concat([chunk(0x4e4f534a, jsonChunk), chunk(0x004e4942, binChunk)]);
+  const head = Buffer.alloc(12);
+  head.writeUInt32LE(0x46546c67, 0);
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(12 + body.length, 8);
+  return Buffer.concat([head, body]).toString('base64');
+}
+
+/** A `.gltf` whose one buffer is embedded as a `data:` URI (one triangle): GLTFLoader reads it with `fetch` of that URI. */
+const GLTF_EMBEDDED = JSON.stringify({
+  asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+  meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+  bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+  buffers: [{ byteLength: 36, uri: `data:application/octet-stream;base64,${Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64')}` }],
+});
+
+/** The embedded-model page at three.js `version`: the `.glb` parsed from bytes the page holds, then the embedded `.gltf`. */
+const modelPage = (version: string): string => doc(
+  `<script type="importmap">{ "imports": { "three": "${JSD}/three@${version}/build/three.module.js" } }</script>`,
+  `<script type="module">
+let out = { glb: 'not-run', gltf: 'not-run' };
+try {
+  const { GLTFLoader } = await import('${JSD}/three@${version}/examples/jsm/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+  const bytes = Uint8Array.from(atob('${glbBase64()}'), (c) => c.charCodeAt(0));
+  const glb = await loader.parseAsync(bytes.buffer, '');
+  let map = null;
+  glb.scene.traverse((o) => { if (o.isMesh) map = o.material.map; });
+  out.glb = map !== null && map.image !== undefined && map.image.width === 1 ? 'textured' : 'no-texture';
+  try {
+    const gltf = await loader.parseAsync(${JSON.stringify(GLTF_EMBEDDED)}, '');
+    let n = 0;
+    gltf.scene.traverse((o) => { if (o.isMesh) n = o.geometry.attributes.position.count; });
+    out.gltf = n === 3 ? 'loaded' : 'empty';
+  } catch (e) { out.gltf = 'refused'; }
+} catch (e) { out = { glb: 'no-three', gltf: 'no-three', error: String(e && e.message || e) }; }
+window.__out = out;
+</script>`,
+);
+
+describe('LIB.3: three.js pages read embedded models, by their own policy builder', () => {
+  it('embedded model: a .glb\'s embedded texture and a .gltf\'s embedded buffer load under the three.js policy', async () => {
+    const { frame } = await open(modelPage('0.185.1'), 2);
+    expect(await outOf(frame, 'the models')).toEqual({ glb: 'textured', gltf: 'loaded' });
+  });
+
+  it('CONTROL: the same built page held to the base policy loads neither; an unlisted three.js version does not run at all', async () => {
+    const built = await build(modelPage('0.185.1'));
+    const lead = metaFor(mockupCspWithThree([]));
+    expect(built.page.startsWith(lead)).toBe(true);
+    const base = metaFor(MOCKUP_CSP) + built.page.slice(lead.length);
+    const held = await host(iframeMarkup(base, MOCKUP_CSP));
+    expect(await outOf(held.frame, 'the models under the base policy')).toEqual({ glb: 'no-texture', gltf: 'refused' });
+    const other = await open(modelPage('0.184.0'), null);
+    expect(other.built.plan.rows.some((r) => r.verdict.v === 'listed')).toBe(false);
+    expect(other.built.page.startsWith(metaFor(MOCKUP_CSP))).toBe(true);
+    expect(await outOf(other.frame, 'the unlisted version')).toMatchObject({ glb: 'no-three', gltf: 'no-three' });
+  });
+
+  /** The page that tries fetch, sendBeacon and a WebSocket to origin B, each tagged with `row`, then reports once all three
+   *  have settled (the fetch's promise, the socket's close). */
+  const leakPage = (row: string, three: boolean): string => doc(three ? `<script type="importmap">{ "imports": { "three": "${THREE}" } }</script>` : '',
+    `<script type="module">
+${three ? "import * as THREE from 'three'; void THREE;" : ''}
+const b = ${JSON.stringify(origins.b)};
+const done = { fetch: null, beacon: null, ws: null };
+let ws = null;
+// Reported once the fetch has settled and the socket has closed, or 2 s after the fetch settled, so a socket that never
+// reports cannot hold the row (a first version that waited for the close timed out); the report says the socket's state.
+const report = (t0) => {
+  if (ws === null || ws.readyState === 3 || performance.now() - t0 > 2000) {
+    done.ws = ws === null ? done.ws : 'state ' + ws.readyState;
+    window.__out = done;
+  } else setTimeout(() => report(t0), 50);
+};
+try { done.beacon = navigator.sendBeacon(b + '/leak/beacon?row=${row}', 'x') ? 'queued' : 'refused'; } catch { done.beacon = 'threw'; }
+try { ws = new WebSocket(b.replace('http', 'ws') + '/leak/ws?row=${row}'); } catch (e) { done.ws = 'threw ' + (e && e.name); }
+fetch(b + '/leak/fetch?row=${row}', { mode: 'no-cors' }).then(() => 'answered', () => 'refused').then((v) => { done.fetch = v; report(performance.now()); });
+</script>`);
+
+  it('still refused: under the three.js policy fetch, sendBeacon and a WebSocket to a loopback origin reach nothing', async () => {
+    // CONTROL first: the same calls in a frame with no policy reach B, and how long they took bounds the window below.
+    const control = `c${seq += 1}`;
+    const t0 = Date.now();
+    const free = await host(iframeMarkup(leakPage(control, false)), false);
+    await outOf(free.frame, 'the control\'s calls');
+    const reachedOf = (row: string): string[] => origins.hits.filter((h) => h.path.includes(`row=${row}`)).map((h) => h.path.split('?')[0]!);
+    const until = Date.now() + 10_000;
+    while (!(reachedOf(control).includes('/leak/fetch') && reachedOf(control).includes('/leak/beacon')) && Date.now() < until) {
+      await new Promise((r) => { setTimeout(r, 50); });
+    }
+    expect(reachedOf(control)).toEqual(expect.arrayContaining(['/leak/fetch', '/leak/beacon']));
+    const controlMs = Date.now() - t0;
+
+    const row = `r${seq += 1}`;
+    const { frame, built } = await open(leakPage(row, true), 1);
+    expect(built.page.startsWith(metaFor(mockupCspWithThree([])))).toBe(true);
+    const out = await outOf<Record<string, string>>(frame, 'the calls under the three.js policy');
+    expect(out.fetch).toBe('refused');
+    await new Promise((r) => { setTimeout(r, Math.max(1500, 3 * controlMs)); });
+    expect(reachedOf(row)).toEqual([]);
+  });
+
+  it('the frame\'s policy: a three.js page\'s frame carries the three.js policy in its csp attribute and its meta; a Chart.js page\'s, the base policy', async () => {
+    const metaOf = (f: Frame): Promise<string | null> =>
+      f.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? null);
+    const three = await open(doc(`<script type="importmap">{ "imports": { "three": "${THREE}" } }</script>`, ''), 1);
+    expect(await three.page.locator('#host iframe').getAttribute('csp')).toBe(mockupCspWithThree([]));
+    expect(await metaOf(three.frame)).toBe(mockupCspWithThree([]));
+    const chart = await open(doc(`<script src="${CHART}"></script>`, ''), 1);
+    expect(await chart.page.locator('#host iframe').getAttribute('csp')).toBe(MOCKUP_CSP);
+    expect(await metaOf(chart.frame)).toBe(MOCKUP_CSP);
   });
 });

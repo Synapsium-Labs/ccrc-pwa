@@ -14,9 +14,11 @@ import {
 import { MOCKUP_MERMAID_BUILD_KEY, MOCKUP_MERMAID_FRONT, MOCKUP_MERMAID_FRONT_CHARS } from '../src/docs/mockup/modules';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { extendMockupAssetPlan, planMockupAssets } from '../src/docs/mockup/plan';
-import { MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/policy';
+import {
+  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, mockupCspWithThree,
+} from '../src/docs/mockup/policy';
 import type {
-  MockupAssetPlan, MockupAssetReader, MockupContext, MockupListedReader, MockupReadAnswer, MockupRef,
+  HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext, MockupListedReader, MockupReadAnswer, MockupRef,
 } from '../src/docs/mockup/ports';
 import { COMMIT_A, COMMIT_B, FP_1, SERVED, draftOf, entry, fakeLoaders, failedAnswer, holder, treeOk } from './docsFixtures';
 
@@ -747,7 +749,8 @@ describe('LIB.2: a listed library written in', () => {
 
   /** The page through the real pipeline, as the viewer runs it, with `files` as its siblings and `texts` as the listed files. */
   async function listedRun(
-    html: string, o: { texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; files?: Record<string, string> } = {},
+    html: string,
+    o: { texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; files?: Record<string, string>; extra?: readonly HttpsOrigin[] } = {},
   ) {
     const parsed = parseMockup(html);
     if (!parsed.ok) throw new Error('refused by the pre-scan');
@@ -756,7 +759,7 @@ describe('LIB.2: a listed library written in', () => {
     const { extract, plan } = planMockupPage(parsed.doc, PAGE_BASE, ctx);
     const lr = listedReader(o.texts ?? TEXTS, o);
     const result = await loadMockupAssets(plan, fakeReader(files).reader, signal(), lr.reader);
-    const build = buildMockupSrcdoc(parsed.doc, result, [], true);
+    const build = buildMockupSrcdoc(parsed.doc, result, o.extra ?? [], true);
     const out = new DOMParser().parseFromString(build.ok ? build.page : '', 'text/html');
     const mapEl = out.querySelector('script[type=importmap]');
     const map = (mapEl === null ? null : JSON.parse(mapEl.textContent ?? '')) as { imports: Record<string, string>; integrity?: Record<string, string> } | null;
@@ -918,6 +921,24 @@ describe('LIB.2: a listed library written in', () => {
     expect(keys.filter((k) => k.startsWith(MOCKUP_MODULE_ID_PREFIX) && k !== MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(12);
     expect(keys.filter((k) => k === MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(1);
     expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+  });
+
+  // Task LIB.3: the three.js builder is chosen by the plan.
+  it('chosen by the plan: the three.js policy only when a listed three.js row is in the plan', async () => {
+    const pageOf = (r: Awaited<ReturnType<typeof listedRun>>): string => (r.build.ok ? r.build.page : '');
+    const extra = ['https://cdn.example' as HttpsOrigin];
+    const three = `<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`;
+    for (const x of [[], extra]) {
+      const r = await listedRun(three, { extra: x });
+      expect(pageOf(r).startsWith(metaFor(mockupCspWithThree(x)) + MOCKUP_CLICK_GUARD)).toBe(true);
+    }
+    const chart = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { extra });
+    expect(pageOf(chart).startsWith(metaFor(mockupCsp(extra)) + MOCKUP_CLICK_GUARD)).toBe(true);
+    // An unlisted three.js version is an external row, not listed: the page keeps the base policy.
+    const other = await listedRun(three.replace('three@0.185.1', 'three@0.184.0'));
+    expect(other.plan.rows.map((r) => r.verdict.v)).toEqual(['external']);
+    expect(pageOf(other).startsWith(metaFor(MOCKUP_CSP) + MOCKUP_CLICK_GUARD)).toBe(true);
+    expect(pageOf(other)).not.toContain('connect-src');
   });
 
   it('Mermaid: the front module\'s text is pinned, and its length is the derived constant', () => {

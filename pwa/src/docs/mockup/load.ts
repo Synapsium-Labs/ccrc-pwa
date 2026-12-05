@@ -31,7 +31,7 @@ import {
 } from './modules';
 import { extendMockupAssetPlan, importMapRefusedBy, planMockupAssets } from './plan';
 import {
-  MOCKUP_CLICK_GUARD, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, type MockupAssetKind,
+  MOCKUP_CLICK_GUARD, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, mockupCspWithThree, type MockupAssetKind,
 } from './policy';
 import type {
   HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupAssetResult, MockupAssetRow, MockupBase, MockupContext, MockupListedReader,
@@ -847,8 +847,12 @@ export function buildMockupSrcdoc(
 ): MockupBuild {
   void scripted;
   const cap = MOCKUP_MAX_SRCDOC_CHARS;
-  const head = metaFor(mockupCsp(extra)) + MOCKUP_CLICK_GUARD + '<!doctype html>';
   const { plan } = assets;
+  // LIB.3: a page whose plan holds a listed three.js row runs under the three.js builder (`connect-src data: blob:`); every
+  // other page keeps `mockupCsp`. Decided from the plan the build was given, before any use is charged, so the head's length
+  // is known first; a three.js row the cap later cuts leaves the policy widened by that one directive, which names no origin.
+  const withThree = plan.rows.some((r) => r.verdict.v === 'listed' && r.verdict.file.library === 'three');
+  const head = metaFor((withThree ? mockupCspWithThree : mockupCsp)(extra)) + MOCKUP_CLICK_GUARD + '<!doctype html>';
   const { section, path } = plan.context.pin;
   const clone = doc.cloneNode(true) as Document;
   const extract = extractMockupRefs(clone, `${section}/${path}`, { refuseMap: plan.importMapRefused === true });
