@@ -41,6 +41,9 @@ export interface MockupRef {
   readonly mapKey?: string;
   /** X2 P6.2: a reference the scan found but cannot follow, decided `unsupported` with this word before anything else. */
   readonly unread?: MockupUnread;
+  /** LIB.2: a literal dynamic `import()` of a listed address. Its argument is never rewritten, so the build names the
+   *  address itself in the frame's import map. */
+  readonly dynamic?: true;
 }
 
 /** Why the in-walls loader does not follow what a script names (X2 P6.2, spec 4.8): a dynamic `import()` whose argument is not
@@ -149,6 +152,17 @@ export interface MockupAssetResult {
   readonly plan: MockupAssetPlan;
   readonly actualBytes: number;
   readonly assets: ReadonlyMap<string, { readonly mime: string; readonly bytes: Uint8Array<ArrayBuffer> }>;
+  /** LIB.2: each listed file whose text matched its digest, by its `file`: those the page names, and the listed files they
+   *  import. Absent (or without a file) means nothing is written in for it. */
+  readonly listed?: ReadonlyMap<string, string>;
+}
+
+/** The port the loader reads a listed library's text through (LIB.2): the console's own lazy chunk of the file, and the
+ *  SHA-256 (lowercase hex) that text must have. Either rejects when it cannot answer (a chunk not loaded, offline before it
+ *  was ever cached). `load.ts` checks the one against the other before anything is written in. */
+export interface MockupListedReader {
+  text(file: ListedFile): Promise<string>;
+  digest(file: ListedFile): Promise<string>;
 }
 
 /** An exact `https` origin that `parseMockupOrigin` accepted; the only value `mockupCsp` appends. */

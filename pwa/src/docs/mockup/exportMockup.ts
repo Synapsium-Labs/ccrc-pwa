@@ -263,6 +263,10 @@ function missingWhy(verdict: MockupRefVerdict | undefined): ExportMissing {
   switch (verdict?.v) {
     case 'failed': return verdict.failure === TIMED_OUT ? 'timed-out' : 'failed';
     case 'external': return 'external';
+    // LIB.2: a saved file keeps a listed address as written, where it loads from its CDN, so it is on another site in the
+    // file whether or not the console wrote it in.
+    case 'listed':
+    case 'listed-failed': return 'external';
     case 'inline':
     case 'skipped': return 'over-size';
     default: return 'refused';

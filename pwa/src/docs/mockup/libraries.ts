@@ -88,3 +88,56 @@ export function listedFileOf(url: string): ListedFile | null {
   if (file === undefined || file.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return null;
   return LISTED_FILES.find((f) => f.library === name && f.version === version && f.spellings.includes(file)) ?? null;
 }
+
+/** A listed library at its listed version, as the census names it. */
+export interface ListedRelease {
+  readonly library: ListedLibrary;
+  readonly version: string;
+}
+
+/** The two CDN spellings of a directory: a listed name at an exact version, then a path that ends in `/` (possibly empty). */
+const CDN_DIRECTORY = /^https:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/(chart\.js|three|d3|mermaid)@(\d+\.\d+\.\d+)\/((?:[A-Za-z0-9._-]+\/)*)$/;
+
+/** The listed release a directory address belongs to, or null (LIB.2's prefix form, design §3.2: `"three/addons/":
+ *  "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"`). It answers only when some listed file's spelling lies under
+ *  that directory at the listed version, with no dot segment, so an import the page makes through it may name a listed file. */
+export function listedDirectoryOf(url: string): ListedRelease | null {
+  const m = CDN_DIRECTORY.exec(url);
+  if (m === null) return null;
+  const [, name, version, dir] = m;
+  if (dir === undefined || dir.split('/').some((seg) => seg === '.' || seg === '..')) return null;
+  const f = LISTED_FILES.find((x) => x.library === name && x.version === version && x.spellings.some((s) => s.startsWith(dir)));
+  return f === undefined ? null : { library: f.library, version: f.version };
+}
+
+/** The listed release of a CDN address that names a listed library at ANOTHER version, or null (LIB.2's "near miss": the
+ *  census says the console ships that library at its listed version, after the external sentence). */
+export function listedShipsOf(url: string): ListedRelease | null {
+  const m = CDN_ADDRESS.exec(url) ?? CDN_DIRECTORY.exec(url);
+  if (m === null) return null;
+  const [, name, version] = m;
+  const f = LISTED_FILES.find((x) => x.library === name);
+  if (f === undefined || LISTED_FILES.some((x) => x.library === name && x.version === version)) return null;
+  return { library: f.library, version: f.version };
+}
+
+/** The listed file a listed module's own import names, or null: a relative specifier resolved against the importing file's
+ *  path in its package, or a bare one that is another row's `mapName` (`three`, `three/webgpu`). Both are rows of the same
+ *  library and version, which `pwa/test/mockup-libraries.test.ts`'s "relative imports" proves for every import the listed
+ *  texts make. */
+export function listedImportOf(from: ListedFile, specifier: string): ListedFile | null {
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    const parts = from.file.split('/').slice(0, -1);
+    for (const seg of specifier.split('/')) {
+      if (seg === '..') {
+        if (parts.length === 0) return null;
+        parts.pop();
+      } else if (seg !== '.') {
+        parts.push(seg);
+      }
+    }
+    const target = parts.join('/');
+    return LISTED_FILES.find((x) => x.library === from.library && x.version === from.version && x.file === target) ?? null;
+  }
+  return LISTED_FILES.find((x) => x.library === from.library && x.version === from.version && x.mapName === specifier) ?? null;
+}
