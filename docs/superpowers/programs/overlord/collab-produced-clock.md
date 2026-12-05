@@ -32,8 +32,8 @@ and a command longer than `tt_max` (8192). The forms the grammar still counts as
   kind. A plain row's line never carries it. Absence means an older hook, and the reader answers it `unmeasured`
   (`server/src/turnmark.ts`, C12: three conditions, never an overloaded null).
 - **The tip row** `run_tip_seen` in `coord.db` (migration 162, provisional slot) holds a run's last measured branch tip and
-  when it was first seen. One door, `runTipStore.ts#noteRunTip`, written by the produced lane alone; it answers the time it
-  holds, so no reader of its own exists.
+  when it was first seen. One door, `runTipStore.ts#noteRunTip`, reached by the produced lane alone through `CoordStore`'s
+  delegate of the same name; it answers the time it holds, so no reader of its own exists.
 
 ## Departures (issued 2026-12-05)
 

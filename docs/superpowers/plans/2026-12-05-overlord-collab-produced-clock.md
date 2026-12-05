@@ -114,9 +114,12 @@ folded in below; each fix names its finding (C1 to C14, M1 to M4), and the build
 | `server/test/turnmark.test.ts` | `producedAt` read and refused shapes | mine, claim 9529 |
 | `docs/superpowers/programs/overlord/collab-produced-clock.md` (new) | the task note | new |
 
-**Not touched** (changed from the first draft): `server/src/coord/store.ts` and `server/src/coord/ports.ts`. The tip row
-lives in its own store module, which the lane reaches through the port's existing `db` member, and the false-ring check
-needs no stored time (Task 4, `producedFalseRing`), so no `CoordStore` method is added (M3). `session-hook-collab-g.test.ts`
+**Touched by one line each, as built** (the draft had them untouched): `server/src/coord/store.ts` (claim 9527, packet
+sent) gains one delegate, `noteRunTip`, beside the limit-samples delegates, and `server/src/coord/ports.ts` (claim 9561)
+adds it to the watcher's member list. The draft had the lane reach the tip row through the port's `db` member; the coord
+ring's guard refuses a lane that names the handle on a store receiver (`REACH`), so the lane goes through `CoordStore` as
+every store module's callers do. The false-ring check still needs no stored time (Task 4, `producedFalseRing`), so this is
+the only `CoordStore` method added (M3). `session-hook-collab-g.test.ts`
 (claim 9527) is run, not edited: `producedAt` is written before the counts, so its "last three keys" pin holds (M4).
 
 **Claims.** Claim 9529 holds my free and new paths; claim 9532 holds `fingerprint.ts`, `producedLane.ts`,
@@ -505,24 +508,24 @@ r1-sent case); `stallTimerHold` reading `producedFrom` (the timer-hold case); `s
 
 Issued by the allocator on 2026-12-05 for this plan's departures; each is defined here, in the act that took it.
 
-- **D-9384** `unmeasured-turn-restarts-the-clock` (Q1): §6.5 A says a turn whose start is not in the tail restarts
+- **D-9384** — `unmeasured-turn-restarts-the-clock` (Q1): §6.5 A says a turn whose start is not in the tail restarts
   nothing. Here every turn whose tool count is not measured (start not in the tail, a cut read, a key-last Stop with no
   counts, except the turn-end wave's `nothing` Stop, where no turn ran) sets `producedAt`; only a measured plumbing-only
   or text-only turn, or that `nothing` Stop, leaves it. The safe direction.
-- **D-9385** `interrupted-turn-restarts-the-clock` (Q9, M1): an interrupted turn restarts the produced clock at the
+- **D-9385** — `interrupted-turn-restarts-the-clock` (Q9, M1): an interrupted turn restarts the produced clock at the
   view's `stopAt`, a term no spec section names.
-- **D-9386** `first-tip-sighting-counts` (Q2): the first read of a run's branch tip counts as produced at that read, once
+- **D-9386** — `first-tip-sighting-counts` (Q2): the first read of a run's branch tip counts as produced at that read, once
   per run.
-- **D-9387** `tip-seen-is-its-own-table` (Q3): the tip's last-moved time is `run_tip_seen`, a table with one writer and
+- **D-9387** — `tip-seen-is-its-own-table` (Q3): the tip's last-moved time is `run_tip_seen`, a table with one writer and
   one reader, not a `run_events` observation.
-- **D-9388** `produced-at-carries-across-sessions` (Q4): `producedAt` is carried from any `v:1` line of the registry
+- **D-9388** — `produced-at-carries-across-sessions` (Q4): `producedAt` is carried from any `v:1` line of the registry
   row, whatever its session id, unlike the marker's session-scoped fields.
-- **D-9389** `failed-turn-restarts-the-clock` (Q5): a StopFailure sets `producedAt`.
-- **D-9390** `plumbing-grammar-jq-only` (Q6): §9's TypeScript parity is not built; the grammar exists only in
+- **D-9389** — `failed-turn-restarts-the-clock` (Q5): a StopFailure sets `producedAt`.
+- **D-9390** — `plumbing-grammar-jq-only` (Q6): §9's TypeScript parity is not built; the grammar exists only in
   `transcript.jq` and its fixture runs against the jq alone.
-- **D-9391** `produced-clock-moves-r1-only` (Q7, the C6 ruling): live moves r1's due time and r1's named start only; the
+- **D-9391** — `produced-clock-moves-r1-only` (Q7, the C6 ruling): live moves r1's due time and r1's named start only; the
   timer hold keeps today's start, and every other rung, hold and cap keeps today's inputs.
-- **D-9392** `x2-forms-settled-as-table`: the grammar's open forms are settled as Task 1's table: a heredoc (one per
+- **D-9392** — `x2-forms-settled-as-table`: the grammar's open forms are settled as Task 1's table: a heredoc (one per
   call, its body after the opener's line) and a here-string by their body, a `printf`/`echo` feeder, one level of an
   assignment's whole-value substitution judged with the command's client variables; a single `&`, an unquoted `#` and
   every other substitution stay work.
