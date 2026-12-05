@@ -106,9 +106,12 @@ exists), folded unless no run is live, 20 rows drawn at a time with "Show 20 mor
 drawn rows reach the end of what is held. Show more is never disabled, so it keeps the keyboard's focus while a page reads; its
 status says it is reading, then how many rows the press added, and the press that draws the last rows moves the focus to the
 first new row (the first fix round). Each thing the status says is a fresh node in the one polite region, so a press that adds
-as many rows as the last is said again; a press that draws nothing (a failed page, a fold closed while it waits, a press while
-the page has failed) is never counted (the second fix round). A failed read keeps today's "Could not load closed waves. Try again." with its Retry, now
-under Finished.
+as many rows as the last is said again; a press that draws nothing is never counted (the second fix round): a press whose page
+fails after every held row was already drawn, a fold closed while a press waits, and a press while the page has failed with
+nothing more held. A press can also draw rows already held and ask for the next page in the same act (50 held, 40 drawn: it draws
+10 and asks for 10 more). If that page fails, the rows it drew stay drawn and their count is said, and only the part it could not
+fill is dropped, so the page Try again reads draws nothing until the next press (the third fix round). A failed read keeps
+today's "Could not load closed waves. Try again." with its Retry, now under Finished.
 
 **Fields no read carries yet** (for the coordinator's follow-up list, not built here): a run's own ticket (`runs.ticketId`
 on `RunSummary` and `RunHit`), a live branch tip, and `items`, `reviewCap` and `handoffCommit` on `RunHit`. The suite of

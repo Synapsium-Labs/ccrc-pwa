@@ -12,6 +12,8 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
   reasons and the plan's stale lines.
 - 2026-12-05: the second review, and its narrow fix round (below): every Show more press said again, the row memo held on the
   real screen, and the proofs the review found missing.
+- 2026-12-05: the third review, and its small patch round (below): a press that draws held rows and then meets a failed page
+  says what it drew, and the comparator's run and place are proved.
 
 ## What was built
 
@@ -129,9 +131,11 @@ door or scope was added. Each change has its case, measured red before the fix o
 - **Every Show more press is said again.** The status is one polite region that never moves; each thing it says is a fresh
   node keyed by its own number (the door's live region in `ConnectSheet.tsx` does the same), so a press that adds as many
   rows as the last one is still a change a screen reader announces. The cases look for a new node in the region after each
-  press, never for words that were already there. A press that draws nothing is never counted: a page that fails, or a fold
-  closed while a press waits, puts back the rows that press asked for and empties the status; a press while the page has
-  failed does nothing (Try again reads it); and a re-read that holds fewer rows says no count rather than a negative one.
+  press, never for words that were already there. A press that draws nothing is never counted: a page that fails after every
+  held row was already drawn, or a fold closed while a press waits, drops the rows that press asked for and empties the status;
+  a press while the page has failed with nothing more held does nothing (Try again reads it); and a re-read that holds fewer rows
+  says no count rather than a negative one. (This round filed every failed page under "draws nothing", which held only when
+  every held row was drawn before the press; the third fix round, below, corrects it.)
 - **The browser keyboard case holds each later page** until it lets it go, so a press is seen waiting whatever the runner's
   load, and it proves each press said something new. Three presses wait on a page, and every press adds 20 rows but the last.
 - **The row memo holds on the real screen.** The work read hands out one value per answer (`useWorkRead`), so the tickets
@@ -140,7 +144,8 @@ door or scope was added. Each change has its case, measured red before the fix o
   on the screen with a plan read in, a list frame, a fleet frame and a runs frame that moves none of this programme's runs, and
   the clock, draw no unchanged Finished row again; the live row still moves with the clock; and Refresh brings a new ticket and
   a fresh suite read to a drawn Finished row. A run that does move, a new plan read, a suite that settles and the clock a live
-  row reads still draw their rows.
+  row reads still draw their rows. (Only the last two were guarded by a case in this round; the third fix round, below, adds
+  the cases for a run and a place that move.)
 - **The proofs the review found missing**: Break's settled focus with the opener still standing (the unreadable answer keeps
   the row, so only the "always" arm moves the focus); a drawn Finished row's own Refresh key; a second Copy before "Copied" is
   emptied, so the press-time reset decides.
@@ -153,6 +158,49 @@ door or scope was added. Each change has its case, measured red before the fix o
 - **Carried by the coordinator, not this round**: Break pressed twice (P4), Cancel while a break is in flight (A2), the focus
   target when a review nests under an already drawn parent (A4), a failed Copy after a "Copied" (A5), Cancel before a
   refusal's re-read lands (A6), and the wide layout's picture and measurement (R1).
+
+## Fix round 3 (the third review)
+
+A small patch round: one announcement gap and one comparator proof. No layout, route, fetch or Mail panel was added, and the
+working comparator is unchanged. Each change has its case, measured red before the fix or under a mutant on a scratch clone.
+
+- **A press that draws held rows and then meets a failed page says what it drew.** A press can draw rows already held and ask
+  for the next page in the same act (50 held, 40 drawn: it draws 10 and asks for 10 more). If that page fails, the 10 rows stay
+  drawn and their count is said as a fresh node in the one polite region, beside the failed page's own alert and Try again.
+  Only the part the press could not fill is dropped, so the page Try again reads draws nothing until the next press. A press
+  that drew nothing before its page failed still empties the reading status with no count. A case on the real screen proves it,
+  with a page the case rejects itself: a fresh status node, the 50 rows kept, and 50 rows still after Try again's page lands.
+- **The comparator's other direction is proved.** With every other input held, a live run that moves and a Finished run that
+  moves each draw their new state, and a review whose work run leaves the list stands alone and links that run, though the
+  review is the same object.
+- **The Row comment says what the memo covers**: unrelated frames and ticks draw no unchanged Finished row; a new plan answer is
+  a new ticket map, so it draws every drawn row once; and a runs frame that moves one of this programme's runs reads the plan
+  again, so it can do the same.
+- **Mutants**, on a scratch clone at the round's code: the partial-announcement guard, the dropped unfilled part, the failed
+  arm's status when the press drew nothing, the run's identity, and both place flags; all five killed on a failed assertion.
+  Dropping only the nesting flag, or only the reviews-link flag, survives and cannot be killed: for one run the two flags decide
+  each other (a review nested under its work run has no reviews link, and the same review standing alone has one), so either
+  flag alone still draws the row again. Those two are reported as surviving, not as kills; the run-identity removal and the
+  joint removal of both flags are the separate kills. Closing the gap would change the comparator, which the coordinator ruled
+  out for this round.
+- **An ordering edge, kept out of this patch (the coordinator's ruling) and not fixed**: a press made after an answer has drawn
+  but before that answer's effects run can be taken by those effects before the press's own rows draw. The rows then draw, but
+  their count is not said. The sequence was seen twice in jsdom, with real timers, while the new screen case was being built;
+  neither sighting is a mutant kill:
+  - The case pressed as soon as Try again's alert left, while that page was still landing. The landing render committed with 80
+    rows held and 50 drawn, and its effect ran only once the press had already set its start. That effect found no new rows and
+    said nothing. The press's own render then drew 70 rows with nothing said. Seen with a temporary log in the effect, on this
+    round's code before the case had its settle step.
+  - In a run of both files on the scratch clone, the case's first press, made as soon as the first 20 rows were seen, was taken
+    the same way by the first page's effects. That run had the partial-announcement mutant in, which does not touch that press.
+  - The scheduling needed to see it: the case presses directly after a wait that saw the answer's rows, before that answer's
+    effects have run. The case now lets each answer's effects run first, and it still proves the fresh count, the kept rows,
+    the failure alert and Try again with nothing carried.
+  - Unmeasured: whether a real browser reaches it, and whether 92c2c51e58 or main's code shows it under the same scheduling.
+    The press-consuming effect has the same shape there; only this round's failed-page arm changed.
+- **Carried by the coordinator, not this round**: focus after a press that adds no rows on a shrinking re-read (R3-A1); the
+  Finished rows above the first page dropped, with nothing said, when the closed runs are read again (pre-existing); the stale
+  location comment on `StuckRow`, which still names the programme page; and the earlier carries above.
 
 ## For the ledger
 
