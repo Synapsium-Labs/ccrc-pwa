@@ -933,7 +933,11 @@ describe('Build 7 nouns', () => {
       // The name pool (delegated rulings PR 13): `namePoolStore.ts` is the one writer of `face_name_pool` and
       // `face_name_pool_asks` and their reads, in the same idiom: it takes the handle by argument and names it by `import type`;
       // the doors, the face door and the ask lane reach it through `CoordStore`'s delegates.
-      'namePoolStore.ts']);
+      'namePoolStore.ts',
+      // Page memory (Docs interactive pages M1.2): `pageMemoryStore.ts` is the one writer of `docs_page_memory_pages` and
+      // `docs_page_memory` and their reads, in `docCommentsStore.ts`' idiom: it takes the handle by argument and names it by
+      // `import type`; the doors reach it through the composition root's binding.
+      'pageMemoryStore.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {
