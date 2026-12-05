@@ -132,3 +132,37 @@ describe('LIB.1: the list and its digests', () => {
     expect(relative).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('LIB.5: the notices', () => {
+  const NOTICES = path.join(root, 'public', 'licenses', 'listed-libraries-NOTICES.txt');
+
+  /** Mermaid's own licence text, as the reader library's notices file carries it: its section's `LICENSE:` text. */
+  function mermaidLicence(): string {
+    const all = readFileSync(path.join(root, 'node_modules', READER_LIBRARY, 'THIRD-PARTY-NOTICES'), 'utf8');
+    const head = '\nmermaid 12.1.0 (MIT)\n' + '-'.repeat(80) + '\nLICENSE:\n\n';
+    const at = all.indexOf(head);
+    expect(at, 'the reader library carries Mermaid 12.1.0\'s licence').toBeGreaterThan(0);
+    const from = at + head.length;
+    const to = all.indexOf('\n\n' + '='.repeat(80), from);
+    expect(to).toBeGreaterThan(from);
+    return all.slice(from, to + 1);
+  }
+
+  it('notices: the file names every listed library at its version and holds each installed licence text exactly', () => {
+    const text = readFileSync(NOTICES, 'utf8');
+    const versions = new Map(LISTED_FILES.map((f) => [f.library, f.version]));
+    expect([...versions.keys()].sort()).toEqual(['chart.js', 'd3', 'mermaid', 'three']);
+    for (const [library, version] of versions) expect(text, library).toContain(`${library} ${version}`);
+    for (const licence of ['three/LICENSE', 'chart.js/LICENSE.md', 'd3/LICENSE']) {
+      const own = readFileSync(path.join(root, 'node_modules', licence), 'utf8');
+      expect(own.length).toBeGreaterThan(500);
+      expect(text.includes(own), licence).toBe(true);
+    }
+    const mermaid = mermaidLicence();
+    expect(mermaid).toMatch(/^The MIT License \(MIT\)\n\nCopyright \(c\) 2014 - 2022 Knut Sveidqvist\n/);
+    expect(text.includes(mermaid), 'Mermaid').toBe(true);
+    // Each licence's copyright line is there, so a cut or a rewrap of the text would be seen.
+    for (const line of ['Copyright © 2010-2026 three.js authors', 'Copyright (c) 2014-2024 Chart.js Contributors',
+      'Copyright 2010-2026 Mike Bostock', 'Copyright (c) 2014 - 2022 Knut Sveidqvist']) expect(text).toContain(line);
+  });
+});
