@@ -29,8 +29,9 @@ Pull request #4358.
   table with a sentence and a place for every gate, the stop words, `laneArmKeyOf`) and `pwa/src/overlord/consentWords.ts` (C85's
   lane effects word for word, the confirm's and the row's words, the baseline wait, the quiz's next slot and next ISO week, the
   three draw rules, Start now's words, `laneLiveIn`, the one test of a lane's state).
-- **The components**: `ConsentConfirm` (it mounts no step-up and takes the host's handle), `StartLine` (Try again only on a
-  stop, and not while one is queued), `ConsentRow` (the Its session card's "Start the Overlord by itself"), Start now's
+- **The components**: `ConsentConfirm` (it mounts no step-up and takes the host's handle), `StartLine` in `StartLinePart.tsx`
+  (Try again only on a stop, and not while one is queued; the file is not `StartLine.tsx`, which a case-insensitive disk could
+  not tell from the decider `startLine.ts`, as the module-case census in `drawer-keybar.test.tsx` found on the first push), `ConsentRow` (the Its session card's "Start the Overlord by itself"), Start now's
   "Set these live too" box in `BodyPart`, and the confirm beside the first passkey in Settings › Security's sign-in card.
 - **One step-up per screen** (F3). The Throne Room's `OverlordPlace` mounts the one `useStepUp`, and also draws its step once:
   the restore banner and the consent prompt both take `hostDrawsStep`. That closes a case the build found, where both could

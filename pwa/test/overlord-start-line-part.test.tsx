@@ -10,7 +10,7 @@ import type { ReadinessStart, ReadinessWire } from '../../shared/overlord-readin
 import { ApiError, api } from '../src/lib/api';
 import type { LaneArmRead } from '../src/overlord/consentWords';
 import { START_GATE_PLACE, GATE_PLACE_PATH } from '../src/overlord/startLine';
-import { StartLine } from '../src/overlord/StartLine';
+import { StartLine } from '../src/overlord/StartLinePart';
 import { refreshOverlord, useOverlordStore } from '../src/stores/overlord';
 
 vi.mock('../src/stores/overlord', async (orig) => ({ ...(await orig<typeof import('../src/stores/overlord')>()), refreshOverlord: vi.fn(async () => {}) }));

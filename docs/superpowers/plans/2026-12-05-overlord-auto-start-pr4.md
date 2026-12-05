@@ -141,7 +141,7 @@ verb, no exec entry and no migration.
 | `pwa/src/stores/overlord.ts` | L4 | C5 | The consent from the designation read; `useConsentHome`; `useHome` and `useHomeSettled` pass it |
 | `pwa/src/skins/PhoneBar.tsx`, `skins/refined/AppBar.tsx`, `skins/instrument/TopBar.tsx` | L4 | C1 | Each call passes `useConsentHome()` (F6) |
 | `pwa/src/overlord/ConsentConfirm.tsx` (new) | L4 | C5 | The one confirm, drawn in three places; takes its host's step-up handle and mounts none |
-| `pwa/src/overlord/StartLine.tsx` (new), `ThroneParts.tsx`, `OverlordPlace.tsx`, `RestoreBanner.tsx` | L4 | C5 | The line, Try again, the prompt panel; the place's one step-up, which the banner now takes as a prop (F3) |
+| `pwa/src/overlord/StartLinePart.tsx` (new; not `StartLine.tsx`, which differs from `startLine.ts` only in case), `ThroneParts.tsx`, `OverlordPlace.tsx`, `RestoreBanner.tsx` | L4 | C5 | The line, Try again, the prompt panel; the place's one step-up, which the banner now takes as a prop (F3) |
 | `pwa/src/overlord/ConsentRow.tsx` (new), `screens/settings/overlordCards.tsx`, `overlord/BodyPart.tsx`, `fleet/settingsText.ts` | L4, L1 | C5 | The consent row; Start now's lanes box |
 | `pwa/src/screens/settings/YourSignInCard.tsx` | L4 | C8 | The confirm beside the first passkey, under the page's one step-up |
 | `docs/superpowers/programs/overlord/w339-auto-start-pr4.md` (new) | note | — | What the ledger learns, review 5013 C4's correction |
@@ -343,7 +343,7 @@ pool with no counted account: the proposal leaves such a pool out, because the s
 - [ ] Red first, one step-up on the Throne Room (F3): `OverlordPlace` mounts the place's one `useStepUp` and hands it to
   `RestoreBanner` (which takes it as a prop and mounts none) and to the prompt panel; a render with the banner and the prompt
   both drawn counts one instance (a spy on the hook's module).
-- [ ] Write `StartLine.tsx`; draw it and the prompt panel in `OverlordPlace.tsx`'s notes slot. The place reads the Shadow lanes
+- [ ] Write `StartLinePart.tsx`; draw it and the prompt panel in `OverlordPlace.tsx`'s notes slot. The place reads the Shadow lanes
   card's read (`api.laneArm`) while the line or the prompt needs it (the consent `unconfirmed`, or a `waiting` cause on
   `baseline-missing` or `overlord-lanes-unarmed`), again when that cause or gate changes and when the page comes back to the
   front. `OverlordPlace.tsx`'s header comment says the place now keeps the one step-up.

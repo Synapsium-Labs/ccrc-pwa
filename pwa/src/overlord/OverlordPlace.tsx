@@ -44,7 +44,7 @@ import { ChatPart } from './ChatPart';
 import { useLaneArmRead, useSignInRead } from './ConsentConfirm';
 import { FacePart } from './FacePart';
 import { laneArmKeyOf, startOfReadiness } from './startLine';
-import { StartLine } from './StartLine';
+import { StartLine } from './StartLinePart';
 import { THRONE_WORDS, placeWordOf } from './placeWords';
 import { PortfolioStrip } from './PortfolioStrip';
 import { ReadinessPart } from './ReadinessPart';
