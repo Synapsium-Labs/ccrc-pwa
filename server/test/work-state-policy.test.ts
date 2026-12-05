@@ -169,8 +169,8 @@ describe('renderWorkState', () => {
 
   const limitState = (fill: (n: number) => string): WorkState => ({
     goal: fill(300), phase: 'blocked', reason: fill(200), phaseAt: 9,
-    tried: Array.from({ length: 12 }, (_, i) => ({ what: fill(160), why: `${fill(200)}${i}` })),
-    artifacts: Array.from({ length: 16 }, (_, i) => ({ label: `${fill(60)}${i}`, ref: fill(200) })),
+    tried: Array.from({ length: 12 }, (_, i) => ({ what: fill(160), why: `${fill(200)}${i}`, at: 9 })),
+    artifacts: Array.from({ length: 16 }, (_, i) => ({ label: `${fill(60)}${i}`, ref: fill(200), at: 9 })),
     updatedAt: 9, unreadable: 0,
   });
   const fills: [string, (n: number) => string][] = [
