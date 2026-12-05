@@ -927,6 +927,9 @@ export const MOCKUP_TEXT = {
   notLoaded: '{n} not loaded',
   runScripts: 'Run scripts',
   stopScripts: 'Stop scripts',
+  /** Wave TW (interactive pages design §1.3 row T18, §6.5): the note directly under a frame whose scripts run, inline only. A
+   *  peer connection is a channel the frame's policy does not govern, so a running page can send what it shows. */
+  scriptsCanSend: 'Its scripts can send what this page shows to a host they name.',
   loadExternal: 'Load external ({n})',
   fullScreen: 'Full screen',
   newTab: 'New tab',
