@@ -123,6 +123,8 @@ stall pass already reads them, and the test wrapper's wait files. Nothing reads 
 | `server/src/adaptiveCapLane.ts` (new) | the lane | L4, C5 |
 | `server/src/laneSchedule.ts` | row `adaptiveCap`, 60 s | L0 |
 | `server/src/watch.ts` | owns the lane; calls it beside `sweepPressure` | L4 |
+| `server/src/coord/admissionWakeLane.ts` | the wake reads the cap in force through the lane's last pass (`adaptiveLanePass`, D-9364) | L4, C5 |
+| `server/src/coord/overlordBoardRoutes.ts` | the board reads the cap in force through the lane's last pass (`adaptiveLanePass`, D-9364) | L4, C5 |
 | `pwa/src/fleet/capsWords.ts`, `pwa/src/fleet/CapsControl.tsx` | the ceiling, the effective cap and the signals | L1 / L4, C5 |
 | `ccd/coordinator-skill/references/wave-lifecycle-2-dispatch.md` (the caps paragraph) | the two new fields, one sentence | skill |
 | `docs/superpowers/programs/overlord/collab-adaptive-cap.md` (new) | the task note for the ledger | docs |
@@ -398,6 +400,17 @@ What the build edited in held files, each after its holder's yes (recorded after
 - A load-average signal, an account's own usage limit and the stall watch's `failed` arm (left out on purpose, §5.2).
 - Any change to the `cap-counts-working` row's resume and send-back rules.
 
+## Carries (review 5002, wave 341, run 5073)
+
+#4244 landed with four findings of review 5002 carried. Each is closed on this wave's branch:
+
+| Finding | What it was | What closed it |
+|---|---|---|
+| F1 | The lane's restart flag was spent before the row write, so a first pass after boot whose write threw lost the restart, and an hour-old clean cut stood in force until the idle raise. | `adaptiveCapLane.ts` sets the flag after the write. Lane case "a first pass whose row write throws leaves the restart for the next pass (review 5002 F1)": red against the old order (pass 2 left the cut at 4, `lower`), green with the fix. |
+| F2 | The admission wake's lane port (`adaptiveLanePass`) had no test that went red when the wake dropped it. | A behaviour case in `run-cap-derived.test.ts`: a live cut of 2 under a ceiling of 16 with a fresh pass leaves a waiter waiting; with no port it wakes. Red with the port dropped from the wake's `capsMeasured` call, green with it. |
+| F3 | The task note and this plan said things D-9364 made false, or left them out: `adaptiveInForce` and a 60-minute-old row, the departures list, the forward clock jump, the lane stamp that is not clamped, and two edited files missing from the Files table. | The note's "What was built", opening paragraph and clock residual are rewritten; the Files table gains `admissionWakeLane.ts` and `overlordBoardRoutes.ts`. |
+| F4 | "The stored row, its feed line and the cap in force agree" held only while the lane passes at least once every three samples. | That condition is now in D-9364's text above and in the note, with the late pass, the cut's silent return and the missing feed line spelled out. |
+
 ## Deviations found
 
 Departures from the spec's wording, numbered at the go (call 3320):
@@ -421,8 +434,10 @@ Departures from the spec's wording, numbered at the go (call 3320):
   the lane is alive (review 4979 F1, repair (b), call 3454). The lane keeps an in-process stamp of its last pass that did
   not throw (`lastPassAt`), and `adaptiveInForce` answers the ceiling only when that stamp is absent or older than
   `ADAPTIVE_LANE_STALE_MS` (three samples): a lane that died, keeps failing or has not run since boot. The restart arm
-  keeps D-9358's rule for the stored row. So a clean cut held past its hour stays in force until the idle raise climbs it,
-  and the stored row, its feed line and the cap in force agree: before this, a cut whose clean clock started after its last
+  keeps D-9358's rule for the stored row. So, while the lane passes at least once every three samples, a clean cut held
+  past its hour stays in force until the idle raise climbs it, and the stored row, its feed line and the cap in force agree
+  (a pass that comes later than that reads the ceiling until it runs, and the cut then returns with no signal and no feed
+  line; neither switch writes a line: the task note's Residuals, review 5002 F4): before this, a cut whose clean clock started after its last
   move read the ceiling for up to about an hour and then stepped down to cut+1 with no signal (the review measured 8 from
   minute 60 to 109 for a lone signal at minute 50, and three such shapes). It writes nothing more per pass. The stamp
   reaches `capNow` as a port beside the host's (`adaptiveLanePass`), from the watcher; a reader with no port reads the

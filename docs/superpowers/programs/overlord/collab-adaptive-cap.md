@@ -3,7 +3,7 @@
 Wave 322 of the Overlord programme, run 4911, draft #4244. It builds section 5 of the collaboration design
 (`docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md`), "A dispatch cap that lowers itself on corroborated
 congestion", to the plan `docs/superpowers/plans/2026-12-04-overlord-collab-adaptive-cap.md`. All thirteen of the plan's
-open questions were ruled as recommended at the go (call 3320). Its departures are D-9334 to D-9338.
+open questions were ruled as recommended at the go (call 3320). Its departures are D-9334 to D-9338, D-9358 and D-9364.
 
 This piece needs nothing from Claude Code: every signal is read from a mechanism the product owns (the pressure lane, the
 fleet listing, the stall watch's rows, the provider ladder's pass, the test wrapper's slot files), and the cap is decided
@@ -26,8 +26,9 @@ and enforced by the server.
   (Q8), or one step per 60 clean minutes with no demand (Q11); it follows a moved ceiling, and drops to a lowered one. A
   cut whose last move is 60 minutes old goes back to the ceiling on the lane's first pass after boot and while any signal
   fires, never when it is clean, so idle recovery climbs one step an hour (D-9358). A row stamped in the future by a clock
-  that stepped back counts from now. `adaptiveInForce` answers the block the caps view shows, and `null` for an absent,
-  unreadable or 60-minute-old row.
+  that stepped back counts from now. `adaptiveInForce` answers the block the caps view shows, and `null` for an absent or
+  unreadable row and while the lane is not keeping the row (no pass that did not throw within three samples, D-9364). It
+  never reads the row's age: only the lane ages a row.
 - **The row (migration 159 by position, after #4222's 158).** `adaptive_cap_state` holds one row with one writer,
   `CoordStore.setAdaptiveCap`, called only by the lane. Its reader tells absent, a row and unreadable apart. The
   migration seeds the `cap-adaptive` Shadow lanes row as `shadow`.
@@ -65,7 +66,8 @@ and enforced by the server.
   ceiling only on the lane's first pass after boot and while a signal fires (Q4's cut held by standing signals); a clean
   cut is left to idle recovery, one step an hour (review 4949 R1). `adaptiveInForce` no longer reads the row's age: it
   reads the stored row while the lane lives, and the ceiling when the lane's last pass is absent or more than three
-  samples old (review 4979 F1, D-9364), so the stored row, its feed line and the cap in force agree.
+  samples old (review 4979 F1, D-9364), so the stored row, its feed line and the cap in force agree while the lane passes
+  at least once every three samples (see "A lane that is not running" under Residuals for when it does not).
 
 ## Residuals
 
@@ -83,13 +85,23 @@ and enforced by the server.
 - **A lane that is not running (D-9364).** The stored row is the cap in force only while the lane keeps it. From boot until
   its first pass (at most one sample, a minute) the cap in force is the ceiling, and so it is when the lane's last pass that
   did not throw is more than three samples old (a lane that died or keeps failing). The bound is the lane's liveness, never
-  the row's age: a held cut stays in force until the idle raise climbs it, with no window at the ceiling between.
+  the row's age: while the lane passes at least once every three samples, a held cut stays in force until the idle raise
+  climbs it, with no window at the ceiling between. Three things follow (review 5002 F4). A pass that comes more than three
+  samples after the last one for any reason (a tick stuck for over three minutes, which stalls every lane below it too, or
+  a forward wall-clock step of over three minutes) also reads the ceiling until that pass runs. When the lane passes again,
+  the stored cut is back in force with no signal and no feed line: it was lowered on two signals earlier and never lifted
+  (review 5002 measured a lane down for minutes 20 to 29 under a cut of 4: 4, then 8 from minute 23, then 4 again at
+  minute 30). And neither switch, to the ceiling or back to the cut, writes a feed or log line, so the feed shows the cut
+  standing throughout.
 - **An unmeasured signal reads as clean (spec 5.2).** A sample in which a signal cannot be measured lets the clean clock
   run on (review 4949 R3 keeps the spec's clean clock); the lane's log line names the unmeasured signals, so a blind box
   is visible.
 - **A clock that stepped back.** Stamps in the future are taken as now, and so is a clean clock in the future: a
-  backward step delays nothing past now. A forward jump of an hour or more ages a cut out early (the ceiling, today's
-  cap), and the next corroborated sample lowers it again.
+  backward step delays nothing past now. The one stamp not clamped is the lane's own last pass (D-9364): it is read as
+  fresh while it is in the future, so after a backward step of H a lane whose every later pass throws holds its cut for H
+  plus three samples (the conservative direction, and tested as intended; any pass that does not throw re-stamps it within
+  a minute; review 5002 R-1). A forward jump of an hour or more does not reset a clean cut (D-9358): it climbs one step
+  early. It goes to the ceiling only when a signal fires at that pass, and the next corroborated sample lowers it again.
 
 ## Mutation proof
 
@@ -165,7 +177,8 @@ those ceiling lines are rare.
   `routes.ts` lines (run 4888's yes).
 - **F6.** Both docstrings name the second writing hold (a row stamped in the future, re-stamped to now), and a lane case
   writes it.
-- **F7.** The restart flag is set after the step call, so a pass whose inputs throw leaves the restart for the next.
+- **F7.** The restart flag is set after the step call, so a pass whose inputs throw leaves the restart for the next (and,
+  since review 5002 F1, after the row write too).
 - **Mutants.** Each swapped in and run against its own files: the old age rule in `adaptiveInForce` (9 cases red), no
   pass stamp (7 red), the stall filter off, the cause on every ceiling move, the flag before the step, the second hold's
   re-stamp as identity, the floor read at its default, the listing at now, the test queue asked at time 0, and a poll
@@ -175,3 +188,19 @@ those ceiling lines are rare.
   It is now a behaviour case in `overlord-board.test.ts`: in a live cut of 2 under a ceiling of 8, the board's cap in force
   is 8 with no lane pass and 2 with a fresh one. Measured red with the stamp's path to the board removed (8, not 2), then
   reverted.
+
+## Carries after the merge (review 5002, wave 341, run 5073)
+
+#4244 landed with review 5002's four findings carried; the plan's "Carries" section records each one and what closed it.
+
+- **F1.** The lane sets its restart flag after the row write, so a first pass whose write throws leaves the restart for
+  the next pass.
+- **F2.** A behaviour case beside the derived-cap wake case: a live cut of 2 under a ceiling of 16 with a fresh lane pass
+  leaves a waiter waiting, and the same with no lane port wakes it.
+- **F3, F4.** This note's opening paragraph, "What was built", the clock residual and "A lane that is not running", and the
+  plan's Files table and D-9364 text.
+- **Mutants.** Each applied by a file-tool edit, run against its own file alone through the test wrapper, then reverted:
+  - the restart flag set before the row write (the order before this wave): the F1 lane case red (pass 2 left the cut at
+    4, `lower`, not 8, `ceiling`); 29 of 29 green with the fix;
+  - the admission wake's `capsMeasured` call without the lane port: the F2 case red (the waiter woken under the cut);
+    36 of 36 green with the port.
