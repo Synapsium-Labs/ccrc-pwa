@@ -12,11 +12,11 @@
 // programme's rows; a programme visited again keeps its own carry, whatever was read in between.
 //
 // An auto-class word (`docsRetryPlan`'s `auto`) is read once more after its wait, once per key and visit, as the tree's is
-// (`useDocsVisit`); the second failure stays and shows Retry. The slot machinery (entries keyed by the read, one ask per key, a
-// sign-in that comes back drops the `auth` entries) is as the where ask's is (`useDocsWhere`). A request starts from an effect or a
-// handler, never from render. A loader never rejects for a docs word, only for a defect: such a rejection ends the one ask as an
-// `unreachable` answer (so it is never a loop) and surfaces, as the where slot's does. Ring L4 delivery: it asks and holds, and
-// decides no word (`programmeList.ts` says what an answer means).
+// (`useDocsVisit`), when its key is still the one asked then; the second failure stays and shows Retry. The slot machinery
+// (entries keyed by the read, one ask per key, a sign-in that comes back drops the `auth` entries) is as the where ask's is
+// (`useDocsWhere`). A request starts from an effect or a handler, never from render. A loader never rejects for a docs word, only
+// for a defect: such a rejection ends the one ask as an `unreachable` answer (so it is never a loop) and surfaces, as the where
+// slot's does. Ring L4 delivery: it asks and holds, and decides no word (`programmeList.ts` says what an answer means).
 import { useEffect, useReducer, useRef } from 'react';
 import { docsRefText, type DocsPageLocation, type DocsProgrammeOk } from '../../../shared/docs';
 import { onAuthRegained } from '../lib/auth';
@@ -83,9 +83,10 @@ export function useProgrammeRead(
     const settle = (state: ProgrammeReadState): void => {
       inflight.current.delete(key);
       entries.current.set(key, state);
-      // The programme's carry follows its newest settled request, whether or not that request's key is still current: an ok answer is
-      // the list a later read keeps on screen; a not-ok answer is what is on screen then, so it carries nothing. Its order is kept
-      // either way, so an older request that answers later moves nothing.
+      // The programme's carry follows its newest settled request, whether or not that request's key is still current, and whatever its
+      // answer (the rule, not what is on screen: a superseded request's failure that was never shown clears the carry too). An ok
+      // answer is the list a later read keeps on screen; a not-ok answer carries nothing. Its order is kept either way, so an older
+      // request that answers later moves nothing.
       const held = carries.current.get(base);
       if (held === undefined || seq > held.seq) carries.current.set(base, { seq, answer: state.s === 'ok' ? state.answer : null });
       if (state.s === 'failed' && !retried.current.has(key)) {
@@ -96,6 +97,13 @@ export function useProgrammeRead(
             timers.current.delete(t);
             // Only the failure this timer was set for: a Retry since then has put another state in its place.
             if (!alive.current || entries.current.get(key) !== state) return;
+            // Only the key still shown (build 4, review 5036 H1): a key a Refresh replaced is not read again, since its answer
+            // would be the programme's newest settled request and so move the carry under the key on screen. Its retried mark is
+            // let go, so a later read of that key, after a return to it, still gets its one automatic re-read.
+            if (currentKey() !== key) {
+              retried.current.delete(key);
+              return;
+            }
             entries.current.set(key, { s: 'loading' });
             fetchNow(key);
             bump();
