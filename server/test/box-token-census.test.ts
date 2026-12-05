@@ -1731,8 +1731,8 @@ describe('comments on a document section: the reader doors are session-gated, no
 // (the read, the save, the revision, the list and the clear) and the three folder twins. Each is session-gated by the
 // dark-allowed form the rank door uses, NOT EXEMPT, and consults no box token, so the census is the comment reader
 // doors': every registration the file holds is a door in `PAGE_MEMORY_DOORS`, in both directions, and the file is no lane
-// source. They join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; CLAUDE.md's box-token bullet
-// names the eight by verb and path, which the last case pins in both directions.
+// source. They join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves. The root instructions' sentence
+// naming the eight lands in a rules-only change of its own, and the case that pins it rides a later server wave.
 describe('pages that remember: the eight doors are session-gated, no box token (spec 2026-12-04 §6.2)', () => {
   const PM_SRC = read('server/src/coord/pageMemoryRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
@@ -1756,16 +1756,6 @@ describe('pages that remember: the eight doors are session-gated, no box token (
       expect(SESSION_ONLY_ALL, `${k} was counted as a coordination write`).not.toContain(pathOf(k));
       expect(ALL_LANES.map(pathOf), `${k} was counted as a box-token lane`).not.toContain(pathOf(k));
     }
-  });
-
-  it("CLAUDE.md's box-token bullet names every page memory door by its backticked verb and path, in both directions", () => {
-    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
-      '- **Box token gates every coordination WRITE**', '\n- **').replace(/\s+/g, ' ');
-    const named = bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/docs-page-memory[^` ]*`/g) ?? [];
-    expect([...new Set(named)].sort(), 'the bullet names a page memory door that the file does not register, or leaves one out')
-      .toEqual(PAGE_MEMORY_DOORS.map((k) => `\`${k}\``).sort());
-    expect(bullet, "the bullet lost the sentence that keeps a page's values out of logs, the feed, notices and pushes")
-      .toContain("A page's values never reach a log line, a feed row, a notice or a push.");
   });
 
   it('a box-token call planted in the project read is SEEN — the scan is live', () => {
