@@ -1,13 +1,14 @@
 // The consent's words and draw rules (auto-start PR 4, Task 6; spec §3.2.1 C85): each lane's effect word for word, the baseline
 // wait's arms in first-match order, the quiz's next slot and next ISO week, and the three draw rules.
 import { describe, expect, it } from 'vitest';
+import { ARMED_MODES } from '../../shared/api';
 import { CONSENT_LANES, type ConsentAnswer, type ConsentValuesWire } from '../../shared/overlord-consent';
 import {
   ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmQuizPending,
   type LaneArmQuizTick, type LaneArmQuizView, type LaneArmRowView, type LaneArmView,
 } from '../../shared/lane-arm';
 import {
-  ARMED_SIGN_IN, baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
+  baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
   consentPromptShown, consentRowOf, nextIsoWeek, nextQuizSlot, utcClockOf, type LaneArmRead, type SignInRead,
   consentConfirmStartOf, consentRefusalOf, consentLanesNotLive, consentLanesToPost, consentPickersShown, consentStartsWithText, consentSwitchOf, consentValuesText, startNowConsentText, startNowLabelOf,
 } from '../src/overlord/consentWords';
@@ -106,6 +107,9 @@ describe('nextIsoWeek (the runner spells weeks YYYY-Www)', () => {
     expect(nextIsoWeek(Date.UTC(2026, 11, 28))).toBe('2027-W01');
     expect(nextIsoWeek(Date.UTC(2026, 11, 22))).toBe('2026-W53');
     expect(nextIsoWeek(Date.UTC(2025, 11, 29))).toBe('2026-W02');
+    // The next week's Thursday is in the ISO year after its calendar year (review 5093 R1: the year-end mutant, the instant's
+    // own year for the Thursday's, left this file green).
+    expect(nextIsoWeek(Date.UTC(2024, 11, 23))).toBe('2025-W01');
   });
 });
 
@@ -216,8 +220,10 @@ describe('consentPromptShown (the Throne Room\'s panel)', () => {
     expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'off' })).toBe(false);
     expect(consentPromptShown(HELD, WITH_WORD, { kind: 'read', mode: 'off' })).toBe(false);
   });
-  it('ARMED_SIGN_IN names every mode: only off is not armed', () => {
-    expect(ARMED_SIGN_IN).toEqual({ off: false, passphrase: true, 'locked-out': true });
+  it('reads the one owner of "is sign-in armed" (shared/api.ts, D-9443): only off, and a mode it does not know, are not armed', () => {
+    expect(ARMED_MODES).toEqual({ passphrase: true, 'locked-out': true });
+    expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'locked-out' })).toBe(true);
+    expect(consentPromptShown(NEVER, WITH_WORD, { kind: 'read', mode: 'device-bound' as never })).toBe(false);
   });
 });
 

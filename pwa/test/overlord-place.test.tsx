@@ -620,7 +620,7 @@ describe('the start line and the consent prompt (auto-start PR 4)', () => {
     autoStart = vi.spyOn(api, 'overlordAutoStart').mockResolvedValue({ ok: true });
     vi.mocked(refreshOverlord).mockClear();
   });
-  afterEach(() => { act(() => useOverlordStore.setState({ consent: undefined })); });
+  afterEach(() => { act(() => useOverlordStore.setState({ consent: undefined, consentRefused: null })); });
 
   it('a stopped lane: the line says the stop, Try again posts {tryAgain:true} with no step-up and reads the designation again', async () => {
     showStart('failed-start', ON, startOf({ cause: 'failed', stop: 'third' }));
@@ -716,6 +716,16 @@ describe('the start line and the consent prompt (auto-start PR 4)', () => {
       expect(line()?.textContent).toContain('Waiting on sign-in');
       expect(within(line()!).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
       expect(document.querySelector('[data-throne-consent-prompt]')).toBeNull();
+    });
+
+    it('a fresh load with sign-in off: the designation read is refused, no consent is served, and the line still waits on sign-in from the readiness read (review 5093 C2)', async () => {
+      signInIs('off');
+      act(() => useOverlordStore.setState({ consentRefused: 'auth-off' }));
+      showStart('unmeasured', undefined, startOf({ cause: 'waiting', gate: 'auth-off' }));
+      await waitFor(() => expect(line()?.getAttribute('data-throne-start-line')).toBe('waiting'));
+      expect(line()?.getAttribute('data-throne-start-gate')).toBe('auth-off');
+      expect(line()?.textContent).toContain('Waiting on sign-in');
+      expect(within(line()!).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
     });
 
     it.each([['armed', 'passphrase'], ['locked out', 'locked-out'], ['unread (offline)', null]] as const)('sign-in %s: the prompt and the confirm line', async (_n, mode) => {

@@ -321,6 +321,26 @@ describe('the start consent rides on the designation read (auto-start PR 4)', ()
   });
   it('is not served before any answer', () => {
     expect(createOverlordStore({ reads: fakeReads().reads }).getState().consent).toBeUndefined();
+    expect(createOverlordStore({ reads: fakeReads().reads }).getState().consentRefused).toBeNull();
+  });
+  it('a refusal auth-off is kept apart from the consent: set by that refusal alone, cleared by an answer (review 5093 C2, D-9441)', async () => {
+    let refusal: ApiError | null = new ApiError(501, { ok: false, error: 'auth-off' });
+    const { reads } = fakeReads({ designation: async () => { if (refusal !== null) throw refusal; return { designation: null, consent: CONSENT }; } });
+    const store = createOverlordStore({ reads, now: () => AT });
+    const stop = store.getState().start();
+    await settle();
+    expect(store.getState().consentRefused).toBe('auth-off');
+    expect(store.getState().consent).toBeUndefined();
+    expect(store.getState().designation.state).toBe('unmeasured');
+    refusal = null;
+    await store.getState().refresh();
+    expect(store.getState().consentRefused).toBeNull();
+    expect(store.getState().consent).toEqual(CONSENT);
+    refusal = new ApiError(503, { ok: false, error: 'unavailable' });
+    await store.getState().refresh();
+    expect(store.getState().consentRefused, 'another refusal is not auth-off').toBeNull();
+    expect(store.getState().consent).toEqual(CONSENT);
+    stop();
   });
   it('an older server\'s 404 (absent) clears it', async () => {
     let absent = false;

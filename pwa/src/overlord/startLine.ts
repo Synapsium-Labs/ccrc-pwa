@@ -3,9 +3,10 @@
 // the server's mutation sets can load it by path (`startLineSets.ts`).
 //
 // ONE DECIDER, TWO QUESTIONS. `startLineOf` turns the start lane's cause (`ReadinessWire.start`), the designation, the consent
-// and the Shadow lanes card's read into the one line under the header, or null. `startLineShown` answers only whether a line is
-// drawn at all, from the first three, so the notes that yield to the line (`startNoteOf`, `stoppedNoteOf`: the slot holds one
-// line, F8) never wait on the card's read. Both go through `coreLineOf`, so they cannot disagree.
+// and the Shadow lanes card's read into the one line under the header, or null. `startLineHoldsNotes` answers only whether the
+// notes that yield to the line (`startNoteOf`, `stoppedNoteOf`: the slot holds one line, F8) step aside, from the first three, so
+// they never wait on the card's read; they step aside for a moving or failed line only (D-9442). Both go through `coreLineOf`, so
+// they cannot disagree.
 //
 // THE CAUSE HALF IS A TABLE (`START_CAUSE_LINE`, a full `Record<AutoStartCause, …>`) and so is the gate half
 // (`START_GATE_PLACE`, a full `Record<AutoStartGate, …>`): a cause or a gate added to L0 is a compile error here until it has a
@@ -14,7 +15,8 @@ import type { AutoStartCause, AutoStartGate, AutoStartStop } from '../../../shar
 import type { ConsentAnswer, ConsentLane } from '../../../shared/overlord-consent';
 import { CONSENT_LANES } from '../../../shared/overlord-consent';
 import type { ReadinessStart, ReadinessWire } from '../../../shared/overlord-readiness';
-import { ARMED_SIGN_IN, baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead, type SignInRead } from './consentWords';
+import { armedMode } from '../../../shared/api';
+import { baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead, type SignInRead } from './consentWords';
 import { ROUTES } from '../lib/routes';
 import type { DesignationState } from './homePlace';
 import type { ReadState } from './readState';
@@ -123,11 +125,13 @@ export const START_STOP_WORDS: Readonly<Record<AutoStartStop, string>> = {
 export type StartLineKind =
   | 'confirm-once' | 'confirm-again' | 'starting' | 'waiting' | 'backing-off' | 'recovering' | 'failed' | 'could-not-start' | 'unread';
 
-/** What each lane cause draws: a line kind, or none (`live`, `consent-off`). Full over the causes (F11). The lane's own
- *  `unconfirmed` draws the same line as the consent's; `probe-due` is the lane asking the fleet box before a start. */
+/** What each lane cause draws under a consent read of `on` (the only read that runs the lane's line): a line kind, or none
+ *  (`live`). Full over the causes (F11). The lane's `unconfirmed` and `consent-off` are its last pass's, made before the consent
+ *  changed, so they are stale under `on` and draw `starting` until its next pass (review 5093 C1, D-9440; over a bound Overlord
+ *  no line, `coreLineOf`). `probe-due` is the lane asking the fleet box before a start. */
 export const START_CAUSE_LINE: Readonly<Record<AutoStartCause, StartLineKind | null>> = {
-  'consent-off': null,
-  unconfirmed: 'confirm-once',
+  'consent-off': 'starting',
+  unconfirmed: 'starting',
   waiting: 'waiting',
   'probe-due': 'starting',
   recovering: 'recovering',
@@ -170,19 +174,32 @@ type CoreLine = Exclude<StartLine, { kind: 'waiting' }> | { readonly kind: 'wait
 
 const outcomeOf = (d: DesignationState): string | null => (d.kind === 'failed-start' ? d.outcome : null);
 
+/** Why the designation read served no consent, where that is a refusal the line can speak to: `auth-off` (the account gate
+ *  refuses the read while sign-in is dark), or null for none (an answer, a read in flight, an older server, any other failure).
+ *  Kept apart from the consent itself, which stays "not served" (review 5093 C2, D-9441). */
+export type ConsentRefusal = 'auth-off' | null;
+
 /** The line from the consent, the designation, the lane's cause and the console's sign-in alone; null for no line.
+ *  With the designation read refused `auth-off` no consent is served, so the line is the readiness read's own (that read has no
+ *  account gate): its wait on `auth-off`, and the lane's `unconfirmed` as the same wait, since the confirm needs sign-in; any other
+ *  cause draws nothing (D-9441).
  *  An `unconfirmed` consent draws NO line for a bound Overlord (its body lives, and the prompt still confirms: that is
  *  `consentPromptShown`'s), so the stopped note says a dead body. Otherwise, with sign-in read off, it is a wait on the `auth-off`
  *  gate rather than a confirm the door would refuse; sign-in unread or armed, it is the confirm. */
 function coreLineOf(
-  consent: ConsentAnswer | undefined, d: DesignationState, start: ReadinessStart | null | undefined, signIn: SignInRead,
+  consent: ConsentAnswer | undefined, refused: ConsentRefusal, d: DesignationState, start: ReadinessStart | null | undefined,
+  signIn: SignInRead,
 ): CoreLine | null {
-  if (consent === undefined) return null;
+  if (consent === undefined) {
+    if (refused !== 'auth-off' || start === undefined || start === null) return null;
+    const waitsOnSignIn = (start.cause === 'waiting' && start.gate === 'auth-off') || start.cause === 'unconfirmed';
+    return waitsOnSignIn ? { kind: 'waiting', gate: 'auth-off' } : null;
+  }
   const read = consent.read;
   if (read.word === 'unmeasured') return { kind: 'unread' };
   if (read.word === 'unconfirmed') {
     if (d.kind === 'bound') return null;
-    if (signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]) return { kind: 'waiting', gate: 'auth-off' };
+    if (signIn.kind === 'read' && !armedMode(signIn.mode)) return { kind: 'waiting', gate: 'auth-off' };
     return { kind: read.why === 'held' ? 'confirm-again' : 'confirm-once' };
   }
   // Only `on` runs the lane's line: `off` draws none, and so does a word this build does not know (a newer server's).
@@ -192,8 +209,9 @@ function coreLineOf(
   const kind = START_CAUSE_LINE[start.cause];
   if (kind === null) return null;
   if (start.cause === 'unmeasured') return { kind: 'unread' };
+  // The lane's stale cause (D-9440) over a bound Overlord: its body lives, and the lane's next pass reads it live.
+  if ((start.cause === 'unconfirmed' || start.cause === 'consent-off') && d.kind === 'bound') return null;
   switch (kind) {
-    case 'confirm-once': return { kind };
     case 'starting': return { kind };
     case 'waiting': return start.gate === null ? { kind: 'unread' } : { kind, gate: start.gate };
     case 'backing-off': return { kind, outcome: outcomeOf(d), until: start.until };
@@ -210,15 +228,27 @@ export function startOfReadiness(read: ReadState<ReadinessWire>): ReadinessStart
   return read.state === 'answered' || read.state === 'stale' ? read.value.start : undefined;
 }
 
-/** Whether a line is drawn at all (the notes that yield to it ask this, F8). Independent of the Shadow lanes card's read. */
-export function startLineShown(
-  consent: ConsentAnswer | undefined, designation: DesignationState, start: ReadinessStart | null | undefined, signIn: SignInRead,
+/** The lines the stopped note and the start note step aside for (F8: the slot holds one line): those that say the lane is moving
+ *  or has failed. `could-not-start` says the start note's own words. An `unread`, a `waiting` or a confirm line leaves the notes
+ *  drawn, so a bound, dead Overlord still says "It has stopped" beside a consent that cannot be read (review 5093 F4, D-9442). */
+const HOLDS_NOTES: Readonly<Record<StartLineKind, boolean>> = {
+  starting: true, recovering: true, 'backing-off': true, failed: true, 'could-not-start': true,
+  unread: false, waiting: false, 'confirm-once': false, 'confirm-again': false,
+};
+
+/** Whether the notes that yield to the line step aside (`HOLDS_NOTES`). Independent of the Shadow lanes card's read. */
+export function startLineHoldsNotes(
+  consent: ConsentAnswer | undefined, refused: ConsentRefusal, designation: DesignationState, start: ReadinessStart | null | undefined,
+  signIn: SignInRead,
 ): boolean {
-  return coreLineOf(consent, designation, start, signIn) !== null;
+  const core = coreLineOf(consent, refused, designation, start, signIn);
+  return core !== null && HOLDS_NOTES[core.kind];
 }
 
 export interface StartLineInput {
   readonly consent: ConsentAnswer | undefined;
+  /** Why no consent was served, where the line can speak to it (`ConsentRefusal`). */
+  readonly refused: ConsentRefusal;
   readonly designation: DesignationState;
   readonly start: ReadinessStart | null | undefined;
   readonly laneArm: LaneArmRead;
@@ -237,7 +267,7 @@ function lanesNotLiveOf(consent: ConsentAnswer | undefined, laneArm: LaneArmRead
 
 /** The one line under the header, or null (§4). */
 export function startLineOf(input: StartLineInput): StartLine | null {
-  const core = coreLineOf(input.consent, input.designation, input.start, input.signIn);
+  const core = coreLineOf(input.consent, input.refused, input.designation, input.start, input.signIn);
   if (core === null) return null;
   if (core.kind !== 'waiting') return core;
   const place = START_GATE_PLACE[core.gate];

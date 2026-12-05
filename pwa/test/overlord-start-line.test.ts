@@ -9,7 +9,7 @@ import type { LaneArmRead, SignInRead } from '../src/overlord/consentWords';
 import type { DesignationState } from '../src/overlord/homePlace';
 import { matchRoute } from '../src/lib/routes';
 import {
-  GATE_PLACE_PATH, START_CAUSE_LINE, START_GATE_PLACE, laneArmKeyOf, startLineHeadOf, startLineOf, startLineShown, startOfReadiness,
+  GATE_PLACE_PATH, START_CAUSE_LINE, START_GATE_PLACE, laneArmKeyOf, startLineHeadOf, startLineHoldsNotes, startLineOf, startOfReadiness,
   type StartLine,
 } from '../src/overlord/startLine';
 
@@ -44,8 +44,9 @@ const SIGN_IN_OFF: SignInRead = { kind: 'read', mode: 'off' };
 const line = (over: {
   consent?: ConsentAnswer | undefined; designation?: DesignationState; start?: ReadinessStart | null; laneArm?: LaneArmRead;
   signIn?: SignInRead;
+  refused?: 'auth-off' | null;
 } = {}): StartLine | null => startLineOf({
-  consent: 'consent' in over ? over.consent : ON, designation: over.designation ?? NONE, start: 'start' in over ? over.start : undefined,
+  consent: 'consent' in over ? over.consent : ON, refused: over.refused ?? null, designation: over.designation ?? NONE, start: 'start' in over ? over.start : undefined,
   laneArm: over.laneArm ?? READ(), now: NOW, signIn: over.signIn ?? ARMED,
 });
 
@@ -56,18 +57,54 @@ describe('no line', () => {
     expect(line({ consent: ON, start: undefined })).toBeNull();
     expect(line({ consent: ON, start: null })).toBeNull();
   });
-  it('for the live and consent-off causes', () => {
+  it('for the live cause', () => {
     expect(line({ start: cause('live') })).toBeNull();
-    expect(line({ start: cause('consent-off') })).toBeNull();
+  });
+});
+
+describe('the designation read refused auth-off: no consent served (review 5093 C2, D-9441)', () => {
+  it('draws the readiness read\'s own wait on sign-in, and the lane\'s unconfirmed as the same wait', () => {
+    for (const start of [cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
+      expect(line({ consent: undefined, refused: 'auth-off', start })).toMatchObject({
+        kind: 'waiting', gate: 'auth-off', place: 'security', link: 'Settings › Security', baselineWait: null, lanes: null,
+      });
+    }
+    expect(startLineHeadOf(line({ consent: undefined, refused: 'auth-off', start: cause('waiting', { gate: 'auth-off' }) })!, null))
+      .toBe('Waiting on sign-in');
+  });
+  it('draws no other cause from the readiness read, and nothing before it answers', () => {
+    for (const start of [undefined, null, cause('live'), cause('consent-off'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'baseline-missing' })]) {
+      expect(line({ consent: undefined, refused: 'auth-off', start })).toBeNull();
+    }
+  });
+  it('without the refusal, no consent served is still no line', () => {
+    expect(line({ consent: undefined, refused: null, start: cause('waiting', { gate: 'auth-off' }) })).toBeNull();
+  });
+});
+
+describe('the consent on, the lane\'s last pass older (review 5093 C1, D-9440)', () => {
+  it('the lane\'s unconfirmed or consent-off cause is stale: "Starting", never "Confirm once"', () => {
+    for (const c of ['unconfirmed', 'consent-off'] as const) {
+      for (const consent of [ON, ON_QUEUED]) {
+        for (const designation of [NONE, PENDING, FAILED]) {
+          expect(line({ consent, designation, start: cause(c) })).toEqual({ kind: 'starting' });
+          expect(startLineHoldsNotes(consent, null, designation, cause(c), ARMED)).toBe(true);
+        }
+      }
+    }
+  });
+  it('over a bound Overlord it draws no line: the body lives, and the lane\'s next pass reads it live', () => {
+    for (const c of ['unconfirmed', 'consent-off'] as const) {
+      expect(line({ consent: ON, designation: BOUND, start: cause(c) })).toBeNull();
+    }
   });
 });
 
 describe('the consent not yet confirmed', () => {
-  it('"Confirm once", whatever the lane\'s cause, and the lane\'s own unconfirmed cause too', () => {
-    for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'auth-off' })]) {
+  it('"Confirm once", whatever the lane\'s cause', () => {
+    for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
       expect(line({ consent: NEVER, start })).toMatchObject({ kind: 'confirm-once' });
     }
-    expect(line({ consent: ON, start: cause('unconfirmed') })).toMatchObject({ kind: 'confirm-once' });
   });
   it('"Confirm again" after a rollback held the record', () => {
     expect(line({ consent: HELD, start: cause('waiting', { gate: 'auth-off' }) })).toMatchObject({ kind: 'confirm-again' });
@@ -79,7 +116,7 @@ describe('the consent not yet confirmed', () => {
     for (const consent of [NEVER, HELD]) {
       for (const start of [undefined, null, cause('live'), cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
         expect(line({ consent, designation: BOUND, start })).toBeNull();
-        expect(startLineShown(consent, BOUND, start, ARMED)).toBe(false);
+        expect(startLineHoldsNotes(consent, null, BOUND, start, ARMED)).toBe(false);
       }
     }
   });
@@ -93,7 +130,8 @@ describe('the consent not yet confirmed', () => {
         expect(line({ consent, start, signIn: SIGN_IN_OFF })).toMatchObject({
           kind: 'waiting', gate: 'auth-off', place: 'security', link: 'Settings › Security', baselineWait: null, lanes: null,
         });
-        expect(startLineShown(consent, NONE, start, SIGN_IN_OFF)).toBe(true);
+        // A wait leaves the start note drawn (D-9442).
+        expect(startLineHoldsNotes(consent, null, NONE, start, SIGN_IN_OFF)).toBe(false);
       }
     }
   });
@@ -173,7 +211,9 @@ describe('with the consent on', () => {
 describe('the tables are total', () => {
   it('START_CAUSE_LINE names every cause', () => {
     expect(Object.keys(START_CAUSE_LINE).sort()).toEqual([...AUTOSTART_CAUSES].sort());
-    for (const c of ['live', 'consent-off'] as const) expect(START_CAUSE_LINE[c]).toBeNull();
+    expect(START_CAUSE_LINE.live).toBeNull();
+    // Under a consent read of on these two are stale (D-9440).
+    for (const c of ['unconfirmed', 'consent-off'] as const) expect(START_CAUSE_LINE[c]).toBe('starting');
   });
   it('START_GATE_PLACE names all ten gates, each with one sentence and one place', () => {
     expect(AUTOSTART_GATES).toHaveLength(10);
@@ -262,8 +302,8 @@ describe('startOfReadiness: the lane\'s cause from the readiness read', () => {
   });
 });
 
-describe('startLineShown: whether a line is drawn at all, independent of the card\'s read', () => {
-  it('agrees with startLineOf for every consent, designation and start, whatever the card says', () => {
+describe('startLineHoldsNotes: whether the notes step aside, independent of the card\'s read (review 5093 F4, D-9442)', () => {
+  it('only for a line that says the lane moves or failed, for every consent, designation and start, whatever the card says', () => {
     const consents = [undefined, ON, OFF, NEVER, HELD, UNMEASURED];
     const designations = [NONE, PENDING, BOUND, FAILED];
     const starts: (ReadinessStart | null | undefined)[] = [
@@ -272,11 +312,18 @@ describe('startLineShown: whether a line is drawn at all, independent of the car
     ];
     const signIns: SignInRead[] = [ARMED, SIGN_IN_OFF, { kind: 'unread' }];
     for (const consent of consents) for (const designation of designations) for (const start of starts) for (const laneArm of [UNREAD, READ(), { kind: 'loading' } as const]) {
-      for (const signIn of signIns) {
-        const drawn = startLineOf({ consent, designation, start, laneArm, now: NOW, signIn }) !== null;
-        expect(startLineShown(consent, designation, start, signIn)).toBe(drawn);
+      for (const signIn of signIns) for (const refused of [null, 'auth-off'] as const) {
+        const kind = startLineOf({ consent, refused, designation, start, laneArm, now: NOW, signIn })?.kind;
+        const holds = kind === 'starting' || kind === 'recovering' || kind === 'backing-off' || kind === 'failed' || kind === 'could-not-start';
+        expect(startLineHoldsNotes(consent, refused, designation, start, signIn)).toBe(holds);
       }
     }
+  });
+  it('an unread, a waiting or a confirm line leaves the notes drawn', () => {
+    expect(startLineHoldsNotes(UNMEASURED, null, BOUND, cause('live'), ARMED)).toBe(false);
+    expect(startLineHoldsNotes(ON, null, BOUND, cause('waiting', { gate: 'auth-off' }), ARMED)).toBe(false);
+    expect(startLineHoldsNotes(NEVER, null, NONE, undefined, ARMED)).toBe(false);
+    expect(startLineHoldsNotes(ON, null, BOUND, cause('recovering'), ARMED)).toBe(true);
   });
 });
 

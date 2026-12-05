@@ -28,12 +28,14 @@ import { NAME_CARD_WORDS, nameCardShown } from '../fleet/characterWords';
 import { endNameCard, useCharacter, useCharacterNames } from '../lib/character';
 import { NameSave } from './NameField';
 import { inAppClick } from '../fleet/settingsText';
-import { refreshOverlord, useConsent, useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
+import {
+  refreshOverlord, useConsent, useConsentRefused, useDesignationState, useLadder, useOverlordStore, useReadiness,
+} from '../stores/overlord';
 import { ConsentConfirm } from './ConsentConfirm';
 import { consentPromptShown, type LaneArmRead, type SignInRead } from './consentWords';
 import { capReadOf } from './homePlace';
 import { latchHoldsOf } from './ladderWords';
-import { startLineShown, startOfReadiness } from './startLine';
+import { startLineHoldsNotes, startOfReadiness } from './startLine';
 import {
   STOPPED_LINE_WORDS, THRONE_WORDS, pendingOf, pendingStoppedWords, startNoteOf, stoppedNoteOf,
 } from './placeWords';
@@ -82,10 +84,10 @@ export function NameCard(): ReactNode {
   );
 }
 
-/** Whether the start line is drawn, which the two notes below yield to (F8): the slot holds one line. Reads only; `startLineShown`
- *  decides. */
+/** Whether the start line holds the slot, so the two notes below yield to it (F8): a moving or failed line only (D-9442). Reads
+ *  only; `startLineHoldsNotes` decides. */
 function useStartLineDrawn(signIn: SignInRead): boolean {
-  return startLineShown(useConsent(), useDesignationState(), startOfReadiness(useReadiness()), signIn);
+  return startLineHoldsNotes(useConsent(), useConsentRefused(), useDesignationState(), startOfReadiness(useReadiness()), signIn);
 }
 
 /** The one-time prompt (C84, auto-start PR 4): the consent's confirm in the notes slot while the consent reads `unconfirmed`

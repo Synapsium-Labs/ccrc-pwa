@@ -6,6 +6,8 @@
 // `on` and `off`; its read adds `unconfirmed` (never confirmed, or an `on` record held after a roll forward over a build that
 // did not record its boots) and `unmeasured` (a read that failed, never folded into a wait).
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE } from './lane-arm.js';
+import type { OverlordModelClass } from './overlord-designation.js';
+import type { PoolSet } from './poolset.js';
 
 /** The two stored states, and the record's `state`. `on` widens, `off` narrows. */
 export const CONSENT_STATE_MAP = { on: true, off: true } as const;
@@ -42,20 +44,20 @@ export function isConsentLaneList(v: unknown): v is readonly ConsentLane[] {
 /** The consent door's three bodies (`POST /api/overlord/auto-start`), exactly one of them. `on` asks the step-up. */
 export type ConsentDoorBody =
   | {
-    readonly state: 'on'; readonly model: 'opus' | 'fable';
-    readonly accountPools: { readonly pools: readonly string[]; readonly untagged: boolean };
+    readonly state: 'on'; readonly model: OverlordModelClass;
+    readonly accountPools: PoolSet;
     readonly lanes: readonly ConsentLane[];
   }
   | { readonly state: 'off' }
   | { readonly tryAgain: true };
 
-/** An account set as the consent's wire spells it (`PoolSet`'s shape). */
-export interface ConsentPoolsWire { readonly pools: readonly string[]; readonly untagged: boolean }
+/** An account set as the consent's wire spells it: `PoolSet` itself (review 5093 F8), named here for the wire's readers. */
+export type ConsentPoolsWire = PoolSet;
 
 /** One confirmed record's values as the console reads them: the server's `ConsentValues` without its `opKey`, which stays on
  *  the server (auto-start PR 4, D-9424). */
 export interface ConsentValuesWire {
-  readonly model: 'opus' | 'fable';
+  readonly model: OverlordModelClass;
   readonly accountPools: ConsentPoolsWire;
   readonly lanes: readonly ConsentLane[];
 }
@@ -76,7 +78,7 @@ export interface ConsentProposal { readonly model: 'opus'; readonly accountPools
 /** The class and set a start will use (review 4869 R1, C83): the row's once a designate has gone live (`row`), else the
  *  consent's while it reads `on` or `held` (`consent`), else the proposal (`proposal`). */
 export interface ConsentStartsWith {
-  readonly model: 'opus' | 'fable';
+  readonly model: OverlordModelClass;
   readonly accountPools: ConsentPoolsWire;
   readonly from: 'row' | 'consent' | 'proposal';
 }

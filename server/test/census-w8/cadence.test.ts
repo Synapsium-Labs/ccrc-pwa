@@ -170,10 +170,11 @@ describe('the cadence census, on the real tree', () => {
     expect(Number(m?.[2])).toBe(QUIZ_SLOT_MINUTE);
   });
 
-  // The ISO week key is spelled in three places that cannot share one module: the weekly runner (`deploy/*.mjs`, run by the
-  // timer), the server's clock rules and the console's baseline wait (the PWA bundles no server code). Held equal here over
-  // every day of four years and the year edges, so the console's "next run is in week …" names the week the runner keys on
-  // (review of #4358).
+  // The ISO week key is spelled in two places that cannot share one module: `shared/iso-week.ts#utcIsoWeek`, which the server's
+  // clock rules re-export and the console's baseline wait reads (D-9444, review 5093 CF5), and the weekly runner
+  // (`deploy/*.mjs`, run by the timer, which bundles no TypeScript). Held equal here, through all three readers, over every day
+  // of four years and the year edges, so the console's "next run is in week …" names the week the runner keys on (review of
+  // #4358).
   it('the console\'s ISO week, the runner\'s week key and the server\'s are one rule', async () => {
     const root = join(import.meta.dirname, '../../..');
     const { isoWeekOf } = await import(join(root, 'pwa/src/overlord/consentWords.ts')) as { isoWeekOf: (at: number) => string };

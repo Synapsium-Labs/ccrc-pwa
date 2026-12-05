@@ -9,7 +9,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, TextLink } from '@overlord/ui';
 import { ApiError, api } from '../lib/api';
 import { inAppClick } from '../fleet/settingsText';
-import { refreshOverlord, useConsent, useDesignationState, useReadiness } from '../stores/overlord';
+import { refreshOverlord, useConsent, useConsentRefused, useDesignationState, useReadiness } from '../stores/overlord';
 import { CONSENT_START_NOW_WORDS, baselineWaitText, consentRefusalOf, type LaneArmRead, type SignInRead } from './consentWords';
 import { attemptOutcomeText, refusalWordOf } from './placeWords';
 import { GATE_PLACE_PATH, START_LINE_WORDS, startLineHeadOf, startLineOf, startOfReadiness, type StartLine as Line } from './startLine';
@@ -27,11 +27,12 @@ export function StartLine({ laneArm, signIn, now }: {
   readonly now: number;
 }): ReactNode {
   const consent = useConsent();
+  const refused = useConsentRefused();
   const designation = useDesignationState();
   const start = startOfReadiness(useReadiness());
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ readonly text: string; readonly link: boolean } | null>(null);
-  const line = startLineOf({ consent, designation, start, laneArm, signIn, now });
+  const line = startLineOf({ consent, refused, designation, start, laneArm, signIn, now });
   if (line === null) return null;
 
   const tryAgain = async (): Promise<void> => {

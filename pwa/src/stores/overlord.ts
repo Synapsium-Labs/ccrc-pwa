@@ -25,8 +25,10 @@ import {
   capReadOf, consentHomeOf, designationStateOf, homePlace, homeSettled, overlordShown, rungReadOf,
   type ConsentHome, type DesignationState, type HomeAnswer, type RungRead,
 } from '../overlord/homePlace';
+import { refusalWordOf } from '../overlord/placeWords';
 import { nextReadState, readFailed, type ReadOutcome } from '../overlord/readOutcome';
 import type { ReadState } from '../overlord/readState';
+import type { ConsentRefusal } from '../overlord/startLine';
 
 /** How often a visible page re-reads the designation and the ladder. */
 export const OVERLORD_POLL_MS = 60_000;
@@ -51,6 +53,9 @@ export interface OverlordState {
   /** The start consent from the designation read's answer (auto-start PR 4). Undefined is "not served": an older server, an
    *  `absent` 404, or no answer yet. A failed read keeps the last value, as `designation` keeps its own. */
   readonly consent: ConsentAnswer | undefined;
+  /** Why the newest designation read served no consent, where the start line can speak to it: `auth-off` while the account
+   *  gate refuses the read (sign-in dark), else null (`ConsentRefusal`, D-9441). Apart from `consent`, never folded into it. */
+  readonly consentRefused: ConsentRefusal;
   readonly ladder: ReadState<LadderWire>;
   /** The readiness word (home B): its 503 `unavailable` is unmeasured, an older server's 404 `absent`. */
   readonly readiness: ReadState<ReadinessWire>;
@@ -115,13 +120,18 @@ export function createOverlordStore(deps: OverlordStoreDeps = {}): OverlordStore
       if (!shown()) return;
       // The consent rides on the designation's answer: an answer without it (an older server) or an `absent` 404 is "not served"
       // (undefined); a failed or unreadable answer sets nothing, so the last value stands.
-      let withConsent: Partial<OverlordState> = {};
+      // A refusal `auth-off` (the account gate, sign-in dark) is kept apart, so the start line can draw the readiness read's own
+      // wait on sign-in (D-9441); any other outcome clears it.
+      let withConsent: Partial<OverlordState> = { consentRefused: null };
       await Promise.all([
         read('designation', async () => {
-          const body = await reads.designation();
-          if (isAbsent(body)) { withConsent = { consent: undefined }; return { kind: 'absent' }; }
+          const body = await reads.designation().catch((err: unknown) => {
+            if (err instanceof ApiError && refusalWordOf(err.body) === 'auth-off') withConsent = { consentRefused: 'auth-off' };
+            throw err;
+          });
+          if (isAbsent(body)) { withConsent = { consent: undefined, consentRefused: null }; return { kind: 'absent' }; }
           if (!('designation' in body)) return UNREADABLE;
-          withConsent = { consent: body.consent };
+          withConsent = { consent: body.consent, consentRefused: null };
           return { kind: 'value', value: body.designation };
         }, () => withConsent),
         read('ladder', async () => {
@@ -146,6 +156,7 @@ export function createOverlordStore(deps: OverlordStoreDeps = {}): OverlordStore
       caps: { state: 'loading' },
       designation: { state: 'loading' },
       consent: undefined,
+      consentRefused: null,
       ladder: { state: 'loading' },
       readiness: { state: 'loading' },
       ladderSeq: 0,
@@ -212,6 +223,11 @@ export function useRungRead(): RungRead {
 /** The start consent as the designation read last answered it; undefined is "not served" (`ConsentAnswer`). */
 export function useConsent(): ConsentAnswer | undefined {
   return useOverlordStore((s) => s.consent);
+}
+
+/** Why the newest designation read served no consent, where the start line can speak to it (`ConsentRefusal`, D-9441). */
+export function useConsentRefused(): ConsentRefusal {
+  return useOverlordStore((s) => s.consentRefused);
 }
 
 /** The consent as the home and the places read it (`consentHomeOf`). */

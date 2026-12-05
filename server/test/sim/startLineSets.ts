@@ -64,11 +64,13 @@ interface PoolsWire { pools: string[]; untagged: boolean }
 interface StartsWith { model: 'opus' | 'fable'; accountPools: PoolsWire; from: 'row' | 'consent' | 'proposal' }
 interface FullConsent { read: ConsentRead; proposal: { model: 'opus'; accountPools: PoolsWire } | null; startsWith: StartsWith | null }
 type Line = { kind: string; [k: string]: unknown };
+type Refused = 'auth-off' | null;
 interface StartLineModule {
   startLineOf(i: {
-    consent: Consent | undefined; designation: DesignationState; start: Start | null | undefined; laneArm: LaneArmRead; signIn: SignIn; now: number;
+    consent: Consent | undefined; refused: Refused; designation: DesignationState; start: Start | null | undefined; laneArm: LaneArmRead;
+    signIn: SignIn; now: number;
   }): Line | null;
-  startLineShown(consent: Consent | undefined, designation: DesignationState, start: Start | null | undefined, signIn: SignIn): boolean;
+  startLineHoldsNotes(consent: Consent | undefined, refused: Refused, designation: DesignationState, start: Start | null | undefined, signIn: SignIn): boolean;
   startLineHeadOf(line: Line, outcomeText: string | null): string;
   startOfReadiness(read: { state: string; value?: { start?: Start | null } }): Start | null | undefined;
   laneArmKeyOf(consent: Consent | undefined, start: Start | null | undefined): string | null;
@@ -463,10 +465,12 @@ const cause = (c: string, over: Partial<Exclude<Start, { cause: 'unmeasured' }>>
 
 export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
   const line = (over: {
-    consent?: Consent | undefined; designation?: DesignationState; start?: Start | null; laneArm?: LaneArmRead; signIn?: SignIn;
+    consent?: Consent | undefined; refused?: Refused; designation?: DesignationState; start?: Start | null; laneArm?: LaneArmRead;
+    signIn?: SignIn;
   } = {}): Line | null =>
     m.startLineOf({
-      consent: 'consent' in over ? over.consent : ON, designation: over.designation ?? NONE, start: 'start' in over ? over.start : undefined,
+      consent: 'consent' in over ? over.consent : ON, refused: over.refused ?? null, designation: over.designation ?? NONE,
+      start: 'start' in over ? over.start : undefined,
       laneArm: over.laneArm ?? read(quiz()), signIn: over.signIn ?? ARMED, now: NOW,
     });
   return {
@@ -476,7 +480,7 @@ export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
           expect(line({ consent: c, designation: BOUND, start }), c.read.word).toBeNull();
         }
         expect(line({ consent: c, designation: BOUND, signIn: SIGN_IN_OFF })).toBeNull();
-        expect(m.startLineShown(c, BOUND, undefined, ARMED)).toBe(false);
+        expect(m.startLineHoldsNotes(c, null, BOUND, undefined, ARMED)).toBe(false);
       }
       expect(line({ consent: NEVER, designation: PENDING })).toMatchObject({ kind: 'confirm-once' });
       expect(line({ consent: HELD, designation: FAILED })).toMatchObject({ kind: 'confirm-again' });
@@ -501,20 +505,34 @@ export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
       expect(line({ start: cause('waiting', { gate: 'baseline-missing' }), laneArm: LOADING })).toMatchObject({ baselineWait: { kind: 'loading' } });
       expect(line({ start: cause('waiting', { gate: 'overlord-lanes-unarmed' }), laneArm: LOADING })).toMatchObject({ lanes: null });
     },
-    'no line for an older server, the consent off, an absent start, and the live and consent-off causes': () => {
+    'no line for an older server, the consent off, an absent start, and the live cause': () => {
       expect(line({ consent: undefined, start: cause('waiting', { gate: 'auth-off' }) })).toBeNull();
       expect(line({ consent: OFF, start: cause('failed', { stop: 'third' }) })).toBeNull();
       expect(line({ start: undefined })).toBeNull();
       expect(line({ start: null })).toBeNull();
       expect(line({ start: cause('live') })).toBeNull();
-      expect(line({ start: cause('consent-off') })).toBeNull();
     },
-    'confirm once, whatever the lane says; confirm again after a rollback; the lane\'s own unconfirmed too': () => {
-      for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'auth-off' })]) {
+    'confirm once, whatever the lane says; confirm again after a rollback': () => {
+      for (const start of [undefined, cause('live'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
         expect(line({ consent: NEVER, start })).toMatchObject({ kind: 'confirm-once' });
         expect(line({ consent: HELD, start })).toMatchObject({ kind: 'confirm-again' });
       }
-      expect(line({ start: cause('unconfirmed') })).toMatchObject({ kind: 'confirm-once' });
+    },
+    'under a consent read of on the lane\'s unconfirmed and consent-off are stale: starting, or no line over a bound Overlord (D-9440)': () => {
+      for (const c of ['unconfirmed', 'consent-off']) {
+        for (const d of [NONE, PENDING, FAILED]) expect(line({ designation: d, start: cause(c) }), c).toEqual({ kind: 'starting' });
+        expect(line({ designation: BOUND, start: cause(c) }), c).toBeNull();
+      }
+    },
+    'the designation read refused auth-off: the readiness read\'s own wait on sign-in, and nothing else (D-9441)': () => {
+      for (const start of [cause('waiting', { gate: 'auth-off' }), cause('unconfirmed')]) {
+        expect(line({ consent: undefined, refused: 'auth-off', start })).toMatchObject({ kind: 'waiting', gate: 'auth-off', place: 'security' });
+      }
+      for (const start of [undefined, null, cause('live'), cause('consent-off'), cause('failed', { stop: 'third' }), cause('waiting', { gate: 'baseline-missing' })]) {
+        expect(line({ consent: undefined, refused: 'auth-off', start })).toBeNull();
+      }
+      expect(line({ consent: undefined, refused: null, start: cause('waiting', { gate: 'auth-off' }) })).toBeNull();
+      expect(line({ consent: undefined, refused: null, start: cause('unconfirmed') })).toBeNull();
     },
     'starting while an attempt is pending, and for pending and probe-due': () => {
       expect(line({ designation: PENDING, start: cause('live') })).toMatchObject({ kind: 'starting' });
@@ -593,20 +611,25 @@ export function startLineCases(m: StartLineModule): Record<string, SuiteCase> {
       expect(line({ start: unarmed, laneArm: UNREAD })).toMatchObject({ lanes: null });
       expect(line({ start: cause('waiting', { gate: 'baseline-missing' }) })).toMatchObject({ lanes: null });
     },
-    'startLineShown agrees with startLineOf whatever the card says': () => {
+    'the notes step aside only for a moving or failed line, whatever the card says (D-9442)': () => {
       const consents = [undefined, ON, OFF, NEVER, HELD, UNMEASURED];
       const starts: (Start | null | undefined)[] = [
         undefined, null, ...['unconfirmed', 'waiting', 'probe-due', 'recovering', 'backing-off', 'failed', 'live', 'consent-off', 'pending'].map((c) => cause(c, { gate: 'auth-off' })),
         { cause: 'unmeasured', detail: 'x' },
       ];
+      const HOLDS = ['starting', 'recovering', 'backing-off', 'failed', 'could-not-start'];
       for (const c of consents) for (const d of [NONE, PENDING, BOUND, FAILED]) for (const s of starts) for (const laneArm of [UNREAD, LOADING, read(quiz())]) {
-        for (const signIn of [ARMED, SIGN_IN_OFF, SIGN_IN_UNREAD]) {
-          expect(m.startLineShown(c, d, s, signIn)).toBe(m.startLineOf({ consent: c, designation: d, start: s, laneArm, signIn, now: NOW }) !== null);
+        for (const signIn of [ARMED, SIGN_IN_OFF, SIGN_IN_UNREAD]) for (const refused of [null, 'auth-off'] as const) {
+          const kind = m.startLineOf({ consent: c, refused, designation: d, start: s, laneArm, signIn, now: NOW })?.kind;
+          expect(m.startLineHoldsNotes(c, refused, d, s, signIn)).toBe(kind !== undefined && HOLDS.includes(kind));
         }
       }
-      expect(m.startLineShown(ON, NONE, cause('failed', { stop: 'third' }), ARMED)).toBe(true);
-      expect(m.startLineShown(ON, NONE, cause('live'), ARMED)).toBe(false);
-      expect(m.startLineShown(NEVER, NONE, cause('live'), SIGN_IN_OFF)).toBe(true);
+      expect(m.startLineHoldsNotes(ON, null, NONE, cause('failed', { stop: 'third' }), ARMED)).toBe(true);
+      expect(m.startLineHoldsNotes(ON, null, BOUND, cause('recovering'), ARMED)).toBe(true);
+      expect(m.startLineHoldsNotes(ON, null, NONE, cause('live'), ARMED)).toBe(false);
+      expect(m.startLineHoldsNotes(NEVER, null, NONE, cause('live'), SIGN_IN_OFF)).toBe(false);
+      expect(m.startLineHoldsNotes(UNMEASURED, null, BOUND, cause('live'), ARMED)).toBe(false);
+      expect(m.startLineHoldsNotes(ON, null, NONE, cause('waiting', { gate: 'auth-off' }), ARMED)).toBe(false);
     },
     'the lane cause comes from the readiness read, answered or stale': () => {
       const c = cause('failed', { stop: 'third' });
@@ -692,11 +715,9 @@ const NEXT_WEEK_SET: MutantSet<ConsentWordsModule> = {
   mutants: [
     { id: 'W1', old: 'd.getUTCDate() + 7))', new: 'd.getUTCDate()))' },
     { id: 'W2', old: 'd.getUTCDate() + 7))', new: 'd.getUTCDate() + 6))' },
-    { id: 'W3', old: '((d.getUTCDay() + 6) % 7)', new: '(d.getUTCDay() % 7)' },
-    { id: 'W4', old: 'monday + 3 * DAY_MS', new: 'monday + 2 * DAY_MS' },
-    { id: 'W5', old: "String(week).padStart(2, '0')", new: "String(week).padStart(1, '0')" },
-    { id: 'W6', old: 'const week = 1 + Math.floor(', new: 'const week = Math.floor(' },
-    { id: 'W7', old: 'const year = thursday.getUTCFullYear();', new: 'const year = d.getUTCFullYear();' },
+    // W3 to W7 mutated the console's own copy of the ISO week, which is gone: `isoWeekOf` is `shared/iso-week.ts#utcIsoWeek`'s
+    // key (D-9444), whose set is `quizSets.ts`'s QUIZ_WEEK_SET (the year mutant W7 moved there as W6).
+    { id: 'W8', old: 'return utcIsoWeek(at).key;', new: 'return utcIsoWeek(at - 86_400_000).key;' },
   ],
   suite: nextIsoWeekCases,
 };
@@ -737,10 +758,10 @@ const PROMPT_SET: MutantSet<ConsentWordsModule> = {
     { id: 'P2', old: 'return overlordShown(caps) && isUnconfirmed(consent) &&', new: 'return overlordShown(caps) &&' },
     { id: 'P3', old: 'return overlordShown(caps) && isUnconfirmed(consent) &&', new: 'return overlordShown(caps) || isUnconfirmed(consent) &&' },
     { id: 'P4', old: "consent?.read.word === 'unconfirmed'", new: "consent?.read.word !== 'on'" },
-    { id: 'P5', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: 'signInArmed(signIn.mode)' },
-    { id: 'P6', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: "signIn.kind === 'unread'" },
-    { id: 'P7', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: "signIn.kind === 'unread' || !signInArmed(signIn.mode)" },
-    { id: 'P8', old: "signIn.kind === 'unread' || signInArmed(signIn.mode)", new: 'true' },
+    { id: 'P5', old: "signIn.kind === 'unread' || armedMode(signIn.mode)", new: 'armedMode(signIn.mode)' },
+    { id: 'P6', old: "signIn.kind === 'unread' || armedMode(signIn.mode)", new: "signIn.kind === 'unread'" },
+    { id: 'P7', old: "signIn.kind === 'unread' || armedMode(signIn.mode)", new: "signIn.kind === 'unread' || !armedMode(signIn.mode)" },
+    { id: 'P8', old: "signIn.kind === 'unread' || armedMode(signIn.mode)", new: 'true' },
     { id: 'P9', old: "signIn.kind === 'unread' ||", new: "signIn.kind !== 'unread' ||" },
   ],
   suite: promptCases,
@@ -750,16 +771,12 @@ const PASSKEY_SET: MutantSet<ConsentWordsModule> = {
   mutants: [
     { id: 'K1', old: 'if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;', new: 'if (!isUnconfirmed(consent)) return false;' },
     { id: 'K2', old: 'if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;', new: 'if (!overlordShown(caps)) return false;' },
-    { id: 'K3', old: 'if (!signInArmed(signIn.mode)) return false;', new: '' },
-    { id: 'K4', old: 'if (!signInArmed(signIn.mode)) return false;', new: 'if (signInArmed(signIn.mode)) return false;' },
-    { id: 'K9', old: 'ARMED_SIGN_IN, mode) &&', new: 'ARMED_SIGN_IN, mode) || true ||' },
-    { id: 'K10', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: true, passphrase: true, 'locked-out': true }" },
-    { id: 'K11', old: 'Object.hasOwn(ARMED_SIGN_IN, mode) && ', new: '' },
+    { id: 'K3', old: 'if (!armedMode(signIn.mode)) return false;', new: '' },
+    { id: 'K4', old: 'if (!armedMode(signIn.mode)) return false;', new: 'if (armedMode(signIn.mode)) return false;' },
+    // K8 to K12 mutated the console's own armed-mode table, which is gone: `armedMode` is `shared/api.ts`'s (D-9443).
     { id: 'K5', old: "passkeys.kind === 'read' && passkeys.list.credentials.length > 0", new: "passkeys.kind === 'read'" },
     { id: 'K6', old: '(signIn.passkeysEnrolled ?? 0) > 0', new: '(signIn.passkeysEnrolled ?? 0) >= 0' },
     { id: 'K7', old: 'return listed || (signIn', new: 'return listed && (signIn' },
-    { id: 'K8', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: false, passphrase: true, 'locked-out': false }" },
-    { id: 'K12', old: "{ off: false, passphrase: true, 'locked-out': true }", new: "{ off: false, passphrase: false, 'locked-out': true }" },
   ],
   suite: passkeyCases,
 };
@@ -957,14 +974,21 @@ const placeMutants = GATES.map((g, i) => {
 const START_LINE_SET: MutantSet<StartLineModule> = {
   modulePath: START_LINE,
   mutants: [
-    { id: 'L1', old: 'if (consent === undefined) return null;\n  const read', new: 'const read' },
+    // L1 to L1d: no consent served, the designation read refused auth-off (D-9441).
+    { id: 'L1', old: "if (refused !== 'auth-off' || start === undefined || start === null) return null;", new: 'if (start === undefined || start === null) return null;' },
+    { id: 'L1b', old: "(start.cause === 'waiting' && start.gate === 'auth-off') || start.cause === 'unconfirmed'", new: "start.cause === 'waiting' && start.gate === 'auth-off'" },
+    { id: 'L1c', old: "(start.cause === 'waiting' && start.gate === 'auth-off') || start.cause === 'unconfirmed'", new: "start.cause === 'waiting' || start.cause === 'unconfirmed'" },
+    { id: 'L1d', old: "return waitsOnSignIn ? { kind: 'waiting', gate: 'auth-off' } : null;", new: "return waitsOnSignIn ? { kind: 'waiting', gate: 'auth-off' } : { kind: 'unread' };" },
     // L2 (the `off` line dropped) is L28 now: the one guard `read.word !== 'on'` answers `off` and an unknown word alike.
     { id: 'L3', old: "if (read.word === 'unmeasured') return { kind: 'unread' };", new: '' },
     { id: 'L4', old: "read.why === 'held' ? 'confirm-again' : 'confirm-once'", new: "read.why === 'held' ? 'confirm-once' : 'confirm-again'" },
     { id: 'L5', old: "if (d.kind === 'pending') return { kind: 'starting' };", new: '' },
     { id: 'L6', old: "return d.kind === 'failed-start' ? { kind: 'could-not-start', outcome: d.outcome } : null;", new: 'return null;' },
-    { id: 'L7a', old: "'consent-off': null,", new: "'consent-off': 'starting'," },
-    { id: 'L7b', old: "unconfirmed: 'confirm-once',", new: 'unconfirmed: null,' },
+    { id: 'L7a', old: "'consent-off': 'starting',", new: "'consent-off': null," },
+    { id: 'L7b', old: "unconfirmed: 'starting',", new: 'unconfirmed: null,' },
+    // L31, L32: the lane's stale cause over a bound Overlord draws no line (D-9440).
+    { id: 'L31', old: "if ((start.cause === 'unconfirmed' || start.cause === 'consent-off') && d.kind === 'bound') return null;", new: '' },
+    { id: 'L32', old: "start.cause === 'unconfirmed' || start.cause === 'consent-off') && d.kind", new: "start.cause === 'unconfirmed') && d.kind" },
     { id: 'L7c', old: "waiting: 'waiting',", new: 'waiting: null,' },
     { id: 'L7d', old: "'probe-due': 'starting',", new: "'probe-due': null," },
     { id: 'L7e', old: "recovering: 'recovering',", new: 'recovering: null,' },
@@ -989,9 +1013,9 @@ const START_LINE_SET: MutantSet<StartLineModule> = {
     { id: 'L15a', old: "if (laneArm.kind !== 'read') return null;", new: '' },
     { id: 'L15f', old: "if (laneArm.kind !== 'read') return null;", new: "if (laneArm.kind === 'unread') return null;" },
     { id: 'L23', old: "if (d.kind === 'bound') return null;", new: '' },
-    { id: 'L24', old: "if (signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]) return { kind: 'waiting', gate: 'auth-off' };", new: '' },
-    { id: 'L25', old: "signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]", new: "signIn.kind === 'read' && ARMED_SIGN_IN[signIn.mode]" },
-    { id: 'L26', old: "signIn.kind === 'read' && !ARMED_SIGN_IN[signIn.mode]", new: "signIn.kind !== 'read' || !ARMED_SIGN_IN[signIn.mode]" },
+    { id: 'L24', old: "if (signIn.kind === 'read' && !armedMode(signIn.mode)) return { kind: 'waiting', gate: 'auth-off' };", new: '' },
+    { id: 'L25', old: "signIn.kind === 'read' && !armedMode(signIn.mode)", new: "signIn.kind === 'read' && armedMode(signIn.mode)" },
+    { id: 'L26', old: "signIn.kind === 'read' && !armedMode(signIn.mode)", new: "signIn.kind !== 'read' || !armedMode(signIn.mode)" },
     { id: 'L27', old: "return { kind: 'waiting', gate: 'auth-off' };", new: "return { kind: 'waiting', gate: 'insecure-origin' };" },
     { id: 'L28', old: "if (read.word !== 'on') return null;", new: '' },
     { id: 'L29', old: "if (d.kind === 'bound') return null;", new: "if (d.kind !== 'bound') return null;" },
@@ -999,8 +1023,12 @@ const START_LINE_SET: MutantSet<StartLineModule> = {
     { id: 'L15c', old: 'ticked.includes(lane) && !laneLiveIn', new: '!laneLiveIn' },
     { id: 'L15d', old: '&& !laneLiveIn(laneArm.view, lane)', new: '&& laneLiveIn(laneArm.view, lane)' },
     // L15e (the live test's own `&& r.live` dropped) moved with the test into `consentWords.ts#laneLiveIn`: B6 mutates it there.
-    { id: 'L16', old: 'return coreLineOf(consent, designation, start, signIn) !== null;', new: 'return coreLineOf(consent, designation, start, signIn) === null;' },
-    { id: 'L30', old: 'const core = coreLineOf(input.consent, input.designation, input.start, input.signIn);', new: 'const core = coreLineOf(input.consent, input.designation, input.start, { kind: \'unread\' });' },
+    // L16, L16b, L16c: the notes step aside for a moving or failed line only (D-9442).
+    { id: 'L16', old: 'return core !== null && HOLDS_NOTES[core.kind];', new: 'return core !== null;' },
+    { id: 'L16b', old: 'unread: false, waiting: false,', new: 'unread: true, waiting: false,' },
+    { id: 'L16c', old: 'unread: false, waiting: false,', new: 'unread: false, waiting: true,' },
+    { id: 'L30', old: 'const core = coreLineOf(input.consent, input.refused, input.designation, input.start, input.signIn);', new: 'const core = coreLineOf(input.consent, input.refused, input.designation, input.start, { kind: \'unread\' });' },
+    { id: 'L33', old: 'const core = coreLineOf(input.consent, input.refused, input.designation, input.start, input.signIn);', new: 'const core = coreLineOf(input.consent, null, input.designation, input.start, input.signIn);' },
     { id: 'L17', old: "read.state === 'answered' || read.state === 'stale' ? read.value.start : undefined", new: "read.state === 'answered' ? read.value.start : undefined" },
     { id: 'L18', old: "'Confirm once to start the Overlord'", new: "'Confirm to start the Overlord'" },
     { id: 'L19', old: "line.recoveries === 1 ? 'restart or rebind'", new: "line.recoveries === 0 ? 'restart or rebind'" },

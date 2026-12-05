@@ -12,7 +12,8 @@ import {
   CONSENT_LANES, type ConsentAnswer, type ConsentLane, type ConsentReadWord, type ConsentStartsWith, type ConsentValuesWire,
   type StartNowConsent,
 } from '../../../shared/overlord-consent';
-import type { AuthStatus } from '../../../shared/api';
+import { armedMode, type AuthStatus } from '../../../shared/api';
+import { utcIsoWeek } from '../../../shared/iso-week';
 import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmView } from '../../../shared/lane-arm';
 import { overlordShown, type CapRead } from './homePlace';
 
@@ -82,15 +83,10 @@ export function utcClockOf(at: number): string {
 }
 
 /** The ISO week of an instant, UTC, spelled `YYYY-Www` as the unattended runner spells its week keys
- *  (`deploy/history-quiz-unattended.mjs#weekKeyOf`; the ISO year is the year of the week's Thursday). */
+ *  (`deploy/history-quiz-unattended.mjs#weekKeyOf`): the key of `shared/iso-week.ts#utcIsoWeek`, the one copy the server
+ *  reads too (D-9444). */
 export function isoWeekOf(at: number): string {
-  const d = new Date(at);
-  const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  const monday = midnight - ((d.getUTCDay() + 6) % 7) * DAY_MS;
-  const thursday = new Date(monday + 3 * DAY_MS);
-  const year = thursday.getUTCFullYear();
-  const week = 1 + Math.floor((thursday.getTime() - Date.UTC(year, 0, 1)) / DAY_MS / 7);
-  return `${year}-W${String(week).padStart(2, '0')}`;
+  return utcIsoWeek(at).key;
 }
 
 /** The key of the ISO week after the one `now` is in, rolling over the year. A calendar step (the same UTC day of the next week,
@@ -173,15 +169,8 @@ export function baselineWaitText(w: BaselineWait): string {
 
 const isUnconfirmed = (consent: ConsentAnswer | undefined): boolean => consent?.read.word === 'unconfirmed';
 
-/** The console's sign-in modes, each armed or not: a total table over `AuthStatus['mode']`, so a mode added to the wire is a compile
- *  error here until it says which. `locked-out` is armed (the limiter's window is closed, the gate stands). */
-export const ARMED_SIGN_IN: Readonly<Record<AuthStatus['mode'], boolean>> = { off: false, passphrase: true, 'locked-out': true };
-
-/** Whether the table says `mode` is armed: a mode this build does not know (or none) is not, so a rule that wants the armed
- *  posture is never met by a guess. */
-function signInArmed(mode: string | undefined): boolean {
-  return mode !== undefined && Object.hasOwn(ARMED_SIGN_IN, mode) && ARMED_SIGN_IN[mode as AuthStatus['mode']];
-}
+// Whether sign-in is armed is `armedMode`'s (`shared/api.ts`, the one owner, D-9443): a mode this build does not know (or none)
+// is not armed, so a rule that wants the armed posture is never met by a guess.
 
 /** The console's sign-in as the Throne Room reads it (`GET /api/auth/status`): not read yet or failed (`unread`: the door is the
  *  authority, so a read in flight never hides what the door will decide), or the posture it said. */
@@ -190,7 +179,7 @@ export type SignInRead = { readonly kind: 'unread' } | { readonly kind: 'read'; 
 /** The Throne Room's one-time prompt (C84): drawn while the consent reads `unconfirmed`, the server advertises the Overlord and
  *  the box's sign-in is already armed (or not read yet). */
 export function consentPromptShown(consent: ConsentAnswer | undefined, caps: CapRead, signIn: SignInRead): boolean {
-  return overlordShown(caps) && isUnconfirmed(consent) && (signIn.kind === 'unread' || signInArmed(signIn.mode));
+  return overlordShown(caps) && isUnconfirmed(consent) && (signIn.kind === 'unread' || armedMode(signIn.mode));
 }
 
 /** The sign-in posture as the card reads it (`GET /api/auth/status`, a subset of `Partial<AuthStatus>`). */
@@ -206,7 +195,7 @@ export function consentPasskeyShown(
   consent: ConsentAnswer | undefined, signIn: ConsentSignIn, passkeys: ConsentPasskeys, caps: CapRead,
 ): boolean {
   if (!overlordShown(caps) || !isUnconfirmed(consent)) return false;
-  if (!signInArmed(signIn.mode)) return false;
+  if (!armedMode(signIn.mode)) return false;
   const listed = passkeys.kind === 'read' && passkeys.list.credentials.length > 0;
   return listed || (signIn.passkeysEnrolled ?? 0) > 0;
 }
