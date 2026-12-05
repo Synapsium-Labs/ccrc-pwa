@@ -195,11 +195,15 @@ function drawsTheSame(a: RowProps, b: RowProps): boolean {
   return !row.live && agoWords(row.run.closedAt, a.nowMs) === agoWords(row.run.closedAt, b.nowMs);
 }
 
-/** One row, memoised (`drawsTheSame`): a row is drawn again only when its own run, its own suite, its tickets or the clock it reads
- *  moves. So a suite read that settles, a Show more or a tick never draws the other rows again, and on the screen a fleet frame,
- *  a runs frame or the screen's own clock draws no Finished row again (the work read keeps one value per answer, `useWorkRead`,
- *  so the tickets keep theirs). Guarded by two render-count cases: the panel's (Show more, the clock) and the screen's (a frame,
- *  the clock and a new plan read, with a plan read in). */
+/** One row, memoised (`drawsTheSame`): a row is drawn again when its own run or its place (nested, or standing alone with its
+ *  reviews link) moves, when its own suite moves, when the clock moves words it reads, or when the shared ticket map is a new one.
+ *  So a suite read that settles, a Show more or a tick never draws the other rows again. On the screen, a fleet frame, a runs
+ *  frame that moves none of this programme's runs, and the screen's own clock draw no unchanged Finished row again: the work read
+ *  keeps one value per answer (`useWorkRead`), so the ticket map keeps its identity. A new plan answer is a new map, compared by
+ *  identity, so it draws every drawn row once, even one whose own tickets did not move; a runs frame that moves one of this
+ *  programme's runs reads the plan again, so it can do the same. Guarded by render-count cases, the panel's (Show more, the
+ *  clock) and the screen's (frames, the clock and a new plan read, with a plan read in), and by the cases that move one run or
+ *  one place with every other input held (review 5061 R3-P1, R3-P2). */
 const Row = memo(function Row({ entry, nowMs, quietMs, sessions, tickets, ticketWhy, suite, epicHref, onAbandon }: RowProps): ReactNode {
   const suites = suite === undefined ? NO_SUITES : new Map([[entry.row.run.id, suite]]);
   const f = runRowFacts(entry.row, { tickets, suites, now: nowMs });
@@ -309,9 +313,14 @@ export function RunsPanel({
   //
   // EACH PRESS IS SAID AGAIN (review 5053 F1). The status is one polite region that never moves; each thing it says is a fresh node,
   // keyed by its own number (the door's live region in `ConnectSheet.tsx` does the same), so a press that adds as many rows as the
-  // last one is still a change a screen reader announces. A press that draws nothing is never counted (review 5053 A1, A3): a page
-  // that fails, or a fold closed while a press waits, puts back the rows that press asked for and empties the status (the failed
-  // page's own alert says it), and while the next page has failed with nothing more held a press does nothing; Try again reads it.
+  // last one is still a change a screen reader announces. A press that draws nothing is never counted (review 5053 A1, A3).
+  //
+  // A PAGE THAT FAILS DROPS ONLY THE UNFILLED PART OF A PRESS (review 5061 R3-F1). A press can draw rows already held and ask for
+  // the next page in the same act (50 held, 40 drawn: it draws 10 and asks for 10 more). If that page fails, the rows the press drew
+  // stay drawn and their count is said; the part it could not fill is dropped, so Try again's page draws nothing until the next
+  // press. A press that drew nothing before its page failed, as when every held row was already drawn, empties the reading status
+  // with no count (the failed page's own alert says it). A fold closed while a press waits draws nothing and says nothing. While the
+  // next page has failed with nothing more held, a press does nothing; Try again reads it.
   const moreToCome = held !== null && (shown < table.finished.length || held.next !== null);
   const waitingOnPage = isOpen && held !== null && held.next !== null && held.more !== 'failed' && shown > table.finished.length;
   const [moreSaid, setMoreSaid] = useState<{ readonly n: number; readonly text: string } | null>(null);
@@ -330,7 +339,9 @@ export function RunsPanel({
     pressedAt.current = null;
     if (pageFailed || !isOpen) {
       setShown((n) => Math.min(n, Math.max(FINISHED_FOLD, heldCount)));
-      setMoreSaid(null);
+      // The rows a press drew from what was held before its page failed stay drawn, and are said (review 5061 R3-F1).
+      const drew = isOpen ? drawnCount - from : 0;
+      sayMore(drew > 0 ? moreShownWords(drew) : null);
       return;
     }
     const added = drawnCount - from;

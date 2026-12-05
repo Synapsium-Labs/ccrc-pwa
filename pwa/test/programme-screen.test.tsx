@@ -24,6 +24,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { effectiveValue, stripComments } from './cssRule';
 import { runRowFacts } from '../src/ledgers/runsTable';
+import { CLOSED_FAILED, READING_MORE, finishedHeading, moreShownWords } from '../src/ledgers/runsClaimsWords';
 
 // Each run row's facts are counted as the row draws (review 5053 F2): the decider runs once per row drawn. The real decider
 // answers every call.
@@ -878,6 +879,67 @@ describe('the programme page: Runs', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // A press that draws held rows and then meets a failed page (review 5061 R3-F1). With 50 rows held and 40 drawn, the press draws
+  // the last 10 held rows at once and asks for the next page. That page is rejected here under the case's control: the press's 10
+  // rows stay drawn and are said, as a fresh node in the one polite region; the failed page keeps its own alert and Try again; and
+  // only the unfilled part of the press is dropped, so the page Try again reads draws nothing until the next press.
+  it('a Show more press that draws held rows and then meets a failed page says the rows it drew, keeps them, and carries nothing into Try again', async () => {
+    const at = Date.now();
+    const closedHit = (id: number): RunHit => hit({ id, wave: id, waveOf: null, closedAt: at - id * MIN });
+    const first = Array.from({ length: 50 }, (_, i) => closedHit(i + 1));
+    const second = Array.from({ length: 30 }, (_, i) => closedHit(i + 51));
+    const page2: { reject?: (e: unknown) => void } = {};
+    let pagesAsked = 0;
+    const find = vi.fn(async (q: { beforeAt?: number }) => {
+      if (q.beforeAt === undefined) return { ok: true as const, exact: null, runs: first, reviewsOf: [], next: { beforeAt: 1, beforeId: 1 } };
+      pagesAsked += 1;
+      if (pagesAsked === 1) return new Promise<never>((_, reject) => { page2.reject = reject; });
+      return { ok: true as const, exact: null, runs: second, reviewsOf: [], next: null };
+    });
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [] })}
+      readers={{ find: find as never, programmes: async () => ({ ok: true as const, programmes: [answerRow()], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }) }}
+      tabReaders={{ claims: async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }), signals: vi.fn(() => new Promise<never>(() => {})) }} />);
+    toTab('Runs & claims');
+    const panel = screen.getByTestId('programme-runs');
+    const drawn = (): number => panel.querySelectorAll('.prc-fold-body li.prc-row').length;
+    const more = (): HTMLElement => within(panel).getByRole('button', { name: 'Show 20 more' });
+    const region = (): Element => panel.querySelector('.prc-more-said')!;
+    // Before each press the case lets the last answer's effects run: a press made between an answer's draw and its effects is the
+    // carried ordering edge (the press is taken by the answer's effect before its own rows draw), not this case's subject.
+    const settle = async (): Promise<void> => { await act(async () => { await Promise.resolve(); }); };
+    // No run is live, so Finished starts open with its first 20 rows.
+    await waitFor(() => expect(drawn()).toBe(20));
+    await settle();
+    fireEvent.click(more());
+    expect(drawn()).toBe(40);
+    expect(region().textContent).toBe(moreShownWords(20));
+    // The partial press: the last 10 held rows draw at once and the next page is asked for.
+    fireEvent.click(more());
+    expect(drawn()).toBe(50);
+    await waitFor(() => expect(page2.reject).toBeDefined());
+    expect(region().textContent).toBe(READING_MORE);
+    const reading = region().firstChild!;
+    await act(async () => { page2.reject!(new TypeError('offline')); await Promise.resolve(); });
+    await waitFor(() => expect(within(panel).getByRole('alert').textContent).toContain(CLOSED_FAILED));
+    expect(drawn(), 'the rows the press drew stay drawn').toBe(50);
+    expect(region().getAttribute('role')).toBe('status');
+    expect(region().textContent, 'the rows the press drew are said').toBe(moreShownWords(10));
+    expect(region().firstChild).not.toBe(reading);
+    expect(reading.isConnected).toBe(false);
+    expect(within(panel).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // Try again reads the page; the unfilled part of the press is not carried into it, so nothing more is drawn until a press.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    // The page has landed once the fold holds all 80 runs with none to come; its effects are flushed before the next press.
+    await waitFor(() => expect(within(panel).getByRole('button', { name: /^Finished/ }).textContent).toBe(finishedHeading(80, false)));
+    await settle();
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    expect(find.mock.calls.filter((c) => c[0].beforeAt !== undefined)).toHaveLength(2);
+    expect(drawn(), 'nothing carried into Try again').toBe(50);
+    fireEvent.click(more());
+    expect(drawn()).toBe(70);
+    expect(region().textContent).toBe(moreShownWords(20));
   });
 
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {

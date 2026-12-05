@@ -8,6 +8,7 @@ import type { ClaimSummary, ClaimsListAnswer, RunHit, RunSummary } from '../../s
 import { createApi, type RunSignalsAnswer } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
 import { clearAuthLost } from '../src/lib/auth';
+import { runPath } from '../src/lib/routes';
 import { ClaimsPanel } from '../src/ledgers/ClaimsPanel';
 import { programmeClaimsOf } from '../src/ledgers/claimsTable';
 import { runRowFacts } from '../src/ledgers/runsTable';
@@ -383,9 +384,10 @@ describe('the Runs panel', () => {
     expect(drawnIds()).toHaveLength(80);
   });
 
-  // A press that cannot draw is never counted (review 5053 A1, A3, P6): a page that fails empties the reading status and puts back
-  // the rows that press asked for, a press while it has failed draws nothing and reads nothing (Try again reads it), and a fold
-  // closed while a press waits says nothing, never a negative count.
+  // A press that draws nothing is never counted (review 5053 A1, A3, P6): here every held row is drawn before the press, so a page
+  // that fails empties the reading status with no count and drops the rows the press asked for; a press while it has failed draws
+  // nothing and reads nothing (Try again reads it); and a fold closed while a press waits says nothing, never a negative count. A
+  // press that drew held rows before its page failed says them: the screen's case (review 5061 R3-F1).
   it('a page that fails empties the reading status, and a press while it has failed neither draws nor counts rows', () => {
     const moreClosed = vi.fn();
     const next = { beforeAt: 1, beforeId: 1 };
@@ -478,6 +480,50 @@ describe('the Runs panel', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // The comparator's other direction (review 5061 R3-P1, R3-P2): a row is drawn again when its own run or its place moves. Each
+  // case holds one props object, so the tickets, the sessions, the epic links and the suite reader keep their identity, and the
+  // suite reader never answers, so no suite moves; only the run or its place does.
+  describe('a row moves with its own run and place, every other input held', () => {
+    const quiet = () => vi.fn(() => new Promise<never>(() => {}));
+    const pill = (id: number): string => document.querySelector(`li[data-run="${id}"] .pw-pill`)!.textContent ?? '';
+    const wordOf = (row: Parameters<typeof runRowFacts>[0]): string => runRowFacts(row, { tickets: new Map(), suites: new Map(), now: NOW }).state.word;
+
+    it('a live run that moves draws its new state', () => {
+      const props = panel({ open: [live(12), live(13)], readSignals: quiet() });
+      const view = render(<RunsPanel {...props} />);
+      const before = pill(13);
+      const moved = live(13, { state: 'awaiting-review' });
+      view.rerender(<RunsPanel {...props} open={[props.open[0]!, moved]} />);
+      expect(pill(13)).toBe(wordOf({ live: true, run: moved }));
+      expect(pill(13), 'the live row kept its old state').not.toBe(before);
+    });
+
+    it('a Finished run that moves draws its new state', () => {
+      const props = panel({ closed: okClosed([hit(5, NOW - HOUR), hit(4, NOW - 2 * HOUR)]), readSignals: quiet() });
+      const view = render(<RunsPanel {...props} />);
+      const before = pill(5);
+      const moved = hit(5, NOW - HOUR, { closedBy: 'operator' });
+      view.rerender(<RunsPanel {...props} closed={okClosed([moved, hit(4, NOW - 2 * HOUR)])} />);
+      expect(pill(5)).toBe(wordOf({ live: false, run: moved }));
+      expect(pill(5), 'the Finished row kept its old state').not.toBe(before);
+    });
+
+    it('a review whose work run leaves the list stands alone and links that run; the review itself is the same object', () => {
+      const work = live(12);
+      const review = live(13, { kind: 'review', reviews: 12 });
+      const props = panel({ open: [work, review], readSignals: quiet() });
+      const view = render(<RunsPanel {...props} />);
+      const row = (): HTMLElement => document.querySelector<HTMLElement>('li[data-run="13"]')!;
+      expect(row().dataset.nested).toBe('true');
+      expect(row().querySelector('.prc-reviews')).toBeNull();
+      view.rerender(<RunsPanel {...props} open={[review]} />);
+      expect(row().dataset.nested, 'the review still drawn nested').toBe('false');
+      const link = row().querySelector<HTMLAnchorElement>('.prc-reviews');
+      expect(link, 'the review drawn with no link to the run it reviews').not.toBeNull();
+      expect(link!.getAttribute('href')).toBe(runPath(12));
+    });
   });
 
   it('a stuck row carries Abandon on the row beside its run link', () => {
