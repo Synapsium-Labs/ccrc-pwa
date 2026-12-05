@@ -42,6 +42,24 @@ Pull request #4358.
   `homeSets.ts` and `readinessSets.ts`. Every mutant is killed, and each new key's floor is 1. Floors are kill scores, so
   `autoStartRecordOf` keeps 1 over its remaining mutants. The plan's earlier "lowered by nine" was corrected.
 
+## The build's own review (two Opus lenses, before the push)
+
+- **The proposal** offered untagged accounts whenever no pool held a counted account, which is against C84 ("It leaves
+  untagged accounts out when pools exist") and C46. It now offers them only where no pool is tagged at all, and pools that hold
+  no counted account propose the empty set, which waits on `overlord-single-account`.
+- **The Throne Room** said "Confirm once to start the Overlord" over a bound Overlord whose consent read `unconfirmed`, and
+  hid the stopped note. It now draws no line there; the prompt still asks. The prompt is drawn only while sign-in is armed
+  or unread (C84, "on a box whose sign-in is already armed"), and with sign-in off the line waits on sign-in.
+- **Loading is kept apart from a failed read**: the Shadow lanes card's read is `loading` until it answers, and the confirm's
+  Confirm waits for it. An unreadable pending list or tick reads `unread`, never "next slot".
+- Also: a hidden class picker posts the start's own class, one pool-set text, Try again's own refusal words, unknown
+  consent words draw nothing, and every gate link resolves through the router.
+- Census and parity: Start now's consent writer is pinned to the designate door's body. The console's ISO week, the weekly
+  runner's week key and the server's `utcIsoWeek` are held equal (the cadence census); the three copies stay, since the PWA
+  bundles no server or deploy code.
+- Left as nits: `StartNowConsent.word` stays a plain string; the no-row designation read now reads the account facts on each
+  poll (a throw answers `proposal: null`); the hand-run wait links to the Shadow lanes card, not to the run's row.
+
 ## Departures (issued at the go)
 
 | D | Slug |

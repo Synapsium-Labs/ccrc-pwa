@@ -18,7 +18,7 @@ const outcomeTextOf = (line: Line): string | null =>
   (line.kind === 'backing-off' || line.kind === 'failed' || line.kind === 'could-not-start') && line.outcome !== null
     ? attemptOutcomeText(line.outcome) : null;
 
-const SECURITY_PATH = '/settings/security';
+const SECURITY_PATH = GATE_PLACE_PATH.security!;
 
 export function StartLine({ laneArm, signIn, now }: {
   readonly laneArm: LaneArmRead;

@@ -15,6 +15,7 @@ import type { ConsentAnswer, ConsentLane } from '../../../shared/overlord-consen
 import { CONSENT_LANES } from '../../../shared/overlord-consent';
 import type { ReadinessStart, ReadinessWire } from '../../../shared/overlord-readiness';
 import { ARMED_SIGN_IN, baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead, type SignInRead } from './consentWords';
+import { ROUTES } from '../lib/routes';
 import type { DesignationState } from './homePlace';
 import type { ReadState } from './readState';
 
@@ -75,14 +76,23 @@ export const START_GATE_PLACE: Readonly<Record<AutoStartGate, GatePlace>> = {
   },
 };
 
-/** Where each place is in the console: its route, or null for the place the line is drawn on (`restore`). The line links here. */
+/** A route's path, read from the route table (`lib/routes.ts#ROUTES`, the one spelling of every path; the plan census, D-8808,
+ *  counts the literals). A missing route or a route with no path throws at load, so it is never read as "no link". */
+function routePathOf(id: string): string {
+  const path = ROUTES.find((r) => r.id === id)?.path;
+  if (path === undefined || path === null) throw new Error(`startLine: no route path for ${id}`);
+  return path;
+}
+
+/** Where each place is in the console: its route, or null for the place the line is drawn on (`restore`). The line links here,
+ *  and so do the consent's refusals that Settings › Security fixes (`security`). */
 export const GATE_PLACE_PATH: Readonly<Record<GatePlaceId, string | null>> = {
-  security: '/settings/security',
+  security: routePathOf('settings-security'),
   restore: null,
-  updates: '/settings/updates',
-  'shadow-lanes': '/settings/debug',
-  accounts: '/accounts',
-  session: '/settings/overlord',
+  updates: routePathOf('settings-updates'),
+  'shadow-lanes': routePathOf('settings-debug'),
+  accounts: routePathOf('accounts'),
+  session: routePathOf('settings-overlord'),
 };
 
 /** Whether the Throne Room needs the Shadow lanes card's read, and the key that says when to read it again: null for no read

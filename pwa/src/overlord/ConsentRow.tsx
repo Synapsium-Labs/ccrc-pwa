@@ -15,8 +15,9 @@ import {
   type LaneArmRead,
 } from './consentWords';
 import { refusalWordOf } from './placeWords';
+import { GATE_PLACE_PATH } from './startLine';
 
-const SECURITY_PATH = '/settings/security';
+const SECURITY_PATH = GATE_PLACE_PATH.security!;
 
 export function ConsentRow({ consent, laneArm, now, stepUp, onDone }: {
   readonly consent: ConsentAnswer | undefined;

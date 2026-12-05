@@ -36,11 +36,12 @@ import {
 } from './consentWords';
 import { editedSetOf, setBoxesOf } from './overlordSettingsWords';
 import { BODY_WORDS, DEFAULT_MODEL_CLASS, MODEL_CLASS_OPTIONS, refusalWordOf } from './placeWords';
+import { GATE_PLACE_PATH } from './startLine';
 
 const UNREAD: LaneArmRead = { kind: 'unread' };
 const LOADING: LaneArmRead = { kind: 'loading' };
 const SIGN_IN_UNREAD: SignInRead = { kind: 'unread' };
-const SECURITY_PATH = '/settings/security';
+const SECURITY_PATH = GATE_PLACE_PATH.security!;
 
 /** The console's sign-in, read once on mount and again when the page comes back to the front (as the item view reads it): `unread`
  *  until it answers, and after a read that fails or names no mode this build knows (the door stays the authority, so an unknown
