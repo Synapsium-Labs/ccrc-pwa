@@ -1738,3 +1738,10 @@ defined. Each build wave defines the numbers issued for it.
   name of the small module that reads the file (`pwa/src/docs/mockup/listed/listed-lib-*.ts`), as the PDF assets' chunk
   takes its name from `pdfAssets.ts`, so the config reads nothing from the listed-files table and names no chunk by
   function.
+- **D-9383** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.1's Files: `chart.js` `4.6.2`, exact, as design §1.3's measurements, §3.1's list and §3.2's example name it.
+  Instead: Chart.js 4.6.2's registry entry declares a provenance record that the registry does not serve, so the build's
+  `npm audit signatures` step refuses the install. The build ships Chart.js 4.6.1, exact, whose record is served and
+  passes that check. Its `dist/chart.umd.min.js` is 210 082 bytes, and its licence file is byte-identical to 4.6.2's. The
+  listed-files table, the notices and every listed address the tests spell say 4.6.1; the design's own rows are amended
+  by a later wave.
