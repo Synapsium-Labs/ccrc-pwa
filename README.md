@@ -1589,7 +1589,7 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and twenty-seven machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and twenty-nine machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
@@ -1627,13 +1627,15 @@ section comment doors (`GET /api/programmes/:slug/doc-comments`, `POST /api/doc-
 `POST /api/doc-comments/:id/answer`, attributed and owned; a comment's words reach the coordinator only inside the read's fenced
 envelope, and the reader's own doors, Notify among them, are gated, behind a session), the test box's frames read (`GET /api/testbox/frames`, a session or the token, reduced
 frames only; its route is in a file of its own and its box-token check is composed in the coordination routes),
+the work state's doors (`POST` and `GET /api/sessions/:id/work-state`, in a file of their own: a session's own typed state,
+attributed, the token arm reading the caller's own state only, and the GET also read by the console with a session),
 `/api/notify`, which refuses an absent token like every lane,
 `/api/pools/epoch` and `/api/updates/intent/:nodeId` — the callers are `curl` inside a
 Claude Code session, `ccd-pool-sync.timer` and, from update-management W4, `ccd-update-sync.timer`, none with a cookie jar, though the
 exempt-but-authenticated GETs among them (`/api/runs`, `/api/runs/:id/items`,
 `/api/runs/:id`, `/api/runs/:id/record`, `/api/runs/:id/signals`, `/api/feed`, `/api/lifecycle`, `/api/peers`, `/api/claims`,
 `/api/asks`, `/api/pools/epoch`, `/api/updates/intent/:nodeId`, `/api/testbox`, `/api/testbox/frames`, `/api/programmes/:slug/goals`, `/api/programmes/:slug/plan`, `/api/landing`,
-`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, and the
+`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, `/api/sessions/:id/work-state`, and the
 one POST of the kind, `/api/testbox/tools-sync`) take a live session
 cookie **or** the token, which is how a coordinator reads its own wave ledger from
 the fleet host), `POST /api/token/claim` (the box token's claim door, which

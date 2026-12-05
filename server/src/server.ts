@@ -133,6 +133,7 @@ import { OAuthStore, passthroughRowsOf } from './kit/oauthStore.js';
 import { GATEWAY_SERVICES } from '../../shared/gateway.js';
 import { registerLinkingRoutes } from './linking/routes.js';
 import { registerContinuityRoutes, settleFactOf, settleLoads, type SandboxSettlePort } from './continuity/routes.js';
+import { registerWorkStateRoutes } from './continuity/workStateRoutes.js';
 import { expectedSurfaceOf } from './continuity/sandboxCheck.js';
 import { registerQuizRoutes } from './continuity/quizRoutes.js';
 import { witnessPorts } from './continuity/witnessPorts.js';
@@ -362,6 +363,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/migrations/:id',
   // A session's live notes (Overlord W1a, the notes piece): what each thread waits on and what comes next, written by it.
   '/api/sessions/:id/notes',
+  // A session's work state (collaboration section 3): its goal, reasons, rejected approaches and artifacts, written by it.
+  '/api/sessions/:id/work-state',
   // A session's pending timers, its own read and the operator's (Overlord W1a, the timers piece): each note a session wrote.
   '/api/timers', '/api/sessions/:id/timers',
   // The portfolio (Overlord W1): programme titles a coordinator wrote, and blocking items' titles a session wrote.
@@ -2545,6 +2548,24 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }),
         entropy: { uuid: () => deps.time.entropy.uuid(), hex: (n) => deps.time.entropy.hex(n) } } }));
   }
+  // The registry reads the continuity doors and the work-state doors share, built once.
+  const continuityCardRegistry = {
+    childMark: async (id: string) => {
+      const r = await readSessionRecord(deps.io, deps.cfg, id);
+      return r.kind === 'found' ? r.record.child : r.kind === 'absent' ? { kind: 'none' as const } : CARD_REGISTRY_UNREAD;
+    },
+    incarnation: (id: string) => childReclaimGenerationRead(deps.io, deps.cfg.registryDir, id),
+    declaredIntent: (id: string, incarnation: string) => intentOfCheckpoint(watcher?.delegationCheckpointIfReady() ?? null, id, incarnation),
+  };
+  const continuitySetterStamp = (id: string) => incarnationOf({ io: deps.io, registryDir: deps.cfg.registryDir }, id);
+  // The work state's doors (collaboration section 3, Task 4): a session's own typed state, beside the continuity routes.
+  registerWorkStateRoutes(app, {
+    coord: deps.coord, db: deps.coord?.db, mailToken: () => deps.mailToken ?? null, authEnabled: deps.cfg.authEnabled, sessionAuth,
+    attributeReader: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    setterStamp: continuitySetterStamp, cardRegistry: continuityCardRegistry, masker: deps.masker,
+    laneArmSetting: (lane) => deps.coord?.laneArmSetting(lane) ?? { kind: 'unreadable', detail: 'no coordination store' },
+    now: () => deps.time.clock.wall(),
+  });
   // The continuity routes (Overlord §3.3.11, W1a): the hook's start report, a box-token lane in a file of its own.
   registerContinuityRoutes(app, {
     settle: settlePort,
@@ -2563,16 +2584,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     attributeReader: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
     // The card's registry reads (the row's child mark, or that the registry could not say; its incarnation) and declared
     // intent, read from the delegation checkpoint, the authority (`not-ready` until the lane has one).
-    cardRegistry: {
-      childMark: async (id) => {
-        const r = await readSessionRecord(deps.io, deps.cfg, id);
-        return r.kind === 'found' ? r.record.child : r.kind === 'absent' ? { kind: 'none' } : CARD_REGISTRY_UNREAD;
-      },
-      incarnation: (id) => childReclaimGenerationRead(deps.io, deps.cfg.registryDir, id),
-      declaredIntent: (id, incarnation) => intentOfCheckpoint(watcher?.delegationCheckpointIfReady() ?? null, id, incarnation),
-    },
+    cardRegistry: continuityCardRegistry,
     // The timer set door's stamp: two agreeing reads of `.generation` (slug setter-stamp-is-a-double-read).
-    setterStamp: (id) => incarnationOf({ io: deps.io, registryDir: deps.cfg.registryDir }, id),
+    setterStamp: continuitySetterStamp,
     restoreGeneration: () => deps.overlordRestore?.restoreGeneration() ?? { kind: 'unmeasured' },
     operatorActor: consoleActor, gate,
     notice,

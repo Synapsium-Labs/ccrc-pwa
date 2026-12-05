@@ -27,9 +27,9 @@ import { BACKSTOP_ZONE_MAX, isBackstopHour, isBackstopZone, type BackstopRead } 
 import { ACCOUNT_ID_RE } from '../../../shared/roster.js';
 import { timerCapOf } from '../../../shared/fleetRoles.js';
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, laneArmGate } from '../../../shared/lane-arm.js';
-import { utf8Bytes } from '../../../shared/utf8.js';
 import { CARD_REFUSALS, NOTE_REFUSALS, PROBE_REFUSALS, START_LOADS_REFUSALS } from '../../../shared/refusal.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
+import { shadowSizeLogger, sizeWords } from './shadowSizeLog.js';
 import { anchorAnswer, anchorGeneration, renderAnchor, type AnchorGenRow, type AnchorStart } from './anchor.js';
 import { cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
 import { gatherCardFacts, sessionRoleRead, type CardFactsDeps, type CardMessagesPort } from './cardFacts.js';
@@ -551,14 +551,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
   // THE ANCHOR'S SHADOW RECORD (the anchor piece): while the `anchor-slot` row is shadow the door renders each anchor it
   // would serve and logs its size, once per session, form and card hash, so the shadow week measures it without a line per
   // start. Bookkeeping, bounded as the memo above; a restart logs again.
-  const anchorLogged = new Map<string, string>();
+  const anchorShadowLog = shadowSizeLogger('anchor-slot', deps.cardMemoMax ?? CARD_MEMO_MAX);
   const logShadowAnchor = (id: string, form: AnchorForm, hash: string, text: string): void => {
-    const key = `${id}\n${form}`;
-    if (anchorLogged.get(key) === hash) return;
-    anchorLogged.delete(key);
-    anchorLogged.set(key, hash);
-    if (anchorLogged.size > (deps.cardMemoMax ?? CARD_MEMO_MAX)) anchorLogged.delete(anchorLogged.keys().next().value!);
-    console.warn(`ccrc-server: anchor-slot shadow: the ${form} anchor for ${id} is ${[...text].length} characters, ${utf8Bytes(text)} bytes (card ${hash.slice(0, 12)}); not served`);
+    anchorShadowLog(`${id}\n${form}`, hash, `the ${form} anchor for ${id} is ${sizeWords(text)} (card ${hash.slice(0, 12)}); not served`);
   };
   /** The generation canary's two reads: the identity's live generation, and the session's newest start. */
   const anchorReads = (coord: CoordStore, id: string): { live: Fact<AnchorGenRow | null>; newest: Fact<AnchorStart | null> } => {
