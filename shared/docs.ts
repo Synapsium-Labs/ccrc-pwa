@@ -2151,3 +2151,37 @@ export function docTitle(name: string): { title: string; date: string | null } {
   const title = body.replace(/[-_]+/g, ' ').replace(/ {2,}/g, ' ').trim();
   return title === '' ? { title: name, date: null } : { title, date: m === null ? null : m[1]! };
 }
+
+// ---- A programme list entry's rules (W101, design 2026-12-03 sections 5.2, 6.1 and 7) ----------------------------------------
+//
+// One owner for the two decisions both the reader's list (`pwa/src/docs/programmeList.ts`) and the programme card's helper
+// (`programmeKeyDocs`, below) take of one entry: where it opens, and the words it reads as. Each caller still builds its address
+// with `docsPageUrl`.
+
+/** Where an entry opens: at `ref` (`null`: the default address), or nowhere. Two arms, so "the default address" and "opens
+ *  nothing" never share one null. */
+export type ProgrammeEntryOpens = { readonly opens: true; readonly ref: DocsRefSpec | null } | { readonly opens: false };
+
+/** Where an entry opens, by its `where` word (design 5.2's table), in a view at `viewRef` (`null`: the default view):
+ *  `list-ref` at the view's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address; `branch` at
+ *  `?ref=<branch>`, or, for a name that cannot be a link (`docsBranchAddressable`), at the default address, where wave 88's
+ *  fallback decides at open; `nowhere` opens nothing. */
+export function programmeEntryOpensAt(where: DocsProgrammeWhere, viewRef: DocsRefSpec | null): ProgrammeEntryOpens {
+  switch (where.word) {
+    case 'list-ref': return { opens: true, ref: viewRef };
+    case 'default':
+    case 'unchecked':
+    case 'default-carries':
+    case 'unmeasured': return { opens: true, ref: null };
+    case 'branch':
+      return { opens: true, ref: docsBranchAddressable(where.branch) ? { kind: 'bare', name: where.branch } : null };
+    case 'nowhere': return { opens: false };
+  }
+}
+
+/** An entry's words (design 5.2 and 6.1): the link's text when `titleFrom` is `link`, else the file-name title (`docTitle` of
+ *  the leaf name); the date label is the file name's either way. */
+export function programmeEntryTitle(e: DocsProgrammeEntry): { title: string; date: string | null } {
+  const named = docTitle(e.path.slice(e.path.lastIndexOf('/') + 1));
+  return { title: e.titleFrom === 'link' && e.title !== null ? e.title : named.title, date: named.date };
+}

@@ -6,14 +6,14 @@
 // the view (`ProgrammeListView`) draws them and decides nothing.
 import { programmeNameFromSlug } from '../../../shared/api';
 import {
-  DOCS_PROGRAMME_MAX_LINKS, docsBranchAddressable, docsPageUrl, docTitle, entryView,
-  type DocsFailure, type DocsFailureBody, type DocsFailureContext, type DocsPageLocation, type DocsProgrammeEntry,
+  DOCS_PROGRAMME_MAX_LINKS, docsBranchAddressable, docsPageUrl, docTitle, entryView, programmeEntryOpensAt,
+  programmeEntryTitle, type DocsFailure, type DocsFailureBody, type DocsFailureContext, type DocsPageLocation, type DocsProgrammeEntry,
   type DocsProgrammeOk, type DocsRefSpec, type DocsTreeOk, type EntryMode,
 } from '../../../shared/docs';
 import { PROGRAMME_TEMPLATE_SLUG, isProgramSlug } from '../../../shared/ledgers';
 import { docsLocation } from './docLinkTarget';
 import { failureSentence, fillFirstComplete, fillSentence, pluralS } from './docsText';
-import { SECTION_LABEL, leafName } from './docsTree';
+import { SECTION_LABEL } from './docsTree';
 import { isDocsFailureWord, type DocsNotOk } from './failures';
 
 /** The word a programme read ended in: a docs word, or `no-programme-route`, the server itself having no programme route (a
@@ -237,22 +237,11 @@ function addressAt(page: PathPage, ref: DocsRefSpec | null, to: Parameters<typeo
   return docsPageUrl(docsLocation(docsLocation(page, { kind: 'same-page', project: page.project, ref }), to));
 }
 
-/** The address a row opens (design 5.2's table): `list-ref` at the page's ref; `default`, `unchecked`, `default-carries` and
- *  `unmeasured` at the default address; `branch` at `?ref=<branch>`, or, for a name that cannot be a link, at the default
- *  address where wave 88's fallback decides at open; `nowhere` opens nothing. */
+/** The address a row opens: where it opens is `programmeEntryOpensAt`'s answer (design 5.2's table) in the page's view, and the
+ *  address is built from the page; `nowhere` opens nothing. */
 function rowHref(e: DocsProgrammeEntry, page: PathPage): string | null {
-  const to = { kind: 'path', section: e.section, path: e.path, dirSlash: false } as const;
-  const w = e.where;
-  switch (w.word) {
-    case 'list-ref': return addressAt(page, page.ref, to);
-    case 'default':
-    case 'unchecked':
-    case 'default-carries':
-    case 'unmeasured': return addressAt(page, null, to);
-    case 'branch':
-      return addressAt(page, docsBranchAddressable(w.branch) ? { kind: 'bare', name: w.branch } : null, to);
-    case 'nowhere': return null;
-  }
+  const at = programmeEntryOpensAt(e.where, page.ref);
+  return at.opens ? addressAt(page, at.ref, { kind: 'path', section: e.section, path: e.path, dirSlash: false }) : null;
 }
 
 /** A row's marks, in the design's sketches' order (6.2): Key; the branch the row opens at, or the default branch that carries
@@ -274,16 +263,15 @@ function rowMarks(e: DocsProgrammeEntry, page: PathPage, view: ProgrammeView): s
   return marks;
 }
 
-/** One entry as the list draws it (design 5.2 and 6.1). The title is a link's text, else the file-name title (`docTitle` of
- *  the leaf name); the date label is the file name's either way; the details are the path. */
+/** One entry as the list draws it (design 5.2 and 6.1). The title and the date label are `programmeEntryTitle`'s; the details
+ *  are the path. */
 export function programmeRowView(e: DocsProgrammeEntry, page: PathPage, view: ProgrammeView): ProgrammeRowView {
-  const named = docTitle(leafName(e.path));
-  const title = e.titleFrom === 'link' && e.title !== null ? e.title : named.title;
+  const { title, date } = programmeEntryTitle(e);
   const href = rowHref(e, page);
   if (href === null) {
-    return { kind: 'off', title, date: named.date, detail: e.path, note: PROGRAMME_LIST_TEXT.offNote };
+    return { kind: 'off', title, date, detail: e.path, note: PROGRAMME_LIST_TEXT.offNote };
   }
-  return { kind: 'link', href, title, date: named.date, detail: e.path, marks: rowMarks(e, page, view) };
+  return { kind: 'link', href, title, date, detail: e.path, marks: rowMarks(e, page, view) };
 }
 
 /** A line under the count; `retry` is true for the one that offers Retry (key documents that could not be read). */
