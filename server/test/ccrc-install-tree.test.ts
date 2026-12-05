@@ -563,6 +563,14 @@ describe('ccrc install: the fixture tree', () => {
       ['a stamp with NO `version` names `untagged-<sha12>`: flipped onto that very name ', 2],
       ['after an install whose doctor passed, the GC keeps the newest CCRC_VERSIONS_KEEP', 1],
     ]],
+    // The graphify suite keeps its own runner (its header says why) and reports each install to `countInstallerRun`;
+    // these four install twice and sat on the 20 s default (overlord wave 335).
+    ['ccrc-install-graphify.test.ts', [
+      ['is idempotent: the second run removes nothing and cuts no backup', 2],
+      ['names a BROKEN link for what it measured — not for a cause it guessed (D-1352)', 2],
+      ['install creates the store root with its .ccrc-graph-store marker, and a second r', 2],
+      ['install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in', 2],
+    ]],
     ];
     // A title as the source spells it: the literal's own text, its escapes read.
     const titleAt = (q: string, rest: string): string => {
