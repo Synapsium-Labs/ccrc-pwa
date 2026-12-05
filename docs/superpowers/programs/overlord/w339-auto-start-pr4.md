@@ -56,14 +56,60 @@ Pull request #4358.
 - Also: a hidden class picker posts the start's own class, one pool-set text, Try again's own refusal words, unknown
   consent words draw nothing, and every gate link resolves through the router.
 - Census and parity: Start now's consent writer is pinned to the designate door's body. The console's ISO week, the weekly
-  runner's week key and the server's `utcIsoWeek` are held equal (the cadence census); the three copies stay, since the PWA
-  bundles no server or deploy code.
+  runner's week key and the server's `utcIsoWeek` are held equal (the cadence census). The reason first given for three copies
+  ("the PWA bundles no server code") did not hold for a function that imports nothing; fix round 1 made it one copy in
+  `shared/` (below).
 - The first push's fast run found two more: the module-case census (the component file renamed, above), and the seven-day
   census in `token-shared.test.ts`, which counted the console's next-ISO-week step (`7 * DAY_MS`) as a 25th seven-day holder.
   The next week is a calendar step, so `nextIsoWeek` now takes the same UTC day a week on by `Date.UTC`'s day arithmetic and
-  holds no interval. The census is unchanged, and its mutants W1 and W2 now mutate that step.
+  holds no interval. The census is unchanged. The `nextIsoWeek` set's mutants W1 and W2 (`startLineSets.ts`, not the census,
+  which has none) now mutate that step (corrected at review 5093 F15).
 - Left as nits: `StartNowConsent.word` stays a plain string; the no-row designation read now reads the account facts on each
   poll (a throw answers `proposal: null`); the hand-run wait links to the Shadow lanes card, not to the run's row.
+
+## Fix round 1 (review 5093, call 3631)
+
+No blocker and no safety finding. What changed:
+
+- **C1, the stale line** (D-9440). Under a consent read of `on`, the lane's `unconfirmed` and `consent-off` causes are its last
+  pass's, so the line now says "Starting the Overlord" (no line over a bound Overlord) until the next pass, never "Confirm once".
+  The case that pinned the old behaviour changed first, red.
+- **C2, the sign-in wait on a fresh load** (D-9441). The store keeps a designation read refused `auth-off` apart from the
+  consent (`consentRefused`), and the line draws the readiness read's own cause then: its wait on `auth-off`, and the lane's
+  `unconfirmed` as the same wait. The designation door's gate is unchanged. New cases fake no consent answer: the decider's,
+  the store's (a real `ApiError` refusal) and the place's.
+- **CF2, one owner for "is sign-in armed"** (D-9443). `ARMED_MODES` and `armedMode` live in `shared/api.ts` beside `AuthStatus`
+  (by packet, claim 9530, consent 52154); `lib/auth.ts` re-exports them and `consentWords.ts` reads them. Its `ARMED_SIGN_IN` is
+  gone, and the mutants that mutated that table (K8 to K12) with it.
+- **CF4, the spec**. The two spec edits outside the packet list are ledgered (D-9437, D-9438), and §4 C8 says that an
+  `unconfirmed` consent counts as on (D-9425), by packet (claim 9553, consent 52140).
+- **CF5 and R1, the ISO week** (D-9444). `utcIsoWeek` is one copy in `shared/iso-week.ts`, which the server reads through
+  `time/rules.ts` (a re-export, so the file stays L1 and its callers are unchanged) and the console's `isoWeekOf` reads for
+  its key. The runner's `.mjs` copy stays, held equal by the cadence census. Its mutation set (`quizSets.ts` QUIZ_WEEK_SET)
+  now mutates the shared file and gains the year mutant (W6, moved from the console's W7). The pwa test has the 2024-12-23
+  case: with the year mutant applied by hand it fails (`2024-W53` for `2025-W01`), and it passes restored.
+- **F4, the notes** (D-9442). The stopped note and the start note step aside only for `starting`, `recovering`,
+  `backing-off`, `failed` and `could-not-start`. My call on `could-not-start`, which the ruling did not list: that line says
+  the start note's own failed sentence, so drawing both would say it twice. `startLineShown` became `startLineHoldsNotes`.
+- **F5, the planned cases**. `overlord-api.test.ts` pins the consent door's three bodies, a refusal passing through and Start
+  now's `lanes` only when given; `home-route.test.tsx` pins the home under the consent (on and unconfirmed to `/overlord`, off to
+  `/fleet`). Both pin plumbing that already worked, so neither was red first.
+- **F8**: `ConsentPoolsWire` is `PoolSet`, and the consent's class fields are `OverlordModelClass`.
+- **F9**: the plan's two decider changes are ledgered (D-9439), and its floors row now says the build sent two packets
+  (14 keys, then 11), each applied byte-equal.
+- **F15**: the sentence crediting W1 and W2 to the census is corrected (above).
+
+The other minors, with my call on each:
+
+- **F10** (L1 modules import pure values such as `ROUTES`): kept. The imports are pure and the rings stay legal; the plan's
+  "types and L0 only" was stricter than the ring rule, and a route path is a fact the decider needs.
+- **F11** (no place case for the restore banner's refusal through the one step-up): left for a later wave. The census
+  (one `ConfirmItsYou`, one `useStepUp(` in the place) and the consent prompt's refusal case cover the shared handle.
+- **F12** (the mutation sets restate the PWA deciders' cases): kept. The sets run in the server suite and cannot import pwa
+  test files. The year-end drift R1 measured is closed by the shared copy.
+- **F13** (Start now's step-up pinned only for a body without `lanes`): left. The door asks the step-up before it reads the body,
+  and the reviewer's own mutant M2 is killed by the existing pin.
+- **F14** (the `unmeasured` check that only narrows the type): kept, as the reviewer found no kill overstated.
 
 ## Departures (issued at the go)
 
@@ -77,6 +123,19 @@ Pull request #4358.
 | D-9429 | start-now-consent-after-body |
 | D-9430 | start-recoveries-on-wire |
 | D-9431 | quiz-slots-constant |
+
+Fix round 1 added eight:
+
+| D | Slug |
+|---|---|
+| D-9437 | consent-pieces-row-retire-arm |
+| D-9438 | consent-prompt-shows-row-values |
+| D-9439 | consent-rules-read-sign-in |
+| D-9440 | start-line-stale-cause-is-starting |
+| D-9441 | start-line-auth-off-from-readiness |
+| D-9442 | start-notes-yield-to-moving-lines |
+| D-9443 | armed-modes-in-shared |
+| D-9444 | iso-week-in-shared |
 
 The plan's Deviations found section defines each.
 
@@ -106,8 +165,9 @@ already exist. The one new server act is Start now's consent record, through the
 
 - `shared/lane-arm.ts`, `overlordAutoStart.ts`, `overlordStartPass.ts`, `overlordAutoStartStore.ts` (claims 9475 and 9509).
 - `pwa/src/lib/api.ts` (claim 9493).
-- The design spec (claim 9464).
+- The design spec (claim 9464, then 9553 for fix round 1's §4 C8).
 - The two mutation-floors files (claims 9462 and 9465).
+- `shared/api.ts` (claim 9530, fix round 1).
 - `pwa/test/control-census.test.ts` (claim 9564).
 
 Each edit is byte-equal to its consented packet.

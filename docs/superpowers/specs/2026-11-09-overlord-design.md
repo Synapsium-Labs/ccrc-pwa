@@ -3923,7 +3923,8 @@ what the operator reads there and when, and how the console spends the operator'
 
 - **C8. The Overlord is the home, and the first door in the top menu** (R9; C8, H7, H20).
   - **One decider picks the home.** An L1 `homePlace` answers the Overlord place while an Overlord is designated, or
-    while the start consent is on with nothing bound ("While it starts", below), and the operator's rung
+    while the start consent is on with nothing bound ("While it starts", below; a consent that reads `unconfirmed` counts
+    as on, since it is on by default and waits only for its one confirm: auto-start PR 4, D-9425), and the operator's rung
     (`operatorRung`) is not `off`. Otherwise it answers the Fleet. The console's root, `/`, is a
     route of its own whose screen asks `homePlace` and then replaces the address with the answered place's path, so
     `/` never stays in history and a back never returns to it (the home plan, question 1). A designation that cannot
@@ -3935,7 +3936,8 @@ what the operator reads there and when, and how the console spends the operator'
   - **While it starts (amended 2026-12-02, §3.2.1).** #4072 makes the Throne Room the session and moves Start, Open,
     Rebind and Restart to the Its session card in Settings › The Overlord.
     - **The home.** With the consent on, nothing bound and the rung not `off`, `homePlace` answers the Throne Room too,
-      so the operator sees why there is no Overlord yet. A designation that cannot be read still goes to the Fleet. With
+      so the operator sees why there is no Overlord yet. A consent that reads `unconfirmed` counts as on here, so a fresh
+      install meets the confirm on the Throne Room (D-9425). A designation that cannot be read still goes to the Fleet. With
       the consent off and nothing bound, or the rung `off`, the home is the Fleet. This also overrides the failed-start
       case: with the consent on, a failed start shows on the Throne Room line.
     - **Its door.** The places list draws the Overlord's door in the same state, so the desk's rule below gives the

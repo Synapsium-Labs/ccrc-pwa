@@ -432,7 +432,7 @@ base, before the edit. A holder's objection stops that edit, and the plan then s
 | Path | Held by (claim) | Packet |
 |---|---|---|
 | `docs/superpowers/specs/2026-11-09-overlord-design.md` | another Overlord run (9464) | C84's R1 clause, C84's calls-table row (A2), C45 and C46 by the field (A7), the confirm's place in the Security card (open choice 3) |
-| `server/test/sim/mutation-floors.json` | the same run (9462) | Every new floor key: `consentStartValuesOf`, `consentWireOf`, `consentProposalOf`, `consentStartsWithOf`, `startLineOf`, `baselineWaitOf`, `nextQuizSlot`, `nextIsoWeek`, `consentPromptShown`, `consentPasskeyShown`, `consentRowOf`, `autoStartRecordLine`, and the two `placeWords.ts` keys, each at 1 (floors are kill scores); existing keys unchanged, since a set that grows keeps its score |
+| `server/test/sim/mutation-floors.json` | the same run (9462) | Every new floor key: `consentStartValuesOf`, `consentWireOf`, `consentProposalOf`, `consentStartsWithOf`, `startLineOf`, `baselineWaitOf`, `nextQuizSlot`, `nextIsoWeek`, `consentPromptShown`, `consentPasskeyShown`, `consentRowOf`, `autoStartRecordLine`, and the two `placeWords.ts` keys, each at 1 (floors are kill scores); existing keys unchanged, since a set that grows keeps its score. This row named the first packet's 14 keys; the build added 11 more by a second packet (consent 51912), so 25 keys in all, each at 1 and each byte-equal to its packet (review 5093 F9) |
 | `server/test/sim/mutation-floors.test.ts` | the same run (9465) | Imports and spreads `consentWireSets.ts`, `startLineSets.ts` and `autoStartLineSets.ts` |
 | `server/src/coord/overlordStartPass.ts`, `overlordAutoStartStore.ts`, `overlordAutoStart.ts` | a Kit run (9509) | S5's two comments; step 6 calling `consentStartValuesOf` (F9) |
 | `shared/lane-arm.ts`, `server/test/overlord-consent-store.test.ts`, `overlord-autostart-store.test.ts` | the same Kit run (9475) | `QUIZ_SLOT_HOURS_UTC` and `QUIZ_SLOT_MINUTE` in `lane-arm.ts`; none planned for the two tests (new cases go in new files) |
@@ -498,3 +498,30 @@ Numbers issued by the ledger allocator for this wave (D-9424 to D-9431), defined
   serve, so a Try again resets the line's count as it resets the lane's.
 - **D-9431** (`quiz-slots-constant`): `QUIZ_SLOT_HOURS_UTC` and `QUIZ_SLOT_MINUTE` in `shared/lane-arm.ts`, held equal to
   `deploy/systemd/ccd-quiz-weekly.timer`'s `OnCalendar` line by a case in the cadence census.
+
+Fix round 1 (review 5093, call 3631):
+
+- **D-9437** (`consent-pieces-row-retire-arm`): the spec's pieces-table row for the consent switch, and C84's row in the
+  decisions table, say Retire turns the consent off in every state but §3.2's one arm (no consent row while the journal is not
+  coherent, which writes nothing). Both edits were outside the spec packet's list; they restate what the shipped writer does.
+- **D-9438** (`consent-prompt-shows-row-values`): C84's prompt bullet gains a second sentence: where a row has gone live, the
+  prompt shows the row's class and set as the ones a start will use (C83), which the server answers (`startsWith`). Outside the
+  spec packet's list.
+- **D-9439** (`consent-rules-read-sign-in`): `consentPromptShown` and `startLineOf` take the console's sign-in read (`SignInRead`):
+  the prompt is drawn only while sign-in is armed or unread, and with sign-in read off the line waits on `auth-off`. An
+  `unconfirmed` consent over a bound Overlord draws no line (its body lives; the prompt still asks). Tasks 6 and 7 said neither.
+- **D-9440** (`start-line-stale-cause-is-starting`): under a consent read of `on`, the lane's `unconfirmed` and `consent-off`
+  causes are stale (its last pass ran before the consent changed), so the line reads `starting`, or no line over a bound
+  Overlord, never "Confirm once" (review 5093 C1).
+- **D-9441** (`start-line-auth-off-from-readiness`): when the designation read is refused `auth-off` (the account gate, sign-in
+  dark), the store keeps that refusal beside the consent, and the line draws the readiness read's own cause: `waiting` on
+  `auth-off`, and the lane's `unconfirmed` as the same wait. The designation door's gate is unchanged (review 5093 C2).
+- **D-9442** (`start-notes-yield-to-moving-lines`): the stopped note and the start note step aside only for a line that says the
+  lane is moving or has failed (`starting`, `recovering`, `backing-off`, `failed`, and `could-not-start`, which says the start
+  note's own words); an `unread`, a `waiting` or a confirm line leaves them drawn (review 5093 F4).
+- **D-9443** (`armed-modes-in-shared`): the table of armed sign-in modes and `armedMode` move to `shared/api.ts` beside
+  `AuthStatus`, the one owner; `pwa/src/lib/auth.ts` re-exports them for its callers and `consentWords.ts` reads them, so its
+  own `ARMED_SIGN_IN` is gone (review 5093 CF2). By packet: `shared/api.ts` is held.
+- **D-9444** (`iso-week-in-shared`): `utcIsoWeek` moves to `shared/iso-week.ts`, the one copy the server and the console import
+  (`server/src/time/rules.ts` re-exports it for its callers, so its ring stays L1); the console's `isoWeekOf` is its key. The
+  deploy runner's `weekKeyOf` stays apart (the runner bundles no TypeScript), held equal by the cadence census (review 5093 CF5).
