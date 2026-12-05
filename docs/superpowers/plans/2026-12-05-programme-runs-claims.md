@@ -65,6 +65,7 @@ reader per answer. No new package, font, colour token or animation; `ui/src/styl
 | `pwa/src/ledgers/programmeRuns.css` | **new** | the tab's panels, rows, notes, pills (reusing `.pw-pill[data-tone]`), fold and sheet; each root names its ground |
 | `pwa/src/ledgers/ProgrammeRuns.tsx` | changed | `ProgrammeRunsSection` and `ClosedWaves` leave; `useClosedWaves` pages `find` by its `next` cursor (50 a page) instead of one read of 50; the header's facts and the coordinator's Resume stay as they are |
 | `pwa/src/ledgers/ProgrammeScreen.tsx` | changed | draws `RunsClaimsTab`; passes the plan read for the ticket join; Refresh also re-reads claims, mail and suites; the carries of section 8 |
+| `pwa/src/ledgers/useWorkRead.ts` | changed (the second fix round) | hands out one value per answer (memoised on the read and the slug), so the tickets derived from it keep their identity across the screen's other renders and the Runs rows' memo holds on the screen |
 | `pwa/src/ledgers/workTreeWords.ts`, `WorkMapTab.tsx`, `workTree.ts` | changed | import the tone table from `stateTone.ts`; the carries of section 8 |
 | `pwa/src/fleet/HotFilesStrip.tsx` | changed | imports `expiresIn`; its header's "the break door is deliberately unnamed everywhere" becomes true of the strip only: the operator's Break now lives on the programme screen, by the approved spec |
 | `pwa/src/lib/api.ts` | changed | two clients, one per door: `projectClaims(project)` (`GET /api/claims?project=`), `breakClaim(id)` (`POST /api/claims/:id/break`, no body); the `claims` client's comment stops calling the break door unnamed. (`programmeMail(slug)` comes with the Mail wave) |
@@ -84,7 +85,7 @@ run's page, which keeps Abandon, Reclaim and Keep; a stuck row also keeps today'
 | Run | "#412 · work · W12", the run's title when it has one | `id`, `runKindChip`, `waveLabel`, `runRowName` | the same, from `RunHit` |
 | Ticket | its key, a link to the epic page when the plan names its epic | **not on the wire**: `ticketsByRun` over the plan read (the ticket whose current or last failed run is this one; the read carries no done run); "—" when none names it, its title saying why: the plan not read yet, no plan read on this server, the read failed, no plan, or the plan names no ticket for this run | the same |
 | Project | the run's project, and the crossing mark when it works away from home | `project`, `crossingNote` | `project` |
-| State | the state pill (`stateTone.ts`), "stuck" when the header's stuck rule holds, and what it waits for | `runStateWord`, `stuckLine`, `runWaitLine` (the run it waits behind is a link), the stalled rule the header counts (`isStuckRun`) | the close word (`closeWords`) |
+| State | the state pill (`stateTone.ts`), "stuck" when the header's stuck rule holds, and what it waits for | `runStateWord`, `stuckLine`, `runWaitLine` (the run it waits behind is a link), the stuck rule the header counts (`isStuckRun`) | the close word (`closeWords`) |
 | Tip and branch | the 7-character tip with a Copy button (the full sha copied, "Copied" said in a status), the branch in mono | **no live tip read exists**: the tip drawn is `handoffCommit`, the commit the run handed off at its last accepted wave-done, and its title says so; "no hand-off yet" before one; `branch` | `branch` only: `find` carries no `handoffCommit`, so the tip reads "—" with that reason in its title |
 | Suite | "suite green", "suite red", "suite unrun", or nothing | `useRunSuites`: `GET /api/runs/:id/signals` for each live **work** run on arrival and when its state moves, and for each Finished row once it is drawn, answers kept for the visit, at most four reads in flight; a failed read draws nothing and says so in the title | the same |
 | Review rounds | "2 of 3 rounds" on a work run | `reviewCapOf` (`rounds`, `cap`); nothing on a review run | **not in `find`**: "—" |
@@ -94,15 +95,19 @@ run's page, which keeps Abandon, Reclaim and Keep; a stuck row also keeps today'
 **The notes line keeps today's row facts** that are not columns, each through its existing reader: the branch commits note
 (`branchCommitsNote`), the worker's last turn (`workerSeenNote`), a dispatch in flight or stalled (`dispatchWindow`), the
 resumed note (`resumeNote`), the child reclaim chip and sentence (`childReclaimChip`), the warnings (`runWarnings`) and the
-spawn, graph and unmeasured chips. Three facts today's rows drew are left to the run's page, one tap away on the row's link,
-deliberately: a stuck row's "holds a workspace" marker, the dispatch age, and the workspace in the row's title (named after
-the first review).
+spawn, graph and unmeasured chips. Three facts today's rows drew are not drawn on the row, deliberately (named after the
+first review; placed exactly after the second): the dispatch age and the workspace in the row's title are on the run's page,
+one tap away on the row's link; a stuck row's "holds a workspace" or "holds a session" marker was the stuck band's own row
+(`StuckRow`, which today's programme page drew for a stuck run), and it stays on the Runs screen's stuck band, while the
+run's page draws the facts it is made from, the workspace and the worker.
 
 **Finished** is a fold below the live rows: "Finished · n" (n counts what `find` has answered, "48+" while a next page
 exists), folded unless no run is live, 20 rows drawn at a time with "Show 20 more", and the next `find` page read when the
 drawn rows reach the end of what is held. Show more is never disabled, so it keeps the keyboard's focus while a page reads; its
 status says it is reading, then how many rows the press added, and the press that draws the last rows moves the focus to the
-first new row (the first fix round). A failed read keeps today's "Could not load closed waves. Try again." with its Retry, now
+first new row (the first fix round). Each thing the status says is a fresh node in the one polite region, so a press that adds
+as many rows as the last is said again; a press that draws nothing (a failed page, a fold closed while it waits, a press while
+the page has failed) is never counted (the second fix round). A failed read keeps today's "Could not load closed waves. Try again." with its Retry, now
 under Finished.
 
 **Fields no read carries yet** (for the coordinator's follow-up list, not built here): a run's own ticket (`runs.ticketId`

@@ -13,8 +13,10 @@
 // rows reach the end of what is held. A failed read keeps today's sentence and its Try again, under Finished. Show more is never
 // disabled, so it keeps the focus while a page reads; its status says what each press added (review 5045 F5).
 //
-// THREE FACTS MOVED TO THE RUN'S PAGE, deliberately (review 5045): a stuck row's "holds a workspace" marker, the dispatch age and
-// the workspace in the row's title are not drawn on the row; the run's page, one tap away on the row's link, keeps all three.
+// THREE FACTS ARE NOT DRAWN ON THE ROW, deliberately (review 5045; placed exactly in review 5053): the dispatch age and the
+// workspace in the row's title are on the run's page, one tap away on the row's link. A stuck run's "holds a workspace" or
+// "holds a session" marker was the stuck band's own row (`StuckRow`); it stays on the Runs screen's stuck band, and the run's
+// page draws the facts it is made from, the workspace and the worker.
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, cn, useNow } from '@overlord/ui';
 import { graphReadCount, unmeasuredFields, type FleetSession, type RunHit, type RunSummary } from '../../../shared/api';

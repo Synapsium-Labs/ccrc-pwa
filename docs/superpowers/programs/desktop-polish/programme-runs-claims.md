@@ -10,6 +10,8 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
   panel with Break, Stored secrets at the tab's foot, and wave 1's carries. Mail is not in this wave.
 - 2026-12-05: the first review, and its fix round (below): the pictures, the keyboard and announcement seams, the ticket
   reasons and the plan's stale lines.
+- 2026-12-05: the second review, and its narrow fix round (below): every Show more press said again, the row memo held on the
+  real screen, and the proofs the review found missing.
 
 ## What was built
 
@@ -52,7 +54,8 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
 ## Measured
 
 - **200 runs** (12 live, 4 of them reviews, 188 closed over four `find` pages), in Chrome over the production build, from the
-  click to the first frame after the rows commit: the tab's mount 11 ms at 1280 and 12 ms at 390 (target 200 ms); opening
+  click to the first frame after the rows commit. **These are prior measurements**, taken at the build's head before both fix
+  rounds and not re-measured since; the timing case still runs with its bounds unchanged: the tab's mount 11 ms at 1280 and 12 ms at 390 (target 200 ms); opening
   Finished 20 ms at both (target 50 ms); each Show more 21 to 49 ms at 1280 and 24 to 47 ms at 390 (target 50 ms); no long
   task. The first build missed the 50 ms targets (Finished 87 ms, Show more up to 201 ms, long tasks up to 106 ms) because
   every settled suite read drew every row again; the rows are memoised now and each row is handed its own suite only.
@@ -90,10 +93,11 @@ seams. Each change below has its case, measured red before the fix or under a mu
   programme with live and finished runs, a review nested under its work run, an active and a lapsed claim, and the Break
   sheet open. Kept under my temp root, never committed, named in the wave-done.
 - **Refresh re-reads every suite**: the screen's Refresh case counts the signals reads before and after the epoch moves.
-- **The memoisation is guarded**: a jsdom case counts each row's draws, proving Show more draws only the new rows and a
-  clock tick draws again no Finished row whose words did not move. A closed row reads the clock only in its "ago" words, so
-  it is drawn again on a tick only when they change. The 200-run timing case keeps its generous bounds, for the queue's
-  loaded runners; the measured numbers above stand.
+- **The memoisation is guarded, for the panel on its own**: a jsdom case counts each row's draws, proving Show more draws only
+  the new rows and a clock tick draws again no Finished row whose words did not move, with the panel's props held fixed. A
+  closed row reads the clock only in its "ago" words, so it is drawn again on a tick only when they change. The 200-run timing
+  case keeps its generous bounds, for the queue's loaded runners. The second review found this guard could not see the real
+  screen, where the memo did not hold once a plan was read (the second fix round, below).
 - **Break**: a polite status says "Claim #N broken", the focus goes to the panel's heading, and so it does when the sheet
   closes after a refusal took the row away. The break client tells a 2xx it cannot read ("the break may have landed; the
   list is read again") from a request that never left.
@@ -117,6 +121,39 @@ seams. Each change below has its case, measured red before the fix or under a mu
   aborted on leaving the tab; a claim past its lease but unswept recorded broken; the refusal table's hand-kept completeness
   list; the measured path-lines assertion.
 
+## Fix round 2 (the second review)
+
+A narrow round: a keyboard path still missed the agreed feedback, and the memo guard could not see the real screen. No layout,
+door or scope was added. Each change has its case, measured red before the fix or under a mutant on a scratch clone.
+
+- **Every Show more press is said again.** The status is one polite region that never moves; each thing it says is a fresh
+  node keyed by its own number (the door's live region in `ConnectSheet.tsx` does the same), so a press that adds as many
+  rows as the last one is still a change a screen reader announces. The cases look for a new node in the region after each
+  press, never for words that were already there. A press that draws nothing is never counted: a page that fails, or a fold
+  closed while a press waits, puts back the rows that press asked for and empties the status; a press while the page has
+  failed does nothing (Try again reads it); and a re-read that holds fewer rows says no count rather than a negative one.
+- **The browser keyboard case holds each later page** until it lets it go, so a press is seen waiting whatever the runner's
+  load, and it proves each press said something new. Three presses wait on a page, and every press adds 20 rows but the last.
+- **The row memo holds on the real screen.** The work read hands out one value per answer (`useWorkRead`), so the tickets
+  derived from it keep their identity across the screen's other renders. A row compares its run rather than its rebuilt table
+  entry, and a closed row ignores the fleet's sessions, the stall clock and Abandon, which it never reads. What is guarded now:
+  on the screen with a plan read in, a list frame, a fleet frame and a runs frame that moves none of this programme's runs, and
+  the clock, draw no unchanged Finished row again; the live row still moves with the clock; and Refresh brings a new ticket and
+  a fresh suite read to a drawn Finished row. A run that does move, a new plan read, a suite that settles and the clock a live
+  row reads still draw their rows.
+- **The proofs the review found missing**: Break's settled focus with the opener still standing (the unreadable answer keeps
+  the row, so only the "always" arm moves the focus); a drawn Finished row's own Refresh key; a second Copy before "Copied" is
+  emptied, so the press-time reset decides.
+- **The plan and note**: "stuck" for the last "stalled"; the three facts placed exactly ("For the ledger", below); the memo's
+  scope as guarded; the timing numbers marked as prior measurements.
+- **Mutants**, on a scratch clone at the round's code: 13, one per guard (the same-text node, the failed-page reset's status
+  and rows, the closed fold, the press while failed, the count's floor, Break's settled focus, the closed suite key's epoch,
+  the comparator's live arm, Copy's press-time reset, the work read's memo, a closed row's unread props, the entry compared by
+  its run); all 13 killed on a failed assertion. The browser keyboard case also fails under the same-text mutant.
+- **Carried by the coordinator, not this round**: Break pressed twice (P4), Cancel while a break is in flight (A2), the focus
+  target when a review nests under an already drawn parent (A4), a failed Copy after a "Copied" (A5), Cancel before a
+  refusal's re-read lands (A6), and the wide layout's picture and measurement (R1).
+
 ## For the ledger
 
 - **Mail moves to a wave of its own** (the coordinator's ruling). No console read gives a programme's mail:
@@ -125,8 +162,11 @@ seams. Each change below has its case, measured red before the fix or under a mu
   joins it from the plan read, which names only a ticket's current run and its last failed run (it carries no done run, so
   the first version of this note over-stated the join), and shows "—" with the reason where none names it, one reason per
   state of the plan read. Follow-up: a ticket field on both wire shapes.
-- **Three facts left the row for the run's page, deliberately**: a stuck row's "holds a workspace" marker, the dispatch
-  age, and the workspace in the row's title. The run's page, one tap away on the row's link, keeps all three.
+- **Three facts are not drawn on the row, deliberately**: the dispatch age and the workspace in the row's title are on the
+  run's page, one tap away on the row's link. A stuck run's "holds a workspace" or "holds a session" marker is not on the
+  run's page (the first version of this note said it was): it was the stuck band's own row (`StuckRow`), which the programme
+  page drew for a stuck run before this wave, and it stays on the Runs screen's stuck band. The run's page draws the facts it
+  is made from, the workspace and the worker, so nothing became unreachable.
 - **The closed runs read (`find`) carries no tip, items, review rounds or last move**, so a Finished row draws those as
   absent with the reason in its title. Follow-up: those fields on `RunHit`, if a Finished row should show them.
 - **A live run's hand-off commit is drawn and called the hand-off**, never the live branch tip: no read carries the tip.
