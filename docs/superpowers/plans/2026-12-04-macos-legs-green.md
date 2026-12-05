@@ -53,12 +53,12 @@ The red rows. A row from a cancelled shard has no failure message in the log, so
 
 | file | rows | first failure line | class | PR |
 |---|---|---|---|---|
-| ccd-route-holddown | 13 of 15 | `touch: out of range or illegal time specification` | GNU-only flag | A |
-| ccd-fresh-pick | 8 | the same | GNU-only flag | A |
-| ccd-hibernate-roll | 1 | the same | GNU-only flag | A |
-| ccd-route-degrade | 1 | `Command failed: bash -c ...`, with the same touch line | GNU-only flag | A |
-| ccd-route-model-id | 1 | the same touch line | GNU-only flag | A |
-| ccd-alias-launch | green, 30 rows | its one `touch -d @` fails silently on darwin, so the case it sits in does not measure what it says there | GNU-only flag | A |
+| ccd-route-holddown | 13 of 15 | `touch: out of range or illegal time specification` | GNU's epoch and free-form date flag | A |
+| ccd-fresh-pick | 8 | the same | GNU's epoch and free-form date flag | A |
+| ccd-hibernate-roll | 1 | the same | GNU's epoch and free-form date flag | A |
+| ccd-route-degrade | 1 | `Command failed: bash -c ...`, with the same touch line | GNU's epoch and free-form date flag | A |
+| ccd-route-model-id | 1 | the same touch line | GNU's epoch and free-form date flag | A |
+| ccd-alias-launch | green, 30 rows | its one `touch -d @` fails silently on darwin, so the case it sits in does not measure what it says there | GNU's epoch and free-form date flag | A |
 | all cancelled shards | 934 files | `The job has exceeded the maximum execution time of 55m0s` | timing | B |
 | ccd-launch-profile | 15 | the recorded spawn pin differs | Linux property | C1 |
 | ccd-kit-roles | 1 | `ENOENT: scandir .cc-sessions/kit/run` | Linux property | C1 |
@@ -119,24 +119,27 @@ The heaviest files on the Mac:
 
 ### PR A. The portable touch (this worker; first PR)
 
-- [ ] **A1. Red first: the guard.** In `macos-platform.test.ts`, add one case beside the GNU-call corpus. It scans
+- [x] **A1. Red first: the guard.** In `macos-platform.test.ts`, add one case beside the GNU-call corpus. It scans
   `server/test/**/*.ts`, executable text only (whole-line `//` comments dropped), for `touch -d` and `touch --date`. It
-  expects no hit, and the message names each file and line. On today's tree it is red with the 14 call sites; record
+  expects no hit, and the message names each file and line. On today's tree it is red with the 13 call sites; record
   the red. Its mutation row: add a `touch -d @1` line to a scratch copy of one test, and the case reds again.
-- [ ] **A2. The helper.** In `ccdWsHelpers.ts`, export `touchAtSh(epochS: number, pathExpr: string): string`. It
+  (Widened after review 4973 to the flag in any position and the argv spellings; the red and the mutation rows are in
+  `docs/superpowers/programs/overlord/macos-legs-a-followup.md`.)
+- [x] **A2. The helper.** In `ccdWsHelpers.ts`, export `touchAtSh(epochS: number, pathExpr: string): string`. It
   returns the shell text `TZ=UTC0 touch -t <CCYYMMDDhhmm.SS> <pathExpr>`, with the stamp computed in node from
   `epochS` in UTC. `touch -t` with that format is POSIX, and GNU and BSD `touch` both read it. `TZ=UTC0` makes the
-  shell read the stamp as UTC, so no local zone or DST hour can shift it. This is the one shared helper: ccd has no shim
-  that sets an mtime (`_plat_mtime` only reads), and no test helper sets one. A unit case pins the helper:
+  shell read the stamp as UTC, so no local zone or DST hour can shift it. This is the one shared shell-text helper: ccd
+  has no shim that sets an mtime (`_plat_mtime` only reads), and no other test helper sets one in shell text (node-side
+  fixtures use `utimesSync`). A unit case pins the helper:
   - three epochs (0, 1700000000 and a leap-day second) give the expected `-t` text;
   - a file stamped through the helper reads back that epoch from `fs.statSync(...).mtimeMs`.
-- [ ] **A3. The six files.** Replace every `touch -d @${expr} <path>` with `${touchAtSh(expr, '<path>')}`. That is
+- [x] **A3. The six files.** Replace every `touch -d @${expr} <path>` with `${touchAtSh(expr, '<path>')}`. That is
   14 sites: route-holddown 5, plus its line-8 comment; fresh-pick 3; model-id 2 (both inside bash snippets, where the
   helper's text drops in unchanged); route-degrade 1; alias-launch 1; hibernate-roll 1. No assertion changes. Each
   file's Linux run is green before and after the change, through `ccrc test`.
-- [ ] **A4. The guard goes green.** Run A1's case and the six files through `ccrc test`, then this plan's own file
+- [x] **A4. The guard goes green.** Run A1's case and the six files through `ccrc test`, then this plan's own file
   checks: anchors, deviation refs and ledger guard.
-- [ ] **A5. Publish.** The plan went out first, alone, on PR A's draft (the coordinator's go: the other workers read it
+- [x] **A5. Publish.** The plan went out first, alone, on PR A's draft (the coordinator's go: the other workers read it
   from origin). A's code is the second push on the same PR. Fetch, then probe with
   `git merge-tree --write-tree --name-only --no-messages HEAD origin/HEAD`: on a clean answer, push once and open a
   draft PR against main. Wait for the fast run and code scanning, read the job logs, then send the wave-done.
@@ -239,6 +242,9 @@ Each Linux case stays exactly as it is and becomes Linux-only by `itLinux`/`desc
   Classify the three unclear rows and every new red among the 934 files that never ran. Cut further PRs (G and on) by
   this plan's rules: no file in two PRs, a red-first test for a product defect, and anything that weakens a test goes to
   the coordinator. Mail the table before any change.
+- ccd-alias-launch and ccd-route-model-id are no Mac evidence for the touch change: their replaced touch sits
+  mid-snippet and changes no result there (review 4973 F2), so the Mac evidence for PR A is the holddown, degrade,
+  fresh-pick and hibernate-roll rows and the helper's own case.
 
 ## Not in this plan
 
