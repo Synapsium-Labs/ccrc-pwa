@@ -5349,6 +5349,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
+  // The adaptive cap's one row and its Shadow lanes row (collaboration spec 2026-12-01 §5.3; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-adaptive-cap.md`, Task 5, which plans slot 159 behind the queue).
+  // `adaptive_cap_state` holds the effective cap between 1 and the ceiling it was decided against, its last move and the
+  // signals that moved it, and the last lowering and raise for the cooldown and the raise rate. One writer,
+  // `CoordStore.setAdaptiveCap`, called by the adaptive cap lane alone; one reader, `CoordStore.adaptiveCapRead`. No seed
+  // row: absent reads "at the ceiling, never moved". `move` and `signals` carry NO CHECK, `face_settings.character`'s
+  // reason: a word a newer build writes must not stop an older build opening the file (the reader reads it unreadable,
+  // which answers the ceiling). `cap-adaptive` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE
+  // SEED ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table,
+  // and reads the `cap-adaptive` row as no lane it knows. The slot is POSITIONAL: whoever lands later merges main and
+  // renumbers this entry, its comment and the counts by position (#4222's entry is 158); RE-MEASURE (it must print 158
+  // before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE adaptive_cap_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    effective   INTEGER NOT NULL CHECK (effective >= 1),
+    ceiling     INTEGER NOT NULL CHECK (ceiling >= 1),
+    movedAt     INTEGER NOT NULL,
+    move        TEXT NOT NULL,
+    signals     TEXT NOT NULL,
+    lastLowerAt INTEGER,
+    lastRaiseAt INTEGER
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('cap-adaptive', 'shadow', 0);
+  `,
+
+  // ── 160: user_version 159 -> 160 ──────────────────────────────────────────
   // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
   // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
   // research ask door runs every check, records the question with each verdict and answers `research-shadow`, and nothing leaves.
@@ -5356,9 +5384,8 @@ export const MIGRATIONS: readonly string[] = [
   // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
   // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
   // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
-  // reads the row as a lane it does not know. The slot is POSITIONAL and PROVISIONAL (#4232 holds 159 at this writing too):
-  // whoever lands later merges main and renumbers this entry, its comment, the counts and every rewind fixture that undoes it by
-  // position, on the coordinator's word; RE-MEASURE (it must print 158 before this entry is counted):
+  // reads the row as a lane it does not know. PROVISIONAL: append immediately after the landed entries. At land-sync,
+  // re-measure the base and move this entry, its marker, the count pins and any affected rewind fixtures together:
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);

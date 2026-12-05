@@ -50,19 +50,34 @@ function Verdict({ r, itemId, onRatify }: { r: Ratification; itemId: number | nu
 }
 
 /** The stored definition of done, drawn beside the verdict and Ratify button of the version that wrote it, so the operator
- *  never ratifies a list they were not shown (review 2240 F4). Where it goes is `doneWhenPlacement`'s. */
-function DoneWhen({ items }: { items: readonly string[] }): ReactNode {
+ *  never ratifies a list they were not shown (review 2240 F4). Where it goes is `doneWhenPlacement`'s. The definition of done
+ *  never disappears (the ruling on review 4952 F2): while the caller draws the plan's numbered list with its proved ticks
+ *  (`planList`, the Work map's goals panel), the stored list is drawn only beside a Ratify the panel offers, so no list is
+ *  ratified unseen and none is drawn twice; otherwise it is drawn where it always was, with the caller's `note` (the plan still
+ *  reading, or unread) beside it. */
+function DoneWhen({ items, note }: { items: readonly string[]; note: string | null }): ReactNode {
   return (
     <div className="pg-goals-donewhen">
       <h4 className="pg-goals-label">Definition of done</h4>
       <ul className="pg-goals-list">{items.map((t, i) => <li key={i} className="pg-goals-text">{t}</li>)}</ul>
+      {note !== null && <p className="pg-goals-note">{note}</p>}
     </div>
   );
 }
 
-export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
+export function GoalsPanel({ goals, homeProject, itemHref, onRatify, strip, progress, planList = false, storedNote = null }: {
   goals: GoalsView;
   homeProject: string | null;
+  /** The caller draws the plan's numbered definition of done (the Work map's goals panel, review 4952 F2): the stored list is
+   *  then drawn only beside a Ratify the panel offers, and a list whose writer is not recorded draws its verdict alone. */
+  planList?: boolean;
+  /** Drawn beside the stored list when the caller says why it stands in for the plan's (still reading, or unread). */
+  storedNote?: string | null;
+  /** Drawn beside the "Goals" heading and under it (desktop polish wave 234, the Work map's goals panel): the spec link and the
+   *  state, home project and project count. Absent, nothing is drawn there. */
+  strip?: ReactNode;
+  /** Drawn after "In short" and before "Changed since approval" (wave 234): the two bars and the numbered definition of done. */
+  progress?: ReactNode;
   /** The page of a Waiting on you item, or `null` when the screen holds none for it. Given, a change that came from an item
    *  links to it; absent, no change does. A function and not a path, so this panel names no route and reads no store. */
   itemHref?: (itemId: number) => string | null;
@@ -76,9 +91,13 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
   const pending = goals.modifications.some((m) => !m.merged);
   const placement = doneWhenPlacement(goals);
   const doneWhen = goals.doneWhen ?? [];
+  /** Whether the stored list sits beside the version that wrote it: always, unless the plan's list is drawn, and then only
+   *  beside a Ratify the panel offers there. */
+  const listBeside = (r: Ratification): boolean => !planList || (onRatify !== undefined && ratifyOffered(r));
   return (
     <section className="pg-goals" aria-labelledby={`goals-${goals.program}`}>
       <h2 id={`goals-${goals.program}`} className="pg-goals-title">Goals</h2>
+      {strip}
 
       <div className="pg-goals-short">
         <h3 className="pg-goals-label">In short</h3>
@@ -90,7 +109,7 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
               {goals.inShortAt !== null && <p className="pg-goals-date">{`As of ${releaseDate(goals.inShortAt)}`}</p>}
               <Verdict r={ratificationOf(goals.pinRatification)} itemId={null}
                 onRatify={onRatify === undefined || at === null ? null : () => onRatify({ pin: { inShortAt: at } })} />
-              {placement?.at === 'pin' && <DoneWhen items={doneWhen} />}
+              {placement?.at === 'pin' && at !== null && listBeside(ratificationOf(goals.pinRatification)) && <DoneWhen items={doneWhen} note={storedNote} />}
             </>
           )}
         {href !== null && (
@@ -99,6 +118,8 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
           </p>
         )}
       </div>
+
+      {progress}
 
       <div className="pg-goals-changes">
         <h3 className="pg-goals-label">Changed since approval</h3>
@@ -113,7 +134,7 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
                   {m.ruling !== null && <span className="pg-goals-ruling">{`Ruling: ${m.ruling}`}</span>}
                   <Verdict r={ratificationOf(m.ratification)} itemId={m.itemId}
                     onRatify={onRatify === undefined ? null : () => onRatify({ modification: m.id })} />
-                  {placement?.at === 'modification' && placement.id === m.id && <DoneWhen items={doneWhen} />}
+                  {placement?.at === 'modification' && placement.id === m.id && listBeside(ratificationOf(m.ratification)) && <DoneWhen items={doneWhen} note={storedNote} />}
                   <ItemLink itemId={m.itemId} itemHref={itemHref} />
                   {m.merged
                     ? m.pr !== null && <span className="pg-goals-pr">{`PR #${m.pr}`}</span>
@@ -131,7 +152,7 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
 
       {placement?.at === 'alone' && (
         <div className="pg-goals-donewhen-alone">
-          <DoneWhen items={doneWhen} />
+          {!planList && <DoneWhen items={doneWhen} note={storedNote} />}
           <span className="pg-goals-verdict">{ratificationWords(ratificationOf(goals.doneWhenRatification), null)}</span>
         </div>
       )}

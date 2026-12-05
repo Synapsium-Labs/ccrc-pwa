@@ -7,10 +7,11 @@ import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { durationsFromVitestJson, orderLongestFirst, planShards, PROFILES } from '../../.github/ci/shards.mjs';
+import FileTimesReporter from '../../.github/ci/file-times-reporter.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');
@@ -104,6 +105,68 @@ describe('file-times reporter (real vitest run)', () => {
     const stock = JSON.parse(readFileSync(json, 'utf8')).testResults[0];
     expect(stock.endTime - stock.startTime).toBeLessThan(300);
     expect(durationsFromVitestJson(report, dir)[path.relative(dir, entry.name)]).toBeGreaterThanOrEqual(600);
+  });
+});
+
+describe('file-times reporter: a shard cut at its timeout keeps the files that finished (D-9360)', () => {
+  // A macOS shard that runs past its step timeout is killed before vitest's run end. The reporter writes its file
+  // after every module end, so the times of every file that finished survive the cut.
+  const moduleEnd = (moduleId: string, ms: number) => ({
+    moduleId,
+    diagnostic: () => ({ environmentSetupDuration: 0, prepareDuration: 0, setupDuration: 0, collectDuration: ms, duration: ms }),
+  });
+
+  function withTimesOut<T>(out: string | undefined, body: () => T): T {
+    const before = process.env.CCRC_FILE_TIMES_OUT;
+    if (out === undefined) delete process.env.CCRC_FILE_TIMES_OUT;
+    else process.env.CCRC_FILE_TIMES_OUT = out;
+    try {
+      return body();
+    } finally {
+      if (before === undefined) delete process.env.CCRC_FILE_TIMES_OUT;
+      else process.env.CCRC_FILE_TIMES_OUT = before;
+    }
+  }
+
+  it('two module ends and no run end leave a file holding both, sorted by name, and nothing else beside it', () => {
+    const dir = mkTmp('ci-shard-times-cut-');
+    const out = path.join(dir, 'nested', 'times.json');
+    withTimesOut(out, () => {
+      const reporter = new FileTimesReporter();
+      reporter.onTestModuleEnd(moduleEnd('/w/server/test/b.test.ts', 300));
+      expect(JSON.parse(readFileSync(out, 'utf8')).testResults.map((r: { name: string }) => r.name))
+        .toEqual(['/w/server/test/b.test.ts']);
+      reporter.onTestModuleEnd(moduleEnd('/w/server/test/a.test.ts', 100));
+    });
+    const report = JSON.parse(readFileSync(out, 'utf8'));
+    expect(report.testResults.map((r: { name: string; wallMs: number }) => [r.name, r.wallMs]))
+      .toEqual([['/w/server/test/a.test.ts', 200], ['/w/server/test/b.test.ts', 600]]);
+    expect(readdirSync(path.dirname(out))).toEqual(['times.json']);
+  });
+
+  it('the run end still writes the same file, so a run that was not cut reads as before', () => {
+    const dir = mkTmp('ci-shard-times-end-');
+    const out = path.join(dir, 'times.json');
+    withTimesOut(out, () => {
+      const reporter = new FileTimesReporter();
+      reporter.onTestModuleEnd(moduleEnd('/w/server/test/b.test.ts', 300));
+      reporter.onTestModuleEnd(moduleEnd('/w/server/test/a.test.ts', 100));
+      reporter.onTestRunEnd();
+    });
+    const report = JSON.parse(readFileSync(out, 'utf8'));
+    expect(Object.keys(report)).toEqual(['testResults']);
+    expect(report.testResults.map((r: { name: string }) => r.name)).toEqual(['/w/server/test/a.test.ts', '/w/server/test/b.test.ts']);
+    expect(durationsFromVitestJson(report, '/w')).toEqual({ 'server/test/a.test.ts': 200, 'server/test/b.test.ts': 600 });
+  });
+
+  it('with CCRC_FILE_TIMES_OUT unset it writes nothing (a developer\'s run)', () => {
+    const dir = mkTmp('ci-shard-times-unset-');
+    withTimesOut(undefined, () => {
+      const reporter = new FileTimesReporter();
+      reporter.onTestModuleEnd(moduleEnd(path.join(dir, 'a.test.ts'), 100));
+      reporter.onTestRunEnd();
+    });
+    expect(readdirSync(dir)).toEqual([]);
   });
 });
 

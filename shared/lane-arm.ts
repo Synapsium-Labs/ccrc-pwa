@@ -70,6 +70,10 @@ export const KIT_GATEWAY_OAUTH_LANE = 'kit-gateway-oauth';
  *  `unclassed` and still reaches the operator; live, the raise is refused `class-required`, and so is the release, which
  *  leaves the ask held until its window ends. A wrong class is refused in both. */
 export const ASK_CLASS_LANE = 'ask-class';
+/** The adaptive cap's row (collaboration spec 2026-12-01 §5.3): in shadow the lane records each move of the effective cap
+ *  it would make and the cap in force stays the ceiling (the operator's setting or the derived cap); live, the effective
+ *  cap is the cap in force, lowered on two or more congestion signals and raised one step per clean window. */
+export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
 /** The research lane's row (Overlord W2r PR 3, spec §3.9 C95): in shadow the Overlord's research ask door runs every check,
  *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
  *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
@@ -78,7 +82,7 @@ export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, OVERLORD_RESEARCH_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, OVERLORD_RESEARCH_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -118,7 +122,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [OVERLORD_RESEARCH_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null, [OVERLORD_RESEARCH_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -140,6 +144,8 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
     + 'session\'s call to the remote service with your sign-in to it, so the session acts as you there: what it reads and '
     + 'writes is yours. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. Sign in on '
     + 'the Kit page first; a service you are not signed in to answers that it is signed out.',
+  [CAP_ADAPTIVE_LANE]: 'Live puts in force the effective cap the caps control shows now, including a cut made while in shadow; '
+    + 'it never stops a running worker, it only holds back new starts.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -435,16 +441,6 @@ export const LANE_ARM_TEXT = {
         + 'Setting this back to Shadow stops the next call.',
       gate: null,
     },
-    [OVERLORD_RESEARCH_LANE]: {
-      legend: 'Overlord research',
-      shadowNote: 'Each research question the Overlord asks is checked and recorded with every verdict, and answered that it is '
-        + 'in shadow; no page is fetched and no research body starts.',
-      liveNote: 'A question that passes every check is answered by a research body, which reads the public web through the '
-        + 'server\'s fetcher and returns a record whose every value is checked against the pages it read.',
-      gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
-        + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
-        + 'shadow and nothing leaves.',
-    },
     [ASK_CLASS_LANE]: {
       legend: 'Ask class',
       shadowNote: 'A coordinator names the class of each item it raises and each ask it releases to you, O1 to O8. One with no '
@@ -454,6 +450,27 @@ export const LANE_ARM_TEXT = {
         + 'waits out its window and reaches you marked unchecked. Setting this back to Shadow lets the next one through '
         + 'unclassed.',
       gate: null,
+    },
+    [CAP_ADAPTIVE_LANE]: {
+      legend: 'Adaptive run cap',
+      shadowNote: 'Once a minute the cap reads five signs of a crowded box: memory pressure, a session ended out of memory, '
+        + 'several stalled workers, provider failures on two accounts, and a test run waiting ten minutes for a slot. When two '
+        + 'agree it records the lower cap it would set, and it records each step back up; the feed shows each move. The cap '
+        + 'in force stays your setting, or the automatic cap when you set none.',
+      liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
+        + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
+        + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [OVERLORD_RESEARCH_LANE]: {
+      legend: 'Overlord research',
+      shadowNote: 'Each research question the Overlord asks is checked and recorded with every verdict, and answered that it is '
+        + 'in shadow; no page is fetched and no research body starts.',
+      liveNote: 'A question that passes every check is answered by a research body, which reads the public web through the '
+        + 'server\'s fetcher and returns a record whose every value is checked against the pages it read.',
+      gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
+        + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
+        + 'shadow and nothing leaves.',
     },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,

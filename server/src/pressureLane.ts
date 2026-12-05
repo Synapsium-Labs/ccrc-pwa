@@ -3,7 +3,7 @@
 // D-8920: it holds the host's size too, and records the automatic run cap that size puts in force.
 // `watch.ts` owns one of these and calls `sweep()` from its tick ABOVE the registry read's fail-shut return: a thrash
 // is exactly when that read fails, and the last reading before it is the evidence.
-import type { HostMachineReading, HostPressureHealth } from '../../shared/pressure.js';
+import type { HostMachineReading, HostPressureHealth, TestQueueReading } from '../../shared/pressure.js';
 import type { Deps } from './deps.js';
 import type { WatcherCoordPort } from './coord/ports.js';
 import type { NotifyLog } from './notifylog.js';
@@ -11,12 +11,15 @@ import type { MeasuredPressure } from './io.js';
 import { CAPS_FEED_TITLE, capAutomaticNotice } from './coord/caps.js';
 import { capNow } from './coord/dispatch.js';
 import { notify } from './notice.js';
-import { EMPTY_PRESSURE, machineAfter, machineReadingOf, memoryReadingOf, pressureAskDue, pressureBlock, type PressureState } from './pressure.js';
+import {
+  EMPTY_PRESSURE, machineAfter, machineReadingOf, memoryReadingOf, pressureAskDue, pressureBlock, testQueueAfter, testQueueReadingOf,
+  type PressureState,
+} from './pressure.js';
 
 /** What the lane reads: the fleet io for the beat, and, for the automatic cap's feed record, the store members it asks
  *  and the ring it records to. Without a store there is no record. */
 export interface PressureLaneDeps extends Pick<Deps, 'io'> {
-  readonly coord?: Pick<WatcherCoordPort, 'caps' | 'capMode' | 'capsUpdatedAt' | 'hasNotice' | 'recordFeedEvent'> | undefined;
+  readonly coord?: Pick<WatcherCoordPort, 'adaptiveCapRead' | 'caps' | 'capMode' | 'capsUpdatedAt' | 'hasNotice' | 'laneArmSetting' | 'recordFeedEvent'> | undefined;
   readonly notifyLog?: NotifyLog | undefined;
 }
 
@@ -45,6 +48,12 @@ export class PressureLane {
     return machineReadingOf(this.state);
   }
 
+  /** D-9334: the test slots' queue as last measured, for the adaptive run cap's `test-queue` signal: `unmeasured` (with
+   *  its reason) when no answer carried one lately. Issues no read. `at` is the clock the caller judges by (default: now). */
+  testQueueReading(at: number = this.now()): TestQueueReading {
+    return testQueueReadingOf(this.state, at);
+  }
+
   /** One pass, throttled on its own clock (`pressureAskDue`), and never two asks out at once (a stalled one stays the evidence). Never
    *  rejects; PUBLIC through the watcher because `tick()` dispatches it with `void`. */
   async sweep(): Promise<void> {
@@ -58,9 +67,11 @@ export class PressureLane {
     const done = this.now();
     // D-8920: the size rides every answer, with or without a PSI reading (`machineAfter` decides).
     const machine = machineAfter(this.state.machine, read.machine);
-    if (read.ok) this.state = { last: { at: done, psi: read.psi, headroomBytes: read.headroomBytes ?? null }, unansweredAt: null, inflightSince: null, machine };
-    else if (read.reason === 'unanswered') this.state = { ...this.state, unansweredAt: done, inflightSince: null, machine };
-    else this.state = { ...this.state, inflightSince: null, machine };
+    // D-9334: and the test slots' queue, read in one place (`testQueueAfter`), on every answer.
+    const testQueue = testQueueAfter(this.state, read, done);
+    if (read.ok) this.state = { last: { at: done, psi: read.psi, headroomBytes: read.headroomBytes ?? null }, unansweredAt: null, inflightSince: null, machine, testQueue };
+    else if (read.reason === 'unanswered') this.state = { ...this.state, unansweredAt: done, inflightSince: null, machine, testQueue };
+    else this.state = { ...this.state, inflightSince: null, machine, testQueue };
     this.noteAutomaticCap();
   }
 

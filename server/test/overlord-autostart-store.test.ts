@@ -77,11 +77,13 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
-    // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156, 157 and 158.
-    first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
-    // And 159 (the overlord-research lane-arm row, W2r PR 3), so the reopen replays it too.
+    // Undo the subsequent research seed so its shadow row is restored by the reopen (W2r PR 3).
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    // Undo 159 too (the adaptive cap's table, collaboration section 5); its `cap-adaptive` row is an INSERT OR IGNORE.
+    first.exec('DROP TABLE adaptive_cap_state');
+    // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays every entry from 156 onward.
+    first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");

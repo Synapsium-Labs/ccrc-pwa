@@ -49,11 +49,10 @@ are product code. Nothing in this pull request starts a body, calls the harness 
 ## Migrations and their slots
 
 - The private store: migration 5 (its own list; 4 on `main`).
-- `coord.db`: one entry, the row's seed. **Provisional and positional:** it was planned at 158; #4222 took 158 on `main`, so
-  it sits at 159 on `main` at 74d111841a, and #4232 plans 159 as well. Whoever lands later merges `main` and renumbers the
-  entry, its comment, the counts and every rewind fixture that undoes it by position, on the coordinator's word. The rewind
-  fixtures carry their undo lines (`limit-samples-store`, `run-close-switch`, and the lane lists of the generations store,
-  the consent and start stores and the Shadow lanes route).
+- `coord.db`: one entry, the row's seed. **Provisional and positional:** #4222 took 158 and #4244 took 159. The research
+  seed is next at 160 on the absorbed base; that is not a reservation. At land-sync, move the seed after the landed entries
+  on the coordinator's word, and update the migration marker, count pins and affected rewind fixtures together. The Shadow
+  lanes lists keep landing order, with the adaptive cap first.
 
 ## Starting values, starred for the operator
 
@@ -215,6 +214,14 @@ address verdicts themselves, the shadow response, the ledger transaction and the
 Nineteen stored-row assertions failed on the preceding implementation before the fix. The final slice passed 152 tests across
 five files. All six selected mutation sets passed, including rows for the whole-field and normalized cross-run fallbacks, cross-token
 registered matches, uninspected spellings, control-joined runs and the seed checks. No new test file or full-suite run.
+
+### Base absorption with fix round 6
+
+After #4244 took slot 159, the coordinator authorized merging the base at `1e4b436a6c` and placing the research seed after
+it at provisional slot 160. Both holders approved their exact patches against that base before the merge. The adaptive-cap
+entry remains unchanged, the lane lists put it before research, and the fixtures rewind both migrations. The merged slice
+passed 562 tests across 18 files, covering schema counts and rewinds, both switches, the composed mailbox and retention
+paths, and the research regressions. The full suite was not run.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

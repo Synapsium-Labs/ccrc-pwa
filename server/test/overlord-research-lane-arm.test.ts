@@ -1,5 +1,5 @@
 // Overlord W2r PR 3, Task 7 (plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md; spec §3.9 C95): the
-// `overlord-research` row of the Shadow lanes card. Seeded shadow by coord migration 159 (provisional slot), gated by a static
+// `overlord-research` row of the Shadow lanes card. Seeded shadow by the research migration, gated by a static
 // text until the research lane's last pull request: Live refuses `lane-gated` with that text and writes nothing; with the gate
 // lifted through the decider's seam, Live without a signed-in operator is `sign-in-unarmed`; Shadow, the one-tap off, is never
 // refused, dark included. The card's door (`POST /api/coord/lane-arm`) on a bare Fastify, as `lane-arm-route.test.ts` stands it up.

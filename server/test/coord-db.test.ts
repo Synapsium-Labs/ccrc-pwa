@@ -15,6 +15,8 @@ import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
 
 const dbPathIn = (home: string): string => path.join(home, '.ccrc', 'coord.db');
+// Latest landed entry plus the new research seed; update this census with the migration list.
+const EXPECTED_SCHEMA_VERSION = 160;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('defaultCoordDbPath', () => {
@@ -818,9 +820,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[155] (the start lane's counts on overlord_autostart, auto-start PR 2),
     // and MIGRATIONS[156] (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
     // and MIGRATIONS[157] (the item and ask class columns and the ask-class row, seeded shadow, the ask list),
-    // and MIGRATIONS[158] (the overlord-research row, seeded shadow, W2r PR 3; provisional slot).
-    expect(COORD_SCHEMA_VERSION).toBe(159);
-    expect(MIGRATIONS.length).toBe(159);
+    // and MIGRATIONS[158] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5),
+    // followed by the overlord-research row, seeded shadow, W2r PR 3.
+    expect(COORD_SCHEMA_VERSION).toBe(EXPECTED_SCHEMA_VERSION);
+    expect(MIGRATIONS.length).toBe(EXPECTED_SCHEMA_VERSION);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1021,8 +1024,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[155] (the start lane's counts, auto-start PR 2),
     // and MIGRATIONS[156] (the name pool, delegated rulings PR 13),
     // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list),
-    // and MIGRATIONS[158] (the overlord-research row, W2r PR 3); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(159);
+    // and MIGRATIONS[158] (the adaptive cap's table, collaboration section 5), followed by the research seed (W2r PR 3);
+    // the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(EXPECTED_SCHEMA_VERSION);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2806,7 +2810,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
     expect(db.prepare('SELECT count(*) AS n FROM continuity_generations').get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT lane, choice, updatedAt FROM lane_arm_settings ORDER BY lane').all())
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
-        { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
+        { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-adaptive', choice: 'shadow', updatedAt: 0 },
+        { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
         { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },
@@ -3389,12 +3394,11 @@ describe('coord.db: the item and ask class (collaboration spec 2026-12-01 §4, t
 });
 
 describe('coord.db: the overlord-research lane-arm row (Overlord W2r PR 3; spec §3.9 C95)', () => {
-  /** Found by its text, so every case follows the entry wherever it lands; the one `toBe` on it is the provisional slot,
-   *  re-pinned at land-sync on the coordinator's word. */
+  /** Found by its text so the fixtures follow the seed if its provisional slot moves at land-sync. */
   const SLOT = MIGRATIONS.findIndex((m) => m.includes("VALUES ('overlord-research', 'shadow', 0)")) + 1;
   const ENTRY = /^INSERT OR IGNORE INTO lane_arm_settings \(lane, choice, updatedAt\) VALUES \('overlord-research', 'shadow', 0\);$/;
-  it('ONE SEED ROW, shadow, nothing else', () => {
-    expect(SLOT).toBe(159);
+  it('ONE SEED ROW after the adaptive cap, shadow, nothing else', () => {
+    expect(SLOT).toBeGreaterThan(159);
     expect(MIGRATIONS[SLOT - 1]!.replace(/--[^\n]*/g, '').trim()).toMatch(ENTRY);
   });
 

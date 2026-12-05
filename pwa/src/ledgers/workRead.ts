@@ -8,7 +8,7 @@
 // view fresh; a good read replaces both. An absent `work` drops the held view: an older server draws no card.
 import type { RunSummary } from '../../../shared/api';
 import type { WaitingView } from '../../../shared/ledgers';
-import type { WorkMapView, WorkUnreadable } from '../../../shared/plan';
+import type { PlanView, WorkMapView, WorkUnreadable } from '../../../shared/plan';
 import { isOneOf, isRecord } from '../lib/wire';
 import { UNREADABLE_WORDS, type WorkCardAnswer } from './workMapWords';
 
@@ -17,6 +17,9 @@ export interface WorkRead {
   readonly slug: string;
   /** The last `WorkMapView` a good read drew for this programme, or null when none has been. */
   readonly last: WorkMapView | null;
+  /** The plan part of the read that drew `last` (desktop polish wave 234: the tree joins the two), or null when that read's plan
+   *  could not be walked. Kept and dropped with `last`, by the same rule. */
+  readonly plan: PlanView | null;
   /** When that view was read; the source line's clock. Meaningless while `last` is null. */
   readonly at: number;
   readonly outcome:
@@ -45,20 +48,60 @@ const isViewShape = (v: unknown): v is WorkMapView =>
   isRecord(v) && isRecord(v.counts) && VIEW_LISTS.every((k) => Array.isArray(v[k]))
   && isNullOrRecord(v.end) && isNullOrRecord(v.beforePlan) && (v.runs === null || (isRecord(v.runs) && Array.isArray(v.runs.items)));
 
+/** A plan part the tree can walk, as far as it dereferences one: `epics` a list of records each with a `tickets` and a
+ *  `checkpoints` list, and `doneWhen` a list. Anything else is no plan: the tree then draws from the work map alone. */
+const isPlanShape = (v: unknown): v is PlanView =>
+  isRecord(v) && Array.isArray(v.doneWhen) && Array.isArray(v.epics)
+  && v.epics.every((e) => isRecord(e) && Array.isArray(e.tickets) && Array.isArray(e.checkpoints));
+
 /** The state after an event. A state held for another programme is not carried into this one's read. */
 export function workReadNext(prev: WorkRead | null, slug: string, event: WorkReadEvent, now: number): WorkRead {
   const held = prev !== null && prev.slug === slug ? prev : null;
   const last = held?.last ?? null;
+  const plan = held?.plan ?? null;
   const at = held?.at ?? now;
-  const failed = (word: string): WorkRead => ({ slug, last, at, outcome: { kind: 'failed', word } });
+  const failed = (word: string): WorkRead => ({ slug, last, plan, at, outcome: { kind: 'failed', word } });
   if ('failed' in event) return failed(event.failed);
   const answer = event.answer;
   if (!isRecord(answer) || answer.ok !== true) return failed(wordOf(answer));
   const work = answer.work;
-  if (work === undefined) return { slug, last: null, at: now, outcome: { kind: 'absent' } };
-  if (isRecord(work) && isOneOf(UNREADABLE_WORDS, work.unreadable)) return { slug, last, at, outcome: { kind: 'unreadable', why: work.unreadable } };
-  if (isViewShape(work)) return { slug, last: work, at: now, outcome: { kind: 'view' } };
+  if (work === undefined) return { slug, last: null, plan: null, at: now, outcome: { kind: 'absent' } };
+  if (isRecord(work) && isOneOf(UNREADABLE_WORDS, work.unreadable)) return { slug, last, plan, at, outcome: { kind: 'unreadable', why: work.unreadable } };
+  if (isViewShape(work)) return { slug, last: work, plan: isPlanShape(answer.plan) ? answer.plan : null, at: now, outcome: { kind: 'view' } };
   return failed(WORD_UNREADABLE_ANSWER);
+}
+
+/** What the Work map tab draws (desktop polish wave 234): nothing read yet, an older server that sends no work map (the tab says
+ *  so), or the map's answer with the time its view was read and the plan part beside it. Three values, never one null for two. */
+export type WorkMapRead =
+  | { readonly state: 'reading' }
+  | { readonly state: 'absent' }
+  | { readonly state: 'card'; readonly answer: WorkCardAnswer; readonly readAt: number; readonly plan: PlanView | null };
+const READING: WorkMapRead = { state: 'reading' };
+const ABSENT: WorkMapRead = { state: 'absent' };
+export function workMapReadOf(read: WorkRead | null, slug: string): WorkMapRead {
+  if (read === null || read.slug !== slug) return READING;
+  if (read.outcome.kind === 'absent') return ABSENT;
+  const card = workCardOf(read, slug);
+  return card === null ? READING : { state: 'card', ...card, plan: read.plan };
+}
+
+/** The view a card answer draws: the answer itself, or the last view held under an unreadable or failed read's note (null when
+ *  none is held). The one place that unwraps the two notes, for the tab and for the definition of done's source below. */
+export function heldViewOf(answer: WorkCardAnswer): WorkMapView | null {
+  return 'unreadable' in answer || 'readFailed' in answer ? (answer.last ?? null) : answer;
+}
+
+/** Where the goals panel's definition of done comes from (review 4952 F2): the plan's numbered list, drawn in the tree's goals
+ *  panel with its proved ticks (`drawn`), or, when that list cannot be drawn, the stored list with the reason in words: the read
+ *  has not answered yet (`reading`), an older server sends no work map (`absent`), the read failed or came back unreadable with no
+ *  view held (`failed`), or the plan holds no list (`none`). A failed re-read over a held view still draws that view's list. */
+export type DoneWhenSource = 'reading' | 'absent' | 'failed' | 'none' | 'drawn';
+export function doneWhenSourceOf(read: WorkMapRead): DoneWhenSource {
+  if (read.state !== 'card') return read.state;
+  const view = heldViewOf(read.answer);
+  if (view === null) return 'failed';
+  return view.doneWhen.length > 0 ? 'drawn' : 'none';
 }
 
 /** What the page hands the card: its answer and the time the view it holds was read, or null when no card is drawn (nothing read

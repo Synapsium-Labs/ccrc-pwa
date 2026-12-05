@@ -44,7 +44,7 @@ import { Button, ControlRow, CONTROL_ROW_NOTE } from '@overlord/ui';
 import type { CoordCapsView } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
 import { ApiError, api, apiErrorText } from '../lib/api';
-import { capInForce, capIsAutomatic, capIsOverride, capSourceWords, capsUsageWords } from './capsWords';
+import { capAdaptiveWords, capInForce, capIsAutomatic, capIsOverride, capSetting, capSourceWords, capsUsageWords } from './capsWords';
 import './fleet.css';
 
 /** What the operator has typed but not yet saved, per field. `null` means
@@ -84,8 +84,8 @@ type SaveIntent =
  *  second copy of the policy kept here. */
 const readDraft = (draft: Draft, cap: number, automatic: boolean): SaveIntent => {
   const body: CoordCapsWrite = {};
-  // `cap` is the cap IN FORCE (`capInForce`): the number the box shows untouched, so "moved" means moved from what is
-  // on screen. On an older server that is the stored number, as before.
+  // `cap` is the SETTING (`capSetting`): the number the box shows untouched, so "moved" means moved from what is on
+  // screen. It is the cap in force unless a live adaptive cut sits beneath it; on an older server, the stored number.
   //
   // `automatic` (`capIsAutomatic`, D-8920): the number on screen is the server's, not the operator's.
   // Then a number saved from a box the operator typed in is ALWAYS an ask, the number on screen included: it turns the
@@ -140,6 +140,9 @@ export function CapsControl({
   if (view === null) return null;
 
   const cap = capInForce(view);
+  // The box holds the setting, never a live adaptive cut beneath it: saving the box must not make the lane's cut the
+  // operator's own number. Usage is still read against the cap in force.
+  const setting = capSetting(view);
 
   /** One write and its three endings, shared by `save` (an override) and `use automatic` (clearing it). */
   const send = (body: CoordCapsWrite): void => {
@@ -157,7 +160,7 @@ export function CapsControl({
   };
 
   const onSave = (): void => {
-    const intent = readDraft(draft, cap, capIsAutomatic(view));
+    const intent = readDraft(draft, setting, capIsAutomatic(view));
     // A BOX THAT HOLDS NO NUMBER (D-1221). Said here rather than sent, because
     // the alternative is to send a value the operator never chose.
     if (intent.kind === 'unparsed') { setNote({ kind: 'refused', text: intent.text }); return; }
@@ -185,6 +188,7 @@ export function CapsControl({
   };
 
   const source = capSourceWords(view);
+  const adaptive = capAdaptiveWords(view);
 
   const field = (
     label: string, id: string, value: string, usage: string,
@@ -206,7 +210,7 @@ export function CapsControl({
   return (
     <ControlRow className="caps-control" role="group" aria-label="coordination caps">
       {field('workers', 'caps-workers',
-        draft.workers ?? String(cap),
+        draft.workers ?? String(setting),
         capsUsageWords(view.usage, cap),
         (v) => setDraft((d) => ({ ...d, workers: v })))}
       <Button
@@ -238,6 +242,9 @@ export function CapsControl({
       {/* What the cap is and why, in `capSourceWords`'s one sentence. Not a live region: it restates the number the
           save just re-rendered, and the note below is the one place this control announces. */}
       {source !== null && <p className={`caps-source ${CONTROL_ROW_NOTE}`}>{source}</p>}
+      {/* The adaptive cap's line, when it holds the cap below its ceiling (`capAdaptiveWords`): plain text beside the
+          source sentence, and not a live region for the same reason. */}
+      {adaptive !== null && <p className={`caps-adaptive ${CONTROL_ROW_NOTE}`} data-cap-adaptive="">{adaptive}</p>}
       {/* ONE note element, ALWAYS mounted, and it is the live region (D-1222).
           Always mounted because a `role="status"` inserted at the same moment its
           text appears is announced unreliably; the region has to exist first and

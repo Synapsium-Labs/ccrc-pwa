@@ -36,6 +36,7 @@ import { isQuestionPolicyKebab } from '../src/coord/questionPolicy.js';
 import { isDeadDispatchKebab } from '../src/coord/deadDispatch.js';
 import { isAutoRollKebab } from '../src/coord/rollTarget.js';
 import { isWakeGateKebab } from '../src/coord/wakeBudget.js';
+import { isCapAdaptiveMove, isCapSignal } from '../../shared/runCap.js';
 import { isRunCloseKebab } from '../src/coord/runClose.js';
 import { isBlockWakeKebab } from '../src/coord/coordCalls.js';
 import { isHibernateKebab } from '../src/coord/hibernate.js';
@@ -1316,6 +1317,10 @@ describe('the rejection table is total, in both directions', () => {
         // never NOT_CODES.
         || isReviewRoundsRefusal(tok)
         || isWakeGateKebab(tok)
+        // THE ADAPTIVE CAP (collaboration spec 2026-12-01 §5): `coord/adaptiveCap.ts` names its signals and its moves as
+        // literals. A word rides the caps view, a feed line and the cap refusal's `signals`, never a `refused` or
+        // `reject.code`. Admitted through L0's guards, derived from `CAP_SIGNAL_MAP` and `CAP_ADAPTIVE_MOVE_MAP`.
+        || isCapSignal(tok) || isCapAdaptiveMove(tok)
         // THE RUN-CLOSE LANE (D-8077): `coord/runClose.ts` and `coord/runCloseLane.ts` name the lane's rows and the words of a
         // hold or a verdict as literals. A word rides a feed row and a log line, never a `refused` or `reject.code`.
         // Admitted through the exported guard, derived from `RUN_CLOSE_ROWS` and `RUN_CLOSE_WORDS`, never NOT_CODES.
