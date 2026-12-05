@@ -11,11 +11,12 @@ import { compressAssets } from './build/compressAssets.js';
 import { REACT_SINGLETON } from './vite.react-singleton.js';
 import { PDF_ASSETS_INCLUDE } from './vite.pdf-assets.js';
 
-// The listed libraries' chunks (interactive pages design 2026-12-04 §3.3 "Offline"). Each listed library file is a lazy
-// chunk of its own whose name starts with this prefix, because the module that reads it is named so, as the PDF assets'
-// chunk takes its name from its module. The service worker's two rules below name exactly these chunks and no other asset:
-// they are not precached (an install does not grow by megabytes it may never use), and once loaded they are answered cache
-// first under their hashed names. With no such chunk in the build, both rules match nothing.
+// The listed libraries' chunks (interactive pages design 2026-12-04, the "Offline" row of the table in §3.3). Each listed
+// library file is a lazy chunk of its own whose name starts with this prefix, because the module that reads it is named
+// so, as the PDF assets' chunk takes its name from its module. The service worker's two rules below match these chunks by
+// the `/assets/listed-lib-*.js` pattern, and no other built asset has such a name: they are not precached (an install does
+// not grow by megabytes it may never use), and once loaded they are answered cache first under their hashed names. With
+// no such chunk in the build, both rules match nothing.
 const LISTED_CHUNK_PREFIX = 'listed-lib-';
 
 // The worker bundle resolves `decode-named-character-reference` (reached through
@@ -212,10 +213,24 @@ export default defineConfig({
         runtimeCaching: [
           { urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' },
           // A listed library's chunk, cache first: its name carries its content hash, so a cached copy is never stale.
+          // Only a real script is kept. The server answers an address it does not have with the app shell and status 200,
+          // and cache first never asks again, so without this check that HTML could stay under a chunk's address for good.
+          // The check is written into the generated worker as text, so it reads nothing outside itself.
           {
             urlPattern: new RegExp(`/assets/${LISTED_CHUNK_PREFIX}[\\w.-]+\\.js$`),
             handler: 'CacheFirst',
-            options: { cacheName: 'listed-libraries', expiration: { maxEntries: 32 } },
+            options: {
+              cacheName: 'listed-libraries',
+              expiration: { maxEntries: 32 },
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 && /javascript/i.test(response.headers.get('content-type') || '')
+                      ? response
+                      : null,
+                },
+              ],
+            },
           },
         ],
       },
