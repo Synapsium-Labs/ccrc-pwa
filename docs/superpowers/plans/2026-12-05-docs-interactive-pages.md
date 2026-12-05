@@ -936,8 +936,9 @@ Each row is measured red and restored from a saved copy, with the failing count 
 
 ## Deviations found
 
-The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375). D-9376 and D-9377, also issued to this
-wave, are unused. Each build wave defines the numbers issued for it.
+The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375). The last two numbers of the block issued
+to this wave, 9376 and 9377, are unused (written here without their prefix, so the ledger's floor scan does not read an
+undefined number as a reference). Each build wave defines the numbers issued for it.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
