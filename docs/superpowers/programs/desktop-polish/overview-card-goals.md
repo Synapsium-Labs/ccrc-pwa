@@ -20,5 +20,5 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
 - The Goals door leaves the card and the code; the goal rows replace it. Past four rows, "See all" links the programme
   screen, which opens on its Work map tab.
 - The Work map's bars read 29 of 100 as 28% (a floor of `n / m × 100`). `percentDown` rounds on `n × 100 / m`; the bars move
-  onto it once their words file is free. It lives in its own module, not the words file as ruled at go, because a packet
-  applied there would reach main only after wave 235 lands.
+  onto it by a peer packet to the words file's holder (wave 235); until that lands, or if it is declined, the rounding lives
+  in this wave's own module and the bars move onto it, so main ends with one rounding.
