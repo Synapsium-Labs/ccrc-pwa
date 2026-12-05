@@ -4,7 +4,7 @@
 // (e.g. 409 { error: 'draft-present', draft } from prompt).
 import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowProgrammeRow, FlowsListAnswer } from '../../../shared/flows';
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
-import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
+import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, ClaimsListAnswer, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
 import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
@@ -1070,14 +1070,26 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         `/api/lifecycle?session=${encodeURIComponent(session)}` +
           (limit === undefined ? '' : `&limit=${limit}`)),
     /** `GET /api/claims` — the fleet's hot-file claims (Build 9 D12:
-     *  ADVISORY, never enforcing — this client renders them and offers no
-     *  way to release or break one; release is the holding session's own
-     *  door, and the break door is the operator's, deliberately unnamed).
+     *  ADVISORY, never enforcing — this read offers no way to release or
+     *  break one; release is the holding session's own door, and the break
+     *  door is the operator's, `breakClaim` below, offered only on the
+     *  programme screen behind a confirmation).
      *  `all` includes ended rows — "held by X until it died" is an answer,
      *  which is why a lapsed claim is a row and not a deletion. */
     claims: (opts?: { all?: boolean }): Promise<{ claims: ClaimSummary[] }> =>
       getJson<{ claims: ClaimSummary[] }>(
         opts?.all === true ? '/api/claims?all=1' : '/api/claims'),
+    /** `GET /api/claims?project=` (desktop polish wave 235): one project's live claims plus `recentlyLapsed` (D-8392), the
+     *  programme screen's Claims panel's read. Read raw: `claimsTable.ts#programmeClaimsOf` reads the answer. */
+    projectClaims: (project: string, opts?: ReadOpts): Promise<ClaimsListAnswer> =>
+      getJson<ClaimsListAnswer>(`/api/claims?project=${encodeURIComponent(project)}`, opts),
+    /** `POST /api/claims/:id/break` (Build 9 D12, D16): the operator's break door, one of the four ungated operator doors
+     *  (session-gated when sign-in is armed). It reads no body, so none is sent. A refusal rejects with its `ApiError`, whose
+     *  body `runsClaimsWords.ts#breakRefusalOf` reads into one sentence; a request that never left rejects as it failed.
+     *  `postJsonOr` (D-1150, review 5045 F7): a 2xx whose body cannot be read answers `unreadable`, because the exchange
+     *  completed and the break may have landed, which is never "could not be sent". */
+    breakClaim: (id: number): Promise<{ ok: true; state: 'broken' } | 'unreadable'> =>
+      postJsonOr<{ ok: true; state: 'broken' } | 'unreadable'>(`/api/claims/${id}/break`, 'unreadable'),
     /** `GET /api/landing?project=` (wave 5j), read raw: `fleet/landingLineView.ts#readLandingLine` is its guard (wave 5k). */
     landingLine: (project: string, opts?: ReadOpts) => getJson<unknown>(`/api/landing?project=${encodeURIComponent(project)}`, opts),
     /** The operator's two landing doors (wave 5j-b); every answer, refusal or not, re-reads the line (wave 5k). */

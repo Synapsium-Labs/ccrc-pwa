@@ -105,9 +105,10 @@ direction on this box.
 
 ## 7. The provisional migration slot
 
-The migration is entry 162. The coordinator has #4276 take 162 first. When this branch absorbs it, the entry, its
-comment and the counts are renumbered by position. The rewind hunks are then re-packeted to their holders (the kit-flows
-and linear-hierarchy waves asked for this).
+The migration is entry 163. It was 162 until #4364 landed with page memory's two tables at 162; this branch absorbed
+that merge (its probe conflicted) and renumbered the entry, its comment and the counts by position. The rewind hunks were
+re-packeted to their holders (the kit-flows and linear-hierarchy waves asked for this). #4276 is still open: whichever of
+it and this branch lands later renumbers again.
 
 ## 8. Follow-ups
 

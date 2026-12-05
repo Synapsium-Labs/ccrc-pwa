@@ -37,12 +37,16 @@ describe('the lifecycle reader', () => {
 // written for a programme, never in the item doors' words (whose `programme-ended` says "Dismiss the item instead") and never
 // as a bare code.
 describe('the state door\'s refusals', () => {
-  const WORDS = ['programme-ended', 'not-paused', 'why-required', 'programme-provisional', 'programme-unknown', 'unknown-programme', 'auth-off'];
+  // `not-configured` and `bad-request` are the route's own (no coordination store; an edge the decider does not decide): wave
+  // 234's second review, F7.
+  const ROUTE_WORDS = ['programme-ended', 'auth-off', 'not-configured', 'bad-request'];
+  const WORDS = ['programme-ended', 'not-paused', 'why-required', 'programme-provisional', 'programme-unknown', 'unknown-programme', 'auth-off',
+    'not-configured', 'bad-request'];
 
   it('holds one sentence for each refusal word the door answers to Pause and Resume, and no other', () => {
     expect(Object.keys(PROGRAMME_STATE_REFUSAL_TEXT).sort()).toEqual([...WORDS].sort());
-    // Each word is the door's own: its table's, the ledger's `programme-ended`, or the account gate's `auth-off`.
-    for (const w of WORDS) expect(Object.hasOwn(PROGRAMME_DOOR_REFUSALS, w) || w === 'programme-ended' || w === 'auth-off', w).toBe(true);
+    // Each word is the door's own: its table's, the ledger's `programme-ended`, the account gate's `auth-off`, or the route's own.
+    for (const w of WORDS) expect(Object.hasOwn(PROGRAMME_DOOR_REFUSALS, w) || ROUTE_WORDS.includes(w), w).toBe(true);
   });
 
   it.each(WORDS)('says %s as a plain sentence about the programme, never the code word or the item doors\' wording', (w) => {
@@ -62,6 +66,8 @@ describe('the state door\'s refusals', () => {
       'programme-unknown': 'This programme\'s stored state cannot be read, so it cannot be paused until it is repaired.',
       'unknown-programme': 'There is no programme by this name any more. Go back to Fleet and open it again.',
       'auth-off': 'Resuming a programme needs sign-in, which is off on this console.',
+      'not-configured': 'This console cannot change a programme\'s state: its coordination store is not running.',
+      'bad-request': 'This console asked for a change the server does not make here. Refresh and try again.',
     });
   });
 });

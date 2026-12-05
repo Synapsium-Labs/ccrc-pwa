@@ -112,7 +112,10 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** FORTY-FIVE files register routes since the name pool's doors (`server/src/coord/overlordNamePoolRoutes.ts`, delegated
+/** FORTY-SEVEN files register routes since the work state's doors (`server/src/continuity/workStateRoutes.ts`, collaboration
+ *  section 3: a box-token lane and an exempt-but-authenticated read, both IN EXEMPT, registered from `server.ts`); FORTY-SIX
+ *  since page memory's doors (`server/src/coord/pageMemoryRoutes.ts`, Docs interactive pages
+ *  M1.4: eight session-gated routes inside the docs plugin's scope, NOT EXEMPT, registered from `server.ts`); FORTY-FIVE since the name pool's doors (`server/src/coord/overlordNamePoolRoutes.ts`, delegated
  *  rulings PR 13: two box-token routes IN EXEMPT, registered from `server.ts`); FORTY-FOUR since the Overlord's reader doors (`server/src/coord/overlordReaderRoutes.ts`, Overlord W2r
  *  PR 1, C94: five box-token routes IN EXEMPT, registered from `server.ts`); FORTY-THREE since the console sign-in doors (`server/src/kit/oauthRoutes.ts`, Kit W5: six session-gated
  *  routes behind the account gate, NOT EXEMPT, registered from `server.ts`); FORTY-TWO since the credential gateway (`server/src/kit/gatewayRoutes.ts`, Kit W4: two box-token
@@ -194,6 +197,10 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('coord/overlordReaderRoutes.ts'),
   // The name pool's two doors (delegated rulings PR 13): box-token lanes IN EXEMPT, registered from `server.ts`.
   ...scanRoutes('coord/overlordNamePoolRoutes.ts'),
+  // Page memory's eight doors (Docs interactive pages M1.4), registered inside the docs plugin's scope: session-gated and
+  // NOT EXEMPT, no box token, not FLAG_AWARE: with no marker header they answer 403 `foreign-request` dark and
+  // armed-with-a-session alike.
+  ...scanRoutes('coord/pageMemoryRoutes.ts'),
   // The work state's two doors (collaboration section 3): a box-token lane and an exempt-but-authenticated read IN EXEMPT.
   ...scanRoutes('continuity/workStateRoutes.ts'),
 ];
@@ -992,8 +999,15 @@ describe('the scanner is looking at something', () => {
     // `continuity/workStateRoutes.ts`, a routes file of its own: a box-token lane and an exempt-but-authenticated read, both IN
     // EXEMPT. The HTTP half 395 -> 397, the gated count stays 256 (397 - 141), the exempt-HTTP count 139 -> 141.
     expect(scanRoutes('coord/overlordNamePoolRoutes.ts').length).toBe(2);
+    // 406 with page memory's eight doors (Docs interactive pages M1.4): `GET` and `PUT /api/docs-page-memory`, their folder
+    // twins, the two revision reads, the list and the clear, in `coord/pageMemoryRoutes.ts`, a routes file of its own,
+    // registered inside the docs plugin's scope: session-gated and NOT EXEMPT, no box token, not FLAG_AWARE (with no marker
+    // header they answer 403 `foreign-request` dark and armed-with-a-session alike). The HTTP half 395 -> 403, the gated
+    // count 256 -> 264 (403 - 139), the exempt-HTTP count stays 139.
+    // 408 with both: the HTTP half 405, the gated count 264 (405 - 141), the exempt-HTTP count 141.
     expect(scanRoutes('continuity/workStateRoutes.ts').length).toBe(2);
-    expect(ROUTES.length).toBe(400);
+    expect(scanRoutes('coord/pageMemoryRoutes.ts').length).toBe(8);
+    expect(ROUTES.length).toBe(408);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1196,7 +1210,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 400 scanned + the static wildcard when the bundle is built.
+    // 408 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -2103,7 +2117,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 397 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 405 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2167,7 +2181,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 397 HTTP routes, not the 141 exempt.
+          //    is not itself flag-aware — the assertion that covers all 405 HTTP routes, not the 141 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

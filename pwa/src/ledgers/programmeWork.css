@@ -76,11 +76,13 @@
 .pg-goals .pw-donewhen-item .pw-tick { display: inline-block; inline-size: 1.25em; color: var(--status-done-text); }
 
 /* A pill: a state word in its tone (`STATE_TONE`). The text keeps the ink tokens the contrast gate measures. */
+/* The pills are the Runs & claims tab's too (wave 235): one look for a state on every tab, on the same surface ground. */
+.prc-tab .pw-pill,
 .pw-map .pw-pill { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border-radius: var(--r-sm); border: 1px solid var(--edge-subtle); background: var(--bg-surface); font: var(--weight-medium) var(--fs-2xs) / 1.6 var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.pw-map .pw-pill[data-tone='accent'] { border-color: var(--accent); color: var(--ink-primary); }
-.pw-map .pw-pill[data-tone='success'] { border-color: var(--status-done); color: var(--status-done-text); }
-.pw-map .pw-pill[data-tone='warning'] { border-color: var(--status-attention); color: var(--status-attention-text); }
-.pw-map .pw-pill[data-tone='danger'] { border-color: var(--status-dead); color: var(--status-dead-text); }
+.prc-tab .pw-pill[data-tone='accent'], .pw-map .pw-pill[data-tone='accent'] { border-color: var(--accent); color: var(--ink-primary); }
+.prc-tab .pw-pill[data-tone='success'], .pw-map .pw-pill[data-tone='success'] { border-color: var(--status-done); color: var(--status-done-text); }
+.prc-tab .pw-pill[data-tone='warning'], .pw-map .pw-pill[data-tone='warning'] { border-color: var(--status-attention); color: var(--status-attention-text); }
+.prc-tab .pw-pill[data-tone='danger'], .pw-map .pw-pill[data-tone='danger'] { border-color: var(--status-dead); color: var(--status-dead-text); }
 
 /* A fold head: the row's title line is one button; the right-hand facts sit beside it and wrap under it on a narrow card. */
 .pw-map .pw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); min-width: 0; margin: 0; }
@@ -88,6 +90,13 @@
    ring still mark it). While a filter is on it is disabled (`aria-disabled`), and the pointer says so. */
 .pw-map .pw-fold { flex: 1 1 16rem; min-width: 0; height: auto; min-height: var(--tap-min); justify-content: flex-start; flex-wrap: wrap; gap: 2px var(--sp-2); padding-inline: var(--sp-1); text-align: left; overflow-wrap: anywhere; border-color: transparent; color: var(--ink-primary); }
 .pw-map .pw-fold[aria-disabled='true'] { cursor: default; }
+/* A head disabled while a filter is on stands still under the pointer (review 5045 F10): the ghost button lifts and presses only
+   when it is enabled, and this head is `aria-disabled` (so it stays in the tab order), so its own state takes the lift away here.
+   The hover half sits where the ghost's own hover does, under a pointer that hovers. */
+.pw-map .pw-fold[aria-disabled='true']:active { background: transparent; scale: none; }
+@media (hover: hover) {
+  .pw-map .pw-fold[aria-disabled='true']:hover { background: transparent; }
+}
 .pw-map .pw-caret { flex: none; font-size: var(--fs-xs); color: var(--ink-secondary); }
 .pw-map .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .pw-map .pw-title { min-width: 0; overflow-wrap: anywhere; }
@@ -95,6 +104,7 @@
 .pw-map .pw-project,
 .pw-map .pw-waves,
 .pw-map .pw-sync,
+.pw-map .pw-carried,
 .pw-map .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
 /* The linked identifier is a TextLink and wears its own hook class, so the plain identifier's colour never lands on it
    over the component's utilities (the hook-class guard): it keeps the link's own colour. */
@@ -117,19 +127,25 @@
 .pw-map .pw-minibar { display: inline-block; inline-size: 4rem; block-size: 6px; border-radius: var(--r-full); overflow: hidden; background: var(--bg-raised); border: 1px solid var(--edge-subtle); }
 .pw-map .pw-minifill { display: block; block-size: 100%; background: var(--status-done); }
 
-/* A ticket row's inks, each naming the row it is drawn on (`.pw-ticket`, --bg-raised), so the gate measures them there: the
-   key, project, sync and identifier, the running mark, and the run pills' labels. */
-.pw-ticket .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.pw-ticket .pw-project,
-.pw-ticket .pw-sync,
-.pw-ticket .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+/* A ticket row's own inks, each naming the row it is drawn on (`.pw-ticket`, --bg-raised): the running mark and the run pills'
+   labels. Its key, project, sync and identifier take the map's rules above; the gate measures them on the row's ground, which
+   `.pw-ticket` paints (wave 1's second review, F8b). */
 .pw-ticket .pw-running { font: var(--weight-medium) var(--fs-2xs) var(--family-mono); color: var(--status-busy-text); }
 .pw-map .pw-ticket[data-running='true'] { border-color: var(--status-busy); }
 /* The run pills: stand-alone controls, the ghost anchor (`GHOST_ANCHOR`) at its own width and never under the 44 px floor on
-   either axis (review 4952 F5). */
+   either axis (review 4952 F5). The Runs & claims tab's links and buttons take the same floor (wave 235). */
 .pw-map .pw-pills { display: flex; flex-wrap: wrap; gap: 2px var(--sp-1); min-width: 0; }
-.pw-map .pw-run { width: auto; min-width: var(--tap-min); min-height: var(--tap-min); padding-inline: var(--sp-2); }
-.pw-ticket .pw-run-label { font: var(--fs-2xs) var(--family-mono); color: var(--ink-primary); }
+.pw-map .pw-run,
+.prc-tab .prc-link,
+.prc-tab .prc-copy,
+.prc-tab .prc-break,
+.prc-tab .prc-abandon,
+.prc-tab .prc-fold,
+.prc-tab .prc-more,
+.prc-tab .prc-retry { width: auto; min-width: var(--tap-min); min-height: var(--tap-min); padding-inline: var(--sp-2); }
+/* The label paints its own ground: the pill is a ghost anchor that sinks to the pressed ground, where the done ink is not gated
+   (it measures 4.38 on one theme), so the label stays on the surface as a chip inside a pressed control does (wave 235, F5). */
+.pw-ticket .pw-run-label { font: var(--fs-2xs) var(--family-mono); color: var(--ink-primary); background: var(--bg-surface); border-radius: var(--r-sm); padding-inline: 2px; }
 .pw-ticket .pw-run-label[data-tone='danger'] { color: var(--status-dead-text); }
 .pw-ticket .pw-run-label[data-tone='warning'] { color: var(--status-attention-text); }
 .pw-ticket .pw-run-label[data-tone='success'] { color: var(--status-done-text); }
@@ -148,3 +164,15 @@
 .pw-map .pw-segment[aria-pressed='true'] { background: var(--accent-tint); border-color: var(--accent); color: var(--ink-primary); font-weight: var(--weight-medium); }
 .pw-map .pw-filter-text { flex: 1 1 12rem; min-width: 0; }
 .pw-map .pw-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
+/* Mounted empty so its words are announced when they come (review 4952 C7); it takes no room until then. Empty, it collapses out of
+   flow with no size and stays in the accessibility tree, the repo's idiom for an always-mounted live region (`.caps-note:empty`,
+   fleet.css, D-1222), never `display: none`, which would take the region out of the tree (review 5045 F6). */
+.pw-map .pw-nomatch:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+/* The tree's heading, after the goals panel's: the panel heading's look (`.pv-card .pv-h`). */
+.pw-map .pw-work-head { margin: 0; font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; font-weight: var(--weight-medium); color: var(--ink-secondary); }
+.pw-map .pw-met-at { display: block; font-family: var(--family-mono); overflow-wrap: anywhere; }

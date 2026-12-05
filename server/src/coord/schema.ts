@@ -5402,6 +5402,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // Page memory (Docs interactive pages design 2026-12-04 §6.1; plan docs/superpowers/plans/2026-12-05-docs-interactive-pages.md,
+  // M1.2): `docs_page_memory_pages`, one row per page that ever kept a value (its key, a random `handle`, anchor, default ref,
+  // revision, epoch, the last batches' answers, totals), and `docs_page_memory`, one row per kept value. One writer of both,
+  // `coord/pageMemoryStore.ts`. The pages' scope index serves the project limit; the values' table needs none (its totals are
+  // the pages' `bytes`). TWO NEW TABLES: an older build opening a file at this version takes `db.ts` rule 3 and boots, and never
+  // names them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts;
+  // RE-MEASURE (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE docs_page_memory_pages (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL,
+    handle TEXT NOT NULL UNIQUE,
+    anchor TEXT, defaultRef TEXT,
+    revision INTEGER NOT NULL, epoch INTEGER NOT NULL,
+    recentBatches TEXT NOT NULL,
+    bytes INTEGER NOT NULL, keys INTEGER NOT NULL,
+    savedAt INTEGER,
+    PRIMARY KEY (scope, view, section, path)
+  );
+  CREATE INDEX docs_page_memory_pages_scope ON docs_page_memory_pages (scope);
+  CREATE TABLE docs_page_memory (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL,
+    value TEXT NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL, savedAt INTEGER NOT NULL, savedBy TEXT NOT NULL,
+    PRIMARY KEY (scope, view, section, path, key)
+  );
+  `,
+
+  // ── 163: user_version 162 -> 163 ──────────────────────────────────────────
   // The work state's entries and its Shadow lanes row (collaboration spec 2026-12-01 §3; plan
   // `docs/superpowers/plans/2026-12-05-overlord-collab-work-state.md`, Task 2). `work_state_entries` is append-only: each
   // call of a session adds one row keyed by session, incarnation and run (NULL for no run), carrying only the fields the
@@ -5411,8 +5439,8 @@ export const MIGRATIONS: readonly string[] = [
   // reader reads an unknown phase as unreadable). No prune in this wave (D-9399). `work-state` = `shadow` adds its switch to
   // the Shadow lanes card. A NEW TABLE and ONE SEED ROW: an older build opening a file at this `user_version` takes `db.ts`
   // rule 3 and boots, never reads the table, and reads the `work-state` row as no lane it knows. The slot is POSITIONAL and
-  // provisional (#4276 takes 162 first): whoever lands later merges main and renumbers this entry, its comment and the
-  // counts by position; RE-MEASURE (it must print 161 before this entry is counted):
+  // provisional (#4276 is still open): whoever lands later merges main and renumbers this entry, its comment and the
+  // counts by position; RE-MEASURE (it must print 162 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE work_state_entries (
