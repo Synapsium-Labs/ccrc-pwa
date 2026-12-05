@@ -131,7 +131,7 @@ describe('renderWorkState', () => {
   const thread = { kind: 'note', next: 'run the suite', waitsOn: 'a ruling' } as const;
   const full: WorkState = {
     goal: 'Make the thing work', phase: 'checking', reason: 'building done', phaseAt: 5,
-    tried: [{ what: 'an approach', why: 'too slow' }], artifacts: [{ label: 'pr', ref: 'https://example.test/pr/1' }],
+    tried: [{ what: 'an approach', why: 'too slow', at: 5 }], artifacts: [{ label: 'pr', ref: 'https://example.test/pr/1', at: 5 }],
     updatedAt: 5, unreadable: 0,
   };
   const fenceOf = (text: string): { open: number; close: number; fence: string } => {
