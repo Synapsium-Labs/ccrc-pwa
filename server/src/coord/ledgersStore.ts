@@ -10,6 +10,7 @@
 // `shared/ledgers.ts` and by nothing in this file: `moveItemInTx` is THE ONLY WRITER of `operator_items.state`.
 import type { DatabaseSync } from 'node:sqlite';
 import { TERMINAL_RUN_STATES, type MailDeliveryState, type StuckReason } from '../../../shared/api.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import {
   CLEARED_WINDOW_MS, ITEM_KINDS, actionAdmits, NEEDED_BY_LEVELS, OPEN_ITEM_STATES, doneWhenOf, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isReleaseReviewAction,
   RELEASE_REVIEW_VERB, goalRatification, modificationSource, nextItemState, operatorShownAt, parseItemAction, parseRatifiedBy, pinSource, ratifiedByText, recommendationOf,
@@ -582,6 +583,20 @@ export function goalsFor(db: DatabaseSync, program: string): GoalsView {
     })),
     pinRatification, doneWhenRatification, doneWhenVersion,
   };
+}
+
+/** The Docs reader's programme facts (its port `DocsProgrammeFacts`, `server/src/docs/ports.ts`): the home project and the
+ *  pinned spec as stored, for one slug. Unlike `goalsFor`, no row is its own answer, `unrecorded`, never null fields, so
+ *  the reader can tell "no row" from "a row with no home". A throw (a closed or broken database) is `unreadable`. */
+export function programmeDocFacts(db: DatabaseSync, slug: string): DocsProgrammeFactsAnswer {
+  let row: { homeProject: string | null; specPath: string | null } | undefined;
+  try {
+    row = db.prepare('SELECT homeProject, specPath FROM programs WHERE slug = ?').get(slug) as typeof row;
+  } catch {
+    return { state: 'unreadable' };
+  }
+  if (row === undefined) return { state: 'unrecorded' };
+  return { state: 'recorded', homeProject: row.homeProject ?? null, specPath: row.specPath ?? null };
 }
 
 /** `unknown`: no pin, or no such modification of this programme (the door's `not-found`); `stale`: the pin's stamp moved

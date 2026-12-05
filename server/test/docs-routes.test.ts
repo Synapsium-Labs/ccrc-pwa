@@ -20,7 +20,7 @@ import { UNMEASURED } from '../src/exec.js';
 import {
   composeDocs, registerDocsReadRoutes, type DocsComposition, type DocsNodeLanes, type DocsNodes,
 } from '../src/docs/routes.js';
-import type { DocsReader } from '../src/docs/ports.js';
+import type { DocsProgrammeFacts, DocsReader } from '../src/docs/ports.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { EXEMPT } from '../src/auth/gate.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
@@ -1405,9 +1405,10 @@ describe('T9: M3.8 — the gate before provenance, on the real server (spec F1)'
 type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
 /** Row 49's type wall (section 2 (g)'s wall 1), compiled by `typecheck-tests`: the read registration takes the app,
- *  the readers and the lanes, and nothing that can fetch. A fetcher parameter added to it fails this alias. */
+ *  the readers and the lanes, and nothing that can fetch. A fetcher parameter added to it fails this alias. W96 adds the
+ *  programme read's optional facts port, a read of the coordination store's programme row that fetches nothing. */
 type ReadRegistrationTakesNoFetcher = Assert<Equals<Parameters<typeof registerDocsReadRoutes>,
-  [FastifyInstance, DocsNodes<DocsReader>, DocsNodes<DocsNodeLanes>]>>;
+  [FastifyInstance, DocsNodes<DocsReader>, DocsNodes<DocsNodeLanes>, DocsProgrammeFacts?]>>;
 
 describe('T9: row 49 — the read registration\'s type has no fetcher (section 2 (g), wall 1; typecheck-tests)', () => {
   it('its parameters are pinned, and a fetcher map cannot be passed as the readers', () => {

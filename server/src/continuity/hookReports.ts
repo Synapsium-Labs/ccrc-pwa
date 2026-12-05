@@ -7,9 +7,11 @@
 // fields the body leaves out read as null, never as an empty string. The hook's clock `at` is kept as sent; every window the
 // server reads uses its own `receivedAt` (the store's column), so a hook with a wrong clock moves no window.
 import {
-  AGENT_TYPE_MAX, DOOR_TOOL_NAME_RE, DOOR_TOOL_PREFIX, REPORT_MODEL_MAX, WITNESS_KEY_SHAPE, isAgentId, isHookReportKind,
-  isModelSwitchHow, READER_STALE_MS, WITNESS_WINDOW_MS, type HookReport, type ModelSwitchHow,
+  AGENT_TYPE_MAX, DENY_RULE_RE, DOOR_TOOL_NAME_RE, DOOR_TOOL_PREFIX, LOOP_FP_RE, REPORT_MODEL_MAX, TOOL_NAME_MAX, TURN_END_TEXT_MAX_BYTES,
+  WITNESS_KEY_SHAPE, isAgentId, isHookReportKind, isLoopSource, isModelSwitchHow, isTurnEndWord, READER_STALE_MS, WITNESS_WINDOW_MS,
+  type HookReport, type ModelSwitchHow,
 } from '../../../shared/continuity-reports.js';
+import { isHookDenyArm } from '../../../shared/hook-deny-arms.js';
 import { REPLY_ANSWERS_MAX, REPLY_CARRIES_MAX, REPLY_REPORT_MAX_BYTES } from '../../../shared/operatorMessages.js';
 import { utf8Bytes } from '../../../shared/utf8.js';
 import type { WitnessVerdict } from '../coord/overlordGate.js';
@@ -31,6 +33,12 @@ const isEntryUuid = (v: unknown): v is string => typeof v === 'string' && ENTRY_
 /** A reply's text: 1 to `REPLY_REPORT_MAX_BYTES` UTF-8 bytes. Line breaks and tabs are the text's own, so control characters are
  *  not refused here; the store keeps what it is given, masked and cut. */
 const isReplyText = (v: unknown): v is string => typeof v === 'string' && v !== '' && utf8Bytes(v) <= REPLY_REPORT_MAX_BYTES;
+/** A turn-end's text (collaboration G): 1 to `TURN_END_TEXT_MAX_BYTES` UTF-8 bytes, the text's own line breaks kept. */
+const isTurnEndText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && utf8Bytes(v) <= TURN_END_TEXT_MAX_BYTES;
+const isToolName = text(TOOL_NAME_MAX);
+const isDenyRule = (v: unknown): v is string => typeof v === 'string' && DENY_RULE_RE.test(v);
+const isLoopFp = (v: unknown): v is string => typeof v === 'string' && LOOP_FP_RE.test(v);
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
 const no = (field: string): HookReportVerdict => ({ ok: false, field });
 
@@ -107,6 +115,53 @@ export function hookReportOf(body: Record<string, unknown>): HookReportVerdict {
       if (carries === undefined) return no('carries');
       return { ok: true, report: { kind, entryUuid, turnAt, text, truncated, droppedBefore, answers: answers as number[], answersCut: answersCut === true,
         opener, carries: carries ?? [], at } };
+    }
+    // Collaboration G (design 2026-12-01 §6.3, §6.2, §2.2). Any other key a body carries (a command among them) is not read.
+    case 'deny': {
+      const arm = body['arm'];
+      if (!isHookDenyArm(arm)) return no('arm');
+      const tool = body['tool'];
+      if (!isToolName(tool)) return no('tool');
+      const rule = opt(body['rule'], isDenyRule);
+      if (rule === undefined) return no('rule');
+      return { ok: true, report: { kind, arm, tool, rule, at } };
+    }
+    case 'loop': {
+      const fp = body['fp'];
+      if (!isLoopFp(fp)) return no('fp');
+      const n = body['n'];
+      if (!isCount(n) || n < 2) return no('n');
+      const source = body['source'];
+      if (!isLoopSource(source)) return no('source');
+      const tool = body['tool'];
+      if (!isToolName(tool)) return no('tool');
+      const firstAt = body['firstAt'];
+      if (!isCount(firstAt)) return no('firstAt');
+      const lastAt = body['lastAt'];
+      if (!isCount(lastAt) || lastAt < firstAt) return no('lastAt');
+      return { ok: true, report: { kind, fp, n, source, tool, firstAt, lastAt, at } };
+    }
+    case 'turn-end': {
+      // A refusal names the field only, never the text (a child's turn is its own words).
+      const word = body['word'];
+      if (!isTurnEndWord(word)) return no('word');
+      const stopAt = body['stopAt'];
+      if (!isCount(stopAt)) return no('stopAt');
+      const text = opt(body['text'], isTurnEndText);
+      if (text === undefined || (word === 'text') !== (text !== null)) return no('text');
+      const truncated = opt(body['truncated'], isBool);
+      if (truncated === undefined) return no('truncated');
+      const tools = opt(body['tools'], isCount);
+      if (tools === undefined) return no('tools');
+      const plumb = opt(body['plumb'], isCount);
+      if (plumb === undefined) return no('plumb');
+      // A turn whose start was not in the tail measured nothing: its counts are absent, never 0 (§6.1).
+      if (word === 'start-not-in-tail' && (tools !== null || plumb !== null)) return no('tools');
+      // Counts cut at the hook's per-turn budget (review 4958 F1) say so; an absent flag (an older hook) reads false. A cut
+      // needs counts to cut.
+      const toolsCut = opt(body['toolsCut'], isBool);
+      if (toolsCut === undefined || (toolsCut === true && tools === null)) return no('toolsCut');
+      return { ok: true, report: { kind, word, text, truncated: truncated === true, stopAt, tools, plumb, toolsCut: toolsCut === true, at } };
     }
   }
 }

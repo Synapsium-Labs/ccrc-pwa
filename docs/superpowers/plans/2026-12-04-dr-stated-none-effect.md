@@ -117,12 +117,12 @@ Red first: `ask-class.test.ts` cases for each refusal and each pass. Mutation ro
 
 ### Task 3: the migration and the store
 
-- [ ] Migration 159 (provisional, positional): `ALTER TABLE operator_items ADD COLUMN effect TEXT;`, no CHECK, NULL for
-  a row from before the column or with no effect stated. Its comment says how to renumber at land-sync, as 158's does.
+- [ ] Migration 160 (positional, confirmed at land-sync after #4244 took 159):
+  `ALTER TABLE operator_items ADD COLUMN effect TEXT;`, no CHECK, NULL for a row from before the column or with no effect stated.
 - [ ] `RaiseItemInput.effect`, `ItemRow.effect` (read through `readStoredEffect`), `ITEM_COLS`, and the insert in
   `raiseItemInTx`. `checkRaise` shares the item door's effect decider: it throws on an invalid effect word or a mismatch
   with the class or kind, whoever raises. The server's existing items omit the effect and still store NULL.
-- [ ] Both rewind fixtures gain `ALTER TABLE operator_items DROP COLUMN effect` at 159's place.
+- [ ] The four rewind fixtures undo `operator_items.effect` at slot 160, before undoing the adaptive cap at 159.
 
 Red first: a store round trip in the new test file (`none` with `pick-option` read back; NULL read back as null; a
 stored word of a newer build read back as `unknown`); `checkRaise` throwing on `answer-item`; the schema count. Mutation

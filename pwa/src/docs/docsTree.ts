@@ -148,21 +148,6 @@ export function leafName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/** A leaf name read as a title (X2 P4.1, spec §2.1 I3): the extension and a leading `YYYY-MM-DD-` come off, and every `-` and
- *  `_` becomes a space, runs collapsed. An extension is the last `.` followed by 1 to 10 letters or digits (at least one a
- *  letter) and nothing else, never a dotfile's whole name, so `v1.0-notes` and `release-1.2.3` keep their dots. The date is
- *  its own label (`'YYYY-MM-DD'`, else null). A name that leaves nothing reads as itself, whole, with no date label; a name
- *  whose stem is only a date keeps the date label and reads as itself. `name` is a leaf name, never a path. */
-export function docTitle(name: string): { title: string; date: string | null } {
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 && /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(name.slice(dot + 1)) ? name.slice(0, dot) : name;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(stem)) return { title: name, date: stem };
-  const m = /^(\d{4}-\d{2}-\d{2})-/.exec(stem);
-  const body = m === null ? stem : stem.slice(m[0].length);
-  const title = body.replace(/[-_]+/g, ' ').replace(/ {2,}/g, ' ').trim();
-  return title === '' ? { title: name, date: null } : { title, date: m === null ? null : m[1]! };
-}
-
 /** One section's newest names from an index row (X2 P4.1, spec §5.1): `names` as received (newest first, at most
  *  `DOCS_INDEX_NEWEST_PER_SECTION`, never re-sorted), and `more` the docs the count holds beyond them. */
 export interface IndexNewest {

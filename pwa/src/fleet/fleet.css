@@ -3178,7 +3178,8 @@ button.proj-card-pool::before {
 /* What the cap is and why ("Automatic: 16 (from 64 GB and 16 cores)"): a line
    of its own under the dial (`CONTROL_ROW_NOTE`), in the row's own ink. Named-
    ancestor descendant, so the audit measures it against `.caps-control`'s ground. */
-.caps-control .caps-source {
+.caps-control .caps-source,
+.caps-control .caps-adaptive {
   color: var(--ink-secondary);
 }
 

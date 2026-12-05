@@ -94,6 +94,7 @@ import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
 import { useDocsHost } from './browserDocsHost';
 import { ExplicitPlaceContext } from './explicitPlace';
+import { decodedOnce } from './fragmentMark';
 import {
   copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
   readerTrackerWhy, READER_TRACKER_REJECTED, routeReaderLink, type ReaderBodyState, type ReaderLayout, type ReaderLink,
@@ -176,21 +177,6 @@ type Ask =
   | { readonly kind: 'copy-failed'; readonly ask: ReaderCopyFailedAsk };
 
 const NO_IMAGES: ReaderImages = { urls: {}, drafts: 0, auth: 0 };
-
-/** A fragment as the frame matches it: the address bar holds it percent-encoded, and the frame matches decoded ids. A
- *  malformed escape keeps the raw text (as `fragmentTarget` does in the plain view). */
-function decodedId(fragment: string): string {
-  try {
-    return decodeURIComponent(fragment);
-  } catch {
-    return fragment;
-  }
-}
-
-/** The pending fragment as the frame's `initialHash` (`decodedId`), or none. */
-function decodedFragment(fragment: string | null): string | null {
-  return fragment === null ? null : decodedId(fragment);
-}
 
 /** What was thrown, for the console only: an error's name and message, else its type. */
 function reasonOf(e: unknown): string {
@@ -500,7 +486,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
             // so the bridge and the body judge the swap in flight by the same reading.
             if (waiting && inFlight) currentMount.setReading?.(sentReading);
             const rides = readerAnchorRidesSwap({ reading: sentReading, pending: inFlight ? issued : null });
-            currentMount.openAt?.(decodedId(r.id));
+            // The bridge opens the frame at the anchor's arrival (wave 97, D-9348: an anchor under a heading at the heading) and flashes
+            // it at the ready of the frame that opens, the one a riding swap mounts included.
+            currentMount.openAt?.(decodedOnce(r.id));
             if (!rides) {
               const before = issued;
               issued = currentMount.layout ?? issued;
@@ -803,7 +791,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           result: outcome.result,
           scan: { mermaid: outcome.mermaid },
           images: images.urls,
-          initialHash: decodedFragment(handedFragment),
+          // Decoded once; the bridge opens the frame at its arrival and flashes it at the frame's `ready` (wave 97, D-9348).
+          initialHash: handedFragment === null ? null : decodedOnce(handedFragment),
         },
         // The W8a plan's refinement (k) and Task 12: the commit a committed doc was read at, or the head a draft was read over
         // with its flag, with the doc's commits and the day filter. Absent for a served hash that is not a full commit.

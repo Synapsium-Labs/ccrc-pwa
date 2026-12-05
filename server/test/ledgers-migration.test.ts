@@ -91,7 +91,7 @@ describe('the programme ledgers’ tables are one new entry that seeds nothing (
       ['revision', 'INTEGER', 1, '0', 0],
       // The class and its proof a later entry adds (the ask list, overlord wave 320; its own pin is coord-db.test.ts).
       ['operatorClass', 'TEXT', 0, null, 0], ['classProof', 'TEXT', 0, null, 0],
-      // The effect a later entry adds (delegated rulings PR 2, migration 159; its own pin is coord-db.test.ts).
+      // The effect a later entry adds (delegated rulings PR 2, migration 160; its own pin is coord-db.test.ts).
       ['effect', 'TEXT', 0, null, 0]]);
     expect(colsOf(db, 'operator_item_events')).toEqual([
       ['id', 'INTEGER', 0, null, 1], ['itemId', 'INTEGER', 1, null, 0], ['at', 'INTEGER', 1, null, 0],

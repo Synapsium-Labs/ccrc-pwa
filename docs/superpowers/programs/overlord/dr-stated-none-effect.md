@@ -13,8 +13,8 @@ server decider and stored in `coord.db`; the O7 line is skill text the coordinat
 ## The go
 
 Q1 to Q10 were ruled as recommended. D-9354 to D-9357 were issued for the four departures and are defined in the plan's
-Deviations section. Migration 159 is provisional: #4232 lands its own 159 first, and this entry is renumbered at
-land-sync on the coordinator's word, keeping #4211's 157 and #4222's 158 undo lines in both rewinds.
+Deviations section. The go made migration 159 provisional and required coordinator-directed renumbering at land-sync,
+keeping #4211's 157 and #4222's 158 undo steps. #4244 landed in slot 159; at land-sync the coordinator assigned this PR 160.
 
 ## What was built
 
@@ -26,7 +26,7 @@ land-sync on the coordinator's word, keeping #4211's 157 and #4222's 158 undo li
 | `ItemEffect`, `ITEM_EFFECTS`, `isItemEffect`, `readStoredEffect` (an unknown word reads `unknown`, never null), `PICK_OPTION` | `shared/overlord.ts` (L0) |
 | `readStatedEffect`: `bad-effect` for a word that is no item effect or a carrier; `effect-mismatch` for none without `pick-option`, `pick-option` with another class or none stated (D-9357), and `pick-option` on any item but `decide` (D-9356) | `server/src/coord/askClass.ts` (L1) |
 | Two refusal words, `bad-effect` and `effect-mismatch`, 400 each | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
-| Migration 159 (provisional): `operator_items.effect TEXT`, no CHECK; the counts and both rewinds | `server/src/coord/schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` |
+| Migration 160: `operator_items.effect TEXT`, no CHECK; the count pins and rewinds | `server/src/coord/schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `overlord-autostart-store.test.ts`, `overlord-consent-store.test.ts` |
 | The raise writes the effect (the one writer, `raiseItemInTx`); `checkRaise` uses the item door's effect decider; `ItemRow.effect` reads through `readStoredEffect` | `server/src/coord/ledgersStore.ts` |
 | The item door reads the effect after the class, before any write, in shadow as in live; the item view spreads `effect` when stored | `server/src/coord/ledgersRoutes.ts`, `shared/ledgers.ts` |
 | The console labels a `none` row `none · <its text>`; the counts line lists `none` after O8 | `pwa/src/ledgers/askClassWords.ts` |
@@ -135,9 +135,20 @@ SHA-256 digests of the unified diffs sent (one final LF, no mail prose); each re
 | `server/test/mail-routes.test.ts` | `f786e5ffa4bb22d2efb4640f784217a7b14d2d1d763573315214301fcff1cc80` |
 | `shared/ledgers.ts` | `0b2b92123c79cfab41793a2f17db633da0af4ff2134206a617bba4c0bb8a6202` |
 
+### Land-sync
+
+Both holders consented to the refreshed exact diffs against `1e4b436a6c`, the #4244 merge. The resolved files
+were compared byte for byte with the proposed final files. These are the SHA-256 digests of the diffs the holders
+consented to, excluding the mail prose:
+
+| Held paths | SHA-256 |
+|---|---|
+| `schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` | `548bdba1b245274bc2baedad54d9c33e6c17748b525078e518f308ae4c3d4310` |
+| `overlord-autostart-store.test.ts`, `overlord-consent-store.test.ts` | `7ffe6d2e04e4f5fd84f99dfc5d39be6f4981244634cbffacb54b4e691a05a2d8` |
+
 ## For the ledger
 
 - D-9354 to D-9357 are defined in the plan.
-- Migration 159 is provisional and is renumbered at land-sync on the coordinator's word (#4232 first).
+- Migration 160 adds the effect column after #4244's 159. Each of the four rewinds undoes 160 before 159.
 - PR 3's entrustable predicate reads `classMembersOf`, never the class column itself.
 - `none` on a switch item waits for PR 12's `set-lane`; the ask's effect waits for PR 9.

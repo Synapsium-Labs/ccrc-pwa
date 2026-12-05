@@ -7,7 +7,14 @@ import { DOC_SECTION_SLUGS, type DocsEntry } from '../../shared/docs';
 import {
   SECTION_LABEL, SECTION_ORDER, docsPathKind, leafName, listDir, presentSectionCounts, sectionCountsText, sectionFacts,
 } from '../src/docs/docsTree';
+import * as docsTreeModule from '../src/docs/docsTree';
 import { draftOf, entry, holder, treeOk } from './docsFixtures';
+
+describe('docsTree does not own docTitle', () => {
+  it('docTitle lives in L0 (shared/docs), so docsTree exports no docTitle', () => {
+    expect('docTitle' in docsTreeModule).toBe(false);
+  });
+});
 
 const NONE = treeOk().drafts;
 const names = (xs: readonly { entry: DocsEntry }[]): string[] => xs.map((x) => x.entry.path);

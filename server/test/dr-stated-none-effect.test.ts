@@ -56,7 +56,7 @@ describe('the item effects: Overlord acts that are not carriers (spec §2.3)', (
   });
 });
 
-// Task 3: the store. `operator_items.effect` (migration 159) is written by `raiseItemInTx` alone and read through
+// Task 3: the store. `operator_items.effect` (migration 160) is written by `raiseItemInTx` alone and read through
 // `readStoredEffect`; `checkRaise` refuses a word that is no item effect, whoever raises.
 describe('the effect an item is raised with (the store, Task 3)', () => {
   const rig = (): CoordStore => {

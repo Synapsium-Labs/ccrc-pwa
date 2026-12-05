@@ -69,6 +69,8 @@ export interface ProgrammeRunsView {
   readonly card: CardProgramme | null;
   /** The programme's row from `GET /api/programmes`, or the one counted from the open runs; null when there is neither. */
   readonly row: ProgrammeRow | null;
+  /** Every row `GET /api/programmes` answered (the header's picker), or null before it answers or when it failed. */
+  readonly rows: readonly ProgrammeRow[] | null;
   readonly closed: ClosedRead;
   readonly retryClosed: () => void;
   /** Re-reads what a close or a hand-over changed. */
@@ -91,7 +93,7 @@ export function useProgrammeRuns(
   const { reload: reloadProgrammes } = programmes;
   const { retry: retryClosed } = closed;
   const reload = useCallback(() => { void reloadProgrammes(); retryClosed(); }, [reloadProgrammes, retryClosed]);
-  return { open, card, row, closed: closed.read, retryClosed, reload };
+  return { open, card, row, rows: programmes.answer?.programmes ?? null, closed: closed.read, retryClosed, reload };
 }
 
 /** The newest run the page can act on for the head's Resume: the newest open run, else the newest closed one read. */
@@ -144,7 +146,8 @@ export function ProgrammeHeadFacts({ view, sessions, fleetFrameSeen, runsHeard, 
         </p>
       )}
       {pending.map((p) => <p key={p.reason} className="pv-pending" data-reason={p.reason}>{p.text}</p>)}
-      {resume && <Button variant="ghost" className="pv-resume" aria-label={`Resume programme ${row.slug}`} onClick={onResume}>Resume</Button>}
+      {/* "Resume coordinator" since desktop polish wave 234: the header's lifecycle door has a Resume of its own (the programme's). */}
+      {resume && <Button variant="ghost" className="pv-resume" aria-label={`Resume the coordinator of programme ${row.slug}`} onClick={onResume}>Resume coordinator</Button>}
     </div>
   );
 }

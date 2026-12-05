@@ -10,6 +10,7 @@ import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
 import type { ArchiveAnswer, CallView, StopAnswer, StopBody, DialogAnswered, DialogTabRequest, DigestAnswer, DigestCorrectAnswer, DigestCorrectBody, InterruptRouteSource, QuestionAnswerBody } from '../../../shared/api';
 import type { GoalsVersion, GoalsView, ItemActBody, ItemView, WaitingView } from '../../../shared/ledgers';
+import type { ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
 import type { AnswerMarkKind, AnswerMarkName, AnswerMarkView } from '../../../shared/answerMarks';
 import type { LinearConnectionView } from '../../../shared/linear';
 import type { DispatchAbandonRequest, DispatchAbandonView } from '../../../shared/dispatch-abandon';
@@ -39,12 +40,13 @@ import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLab
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
   type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin, type DocsWhereResponse,
+  type DocsProgrammeResponse,
 } from '../../../shared/docs';
 import type { DocCommentSendAsk } from '../../../shared/docComments';
 import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
-  type DocsHistoryLoader, type DocsWhereLoader,
+  type DocsHistoryLoader, type DocsProgrammeLoader, type DocsWhereLoader,
 } from '../docs/failures';
 import type {
   DocsFolderAddResponse, DocsFolderFileResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
@@ -1405,6 +1407,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       (await request(`/api/programmes/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(slot)}`, {
         method: 'DELETE', headers: { accept: 'application/json' },
       })).json() as Promise<SecretRemoveAnswer>,
+    /** `POST /api/programmes/:slug/state` (programme lifecycle W2): the operator's Pause or Resume of one programme, with the
+     *  why the door requires. Pause works while sign-in is dark (recorded `flag-off`); Resume takes the account gate's step-up.
+     *  A refusal (`why-required`, `not-paused`, `programme-ended`, `step-up-required`, ...) rejects with an `ApiError` like every
+     *  non-2xx. The programme screen's header calls it; programme lifecycle W6 adds the other edges here, never a second client. */
+    programmeState: (slug: string, body: { readonly edge: Extract<ProgrammeStateEdge, 'pause' | 'resume'>; readonly why: string }) =>
+      postJson<{ readonly ok: true; readonly slug: string; readonly state: string; readonly changed: boolean }>(
+        `/api/programmes/${encodeURIComponent(slug)}/state`, body),
     /** `POST /api/items/:id/dismiss` (PL4): refused `programme-live` while the programme has an open run. */
     dismissItem: (id: number) => postJson<{ readonly ok: true; readonly item: ItemView }>(`/api/items/${id}/dismiss`),
     /** `POST /api/answer-marks` (Overlord W1, §9.2.1): one of the operator's two marks on a row, ticked or not; it answers the
@@ -1446,7 +1455,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & DocsProgrammeLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1560,6 +1569,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         // W88: which branches carry one doc path, beside `history` (`DocsWhereLoader`).
         where: (project, section, path) =>
           read<DocsWhereResponse>(docsApi.where(project, section, path), ['where'], { headers: marker }),
+        // W96: one programme's list of documents, beside `where` (`DocsProgrammeLoader`). A server with no programme route
+        // answers the plain 404, which `read` makes the `no-docs-route` slot; `programmeWordOf` names it for this read.
+        programme: (project, slug, ref) =>
+          read<DocsProgrammeResponse>(docsApi.programme(project, slug, ref), ['programme'], { headers: marker }),
         // X2 P1.3: the range read's loader (`docs/range/readRange.ts`'s `RangeLoader`), beside `DocsLoaders` and not in it,
         // as `history` is: each call resolves the answer's inner value (`prepared`, `frame`), with the same union.
         range: {

@@ -419,6 +419,39 @@ describe('Review 439 F7, F8: no ? ever reaches a page', () => {
       .toBe('This file is 4 KiB, over the limit for files of this kind.');
     expect(failureSentence(bodyOf('too-large'))).toBe('This file is larger than Docs shows files of this kind.');
   });
+
+  // W96 build 2 (design 2026-12-03 section 5.3): the programme read's six words, each its base sentence verbatim.
+  it('the programme read\'s six words say their base sentences, with {project} and {size} filled from the answer', () => {
+    expect(DOCS_FAILURE_SENTENCE['bad-programme']).toBe('This is not the name of a programme Docs can list.');
+    expect(DOCS_FAILURE_SENTENCE['no-such-programme']).toBe('No programme by this name in {project}.');
+    expect(DOCS_FAILURE_SENTENCE['no-ledger']).toBe('This programme has no ledger Docs can read here.');
+    expect(DOCS_FAILURE_SENTENCE['programme-elsewhere']).toBe('This programme lives in {project}.');
+    expect(DOCS_FAILURE_SENTENCE['ledger-too-large'])
+      .toBe("This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself.");
+    expect(DOCS_FAILURE_SENTENCE['programme-unmeasured']).toBe("Could not check this programme's documents.");
+    expect(failureSentence(bodyOf('no-such-programme', { project: 'project-a' }))).toBe('No programme by this name in project-a.');
+    expect(failureSentence(bodyOf('programme-elsewhere', { project: 'project-b' }))).toBe('This programme lives in project-b.');
+    expect(failureSentence(bodyOf('ledger-too-large', { size: 3145728, cap: 2097152 })))
+      .toBe("This programme's ledger is larger than Docs reads for a list (3072 KiB). Open the ledger itself.");
+  });
+
+  it('{project} and {size} fall back to a sentence that names no field when the answer omits them', () => {
+    expect(failureSentence(bodyOf('no-such-programme'))).toBe('No programme by this name here.');
+    expect(failureSentence(bodyOf('programme-elsewhere'))).toBe('This programme lives in another project.');
+    expect(failureSentence(bodyOf('ledger-too-large')))
+      .toBe("This programme's ledger is larger than Docs reads for a list. Open the ledger itself.");
+    // `why`, `branch` and `cap` ride other words' bodies and name no placeholder of these sentences.
+    expect(failureSentence(bodyOf('no-ledger', { why: 'branch', branch: 'ws/a' }))).toBe(DOCS_FAILURE_SENTENCE['no-ledger']);
+    expect(failureSentence(bodyOf('programme-unmeasured', { why: 'stat-pin' }))).toBe(DOCS_FAILURE_SENTENCE['programme-unmeasured']);
+  });
+
+  it('the programme words read through the failure view, and only programme-unmeasured retries by itself', () => {
+    render(<DocsFailureView answer={failed('programme-elsewhere', { project: 'project-b' })} onRetry={() => undefined} />);
+    expect(document.querySelector('.docs-fail-sentence')?.textContent).toBe('This programme lives in project-b.');
+    expect(screen.queryByRole('button', { name: 'Retry' }), 'programme-elsewhere never retries').toBeNull();
+    expect(docsRetryPlan(bodyOf('programme-unmeasured'))).toEqual({ kind: 'auto', afterMs: 0 });
+    expect(docsRetryPlan(bodyOf('no-ledger'))).toEqual({ kind: 'manual' });
+  });
 });
 
 describe('Review 439 F10: the "Did you mean" link navigates in the app', () => {
