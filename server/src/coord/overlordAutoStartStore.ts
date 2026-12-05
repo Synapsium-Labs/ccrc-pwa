@@ -141,7 +141,8 @@ export function recordActIntentInTx(db: DatabaseSync, i: RecordActIntentInput, i
   return laneWrite(db, i, { newId: i.newId, items });
 }
 
-/** The lane's one write of its own columns: `recordStartPassInTx` and `recordActIntentInTx` are its two doors. */
+/** The pass's write of the lane's columns, through its two doors `recordStartPassInTx` and `recordActIntentInTx`. The one SQL write
+ *  of those columns is `writeLaneInTx`, which has three doors: these two and `recordRestartOutcomeInTx` (review 5013 S5). */
 function laneWrite(db: DatabaseSync, i: RecordStartPassInput, acting: { readonly newId: string; readonly items: LaneItemPorts } | null): RecordActIntentResult {
   const key = consentKeyOf(consentRead(db));
   if (key !== i.consentSeen) return { ok: false, reason: 'consent-changed', detail: `the start consent read ${i.consentSeen} at the pass and reads ${key} now` };
