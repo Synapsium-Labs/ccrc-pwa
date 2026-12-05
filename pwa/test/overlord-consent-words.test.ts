@@ -9,6 +9,7 @@ import {
 import {
   baselineWaitOf, baselineWaitText, CONSENT_CONFIRM_WORDS, CONSENT_LANE_EFFECT, CONSENT_ROW_WORDS, consentPasskeyShown,
   consentPromptShown, consentRowOf, nextIsoWeek, nextQuizSlot, utcClockOf, type LaneArmRead,
+  consentConfirmStartOf, consentRefusalOf, consentLanesNotLive, consentLanesToPost, consentPickersShown, consentStartsWithText, consentSwitchOf, consentValuesText, startNowConsentText, startNowLabelOf,
 } from '../src/overlord/consentWords';
 import type { CapRead } from '../src/overlord/homePlace';
 
@@ -235,5 +236,66 @@ describe('consentRowOf (the Its session card\'s row)', () => {
   });
   it('has a word for every read word', () => {
     for (const w of ['on', 'off', 'unconfirmed', 'unmeasured'] as const) expect(CONSENT_ROW_WORDS[w].length).toBeGreaterThan(0);
+  });
+});
+
+describe('the confirm\'s and Start now\'s rules (auto-start PR 4, Tasks 9 and 11)', () => {
+  const POOLS = { pools: ['pool-a'], untagged: false };
+  it('consentRefusalOf: auth-off says sign-in is off and links Security; any other word is quoted', () => {
+    expect(consentRefusalOf('auth-off')).toEqual({ text: expect.stringContaining('sign-in is off'), link: true });
+    expect(consentRefusalOf('bad-request')).toEqual({ text: 'Refused: bad-request', link: false });
+    expect(consentRefusalOf('toString')).toEqual({ text: 'Refused: toString', link: false });
+    expect(consentRefusalOf(null)).toEqual({ text: 'Refused', link: false });
+  });
+  it('startNowLabelOf: "Start now" only where the consent is served', () => {
+    expect(startNowLabelOf(ON, 'Start The Overlord')).toBe('Start now');
+    expect(startNowLabelOf(undefined, 'Start The Overlord')).toBe('Start The Overlord');
+  });
+  it('consentConfirmStartOf: startsWith, else the proposal, else nothing', () => {
+    const sw = { model: 'fable', accountPools: POOLS, from: 'row' } as const;
+    expect(consentConfirmStartOf({ read: NEVER.read, proposal: { model: 'opus', accountPools: POOLS }, startsWith: sw })).toEqual(sw);
+    expect(consentConfirmStartOf({ read: NEVER.read, proposal: { model: 'opus', accountPools: POOLS }, startsWith: null }))
+      .toEqual({ model: 'opus', accountPools: POOLS, from: 'proposal' });
+    expect(consentConfirmStartOf({ read: NEVER.read, proposal: null, startsWith: null })).toBeNull();
+  });
+  it('startNowConsentText: a sentence only for a record the writer refused', () => {
+    expect(startNowConsentText(undefined)).toBeNull();
+    expect(startNowConsentText({ recorded: true })).toBeNull();
+    expect(startNowConsentText({ recorded: false, word: 'unmeasured', detail: 'db' })).toContain('not recorded (unmeasured: db)');
+  });
+  it('consentSwitchOf: on turns off, off and unconfirmed turn on, unmeasured offers none', () => {
+    expect(consentSwitchOf(consentRowOf(ON)!)).toBe('turn-off');
+    expect(consentSwitchOf(consentRowOf(OFF)!)).toBe('turn-on');
+    expect(consentSwitchOf(consentRowOf(NEVER)!)).toBe('turn-on');
+    expect(consentSwitchOf(consentRowOf(HELD)!)).toBe('turn-on');
+    expect(consentSwitchOf(consentRowOf(UNMEASURED)!)).toBeNull();
+  });
+  it('consentValuesText: class, set and lanes', () => {
+    expect(consentValuesText(VALUES)).toBe('opus; pool-a; lanes set live: continuity, launch-profile, anchor-slot');
+    expect(consentValuesText({ model: 'fable', accountPools: { pools: [], untagged: true }, lanes: [] }))
+      .toBe('fable; no pool, untagged accounts; no lanes set live');
+  });
+  it('consentStartsWithText: the class, the pools and untagged', () => {
+    expect(consentStartsWithText({ model: 'opus', accountPools: { pools: ['pool-a', 'pool-b'], untagged: true }, from: 'consent' }))
+      .toBe('It will start with: opus, pool-a, pool-b, untagged accounts.');
+    expect(consentStartsWithText({ model: 'fable', accountPools: { pools: [], untagged: false }, from: 'row' }))
+      .toBe('It will start with: fable, no pool.');
+  });
+  it('consentPickersShown: not where a live row decides the start', () => {
+    expect(consentPickersShown({ model: 'opus', accountPools: POOLS, from: 'row' })).toBe(false);
+    expect(consentPickersShown({ model: 'opus', accountPools: POOLS, from: 'consent' })).toBe(true);
+    expect(consentPickersShown({ model: 'opus', accountPools: POOLS, from: 'proposal' })).toBe(true);
+  });
+  it('consentLanesNotLive: every live lane left out, all three while the card is unread', () => {
+    expect(consentLanesNotLive({ kind: 'unread' })).toEqual([...CONSENT_LANES]);
+    expect(consentLanesNotLive(read(undefined, shadowRows()))).toEqual([...CONSENT_LANES]);
+    expect(consentLanesNotLive(read(undefined, [row(CONTINUITY_LANE, true), row(LAUNCH_PROFILE_LANE, false), row(ANCHOR_SLOT_LANE, false)])))
+      .toEqual([LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE]);
+    expect(consentLanesNotLive(read(undefined, CONSENT_LANES.map((l) => row(l, true))))).toEqual([]);
+  });
+  it('consentLanesToPost: sorted by name for the door, none when unticked', () => {
+    expect(consentLanesToPost(CONSENT_LANES, true)).toEqual([ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE]);
+    expect(consentLanesToPost(CONSENT_LANES, false)).toEqual([]);
+    expect(consentLanesToPost([], true)).toEqual([]);
   });
 });

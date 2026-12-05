@@ -9,7 +9,7 @@
 // Every refusal is drawn by its word's sentence (`overlordSettingsRefusalText`), and a 401 is left to the sign-in screen. After
 // any answer the card reads again: the designation cards through `refreshOverlord`, the others their own read.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, RadioFieldset, Section, Select, TextInput } from '@overlord/ui';
+import { Button, RadioFieldset, Section, Select, TextInput, useNow } from '@overlord/ui';
 import type { OverlordModelClass } from '../../../../shared/overlord-designation';
 import type { StepUp } from '../../accounts/useStepUp';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';
@@ -19,6 +19,8 @@ import { navigate } from '../../lib/router';
 import { placePath } from '../../lib/routes';
 import { AccountSetFieldset } from '../../overlord/AccountSetFieldset';
 import { BodyPart } from '../../overlord/BodyPart';
+import { ConsentRow } from '../../overlord/ConsentRow';
+import { useLaneArmRead } from '../../overlord/ConsentConfirm';
 import { LadderPart } from '../../overlord/LadderPart';
 import { useLadderDoors } from '../../overlord/useLadderDoors';
 import {
@@ -29,7 +31,7 @@ import {
 import { MODEL_CLASS_OPTIONS } from '../../overlord/placeWords';
 import { nextReadState, type ReadOutcome } from '../../overlord/readOutcome';
 import type { ReadState } from '../../overlord/readState';
-import { refreshOverlord } from '../../stores/overlord';
+import { refreshOverlord, useConsent } from '../../stores/overlord';
 import { useFleetStore } from '../../stores/fleet';
 
 const CARDS = SETTINGS_CARDS.overlord;
@@ -185,11 +187,20 @@ export function useCardStepUp(ctx: SectionCtx, card: string): StepUp {
   }), [stepUp, ask, card]);
 }
 
+/** The consent row's page clock (the baseline wait's next slot). */
+const CONSENT_CLOCK_MS = 30_000;
+
 export function SessionCard({ ctx }: { readonly ctx: SectionCtx }): ReactNode {
   const stepUp = useCardStepUp(ctx, 'session');
+  // The consent row and Start now's lanes box (auto-start PR 4): the Shadow lanes card is read only where the server serves the
+  // consent, so an older server's card makes no extra read. The row and the confirm take the card's step-up, the section's one.
+  const consent = useConsent();
+  const laneArm = useLaneArmRead(consent === undefined ? null : 'session');
+  const now = useNow(CONSENT_CLOCK_MS, consent !== undefined);
   return (
     <Section level={3} scope={CARDS.session.scope} title={CARDS.session.title} purpose={CARDS.session.purpose} data-settings-card="session">
-      <BodyPart stepUp={stepUp} />
+      <ConsentRow consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} />
+      <BodyPart stepUp={stepUp} laneArm={laneArm} />
       {ctx.confirmFor('session')}
     </Section>
   );

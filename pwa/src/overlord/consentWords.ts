@@ -8,7 +8,10 @@
 //   own read, one answer, first match (spec C85, "How long it waits, stated to the operator"), and its sentences;
 // - `nextQuizSlot` and `nextIsoWeek`: the timer's next slot and the runner's next week key, both in UTC;
 // - the three draw rules: the Throne Room's one-time prompt, the confirm beside the first passkey, and the Its session card's row.
-import { CONSENT_LANES, type ConsentAnswer, type ConsentLane, type ConsentReadWord, type ConsentValuesWire } from '../../../shared/overlord-consent';
+import {
+  CONSENT_LANES, type ConsentAnswer, type ConsentLane, type ConsentReadWord, type ConsentStartsWith, type ConsentValuesWire,
+  type StartNowConsent,
+} from '../../../shared/overlord-consent';
 import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE, type LaneArmView } from '../../../shared/lane-arm';
 import { overlordShown, type CapRead } from './homePlace';
 
@@ -107,6 +110,12 @@ export type BaselineWait =
   | { readonly kind: 'next-week'; readonly week: string }
   | { readonly kind: 'slot'; readonly at: number };
 
+/** Whether the Shadow lanes card reads `lane` live: the one test of a lane's state, which the baseline wait, the confirm's list
+ *  and the start line's list all ask. */
+export function laneLiveIn(view: LaneArmView, lane: ConsentLane): boolean {
+  return view.lanes.some((r) => r.lane === lane && r.live);
+}
+
 const STOP_OUTCOMES: Readonly<Record<string, true>> = { waiting: true, refused: true, failed: true };
 
 /** The baseline wait, one answer, first match (C85): nothing when the baseline is recorded; `unread` when it or the view cannot
@@ -120,7 +129,7 @@ export function baselineWaitOf(laneArm: LaneArmRead, now: number): BaselineWait 
   if (q === undefined) return { kind: 'unread' };
   if (q.baseline.state === 'recorded') return null;
   if (q.baseline.state === 'unreadable') return { kind: 'unread' };
-  const live = CONSENT_LANES.find((lane) => laneArm.view.lanes.some((r) => r.lane === lane && r.live));
+  const live = CONSENT_LANES.find((lane) => laneLiveIn(laneArm.view, lane));
   if (live !== undefined) return { kind: 'narrow', lane: live };
   if (q.pending.ok && q.pending.runs.length > 0) {
     const oldest = q.pending.runs.reduce((a, b) => (b.recordedAt < a.recordedAt || (b.recordedAt === a.recordedAt && b.id < a.id) ? b : a));
@@ -194,4 +203,88 @@ export function consentRowOf(consent: ConsentAnswer | undefined): ConsentRow | n
     case 'unconfirmed': return { word: 'unconfirmed', values: r.why === 'held' ? r.values : null, switchOffered: true };
     case 'unmeasured': return { word: 'unmeasured', values: null, switchOffered: false };
   }
+}
+
+/** The row's switch: what pressing it does. Null where none is offered (an unmeasured consent). `on` turns it off with no
+ *  step-up; every other word opens the confirm. */
+export type ConsentSwitch = 'turn-off' | 'turn-on';
+export const CONSENT_SWITCH_WORDS: Readonly<Record<ConsentSwitch, string>> = { 'turn-off': 'Turn off', 'turn-on': 'Turn on' };
+export function consentSwitchOf(row: ConsentRow): ConsentSwitch | null {
+  if (!row.switchOffered) return null;
+  return row.word === 'on' ? 'turn-off' : 'turn-on';
+}
+
+/** The values a record holds, as the row says them: class, set and lanes. */
+export function consentValuesText(v: ConsentValuesWire): string {
+  const pools = v.accountPools.pools.length === 0 ? 'no pool' : v.accountPools.pools.join(', ');
+  const lanes = v.lanes.length === 0 ? 'no lanes set live' : `lanes set live: ${v.lanes.join(', ')}`;
+  return `${v.model}; ${pools}${v.accountPools.untagged ? ', untagged accounts' : ''}; ${lanes}`;
+}
+
+// ── The confirm's and Start now's rules (auto-start PR 4, Tasks 9 and 11) ────────────────────────────────────────────────
+
+/** Start now's words beside the consent (D-9292): its label, and the sentence its form says. */
+export const CONSENT_START_NOW_WORDS = {
+  label: 'Start now',
+  alsoOn: 'Starting now also turns on "Start the Overlord by itself".',
+  noAccounts: 'The accounts could not be read, so the class and set are not known yet.',
+  signInOff: 'Console sign-in is off, so the consent cannot be recorded.',
+  signInLink: 'Settings › Security',
+  refused: 'Refused',
+} as const;
+
+/** What Start now's answer says of the consent it tried to record (D-9429): a sentence when the writer refused it (the start
+ *  stands), none when it was recorded or the answer carried none. */
+export function startNowConsentText(c: StartNowConsent | undefined): string | null {
+  if (c === undefined || c.recorded) return null;
+  return `The Overlord is starting, but the consent was not recorded (${c.word}: ${c.detail}). Turn it on in the row above.`;
+}
+
+/** The words a consent door's refusal is said with. A table read by `Object.hasOwn`, never a comparison to a literal. */
+const CONSENT_REFUSAL_SENTENCE: Readonly<Record<string, string>> = {
+  'auth-off': CONSENT_START_NOW_WORDS.signInOff,
+};
+
+/** A consent door's refusal in words: the sentence for a word the table knows (with `link` true where Settings › Security
+ *  fixes it), else "Refused: <word>" (or "Refused" when the answer carried none). */
+export function consentRefusalOf(word: string | null): { readonly text: string; readonly link: boolean } {
+  if (word !== null && Object.hasOwn(CONSENT_REFUSAL_SENTENCE, word)) return { text: CONSENT_REFUSAL_SENTENCE[word]!, link: true };
+  return { text: word === null ? CONSENT_START_NOW_WORDS.refused : `${CONSENT_START_NOW_WORDS.refused}: ${word}`, link: false };
+}
+
+/** The label of Start: "Start now" where the server serves the consent, else the designation's own (`fallback`). */
+export function startNowLabelOf(consent: ConsentAnswer | undefined, fallback: string): string {
+  return consent === undefined ? fallback : CONSENT_START_NOW_WORDS.label;
+}
+
+/** The class and set a confirm will post: the designation's `startsWith`, else the product's proposal, else none (the
+ *  accounts could not be read). */
+export function consentConfirmStartOf(consent: ConsentAnswer): ConsentStartsWith | null {
+  if (consent.startsWith !== null) return consent.startsWith;
+  return consent.proposal === null ? null : { model: consent.proposal.model, accountPools: consent.proposal.accountPools, from: 'proposal' };
+}
+
+/** The class and set a start will use, as one sentence: "It will start with: opus, pool-a, untagged accounts." */
+export function consentStartsWithText(s: ConsentStartsWith): string {
+  const pools = s.accountPools.pools.length === 0 ? 'no pool' : s.accountPools.pools.join(', ');
+  return `${CONSENT_CONFIRM_WORDS.startsWith}: ${s.model}, ${pools}${s.accountPools.untagged ? ', untagged accounts' : ''}.`;
+}
+
+/** Whether the class picker and the set fieldset are drawn: only where they decide the start. A row that went live decides it
+ *  (`row`), and the confirm then says it and posts its values. */
+export function consentPickersShown(startsWith: ConsentStartsWith): boolean {
+  return startsWith.from !== 'row';
+}
+
+/** The consent lanes the Shadow lanes card does not read live, in the consent's order; all three while the card is unread (a
+ *  lane's state cannot be vouched for). */
+export function consentLanesNotLive(laneArm: LaneArmRead): readonly ConsentLane[] {
+  if (laneArm.kind === 'unread') return CONSENT_LANES;
+  return CONSENT_LANES.filter((lane) => !laneLiveIn(laneArm.view, lane));
+}
+
+/** The lanes a body carries, in the canonical form the door reads (`isConsentLaneList`: sorted by name, none twice): the lanes
+ *  the form listed when its box is ticked, none when it is not or when it listed none. */
+export function consentLanesToPost(listed: readonly ConsentLane[], ticked: boolean): readonly ConsentLane[] {
+  return ticked ? [...listed].sort() : [];
 }

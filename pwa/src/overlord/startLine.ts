@@ -14,7 +14,7 @@ import type { AutoStartCause, AutoStartGate, AutoStartStop } from '../../../shar
 import type { ConsentAnswer, ConsentLane } from '../../../shared/overlord-consent';
 import { CONSENT_LANES } from '../../../shared/overlord-consent';
 import type { ReadinessStart, ReadinessWire } from '../../../shared/overlord-readiness';
-import { baselineWaitOf, utcClockOf, type BaselineWait, type LaneArmRead } from './consentWords';
+import { baselineWaitOf, laneLiveIn, utcClockOf, type BaselineWait, type LaneArmRead } from './consentWords';
 import type { DesignationState } from './homePlace';
 import type { ReadState } from './readState';
 
@@ -74,6 +74,33 @@ export const START_GATE_PLACE: Readonly<Record<AutoStartGate, GatePlace>> = {
     sentence: "The Overlord's class or account set is not valid, so the start was refused.",
   },
 };
+
+/** Where each place is in the console: its route, or null for the place the line is drawn on (`restore`). The line links here. */
+export const GATE_PLACE_PATH: Readonly<Record<GatePlaceId, string | null>> = {
+  security: '/settings/security',
+  restore: null,
+  updates: '/settings/updates',
+  'shadow-lanes': '/settings/debug',
+  accounts: '/accounts',
+  session: '/settings/overlord',
+};
+
+/** Whether the Throne Room needs the Shadow lanes card's read, and the key that says when to read it again: null for no read
+ *  (the card is not needed), else a string that changes with the cause or gate that needs it. The read is for the confirm (the
+ *  consent unconfirmed: its lanes and baseline wait) and for a wait on the baseline or on the lanes. */
+export function laneArmKeyOf(consent: ConsentAnswer | undefined, start: ReadinessStart | null | undefined): string | null {
+  if (consent?.read.word === 'unconfirmed') return 'confirm';
+  if (start === undefined || start === null || start.cause !== 'waiting') return null;
+  return start.gate === 'baseline-missing' || start.gate === 'overlord-lanes-unarmed' ? `waiting:${start.gate}` : null;
+}
+
+/** The line's fixed words beside what the deciders say. */
+export const START_LINE_WORDS = {
+  lanesNotLive: 'Not live yet:',
+  tryAgain: 'Try again',
+  trying: 'Trying…',
+  tryAgainQueued: 'Your Try again is queued. The next try is made by itself.',
+} as const;
 
 /** What each stop says of itself, in the line's last sentence. */
 export const START_STOP_WORDS: Readonly<Record<AutoStartStop, string>> = {
@@ -182,7 +209,7 @@ function lanesNotLiveOf(consent: ConsentAnswer | undefined, laneArm: LaneArmRead
   if (laneArm.kind === 'unread') return null;
   const read = consent?.read;
   const ticked: readonly ConsentLane[] = read !== undefined && read.word === 'on' ? read.values.lanes : [];
-  return CONSENT_LANES.filter((lane) => ticked.includes(lane) && !laneArm.view.lanes.some((r) => r.lane === lane && r.live));
+  return CONSENT_LANES.filter((lane) => ticked.includes(lane) && !laneLiveIn(laneArm.view, lane));
 }
 
 /** The one line under the header, or null (§4). */

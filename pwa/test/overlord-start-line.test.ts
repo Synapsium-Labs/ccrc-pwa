@@ -8,7 +8,8 @@ import type { ReadinessStart } from '../../shared/overlord-readiness';
 import type { LaneArmRead } from '../src/overlord/consentWords';
 import type { DesignationState } from '../src/overlord/homePlace';
 import {
-  START_CAUSE_LINE, START_GATE_PLACE, startLineHeadOf, startLineOf, startLineShown, startOfReadiness, type StartLine,
+  GATE_PLACE_PATH, START_CAUSE_LINE, START_GATE_PLACE, laneArmKeyOf, startLineHeadOf, startLineOf, startLineShown, startOfReadiness,
+  type StartLine,
 } from '../src/overlord/startLine';
 
 const NOW = Date.UTC(2026, 11, 5, 10, 0, 0);
@@ -233,6 +234,31 @@ describe('startLineShown: whether a line is drawn at all, independent of the car
     for (const consent of consents) for (const designation of designations) for (const start of starts) for (const laneArm of [UNREAD, READ()]) {
       const drawn = startLineOf({ consent, designation, start, laneArm, now: NOW }) !== null;
       expect(startLineShown(consent, designation, start)).toBe(drawn);
+    }
+  });
+});
+
+describe('laneArmKeyOf: when the Throne Room reads the Shadow lanes card (auto-start PR 4, Task 10)', () => {
+  it('reads for the unconfirmed consent, whatever the cause', () => {
+    for (const c of [NEVER, HELD]) for (const s of [undefined, null, cause('live')]) expect(laneArmKeyOf(c, s)).toBe('confirm');
+  });
+  it('reads for a wait on the baseline or on the lanes, keyed by its gate, and for no other cause or gate', () => {
+    expect(laneArmKeyOf(ON, cause('waiting', { gate: 'baseline-missing' }))).toBe('waiting:baseline-missing');
+    expect(laneArmKeyOf(ON, cause('waiting', { gate: 'overlord-lanes-unarmed' }))).toBe('waiting:overlord-lanes-unarmed');
+    expect(laneArmKeyOf(ON, cause('waiting', { gate: 'auth-off' }))).toBeNull();
+    expect(laneArmKeyOf(ON, cause('waiting', { gate: null }))).toBeNull();
+    expect(laneArmKeyOf(ON, cause('backing-off', { gate: 'baseline-missing' }))).toBeNull();
+    expect(laneArmKeyOf(ON, undefined)).toBeNull();
+    expect(laneArmKeyOf(ON, null)).toBeNull();
+    expect(laneArmKeyOf(undefined, cause('waiting', { gate: 'baseline-missing' }))).toBe('waiting:baseline-missing');
+  });
+});
+
+describe('GATE_PLACE_PATH: one route for every place a gate names', () => {
+  it('has a row for every place, and a link exactly where the gate has link words', () => {
+    for (const [gate, place] of Object.entries(START_GATE_PLACE)) {
+      expect(Object.hasOwn(GATE_PLACE_PATH, place.place), gate).toBe(true);
+      expect(GATE_PLACE_PATH[place.place] === null, gate).toBe(place.link === null);
     }
   });
 });

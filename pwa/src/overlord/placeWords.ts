@@ -149,6 +149,8 @@ export const THRONE_WORDS = {
   name: 'The Overlord',
   /** The gear's accessible name. */
   gear: "The Overlord's settings",
+  /** What the place's one step-up is for, in "Changing … needs a fresh check": the restore's confirm or the start consent. */
+  stepSubject: "the Overlord's records",
   /** The link to the settings screen, inside a sentence. */
   settingsLink: 'Settings › The Overlord',
   /** Before the link, when no Overlord is designated. */

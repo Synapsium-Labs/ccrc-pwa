@@ -551,5 +551,19 @@
   "server/src/coord/overlordAutoStart.ts#autoStartItemOf": 1,
   "server/src/coord/overlordAutoStart.ts#goLiveConsentVerdict": 1,
   "server/src/coord/overlordReadiness.ts#readinessStartOf": 1,
-  "server/src/coord/overlordReadiness.ts#startHoldsRestart": 1
+  "server/src/coord/overlordReadiness.ts#startHoldsRestart": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartRecordLine": 1,
+  "server/src/coord/overlordConsent.ts#consentStartValuesOf": 1,
+  "server/src/coord/overlordConsent.ts#consentWireOf": 1,
+  "server/src/coord/overlordConsent.ts#consentProposalOf": 1,
+  "server/src/coord/overlordConsent.ts#consentStartsWithOf": 1,
+  "pwa/src/overlord/startLine.ts#startLineOf": 1,
+  "pwa/src/overlord/consentWords.ts#baselineWaitOf": 1,
+  "pwa/src/overlord/consentWords.ts#nextQuizSlot": 1,
+  "pwa/src/overlord/consentWords.ts#nextIsoWeek": 1,
+  "pwa/src/overlord/consentWords.ts#consentPromptShown": 1,
+  "pwa/src/overlord/consentWords.ts#consentPasskeyShown": 1,
+  "pwa/src/overlord/consentWords.ts#consentRowOf": 1,
+  "pwa/src/overlord/placeWords.ts#startNoteOf": 1,
+  "pwa/src/overlord/placeWords.ts#stoppedNoteOf": 1
 }

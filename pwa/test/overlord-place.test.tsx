@@ -7,12 +7,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DesignationView, PendingKind } from '../../shared/overlord-designation';
 import type { LadderWire } from '../../shared/overlord-ladder';
 import { READINESS_WORDS, type ReadinessWire } from '../../shared/overlord-readiness';
 import { DOOR_EVENT } from '../src/command/door';
-import { api } from '../src/lib/api';
+import { CONSENT_LANES, type ConsentAnswer } from '../../shared/overlord-consent';
+import type { ReadinessStart } from '../../shared/overlord-readiness';
+import { ApiError, api } from '../src/lib/api';
 import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 import { memoryStorage } from '../src/lib/storage';
 import { OverlordPlace } from '../src/overlord/OverlordPlace';
@@ -29,6 +31,23 @@ vi.mock('../src/face/useMood', () => ({ useMood: () => ({ mood: 'sleeping', caus
 vi.mock('../src/overlord/useOverlordSessionStream', () => ({ useOverlordSessionStream: () => undefined }));
 vi.mock('../src/lib/witness', async (orig) => ({ ...(await orig<typeof import('../src/lib/witness')>()), nudgeWitness: vi.fn() }));
 vi.mock('../src/stores/overlord', async (orig) => ({ ...(await orig<typeof import('../src/stores/overlord')>()), refreshOverlord: vi.fn(async () => {}) }));
+// The step-up hook's one-instance rule (F3): every mounted instance is counted, so a second host on the screen reads as a peak of two.
+const stepUpMounts = vi.hoisted(() => ({ live: 0, peak: 0 }));
+vi.mock('../src/accounts/useStepUp', async (orig) => {
+  const real = await orig<typeof import('../src/accounts/useStepUp')>();
+  const { useEffect } = await import('react');
+  return {
+    ...real,
+    useStepUp: (...args: Parameters<typeof real.useStepUp>) => {
+      useEffect(() => {
+        stepUpMounts.live += 1;
+        stepUpMounts.peak = Math.max(stepUpMounts.peak, stepUpMounts.live);
+        return () => { stepUpMounts.live -= 1; };
+      }, []);
+      return real.useStepUp(...args);
+    },
+  };
+});
 
 const AT = 1_700_000_000_000;
 const ROW: DesignationView = {
@@ -129,11 +148,19 @@ describe('the census: the place draws none of the controls that moved to Setting
   // Review 4713 F3: the whole text of every file the place draws from its own folder for this split (the place and its parts),
   // comments stripped, so a wrapped import, a `lazy(() => import(…))` or a re-export is caught as surely as a one-line import.
   // The parts it keeps from before (`RestoreBanner` with its own step-up, `ReadinessPart` with its door lines) are not its own.
+  // Auto-start PR 4 (F3): the place keeps the screen's ONE step-up, so `OverlordPlace.tsx` alone may name `useStepUp`; the parts it
+  // draws mount none and draw no step of their own. The place draws that one handle's step once, too (`ConfirmItsYou`), and the
+  // banner and the prompt leave the draw to it (`hostDrawsStep`), so two parts sharing the handle never draw two steps.
   const OWN_SOURCES = ['OverlordPlace.tsx', 'ThroneParts.tsx'] as const;
   const withoutComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
-  it.each(OWN_SOURCES)('%s names none of the moved parts and keeps no step-up of its own, in any import form', (file) => {
+  it.each(OWN_SOURCES)('%s names none of the moved parts and mounts no step-up beyond the place\'s one, in any import form', (file) => {
     const src = withoutComments(readFileSync(path.join(__dirname, '../src/overlord', file), 'utf8'));
-    for (const name of ['BodyPart', 'LadderPart', 'useStepUp', 'ConfirmItsYou', 'useCardStepUp']) expect(src, name).not.toContain(name);
+    const moved = ['BodyPart', 'LadderPart', 'useCardStepUp'];
+    for (const name of file === 'OverlordPlace.tsx' ? moved : [...moved, 'useStepUp', 'ConfirmItsYou']) expect(src, name).not.toContain(name);
+    if (file === 'OverlordPlace.tsx') {
+      expect(src.match(/useStepUp\(/g) ?? []).toHaveLength(1);
+      expect(src.match(/<ConfirmItsYou\b/g) ?? []).toHaveLength(1);
+    }
   });
 
   it('the scan sees a wrapped import and a lazy one, and not a name in a comment', () => {
@@ -550,5 +577,152 @@ describe('reportsFold: the one reader and writer of the panel\'s per-device fold
     expect(rememberReportsOpen(true, () => store)).toBe(true);
     expect(store.getItem(REPORTS_FOLD_KEY)).toBe('open');
     expect(rememberReportsOpen(true, () => null)).toBe(false);
+  });
+});
+
+// Auto-start PR 4, Task 10: the start line, Try again, the consent's prompt and the place's one step-up.
+describe('the start line and the consent prompt (auto-start PR 4)', () => {
+  const POOLS = { pools: ['pool-a'], untagged: false };
+  const VALUES = { model: 'opus', accountPools: POOLS, lanes: [...CONSENT_LANES] } as const;
+  const consentOf = (read: ConsentAnswer['read']): ConsentAnswer => ({
+    read, proposal: { model: 'opus', accountPools: POOLS }, startsWith: { model: 'opus', accountPools: POOLS, from: 'proposal' },
+  });
+  const ON = consentOf({ word: 'on', values: VALUES, tryAgainPending: false });
+  const ON_QUEUED = consentOf({ word: 'on', values: VALUES, tryAgainPending: true });
+  const OFF = consentOf({ word: 'off', values: VALUES });
+  const NEVER = consentOf({ word: 'unconfirmed', why: 'never' });
+  const startOf = (over: Partial<Extract<ReadinessStart, { gate: unknown }>>): ReadinessStart =>
+    ({ cause: 'live', gate: null, until: null, stop: null, ...over });
+  const laneRow = (lane: string) => ({ lane, stored: 'shadow', detail: null, live: false, updatedAt: null, imported: null, marker: null });
+  const LANE_ARM = {
+    lanes: CONSENT_LANES.map(laneRow),
+    quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } },
+  };
+  let laneArm: ReturnType<typeof vi.spyOn>;
+  let autoStart: ReturnType<typeof vi.spyOn>;
+
+  function showStart(designation: string, consent: ConsentAnswer | undefined, start: ReadinessStart | null | undefined,
+    readiness: Partial<ReadinessWire> = {}): void {
+    act(() => useOverlordStore.setState({
+      caps: { state: 'answered', value: ['overlord-v1'], at: AT },
+      designation: DESIGNATIONS[designation]!, ladder: LADDERS.answered!, consent,
+      readiness: { state: 'answered', at: AT, value: { ...READY, ...readiness, ...(start === undefined ? {} : { start }) } },
+    }));
+    render(<OverlordPlace />);
+  }
+  const line = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-throne-start-line]');
+  const tryAgainButton = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-start-line-control="try-again"]');
+
+  beforeEach(() => {
+    stepUpMounts.live = 0;
+    stepUpMounts.peak = 0;
+    laneArm = vi.spyOn(api, 'laneArm').mockResolvedValue(LANE_ARM as never);
+    autoStart = vi.spyOn(api, 'overlordAutoStart').mockResolvedValue({ ok: true });
+    vi.mocked(refreshOverlord).mockClear();
+  });
+  afterEach(() => { act(() => useOverlordStore.setState({ consent: undefined })); });
+
+  it('a stopped lane: the line says the stop, Try again posts {tryAgain:true} with no step-up and reads the designation again', async () => {
+    showStart('failed-start', ON, startOf({ cause: 'failed', stop: 'third' }));
+    expect(line()?.getAttribute('data-throne-start-line')).toBe('failed');
+    expect(line()?.textContent).toContain(`Could not start: ${ATTEMPT_OUTCOME_TEXT['create-failed']}`);
+    expect(line()?.textContent).toContain('Stopped after three failed starts in a row.');
+    expect(document.querySelector('[data-throne-start-note]'), 'the failed-start note yields to the line').toBeNull();
+    fireEvent.click(tryAgainButton()!);
+    await waitFor(() => expect(refreshOverlord).toHaveBeenCalledTimes(1));
+    expect(autoStart.mock.calls).toEqual([[{ tryAgain: true }]]);
+    expect(document.querySelector('[data-step-up]')).toBeNull();
+  });
+
+  it('a refused Try again says the door\'s word', async () => {
+    autoStart.mockRejectedValue(new ApiError(409, { ok: false, error: 'unmeasured' }));
+    showStart('failed-start', ON, startOf({ cause: 'failed', stop: 'ceiling' }));
+    fireEvent.click(tryAgainButton()!);
+    await waitFor(() => expect(document.querySelector('[data-start-line-refusal]')?.textContent).toBe('Refused: unmeasured'));
+  });
+
+  it('a backing-off line draws no Try again: the lane makes the next try itself', () => {
+    showStart('failed-start', ON, startOf({ cause: 'backing-off', until: AT + 600_000 }));
+    expect(line()?.getAttribute('data-throne-start-line')).toBe('backing-off');
+    expect(tryAgainButton()).toBeNull();
+  });
+
+  it('a Try again already queued draws no second one', () => {
+    showStart('failed-start', ON_QUEUED, startOf({ cause: 'failed', stop: 'third' }));
+    expect(tryAgainButton()).toBeNull();
+    expect(document.querySelector('[data-start-line-queued]')).not.toBeNull();
+  });
+
+  it('with the lane recovering a bound dead body the slot says "Bringing the Overlord back" and no stopped note', () => {
+    showStart('bound', ON, startOf({ cause: 'recovering', recoveries: 2 }), { word: 'dead', why: 'asleep', restartable: true });
+    expect(line()?.textContent).toContain('Bringing the Overlord back: 2 restarts or rebinds in the last 24 hours.');
+    expect(document.querySelector('[data-throne-stopped]')).toBeNull();
+  });
+
+  it('a wait on the baseline reads the Shadow lanes card, says the baseline wait, and links the one place that fixes it', async () => {
+    showStart('none', ON, startOf({ cause: 'waiting', gate: 'baseline-missing' }));
+    await waitFor(() => expect(document.querySelector('[data-start-line-baseline="slot"]')).not.toBeNull());
+    expect(laneArm).toHaveBeenCalled();
+    expect(line()?.textContent).toContain('Waiting on the baseline');
+    expect(within(line()!).getByRole('link', { name: /Shadow lanes card/ }).getAttribute('href')).toBe('/settings/debug');
+  });
+
+  it('a wait on sign-in links Settings › Security and reads no card', () => {
+    showStart('none', ON, startOf({ cause: 'waiting', gate: 'auth-off' }));
+    expect(within(line()!).getByRole('link', { name: 'Settings › Security' }).getAttribute('href')).toBe('/settings/security');
+    expect(laneArm).not.toHaveBeenCalled();
+  });
+
+  it('the consent off or not served draws no line and reads no card', () => {
+    showStart('none', OFF, startOf({ cause: 'consent-off' }));
+    expect(line()).toBeNull();
+    cleanup();
+    showStart('none', undefined, undefined);
+    expect(line()).toBeNull();
+    expect(laneArm).not.toHaveBeenCalled();
+  });
+
+  it('with the consent unconfirmed the notes slot holds the confirm, "Confirm" and "Not by itself", and no Start control', async () => {
+    showStart('none', NEVER, null);
+    const prompt = document.querySelector<HTMLElement>('[data-throne-consent-prompt]')!;
+    expect(prompt).not.toBeNull();
+    expect(line()?.getAttribute('data-throne-start-line')).toBe('confirm-once');
+    expect(within(prompt).getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(within(prompt).getByRole('button', { name: 'Not by itself' })).toBeTruthy();
+    const names = within(place()).queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
+    for (const n of names) expect(n, `"${n}" is not a moved control`).not.toMatch(/^(Start|Open The|Rebind|Restart|Clear)/);
+    await waitFor(() => expect(laneArm).toHaveBeenCalled());
+  });
+
+  it.each([['on', ON], ['off', OFF], ['not served', undefined]] as const)('the consent %s draws no prompt', (_n, consent) => {
+    showStart('none', consent, null);
+    expect(document.querySelector('[data-throne-consent-prompt]')).toBeNull();
+  });
+
+  it('Confirm in the prompt posts the consent on through the place\'s step-up and reads the designation again', async () => {
+    showStart('none', NEVER, null);
+    await waitFor(() => expect(document.querySelector('[data-consent-baseline-wait="slot"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(refreshOverlord).toHaveBeenCalledTimes(1));
+    expect(autoStart.mock.calls).toEqual([[{ state: 'on', model: 'opus', accountPools: POOLS, lanes: ['anchor-slot', 'continuity', 'launch-profile'] }]]);
+  });
+
+  it('the banner and the prompt share ONE step-up instance (F3)', async () => {
+    vi.mocked(api.overlordRestore).mockResolvedValue({ ok: true, authority: { kind: 'rolled-back', cause: 'witness-epoch' } });
+    showStart('none', NEVER, null);
+    await waitFor(() => expect(document.querySelector('[data-restore-banner]')).not.toBeNull());
+    expect(document.querySelector('[data-throne-consent-prompt]')).not.toBeNull();
+    expect(stepUpMounts.peak).toBe(1);
+  });
+
+  it('with the banner and the prompt both drawn, a step-up-required refusal draws ONE step (the place\'s)', async () => {
+    vi.mocked(api.overlordRestore).mockResolvedValue({ ok: true, authority: { kind: 'rolled-back', cause: 'witness-epoch' } });
+    autoStart.mockRejectedValue(new ApiError(403, { ok: false, error: 'step-up-required' }));
+    showStart('none', NEVER, null);
+    await waitFor(() => expect(document.querySelector('[data-restore-banner]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-step-up]')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(document.querySelectorAll('[data-step-up]').length).toBeGreaterThan(0));
+    expect(document.querySelectorAll('[data-step-up]')).toHaveLength(1);
   });
 });

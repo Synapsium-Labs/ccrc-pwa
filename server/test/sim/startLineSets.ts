@@ -556,9 +556,9 @@ const START_LINE_SET: MutantSet<StartLineModule> = {
     { id: 'L14d', old: "lanes: core.gate === 'overlord-lanes-unarmed' ? lanesNotLiveOf(input.consent, input.laneArm) : null,", new: 'lanes: null,' },
     { id: 'L15a', old: "if (laneArm.kind === 'unread') return null;", new: '' },
     { id: 'L15b', old: "read !== undefined && read.word === 'on' ? read.values.lanes : []", new: 'CONSENT_LANES' },
-    { id: 'L15c', old: 'ticked.includes(lane) && !laneArm', new: '!laneArm' },
-    { id: 'L15d', old: '&& !laneArm.view.lanes.some((r) => r.lane === lane && r.live)', new: '&& laneArm.view.lanes.some((r) => r.lane === lane && r.live)' },
-    { id: 'L15e', old: 'r.lane === lane && r.live)', new: 'r.lane === lane)' },
+    { id: 'L15c', old: 'ticked.includes(lane) && !laneLiveIn', new: '!laneLiveIn' },
+    { id: 'L15d', old: '&& !laneLiveIn(laneArm.view, lane)', new: '&& laneLiveIn(laneArm.view, lane)' },
+    // L15e (the live test's own `&& r.live` dropped) moved with the test into `consentWords.ts#laneLiveIn`: B6 mutates it there.
     { id: 'L16', old: 'return coreLineOf(consent, designation, start) !== null;', new: 'return coreLineOf(consent, designation, start) === null;' },
     { id: 'L17', old: "read.state === 'answered' || read.state === 'stale' ? read.value.start : undefined", new: "read.state === 'answered' ? read.value.start : undefined" },
     { id: 'L18', old: "'Confirm once to start the Overlord'", new: "'Confirm to start the Overlord'" },
