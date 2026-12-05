@@ -170,6 +170,8 @@ export interface SessionRoleRead extends CardRole {
   readonly designation: DesignationFact | 'unmeasured';
   /** The registry incarnation this read made, so the card's later reads (the work state, Task 6) key by the same read. */
   readonly incarnation: ChildReclaimGeneration;
+  /** The child mark this read made, so the card's note keys bind by the same read: the card reads the registry once. */
+  readonly child: ChildMark | typeof CARD_REGISTRY_UNREAD;
 }
 
 /**
@@ -208,7 +210,7 @@ export async function sessionRoleRead(deps: RoleReadDeps, id: string): Promise<S
   const role = cardRoleOf(child === CARD_REGISTRY_UNREAD || designation === 'unmeasured' ? CARD_REGISTRY_UNREAD : roleFactsOf(id, {
     child, childRunKind, openCoordinators, intentDeclared: intent.kind === 'read' ? intent.value : 'unmeasured', designation,
   }));
-  return { ...role, intent, designation, incarnation };
+  return { ...role, intent, designation, incarnation, child };
 }
 
 /** One session's card facts, and the renderer its role is drawn by. `now` is the server's time of rendering: it is
@@ -292,7 +294,8 @@ export async function gatherCardFacts(deps: CardFactsDeps, who: NoteKeysCaller, 
   const mailMore = mailRead.kind === 'read' && mailRead.value.length > CARD_MAIL_MAX;
 
   // The notes: the identity's live ones (the identity is the session id: notes stay keyed by it, slug notes-keyed-by-session-id), each with what its key's row is now.
-  const binding = await callerIncarnation(coord, id, deps.childMark);
+  // By the role read's own child mark, never a second registry read (`continuity-role-read.test.ts`: one read a card).
+  const binding = await callerIncarnation(coord, id, async () => role.child);
   const keyOf = noteKeyReader(coord, who, deps.messages?.() ?? undefined, binding);
   const notes = attempt<readonly CardNote[]>('the notes', () => {
     const r = coord.liveNotes(id);
