@@ -18,9 +18,9 @@ import type { ActorWire } from '../../../shared/overlord-identity.js';
 import type { Mutant, MutantSet, SuiteCase } from './mutate.js';
 
 const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/overlordAutoStart.ts');
-const KEY = (name: string): string => `server/src/coord/overlordAutoStart.ts#${name}`;
+export const KEY = (name: string): string => `server/src/coord/overlordAutoStart.ts#${name}`;
 
-const setOf = (cases: readonly AutoStartCase[], mutants: readonly Mutant[]): MutantSet<AutoStartModule> => ({
+export const setOf = (cases: readonly AutoStartCase[], mutants: readonly Mutant[]): MutantSet<AutoStartModule> => ({
   modulePath: MODULE,
   suite: (m: AutoStartModule): Record<string, SuiteCase> => Object.fromEntries(cases.map((c) => [c.name, () => c.run(m)])),
   mutants,
@@ -194,18 +194,8 @@ const RECORD: readonly Mutant[] = [
   { id: 'R54 a bound body read unmeasured is up', old: "const bodyUp = f.body?.kind === 'up';", new: "const bodyUp = f.body?.kind === 'up' || f.body?.kind === 'unmeasured';" },
   { id: 'R55 a pass with no digest resets the count', old: 'if (digest !== c.digest) c = {', new: 'if (verdict.digest !== c.digest) c = {' },
   { id: 'R56 a fold lowers a stored recoveries', old: "c.stopped === 'ceiling' || c.stopped === 'recoveries' ? c.stopped", new: "c.stopped === 'ceiling' ? c.stopped" },
-  // The record's log line (`autoStartRecordLine`, review 4897 A2 and A5): the record's own companion, so its mutants run here
-  // against the record cases rather than in a set and floor of their own.
-  { id: 'R57 a first write logs nothing', old: 'const same = was !== null && ', new: 'const same = was === null || ' },
-  { id: 'R58 a new word logs nothing', old: 'was.lastOutcome === next.lastOutcome && ', new: '' },
-  { id: 'R59 a new stop logs nothing', old: ' && was.counts.stopped === next.counts.stopped', new: '' },
-  { id: 'R60 a wait on a new gate logs nothing', old: ' && was.gate === next.gate;', new: ';' },
-  { id: 'R61 the probe time logs', old: 'if (same) return null;', new: 'if (same && was.probeAskedAt === next.probeAskedAt) return null;' },
-  { id: 'R62 the line names no gate or stop', old: "return parts.length === 0 ? `${next.lastOutcome}` : `${next.lastOutcome} (${parts.join('; ')})`;", new: 'return `${next.lastOutcome}`;' },
-  // Review 4903 (auto-start PR 3, Task 1): A1 the gate, then the stop; A3 a stop under any word; A5 a failed verdict's stop stored.
-  { id: 'R63 the stop is named before the gate', old: "[next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "[next.counts.stopped, next.lastOutcome === 'waiting' ? next.gate : null]" },
-  { id: 'R64 the stop is dropped from the line', old: "next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "next.lastOutcome === 'waiting' ? next.gate : null]" },
-  { id: 'R65 a gate is named under any word', old: "[next.lastOutcome === 'waiting' ? next.gate : null,", new: '[next.gate,' },
+  // The record's log line (`autoStartRecordLine`, R57 to R65) has a set of its own, `autoStartLineSets.ts` (review 4903 A4).
+  // Review 4903 (auto-start PR 3, Task 1), A5: a failed verdict's stop stored.
   { id: 'R66 a failed verdict\'s stop is not stored', old: "  if (verdict.word === 'failed' && c.stopped === null) c = { ...c, stopped: verdict.stop };\n", new: '' },
   { id: 'R67 a failed verdict\'s stop replaces a stored one', old: "if (verdict.word === 'failed' && c.stopped === null)", new: "if (verdict.word === 'failed')" },
   // Auto-start PR 3, Tasks 3 and 4: the own go-live lifts `third` only and spends its id; `consent-off` counts nowhere.
