@@ -14,6 +14,7 @@ import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { REAL_PYTHON3, parseOneLine, runCcdDocs, runCcdDocsEntry, type DocsRun } from './ccdDocsHelpers.js';
 import { unitJson } from './docsHelperPy.js';
 import { DOCS_RANGE_FRAME_BYTES } from '../../shared/docs.js';
+import { platformContrast } from './platformFixtures.js';
 
 type Answer = Record<string, unknown>;
 type Entry = { section: string; path: string; kind: string; size: number | null; mtimeNs: string | null; fp: string | null };
@@ -437,20 +438,70 @@ describe('docs-folder-read: the tree and its wall (X2 P2.2)', () => {
     expect(fs.existsSync(cacheDir()), 'no refused prepare made a cache entry').toBe(false);
   });
 
-  it('folder read: a name the wire cannot carry is counted unlisted and never listed', () => {
+  // A name that is not UTF-8, written by its bytes (a string path would be encoded as UTF-8). APFS refuses to create such
+  // a name (EILSEQ), so on darwin it cannot exist on disk and the reader's invalid-utf8 reason has no input there; the
+  // other three reasons are planted and counted the same on both platforms (coordinator's ruling, run 4960).
+  const NOT_UTF8 = Buffer.from([0x62, 0xff, 0x2e, 0x6d, 0x64]);
+  const plantUncarriable = (): string => {
     const root = mkFolder('zqproj', { specs: { 'a.md': 'A\n' } });
     fs.writeFileSync(secPath(root, 'specs', 'tab\there.md'), 't\n');
-    // A name that is not UTF-8, written by its bytes (a string path would be encoded as UTF-8).
-    fs.writeFileSync(Buffer.concat([Buffer.from(`${secPath(root, 'specs')}/`), Buffer.from([0x62, 0xff, 0x2e, 0x6d, 0x64])]), 'x\n');
     fs.mkdirSync(secPath(root, 'specs', 'new\nline'));
     fs.writeFileSync(path.join(secPath(root, 'specs', 'new\nline'), 'x.md'), 'x\n');
-    // A path past 1024 bytes: fifteen nested directories of 70 bytes each, the last of which is already too long.
-    const nest = Array.from({ length: 15 }, (_, i) => `${String(i).padStart(2, '0')}${'n'.repeat(68)}`).join('/');
-    put(root, 'specs', `${nest}/y.md`, 'y\n');
-    expect(addFolder('alpha', root)).toMatchObject({ ok: true });
-    const a = tree('alpha');
-    expect(entriesOf(a).map((e) => e.path)).toEqual(['a.md']);
-    expect(a['unlisted']).toEqual({ count: 4, byReason: { 'invalid-utf8': 1, 'unsafe-char': 2, 'too-long': 1 } });
+    // A path past 1024 bytes: fifteen nested directories of 70 bytes each, the last of which is already too long. Each
+    // level is made from its parent's descriptor, as the reader walks it: darwin refuses a path argument past its 1024-byte
+    // PATH_MAX (ENAMETOOLONG, measured on the macOS legs), and the fixture's absolute path to the nest is longer than that.
+    const nest = Array.from({ length: 15 }, (_, i) => `${String(i).padStart(2, '0')}${'n'.repeat(68)}`);
+    plantNest(secPath(root, 'specs'), nest, 'y.md', 'y\n');
+    return root;
+  };
+  /** `comps` made one below another under `base`, each from its parent's descriptor (never by its whole path), and `leaf`
+   * written in the last; a run's teardown removes it with the fixture HOME, and removeNest removes it the same way. */
+  const NEST_PY = [
+    'import os, sys',
+    'fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)',
+    'for c in sys.argv[4:]:',
+    '    os.mkdir(c, 0o755, dir_fd=fd)',
+    '    n = os.open(c, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)',
+    '    os.close(fd)',
+    '    fd = n',
+    'f = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=fd)',
+    'os.write(f, sys.argv[3].encode())',
+    'os.close(f)',
+  ].join('\n');
+  const plantNest = (base: string, comps: readonly string[], leaf: string, body: string): void => {
+    execFileSync(REAL_PYTHON3, ['-I', '-c', NEST_PY, base, leaf, body, ...comps], { stdio: 'pipe' });
+  };
+  /** The nest below `root`'s specs removed by descriptor (shutil.rmtree's fd walk), so no path past PATH_MAX is ever asked. */
+  const removeNest = (root: string): void => {
+    const first = fs.readdirSync(secPath(root, 'specs')).find((n) => n.startsWith('00n'));
+    if (first !== undefined) {
+      execFileSync(REAL_PYTHON3, ['-I', '-c', 'import shutil, sys; shutil.rmtree(sys.argv[1])', secPath(root, 'specs', first)], { stdio: 'pipe' });
+    }
+  };
+  const notUtf8Path = (root: string): Buffer => Buffer.concat([Buffer.from(`${secPath(root, 'specs')}/`), NOT_UTF8]);
+  platformContrast('folder read: a name the wire cannot carry is counted unlisted and never listed', {
+    darwin: ['APFS refuses the name that is not UTF-8, and the other three are counted', () => {
+      const root = plantUncarriable();
+      try {
+        let code: unknown = 'no error';
+        try { fs.writeFileSync(notUtf8Path(root), 'x\n'); } catch (e) { code = (e as NodeJS.ErrnoException).code; }
+        expect(code, 'APFS refuses to create a name that is not UTF-8').toBe('EILSEQ');
+        expect(addFolder('alpha', root)).toMatchObject({ ok: true });
+        const a = tree('alpha');
+        expect(entriesOf(a).map((e) => e.path)).toEqual(['a.md']);
+        expect(a['unlisted']).toEqual({ count: 3, byReason: { 'unsafe-char': 2, 'too-long': 1 } });
+      } finally { removeNest(root); }
+    }],
+    linux: ['the name that is not UTF-8 is planted and counted invalid-utf8, beside the other three', () => {
+      const root = plantUncarriable();
+      try {
+        fs.writeFileSync(notUtf8Path(root), 'x\n');
+        expect(addFolder('alpha', root)).toMatchObject({ ok: true });
+        const a = tree('alpha');
+        expect(entriesOf(a).map((e) => e.path)).toEqual(['a.md']);
+        expect(a['unlisted']).toEqual({ count: 4, byReason: { 'invalid-utf8': 1, 'unsafe-char': 2, 'too-long': 1 } });
+      } finally { removeNest(root); }
+    }],
   });
 
   it('folder read: more than 5000 entries answers too-many-entries', () => {
