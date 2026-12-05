@@ -414,8 +414,9 @@ pool with no counted account: the proposal leaves such a pool out, because the s
   a spec packet. The confirm shows `startsWith` (Task 9).
 - [ ] 4903 A4: `autoStartRecordLine` gets its own `MUTANT_SETS` key and floor. The mutants R57 to R65, every one of which mutates
   the line function (F12), move from `autoStartSets.ts`'s `autoStartRecordOf` set to a set of their own,
-  `server/test/sim/autoStartLineSets.ts`, run against the record's line cases; `autoStartRecordOf`'s floor drops by nine and the
-  new key takes them, by a packet to the holders of `mutation-floors.json` and `mutation-floors.test.ts`.
+  `server/test/sim/autoStartLineSets.ts`, run against the record's line cases. Floors are kill scores, not counts, so
+  `autoStartRecordOf`'s stays at 1 over its remaining mutants and the new key gets a floor of 1, by a packet to the holders of
+  `mutation-floors.json` and `mutation-floors.test.ts`.
 - Mutation rows: A6's write of the caller's list (the reorder case kills it).
 
 ### Task 16: The note
@@ -431,7 +432,7 @@ base, before the edit. A holder's objection stops that edit, and the plan then s
 | Path | Held by (claim) | Packet |
 |---|---|---|
 | `docs/superpowers/specs/2026-11-09-overlord-design.md` | another Overlord run (9464) | C84's R1 clause, C84's calls-table row (A2), C45 and C46 by the field (A7), the confirm's place in the Security card (open choice 3) |
-| `server/test/sim/mutation-floors.json` | the same run (9462) | Every new floor key: `consentStartValuesOf`, `consentWireOf`, `consentProposalOf`, `consentStartsWithOf`, `startLineOf`, `baselineWaitOf`, `nextQuizSlot`, `nextIsoWeek`, `consentPromptShown`, `consentPasskeyShown`, `consentRowOf`, `autoStartRecordLine`; `autoStartRecordOf` lowered by nine; `homeSets.ts`'s and `readinessSets.ts`'s keys raised by their new mutants |
+| `server/test/sim/mutation-floors.json` | the same run (9462) | Every new floor key: `consentStartValuesOf`, `consentWireOf`, `consentProposalOf`, `consentStartsWithOf`, `startLineOf`, `baselineWaitOf`, `nextQuizSlot`, `nextIsoWeek`, `consentPromptShown`, `consentPasskeyShown`, `consentRowOf`, `autoStartRecordLine`, and the two `placeWords.ts` keys, each at 1 (floors are kill scores); existing keys unchanged, since a set that grows keeps its score |
 | `server/test/sim/mutation-floors.test.ts` | the same run (9465) | Imports and spreads `consentWireSets.ts`, `startLineSets.ts` and `autoStartLineSets.ts` |
 | `server/src/coord/overlordStartPass.ts`, `overlordAutoStartStore.ts`, `overlordAutoStart.ts` | a Kit run (9509) | S5's two comments; step 6 calling `consentStartValuesOf` (F9) |
 | `shared/lane-arm.ts`, `server/test/overlord-consent-store.test.ts`, `overlord-autostart-store.test.ts` | the same Kit run (9475) | `QUIZ_SLOT_HOURS_UTC` and `QUIZ_SLOT_MINUTE` in `lane-arm.ts`; none planned for the two tests (new cases go in new files) |

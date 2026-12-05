@@ -21,6 +21,7 @@ import {
   type ReadinessItemKind, type ReadinessItemText, type ReadinessStart, type ReadinessWire, type ReadinessWord, type StrandCause,
 } from '../../../shared/overlord-readiness.js';
 import type { AutoStartRowSeen } from './overlordConsent.js';
+import { autoStartCounts } from './overlordAutoStart.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { GenerationState } from '../../../shared/continuity.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
@@ -382,16 +383,22 @@ export interface NoticeInputs {
  *  each pass, never stored beside the word. No row, or a row the lane has not yet recorded a pass on, is null; a row that cannot
  *  be read is `unmeasured` with the reader's detail, never a wait. The gate rides a `waiting`, the wait a `backing-off`, the stop a
  *  `failed`; every other cause carries none. */
-export function readinessStartOf(row: AutoStartRowSeen): ReadinessStart | null {
+export function readinessStartOf(row: AutoStartRowSeen, i: { readonly now: number; readonly tryAgainAt: number | null }): ReadinessStart | null {
   if (row.kind === 'absent') return null;
   if (row.kind === 'unreadable') return { cause: 'unmeasured', detail: row.detail };
   const cause = row.cause;
   if (cause === null) return null;
   if (cause === 'unmeasured') return { cause: 'unmeasured', detail: 'the start lane could not measure its own inputs' };
-  return {
+  const start = {
     cause, gate: cause === 'waiting' ? row.gate : null, until: cause === 'backing-off' ? row.counts.nextTryAt : null,
     stop: cause === 'failed' ? row.counts.stopped : null,
   };
+  if (cause !== 'recovering') return start;
+  // On `recovering` only (auto-start PR 4, review 5078 F2, D-9430): the lane's own count of restarts and rebinds, through the
+  // lane's own counter, so a consumed Try again resets the line as it resets the lane. `recoveries` reads neither the digest nor
+  // `liveNow`, so the placeholders below change nothing.
+  const counted = autoStartCounts(row.counts, { now: i.now, tryAgainAt: i.tryAgainAt, digest: row.counts.digest ?? '', liveNow: false });
+  return { ...start, recoveries: counted.recoveries };
 }
 
 /** C23's hold (auto-start PR 3, Task 10): while the start lane is recovering the bound body, or backing off with a body bound, the

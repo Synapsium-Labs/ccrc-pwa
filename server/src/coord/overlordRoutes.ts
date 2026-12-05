@@ -42,7 +42,10 @@ import {
   renewalSetOf, retireVerdict, routeOf, type AccountFacts, type OldBodyState,
   type OverlordBodyState,
 } from './overlordDesignation.js';
-import { consentDoorVerdict, parseConsentBody, retireConsentVerdict } from './overlordConsent.js';
+import {
+  consentDoorVerdict, consentProposalOf, consentStartsWithOf, consentWireOf, parseConsentBody, retireConsentVerdict, type ConsentRead,
+} from './overlordConsent.js';
+import type { ConsentAnswer, StartNowConsent } from '../../../shared/overlord-consent.js';
 import { ANCHOR_SLOT_LANE } from '../../../shared/lane-arm.js';
 import {
   PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, readAccountFacts, restartBody, startFactsOf,
@@ -348,15 +351,23 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     const read = coord.designationRead();
     if (read.kind === 'unmeasured') return refuseRoute(reply, 'unavailable', { detail: UNREADABLE });
     const row = read.row;
-    if (row === null) return { ok: true, designation: null };
-    try {
-      const f = await accountFactsOf();
-      const accounts = overlordAccounts(row.accountPools, row.model, f);
-      const warnings = row.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
-      return { ok: true, designation: row, accounts, warnings };
-    } catch (err) {
-      return refuseRoute(reply, 'unavailable', { detail: err instanceof Error ? err.message : String(err) });
-    }
+    // The consent beside the designation, on both arms (auto-start PR 4, Task 3, D-9424). The account facts are read once, for the
+    // counts and the proposal. A read that throws leaves the proposal null and the no-row answer standing (it never read the facts
+    // before, so it never newly refuses); with a row it refuses `unavailable` as the counts always did, never an empty list
+    // (C16's residual). A consent row that cannot be read is `unmeasured`, never a refusal.
+    let f: Awaited<ReturnType<typeof accountFactsOf>> | null = null;
+    let factsError: string | null = null;
+    try { f = await accountFactsOf(); } catch (err) { factsError = err instanceof Error ? err.message : String(err); }
+    const consentRead = ((): ConsentRead => {
+      try { return coord.consentRead(); } catch (err) { return { word: 'unmeasured', detail: err instanceof Error ? err.message : String(err) }; }
+    })();
+    const proposal = consentProposalOf(f);
+    const consent: ConsentAnswer = { read: consentWireOf(consentRead), proposal, startsWith: consentStartsWithOf(row, consentRead, proposal) };
+    if (row === null) return { ok: true, designation: null, consent };
+    if (f === null) return refuseRoute(reply, 'unavailable', { detail: factsError ?? 'the account facts could not be read' });
+    const accounts = overlordAccounts(row.accountPools, row.model, f);
+    const warnings = row.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
+    return { ok: true, designation: row, accounts, warnings, consent };
   });
 
   // POST: Start the Overlord.
@@ -413,9 +424,37 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     if (!pending.ok) return writerRefusal(reply, pending);
     const made = await createBody(deps, { id, slug, verdict, model: parsed.model, dec });
     if (!made.ok) return refuseRoute(reply, 'fleetFailed', { detail: made.detail, sessionId: made.sessionId });
+    // Start now records the start consent (D-9292, D-9429, review 5078 F10): only here, once the body is made, in the act that
+    // answers. The `fleetFailed` arm above and every refusal before it record none. A body with no `lanes` records nothing.
+    const consent = parsed.lanes === undefined ? undefined : startNowConsentOf(parsed, parsed.lanes, actor);
     const f = await accountFactsOf().catch(() => null);
     const warnings = f === null ? [] : parsed.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
-    return { ok: true, state: 'pending', sessionId: id, deadlineAt, warnings, awake: true, prompted: made.prompted };
+    return { ok: true, state: 'pending', sessionId: id, deadlineAt, warnings, awake: true, prompted: made.prompted, ...(consent === undefined ? {} : { consent }) };
+  }
+
+  /** The consent Start now records, built by the consent door's own verdict over a read made here and written through the consent
+   *  store's one writer, as `POST /api/overlord/auto-start` writes an `on` (no second builder of the record). A refused write
+   *  leaves the start standing and says why: the writer's own word, or the journal's. Never throws. */
+  function startNowConsentOf(parsed: DesignateBody, lanes: NonNullable<DesignateBody['lanes']>, actor: RecordedActor): StartNowConsent {
+    try {
+      const v = consentDoorVerdict({ state: 'on', model: parsed.model, accountPools: parsed.accountPools, lanes }, coord.consentRead(), opKeyOf('consent'));
+      if (v.act === 'refuse') return { recorded: false, word: v.word, detail: v.detail };
+      if (v.act !== 'write') return { recorded: false, word: 'internal', detail: 'the consent door asked for no write of an on' };
+      const r = coord.setConsent(deps.journal, { write: v, actor, at: deps.clock.wall() });
+      if (!r.ok) {
+        const word = 'authority' in r ? AUTHORITY_REFUSAL[r.authority] : 'internal';
+        const detail = 'authority' in r ? r.detail : 'the door handed the writer an actor the identity port did not mint';
+        console.warn(`ccrc-server: Start now could not record the start consent: ${'authority' in r ? `${r.authority}: ${r.detail}` : r.reason}`);
+        return { recorded: false, word, detail };
+      }
+      // The journal answered row-only and no consent row stands: nothing was recorded (review 4869 A1's arm).
+      if (!r.changed) return { recorded: false, word: 'journal-unreadable', detail: 'the authority journal could not record the consent' };
+      return { recorded: true };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.warn(`ccrc-server: Start now could not record the start consent: ${detail}`);
+      return { recorded: false, word: 'unavailable', detail };
+    }
   }
 
   // POST: Rebind the Overlord (designation B, plan Task 6): a replacement for a lost body, pending beside the live binding.

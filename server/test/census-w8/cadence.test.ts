@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkTmp } from '../tmpHelpers.js';
+import { QUIZ_SLOT_HOURS_UTC, QUIZ_SLOT_MINUTE } from '../../../shared/lane-arm.js';
 import { ddnsTranscriptCadences, doctorRestatedCadences, doctorSourceTimeCalls, launchdCadenceLiterals, timerSpellings } from './cadence.js';
 
 /** A fixture tree: `ccd/ccrc`, `ccd/ccd` and `deploy/systemd/*.timer`, each as given. */
@@ -154,6 +155,19 @@ describe('the cadence census, on the real tree', () => {
       'OnUnitActiveSec=60s',
       'OnUnitInactiveSec=15min',   // D-7876: ccd-graph-sweep.timer counts its period from the previous pass's end
     ]);
+  });
+
+  // Auto-start PR 4, D-9431: the console names the quiz's next slot from L0 constants, and this line is the timer's own spelling.
+  it('the quiz slots of shared/lane-arm.ts spell the quiz timer\'s OnCalendar line', () => {
+    const line = timerSpellings().find((s) => s.startsWith('OnCalendar=*-*-* 00/') && s.endsWith(' UTC'));
+    expect(line).toBeDefined();
+    const m = /^OnCalendar=\*-\*-\* 00\/(\d+):(\d{2}):00 UTC$/.exec(line ?? '');
+    expect(m).not.toBeNull();
+    const step = Number(m?.[1]);
+    const hours: number[] = [];
+    for (let h = 0; h < 24; h += step) hours.push(h);
+    expect(hours).toEqual([...QUIZ_SLOT_HOURS_UTC]);
+    expect(Number(m?.[2])).toBe(QUIZ_SLOT_MINUTE);
   });
 });
 

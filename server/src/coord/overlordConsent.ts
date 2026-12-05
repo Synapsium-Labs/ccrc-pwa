@@ -8,7 +8,12 @@
 // into a wait or into `off`.
 import type { PoolSet } from '../../../shared/poolset.js';
 import { parseAccountPools, parseOverlordModel, type OverlordModelClass } from '../../../shared/overlord-designation.js';
-import { isConsentLaneList, type ConsentDoorBody, type ConsentLane, type ConsentState } from '../../../shared/overlord-consent.js';
+import {
+  isConsentLaneList, type ConsentDoorBody, type ConsentLane, type ConsentProposal, type ConsentStartsWith, type ConsentState,
+  type ConsentValuesWire, type ConsentWire,
+} from '../../../shared/overlord-consent.js';
+import { resolvedAccountPool } from '../poolrule.js';
+import { overlordAccounts, type AccountFacts } from './overlordDesignation.js';
 import type { AutoStartCause, AutoStartGate, AutoStartStop, AutoStartVerdictWord } from '../../../shared/overlord-autostart.js';
 import { authorityEntry, canonicalAuthorityMove } from './overlordAuthority.js';
 
@@ -88,6 +93,58 @@ export function consentStartValuesOf(
 ): { readonly model: OverlordModelClass; readonly accountPools: PoolSet } {
   const source = row === null || row.designatedTerm === 0 ? values : row;
   return { model: source.model, accountPools: source.accountPools };
+}
+
+/** The consent's read as the console reads it (auto-start PR 4, D-9424): each arm of `ConsentRead` to its wire arm, with the
+ *  record's `opKey` dropped (it stays on the server) and `tryAgainPending` true while the operator's Try again waits. */
+export function consentWireOf(read: ConsentRead): ConsentWire {
+  const valuesOf = (v: ConsentValues): ConsentValuesWire => ({ model: v.model, accountPools: v.accountPools, lanes: v.lanes });
+  if (read.word === 'on') return { word: 'on', values: valuesOf(read.values), tryAgainPending: read.tryAgainAt !== null };
+  if (read.word === 'off') return { word: 'off', values: valuesOf(read.values) };
+  if (read.word === 'unmeasured') return { word: 'unmeasured', detail: read.detail };
+  if (read.why === 'never') return { word: 'unconfirmed', why: 'never' };
+  return { word: 'unconfirmed', why: 'held', values: valuesOf(read.values) };
+}
+
+/** What the product proposes on the confirm (C84, D-9428): class `opus`, and every pool that holds a COUNTED account for that
+ *  class, in roster order (`overlordAccounts`' own count: serviceable, not signed out, not switched off), with untagged accounts
+ *  only where no pool holds one. The facts are the designation read's own account facts; unread facts (`null`) propose nothing,
+ *  never an empty set. A pool with no counted account is left out: a start would find no account in it. */
+export function consentProposalOf(f: AccountFacts | null): ConsentProposal | null {
+  if (f === null) return null;
+  const tagged: string[] = [];
+  for (const a of f.roster.accounts) {
+    const p = resolvedAccountPool(a.id, a, f.edges);
+    if (p.state === 'tagged') for (const name of p.pools) if (!tagged.includes(name)) tagged.push(name);
+  }
+  // Untagged accounts name no pool, so whether the set admits them changes no pool below.
+  const counted = new Set(overlordAccounts({ pools: tagged, untagged: false }, 'opus', f).counted);
+  const pools: string[] = [];
+  for (const a of f.roster.accounts) {
+    if (!counted.has(a.id)) continue;
+    const p = resolvedAccountPool(a.id, a, f.edges);
+    if (p.state === 'tagged') for (const name of p.pools) if (!pools.includes(name)) pools.push(name);
+  }
+  return { model: 'opus', accountPools: { pools, untagged: pools.length === 0 } };
+}
+
+/** The class and set a start will use, for the console (review 4869 R1, C83): the row's once a designate has gone live
+ *  (`from: 'row'`), else the consent's while it reads `on` or is held (`'consent'`), else the proposal (`'proposal'`); null when
+ *  nothing is known (no row, no usable consent, no proposal). Where the first two apply it is `consentStartValuesOf`'s answer. */
+export function consentStartsWithOf(
+  row: { readonly designatedTerm: number; readonly model: OverlordModelClass; readonly accountPools: PoolSet } | null,
+  read: ConsentRead, proposal: ConsentProposal | null,
+): ConsentStartsWith | null {
+  if (row !== null && row.designatedTerm > 0) {
+    // A live row answers its own whatever the consent holds (the rule ignores the second argument for it), so pass the row's.
+    const v = consentStartValuesOf(row, row);
+    return { model: v.model, accountPools: v.accountPools, from: 'row' };
+  }
+  if (read.word === 'on' || (read.word === 'unconfirmed' && read.why === 'held')) {
+    const v = consentStartValuesOf(row, read.values);
+    return { model: v.model, accountPools: v.accountPools, from: 'consent' };
+  }
+  return proposal === null ? null : { model: proposal.model, accountPools: proposal.accountPools, from: 'proposal' };
 }
 
 /** The values an `off` record carries: the row's last values when it has them, else the narrowest (a fresh box's no). */

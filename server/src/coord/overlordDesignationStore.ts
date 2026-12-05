@@ -36,6 +36,7 @@ import type { RecordedActor } from '../auth/callerIdentity.js';
 import { CONSENT_ACTOR_COLUMNS, consentRefOf, isAccountGateOperator, isConsentActor } from '../auth/attributionIdentity.js';
 import { consentRead } from './overlordConsentStore.js';
 import { goLiveConsentVerdict } from './overlordAutoStart.js';
+import { consentStartValuesOf } from './overlordConsent.js';
 
 /** What a writer needs of the journal: the one synchronous append (declared here by its consumer, so a test passes a fake). */
 export type AuthorityAppender = Pick<OverlordAuthorityJournal, 'appendInTx'>;
@@ -66,13 +67,22 @@ const samePools = (a: PoolSet, b: PoolSet): boolean =>
  *  Every other writer keeps `actorRefused`, which refuses it (it is a `server` actor, never the account gate's). */
 function consentActorStands(db: DatabaseSync, a: unknown,
   designate?: { values: { model: OverlordModelClass; accountPools: PoolSet }; row: DesignationView | null }): boolean {
-  if (!isConsentActor(a)) return false;
+  return consentActorAdmitted(db, a, designate) !== null;
+}
+
+/** What `consentActorStands` admits, as the values a designate under the consent actor WRITES (review 4869 A6, auto-start PR 4):
+ *  null when the actor does not stand or the caller's class and set are not the admitted ones; with no `designate` the actor only
+ *  stands, so it answers the caller's own (none). The admitted source's values, in the source's own order, never the caller's
+ *  list as given, so a reordered or repeated list cannot rewrite the stored order. The source is `consentStartValuesOf`'s (F9). */
+function consentActorAdmitted(db: DatabaseSync, a: unknown,
+  designate?: { values: { model: OverlordModelClass; accountPools: PoolSet }; row: DesignationView | null }): { model: OverlordModelClass; accountPools: PoolSet } | null {
+  if (!isConsentActor(a)) return null;
   const read = consentRead(db);
-  if (read.word !== 'on' || read.values.opKey !== consentRefOf(a)) return false;
-  if (designate === undefined) return true;
+  if (read.word !== 'on' || read.values.opKey !== consentRefOf(a)) return null;
+  if (designate === undefined) return { model: read.values.model, accountPools: read.values.accountPools };
   const { values, row } = designate;
-  const admitted = row === null || row.designatedTerm === 0 ? read.values : row;
-  return values.model === admitted.model && samePools(values.accountPools, admitted.accountPools);
+  const admitted = consentStartValuesOf(row, read.values);
+  return values.model === admitted.model && samePools(values.accountPools, admitted.accountPools) ? admitted : null;
 }
 /** The actor's four values, in the column order every writer spells: subject, kind, issuer, strength. */
 const actorCols = (a: ActorWire): [string, string, string, string] => [a.subject, a.kind, a.issuer, a.strength];
@@ -224,15 +234,17 @@ export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i
     const h = held(db);
     if ('ok' in h) return h;
     const row = h.row;
-    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor, { values: i, row })) return ACTOR_REFUSED;
+    // Under the consent actor the admitted source's class and set are written, never the caller's list as given (review 4869 A6).
+    const written = isConsentActor(i.actor) ? consentActorAdmitted(db, i.actor, { values: i, row }) : { model: i.model, accountPools: i.accountPools };
+    if (written === null) return ACTOR_REFUSED;
     if (row !== null && (row.bound !== null || row.pending !== null)) return { ok: false, reason: 'exists' };
     const lines = [designationLine(i.sessionId, 'pending', i.actor, i.at)];
     checkLines(lines);
     const set = add({ kind: 'authority-account-set', opKey: `${i.opKey}-set`,
-      from: row === null ? NARROWEST_SET : row.accountPools, to: i.accountPools });
+      from: row === null ? NARROWEST_SET : row.accountPools, to: written.accountPools });
     if (!set.ok) return set;
     const model = add({ kind: 'authority-model-class', opKey: `${i.opKey}-model`,
-      from: row === null ? NARROWEST_MODEL : row.model, to: i.model });
+      from: row === null ? NARROWEST_MODEL : row.model, to: written.model });
     if (!model.ok) return model;
     db.prepare(
       'INSERT INTO overlord_designation (id, pendingId, pendingKind, pendingSince, pendingDeadlineAt, pendingActor, pendingActorKind, '
@@ -243,7 +255,7 @@ export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i
       + 'pendingActorKind = excluded.pendingActorKind, pendingActorIssuer = excluded.pendingActorIssuer, pendingActorStrength = excluded.pendingActorStrength, '
       + 'model = excluded.model, accountPools = excluded.accountPools, actor = excluded.actor, actorKind = excluded.actorKind, '
       + 'actorIssuer = excluded.actorIssuer, actorStrength = excluded.actorStrength, updatedAt = excluded.updatedAt',
-    ).run(i.sessionId, i.at, i.deadlineAt, ...actorCols(i.actor), i.model, JSON.stringify({ pools: i.accountPools.pools, untagged: i.accountPools.untagged }),
+    ).run(i.sessionId, i.at, i.deadlineAt, ...actorCols(i.actor), written.model, JSON.stringify({ pools: written.accountPools.pools, untagged: written.accountPools.untagged }),
       ...actorCols(i.actor), i.at);
     stampLines(db, lines);
     return { ok: true, changed: true };

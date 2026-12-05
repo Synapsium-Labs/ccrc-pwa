@@ -124,6 +124,8 @@ describe('(c) only session-gated Overlord doors write the consent; no box-token 
   it('every consent-writer call sits under a route that asks the account gate first', () => {
     expect(doors.map((d) => `${d.method} ${d.route}`).sort()).toEqual([
       'DELETE /api/overlord/designate', 'POST /api/overlord/auto-start', 'POST /api/overlord/auto-start',
+      // Start now records the consent once its body is made (auto-start PR 4, D-9429), behind the same account gate's step-up.
+      'POST /api/overlord/designate',
     ]);
     expect(doors.filter((d) => !d.gatedFirst)).toEqual([]);
   });
