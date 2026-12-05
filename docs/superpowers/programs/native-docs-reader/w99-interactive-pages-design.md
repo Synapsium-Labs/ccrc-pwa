@@ -4,7 +4,10 @@ Run 4968, ticket `x5-n1-interactive-pages-design`. A design wave: it writes
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` and this note, and no code, plan or ledger edit.
 Base `main` `4a4a766ea8`. No deviation number was issued or used; the spec's §7.3 names the approved rows and rulings it
 departs from, for a later plan to number. Revised after its first review (fix round 1), its second (fix round 2) and
-its third (fix round 3: wording and exact rules only, no new mechanism).
+its third (fix round 3: wording and exact rules only, no new mechanism); its fourth review found it ready for the
+operator, who approved it on 2026-12-05, and a closing round folded the answer in. This note leaves the design's pull
+request in that round (the review judge's file rule for a design pull request is one spec); the coordinator carries it
+to the first build pull request.
 
 Nothing changes for a person yet.
 
@@ -17,28 +20,31 @@ Nothing changes for a person yet.
   "option C" comes from the coordinator's rulings. The earlier share-export decision 2 (2026-10-13) is quoted: its
   vendoring half is superseded by option C, its "`MOCKUP_CSP` is never widened" stands and is put to the operator as
   Q3. The operator's C3 ruling of 2026-11-19 is quoted whole as the parity design records it ("C3 is ruled: the
-  artifact tier runs them on its own site, and the mockup policy and budgets stay as they are.").
+  artifact tier runs them on its own site, and the mockup policy and budgets stay as they are."). On 2026-12-05 the
+  operator answered the design's three questions, word for word: "All three as recommended: page memory goes ahead with
+  the gap stated; a tap stays on every open; 3D models allowed"; none of the coordinator's four calls was overruled. The
+  spec's §1.1 and "Agreed" record it, and "Waiting on you" says nothing.
 - **Following from option C's "the page reaches nothing else"** (under Agreed): an opening with an outside host loaded
   gets no seed and no port, in either order.
-- **The operator's questions are three** (the coordinator's ruling of fix round 2), first under "Where things stand",
-  each with what they get, what it costs and a recommendation: Q1 memory with the peer-connection way out stated
-  (recommended) or held, which may never end; Q2 keep the tap on every open (recommended) or "always run this page";
-  Q3 the three.js widening (recommended yes).
-- **Decided by the coordinator, the operator may overrule** (under Agreed): branch views keep their own memory; the
-  library list at the measured versions; artifact-tier memory later, on ask; and the page's budgets stay as the
-  2026-11-19 ruling left them while the frame's internal size limit grows only to carry the listed libraries and the
-  remembered values (fix round 3).
+- **The operator's three questions are answered** (2026-12-05), each as recommended and now under Agreed: Q1 memory
+  goes ahead with the peer-connection way out stated; Q2 a tap stays on every open, so "always run this page" is not
+  built; Q3 three.js pages get the widening for models.
+- **Decided by the coordinator, not overruled** (under Agreed): branch views keep their own memory; the library list
+  at the measured versions; artifact-tier memory later, on ask; and the page's budgets stay as the 2026-11-19 ruling
+  left them, while the frame's internal size limit grows only to carry the listed libraries and the remembered values,
+  and only if wave LIB's render check at the worst case passes; if it does not, the limit stays and such a page answers
+  "too large to run here" (fix round 3, made conditional in the closing round).
 - **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask.
 - **Four listed libraries**, exact versions: three.js 0.185.1 (MIT), Chart.js 4.6.2 (MIT), D3 7.9.2 (ISC), Mermaid
   12.1.0 (MIT; its module build is new to the console's build, from the reader library's package). Named by their public
   CDN address, substituted with shipped, hash-checked bytes inside the console. The registry is already ahead (three.js
   0.187.0, Mermaid 12.4.1), which the decided list states.
-- **No policy widening unless the operator chooses it (Q3):** `connect-src data: blob:`, three.js pages only, by a
-  builder beside `mockupCsp`; `MOCKUP_CSP` itself unchanged.
+- **One policy widening, which the operator chose (Q3):** `connect-src data: blob:`, three.js pages only, by a
+  builder beside `mockupCsp`, built in wave LIB; `MOCKUP_CSP` itself unchanged.
 - **A way out that is on `main` today (T18):** a scripted walls page can open a WebRTC peer connection to a host it
   names, and a host name it chooses reaches the name lookup (DNS). Chromium 153 does not recognise `webrtc 'block'`, and
   the second review found no other wall, so none is designed; level 1's "no data in or out" is already untrue. The
-  operator chooses memory with the way out stated, or held (Q1). The fix for `main` is the coordinator's to file.
+  operator chose memory with the way out stated (Q1). The fix for `main` is the coordinator's to file.
 - **The page key:** `:default` for the default view (no branch name can spell it), `refs/heads/<b>` for a branch view,
   `?ref=<default branch>` a branch view; the section slug as the route parsed it, outside folders included. The
   default view keeps memory only while it is served from the origin ref it was first kept under (`defaultRef`), and a
@@ -47,7 +53,9 @@ Nothing changes for a person yet.
   never sets one, and the server refuses a branch-view write with no served commit on a row with no anchor. An
   earlier version takes its view's check as well as its own `onRef` `contains`. Stated limits: a later branch of the
   same name inherits whenever it is made from the anchor commit or a descendant of it, whatever became of the earlier
-  branch, and a fresh branch with no commit of its own is anchored on a default-branch commit (T19); what the default
+  branch, and a fresh branch with no commit of its own is anchored on a default-branch commit; any session that can
+  make a branch in the project can do this, a hostile one from the anchor commit on purpose, and the tap still stands
+  in front of it (T19); what the default
   view treats as reviewed is whatever this box's copy of origin's default branch points at, which a session on the box
   can move without a fetch (T3). An outside folder's scope carries its path's digest, which the server builds from its
   own folder list read; no answer carries the path or the digest.
@@ -58,20 +66,21 @@ Nothing changes for a person yet.
   opening and the page's last 8 batch answers kept on its row, so a stale device cannot undo a clear or overwrite a newer
   value, and a retried removal is answered as it was. Every limit is defined once in `shared/pageMemory.ts`, each
   derived in the spec: the save message's room (65 536 + 400 + 512 = 66 448 UTF-16 units, summed over its string
-  fields), a 1 MiB write body with batches cut to fit, and `too-fast` past 4 000 messages in a sliding 500 ms window
-  (two flushes of 1 000 removals and 1 000 sets). An answer the server would repeat settles a batch's saves
+  fields), a 1 MiB write body with batches cut to fit, each further part waiting for the next 500 ms tick so the
+  console sends at most one batch per 500 ms, and `too-fast` past 4 000 messages in a sliding 500 ms window (two
+  flushes of 1 000 removals and 1 000 sets). A page's 256 KiB counts its keys as well as its values. An answer the server would repeat settles a batch's saves
   `not-accepted`; an answer that can change keeps the batch waiting, with a reason in the bar, until the opening ends.
 - **The channel** is one transferred port whose console end a worker of the console's own holds
   (`pwa/src/docs/mockup/memoryPortWorker.ts`, L4), with `memoryPort.ts` (L4) on the main thread and `memoryWire.ts`
   (L1) deciding. No read op; the no-window-listener rule is unchanged.
-- **"Always run this page"** (Q2) is designed in §6.6 as a bounded alternative, described only by what M3 builds (a
-  start mark replaces the earlier phone contingency, which nothing builds), and recommended against; today's "never
-  remembered" rule stays unless the operator chooses it. The start mark's rule is exact (a 250 ms tick, a tick more
-  than 1 s late restarts a 5 s count) and it catches only a page that loops from its start; a later loop is not caught,
-  which Q2's cost says.
-- **Waves proposed:** LIB libraries whatever Q1 answers (renamed from L1, which read as a ring); M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
-  yes; AP the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. Server box only; the
-  fleet box gains nothing. A "For the plan" list in §10 carries the second review's planner items.
+- **"Always run this page"** (Q2) is not built: the operator chose that a tap stays on every open, so today's "never
+  remembered" rule (base spec §5.6.5, M5.14) stands unchanged. The spec's §6.6 is now only a record of the choice not
+  taken: what was offered, what it would have cost as the question put it, and the decision. Its threat row (T21), its
+  doors, its wave (M3) and its two "For the plan" items (3 and 9, kept as numbers) are gone, and no rule of a device
+  mark, a count or a threshold survives anywhere.
+- **Waves:** LIB libraries (renamed from L1, which read as a ring), with the three.js policy builder; M1 store, M2
+  crossing (after M1); AP the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. No M3.
+  Server box only; the fleet box gains nothing. A "For the plan" list in §10 carries the reviews' planner items.
 
 ## What was measured (2026-12-04)
 
