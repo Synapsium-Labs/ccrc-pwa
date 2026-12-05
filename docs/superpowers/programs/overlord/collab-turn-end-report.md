@@ -149,5 +149,10 @@ watch's observations already are.
 - `ccd-transcript-turn-reply`'s timing case ("a large turn of work commands … finishes well inside the deadline") fails
   under load on main's library and on this branch alike (load about 12; each failed once and passed twice): a load flake,
   not this change.
+- The first fast run (on `175c5805d4`) was red on three whole-tree guards not run before that push: the shellcheck
+  ratchet (`tet_word` unused in the hook; now a disable line naming #4355 as its reader), the run and session census
+  (`claimedBy === ''` read as an equality site; now `!run.claimedBy`), and the coordination kebab scan in
+  `mail-routes.test.ts` (the verdict's quoted words; now admitted by `isTurnReportKebab`, derived from the quiet map and
+  L0's turn-end map, the scan's line added under the file holder's consent). Failure kind: shallow.
 - Harness dependence: none added. The hook reads only what it read before (the Stop payload's `transcript_path`, its
   own marker line); no new hook event.
