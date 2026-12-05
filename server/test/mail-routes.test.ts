@@ -111,6 +111,7 @@ import { isStartLaneKebab } from '../src/coord/overlordAutoStart.js';
 import { isConsentDoorKebab } from '../src/coord/overlordConsent.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
+import { isTurnReportKebab } from '../src/coord/turnReport.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { ACTOR_ISSUERS } from '../../shared/overlord-identity.js';
@@ -1541,8 +1542,12 @@ describe('the rejection table is total, in both directions', () => {
         // refusal words (each a route's `error`, its status in `ASK_CLASS_REFUSALS`), the action verbs `SERVER_ITEM_CLASS` is
         // keyed by, and its `raiser-states`, as literals. Admitted through the module's guard, derived from its maps, never
         // NOT_CODES.
-        || isAskClassKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word or ask class word`).toBe(true);
+        || isAskClassKebab(tok)
+        // THE TURN REPORT (collaboration spec 2026-12-01 §2, overlord wave 336): `coord/turnReport.ts` names the verdict's quiet
+        // words and reads the hook's turn-end words as literals. A quiet word rides the verdict's `why`, never a mail or run
+        // code. Admitted through the module's guard, derived from its map and L0's, never NOT_CODES.
+        || isTurnReportKebab(tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word, ask class word or turn report word`).toBe(true);
     }
   });
 });
