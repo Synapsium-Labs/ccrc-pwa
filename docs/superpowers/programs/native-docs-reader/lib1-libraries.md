@@ -2,8 +2,9 @@
 
 Run 5066, wave 104, the native Docs reader programme, ticket `x5-n3-pages-lib1-libraries`. The plan is
 `docs/superpowers/plans/2026-12-05-docs-interactive-pages.md`, wave LIB-1, Tasks LIB.0 to LIB.6. The design is
-`docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md`, §3. Deviation numbers issued to this wave: D-9382 and
-D-9383. Neither was needed, so both are unused.
+`docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md`, §3. The coordinator issued this wave two deviation
+numbers. Neither was needed, so both are unused, and this note does not spell them out: a tracked number the ledger never
+defined would raise the project's floor.
 
 ## What the wave ships
 
@@ -234,4 +235,4 @@ console's copy.
 
 ## Deviations found
 
-None. D-9382 and D-9383 are unused.
+None. Both numbers issued to this wave are unused.

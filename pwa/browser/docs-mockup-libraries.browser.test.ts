@@ -51,6 +51,8 @@ const PAGES = new Map<string, string>();
 
 let browser: Browser;
 let origins: Origins;
+let dist: string;
+let server: DistServer;
 let SHELL: string;
 const contexts: BrowserContext[] = [];
 /** Every request any page of any context made to a CDN host, which a listed address must never cause. */
@@ -66,7 +68,9 @@ beforeAll(async () => {
       return { headers: { 'content-type': 'text/html; charset=utf-8' }, body: PAGES.get(id) ?? '<!doctype html><title>none</title>' };
     },
   });
-  const found = SHELL_META.exec(readFileSync(path.join(sharedDist(), 'index.html'), 'utf8'));
+  dist = sharedDist();
+  server = await serveDist(dist);
+  const found = SHELL_META.exec(readFileSync(path.join(dist, 'index.html'), 'utf8'));
   if (found === null || !found[0].includes("frame-src 'none'")) throw new Error("the built index.html holds no frame-src 'none' shell meta");
   SHELL = found[0];
   // WebGL in a headless Chrome is SwiftShader's; three.js's renderer needs a WebGL context to draw at all.
@@ -75,6 +79,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
+  await server?.close();
   await origins?.close();
 });
 
@@ -468,7 +473,7 @@ window.__out = { painted: painted(document.getElementById('c')) };</script>`);
 
 /** The built chunk that holds Chart.js's text: found by content among the listed chunks, as the built tests find them. */
 function chartChunkPath(): string {
-  const assets = path.join(sharedDist(), 'assets');
+  const assets = path.join(dist, 'assets');
   const found = readdirSync(assets).filter((f) => f.startsWith('listed-lib-') && f.endsWith('.js'))
     .filter((f) => readFileSync(path.join(assets, f), 'utf8').includes('Chart.js v4.6.2'));
   if (found.length !== 1) throw new Error(`expected one listed chunk holding Chart.js, found ${JSON.stringify(found)}`);
@@ -476,10 +481,6 @@ function chartChunkPath(): string {
 }
 
 describe('LIB.4: a listed library\'s chunk in the console', () => {
-  let server: DistServer;
-  beforeAll(async () => { server = await serveDist(sharedDist()); });
-  afterAll(async () => { await server?.close(); });
-
   const docsRoute = async (ctx: BrowserContext): Promise<void> => {
     const json = 'application/json; charset=utf-8';
     await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
