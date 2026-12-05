@@ -36,8 +36,10 @@ const VERDICT: readonly Mutant[] = [
   { id: 'V4 the consent off is not read', old: "  if (consent.word === 'off') return { word: 'consent-off', ...early };\n", new: '' },
   { id: 'V5 the sign-in off reads inverted', old: "if (f.signIn === 'off') return", new: "if (f.signIn !== 'off') return" },
   { id: 'V6 a rolled-back journal is unreadable', old: "gate: 'authority-rolled-back', detail: f.authority.cause", new: "gate: 'journal-unreadable', detail: f.authority.cause" },
-  { id: 'V7 a never-designated row takes the row\'s class', old: 'const model = never ? on.values.model : designation.model;', new: 'const model = designation === null ? on.values.model : designation.model;' },
-  { id: 'V8 the set is the consent\'s once designated', old: 'const set = never ? on.values.accountPools : designation.accountPools;', new: 'const set = on.values.accountPools;' },
+  // V7 and V8 mutate the verdict's call of the one class-and-set rule (`consentStartValuesOf`, review 5078 F9), whose own body
+  // has its own set (`consentWireSets.ts`).
+  { id: 'V7 a never-designated row takes the row\'s class', old: 'consentStartValuesOf(designation, on.values)', new: 'consentStartValuesOf(designation === null ? null : { ...designation, designatedTerm: 1 }, on.values)' },
+  { id: 'V8 the set is the consent\'s once designated', old: 'consentStartValuesOf(designation, on.values)', new: 'consentStartValuesOf(null, on.values)' },
   { id: 'V9 only up is live for the 2-hour rule', old: "liveNow: f.body?.kind === 'up' || f.body?.kind === 'down',", new: "liveNow: f.body?.kind === 'up'," },
   { id: 'V10 a stop does not fail the lane', old: "if (counts.stop !== null) return { word: 'failed', stop: counts.stop, ...carries };", new: '' },
   { id: 'V11 the recovery ceiling is one more', old: 'if (counts.recoveries >= AUTOSTART_RECOVERIES_MAX)', new: 'if (counts.recoveries > AUTOSTART_RECOVERIES_MAX)' },
