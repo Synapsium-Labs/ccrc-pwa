@@ -49,8 +49,9 @@ and the boundaries that do not move.
 
 ### 1.1 What you decided
 
-Your own words on record are the two sentences of 2026-12-03 and your answer of 2026-12-05 to this design's three
-questions. On 2026-12-04 you chose an option as it was put to you;
+Your own words on record are the two sentences of 2026-12-03. Your answer of 2026-12-05 to this design's three
+questions is the option you picked, in the option's own words, not words you wrote (amended 2026-12-05; plan wave 100,
+review 5's C1). On 2026-12-04 you chose an option as it was put to you;
 the wording below is quoted from the programme coordinator's brief for this wave, which records it, and is not your
 words. The brief does not name the option; "option C" is the name the coordinator's rulings on this design give it,
 and this design uses that name.
@@ -344,8 +345,8 @@ opening's memory off.*
 | When it loads | Only when the pre-scan of the page being opened finds a listed address, and only the files that page names |
 | Into the frame | A classic script (Chart.js, D3) as inline script text; a module (three.js, Mermaid) as a `data:` module named by the frame's import map. Both are allowed by today's `script-src 'unsafe-inline' data:` |
 | Integrity | One definition per file. three.js, Chart.js and D3: a committed table of each file's SHA-256, checked by a test against the installed package bytes. Mermaid: the digests `reader-pin.test.ts` already pins for the reader library's package, which the table names rather than restates. The planner checks the loaded text against the pinned digest before writing it into the frame, as the reader's `mermaid` op checks its build |
-| Budget | Library text does not count against the page's 64-asset, 5 MiB budget, and that budget and the 2 MiB page limit stay exactly as the ruling of 2026-11-19 left them (§1.1). The frame's character cap, `MOCKUP_MAX_SRCDOC_CHARS`, is today derived from the page and asset limits only; wave LIB adds two terms to its derivation, never a second literal: the listed files' text, derived from the table, and the seed at its worst case (a full page's 256 KiB, keys counted (§4.2), with the JSON around each of its at most 1 000 entries, which `scriptJson`'s escapes can grow to at most six characters per byte). A three.js page with Mermaid and a full seed at the walls' worst case comes to about 17.5 M characters of frame text, above the 11.2 M the rich-docs lab measured; wave LIB measures render time at that worst case, and if it is over budget the cap stays and such a page answers "too large to run here", with Open as artifact where the box has it. Then listed-library text, now written into the frame, counts against the unchanged cap, so a page near the cap that runs today with the library loaded from outside could answer that too. The size limit grows only if the render check passes (the coordinator's decision under Agreed) |
-| Offline | Not precached, so an install does not grow by megabytes it may never use. Today's service worker precaches every `.js` chunk its `globIgnores` does not exclude and has no runtime cache for hashed chunks (`pwa/vite.config.ts`), so wave LIB makes two changes there: the library chunks join `globIgnores`, beside `mermaid.frame-*.js`, and one runtime cache rule answers them cache first under their hashed names. A page opened once online then opens offline. Opened offline before that, the census says "This page needs three.js, which this device has not loaded yet. Open it once while online." |
+| Budget | Library text does not count against the page's 64-asset, 5 MiB budget, and that budget and the 2 MiB page limit stay exactly as the ruling of 2026-11-19 left them (§1.1). The frame's character cap, `MOCKUP_MAX_SRCDOC_CHARS`, is today derived from the page and asset limits only; wave LIB adds two terms to its derivation, never a second literal: the listed files' text, derived from the table, and the seed at its worst case (a full page's 256 KiB, keys counted (§4.2), with the JSON around each of its at most 1 000 entries, which `scriptJson`'s escapes can grow to at most six characters per byte). A three.js page with Mermaid and a full seed at the walls' worst case comes to about 17.5 M characters of frame text, above the 11.2 M the rich-docs lab measured; wave LIB measures render time at that worst case, and if it is over budget the cap stays and such a page answers "too large to run here", with Open as artifact where the box has it. Then listed-library text, now written into the frame, counts against the unchanged cap, so a page near the cap that runs today with the library loaded from outside could answer that too. The size limit grows only if the render check passes (the coordinator's decision under Agreed). Amended 2026-12-05 (plan wave 100, the coordinator's ruling on review 5050's N14): the seedless helper's own length joins the cap on every outcome, D-9377 in the plan's deviations |
+| Offline | Not precached, so an install does not grow by megabytes it may never use. Today's service worker precaches every `.js` chunk its `globIgnores` does not exclude and has no runtime cache for hashed chunks (`pwa/vite.config.ts`), so wave LIB makes two changes there: the library chunks join `globIgnores`, beside `mermaid.frame-*.js`, and one runtime cache rule answers them cache first under their hashed names. A page opened once online then opens offline. Opened offline before that, the census says "This page needs three.js, which this device has not loaded yet. Open it once while online." Narrowed (amended 2026-12-05; plan wave 100, the coordinator's ruling on review 5050's G9, recorded for the operator): the library's files are kept on the device after the first load, so a later opening does not fetch them again; the page itself is read from the console's server, as every Docs page is, so it does not open offline, and no cache of Docs reads joins this build. The census sentence is the one true of its only trigger, the page read and then the library could not be loaded: it says so, and that running the scripts again with a connection fixes it. Withdrawn (amended 2026-12-05; plan wave 100, the coordinator's ruling on review 5052's F2): the two sentences "A page opened once online then opens offline" and "Opened offline before that, the census says …", and the remedy the clause before this one names, running the scripts again. The one statement that stands: the library's files are kept on the device after the first load, a page is not opened offline, and when the page was read but a library could not be loaded the census says "{library} could not be loaded, so this page was shown without it. Reload the console once this device has a connection, then open this page again." Running the scripts again re-reads nothing |
 | Who updates the list | A reviewed pull request, never an automatic bump: new version, new hashes, licence notice, the browser test, and a line in the authors' page (§9). The registry is already ahead of the list (three.js 0.187.0, Mermaid 12.4.1), so a page written today against the newest release names an unlisted version: it meets today's Load external offer for the CDN, and if it is loaded, no memory on that opening (§5.4). The authors' page leads with the listed versions for that reason |
 
 ### 3.4 Adding or replacing a library
@@ -429,8 +430,8 @@ bound.
 | One page | At most 256 KiB and 1 000 keys. The 256 KiB counts keys: a page's size is the UTF-8 bytes of its keys and of its values' JSON texts together |
 | One project | At most 4 MiB, outside folders counted together as one |
 | The whole box | At most 64 MiB |
-| Rate | Saves are coalesced before anything counts them. The frame's helper, and the `localStorage` face through it, keeps the latest state of each key and posts what changed at most once every 500 ms (a flush), one message per changed key, a removal counting as one just as a new value does. So one flush carries at most 2 000 messages: removals of the at most 1 000 keys the page holds, and at most 1 000 keys set, since a set past the page's 1 000 keys is refused `page-full` in the frame and never posted. The port worker counts messages over a sliding 500 ms window and refuses `too-fast` past 4 000: room for two whole flushes inside one window, because flushes posted 500 ms apart arrived as little as 432 ms apart (measured by the third review); 2 × (1 000 + 1 000) = 4 000. A page using the helper meets it only if three of its flushes arrive within one window, that is, only when delivery of its posts is held back by more than a window; a page that posts on the port itself can meet it at will. `memoryWire.ts` owns that verdict. The console then coalesces again and sends at most one batch per 500 ms, a part of a cut set counting as one (the row above) |
-| A value that looks like a password or key | Refused `looks-secret`, as the Docs settings door refuses one: the console's answer mask would alter it on the way back, and a page has no business keeping one |
+| Rate | Saves are coalesced before anything counts them. The frame's helper, and the `localStorage` face through it, keeps the latest state of each key and posts what changed at most once every 500 ms (a flush), one message per changed key, a removal counting as one just as a new value does. So one flush carries at most 2 000 messages: removals of the at most 1 000 keys the page holds, and at most 1 000 keys set, since a set past the page's 1 000 keys is refused `page-full` in the frame and never posted. The port worker counts messages over a sliding 500 ms window and refuses `too-fast` past 4 000: room for two whole flushes inside one window, because flushes posted 500 ms apart arrived as little as 432 ms apart (measured by the third review); 2 × (1 000 + 1 000) = 4 000. A page using the helper meets it only if three of its flushes arrive within one window, that is, only when delivery of its posts is held back by more than a window; a page that posts on the port itself can meet it at will. `memoryWire.ts` owns that verdict. The console then coalesces again and sends at most one batch per 500 ms, a part of a cut set counting as one (the "One write request" row; amended 2026-12-05, plan wave 100, review 5's C5) |
+| A value that looks like a password or key | Refused `looks-secret`, as the Docs settings door refuses one: the console's answer mask would alter it on the way back, and a page has no business keeping one. A key is put to the same probe and refused the same way, key by key: it comes back in the read's values and the write's results, so the mask would alter it too, and no answer is exempted from the mask (amended 2026-12-05; plan wave 100, the coordinator's ruling on review 5050's G4) |
 
 **What the page is told at a limit.** `why` is one of a closed set, each with the sentence the console shows under the
 page when it happens:
@@ -640,10 +641,11 @@ what backup and restore do with it, and your control over it, with every word a 
 | Where it lives | Two tables in `coord.db`, `docs_page_memory_pages` and `docs_page_memory` | `coord.db` is already where the Docs settings and the section comments live, with migrations that refuse to start rather than open empty, and with the backup every update takes. A separate database file would need its own migrations, backup and restore |
 | The one writer | `server/src/coord/pageMemoryStore.ts`, L3: functions taking the store's `DatabaseSync` by argument, synchronous, as `docCommentsStore.ts` is. No route or lane holds the handle | One writer per fact (architecture spec) |
 | The decisions | `server/src/coord/pageMemoryPolicy.ts`, L1: the key and value grammar, the limits, and a batch's verdict key by key (§6.3) | Decide in L1, act in L4 |
-| The doors | `server/src/coord/pageMemoryRoutes.ts`, L4, registered from `server.ts` as the comment reader doors are. The folder twins depend on the docs plugin's folder reader, the read its folder doors make (§5.1) | Delivery only |
+| The doors | `server/src/coord/pageMemoryRoutes.ts`, L4, registered from `server.ts` inside the docs plugin's scope, so the docs request and response policies apply to all eight (amended 2026-12-05: registered inside the docs plugin's scope rather than beside the comment reader doors; plan wave 100, the coordinator's ruling on review 5044's F1). The folder twins depend on the docs plugin's folder reader, the read its folder doors make (§5.1) | Delivery only; the docs plugin's provenance and response policy, which every `/api/docs` route carries |
 | The vocabulary | `shared/pageMemory.ts`, L0: wire types, refusal words, limits, shared by the server, the console and the frame's helper | One definition of each limit |
 
-**The tables** (one migration takes the next free slot, measured at build time; today `main` holds 158 entries). Two new
+**The tables** (one migration takes the next free slot, measured at build time; `main` holds 159 entries on 2026-12-05,
+amended from 158; plan wave 100, review 5044). Two new
 tables, so an older build that opens a newer file takes the migration rule's read-as-is path and never names them.
 
 `docs_page_memory_pages`, one row per page that has ever kept something:
@@ -689,12 +691,23 @@ token. The census reads `pageMemoryRoutes.ts` as a lane source of its own and ke
 directions, as `DOC_COMMENT_READER_DOORS` is; they join the GET
 masking inventory, and neither `SESSION_ONLY` nor the lane totals.
 
-**Who can reach them.** Armed, only the signed-in console: the session cookie and, for a write, the gate's origin check.
+**The docs wall** (amended 2026-12-05; plan wave 100, the coordinator's ruling on review 5044's F1). The eight doors are
+registered inside the docs plugin's scope, so the plugin's request policy and response policy apply to them as to every
+`/api/docs` route: a navigation, a request from another site (`Sec-Fetch-Site` other than `same-origin`) and a request
+without the docs marker header are refused `foreign-request` before a door's own logic runs, armed or dark, and a body
+the server refuses, one over the body limit included, is answered as the plugin answers it (`bad-query`). The
+`/api/docs` census case admits `pageMemoryRoutes.ts` for these doors' path prefix only, and a test proves the wall on
+every door by its behaviour.
+
+**Who can reach them.** Armed, only the signed-in console: the session cookie, the docs plugin's provenance check (no
+navigation, no other site, the marker), and, for a write, the gate's origin check.
 **While sign-in is dark**, the console is open to whoever reaches it, and these doors are too: any process that can
-reach the server, a session on the server box included, can read every project page's values and write any page's key,
-the default view's included, and what it writes then sits in that page's seed. That is no wider than a dark console
-already is (session reads and prompts are open the same way), and arming sign-in closes it. Settings says it on the
-card while dark (§6.5).
+reach the server and sends the marker, a session on the server box included, can read every project page's values and
+write any page's key, the default view's included, and what it writes then sits in that page's seed. The provenance
+check still refuses a browser page on another site and a navigation, so a dark console's doors are not reachable from
+another site's page; it does not stop a process that sets the headers itself (amended 2026-12-05; plan wave 100, review
+5044's F1). That is no wider than a dark console already is (session reads and prompts are open the same way), and
+arming sign-in closes it. Settings says it on the card while dark (§6.5).
 
 ### 6.3 How a batch is answered
 
@@ -724,13 +737,16 @@ opening's own two batches never refuse each other. `pageMemoryPolicy.ts` decides
 | 7. Record | In the same transaction: if anything landed, the page's revision goes up by one; the batch's id and answer join `recentBatches` (the oldest of more than 8 dropped); the answer carries the revision before (`prev`) and after |
 
 **Back to the page.** Every `save` call `n` whose key went in the batch gets that key's verdict: a superseded earlier
-value of the same key is answered as its key was. On a refusal, `read` falls back to the last value the console
+value of the same key is answered as its key was. (Amended 2026-12-05; plan wave 100, the coordinator's ruling on
+review 5052's F1: the answer's verdicts are matched to the batch's changes by their order, not by key, because a key
+refused as secret-looking comes back, and is kept in `recentBatches`, with no key text.) On a refusal, `read` falls back to the last value the console
 confirmed for that key. If `prev` is not the revision the console last knew, another device changed the page in between,
 and the bar says so.
 
 **When the answer is not a verdict per key.** `memoryWire.ts` sorts every other answer into one of two kinds. An
 answer the server would give again for the same batch, a malformed batch (400, a batch id not of the shape above among
-them) or a body over the limit (413, which §4.2's cut leaves only to a fault), settles every waiting promise of that
+them) or a body over the limit (413, which §4.2's cut leaves only to a fault; answered 400 `bad-query` since the doors
+sit inside the docs plugin's scope, amended 2026-12-05, plan wave 100, review 5050's A4), settles every waiting promise of that
 batch at once with `not-accepted`; `read` falls back to the last confirmed values, the bar shows `not-accepted`'s
 sentence, and the next batch goes. An answer that can change, no answer at all, an expired sign-in (401), sign-in
 turned off under an outside folder's twin (`auth-off`) or a server error (5xx), keeps the batch while the page is open:
@@ -764,7 +780,12 @@ Its scripts can send what this page shows and remembers to a host they name.
 The second line is there whenever the page's scripts run with its memory (a seed or a port, and so on every opening
 whose port is open), so the way out of §1.3 is
 said where you use the page, not only in the authors' page; M2 tests both lines' words. Run scripts itself has no
-confirmation today, and this design adds none.
+confirmation today, and this design adds none. From wave TW, a shorter form of the second line, "Its scripts can send
+what this page shows to a host they name.", shows in the same place on every opening whose scripts run and that has
+neither a seed nor a memory port; where there is a seed or a port, the second line above stands in its place, never
+beside it. Both show only inline, where scripts can run, and only while a frame is drawn (amended 2026-12-05; plan wave
+100, the coordinator's ruling on wave TW, corrected the same day on review 5044's F3 and F10 to key the swap as the
+second line itself is keyed, on a seed or a port).
 
 Clear asks: "Clear what this page remembers? It forgets 12 things on every device. This cannot be undone." with
 **Clear** and **Keep**. After it the page reloads empty; the page's epoch is raised, so a copy still open in another tab
@@ -892,21 +913,22 @@ the helper's powers, and the worker's checks, the parser, the limits and the con
 
 ### 7.3 Departures from approved designs and rulings
 
-Each row is a sentence of an approved design or a ruling this departs from, and what is done instead. A later plan
-numbers them.
+Each row is a sentence of an approved design or a ruling this departs from, and what is done instead. The plan
+(`docs/superpowers/plans/2026-12-05-docs-interactive-pages.md`) numbers them D-9366 to D-9375 in the table's order, and
+each row says its number in a dated clause (amended 2026-12-05; plan wave 100).
 
 | Approved row | It said | Instead |
 |---|---|---|
-| The decision of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your choice of option C on 2026-12-04, with its "approved libraries". The widening half is departed from as you chose on 2026-12-05 (Q3): `connect-src data: blob:` on three.js pages only, by its own builder, `MOCKUP_CSP` itself unchanged |
-| Base spec §5.6.1 | "No message channel in either direction. The parent never calls `postMessage` and never listens for `message`." | One port, owned by two files, carrying only `ready` and `save` in, `saved` and `refused` out; the parent calls `postMessage` once per mount, the `hello` (§7.2). Still no window listener |
-| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. It stops being true on three.js pages, as you chose (Q3), and those comments are corrected in the same wave |
-| Rich-docs A1 | The base rule "stays for `MockupFrame`" | It stays for every frame except a scripted walls frame, which receives the memory port |
-| Rich-docs A2b and M8.10 | No `postMessage(`, `MessageChannel` or `.onmessage` in `pwa/src/docs` | Allowed in `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts` only, with a planted control elsewhere still red. The window-listener half is unchanged |
-| Completion design spec, Figure 2's caption, W6 paragraph and Frame row | "mockups have no parent message channel"; "no MessageChannel or window-message listener" | The memory port in a scripted walls frame; still no window listener, and still not the reader's channel |
-| Completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; no second "protocol parser" | The memory port and its parser; still no window listener |
-| HTML artifacts spec §1.3 | "Frame and console: No message channel" and "`MOCKUP_CSP` unchanged" | The walls frame gains the memory port; `MOCKUP_CSP` is unchanged |
-| Parity spec §4.8, recording your ruling of 2026-11-19 on C3 | "C3 is ruled: the artifact tier runs them on its own site, and the mockup policy and budgets stay as they are." | The page's own budgets stay exactly as that ruling left them: 64 assets, 5 MiB, a 2 MiB page. The frame's internal size limit, `MOCKUP_MAX_SRCDOC_CHARS`, grows only to carry the listed libraries and the remembered values, with their own terms in its derivation, and only if wave LIB's render check at the worst case passes; if it does not, the limit stays (§3.3). The 2026-12-03 request needs it; the coordinator decided that, under Agreed. The policy changes for three.js pages only, as you chose (Q3) |
-| Browser test "no parent messages" | `parent.postMessage` changes nothing | Still true and still tested; a new case proves a save on the port lands, and one sent with `parent.postMessage` does not |
+| The decision of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your choice of option C on 2026-12-04, with its "approved libraries". The widening half is departed from as you chose on 2026-12-05 (Q3): `connect-src data: blob:` on three.js pages only, by its own builder, `MOCKUP_CSP` itself unchanged. Numbered D-9366 (2026-12-05, plan wave 100) |
+| Base spec §5.6.1 | "No message channel in either direction. The parent never calls `postMessage` and never listens for `message`." | One port, owned by two files, carrying only `ready` and `save` in, `saved` and `refused` out; the parent calls `postMessage` once per mount, the `hello` (§7.2). Still no window listener. Numbered D-9367 (2026-12-05, plan wave 100) |
+| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. It stops being true on three.js pages, as you chose (Q3), and those comments are corrected in the same wave. Numbered D-9368 (2026-12-05, plan wave 100) |
+| Rich-docs A1 | The base rule "stays for `MockupFrame`" | It stays for every frame except a scripted walls frame, which receives the memory port. Numbered D-9369 (2026-12-05, plan wave 100) |
+| Rich-docs A2b and M8.10 | No `postMessage(`, `MessageChannel` or `.onmessage` in `pwa/src/docs` | Allowed in `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts` only, with a planted control elsewhere still red. The window-listener half is unchanged. Numbered D-9370 (2026-12-05, plan wave 100) |
+| Completion design spec, Figure 2's caption, W6 paragraph and Frame row | "mockups have no parent message channel"; "no MessageChannel or window-message listener" | The memory port in a scripted walls frame; still no window listener, and still not the reader's channel. Numbered D-9371 (2026-12-05, plan wave 100) |
+| Completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; no second "protocol parser" | The memory port and its parser; still no window listener. Numbered D-9372 (2026-12-05, plan wave 100) |
+| HTML artifacts spec §1.3 | "Frame and console: No message channel" and "`MOCKUP_CSP` unchanged" | The walls frame gains the memory port; `MOCKUP_CSP` is unchanged. Numbered D-9373 (2026-12-05, plan wave 100) |
+| Parity spec §4.8, recording your ruling of 2026-11-19 on C3 | "C3 is ruled: the artifact tier runs them on its own site, and the mockup policy and budgets stay as they are." | The page's own budgets stay exactly as that ruling left them: 64 assets, 5 MiB, a 2 MiB page. The frame's internal size limit, `MOCKUP_MAX_SRCDOC_CHARS`, grows only to carry the listed libraries and the remembered values, with their own terms in its derivation, and only if wave LIB's render check at the worst case passes; if it does not, the limit stays (§3.3). The 2026-12-03 request needs it; the coordinator decided that, under Agreed. The policy changes for three.js pages only, as you chose (Q3). Numbered D-9374 (2026-12-05, plan wave 100) |
+| Browser test "no parent messages" | `parent.postMessage` changes nothing | Still true and still tested; a new case proves a save on the port lands, and one sent with `parent.postMessage` does not. Numbered D-9375 (2026-12-05, plan wave 100) |
 
 ## 8. Threat model
 
@@ -968,7 +990,8 @@ It lands in wave AP, after the libraries (§10). Its outline:
    them. Never wait on a save before going on: a save that has not reached the server keeps its promise waiting for as
    long as the page is open (§6.3).
 4. **What not to keep.** Passwords, keys, anything private: refused when recognised, and never needed. A scripted page
-   can send what it holds out by a peer connection or a name lookup, so nothing private belongs in one.
+   can send what it holds out by a peer connection or a name lookup, so nothing private belongs in one. Name keys
+   plainly: a key that looks like a password or key is refused too (amended 2026-12-05; plan wave 100, review 5050's G4).
 5. **Outside hosts, and when a page has no memory.** A page that loads anything not listed has no memory on that
    opening; nor does a draft not yet committed on its branch, or a page in a project whose default branch is not on
    origin (§5.3).
@@ -1018,7 +1041,7 @@ rows (wave AP) close both levels. Memory goes ahead, as you chose (Q1), and "alw
 5. LIB's plan states the render-time budget for the worst-case page, taking the rich-docs lab's 11.2 M-character
    measurement as its base, before LIB measures against it.
 6. The comments in `mockup/policy.ts` and `mockup/shim.ts` that say `connect-src` falls back to `'none'` change in LIB,
-   since Q3 is "yes".
+   since the answer to Q3 is "3D models allowed" (amended 2026-12-05; plan wave 100, review 5's C2).
 7. §7.1's rows are the list of places M2 edits for the walls frame's "no channel"; §7.3's rows are numbered by the plan.
 8. The Settings list answers each row an opaque handle that the clear door takes, so a folder row marked "an earlier
    folder of this name", which the console cannot name by its digest, can still be cleared (M1).
@@ -1060,8 +1083,9 @@ Nothing. You answered this design's three questions on 2026-12-05; your answers 
 - Following from option C's "approved libraries": the decision of 2026-10-13's "Vendoring a diagram library is rejected"
   is superseded for the listed libraries. Its "`MOCKUP_CSP` is never widened" stood until your answer to Q3 below,
   which departs from it for three.js pages only.
-- On 2026-12-05 you answered this design's three questions, in your words: "All three as recommended: page memory goes
-  ahead with the gap stated; a tap stays on every open; 3D models allowed". Each answer is the one recommended:
+- On 2026-12-05 you answered this design's three questions by picking the option worded "All three as recommended: page
+  memory goes ahead with the gap stated; a tap stays on every open; 3D models allowed" (the option's words, not yours;
+  amended 2026-12-05, plan wave 100, review 5's C1). Each answer is the one recommended:
   - **Q1. Page memory goes ahead, with the way out stated.** A page whose scripts you run can open a peer connection
     (WebRTC) to a computer it names and send data in it, and the name it looks up can carry data too. The frame's rules
     do not cover either, and no browser setting measured closes them (§1.3, T18). This was true before memory of every
