@@ -15,6 +15,8 @@ import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp } from './tmpHelpers.js';
 import { HOOK_DENY_ARMS } from '../../shared/hook-deny-arms.js';
 import { LOOP_THIRD, TOOL_NAME_MAX, TURN_END_TEXT_MAX_BYTES } from '../../shared/continuity-reports.js';
+import { RUNS_ROSTER_CARD_FIELD } from '../../shared/lane-arm.js';
+import { WORK_STATE_CUT_LINE } from '../../shared/work-state.js';
 import { readTurnMarkMeasured } from '../src/turnmark.js';
 import { localIO } from '../src/io.js';
 
@@ -506,23 +508,214 @@ describe('the work-state slot (it only asks)', () => {
     expect(eligible({ generation: false })).toBe(false);
   });
 
-  it('the slot asks only on compact, resume and clear, eligibility first, and asks `work-state-v1`', () => {
-    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_server_cap ([a-z0-9-]+); \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
+  it('the slot asks only on compact, resume and clear: eligibility, the role rule, the word, then the one read', () => {
+    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_work_state_role_ok && _hook_server_cap ([a-z0-9-]+) && _hook_work_state_fetch; \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
     expect(slot?.[1]).toBe('compact|resume|clear');
     expect(slot?.[2]).toBe('work-state-v1');
   });
 
-  for (const row of ['child', 'plain'] as const) {
-    for (const source of ['compact', 'resume', 'clear']) {
-      it(`with \`work-state-v1\` advertised, a ${row} row's ${source} start prints what it prints without it, and starts no client call more`, () => {
-        if (row === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n');
-        const without = run(start(source));
-        const before = args();
-        caps();
-        expect(run(start(source))).toBe(without);
-        expect(args()).toBe(before + before);
+  it('with `work-state-v1` advertised and a client that has no work-state answer, a start prints what it prints without it (the one extra call is the read)', () => {
+    caps();
+    const without = run(start('resume'));
+    fs.rmSync(path.join(home, '.ccrc', 'server-caps'));
+    expect(without).toBe(run(start('resume')));
+  });
+});
+
+// TASK 8: the hook prints the state (plan 2026-12-05 Task 8; design 2026-12-01 §3.5). A recording client answers `work-state show
+// --hook`, `card --anchor` and `runs list` from files in the fixture HOME, each after the delay a file names.
+describe('the work-state slot prints the state', () => {
+  const WS = 'ccrc-work-state: phase working; the thread: finish task 8.';
+  const LIVE = (text = WS): string => JSON.stringify({ ok: true, part: 'work-state', text });
+  const ANCHOR = 'ccrc-anchor: you are lane-a.';
+  const put = (name: string, body: string): void => { fs.writeFileSync(path.join(home, name), body); };
+  const caps = (): void => {
+    fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.ccrc', 'server-caps'), `at ${Math.floor(Date.now() / 1000)}\ncaps work-state-v1\nend\n`);
+  };
+  const stub = (): void => {
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'), [
+      '#!/bin/sh',
+      'printf "%s\\n" "$*" >> "$HOME/client-args"',
+      'case "$1 $2" in',
+      '  "work-state show") [ -f "$HOME/ws-sleep" ] && sleep "$(cat "$HOME/ws-sleep")"; [ -f "$HOME/ws-rc" ] && { cat "$HOME/ws-body" 2>/dev/null; exit "$(cat "$HOME/ws-rc")"; }; cat "$HOME/ws-body" 2>/dev/null ;;',
+      '  "runs list") [ -f "$HOME/runs-sleep" ] && sleep "$(cat "$HOME/runs-sleep")"; cat "$HOME/runs-body" 2>/dev/null ;;',
+      '  "card --anchor") [ -f "$HOME/card-sleep" ] && sleep "$(cat "$HOME/card-sleep")"; cat "$HOME/card-body" 2>/dev/null ;;',
+      '  "sessions report") cat > /dev/null; printf "{\\"ok\\":true}\\n"; echo "http 200" >&2 ;;',
+      '  *) exit 3 ;;',
+      'esac',
+    ].join('\n') + '\n', { mode: 0o755 });
+  };
+  const start = (source: string, extra: object = {}): object => ({ ...common, hook_event_name: 'SessionStart', source, ...extra });
+  const calls = (): string[] => {
+    const f = path.join(home, 'client-args');
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== '') : [];
+  };
+  const asked = (): boolean => calls().some((c) => c.startsWith('work-state show'));
+  const ctx = (out: string): string => out === '' ? '' : ((JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext);
+  const row = (kind: 'child' | 'plain'): void => { if (kind === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n'); };
+  beforeEach(() => { stub(); });
+
+  for (const kind of ['child', 'plain'] as const) {
+    describe(`on a ${kind} row`, () => {
+      beforeEach(() => { row(kind); });
+
+      it('resume and clear print the state after the anchor and before the rest, inside the SessionStart envelope', () => {
+        caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', text: ANCHOR }));
+        for (const source of ['resume', 'clear']) {
+          const out = run(start(source));
+          expect(JSON.parse(out).hookSpecificOutput.hookEventName).toBe('SessionStart');
+          // A child is no anchor's reader (the roster card's rule), so its context is the state alone.
+          expect(ctx(out), source).toBe(kind === 'plain' ? `${ANCHOR}\n${WS}` : WS);
+        }
       });
-    }
+
+      it('with no anchor the state is first, then the rest', () => {
+        caps(); put('ws-body', LIVE());
+        const c = ctx(run(start('resume')));
+        expect(c.startsWith(`${WS}\n`) || c === WS).toBe(true);
+        if (kind === 'plain') expect(c).toContain('ccrc-role:');
+      });
+
+      it('dark: the stdout is byte-identical to the stdout with no cap word and no client answer', () => {
+        for (const source of ['resume', 'clear', 'compact']) {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start(source));
+          caps(); put('ws-body', JSON.stringify({ ok: true, part: 'work-state', dark: true }));
+          expect(run(start(source)), source).toBe(base);
+        }
+      });
+
+      it('no cap word: the client is never asked', () => {
+        put('ws-body', LIVE());
+        for (const source of ['resume', 'clear', 'compact']) run(start(source));
+        expect(asked()).toBe(false);
+      });
+
+      for (const [name, body, rc] of [
+        ['a failing client', LIVE(), '1'],
+        ['no part', JSON.stringify({ ok: true, text: WS }), '0'],
+        ['another part', JSON.stringify({ ok: true, part: 'anchor', text: WS }), '0'],
+        ['no prefix', LIVE('phase working'), '0'],
+        ['ok false', JSON.stringify({ ok: false, part: 'work-state', text: WS }), '0'],
+        ['an empty answer', '', '0'],
+        ['a text that is not a string', JSON.stringify({ ok: true, part: 'work-state', text: 7 }), '0'],
+      ] as const) {
+        it(`${name}: nothing prints and the session starts normally`, () => {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start('resume'));
+          caps(); put('ws-body', body); put('ws-rc', rc);
+          expect(run(start('resume'))).toBe(base);
+          expect(asked()).toBe(true);
+        });
+      }
+
+      it('a client that hangs past its bound: nothing prints, within the bound', () => {
+        fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+        const base = run(start('resume'));
+        caps(); put('ws-body', LIVE()); put('ws-sleep', '30');
+        const t0 = Date.now();
+        expect(run(start('resume'))).toBe(base);
+        expect(Date.now() - t0).toBeLessThan(9_000);
+      }, 30_000);
+
+      it('startup and fork are not asked; nor is a subagent event, nor a start with the card kill switch', () => {
+        caps(); put('ws-body', LIVE());
+        run(start('startup')); run(start('fork')); run(start('resume', { agent_id: AGENT, agent_type: 'general-purpose' }));
+        expect(asked()).toBe(false);
+        fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+        fs.writeFileSync(path.join(home, '.ccrc', 'ccrc-card-off'), '');
+        run(start('resume'));
+        expect(asked()).toBe(false);
+      });
+    });
   }
+
+  describe('the role rule (F5)', () => {
+    it('a coordinator (no `.child`) is not asked on compact, and is asked and prints on resume and on clear', () => {
+      caps(); put('ws-body', LIVE());
+      expect(ctx(run(start('compact')))).not.toContain(WS);
+      expect(asked()).toBe(false);
+      for (const source of ['resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
+      expect(calls().filter((c) => c.startsWith('work-state show'))).toHaveLength(2);
+    });
+    it('a worker (`.child`) is asked and prints on compact, resume and clear', () => {
+      fs.writeFileSync(reg(`${ID}.child`), '11\n'); caps(); put('ws-body', LIVE());
+      for (const source of ['compact', 'resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
+    });
+    it('a dangling `.child` link counts as a child', () => {
+      fs.symlinkSync(path.join(home, 'nowhere'), reg(`${ID}.child`)); caps(); put('ws-body', LIVE());
+      expect(ctx(run(start('compact')))).toContain(WS);
+    });
+  });
+
+  describe('the order (F2): the roster read comes first', () => {
+    const RUN = { id: 1, program: 'prog-a', programTitle: 'Programme A', wave: 1, waveOf: 3, project: 'project-a', sessionId: 'worker-a',
+      state: 'working', claimedBy: ID, openedAt: Date.now() - 3 * 3600_000, dispatchedAt: Date.now() - 3 * 3600_000, unreadMail: 0,
+      health: { mailOutstanding: 0, mailParked: 0 } };
+    const shadowLog = (): string => { const f = path.join(home, '.ccrc', 'roster-card-shadow.log'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+    for (const field of ['live', 'shadow']) {
+      it(`a work-state stub that hangs leaves the roster card's ${field === 'live' ? 'stdout' : 'shadow log'} what it is without the stub`, () => {
+        put('runs-body', JSON.stringify({ runs: [RUN], [RUNS_ROSTER_CARD_FIELD]: field }));
+        const base = run(start('resume'));
+        const baseLog = shadowLog();
+        expect(field === 'live' ? ctx(base) : baseLog).toContain('ccrc-roster');
+        fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+        caps(); put('ws-body', LIVE()); put('ws-sleep', '30');
+        expect(run(start('resume'))).toBe(base);
+        const noStamp = (l: string): string => l.replace(/^\d+ /gm, '');
+        expect(noStamp(shadowLog())).toBe(noStamp(baseLog));
+        expect(asked()).toBe(true);
+      }, 40_000);
+    }
+    it('with the anchor and the roster reads using the budget, the work-state read is not started', () => {
+      put('card-sleep', '3.7'); put('runs-sleep', '3.7'); put('runs-body', JSON.stringify({ runs: [RUN], [RUNS_ROSTER_CARD_FIELD]: 'live' }));
+      const base = run(start('resume'));
+      fs.rmSync(path.join(home, 'client-args'));
+      caps(); put('ws-body', LIVE());
+      expect(run(start('resume'))).toBe(base);
+      expect(asked(), 'the budget was spent first').toBe(false);
+    }, 40_000);
+  });
+
+  describe('the spill: the whole print stays under 10,000 characters', () => {
+    const CONST = (name: string): string => new RegExp(`^ *${name}=.*$`, 'm').exec(HOOK_TEXT)?.[0] ?? '';
+    const EMIT = /^_hook_emit_context\(\) \{[\s\S]*?^\}/m.exec(HOOK_TEXT)?.[0] ?? '';
+    /** The emitter alone, with the hook's own constants and five slots of the given lengths (standing, compact, roster, anchor, state). */
+    const emit = (n: [number, number, number, number, number]): { all: string; ws: string } => {
+      const names = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'ANCHOR_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS', 'WORK_STATE_CUT_LINE'];
+      const decl = names.map((x) => CONST(x)).join('\n');
+      const r = spawnSync('bash', ['-c', `${decl}\n${EMIT}\n_hook_emit_context "$S" "$C" "$R" "$A" "$W"`], {
+        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(n[0]), C: 'c'.repeat(n[1]), R: 'r'.repeat(n[2]), A: 'a'.repeat(n[3]), W: `ccrc-work-state: ${'w'.repeat(Math.max(0, n[4] - 17))}` },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const all = ctx(r.stdout.trim());
+      return { all, ws: all.split('\n').filter((l) => l.startsWith('ccrc-work-state: ')).join('\n') };
+    };
+    it('every other slot at its ceiling (9951 characters): the slot prints nothing', () => {
+      const { all, ws } = emit([5000, 5000, 5000, 5000, 5000]);
+      expect(ws).toBe('');
+      expect(all.length).toBe(9951);
+    });
+    it('small slots, a 5000-character text: exactly 2048 characters, ending with the cut line', () => {
+      const { all, ws } = emit([100, 0, 0, 0, 5000]);
+      expect(ws.length).toBe(2048);
+      expect(ws.endsWith(WORK_STATE_CUT_LINE)).toBe(true);
+      expect(all.length).toBeLessThan(10_000);
+    });
+    it('a text that fits prints whole with no cut line', () => {
+      const { all, ws } = emit([100, 0, 0, 100, 500]);
+      expect(ws.length).toBe(500);
+      expect(ws).not.toContain('cut to fit');
+      expect(all.startsWith('a'.repeat(100) + '\nccrc-work-state: ')).toBe(true);
+    });
+    it('the minimum: 255 characters of room prints nothing, 256 prints a slot of exactly 256', () => {
+      expect(emit([5000, 5000, 2048, 1292, 3000]).ws).toBe('');
+      const { all, ws } = emit([5000, 5000, 2048, 1291, 3000]);
+      expect(ws.length).toBe(256);
+      expect(ws.endsWith(WORK_STATE_CUT_LINE)).toBe(true);
+      expect(all.length).toBeLessThan(10_000);
+    });
+  });
 });
 
