@@ -896,6 +896,17 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
   });
 
+  it('a classic sibling refused because the cut came before it: its listed import still reads the cap\'s word, never module-depth', async () => {
+    // LIB-1 fix round 2: Chart.js's text alone fills the cap, so the cut is set before the sibling is reached and the
+    // sibling itself is refused. The cut must come from a listed text: a sibling over the asset budget is cut at plan time.
+    const html = `<!doctype html><html><head><script src="${CHART}"></script><script src="./app.js"></script></head><body></body></html>`;
+    const r = await listedRun(html, { files: SIBLING, texts: { ...TEXTS, 'dist/chart.umd.min.js': 'x'.repeat(MOCKUP_MAX_SRCDOC_CHARS) } });
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+  });
+
   it('a listed module named by the page\'s own map entry is charged: with too little room left it is cut, and the page fits', async () => {
     // LIB-1 fix round 1 (F2): the entry's rewrite is the only place that module's data: URL joins the running total.
     const html = `<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`;

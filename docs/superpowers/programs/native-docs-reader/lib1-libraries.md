@@ -147,6 +147,7 @@ each. See the departures below for why the coordinator's runner was not used.
 | FR1 F2 | a page map entry's listed module charged nothing | 1 of 66 load cases (a listed module named by the page's own map entry is charged: it stayed `listed` with the cap left too small) |
 | FR1 F6 | the build's Mermaid entry not written when the page's map holds that key (two forms: in the map's writing loop, and the review's, in the entry writer) | 1 of 66 load cases each ("the build's entry wins") |
 | FR1 F3 | the delaunator entry removed from the notices; and, alone, one byte of d3-geo's text changed | 1 of 7 library cases each ("bundled code": "one entry names it"; "its entry holds LICENSE as installed") |
+| FR2 | the branch of `keysBelow` that lists a refused classic script file's listed rows removed | 1 of 67 load cases (a classic file refused because the cut came before it: its listed import read `unsupported` `module-depth`, not `skipped` `over-budget`) |
 
 LIB-M7, LIB-M8 and LIB-M15 change `frameCap.ts`, which this wave does not build. The cap's value is unchanged here, by the
 coordinator's ruling (departure 14).
@@ -310,12 +311,21 @@ The code scanner then found one more on fix round 1's head: the bundled-licence 
 when it built the header's pattern (incomplete sanitization). The version now goes through the same full escape as the
 package name, written once in that file; the case and both notices mutants measured as before.
 
+**Fix round 2.** The branch that gives a refused classic script file's listed imports the cap's word runs only when the file
+itself is refused, which no case reached. A new load case does: Chart.js's text alone fills the cap, so the cut is set
+before the classic file is reached, and its three.js import reads `skipped` `over-budget`. The cut comes from a listed text,
+because a file over the asset budget is cut at plan time and never reaches admission (mutant FR2).
+
 ### Open item for a later wave
 
 A literal dynamic `import()` of a **bare** name that the page's map resolves through a prefix (`import('three/addons/…')`)
 is not written in. As before this wave, a bare dynamic import is left to the page's own map at run time, and that map still
 holds the CDN prefix, so the frame's policy refuses it. Pages import an addon statically, or by its address, to get the
 console's copy.
+
+The shipped D3 file holds d3-array's adapted quickselect, whose upstream comment names another holder under the ISC
+licence. The minifier drops that comment and d3-array's own licence file does not carry it, so the notices do not either
+(ticketed by the coordinator in fix round 2; the notices file is unchanged in this round).
 
 ## Deviations found
 
