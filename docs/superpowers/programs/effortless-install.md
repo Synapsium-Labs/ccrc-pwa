@@ -6,6 +6,8 @@ Plan: written by wave 1 under `docs/superpowers/plans/` (recorded here once it e
 Coordinator: `ccrc-pwa-installation-and-speed` (workspace-resident, branch `ws/installation-and-speed`)
 Home project: `ccrc-pwa`
 Ledger branch: `ledger/effortless-install`
+Deviation block: D-9446 to D-9455, issued by the allocator on 2026-12-05 for this programme's plans. A plan defines a
+number from this block when it records a deviation; a wave that needs more asks the coordinator, never the allocator.
 
 ## Goals and definition of done
 
@@ -29,7 +31,7 @@ Definition of done (spec §5, copied verbatim in meaning):
 
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
-| 1 | Implementation plan: split the spec into build waves, with interfaces, files and tests per wave; no code | — | opening 2026-12-05 | plan |
+| 1 | Implementation plan: split the spec into build waves, with interfaces, files and tests per wave; no code (run 5110, ticket `plan-1`) | — | dispatched 2026-12-05 | plan |
 
 ## Decisions & deviations
 
