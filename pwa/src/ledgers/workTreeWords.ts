@@ -9,12 +9,21 @@ import { carriedWords, joinWords } from './workMapWords';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** A progress bar's words and fill: "n/m (p%)", p rounded down so a bar never reads 100% short of done; "none yet" with no fill
- *  when there is nothing to count. `full` is the success tone's switch. */
+/** A share in whole percent, rounded down so it never reads 100 short of done, and computed on n × 100 so a whole share stays
+ *  whole (29 of 100 is 29, where 0.29 × 100 floors to 28); null with nothing to count. The one rounding of every progress figure:
+ *  the bars here and the overview card's goal rows (desktop polish wave 233). */
+export function percentDown(n: number, m: number): number | null {
+  if (m <= 0) return null;
+  return Math.floor((Math.min(m, Math.max(0, n)) * 100) / m);
+}
+
+/** A progress bar's words and fill: "n/m (p%)", p by `percentDown`; "none yet" with no fill when there is nothing to count.
+ *  `full` is the success tone's switch. */
 export function barWords(n: number, m: number): { text: string; fill: number; full: boolean } {
-  if (m <= 0) return { text: 'none yet', fill: 0, full: false };
+  const p = percentDown(n, m);
+  if (p === null) return { text: 'none yet', fill: 0, full: false };
   const fill = Math.min(1, Math.max(0, n / m));
-  return { text: `${n}/${m} (${Math.floor(fill * 100)}%)`, fill, full: n >= m };
+  return { text: `${n}/${m} (${p}%)`, fill, full: n >= m };
 }
 export const TICKETS_WORD = 'Tickets';
 export const CHECKPOINTS_MET_WORD = 'Checkpoints met';

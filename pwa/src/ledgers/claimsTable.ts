@@ -1,5 +1,6 @@
 // The Claims panel's deciders (desktop polish wave 235; spec 2026-12-03 §4; plan 2026-12-05 §4). Ring L1: pure, no store, no
-// component, no clock of its own (the caller passes `now`).
+// component, no clock of its own (the caller passes `now`). Named `claimsTable.ts`, not after the panel: `ClaimsPanel.tsx` beside
+// it would be the same file on a case-insensitive disk.
 //
 // WHICH CLAIMS BELONG. The panel reads `GET /api/claims?project=<p>` once per project of this programme's runs; each answer is the
 // project's live rows plus `recentlyLapsed`. A row belongs when its `runId` is one of this programme's runs (live, or closed and
@@ -55,7 +56,8 @@ export function readClaimsAnswers(raw: unknown): ClaimsListAnswer[] | null {
 export interface ProgrammeClaim {
   readonly claim: ClaimSummary;
   readonly word: DrawnClaimWord;
-  readonly lease: string;
+  /** `claimLease`'s words: when the claim expires, or how it ended. */
+  readonly expiry: string;
   readonly breakable: boolean;
 }
 
@@ -71,7 +73,7 @@ export function programmeClaimsOf(
     }
   }
   const rows = [...byId.values()].map((claim) => ({
-    claim, word: claimWord(claim, now), lease: claimLease(claim, now), breakable: breakable(claim, now),
+    claim, word: claimWord(claim, now), expiry: claimLease(claim, now), breakable: breakable(claim, now),
   }));
   return rows.sort((a, b) => Number(b.word === 'active') - Number(a.word === 'active') || b.claim.id - a.claim.id);
 }

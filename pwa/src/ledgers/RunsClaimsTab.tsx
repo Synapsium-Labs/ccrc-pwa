@@ -1,7 +1,7 @@
 // The programme screen's Runs & claims tab (desktop polish wave 235; spec 2026-12-03 §4; plan 2026-12-05). Ring L4: it mounts the
 // tab's reads only while the tab is shown (the screen draws it only then) and composes the Runs panel, the Claims panel and, at
 // its foot, the screen's Stored secrets section (its `children`). It decides nothing: the order, the facts and the claims that
-// belong are `runsTable.ts`' and `claimsPanel.ts`'.
+// belong are `runsTable.ts`' and `claimsTable.ts`'.
 //
 // MAIL IS NOT HERE. The coordinator moved the Mail panel and its read to a wave of its own (plan §5 and §10); this tab draws no
 // Mail panel and no placeholder for it.
@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useNow } from '@overlord/ui';
 import type { FleetSession, RunHit } from '../../../shared/api';
 import { ClaimsPanel, type BreakClaim, type ClaimsView } from './ClaimsPanel';
-import { programmeClaimsOf } from './claimsPanel';
+import { programmeClaimsOf } from './claimsTable';
 import type { ProgrammeRunsView } from './ProgrammeRuns';
 import { RunsPanel } from './RunsPanel';
 import { ticketsByRun } from './runsTable';

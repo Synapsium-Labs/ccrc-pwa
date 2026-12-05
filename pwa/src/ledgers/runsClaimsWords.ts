@@ -11,7 +11,7 @@ export const RUN_COLUMNS = {
   run: 'Run', ticket: 'Ticket', project: 'Project', state: 'State', tip: 'Tip and branch', suite: 'Suite',
   rounds: 'Review rounds', items: 'Items', last: 'Last activity',
 } as const;
-export const CLAIM_COLUMNS = { claim: 'Claim', paths: 'Paths', run: 'Run', holder: 'Holder', lease: 'Lease' } as const;
+export const CLAIM_COLUMNS = { claim: 'Claim', paths: 'Paths', run: 'Run', holder: 'Holder', expiry: 'Lease' } as const;
 
 export const NO_RUN_OPEN = 'No run is open.';
 export const NO_CLAIMS = "No claims for this programme's runs.";

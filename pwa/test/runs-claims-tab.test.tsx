@@ -9,7 +9,7 @@ import { createApi, type RunSignalsAnswer } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
 import { clearAuthLost } from '../src/lib/auth';
 import { ClaimsPanel } from '../src/ledgers/ClaimsPanel';
-import { programmeClaimsOf } from '../src/ledgers/claimsPanel';
+import { programmeClaimsOf } from '../src/ledgers/claimsTable';
 import type { ClosedRead, ProgrammeRunsView } from '../src/ledgers/ProgrammeRuns';
 import { RunsClaimsTab } from '../src/ledgers/RunsClaimsTab';
 import { RunsPanel, type RunsPanelProps } from '../src/ledgers/RunsPanel';

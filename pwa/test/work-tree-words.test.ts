@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILTER_WORDS, STORED_DONE_WHEN_NOTE, barWords, doneWhenHeading, epicCarriedWords, epicFigures, exactWhen, metAgoWords,
-  phaseEpicsWords, pillWords, projectsWords, syncWords, wavesWords,
+  percentDown, phaseEpicsWords, pillWords, projectsWords, syncWords, wavesWords,
 } from '../src/ledgers/workTreeWords';
 
 describe('the bars', () => {
@@ -16,6 +16,19 @@ describe('the bars', () => {
 
   it('with nothing to count it reads none yet and draws no fill', () => {
     expect(barWords(0, 0)).toEqual({ text: 'none yet', fill: 0, full: false });
+  });
+
+  it('one rounding, percentDown: whole percent, rounded down, a whole share exact, null with nothing to count', () => {
+    expect(percentDown(17, 22)).toBe(77);
+    expect(percentDown(199, 200)).toBe(99);
+    expect(percentDown(29, 100)).toBe(29);
+    expect(percentDown(5, 5)).toBe(100);
+    expect(percentDown(0, 7)).toBe(0);
+    expect(percentDown(6, 5)).toBe(100);
+    expect(percentDown(-1, 5)).toBe(0);
+    expect(percentDown(0, 0)).toBeNull();
+    expect(percentDown(3, -1)).toBeNull();
+    expect(barWords(29, 100).text).toBe('29/100 (29%)');
   });
 
   it('the definition of done heading counts the proved items', () => {

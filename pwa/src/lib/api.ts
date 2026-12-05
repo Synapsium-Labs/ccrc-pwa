@@ -1080,7 +1080,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       getJson<{ claims: ClaimSummary[] }>(
         opts?.all === true ? '/api/claims?all=1' : '/api/claims'),
     /** `GET /api/claims?project=` (desktop polish wave 235): one project's live claims plus `recentlyLapsed` (D-8392), the
-     *  programme screen's Claims panel's read. Read raw: `claimsPanel.ts#programmeClaimsOf` reads the answer. */
+     *  programme screen's Claims panel's read. Read raw: `claimsTable.ts#programmeClaimsOf` reads the answer. */
     projectClaims: (project: string, opts?: ReadOpts): Promise<ClaimsListAnswer> =>
       getJson<ClaimsListAnswer>(`/api/claims?project=${encodeURIComponent(project)}`, opts),
     /** `POST /api/claims/:id/break` (Build 9 D12, D16): the operator's break door, one of the four ungated operator doors

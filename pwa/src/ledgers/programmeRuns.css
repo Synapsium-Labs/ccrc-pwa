@@ -67,6 +67,6 @@
 .prc-claim-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .prc-claims .prc-path { font-weight: var(--weight-medium); }
 .prc-claims .prc-project,
-.prc-claims .prc-lease,
+.prc-claims .prc-expiry,
 .prc-claims .prc-intent { color: var(--ink-secondary); overflow-wrap: anywhere; }
 .prc-claims .prc-break { margin-inline-start: auto; }

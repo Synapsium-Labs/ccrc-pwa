@@ -12,7 +12,7 @@ import type { CheckpointState, EpicState, WorkStatus } from '../../../shared/pla
 export const TONES = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
 export type Tone = (typeof TONES)[number];
 
-/** A claim's word as the Runs & claims tab draws it (`claimsPanel.ts#claimWord`): the wire's `live` reads `active`. */
+/** A claim's word as the Runs & claims tab draws it (`claimsTable.ts#claimWord`): the wire's `live` reads `active`. */
 export type ClaimWord = 'active' | 'lapsed' | 'released' | 'broken';
 type StateWord = WorkStatus | EpicState | CheckpointState | RunState | 'stuck' | 'carried' | ClaimWord;
 export const STATE_TONE: Readonly<Record<StateWord, Tone>> = {

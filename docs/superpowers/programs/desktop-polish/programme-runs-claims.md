@@ -20,7 +20,7 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
   rows reach the end of what is held.
 - **Suites**: one signals read per drawn work run, at most four in flight, Finished rows read only once drawn; Refresh reads
   them all again.
-- **Claims** (`ClaimsPanel.tsx`, deciders in `claimsPanel.ts`): one `GET /api/claims?project=` per distinct project of the
+- **Claims** (`ClaimsPanel.tsx`, deciders in `claimsTable.ts`): one `GET /api/claims?project=` per distinct project of the
   programme's runs, live and closed, polled every 30 s; the rows whose run is one of this programme's, active first. Break
   opens a confirmation naming the holder, the first path and the run, calls the break door once, and re-reads after a
   success or a refusal; each refusal is one sentence (`BREAK_REFUSAL_TEXT`), the network failure and an unknown word
@@ -61,6 +61,21 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
 - The contrast suite caught the new stylesheet missing from its audited list and three of its ink rules naming no ground;
   the sheet is listed and the rules now sit under the panel that sets the ground.
 - One typecheck run and one browser run were killed by the test slice's memory cap and were re-run alone, clean.
+- **The first fast run was red**, on four guards the local runs had not included, each a real miss and fixed in the next
+  push:
+  - The claims deciders' file, `claimsPanel.ts`, and the panel, `ClaimsPanel.tsx`, are one file on a case-insensitive
+    disk. The deciders are now `claimsTable.ts`, beside `runsTable.ts`.
+  - The new browser file served the shared build without the `dist = sharedDist()` line the build guard reads. It now
+    has it.
+  - The delegation census found `lease` in four new PWA files: the claim row's field, its column key and its class.
+    That is a claim's lease, not the delegation broker's, so they are renamed to `expiry`; the column still reads
+    "Lease".
+  - The hibernation census still counted the abandon sheet's coordinator read in `ProgrammeRuns.tsx`, but the read
+    moved into `RunsPanel.tsx` with the Runs table. The census row is split in two.
+- **The Work map bars take the overview card's rounding** (a peer's packet, desktop polish wave 233): `percentDown(n, m)`
+  floors `n × 100 / m`. The old code took `n / m × 100`, which drew the bar for 29 of 100 as 28%, because 0.29 × 100 is
+  28.999…. The new case was red before the fix, because `percentDown` did not exist yet. The 28% bar was measured on main
+  by the peer who sent the packet, not on this branch.
 
 ## For the ledger
 

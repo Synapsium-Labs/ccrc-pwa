@@ -2,7 +2,7 @@
 // programme, their order, the word each is drawn with, its lease words, and whether Break is offered.
 import { describe, expect, it } from 'vitest';
 import type { ClaimSummary, ClaimsListAnswer } from '../../shared/api';
-import { breakable, claimLease, claimWord, programmeClaimsOf, readClaimsAnswers } from '../src/ledgers/claimsPanel';
+import { breakable, claimLease, claimWord, programmeClaimsOf, readClaimsAnswers } from '../src/ledgers/claimsTable';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -80,7 +80,7 @@ describe('programmeClaimsOf', () => {
     ], runs, NOW);
     expect(rows.map((r) => [r.claim.id, r.word])).toEqual([[8, 'active'], [7, 'active'], [9, 'lapsed'], [6, 'lapsed'], [3, 'lapsed']]);
     expect(rows.map((r) => r.breakable)).toEqual([true, true, false, false, false]);
-    expect(rows[0]!.lease).toBe('expires in 12m');
+    expect(rows[0]!.expiry).toBe('expires in 12m');
   });
 
   it('answers nothing for a programme with no runs, and tolerates an answer with no recentlyLapsed', () => {

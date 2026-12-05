@@ -1,5 +1,5 @@
 // The Runs & claims tab's Claims panel (desktop polish wave 235; spec 2026-12-03 §4; plan 2026-12-05 §4). Ring L4: it draws what
-// `claimsPanel.ts` decided, with its words from `runsClaimsWords.ts`, and owns the Break confirmation.
+// `claimsTable.ts` decided, with its words from `runsClaimsWords.ts`, and owns the Break confirmation.
 //
 // BREAK. An active claim's Break opens a confirmation that names the claim, its holder, its first path (and how many more) and its
 // run. Break there calls the operator's break door once (`api.breakClaim`); on success the panel re-reads and the row reads
@@ -12,7 +12,7 @@ import { api } from '../lib/api';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { inAppClick } from '../fleet/settingsText';
 import { runPath, sessionPath } from '../lib/routes';
-import type { ProgrammeClaim } from './claimsPanel';
+import type { ProgrammeClaim } from './claimsTable';
 import { SheetActions } from './ProgrammeHeader';
 import { FailedLine } from './RunsPanel';
 import {
@@ -83,12 +83,12 @@ export function ClaimsPanel({ claims, sessionIds, onReload, call = breakClaim }:
             ? <p className="pv-none">{NO_CLAIMS}</p>
             : (
               <ul className="prc-claim-list">
-                {claims.map(({ claim, word, lease, breakable }) => (
+                {claims.map(({ claim, word, expiry, breakable }) => (
                   <li key={claim.id} className="prc-claim" data-claim={claim.id} data-word={word}>
                     <span className="prc-claim-head">
                       <span className="prc-claim-id">{`#${claim.id}`}</span>
                       <span className="pw-pill" data-tone={toneOf(word)}>{word}</span>
-                      <span className="prc-lease"><span className="sr-only">{`${CLAIM_COLUMNS.lease}: `}</span>{lease}</span>
+                      <span className="prc-expiry"><span className="sr-only">{`${CLAIM_COLUMNS.expiry}: `}</span>{expiry}</span>
                     </span>
                     <span className="prc-claim-paths">
                       <span className="sr-only">{`${CLAIM_COLUMNS.paths}: `}</span>
