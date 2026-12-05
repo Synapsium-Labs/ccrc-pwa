@@ -175,6 +175,28 @@ Eleven new cases failed first on the actual stored rows. The final slice passed 
 research mutation sets passed. The first mutation pass found that whole-URL normalization hid the loss of the host-only
 strip; an exact whole-host assertion now pins that check. No new test file or full-suite run.
 
+## Fix round 5 — fail closed on unsafe tokens
+
+The storage rule no longer scans for URL schemes or asks whether a prose candidate parses. It checks NFKC spellings with
+NUL and default-ignorable code points stripped, then checks whitespace- and punctuation-delimited tokens. A colon before an
+at sign is enough to mask a token; if the markers straddle punctuation within one whitespace run, that whole run is unsafe.
+Both rules also read percent-decoded spellings. A token is replaced if decoding fails, if the fourth decode still leaves an
+escape, or if any inspected spelling matches the shared masker or the userinfo rule. A plain numeric percentage is not an
+escape attempt. Safe tokens retain their original spelling; normalized and decoded forms are never written.
+
+Ask text, field names, choices and seeds all use this rule. The shared masker also reads the original and the normalized
+spelling; if independent rewrites might hide each other's match, storage still masks the whole field. Seeds keep their
+URL-only storage checks, and the URL and address verdicts themselves are unchanged. The shadow answer, egress-row decision,
+atomic ledger scope and no-network path are unchanged.
+
+B1–B7 and the compatibility-fold cases failed on real stored rows before the fix. A separate red-first case pins userinfo
+whose decoded markers straddle a quote. The stored-row tests also check the decoding bound on both sides, a plain percentage,
+untouched surrounding prose and options, and the shared strip at a byte-order mark. The scoped slice passed 130 tests across
+five files; all five selected research mutation sets passed. No new test file or full-suite run.
+
+**Carry for `w2r-masker-glued` (N1):** the shared credential matcher still needs a token boundary to recognize a registered
+value. A value joined directly to other letters or digits can survive; this round does not change the shared matcher.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held

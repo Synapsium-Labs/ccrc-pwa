@@ -403,14 +403,14 @@ describe('the shadow ask through the server composition', () => {
   const encoded = `%66${registered.slice(1)}`;
   const split = (separator: string) => `${registered.slice(0, 12)}${separator}${registered.slice(12)}`;
   it.each([
-    ['userinfo without slashes in the ask', 'ask', 'See https:reader:opaque-url-unit@docs.example.org/x before answering.'],
-    ['userinfo with one slash in an option', 'option', 'See https:/reader:opaque-url-unit@docs.example.org/x'],
-    ['userinfo with backslashes in an option', 'option', String.raw`See https:\\reader:opaque-url-unit@docs.example.org/x`],
-    ['an encoded registered value in a URL in the ask', 'ask', `See https://docs.example.org/${encoded} before answering.`],
-    ['a bare encoded registered value in an option beside an unrelated percent', 'option', `100% complete: ${encoded}`],
-    ['a NUL splitting a registered value in the ask', 'ask', `Check ${split('\u0000')}`],
-    ['an ignorable splitting a decoded registered value in an option', 'option', `Check ${split('%E2%80%8B')}`],
-  ] as const)('masks %s in the stored row', async (_label, location, text) => {
+    ['userinfo without slashes in the ask', 'ask', 'See https:reader:opaque-url-unit@docs.example.org/x before answering.', 'See [REDACTED] before answering.'],
+    ['userinfo with one slash in an option', 'option', 'See https:/reader:opaque-url-unit@docs.example.org/x', 'See [REDACTED]'],
+    ['userinfo with backslashes in an option', 'option', String.raw`See https:\\reader:opaque-url-unit@docs.example.org/x`, 'See [REDACTED]'],
+    ['an encoded registered value in a URL in the ask', 'ask', `See https://docs.example.org/${encoded} before answering.`, 'See [REDACTED] before answering.'],
+    ['a bare encoded registered value in an option beside an unrelated percent', 'option', `100% complete: ${encoded}`, '100% complete: [REDACTED]'],
+    ['a NUL splitting a registered value in the ask', 'ask', `Check ${split('\u0000')}`, 'Check [REDACTED]'],
+    ['an ignorable splitting a decoded registered value in an option', 'option', `Check ${split('%E2%80%8B')}`, 'Check [REDACTED]'],
+  ] as const)('masks %s in the stored row', async (_label, location, text, stored) => {
     const r = await rig({ composed: true, registeredSecret: registered });
     const question = location === 'ask' ? { ...QUESTION, ask: text }
       : { ...QUESTION, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] };
@@ -418,8 +418,8 @@ describe('the shadow ask through the server composition', () => {
     expect(res.statusCode, res.body).toBe(200);
     const row = r.questions()[0]!;
     expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
-    if (location === 'ask') expect(row.ask).toBe('[REDACTED]');
-    else expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'Keep this option'] }]);
+    if (location === 'ask') expect(row.ask).toBe(stored);
+    else expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: [stored, 'Keep this option'] }]);
     expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
   });
 
@@ -436,6 +436,44 @@ describe('the shadow ask through the server composition', () => {
     expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
     expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
     expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'seed', seed: { index: 0, reason } });
+  });
+
+  it.each([
+    ['B1: non-HTTP and opaque schemes', 'ask', 'See ftp:reader:fixture-pw@docs.example.org and demo:reader:fixture-pw@docs.example.org now.', 'See [REDACTED] and [REDACTED] now.'],
+    ['B2: quotes inside userinfo', 'option', `See https://reader:fixture'pw@docs.example.org and https://reader:fixture"pw@docs.example.org`, 'See [REDACTED] and [REDACTED]'],
+    ['decoded markers across a quote', 'ask', "See demo%3Areader%3Afixture'pw%40docs.example.org now.", 'See [REDACTED] now.'],
+    ['an ignorable byte-order mark between userinfo markers', 'ask', 'See demo:reader:fixture﻿pw@docs.example.org now.', 'See [REDACTED] now.'],
+    ['B3: bracketed userinfo without slashes', 'ask', 'See [https:reader:fixture-pw@docs.example.org],keep.', 'See [[REDACTED]],keep.'],
+    ['B4: malformed UTF-8 beside a valid escape', 'option', `See %ff${encoded},keep.`, 'See [REDACTED],keep.'],
+    ['B4: malformed hex escapes', 'ask', 'See %GG,keep.', 'See [REDACTED],keep.'],
+    ['B5: two decoding passes for a registered value', 'ask', `Check %25${encoded.slice(1)} now.`, 'Check [REDACTED] now.'],
+    ['B5: two decoding passes for userinfo', 'option', 'See https%253Areader:fixture-pw%2540docs.example.org', 'See [REDACTED]'],
+    ['B7: glued prefix and tab after a scheme', 'option', 'See 1.https://reader:fixture-pw@docs.example.org and http:\t//reader:fixture-pw@docs.example.org', 'See [REDACTED] and http:\t[REDACTED]'],
+    ['the decoding bound, with a safe token at the bound', 'ask', 'See %25252541 and %2525252541 now.', 'See %25252541 and [REDACTED] now.'],
+    ['N2: full-width registered text', 'option', 'Check ｆixturecredentialonlyunit', 'Check [REDACTED]'],
+  ] as const)('stores only the masked tokens for %s', async (_label, location, text, stored) => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const question = location === 'ask' ? { ...QUESTION, ask: text }
+      : { ...QUESTION, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] };
+    const res = await ask(r, question);
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    if (location === 'ask') expect(row.ask).toBe(stored);
+    else expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: [stored, 'Keep this option'] }]);
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+  });
+
+  it.each([
+    ['B6: nested userinfo', 'https://docs.example.org/?next=http:reader:fixture-pw@example.org'],
+    ['N2: a full-width value in a seed path', 'https://docs.example.org/ｆixturecredentialonlyunit'],
+  ])('masks the stored seed for %s', async (_label, seed) => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const res = await ask(r, { ...QUESTION, seeds: [seed] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
   });
 
   it('runs field names through the storage masker and leaves ordinary prose alone', async () => {

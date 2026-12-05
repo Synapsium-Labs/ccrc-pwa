@@ -17,7 +17,7 @@ import {
   type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
 } from '../../../shared/research.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
-import { seedNeedsMask, textNeedsWholeMask } from './researchFetchTarget.js';
+import { maskStorageTokens, seedNeedsMask } from './researchFetchTarget.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
@@ -72,8 +72,14 @@ export type ShadowAskVerdict =
 
 const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => {
   const changes = (text: string): boolean => mask(text) !== text;
-  const storeText = (text: string, kind: 'text' | 'seed' = 'text'): string =>
-    ((kind === 'seed' && seedNeedsMask(text, changes)) || textNeedsWholeMask(text, changes)) ? EGRESS_MASK : mask(text);
+  const storeText = (text: string, kind: 'text' | 'seed' = 'text'): string => {
+    if (kind === 'seed' && seedNeedsMask(text, changes)) return EGRESS_MASK;
+    const tokens = maskStorageTokens(text, changes);
+    const inherited = mask(text);
+    if (tokens === text) return inherited;
+    // As with the two inherited masks, two rewrites can erase each other's boundaries.
+    return inherited === text ? tokens : EGRESS_MASK;
+  };
   return {
     ask: storeText(q.ask),
     fields: q.fields.map(({ name, type, options }) => ({
