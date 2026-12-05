@@ -293,7 +293,7 @@ export const NOT_BINDING_SITES: readonly NotBindingSite[] = [
     why: "the start lane's fold (`autoStartRecordOf`, Overlord §3.2.1): the last start report's session against the lane row's own attempt, so only the lane's own failed start counts; the row's column and a start report, no run is read" },
   { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId !== liveSessionId',
     why: "the start lane's went-live observation (`autoStartRecordOf`, D-9312): the designation's bound session against the lane row's last seen live session; the two designation-fact columns, no run is read" },
-  { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId === own',
+  { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId === was.attemptId',
     why: "the same observation clears a stop only when the new live binding is the lane's own attempt (`autoStartRecordOf`, C86): the designation's bound session against the lane row's attempt, no run is read" },
   { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId === liveSessionId',
     why: "the start lane's early death (`autoStartRecordOf`, C86, review 4891 F3): the designation's bound session against the lane row's last seen live session, so only that body's death counts; the two designation-fact columns, no run is read" },

@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { autoStartCounts, autoStartNextTryOf, autoStartRecordOf, type AutoStartCountsRow, type AutoStartVerdict } from '../src/coord/overlordAutoStart.js';
 import type { AutoStartRowSeen } from '../src/coord/overlordConsent.js';
-import type { AttemptOutcome } from '../../shared/overlord-designation.js';
+import { ATTEMPT_OUTCOMES, type AttemptOutcome } from '../../shared/overlord-designation.js';
 import {
   AUTOSTART_BACKOFF_FIRST_MS, AUTOSTART_BACKOFF_SECOND_MS, AUTOSTART_LIVE_CLEARS_MS, AUTOSTART_WINDOW_MS,
 } from '../../shared/overlord-autostart.js';
@@ -157,6 +157,14 @@ describe('autoStartRecordOf: the attempt (C86)', () => {
     const retired = autoStartRecordOf(seen({ attemptId: 'a1' }), VERDICT, { ...FACTS, lastAttempt: attempt('a1', NOW, 'retired') });
     expect(retired?.counts.failedStarts ?? []).toEqual([]);
     expect(retired?.counts.backoffCount ?? 0).toBe(0);
+  });
+
+  it('`consent-off` is an attempt outcome (go-live failed a lane attempt, auto-start PR 3), and it folds nothing: it counts nowhere (C83)', () => {
+    expect(ATTEMPT_OUTCOMES).toContain('consent-off');
+    const next = autoStartRecordOf(seen({ attemptId: 'a1' }), VERDICT, { ...FACTS, lastAttempt: attempt('a1', NOW, 'consent-off' as AttemptOutcome) });
+    expect(next?.counts.failedStarts ?? []).toEqual([]);
+    expect(next?.counts.backoffCount ?? 0).toBe(0);
+    expect(next?.counts.nextTryAt ?? null).toBeNull();
   });
 
   it.each(['overlord-sandbox-unmet', 'create-failed', 'deadline-passed', 'authority-unrecorded'] as const)('%s is a failing outcome', (outcome) => {

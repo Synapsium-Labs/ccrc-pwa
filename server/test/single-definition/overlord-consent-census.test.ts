@@ -2,11 +2,12 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Task 14). Four censuses over `server/src`, each with a CONTROL
 // that plants a violation and sees it:
 //   (a) the consent actor is minted only by the consent adapter (`auth/attributionIdentity.ts`): its mark and its lane's subject
-//       are spelled nowhere else, and no file under `server/src` calls the identity port's `consent()` yet (auto-start PR 3 adds
-//       the one caller, the start lane's actor, and this census names it then);
+//       are spelled nowhere else, and one file under `server/src` calls the identity port's `consent()`: the start lane's pass
+//       (`coord/overlordStartPass.ts`, auto-start PR 3 Task 8), which acts under the actor it mints;
 //   (b) the consent's writers (`setConsent`, `requestTryAgain`, `applyConsentRestoreInTx`) and the start lane's
-//       (`recordLaneBoot`, `armLaneUnderConsent…`) are called only from their own store, the `CoordStore` facade that wraps
-//       them, and the one composer each (the Overlord door module, Confirm the restore, the boot);
+//       (`recordLaneBoot`, `armLaneUnderConsent…`, `liftStops…`) are called only from their own store, the `CoordStore` facade
+//       that wraps them, and the one composer each (the Overlord door module, Confirm the restore, the boot, the start lane's
+//       pass);
 //   (c) every handler in the Overlord door module that calls a consent writer asks the account gate first, none of those
 //       routes is in the gate's EXEMPT table, and the module never reads the box token: no box-token route and no
 //       session-callable route writes the consent or starts the lane;
@@ -29,6 +30,7 @@ afterAll(() => removeTmpFixtures());
 const SERVER_SRC = ALL.map(rel).filter((f) => f.startsWith('server/src/'));
 const ADAPTER = 'server/src/auth/attributionIdentity.ts';
 const DOORS = 'server/src/coord/overlordRoutes.ts';
+const PASS = 'server/src/coord/overlordStartPass.ts';
 
 // ── (a) the actor's one minter ────────────────────────────────────────────────────────────────────────────────────────────
 const MARK = /\bCONSENT_MINTED\b|\bCONSENT_LANE\b|['"`]overlord-start['"`]/;
@@ -45,8 +47,9 @@ describe('(a) the consent actor is minted only by the consent adapter', () => {
     expect(holders).toEqual([ADAPTER]);
   });
 
-  it('no file under server/src calls the identity port\'s consent() (PR 3 adds the start lane\'s one call)', () => {
-    expect(SERVER_SRC.filter((f) => identityConsentCalls(parsedFile(f)) > 0)).toEqual([]);
+  it('one file under server/src calls the identity port\'s consent(), once: the start lane\'s pass (PR 3, Task 8)', () => {
+    const callers = Object.fromEntries(SERVER_SRC.flatMap((f) => { const n = identityConsentCalls(parsedFile(f)); return n > 0 ? [[f, n] as const] : []; }));
+    expect(callers).toEqual({ [PASS]: 1 });
   });
 
   it('CONTROL: a planted mint and a planted call are seen; a comment or the board\'s reader is not', () => {
@@ -62,11 +65,13 @@ describe('(a) the consent actor is minted only by the consent adapter', () => {
 
 // ── (b) the writers' callers ──────────────────────────────────────────────────────────────────────────────────────────────
 const CONSENT_WRITERS = ['setConsent', 'requestTryAgain', 'applyConsentRestoreInTx'];
-const LANE_WRITERS = ['recordLaneBoot', 'armLaneUnderConsent', 'armLaneUnderConsentInTx'];
+const LANE_WRITERS = ['recordLaneBoot', 'armLaneUnderConsent', 'armLaneUnderConsentInTx', 'liftStops', 'liftStopsInTx'];
 const CONSENT_WRITER_HOMES = [
   'server/src/coord/overlordConsentStore.ts', 'server/src/coord/overlordRestoreState.ts', DOORS, 'server/src/coord/store.ts',
 ];
-const LANE_WRITER_HOMES = ['server/src/coord/overlordAutoStartStore.ts', 'server/src/coord/store.ts', 'server/src/index.ts'];
+/** The lane's writers' homes: its store, the facade, the boot (`recordLaneBoot`), the Overlord doors (Retire's lift, PR 3 Task 7)
+ *  and the start lane's pass (the arm under the consent, PR 3 Task 8). */
+const LANE_WRITER_HOMES = ['server/src/coord/overlordAutoStartStore.ts', 'server/src/coord/store.ts', 'server/src/index.ts', DOORS, PASS];
 /** Files that call (or define, as a method or a function) any of `names`. */
 const callers = (files: readonly string[], names: readonly string[], parse: (f: string) => ParsedFile): string[] =>
   files.filter((f) => {
@@ -80,7 +85,7 @@ describe('(b) the consent and the start lane each have their writers\' homes, an
     expect(callers(SERVER_SRC, CONSENT_WRITERS, parsedFile)).toEqual([...CONSENT_WRITER_HOMES].sort());
   });
 
-  it('the start lane\'s writers are named only in their store, the facade and the boot', () => {
+  it('the start lane\'s writers are named only in their store, the facade, the boot, the Overlord doors and the pass', () => {
     expect(callers(SERVER_SRC, LANE_WRITERS, parsedFile)).toEqual([...LANE_WRITER_HOMES].sort());
   });
 

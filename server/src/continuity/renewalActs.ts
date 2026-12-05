@@ -23,6 +23,7 @@
 // raised again until the generation degrades anew). A generation the item cannot be raised for (no claimed programme, a
 // role with none) is logged once per generation in this process.
 import type { CoordStore } from '../coord/store.js';
+import type { ItemReachOf } from '../coord/pushOutboxStore.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
 import { assembleCheckpoint, CHECKPOINT_RULINGS_MAX } from './checkpoint.js';
 import { genExpectOf, genViewOf, type GenRow } from './continuityStore.js';
@@ -79,17 +80,18 @@ export interface OverlordAttemptPort {
 /** The watcher's one port into the designation (designation B): the attempt port, and the write-set step bound as `beforeRenew`. */
 export type OverlordLanePort = OverlordAttemptPort & {
   beforeRenew(sessionId: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>;
-  /** The start lane's shadow pass (auto-start PR 2, Task 9; `coord/overlordStartPass.ts#startPassOf`): records what the lane would
-   *  do and acts on nothing. Absent: no pass (a test port, a server with no consent store wired). */
-  readonly startPass?: () => Promise<unknown>;
+  /** The start lane's pass (`coord/overlordStartPass.ts#startPassOf`; auto-start PR 2 Task 9 recorded only, PR 3 Task 8 acts): it
+   *  records the pass and starts, rebinds, restarts or arms under the start consent. `itemReach` is the watcher's item reach, so the
+   *  item its stop raises pushes once. Absent: no pass (a test port, a server with no consent store wired). */
+  readonly startPass?: (itemReach?: ItemReachOf) => Promise<unknown>;
 };
 
-/** Run the start lane's pass once a generations sweep, after the attempt action. A pass that throws is logged in one line and
- *  never thrown, so the sweep goes on. */
-export async function runOverlordStartPass(port: Pick<OverlordLanePort, 'startPass'>, log: (line: string) => void): Promise<void> {
+/** Run the start lane's pass once a generations sweep, after the attempt action, with the watcher's item reach. A pass that throws
+ *  is logged in one line and never thrown, so the sweep goes on. */
+export async function runOverlordStartPass(port: Pick<OverlordLanePort, 'startPass'>, log: (line: string) => void, itemReach?: ItemReachOf): Promise<void> {
   if (port.startPass === undefined) return;
   try {
-    await port.startPass();
+    await port.startPass(itemReach);
   } catch (e) {
     log(`ccrc-server: overlord start lane: the pass failed: ${e instanceof Error ? e.message : String(e)}`);
   }
