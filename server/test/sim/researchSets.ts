@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, SUFFIX_CASES,
+  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, STORAGE_SPELLING_CASES, SUFFIX_CASES,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
-  type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type SuffixTrapsModule,
+  type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import {
   MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
@@ -129,10 +129,27 @@ const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
   { id: 'RA-STOR-8 only the registered rewrite is kept when both masks change text', old: 'return masked === raw ? exact : EGRESS_MASK;', new: 'return exact;' },
   { id: 'RA-STOR-9 a malformed percent does not carry opacity across punctuation', old: 'earlierColon ||= opaque || firstColon !== -1;', new: 'earlierColon ||= firstColon !== -1;' },
   { id: 'RA-STOR-10 a folded span with delimiters can be masked as a single token',
-    old: "spellings.join('') !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))",
-    new: "spellings.join('') !== normalized" },
+    old: 'joined.trim() !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))',
+    new: 'joined.trim() !== normalized' },
+  { id: 'RA-STOR-11 an offset from the trimmed spelling is used in the untrimmed pieces',
+    old: 'mark(spellings, folded, joined.length - joined.trimStart().length)', new: 'mark(spellings, folded)' },
   { id: 'RA-STOR-5 a seed with literal whitespace is kept', ...drop('  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;') },
   { id: 'RA-STOR-6 the opaque path is not checked', old: " || (!isHttp(parts.url) && parts.decoded[0].includes('@'))", new: '' },
+]);
+
+const SPELLING_STEPS = String.raw`stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ')`;
+const STORAGE_SPELLING_SET = setOver<StorageSpellingModule>('shared/research.ts', STORAGE_SPELLING_CASES, [
+  { id: 'RA-SPELL-1 normalize, collapse, strip', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.normalize('NFKC').replace(/\p{White_Space}+/gu, ' '))` },
+  { id: 'RA-SPELL-2 strip, normalize, collapse', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text).normalize('NFKC').replace(/\p{White_Space}+/gu, ' ')` },
+  { id: 'RA-SPELL-3 strip, collapse, normalize', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text).replace(/\p{White_Space}+/gu, ' ').normalize('NFKC')` },
+  { id: 'RA-SPELL-4 collapse, normalize, strip', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ').normalize('NFKC'))` },
+  { id: 'RA-SPELL-5 collapse, strip, normalize', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ')).normalize('NFKC')` },
+  { id: 'RA-SPELL-6 lookup edges not trimmed', old: 'return trimEdges ? folded.trim() : folded;', new: 'return folded;' },
 ]);
 
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
@@ -375,6 +392,7 @@ export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
 ]);
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,
   [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,
   [`${RA}#researchShadowAskVerdict`]: SHADOW_ASK_SET as MutantSet<never>,

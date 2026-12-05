@@ -256,6 +256,19 @@ export const NAME_CASES: { name: string; run: (m: NamesModule) => void }[] = [
 
 // ── Shadow storage policy (RA-STOR) ──────────────────────────────────────────────────────────────────────────────────
 
+export interface StorageSpellingModule { storageSpelling: (text: string, trimEdges?: boolean) => string }
+export const STORAGE_SPELLING_CASES: { name: string; run: (m: StorageSpellingModule) => void }[] = [
+  { name: 'strip ignorables before joining whitespace', run: (m) => {
+    expect(m.storageSpelling('  shape ​ marker  ')).toBe('shape marker');
+  } },
+  { name: 'normalize before folding compatibility spaces', run: (m) => {
+    expect(m.storageSpelling('shape ¨marker')).toBe('shape ̈marker');
+  } },
+  { name: 'normalize before stripping characters that separated combining marks', run: (m) => {
+    expect(m.storageSpelling('shape e​́ marker')).toBe('shape é marker');
+  } },
+];
+
 export type StorageModule = Pick<typeof ResearchFetchTarget, 'maskStorageTokens' | 'seedNeedsMask'>;
 export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] = [
   { name: 'maskStorageTokens: a normalized match across runs is one field mask', run: (m) => {
@@ -288,6 +301,10 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
   { name: 'maskStorageTokens: a printable normalized match masks its original token', run: (m) => {
     const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
     expect(m.maskStorageTokens('Check ｆixture-value now.', () => false, spans)).toBe('Check [REDACTED] now.');
+  } },
+  { name: 'maskStorageTokens: a folded token uses original offsets after edge trim', run: (m) => {
+    const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
+    expect(m.maskStorageTokens('  Check ｆixture-value now.  ', () => false, spans)).toBe('  Check [REDACTED] now.  ');
   } },
   { name: 'maskStorageTokens: independent token and registered rewrites mask the whole field', run: (m) => {
     const input = 'Check café fixture-value now.';

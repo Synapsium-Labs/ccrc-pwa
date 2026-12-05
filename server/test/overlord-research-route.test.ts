@@ -111,6 +111,7 @@ interface RigOpts {
   words?: readonly string[]; operatorRung?: string; facts?: () => QuestionFacts; laneGate?: string | null; storeUp?: boolean;
   composed?: boolean;
   registeredSecret?: string;
+  operatorStorageValue?: string;
   storageLookups?: Pick<ShadowAskFacts, 'maskText' | 'registeredSpans'>;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
@@ -150,10 +151,15 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
         serverCapsSettled: async () => {},
       };
       let masker: SecretMasker | undefined;
-      if (o.registeredSecret !== undefined) {
+      if (o.registeredSecret !== undefined || o.operatorStorageValue !== undefined) {
         masker = new SecretMasker({ db: s.db, token: () => TOKEN });
         maskers.push(masker);
-        expect(masker.ingest({ gen: fingerprintGeneration(TOKEN), rows: [fingerprintRow(TOKEN, 'fixture-slot', o.registeredSecret)] })).toBe(true);
+        if (o.registeredSecret !== undefined) {
+          expect(masker.ingest({ gen: fingerprintGeneration(TOKEN), rows: [fingerprintRow(TOKEN, 'fixture-slot', o.registeredSecret)] })).toBe(true);
+        }
+        if (o.operatorStorageValue !== undefined) {
+          expect(masker.ingestSecret('operator-secret:prog-a:fixture-slot', o.operatorStorageValue)).toBe('not-one-run');
+        }
       }
       app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store, masker }, undefined, watcher as FleetWatcher);
     } finally { gateFactory.mockRestore(); }
@@ -525,6 +531,28 @@ describe('the shadow ask through the server composition', () => {
     expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
     expect(row.ask).toBe(stored);
     expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: [stored, 'Keep this option'] }]);
+  });
+
+  const storageLabel = 'fixture storage comparison marker';
+  it.each([
+    ['doubled gap', 'fixture  storage comparison marker', 'fixture  storage comparison marker'],
+    ['both edges', `  ${storageLabel}  `, `  ${storageLabel}  `],
+    ['tab gap', 'fixture\tstorage comparison marker', 'fixture storage comparison marker'],
+    ['no-break gap', 'fixture storage comparison marker', 'fixture storage comparison marker'],
+    ['single-space copy', 'fixture  storage comparison marker', storageLabel],
+    ['trimmed copy', `  ${storageLabel}  `, storageLabel],
+    ['strip before collapsing gaps', storageLabel, 'fixture ​ storage comparison marker'],
+  ])('masks the registered operator fixture in the stored row: %s', async (_label, value, text) => {
+    const r = await rig({ composed: true, operatorStorageValue: value });
+    const res = await ask(r, { ...QUESTION, ask: text, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep  this option'] }] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(row.ask).toBe('[REDACTED]');
+    expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'Keep  this option'] }]);
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+    expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
   });
 
   it('masks the entire stored field when a registered value spans tokens', async () => {

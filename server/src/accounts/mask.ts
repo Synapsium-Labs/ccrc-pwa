@@ -51,6 +51,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { pemCarrySpans, type PemCarry } from './shapes.js';
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';
 import { isOperatorSecretLane, type SecretUnmasked } from '../../../shared/ledgers.js';
+import { storageSpelling } from '../../../shared/research.js';
 import {
   LF_BREAK_REST, ROW_BREAK, RUN_MAX_BYTES, RUN_MIN_BYTES, ROW_END, ROW_INDENT, SHAPE_STARTED, SHAPES, TOKEN_RUN, leadingRun, matchesShape, origin,
   Rows, rowTextEnd, runOnRows, shapeSpans, spanIn, spliceMasked, viewOf, walkStrings, type View,
@@ -101,7 +102,11 @@ export const INGEST_BUSY_MS = 50;
 /** One fingerprint row as the table holds it. */
 export interface FingerprintRow { readonly laneId: string; readonly fp: string; readonly gen: string }
 /** One row of a box answer (D-5996): the fingerprint and the byte length of the unpadded secret. */
-export interface FingerprintIn { readonly laneId: string; readonly fp: string; readonly len: number }
+export interface FingerprintIn {
+  readonly laneId: string; readonly fp: string; readonly len: number;
+  /** Tagged digest and byte length, never the spelling itself. Stripped at the box-answer boundary. */
+  readonly researchSpelling?: string;
+}
 /** A box answer's fingerprints: the generation its token keyed them with, and the rows (D-5996). */
 export interface FingerprintAnswer { readonly gen: string; readonly rows: readonly FingerprintIn[] }
 
@@ -110,6 +115,8 @@ export interface SecretMaskerOpts {
   readonly db?: DatabaseSync | null;
   /** The current box token, read at every mask; `null`/absent: no exact-bytes check. */
   readonly token?: () => string | null;
+  /** Whether boot refreshed the enrolled operator values; an incomplete read makes only storage fail closed. */
+  readonly operatorFingerprintsReady?: () => boolean;
   /** Asks the box for the re-keying `roster` sub. A promised answer is ingested; a rejection, a `null` answer, or one
    *  that does not land is retried with backoff while rows of a generation other than the current one remain. */
   readonly requestRekey?: () => Promise<FingerprintAnswer | null> | void;
@@ -129,10 +136,23 @@ export function fingerprintOf(token: string, secret: string): string {
   return createHmac('sha256', token).update(FINGERPRINT_DOMAIN, 'utf8').update(secret, 'utf8').digest('hex');
 }
 
-/** The row the box answers for one lane secret (D-5996): its trailing `=` stripped, then fingerprinted and measured. */
+/** An additional lookup-only fingerprint, stored with its exact sibling in the existing lane and generation. It fits
+ *  the table's 64-character fingerprint column; the tag distinguishes it from plain hex, including on an older build.
+ *  Its own byte length is encoded here because it need not have the same size as the admitted raw value. */
+const RESEARCH_SPELLING_TAG = 'research-v1:';
+const RESEARCH_SPELLING_ROW = new RegExp(`^${RESEARCH_SPELLING_TAG}([0-9]{8}):([A-Za-z0-9_-]{43})$`);
+
+/** A fingerprint of the unpadded value. Only server-owned operator slots can supply the additional spelling. */
 export function fingerprintRow(token: string, laneId: string, secret: string): FingerprintIn {
   const bare = secret.replace(/=+$/, '');
-  return { laneId, fp: fingerprintOf(token, bare), len: Buffer.byteLength(bare, 'utf8') };
+  const len = Buffer.byteLength(bare, 'utf8');
+  const exact = { laneId, fp: fingerprintOf(token, bare), len };
+  if (!isOperatorSecretLane(laneId) || len < RUN_MIN_BYTES || len > RUN_MAX_BYTES) return exact;
+  const folded = storageSpelling(bare);
+  if (folded === bare || folded === '') return exact;
+  const foldedLen = String(Buffer.byteLength(folded, 'utf8')).padStart(8, '0');
+  const digest = Buffer.from(fingerprintOf(token, folded), 'hex').toString('base64url');
+  return { ...exact, researchSpelling: `${RESEARCH_SPELLING_TAG}${foldedLen}:${digest}` };
 }
 
 const validRow = (r: unknown): r is FingerprintIn => {
@@ -146,7 +166,7 @@ export function fingerprintAnswerOf(stdout: string): FingerprintAnswer | null {
   try {
     const f = (JSON.parse(stdout) as { fingerprints?: { gen?: unknown; rows?: unknown } } | null)?.fingerprints;
     if (f === undefined || f === null || typeof f.gen !== 'string' || !Array.isArray(f.rows)) return null;
-    return { gen: f.gen, rows: f.rows.filter(validRow) };
+    return { gen: f.gen, rows: f.rows.filter(validRow).map(({ laneId, fp, len }) => ({ laneId, fp, len })) };
   } catch {
     return null;
   }
@@ -304,7 +324,8 @@ function failClosedStart(t: string, fpMax: number | null, floor = RUN_MIN_BYTES)
 }
 
 interface Key { readonly gen: string; readonly token: string }
-interface GenRows { readonly fps: Set<string>; readonly lens: Set<number> }
+interface FingerprintSet { readonly fps: Set<string>; readonly lens: Set<number> }
+interface GenRows extends FingerprintSet { readonly research: FingerprintSet }
 /** What one frame may still hash (D-5995): `left` candidate runs, and `rowBytes` bytes of the candidates the row join
  *  makes across three or more rows (D-8710). */
 export interface MaskBudget { left: number; rowBytes?: number }
@@ -537,6 +558,7 @@ const ESC_CUT_BACK = 4096;
 export class SecretMasker {
   private readonly db: DatabaseSync | null;
   private readonly token: () => string | null;
+  private readonly operatorFingerprintsReady: () => boolean;
   private readonly requestRekey: () => Promise<FingerprintAnswer | null> | void;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -548,7 +570,7 @@ export class SecretMasker {
   private tableGens = new Set<string>();
   /** The rows of lanes the operator removed (`retireSecret`), in memory only: they go on matching for the life of this
    *  process, and a restart forgets them, because the table no longer holds them and the slot file is gone. */
-  private retired = new Map<string, GenRows>();
+  private retired = new Map<string, Map<string, number>>();
   /** The lanes retired in this process: the re-key never writes one back (a re-key that read the slot before its removal). */
   private retiredLanes = new Set<string>();
   private rekeyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -561,6 +583,7 @@ export class SecretMasker {
   constructor(opts: SecretMaskerOpts = {}) {
     this.db = opts.db ?? null;
     this.token = opts.token ?? (() => null);
+    this.operatorFingerprintsReady = opts.operatorFingerprintsReady ?? (() => true);
     this.requestRekey = opts.requestRekey ?? (() => {});
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? ((line) => console.warn(line));
@@ -576,11 +599,17 @@ export class SecretMasker {
     this.tableGens = new Set();
     const add = (gen: string, fp: string, len: number): void => {
       let g = this.rows.get(gen);
-      if (g === undefined) this.rows.set(gen, (g = { fps: new Set(), lens: new Set() }));
-      g.fps.add(fp);
-      g.lens.add(len);
+      if (g === undefined) this.rows.set(gen, (g = { fps: new Set(), lens: new Set(), research: { fps: new Set(), lens: new Set() } }));
+      const spelling = RESEARCH_SPELLING_ROW.exec(fp);
+      if (spelling === null) {
+        g.fps.add(fp);
+        g.lens.add(len);
+      } else {
+        g.research.fps.add(Buffer.from(spelling[2]!, 'base64url').toString('hex'));
+        g.research.lens.add(Number(spelling[1]!));
+      }
     };
-    for (const [gen, g] of this.retired) for (const fp of g.fps) for (const len of g.lens) add(gen, fp, len);
+    for (const [gen, g] of this.retired) for (const [fp, len] of g) add(gen, fp, len);
     if (this.db === null) return;
     const all = this.db.prepare('SELECT fp, gen, len FROM secret_fingerprints').all() as unknown as
       (FingerprintRow & { len: number })[];
@@ -699,7 +728,13 @@ export class SecretMasker {
         }
         if (o.beside !== true) del.run(lane);
       }
-      for (const r of answer.rows) if (!skip.has(r.laneId) && validRow(r)) ins.run(r.laneId, r.fp, cur.gen, r.len, at);
+      for (const r of answer.rows) {
+        if (skip.has(r.laneId) || !validRow(r)) continue;
+        ins.run(r.laneId, r.fp, cur.gen, r.len, at);
+        if (isOperatorSecretLane(r.laneId) && typeof r.researchSpelling === 'string' && RESEARCH_SPELLING_ROW.test(r.researchSpelling)) {
+          ins.run(r.laneId, r.researchSpelling, cur.gen, r.len, at);
+        }
+      }
     });
     return true;
   }
@@ -779,9 +814,8 @@ export class SecretMasker {
         (FingerprintRow & { len: number })[];
       for (const r of rows) {
         let g = this.retired.get(r.gen);
-        if (g === undefined) this.retired.set(r.gen, (g = { fps: new Set(), lens: new Set() }));
-        g.fps.add(r.fp);
-        g.lens.add(r.len);
+        if (g === undefined) this.retired.set(r.gen, (g = new Map()));
+        g.set(r.fp, r.len);
       }
     } catch {
       this.log('[mask] a removed secret\'s fingerprints could not be read; they stay in the table and go on masking it');
@@ -887,11 +921,14 @@ export class SecretMasker {
   }
 
   /** The keys whose generation has rows to match. */
-  private liveKeys(): { key: Key; fps: Set<string>; lens: Set<number> }[] {
-    const out: { key: Key; fps: Set<string>; lens: Set<number> }[] = [];
+  private liveKeys(research = false): ({ key: Key } & FingerprintSet)[] {
+    const out: ({ key: Key } & FingerprintSet)[] = [];
     for (const key of this.keys) {
       const g = this.rows.get(key.gen);
-      if (g !== undefined && g.fps.size > 0) out.push({ key, fps: g.fps, lens: g.lens });
+      if (g === undefined) continue;
+      if (research && g.research.fps.size > 0) {
+        out.push({ key, fps: new Set([...g.fps, ...g.research.fps]), lens: new Set([...g.lens, ...g.research.lens]) });
+      } else if (g.fps.size > 0) out.push({ key, fps: g.fps, lens: g.lens });
     }
     return out;
   }
@@ -900,8 +937,9 @@ export class SecretMasker {
    *  Unlike the transcript masker, a substring of the right byte length is a candidate at any character boundary.
    *  Null means a generation key is missing or the budget could not inspect the value; storage must fail closed. */
   researchSubstringSpans(): (text: string) => readonly (readonly [number, number])[] | null {
+    if (!this.operatorFingerprintsReady()) return () => null;
     this.syncKeys();
-    const live = this.liveKeys();
+    const live = this.liveKeys(true);
     if (live.length !== this.rows.size) return () => null;
     const byLength = new Map<number, { hasher: FpHasher; fps: Set<string> }[]>();
     for (const { key, fps, lens } of live) {

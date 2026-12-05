@@ -205,8 +205,9 @@ both hash count and hashed bytes. The shared transcript masker's boundary rule i
 shared behaviour only, not the research storage path. The lookup was storage-only in round 6; the closing round makes refusal
 consume the same storage assessment.
 
-The userinfo rule also inspects runs with controls removed; a match masks the original pieces across tab, CR, LF and CRLF.
-A seed with literal whitespace or a control is masked, and the non-HTTP decoded-path check for `@` is restored. Round 6's
+At round 6, the userinfo rule inspected runs with controls removed; a match masked the original pieces across tab, CR,
+LF and CRLF. The closing round superseded this with whole-run opacity. A seed with literal whitespace or a control is
+masked, and the non-HTTP decoded-path check for `@` was restored. Round 6's
 storage rule decoded up to four times and kept some original spellings at that bound. The closing round supersedes that
 rule: storage masks opaque runs without decoding them. The seed URL and address verdicts themselves, the shadow response,
 the ledger transaction and the no-network path did not change in round 6.
@@ -287,12 +288,50 @@ plus signs for spaces, are outside this storage rule. No code change for that ti
 ## Round 8 land-sync
 
 After #4255 landed, both file holders approved the exact six-file resolution against that base before the merge. The
-resolved files match both approved packets. The landed coordination migrations through 161 are byte-for-byte unchanged,
-and the former slot 160's research seed SQL is unchanged at 162. Private-store migration 5 did not move. The limit-samples
-rewind now replays 37 entries, the auto-start rewind replays 156–162, and the run-close rewind replays 54–162. The fixtures
-that keep the lane table remove the seed explicitly; the run-close fixture drops the table. The focused run passed 458 tests
-in nine files, including the round 8 route and storage tests, the coordination database and the migration slot pins. The
-tests-inclusive server typecheck passed. No full-suite run.
+resolved files match both approved packets. Against the branch's change, the merge moved the seed in the schema and five
+tests and updated this note and the plan's slot references. Git shows those edits; the approvals and the run result below
+come from the holder replies and the captured test output, respectively. The landed coordination migrations through 161
+are byte-for-byte unchanged, and the former slot 160's research seed SQL is unchanged at 162. Private-store migration 5 did
+not move. The limit-samples rewind now replays 37 entries, the auto-start rewind replays 156–162, and the run-close rewind
+replays 54–162. The fixtures that keep the lane table remove the seed explicitly; the run-close fixture drops the table.
+
+The focused run passed 458 tests in nine files. The ninth is `test/migration-slots.test.ts` (two tests). From `server/`:
+
+```sh
+ccrc test --local -- ./node_modules/.bin/vitest run --maxWorkers=2 test/coord-db.test.ts test/limit-samples-store.test.ts test/run-close-switch.test.ts test/overlord-autostart-store.test.ts test/overlord-consent-store.test.ts test/migration-slots.test.ts test/overlord-research-route.test.ts test/research-shadow-ask.test.ts test/ledgers-secrets.test.ts
+```
+
+The tests-inclusive server typecheck passed. No full-suite run.
+
+## Fix round 9 — one spelling on both sides of the lookup
+
+The research lookup uses one function for saved operator values and submitted text: NFKC, strip mask ignorables, collapse
+Unicode whitespace to ASCII spaces, then trim the edges. The fingerprint owner keeps the exact fingerprint and, when the
+spelling differs, a tagged keyed fingerprint for the folded spelling on the same lane and generation. Only the research
+lookup reads the tagged spelling; the transcript matcher and box fingerprint wire are unchanged. The storage policy still
+checks the original text as well, and uses the trimmed spelling only for lookup. It projects a token match back onto the
+original text; a cross-token or unmappable match still masks the whole field.
+
+Before listening, the server reuses the operator slot reader and re-key write to add folded fingerprints for values saved
+before this change. The file holder approved the two composition hunks against the measured main. If the startup read or
+write does not complete, research storage fails closed for that process; transcript masking is unchanged. The startup check
+has no retry loop, so restoring research lookup after an incomplete refresh requires a successful restart.
+
+The existing budget still bounds both passes together. A field changed only by normalization can need the second pass (even
+plain ASCII with doubled or edge spaces), and a folded fingerprint can add another byte length to check. Exhaustion can mask
+an otherwise ordinary ask or seed and write a counted refusal; ten counted refusals in a rolling hour can throttle a later
+plain ask. This round does not add a third pass or raise the budget.
+
+Six composed write cases and the fingerprint reload case failed before the fix. The composed cases cover doubled spaces,
+edge spaces, tabs, no-break spaces and copies with changed spacing. A separate space–ignorable–space case passes through
+the real masker and write. With the startup wiring in place, the two test files passed 200 cases. The two selected mutation
+sets killed all five other orders of the three spelling steps, the no-trim variant and the trimmed-offset projection variant.
+The first final tests-inclusive server typecheck exited 137 under the shared test-slice memory cap; the isolated retry
+exited 0, though the wrapper still reported a kill in the shared slice. No full-suite run.
+
+The claim on the fingerprint test file reached its hard cap before the round 9 mail could be acted on. Claim history and
+Git showed no intervening holder or tracked edit. The file was claimed again before editing; that was a new claim, not a
+continuous re-chain. The other due claims were re-chained while live.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

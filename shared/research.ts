@@ -43,6 +43,15 @@ export const RESEARCH_BOUNDS = {
   versionSuffixChars: 32,
 } as const;
 
+/** The lookup-only ignorable strip, also used when inspecting URL spellings. */
+export const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
+
+/** One lookup spelling for registered values and submitted text. Projection folds pieces without trimming their edges. */
+export const storageSpelling = (text: string, trimEdges = true): string => {
+  const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
+  return trimEdges ? folded.trim() : folded;
+};
+
 /** A declared field's name: a lower-case word, digits, `-` or `_` after the first letter. */
 export const RESEARCH_FIELD_NAME_SOURCE = '^[a-z][a-z0-9_-]*$';
 

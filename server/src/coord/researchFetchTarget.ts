@@ -14,7 +14,7 @@
 import { domainToUnicode } from 'node:url';
 import {
   RESEARCH_BOUNDS, RESEARCH_CREDENTIAL_PARAM_PREFIXES, RESEARCH_CREDENTIAL_PARAMS, RESEARCH_LOCAL_SUFFIXES,
-  type FetchRefusalReason, type FetchUrlReason, type FleetName,
+  storageSpelling, stripMaskIgnorables, type FetchRefusalReason, type FetchUrlReason, type FleetName,
 } from '../../../shared/research.js';
 import { FETCH_REFUSED_SUFFIXES } from '../../../shared/suffixTraps.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
@@ -100,8 +100,6 @@ const decodePercentRuns = (text: string): string =>
 /** The raw URL decoded, as the name checks read it (fix round 2, A1). URL validity still uses the strict parser and decoder. */
 export const decodedRawOf = (raw: string): string => decodePercentRuns(strippedOf(raw));
 
-const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
-
 /** The host as `raw` spells it (fix round 2, F1): the authority less its user part and port, percent-decoded, NFKC and every
  *  default-ignorable code point removed (a soft hyphen goes), and its case KEPT. The parser lower-cases the host, and the
  *  masker's key shapes are upper case, so this is the one spelling they can match. An http or https URL may spell its slashes
@@ -150,8 +148,6 @@ const hasUserPart = (url: URL): boolean => url.username !== '' || url.password !
 const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].some(credentialShaped);
 const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
 
-/** Lookup only: spacing variants share one spelling without changing what is stored. */
-const storageSpelling = (text: string): string => stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
 const STORAGE_DELIMITERS = /([\p{White_Space}"'`“”‘’()[\]{}<>,;|]+)/u;
 const CONTROL_JOINED_RUN = /(?:[^\p{White_Space}]|\p{Cc})+/gu;
 const SEED_WHITE_OR_CONTROL = /[﻿\p{White_Space}\p{Cc}]/u;
@@ -193,9 +189,9 @@ const maskRegisteredTokens = (raw: string, normalized: string, registered: Regis
   if (direct.length === 0 && folded.length === 0) return raw;
   const parts = raw.split(STORAGE_DELIMITERS);
   const marked = new Set<number>();
-  const mark = (pieces: readonly string[], spans: NonNullable<ReturnType<RegisteredStorageSpans>>): boolean => {
+  const mark = (pieces: readonly string[], spans: NonNullable<ReturnType<RegisteredStorageSpans>>, leftTrim = 0): boolean => {
     let i = 0;
-    let offset = 0;
+    let offset = -leftTrim;
     for (const [from, to] of spans) {
       while (i < pieces.length && offset + pieces[i]!.length <= from) offset += pieces[i++]!.length;
       if (i === pieces.length || i % 2 !== 0 || to > offset + pieces[i]!.length) return false;
@@ -205,9 +201,10 @@ const maskRegisteredTokens = (raw: string, normalized: string, registered: Regis
   };
   if (!mark(parts, direct)) return EGRESS_MASK;
   if (folded.length !== 0) {
-    const spellings = parts.map(storageSpelling);
-    if (spellings.join('') !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))
-      || !mark(spellings, folded)) return EGRESS_MASK;
+    const spellings = parts.map((part) => storageSpelling(part, false));
+    const joined = spellings.join('');
+    if (joined.trim() !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))
+      || !mark(spellings, folded, joined.length - joined.trimStart().length)) return EGRESS_MASK;
   }
   return parts.map((part, i) => marked.has(i) ? EGRESS_MASK : part).join('');
 };

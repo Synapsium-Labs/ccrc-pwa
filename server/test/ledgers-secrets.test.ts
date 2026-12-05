@@ -1809,6 +1809,42 @@ describe('the start-up sweep removes every slot\'s leftover temps across the sto
 });
 
 describe('bounded research storage lookup', () => {
+  it('reloads and retires folded slot fingerprints without changing transcript masking', async () => {
+    const r = await rig();
+    const lane = 'operator-secret:prog-a:research-fixture';
+    const label = 'fixturestoragespelling';
+    expect(r.masker.ingestSecret(lane, `  ${label}  `)).toBe('not-one-run');
+    const reopen = () => {
+      const masker = new SecretMasker({ db: r.coord.db, token: () => r.token.value });
+      maskers.push(masker);
+      return masker;
+    };
+    const reloaded = reopen();
+    expect(reloaded.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(reloaded.maskText(label)).toBe(label);
+    expect(reloaded.retireSecret(lane)).toBe(true);
+    expect(reloaded.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(reopen().researchSubstringSpans()(label)).toEqual([]);
+  });
+
+  it('fails closed until the existing operator fingerprints have been refreshed', async () => {
+    const r = await rig();
+    const token = r.token.value;
+    const laneId = 'operator-secret:prog-a:research-fixture';
+    const label = 'fixture storage comparison marker';
+    const value = ` ${label} `;
+    const gen = fingerprintGeneration(token);
+    expect(r.masker.ingest({ gen, rows: [{ laneId, fp: fingerprintOf(token, value), len: Buffer.byteLength(value) }] })).toBe(true);
+    let ready = false;
+    const masker = new SecretMasker({ db: r.coord.db, token: () => token, operatorFingerprintsReady: () => ready });
+    maskers.push(masker);
+    expect(masker.researchSubstringSpans()(label)).toBeNull();
+    expect(masker.maskText('Plain text stays visible.')).toBe('Plain text stays visible.');
+    ready = masker.ingest({ gen, rows: [fingerprintRow(token, laneId, value)] }, { rekey: true });
+    expect(masker.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(masker.researchSubstringSpans()(value)).toContainEqual([0, value.length]);
+  });
+
   it('returns unmeasured when a retained fingerprint generation has no held key', async () => {
     const r = await rig();
     const text = 'Where are the release notes?';
