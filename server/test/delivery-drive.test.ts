@@ -12,6 +12,7 @@ import { DELIVERY_CASE_IDS } from '../../shared/deliveryResult.js';
 import { DRIVE_FAULT_EXIT, ROUTE_PLAIN_PROMPT_OPTIONS, captureTmuxRunner, driveAnswer, driveCase, privateTo, readDriveInput } from '../src/inject/deliveryDrive.js';
 import type { Runner } from '../src/exec.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { withoutMacRuntimeEnv } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 afterEach(() => undefined);
@@ -136,7 +137,8 @@ describe('captureTmuxRunner: the capture\'s own server, never the fleet\'s', () 
       expect(out.argv).toEqual(['-L', CAPTURE_SOCKET, 'capture-pane', '-t', '=cc-capture:', '-p']);
       expect(out.env['TMUX_TMPDIR']).toBe(TMUX);
       expect(out.env['TMUX']).toBeUndefined();
-      expect(Object.keys(out.env).filter((k) => k !== 'PATH' && k !== 'TMUX_TMPDIR' && k !== 'LANG')).toEqual([]);
+      // On a Mac the runtime adds its own keys after exec (`MAC_RUNTIME_ENV_KEYS`); any other extra key is red on both.
+      expect(withoutMacRuntimeEnv(Object.keys(out.env)).filter((k) => k !== 'PATH' && k !== 'TMUX_TMPDIR' && k !== 'LANG')).toEqual([]);
     } finally {
       if (before === undefined) delete process.env['TMUX']; else process.env['TMUX'] = before;
     }

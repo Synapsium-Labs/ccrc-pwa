@@ -171,7 +171,10 @@ describe('armed: refuse + auto + main scope is blocked once a turn', () => {
   });
   it('a print that fails: the refused line stands, the compaction\'s own pre line follows, and the turn asks no second refusal', () => {
     const t = armed();
-    const r = spawnSyncGroup('bash', ['-c', 'bash "$0" >&-; echo "rc=$?"', HOOK], { input: JSON.stringify(preCompact('auto', t)), encoding: 'utf8', env: env(), timeout: 30_000 });
+    // The hook's stdout is open READ-ONLY, so its print fails (EBADF) as a closed one would. It is not closed (`>&-`):
+    // with no descriptor 1 at all, the Mac's flock (Homebrew's) takes its lock and then exits 1 at its exit, so the hook
+    // wrote no phase line on the macOS legs, a fixture artefact and not the print failing (macOS second measurement).
+    const r = spawnSyncGroup('bash', ['-c', 'bash "$0" 1</dev/null; echo "rc=$?"', HOOK], { input: JSON.stringify(preCompact('auto', t)), encoding: 'utf8', env: env(), timeout: 30_000 });
     expect(r.error).toBeUndefined();
     expect([r.stdout, r.stderr]).toEqual(['rc=0\n', '']);
     expect(phases()).toEqual(['refused', 'pre']);
