@@ -7,6 +7,7 @@ import type {
   DocPin, DocRefResolution, DocSectionSlug, DocsEntry, DocsPageLocation, DocsRangePin, DocsTreeOk,
 } from '../../../../shared/docs';
 import type { ImagePin } from '../docsLinks';
+import type { ListedFile } from './libraries';
 import type { MockupAssetKind } from './policy';
 
 /** Where a reference was written: the section and path of the page (depth 0) or of the stylesheet that holds it, as
@@ -68,7 +69,14 @@ export type MockupRefVerdict =
   | { readonly v: 'missing'; readonly why: 'absent-at-commit' | Exclude<Extract<ImagePin, { ok: false }>['why'], 'absent'> }
   | { readonly v: 'unsupported'; readonly why: 'kind' | 'element' | 'css-depth' | 'module-depth' | 'cycle' | MockupUnread }
   | { readonly v: 'skipped'; readonly why: 'too-large' | 'over-budget' }
-  | { readonly v: 'failed'; readonly failure: string };
+  | { readonly v: 'failed'; readonly failure: string }
+  /** Interactive pages plan, LIB.2 (design 2026-12-04 §3.2): the exact address of a listed library file (`listedFileOf`),
+   *  written in from the console's own pinned copy, never fetched. It is counted apart from the asset budget (no pin is
+   *  admitted for it) and charged against the frame's cap by the build at each write. */
+  | { readonly v: 'listed'; readonly file: ListedFile }
+  /** A listed file not written in: its text did not match its pinned digest (`digest`), or its chunk, or the digest it is
+   *  checked against, could not be loaded (`load`). The reference stays as written, and nothing is fetched for it. */
+  | { readonly v: 'listed-failed'; readonly file: ListedFile; readonly why: 'digest' | 'load' };
 
 /** The basis of a reservation (D-8659). `listed`: the listing's size, used only when it belongs to the exact admitted
  *  pin (a committed pin at the listing's own commit, or a draft pin at the listed fingerprint). `class-cap`: the

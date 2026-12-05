@@ -141,7 +141,7 @@ export function censusOf(
       href: doc !== null && v.v !== 'missing' ? routeOf(doc.section, doc.path) : null,
       sentence: mockupVerdictSentence(v, offered), hint: offered, size,
       draft: v.v === 'inline' && v.draft, scriptText: false,
-      state: v.v === 'inline' ? 'loaded' : v.v === 'kept' ? 'kept' : 'not-loaded',
+      state: v.v === 'inline' || v.v === 'listed' ? 'loaded' : v.v === 'kept' ? 'kept' : 'not-loaded',
     });
   }
   for (const u of extract.unsupported) {

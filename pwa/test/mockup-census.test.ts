@@ -10,7 +10,8 @@ import {
 import { MOCKUP_CENSUS_REF_UNITS, MOCKUP_CENSUS_ROW_CAP } from '../src/docs/mockup/policy';
 import type { MockupAssetRow, MockupRef, MockupRefVerdict, MockupSize } from '../src/docs/mockup/ports';
 import type { MockupExtract } from '../src/docs/mockup/load';
-import { DOC_IMAGE_REFUSED_SENTENCE, MOCKUP_VERDICT_SENTENCE } from '../src/docs/docsText';
+import { DOC_IMAGE_REFUSED_SENTENCE, MOCKUP_VERDICT_SENTENCE, fillSentence, mockupVerdictSentence } from '../src/docs/docsText';
+import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 import { COMMIT_A, FP_1 } from './docsFixtures';
 
 const doc = (html: string): Document => new DOMParser().parseFromString(html, 'text/html');
@@ -246,6 +247,42 @@ describe('censusOf (base 5.6.7: one row per reference, in this order, with the v
     expect(census(verdicts.map((v, i) => row(`k${i}`, 'a.png', v))).map((r) => r.state)).toEqual([
       'loaded', 'kept', 'not-loaded', 'not-loaded', 'not-loaded', 'not-loaded', 'not-loaded', 'not-loaded',
     ]);
+  });
+
+  // Interactive pages plan, LIB.2: a listed library written in is loaded; one that could not be is not.
+  it('a listed row is loaded, a listed-failed row is not loaded', () => {
+    const chart = LISTED_FILES.find((f) => f.library === 'chart.js')!;
+    const rows = [
+      row('k0', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js', { v: 'listed', file: chart }),
+      row('k1', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js', { v: 'listed-failed', file: chart, why: 'load' }),
+    ];
+    expect(census(rows).map((r) => r.state)).toEqual(['loaded', 'not-loaded']);
+  });
+});
+
+// Interactive pages plan, LIB.2: the census words of a listed library, verbatim (Step 1's "every verdict has a sentence" and
+// "listed words").
+describe('listed words', () => {
+  const file = (library: string): ListedFile => LISTED_FILES.find((f) => f.library === library)!;
+
+  it('every verdict has a sentence: both new verdicts, each why of listed-failed included', () => {
+    for (const f of LISTED_FILES) {
+      const verdicts: MockupRefVerdict[] = [
+        { v: 'listed', file: f }, { v: 'listed-failed', file: f, why: 'digest' }, { v: 'listed-failed', file: f, why: 'load' },
+      ];
+      for (const v of verdicts) expect(mockupVerdictSentence(v, false).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('says each sentence as the plan writes it', () => {
+    expect(mockupVerdictSentence({ v: 'listed', file: file('three') }, false)).toBe('shipped with the console as three 0.185.1');
+    expect(mockupVerdictSentence({ v: 'listed', file: file('mermaid') }, false)).toBe('shipped with the console as mermaid 12.1.0');
+    expect(mockupVerdictSentence({ v: 'listed-failed', file: file('d3'), why: 'digest' }, false)).toBe('d3 could not be loaded');
+    expect(mockupVerdictSentence({ v: 'listed-failed', file: file('chart.js'), why: 'load' }, false)).toBe(
+      'chart.js could not be loaded, so this page was shown without it. Reload the console once this device has a connection, '
+      + 'then open this page again.',
+    );
+    expect(fillSentence(MOCKUP_VERDICT_SENTENCE.listedShips, { library: 'three', version: '0.185.1' })).toBe('the console ships three 0.185.1');
   });
 });
 
