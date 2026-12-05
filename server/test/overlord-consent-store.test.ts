@@ -266,7 +266,9 @@ describe('the migrations from a database at the face-names version (review 4869 
     // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
     // dropping them and the version puts the file where a build of the face-names wave left it. The name pool's two tables
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
-    // ask-class lane-arm row (158, overlord wave 320).
+    // ask-class lane-arm row (158, overlord wave 320). The adaptive cap's table (159, collaboration section 5) goes as
+    // well; its `cap-adaptive` row is an INSERT OR IGNORE, so it may stay.
+    db.exec('DROP TABLE adaptive_cap_state;');
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');

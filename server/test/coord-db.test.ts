@@ -817,9 +817,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1),
     // and MIGRATIONS[155] (the start lane's counts on overlord_autostart, auto-start PR 2),
     // and MIGRATIONS[156] (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
-    // and MIGRATIONS[157] (the item and ask class columns and the ask-class row, seeded shadow, the ask list).
-    expect(COORD_SCHEMA_VERSION).toBe(158);
-    expect(MIGRATIONS.length).toBe(158);
+    // and MIGRATIONS[157] (the item and ask class columns and the ask-class row, seeded shadow, the ask list),
+    // and MIGRATIONS[158] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5).
+    expect(COORD_SCHEMA_VERSION).toBe(159);
+    expect(MIGRATIONS.length).toBe(159);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1019,8 +1020,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1),
     // and MIGRATIONS[155] (the start lane's counts, auto-start PR 2),
     // and MIGRATIONS[156] (the name pool, delegated rulings PR 13),
-    // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(158);
+    // and MIGRATIONS[157] (the class columns and the ask-class row, the ask list),
+    // and MIGRATIONS[158] (the adaptive cap's table, collaboration section 5); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(159);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2804,7 +2806,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
     expect(db.prepare('SELECT count(*) AS n FROM continuity_generations').get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT lane, choice, updatedAt FROM lane_arm_settings ORDER BY lane').all())
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
-        { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
+        { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-adaptive', choice: 'shadow', updatedAt: 0 },
+        { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
         { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },

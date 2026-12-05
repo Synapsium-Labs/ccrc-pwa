@@ -4,6 +4,7 @@ import { isHead40 } from '../../../shared/landing.js';
 import { isLandingEjectionKind } from '../../../shared/landingLine.js';
 import type { LandingEjectionKind, LandingInfrastructureFailure, LandingMutationCode } from '../../../shared/landingLine.js';
 import { LANDING_REFUSAL_STATUS } from '../../../shared/refusal.js';
+import type { CapSignal } from '../../../shared/runCap.js';
 
 /**
  * `POST /api/runs/:id/advance`'s ordered gates, decided (D-6733, audit ticket ARCH-33, GitHub
@@ -39,7 +40,7 @@ export interface AdvanceGateFacts<R extends AdvanceRunFacts = AdvanceRunFacts> {
   /** `CoordStore.reviewInFlightFor(id)`: the live review run of this work run, or null. */
   readonly reviewInFlight: () => number | null;
   /** `capsMeasured(coord).overConcurrency`: the numbers a refusal says, or null when a slot is free. */
-  readonly overConcurrency: () => { limit: number; running: number } | null;
+  readonly overConcurrency: () => { limit: number; running: number; adaptive?: { signals: readonly CapSignal[] } } | null;
 }
 
 /** A landing infrastructure failure as a `reject`: its `error` as `code`, every other field of its arm kept whole (wave 5i:
@@ -54,7 +55,9 @@ export type AdvanceReject =
   | { code: 'bad-transition'; from: RunState; to: RunState }
   | { code: 'review-in-flight'; reviewRunId: number }
   | { code: 'ejection-not-merging'; from: RunState }   // D-7619: the route's 409 shape for the one refusal of the landing line
-  | { code: 'cap-concurrency'; limit: number; running: number }
+  // `source` and `signals` are the adaptive cap's (collaboration spec section 5.3): present together exactly when the live
+  // effective cap set the limit, absent otherwise.
+  | { code: 'cap-concurrency'; limit: number; running: number; source?: 'adaptive'; signals?: readonly CapSignal[] }
   // Landing order wave 5f: the line's infrastructure failures keep their recovery remedy, `mayApply` and typed invalid
   // metadata; the three mutation words an advance can meet carry nothing else.
   | LandingInfrastructureReject
@@ -153,7 +156,8 @@ const GATES = [
   ['cap', (c) => {
     if (c.f.to !== 'working' || !(IDLE_RUN_STATES as readonly RunState[]).includes(c.run!.state)) return undefined;
     const over = c.f.overConcurrency();
-    return over === null ? undefined : { reject: { code: 'cap-concurrency', limit: over.limit, running: over.running } };
+    return over === null ? undefined : { reject: { code: 'cap-concurrency', limit: over.limit, running: over.running,
+      ...(over.adaptive === undefined ? {} : { source: 'adaptive' as const, signals: over.adaptive.signals }) } };
   }],
   // Spec §2.3: a STORED sessionId is re-checked where the row enters an id-taking flow; `verifyDone` composes
   // `pr-state --session <id>`. Forward motion only: retreating to `working` composes no argv. Last, so every

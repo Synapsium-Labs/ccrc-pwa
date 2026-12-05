@@ -8,7 +8,10 @@
 // was alive and the host was stalling it, which is what a registry flap under a thrash looks like. Any other stall is
 // `link-down`, exactly as before. An agent that predates the op, or a kernel with no PSI, is never a stall: it is
 // `unmeasured`, and the link is judged by `linkUp` alone.
-import { PSI_CRITICAL_FULL_PCT, PSI_WARN_FULL_PCT, worstFull, type HostMachineReading, type HostPressureHealth, type HostPsi, type PressureLink } from '../../shared/pressure.js';
+import {
+  PSI_CRITICAL_FULL_PCT, PSI_WARN_FULL_PCT, readTestQueue, worstFull,
+  type HostMachineReading, type HostPressureHealth, type HostPsi, type PressureLink, type TestQueueReading,
+} from '../../shared/pressure.js';
 
 /** The lane's clock: one read every ten seconds, so the last reading before a stall is at most that old. */
 export const PRESSURE_SWEEP_MS = 10_000;
@@ -29,11 +32,35 @@ export interface PressureState {
    *  from `last` on purpose: a size is not evidence that ages, so an unanswered ask, a stale PSI reading or an answer
    *  with no size leaves it standing (`machineAfter`). */
   machine: HostMachineReading;
+  /** D-9334: the test slots' queue from the last answer that carried the field (or that proved an older agent), with the
+   *  time that answer landed, or null before any. Held apart from `last` because the size-only reply carries it with no
+   *  PSI; it ages by `PRESSURE_EVIDENCE_MS` like the PSI (`testQueueReadingOf`), and an ask that went unanswered leaves it
+   *  standing (`testQueueAfter`). */
+  testQueue: { at: number; reading: TestQueueReading } | null;
 }
 
 export const EMPTY_PRESSURE: PressureState = {
-  last: null, unansweredAt: null, inflightSince: null, machine: { kind: 'unmeasured', why: 'no-reading' },
+  last: null, unansweredAt: null, inflightSince: null, machine: { kind: 'unmeasured', why: 'no-reading' }, testQueue: null,
 };
+
+/** D-9334: the queue the lane holds after one answer, and THE ONE PLACE the answer's `testQueue` is read (through L0's
+ *  `readTestQueue`, which keeps `agent-older` and `read-failed` apart).
+ *  - An answer that carries the key (a PSI reply or the size-only one) is read and replaces what is held, a failed read
+ *    included: it is the newest word the agent gave.
+ *  - A PSI answer with no key is an agent that predates the field: `agent-older`.
+ *  - An answer with no PSI and no key (a link failure, a rejected ask, an agent with no op) says nothing about the queue:
+ *    the held reading stands and ages out, never refreshed.
+ *  `answered` is the seam's `MeasuredPressure` (`io.ts`), taken structurally: this L1 module imports nothing outward. */
+export function testQueueAfter(s: PressureState, answered: { readonly ok: boolean; readonly testQueue?: unknown }, at: number): PressureState['testQueue'] {
+  if ('testQueue' in answered || answered.ok) return { at, reading: readTestQueue(answered) };
+  return s.testQueue;
+}
+
+/** D-9334: the queue as the adaptive cap's `test-queue` signal reads it: the held reading while it is no older than
+ *  `PRESSURE_EVIDENCE_MS`, else `unmeasured` with `no-reading`. An unmeasured queue never fires a signal. */
+export function testQueueReadingOf(s: PressureState, now: number): TestQueueReading {
+  return s.testQueue !== null && now - s.testQueue.at <= PRESSURE_EVIDENCE_MS ? s.testQueue.reading : { kind: 'unmeasured', why: 'no-reading' };
+}
 
 /** D-8920: the size the lane holds after one answer, and THE ONE READER of `MeasuredPressure.machine`.
  *  - A measured size replaces whatever is held.
