@@ -68,6 +68,12 @@ import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
 // The close-columns fill (entry 44) reads RunState's terminal set from its one home, never spelled as a literal tuple.
 const TERMINAL_STATES_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
 
+/** Migration 162's SQL, one constant so a renumbering at land-sync moves one entry and no text. */
+const RUN_TIP_SEEN_SQL = `
+  CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL);
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('stall-produced', 'shadow', 0);
+  `;
+
 export const MIGRATIONS: readonly string[] = [
   // ── 1: user_version 0 -> 1 ────────────────────────────────────────────────
   `
@@ -5400,6 +5406,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
   `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // The produced clock's tip row and its Shadow lanes row (collaboration 6.1 A; plan
+  // `docs/superpowers/plans/2026-12-05-overlord-collab-produced-clock.md`, Task 5). `run_tip_seen` holds, for one run, the
+  // last branch tip a stall sweep measured and when it first saw that tip: the tip time's only home. One writer,
+  // `runTipStore.ts#noteRunTip`, which also answers the time it holds. No CHECK: a word a newer build writes must not stop an older
+  // build opening the file. `stall-produced` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE SEED
+  // ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table, and
+  // reads the `stall-produced` row as no lane it knows. The slot is POSITIONAL and provisional (#4276 lands with 162
+  // first): whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE
+  // (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  RUN_TIP_SEEN_SQL,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

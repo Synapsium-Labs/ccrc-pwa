@@ -885,6 +885,8 @@ describe('Build 7 nouns', () => {
       'advisorStore.ts',
       // The history of limits (Overlord W1 serviceability B): the sampler's SQL takes a handle by argument.
       'limitSamplesStore.ts',
+      // The produced clock's tip row (collaboration 6.1 A): `runTipStore.ts` is the one writer and reader of `run_tip_seen`; the handle comes by argument.
+      'runTipStore.ts',
       // The programme lifecycle (W1, D-8983): `programmeLifecycleStore.ts` is the decision's, the binding's and the events' one
       // writer, inside its caller's transaction; it names the handle by `import type`, and every function takes it as an argument.
       'programmeLifecycleStore.ts',
