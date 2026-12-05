@@ -2156,7 +2156,7 @@ export function docTitle(name: string): { title: string; date: string | null } {
 //
 // One owner for the two decisions both the reader's list (`pwa/src/docs/programmeList.ts`) and the programme card's helper
 // (`programmeKeyDocs`, below) take of one entry: where it opens, and the words it reads as. Each caller still builds its address
-// with `docsPageUrl`.
+// with `docsPageUrl`. Moved here from the list (D-9378), so the rule has one owner.
 
 /** Where an entry opens: at `ref` (`null`: the default address), or nowhere. Two arms, so "the default address" and "opens
  *  nothing" never share one null. */
@@ -2189,7 +2189,7 @@ export function programmeEntryTitle(e: DocsProgrammeEntry): { title: string; dat
 /** One key document as the programme card receives it (design section 7): its group word, its title, its `where` word and its
  *  address, which is `null` for an entry that opens nothing (`nowhere`). `section` and `path` are the entry's own identity (the
  *  card's key, since the address can be null) and `date` is `programmeEntryTitle`'s: three fields beside section 7's four, each
- *  passed through or taken from the one rule, never computed afresh. */
+ *  passed through or taken from the one rule, never computed afresh (D-9379). */
 export interface ProgrammeKeyDoc {
   readonly section: DocSectionSlug;
   readonly path: string;

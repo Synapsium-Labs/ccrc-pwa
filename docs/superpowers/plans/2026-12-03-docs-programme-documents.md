@@ -382,6 +382,21 @@ recorded in the W95 note.
 Rows M15 to M18 are ruling 3's: each goes red when one asker stops asking. Row M20 is the coordinator's ruling on the
 guard (2026-12-03): the allowlist gained one exact line and the guard lost nothing.
 
+Build 4's rows (wave 101). Each was measured red with its mutant in place, by the Edit tool (the mutation helper runs
+Python modules only), and green once restored; the counts are in the W101 note.
+
+| Row | File | Mutation | Expected red |
+|---|---|---|---|
+| W101-M1 | `useProgrammeRead.ts` | the automatic re-read's timer drops its current-key check | `docs-programme-list-view` (the three cases of task 4.0) |
+| W101-M2 | `useProgrammeRead.ts` | the timer skips a superseded key but keeps its `retried` mark | `docs-programme-list-view` (the skipped key keeps its one re-read) |
+| W101-M3 | `shared/docs.ts` (`programmeEntryOpensAt`) | `nowhere` opens at the default address | `docs-programme-key-docs`, and the list's own `nowhere` cases |
+| W101-M4 | `shared/docs.ts` (`programmeEntryOpensAt`) | any branch taken as a link, addressable or not | `docs-programme-key-docs` |
+| W101-M5 | `shared/docs.ts` (`programmeEntryTitle`) | the file-name title whatever `titleFrom` says | `docs-programme-key-docs`, and the list's link-title cases |
+| W101-M6 | `shared/docs.ts` (`programmeKeyDocs`) | the groups' order kept, no sort by `keyRank` | `docs-programme-key-docs` |
+| W101-M7 | `shared/docs.ts` (`programmeKeyDocs`) | every entry taken, key or not | `docs-programme-key-docs` |
+| W101-M8 | `shared/docs.ts` (`programmeKeyDocs`) | a failure made an empty success | `docs-programme-key-docs` |
+| W101-M9 | `shared/docs.ts` (`programmeKeyDocs`) | See all written with no trailing slash | `docs-programme-key-docs` |
+
 ---
 
 ## Build 2: the read
@@ -1091,13 +1106,133 @@ is the fast one. If the whole run is still owed on that tip, the coordinator sta
 **Consumes:** the answer type and `docsPageUrl`. **Produces:** `programmeKeyDocs(answer)` (spec §7) and a note for the
 desktop polish coordinator with §7's interface and the line that the operator's own instruction file names six sections.
 
-Tasks: 4.1 `programmeKeyDocs` and its cases; 4.2 the hand-over note.
+Tasks: 4.0 build 3's review carries; 4.1 `programmeKeyDocs` and its cases; 4.2 the hand-over note. Written in full below
+(wave 101, run 5048), from `main` at `467f9204d1`. No plan gate: the build was written with this text and handed in once.
 
 **Carried items:**
 - The helper hands the card `where`, not `onDefault`: the card asks in the default view only, where the two carry the same
   information; the note says so (review 4834, L1-4).
 - The hand-over note tells the card's builder to add the card's file to `LEDGER_LIST_DISPLAY_FILES`, the display list of
   the guard `no coordination file reads the Docs reader's ledger list`, with its one-line reason (ruled in build 2's go).
+
+### What build 4 measured that the design did not say
+
+- **Two rules the helper needs were the reader's alone.** The group words (`DOC_SECTION_WORDS`) and `docsPageUrl` are in
+  `shared/docs.ts`, so the helper is pure L0 where §5.5 places it. But where an entry opens by its `where` word (`rowHref`)
+  and the words it reads as (inside `programmeRowView`) lived in `pwa/src/docs/programmeList.ts`, which L0 cannot import.
+  Ruled on the build's question (2026-12-05): move, not copy. Both move into `shared/docs.ts` as `programmeEntryOpensAt`
+  and `programmeEntryTitle`, the list calls them, and the helper calls the same two (D-9378).
+- **The helper's input is the route's wire answer**, `DocsProgrammeResponse | DocsFailureBody`, both L0. The reader's client
+  slots (sign-in, unreachable, no route, an unexpected answer) are the card's, read through `programmeWordOf`, the word the
+  list already uses. A failure body comes back whole as its own arm (ruled, D-9379).
+- **A key entry carries three fields beside §7's four**: `section` and `path` (the entry's own identity, the card's key,
+  since the address can be null) and `date` (as `programmeEntryTitle` yields it), each passed through or taken from the
+  one rule and never computed afresh (ruled, D-9379).
+- **The slug grammar never needs encoding** (letters, digits, `_` and `-`), so the encoding case feeds the helper a project
+  and a slug that do, to pin that every address goes through the one builder.
+- **The display list admits only a reader file of C5**: its own case checks each entry is in the guard's `PWA_C5` set and
+  has a reason. `programmeKeyDocs` is already one of the words the guard refuses in such a file.
+
+### Held paths at build 4's plan time (claims read 2026-12-05)
+
+None of this build's paths was held. Wave 93's drawer files are not touched. Every path of this build is claimed by run
+5048.
+
+### Task 4.0: Build 3's review carries (review 5036)
+
+**Files:** `pwa/src/docs/useProgrammeRead.ts`; `pwa/test/docs-programme-list-view.test.tsx`; build 3's note
+(`docs/superpowers/programs/native-docs-reader/w98-programme-docs-build-3.md`, row W98-M18 only).
+
+- **H1 and A1, one cause (ruled).** The automatic re-read's timer re-read a key a Refresh had replaced, and that read, the
+  programme's newest settled request, moved the carry under the key on screen. The timer now does nothing when another
+  key is current, and lets go of that key's `retried` mark, so a later read of it, after a return, still gets its one
+  automatic re-read. The header's auto re-read sentence gains "when its key is still the one asked then"; the `retry`
+  contract holds as written.
+- **A2.** The settle comment states the rule the hook follows: the newest settled request of the programme moves the carry,
+  whatever its answer, a superseded failure that was never shown included. No behaviour change, no case.
+- **A3.** Build 3's note spells out W98-M18's second mutant in the form that reds one case:
+  `answer: state.s === 'ok' ? state.answer : (held?.answer ?? null)`.
+
+- [x] **Step 1: Red first.** Three cases under "the automatic re-read is for the key still shown": the stale re-read that
+  would answer ok (Retry on the newer failure shows the loading line, never that list), the one that would fail (the newer
+  list stays carried under the read that follows), and the key whose re-read was skipped keeps its one automatic re-read.
+  The first two measured red on `main`'s hook (7 drawn where the loading line belongs; the loading line where 5 should
+  stay), the third red there at its no-stray-read check.
+- [x] **Step 2:** Build it. Run the file. Expected: PASS (61 of 61).
+- [x] **Step 3: Commit** `fix(docs): the programme read's automatic re-read is for the key still shown (W101 4.0)`.
+
+**Mutation rows:** W101-M1, W101-M2 (below).
+
+### Task 4.1: `programmeKeyDocs`
+
+**Files:** `shared/docs.ts` (L0, after `docTitle`); `pwa/src/docs/programmeList.ts` (the move only); new
+`pwa/test/docs-programme-key-docs.test.ts`.
+
+**Interfaces produced** (all pure, L0, in `shared/docs.ts`):
+- `type ProgrammeEntryOpens = { opens: true; ref: DocsRefSpec | null } | { opens: false }`, two arms so "the default
+  address" and "opens nothing" never share one null.
+- `programmeEntryOpensAt(where: DocsProgrammeWhere, viewRef: DocsRefSpec | null): ProgrammeEntryOpens`: `list-ref` at the
+  view's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address; `branch` at the branch
+  when `docsBranchAddressable`, else the default address; `nowhere` opens nothing. Moved from `rowHref`.
+- `programmeEntryTitle(e: DocsProgrammeEntry): { title: string; date: string | null }`: the link's text when `titleFrom` is
+  `link` and the text is not null, else `docTitle` of the leaf name; the date is the file name's either way. Moved from
+  `programmeRowView`.
+- `interface ProgrammeKeyDoc { section; path; group: string; title: string; date: string | null; where: DocsProgrammeWhere;
+  href: string | null }`.
+- `type ProgrammeKeyDocs = { ok: true; keys: readonly ProgrammeKeyDoc[]; count: number; keyFrom: DocsProgrammeKeyFrom;
+  seeAll: string } | { ok: false; failure: DocsFailureBody }`.
+- `programmeKeyDocs(answer: DocsProgrammeResponse | DocsFailureBody): ProgrammeKeyDocs`: a failure body whole as the
+  `ok: false` arm; else every entry the read marked key, in `keyRank` order across the groups (ties in the groups' order),
+  no count taken, each with the group word it was filed under, `programmeEntryTitle`'s words, its `where` as sent and its
+  address, `docsPageUrl` of a path location at `programmeEntryOpensAt(where, null)`'s ref (null for `nowhere`); the
+  answer's `count` and `keyFrom`; and `seeAll`, `docsPageUrl({ kind: 'path', project, section: 'programs', path: slug,
+  dirSlash: true, ref: null, … })`.
+
+- [x] **Step 1: The move, its own commit.** `rowHref` and `programmeRowView` call the two moved functions; nothing else in
+  `programmeList.ts` changes. The list's cases (`docs-programme-list`, `docs-programme-list-view`) stay green and unedited
+  (143 of 143), and the pwa type check passes. Commit
+  `refactor(docs): a programme entry's address and words, one L0 owner (W101 4.1)`.
+- [x] **Step 2: Failing cases** in `docs-programme-key-docs`: for `programmeEntryOpensAt`, each `where` word in both views,
+  a branch name that cannot be a link, and `nowhere`'s own arm; for `programmeEntryTitle`, a link's text, the file-name
+  title below a folder, and a link-titled entry with no text; for `programmeKeyDocs`, the order (fifteen keys across four
+  groups, no count taken), a ledger and a task note never key, each of the six group words, the fields and the address
+  (a `branch` row opens at `?ref=`), a `nowhere` key with no address, `count` and `keyFrom` as sent, `keyFrom` `none` and
+  `unmeasured` (no keys, the word kept), a failure body back whole (`programme-elsewhere` with its project, and
+  `docs-busy`), See all (parsed back to the folder page), and a project and slug that need encoding.
+- [x] **Step 3:** Build it. Run the file and the pwa, server, server test-tree and agent type checks. Expected: PASS
+  (19 of 19).
+- [x] **Step 4: Commit** `feat(docs): programmeKeyDocs, what the programme card receives (W101 4.1)`.
+
+**Mutation rows:** W101-M3 to W101-M9 (below).
+
+### Task 4.2: The hand-over note
+
+**Files:** new `docs/superpowers/programs/native-docs-reader/w101-programme-key-docs-hand-over.md`, written for the card's
+builder in another programme, who has read none of this programme's documents: the call and the project it asks with,
+the one re-ask on `programme-elsewhere`, the helper's signature and each field in plain words, See all, what the card
+decides itself (how many it shows, its own empty and failed states), the display list entry with its one-line reason,
+that the card never needs `programmeEntryOpensAt` or `programmeEntryTitle` directly, and the line that the operator's own
+instruction file still names six sections. Repository links only; no private name. Build 4's own record is a second new
+note, `docs/superpowers/programs/native-docs-reader/w101-programme-docs-build-4.md`.
+
+- [x] **Step 1:** Write both notes. Commit with the plan.
+
+### Build 4's test files
+
+- Reader, new (1): `docs-programme-key-docs`; edited (1): `docs-programme-list-view`. Read and expected green unedited:
+  `docs-programme-list`.
+- Server, read and expected green unedited (they read `shared/docs.ts` as text or compile it): `docs-shared`,
+  `single-definition/docs-ring`, `single-definition/docs-l0`, `single-definition/roster-bash`,
+  `single-definition/late-census`, `single-definition/ask-digest`, `single-definition/update-stall`,
+  `single-definition/utf8-bytes`, `docs-url`, `docs-grammar`, `docs-budget`, `docs-policy`, `docs-parity`,
+  `redact-profiles`, `ci-reach`.
+- The list's browser file, `docs-programme-list`, once (the hook changed under it).
+
+### Build 4's hand-over
+
+Through `ccrc test`, two workers, one file at a time: the files above and the compile checks of `pwa`, `server` (and its
+test tree) and `agent`. Then one fetch, the mail check, the merge probe against `origin/HEAD`, one push, the draft pull
+request, and `pr-open` to the coordinator at once; `wave-done` when the checks on the exact tip report.
 
 ## Later
 
@@ -1148,3 +1283,19 @@ Build 3 defines the number it uses, in the commit that needs it.
   heading (an `h1` in `ProgrammeListView`) reads the name with a small "Programme" above it, on the page and in the
   drawer. Why: the drawer then says "Programme" once, directly under its bar, and the bar repeats nothing, which is what
   the operator asked of that bar; the page's head is not edited. The design's §4.2 name line carries a dated clause.
+
+Build 4 defines the two numbers issued to it, in the commit that needs them.
+
+- **D-9378** (Task 4.1, ruled on the build's question, 2026-12-05). Two decisions the reader's list took of one entry,
+  where it opens by its `where` word and the words it reads as, move from `pwa/src/docs/programmeList.ts` into
+  `shared/docs.ts` as `programmeEntryOpensAt` and `programmeEntryTitle`, and `rowHref` and `programmeRowView` call them.
+  The design's §5.5 table places the rows' words in `programmeList.ts` and `programmeKeyDocs` in `shared/docs.ts`; the
+  helper needs both rules, and L0 cannot import the reader, so the rule moved to its one owner in L0 rather than being
+  written twice. Each caller still builds its address with `docsPageUrl`. The move was its own commit, with the list's
+  cases green and unedited.
+- **D-9379** (Task 4.1, ruled on the build's question, 2026-12-05). The design's §7 names `programmeKeyDocs(answer)` with
+  four fields per key entry. As built, its input is the route's wire answer, `DocsProgrammeResponse | DocsFailureBody`, and
+  a failure body comes back whole as an `ok: false` arm, so the helper never makes an empty success of a failure; the
+  reader's client slots stay the card's, through `programmeWordOf`. Each key entry carries three fields beside §7's four:
+  `section` and `path`, the entry's own identity (the card's key, since the address is null for `nowhere`), and `date`, as
+  `programmeEntryTitle` yields it. Each is passed through or taken from the one rule, never computed afresh.
