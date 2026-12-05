@@ -4,7 +4,9 @@
 //
 // It is a CONVENIENCE, NEVER A WALL. It answers `fetch` of a planned sibling from the bytes the loader read, and hands every
 // other call to the browser's own `fetch` unchanged, which fails as it did before this loader: the frame's policy
-// (`MOCKUP_CSP`) has no `connect-src`, so it falls back to `default-src 'none'`. Page script can reach the browser's own
+// (`MOCKUP_CSP`) has no `connect-src`, so it falls back to `default-src 'none'`; a frame whose page loads three.js runs under
+// `mockupCspWithThree`, whose `connect-src data: blob:` lets `fetch` read bytes the page already holds; neither governs a
+// peer connection (design 2026-12-04 §1.3, T18). Page script can reach the browser's own
 // `fetch` past this shim, and nothing rests on it for safety; the policy and the sandbox are the walls.
 //
 // What it compares: the request's URL against each planned literal's URL, both resolved against `document.baseURI` with the
