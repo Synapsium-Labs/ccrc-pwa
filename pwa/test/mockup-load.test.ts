@@ -884,6 +884,16 @@ describe('LIB.2: a listed library written in', () => {
     expect([...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n')).toContain(MERMAID_UNPKG);
   });
 
+  it('Mermaid: a build too large for the frame writes neither entry, so the front module never stands without its build', async () => {
+    const big = `const m = {};\nexport { m as default };\n/*${'b'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`, {
+      texts: { ...TEXTS, 'mermaid/mermaid.mjs': big },
+    });
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(r.map).toBeNull();
+    expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  });
+
   it('Mermaid: a page map entry and a dynamic import of its address both name the front module', async () => {
     const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"mermaid":"${MERMAID_NAME}"}}</script></head>`
       + `<body><script type="module">import mermaid from 'mermaid'; const m2 = () => import('${MERMAID_UNPKG}');</script></body></html>`);
