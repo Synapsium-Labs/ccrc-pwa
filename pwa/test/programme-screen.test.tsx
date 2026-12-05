@@ -23,6 +23,14 @@ import { MIN, NOW, itemView, runRow, waitingView } from './ledgersFixture';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { effectiveValue, stripComments } from './cssRule';
+import { runRowFacts } from '../src/ledgers/runsTable';
+
+// Each run row's facts are counted as the row draws (review 5053 F2): the decider runs once per row drawn. The real decider
+// answers every call.
+vi.mock('../src/ledgers/runsTable', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/ledgers/runsTable')>();
+  return { ...real, runRowFacts: vi.fn(real.runRowFacts) };
+});
 
 const SPEC = 'docs/superpowers/specs/2026-10-31-prog-a-design.md';
 const makeSocket = (): WebSocket => ({ close() {}, set onopen(_v: unknown) {}, set onmessage(_v: unknown) {}, set onclose(_v: unknown) {}, set onerror(_v: unknown) {} }) as unknown as WebSocket;
@@ -813,6 +821,63 @@ describe('the programme page: Runs', () => {
     await waitFor(() => expect(claims.mock.calls.length).toBeGreaterThan(asked.claims));
     // Every drawn work run's suite is read again: the epoch moves the suite keys (review 5045 F2).
     await waitFor(() => expect(signals.mock.calls.length).toBe(asked.signals + 1));
+  });
+
+  // The row memo on the real screen, with a plan read in (review 5053 F2, P2, P3). Each row's facts are decided once per draw of
+  // that row (`runRowFacts`, counted), so a draw the memo saved is a call that never happens.
+  it('with a plan read in, a frame or a tick draws no unchanged Finished row again; a live row moves with the clock, and Refresh brings a new ticket and suite to a Finished row', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const counts = Object.fromEntries(WORK_GROUPS.map((g) => [g, 0]));
+      const ticketOf = (key: string, runId: number) => ({
+        key, title: key, status: 'working', group: 'in-progress', reason: null, epic: { key: 'epic-a', title: 'Epic A' }, phases: [],
+        runId, wave: null, doneAt: null, itemIds: [], lastFailedRunId: null,
+      });
+      const workOf = (...items: ReturnType<typeof ticketOf>[]) => ({
+        source: 'plan', end: null, verdicts: 'read', counts, items, phases: [], notInPhase: [], epics: [], initiatives: [], doneWhen: [],
+        beforePlan: null, runs: null,
+      });
+      vi.spyOn(api, 'plan').mockResolvedValue({ ok: true, plan: PLAN, work: workOf(ticketOf('t-1', 1), ticketOf('t-5', 5)) } as never);
+      const { find } = readersOf([], [hit({ id: 5, closedAt: now - 3 * 24 * 60 * MIN })]);
+      const signals = vi.fn(async () => ({ ok: true, signals: { signals: { suite: { ok: true, value: 'green' } } } }) as never);
+      const signalsOf = (id: number): number => signals.mock.calls.filter((c) => (c as unknown[])[0] === id).length;
+      // The live run moved 4m 45s ago: the tick below moves its words to "5m ago".
+      const liveRun = runs({ id: 1, lastMoveAt: now - 4 * MIN - 45_000 });
+      const store = heard({ runs: liveRun, sessions: [coord()] });
+      render(<ProgrammeScreen slug="prog-a" store={store} readers={{ find, programmes: async () => ({ ok: true as const, programmes: [answerRow()], closedToday: { operator: 0, sweep: 0, coordinator: 0 } }) }}
+        tabReaders={{ claims: async () => ({ ok: true as const, claims: [], recentlyLapsed: [] }), signals }} />);
+      toTab('Runs & claims');
+      const rowOf = (id: number): HTMLElement | null => document.querySelector<HTMLElement>(`li.prc-row[data-run="${id}"]`);
+      await waitFor(() => expect(rowOf(1)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-1'));
+      fireEvent.click(screen.getByRole('button', { name: /^Finished/ }));
+      await waitFor(() => expect(rowOf(5)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-5'));
+      await waitFor(() => expect(signalsOf(5)).toBe(1));
+      const facts = vi.mocked(runRowFacts);
+      const drawsOf = (id: number): number => facts.mock.calls.filter((c) => c[0].run.id === id).length;
+      // A list frame, a fleet frame and a runs frame that moves no run of this programme: the screen draws again, the rows do not.
+      facts.mockClear();
+      act(() => store.setState({ waiting: waitingView() }));
+      act(() => store.setState({ sessions: [coord({ status: 'working' })] }));
+      act(() => store.setState({ runs: [...liveRun] }));
+      expect(drawsOf(5), 'the Finished row drawn again by a frame').toBe(0);
+      // The clock: the live row reads it and moves; the Finished row's words do not move, so it is not drawn again.
+      facts.mockClear();
+      const lastOf = (id: number): string => rowOf(id)!.querySelector('[data-col="last"]')!.textContent ?? '';
+      expect(lastOf(1)).toContain('4m ago');
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(lastOf(1)).toContain('5m ago');
+      expect(drawsOf(1)).toBeGreaterThanOrEqual(1);
+      expect(drawsOf(5), 'the Finished row drawn again by the clock').toBe(0);
+      // Refresh: a new plan read reaches the Finished row's ticket, and its suite is read again (the closed suite key's epoch).
+      vi.mocked(api.plan).mockResolvedValue({ ok: true, plan: PLAN, work: workOf(ticketOf('t-1', 1), ticketOf('t-6', 5)) } as never);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(rowOf(5)?.querySelector('[data-col="ticket"]')?.textContent).toContain('t-6'));
+      await waitFor(() => expect(signalsOf(5)).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {

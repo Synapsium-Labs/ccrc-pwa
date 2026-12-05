@@ -170,19 +170,34 @@ interface RowProps {
   epicHref: (key: string) => string; onAbandon: (run: RunSummary) => void;
 }
 
-/** Whether a row would draw the same: every prop the same but the clock, and the clock only where the row reads it. A live row
- *  reads it throughout (its waits, its notes), so a tick draws it again; a closed row reads it only in its "ago" words, so a tick
- *  draws it again only when those move (review 5045 F3). */
+/** The props a closed row never reads: the fleet's sessions and the stall clock (its notes line is the closed line) and Abandon
+ *  (a closed run has none). */
+const CLOSED_ROW_UNREAD: ReadonlySet<keyof RowProps> = new Set<keyof RowProps>(['sessions', 'quietMs', 'onAbandon']);
+
+/** The same entry: the same run in the same place. The table is built again whenever the open runs move, so its entries are new
+ *  objects; the run they hold is the read's own and keeps its identity. */
+const sameEntry = (a: TableRow, b: TableRow): boolean =>
+  a.row.live === b.row.live && a.row.run === b.row.run && a.nested === b.nested && a.reviewsAlone === b.reviewsAlone;
+
+/** Whether a row would draw the same: every prop it reads the same but the clock, and the clock only where the row reads it. A
+ *  live row reads it throughout (its waits, its notes), so a tick draws it again; a closed row reads it only in its "ago" words, so
+ *  a tick draws it again only when those move (review 5045 F3). Every comparison is of identity, never of contents. */
 function drawsTheSame(a: RowProps, b: RowProps): boolean {
-  for (const k of Object.keys(b) as (keyof RowProps)[]) if (k !== 'nowMs' && a[k] !== b[k]) return false;
+  const closed = !b.entry.row.live;
+  for (const k of Object.keys(b) as (keyof RowProps)[]) {
+    if (k === 'nowMs' || (closed && CLOSED_ROW_UNREAD.has(k))) continue;
+    if (k === 'entry' ? !sameEntry(a.entry, b.entry) : a[k] !== b[k]) return false;
+  }
   if (a.nowMs === b.nowMs) return true;
   const row = b.entry.row;
   return !row.live && agoWords(row.run.closedAt, a.nowMs) === agoWords(row.run.closedAt, b.nowMs);
 }
 
-/** One row, memoised (`drawsTheSame`): a row is drawn again only when its own run, its own suite or the clock it reads moves, so a
- *  suite read that settles, a Show more or a tick never draws the other rows again (measured: each Show more redrew every drawn
- *  row once per settled read; jsdom's render-count case guards it). */
+/** One row, memoised (`drawsTheSame`): a row is drawn again only when its own run, its own suite, its tickets or the clock it reads
+ *  moves. So a suite read that settles, a Show more or a tick never draws the other rows again, and on the screen a fleet frame,
+ *  a runs frame or the screen's own clock draws no Finished row again (the work read keeps one value per answer, `useWorkRead`,
+ *  so the tickets keep theirs). Guarded by two render-count cases: the panel's (Show more, the clock) and the screen's (a frame,
+ *  the clock and a new plan read, with a plan read in). */
 const Row = memo(function Row({ entry, nowMs, quietMs, sessions, tickets, ticketWhy, suite, epicHref, onAbandon }: RowProps): ReactNode {
   const suites = suite === undefined ? NO_SUITES : new Map([[entry.row.run.id, suite]]);
   const f = runRowFacts(entry.row, { tickets, suites, now: nowMs });
@@ -289,29 +304,43 @@ export function RunsPanel({
   // SHOW MORE KEEPS THE FOCUS (review 5045 F5). It is never disabled: while a press waits on the next page it says so (`aria-busy`
   // and its status) and a further press waits with it. Once the press's rows are drawn its status says how many it added, and when
   // that press drew the last rows, so the button has left, the focus goes to the first new row's link, never to the page.
+  //
+  // EACH PRESS IS SAID AGAIN (review 5053 F1). The status is one polite region that never moves; each thing it says is a fresh node,
+  // keyed by its own number (the door's live region in `ConnectSheet.tsx` does the same), so a press that adds as many rows as the
+  // last one is still a change a screen reader announces. A press that draws nothing is never counted (review 5053 A1, A3): a page
+  // that fails, or a fold closed while a press waits, puts back the rows that press asked for and empties the status (the failed
+  // page's own alert says it), and while the next page has failed with nothing more held a press does nothing; Try again reads it.
   const moreToCome = held !== null && (shown < table.finished.length || held.next !== null);
   const waitingOnPage = isOpen && held !== null && held.next !== null && held.more !== 'failed' && shown > table.finished.length;
-  const [moreSaid, setMoreSaid] = useState('');
+  const [moreSaid, setMoreSaid] = useState<{ readonly n: number; readonly text: string } | null>(null);
+  const saidCount = useRef(0);
+  const sayMore = (text: string | null): void => setMoreSaid(text === null ? null : { n: ++saidCount.current, text });
   const pressedAt = useRef<number | null>(null);
   const finishedList = useRef<HTMLUListElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const drawnCount = drawnFinished.length;
+  const heldCount = table.finished.length;
   const pageFailed = held?.more === 'failed';
   useEffect(() => {
     const from = pressedAt.current;
     if (from === null) return;
-    if (waitingOnPage) { setMoreSaid(READING_MORE); return; }
+    if (waitingOnPage) { setMoreSaid((s) => (s?.text === READING_MORE ? s : { n: ++saidCount.current, text: READING_MORE })); return; }
     pressedAt.current = null;
-    if (pageFailed) { setMoreSaid(''); return; } // the failed page's own alert says it
-    setMoreSaid(moreShownWords(drawnCount - from));
+    if (pageFailed || !isOpen) {
+      setShown((n) => Math.min(n, Math.max(FINISHED_FOLD, heldCount)));
+      setMoreSaid(null);
+      return;
+    }
+    const added = drawnCount - from;
+    sayMore(added > 0 ? moreShownWords(added) : null);
     const active = document.activeElement;
     if (moreButton.current === null && (active === null || active === document.body || !active.isConnected)) {
       finishedList.current?.querySelectorAll<HTMLElement>(':scope > li.prc-row')[from]?.querySelector<HTMLElement>('.prc-run-link')
         ?.focus();
     }
-  }, [waitingOnPage, pageFailed, drawnCount]);
+  }, [waitingOnPage, pageFailed, isOpen, drawnCount, heldCount]);
   const pressMore = (): void => {
-    if (waitingOnPage) return;
+    if (waitingOnPage || (pageFailed && shown >= heldCount)) return;
     pressedAt.current = drawnCount;
     setShown((n) => n + FINISHED_FOLD);
   };
@@ -352,7 +381,7 @@ export function RunsPanel({
                 )}
             </div>
           )}
-          <p className="prc-more-said" role="status">{moreSaid}</p>
+          <p className="prc-more-said" role="status">{moreSaid !== null && <span key={moreSaid.n}>{moreSaid.text}</span>}</p>
         </div>
       )}
       <AbandonSheet run={target} workspaceChild={abandonChildOf(targetWorker)} coordinatorPresence={targetPresence}

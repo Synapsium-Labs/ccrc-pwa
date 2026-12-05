@@ -83,12 +83,13 @@ const FIXTURE: AppFixture = {
 
 /** The closed runs' pages by cursor, the claims of one project, and every run's suite. Routed after `openApp`'s own `/api`
  *  route, so these win (Playwright tries the newest route first). */
-async function routeTab(ctx: BrowserContext, opts: { nextPageMs?: number } = {}): Promise<void> {
+async function routeTab(ctx: BrowserContext, opts: { held?: (() => void)[] } = {}): Promise<void> {
   await ctx.route('**/api/runs/find**', async (route) => {
     const q = new URL(route.request().url()).searchParams;
     const beforeId = q.get('beforeId');
-    // A later page may answer slowly, so a press that waits on it can be seen waiting.
-    if (beforeId !== null && opts.nextPageMs !== undefined) await new Promise((r) => setTimeout(r, opts.nextPageMs));
+    // A later page may be held until the case lets it go, so a press that waits on it is seen waiting whatever the runner's load
+    // (review 5053 A8).
+    if (beforeId !== null && opts.held !== undefined) await new Promise<void>((r) => { opts.held!.push(r); });
     const start = beforeId === null ? 0 : CLOSED.findIndex((r) => (r['id'] as number) < Number(beforeId));
     const runs = start < 0 ? [] : CLOSED.slice(start, start + PAGE);
     const last = runs.at(-1);
@@ -254,12 +255,21 @@ for (const width of [1280, 390] as const) {
 
 // Show more with the keyboard (review 5045 F5): Enter on the focused button draws the next rows; across each `find` page boundary
 // the button stays enabled and focused while the page reads (a disabled control drops the focus to the page in Chrome), its
-// status says what each press added, and the press that draws the last rows moves the focus to the first new row.
+// status says what each press added, and the press that draws the last rows moves the focus to the first new row. Every later
+// page is held until the case lets it go (review 5053 A8), and every press puts a new node in the status, the same count as the
+// last press's included (review 5053 F1).
 describe('Show more with the keyboard, past the page boundaries', () => {
   it('keeps the focus on Show more while a page reads, says what each press added, and ends on the first new row', async () => {
     const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: 'light', width: 1280 }, FIXTURE);
     try {
-      await routeTab(ctx, { nextPageMs: 400 });
+      const held: (() => void)[] = [];
+      /** Lets every held page go, once at least one has been asked for. */
+      const release = async (): Promise<void> => {
+        for (let i = 0; i < 400 && held.length === 0; i++) await new Promise((r) => setTimeout(r, 25));
+        expect(held.length, 'a page was asked for').toBeGreaterThan(0);
+        for (const go of held.splice(0)) go();
+      };
+      await routeTab(ctx, { held });
       await page.goto(`${server!.origin}/programmes/prog-a`);
       await page.getByRole('tab', { name: /^Runs & claims/ }).click();
       await page.locator('[data-testid="programme-runs"] .prc-fold').click();
@@ -271,21 +281,36 @@ describe('Show more with the keyboard, past the page boundaries', () => {
         return { onMore: a?.classList.contains('prc-more') === true, run: a?.closest('li.prc-row')?.getAttribute('data-run') ?? null };
       });
       await more.focus();
+      // What the status said before a press is marked, so a press is proved to have said something new, not found the old words.
+      await page.evaluate(() => { (window as unknown as { saidBefore: WeakSet<Node> }).saidBefore = new WeakSet(); });
+      const markSaid = (): Promise<void> => page.evaluate(() => {
+        const node = document.querySelector('.prc-more-said')?.firstChild;
+        if (node) (window as unknown as { saidBefore: WeakSet<Node> }).saidBefore.add(node);
+      });
+      const saidAfresh = (words: string): Promise<unknown> => page.waitForFunction((w) => {
+        const node = document.querySelector('.prc-more-said')?.firstChild;
+        return node !== null && node !== undefined && node.textContent === w
+          && !(window as unknown as { saidBefore: WeakSet<Node> }).saidBefore.has(node);
+      }, words);
       let busySeen = 0;
+      const counts: number[] = [];
       for (let press = 0; press < 20 && (await more.count()) > 0; press++) {
-        await page.waitForFunction(() => document.querySelector('.prc-fold-body .prc-more')?.getAttribute('aria-busy') !== 'true');
         const before = await rows();
+        await markSaid();
         await page.keyboard.press('Enter');
         if ((await more.count()) > 0 && (await more.getAttribute('aria-busy')) === 'true') {
           busySeen += 1;
           expect(await focus(), 'the focus stays on Show more while the page reads').toEqual({ onMore: true, run: null });
-          await page.waitForFunction(() => document.querySelector('.prc-more-said')?.textContent === 'Reading more finished runs…');
+          await saidAfresh('Reading more finished runs…');
+          await markSaid();
+          await release();
         }
         await page.waitForFunction((b) => document.querySelector('.prc-fold-body .prc-more')?.getAttribute('aria-busy') !== 'true'
           && document.querySelectorAll('.prc-fold-body li.prc-row').length > b, before, { timeout: 20_000 });
         const after = await rows();
+        counts.push(after - before);
         const said = `${after - before} more finished ${after - before === 1 ? 'run' : 'runs'} shown`;
-        await page.waitForFunction((s) => document.querySelector('.prc-more-said')?.textContent === s, said);
+        await saidAfresh(said);
         if ((await more.count()) > 0) {
           expect(await focus(), `the focus stays on Show more after press ${press + 1}`).toEqual({ onMore: true, run: null });
         } else {
@@ -293,9 +318,10 @@ describe('Show more with the keyboard, past the page boundaries', () => {
         }
       }
       expect(await rows(), 'every closed run drawn').toBe(188);
-      // Pages of 50 and presses of 20: a press waits at 60 and 160 for certain, and at 120 when the page read ahead at 100 has not
-      // landed yet (its answer takes 400 ms here), so at least two presses waited.
-      expect(busySeen, 'presses waited on a page at the boundaries').toBeGreaterThanOrEqual(2);
+      // Pages of 50 and presses of 20, every later page held until let go: the presses to 60, 120 and 160 each wait on a page (the
+      // page read ahead at 100 is still held at 120), and every press but the last adds 20, each said again.
+      expect(busySeen, 'presses waited on a page at the boundaries').toBe(3);
+      expect(counts).toEqual([20, 20, 20, 20, 20, 20, 20, 20, 8]);
       expect(errors.filter((e) => !e.includes('Transition was skipped'))).toEqual([]);
     } finally {
       await ctx.close();

@@ -15,7 +15,7 @@ import type { ClosedRead, ProgrammeRunsView } from '../src/ledgers/ProgrammeRuns
 import { RunsClaimsTab } from '../src/ledgers/RunsClaimsTab';
 import { RunsPanel, SAID_HOLD_MS, type RunsPanelProps } from '../src/ledgers/RunsPanel';
 import {
-  BREAK_REFUSAL_TEXT, CLAIMS_FAILED, NO_CLAIMS, NO_TICKET_TITLE, READING_MORE, breakMaybeLandedWords, moreShownWords,
+  BREAK_REFUSAL_TEXT, CLAIMS_FAILED, CLOSED_FAILED, NO_CLAIMS, NO_TICKET_TITLE, READING_MORE, breakMaybeLandedWords, moreShownWords,
 } from '../src/ledgers/runsClaimsWords';
 import { COPY_FAILED } from '../src/fleet/TroubleCard';
 import { declaredValues, effectiveValue, stripComments } from './cssRule';
@@ -250,6 +250,24 @@ describe('the Runs panel', () => {
     await waitFor(() => expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe('Copied'));
   });
 
+  // The press decides, not the hold (review 5053 P5): a second Copy while "Copied" still stands empties the status at once, so the
+  // second "Copied" is a change again.
+  it('a second Copy while Copied still stands empties the status at the press, then says Copied again', async () => {
+    let settle: () => void = () => {};
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { settle = resolve; }));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<RunsPanel {...panel({ open: [live(13, { handoffCommit: 'abcdef0123456789abcdef0123456789abcdef01' })] })} />);
+    const status = (): string => document.querySelector('li[data-run="13"] [role="status"]')!.textContent ?? '';
+    fireEvent.click(screen.getByRole('button', { name: /^Copy .*13/ }));
+    await act(async () => { settle(); });
+    await waitFor(() => expect(status()).toBe('Copied'));
+    fireEvent.click(screen.getByRole('button', { name: /^Copy .*13/ }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(status()).toBe('');
+    await act(async () => { settle(); });
+    await waitFor(() => expect(status()).toBe('Copied'));
+  });
+
   it('clears Copied once it has been said, so a second Copy is said again (review 5045 F6)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -344,6 +362,84 @@ describe('the Runs panel', () => {
     expect(screen.queryByRole('button', { name: 'Show 20 more' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open run 80' }));
     expect(moreSaid()).toBe(moreShownWords(10));
+  });
+
+  // Every press that adds rows is said again (review 5053 F1): the one polite region keeps its place, and each press puts a fresh
+  // node in it, so a count the same as the last press's is still a change a screen reader announces.
+  it('says every press that adds rows afresh in the one polite region, the same count twice included', () => {
+    render(<RunsPanel {...panel({ closed: okClosed(many(90), { next: null }) })} />);
+    const region = document.querySelector('.prc-more-said')!;
+    const said: Node[] = [];
+    for (let press = 0; press < 3; press++) {
+      fireEvent.click(more());
+      expect(document.querySelector('.prc-more-said')).toBe(region);
+      expect(region.getAttribute('role')).toBe('status');
+      expect(region.textContent).toBe(moreShownWords(20));
+      const node = region.firstChild!;
+      expect(said, `press ${press + 1} put no new node in the status`).not.toContain(node);
+      for (const old of said) expect(old.isConnected).toBe(false);
+      said.push(node);
+    }
+    expect(drawnIds()).toHaveLength(80);
+  });
+
+  // A press that cannot draw is never counted (review 5053 A1, A3, P6): a page that fails empties the reading status and puts back
+  // the rows that press asked for, a press while it has failed draws nothing and reads nothing (Try again reads it), and a fold
+  // closed while a press waits says nothing, never a negative count.
+  it('a page that fails empties the reading status, and a press while it has failed neither draws nor counts rows', () => {
+    const moreClosed = vi.fn();
+    const next = { beforeAt: 1, beforeId: 1 };
+    const view = render(<RunsPanel {...panel({ closed: okClosed(many(20), { next }), moreClosed })} />);
+    expect(moreClosed).toHaveBeenCalledTimes(1); // the drawn rows reach the end of what is held: the next page is read ahead
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(20), { next, more: 'reading' }), moreClosed })} />);
+    fireEvent.click(more());
+    expect(moreSaid()).toBe(READING_MORE);
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(20), { next, more: 'failed' }), moreClosed })} />);
+    expect(moreSaid()).toBe('');
+    expect(screen.getByRole('alert').textContent).toContain(CLOSED_FAILED);
+    fireEvent.click(more());
+    expect(drawnIds()).toHaveLength(20);
+    expect(moreSaid()).toBe('');
+    expect(moreClosed).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(moreClosed).toHaveBeenCalledTimes(2);
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(60), { next }), moreClosed })} />);
+    expect(drawnIds()).toHaveLength(20);
+    expect(moreSaid()).toBe('');
+    fireEvent.click(more());
+    expect(drawnIds()).toHaveLength(40);
+    expect(moreSaid()).toBe(moreShownWords(20));
+  });
+
+  it('closing Finished while a press waits says nothing, never a negative count, and the press draws nothing when it lands', () => {
+    const moreClosed = vi.fn();
+    const next = { beforeAt: 1, beforeId: 1 };
+    // No run is live, so Finished starts open.
+    const view = render(<RunsPanel {...panel({ closed: okClosed(many(20), { next, more: 'reading' }), moreClosed })} />);
+    const fold = (): HTMLElement => document.querySelector<HTMLElement>('.prc-fold')!;
+    fireEvent.click(more());
+    expect(moreSaid()).toBe(READING_MORE);
+    fireEvent.click(fold());
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    expect(moreSaid()).toBe('');
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(60), { next }), moreClosed })} />);
+    expect(moreSaid()).toBe('');
+    fireEvent.click(fold());
+    expect(drawnIds()).toHaveLength(20);
+    expect(moreSaid()).toBe('');
+  });
+
+  it('a re-read that holds fewer rows than a waiting press started from says no count, never a negative one', () => {
+    const next = { beforeAt: 1, beforeId: 1 };
+    const view = render(<RunsPanel {...panel({ closed: okClosed(many(50), { next }) })} />);
+    fireEvent.click(more());
+    expect(moreSaid()).toBe(moreShownWords(20));
+    fireEvent.click(more());
+    fireEvent.click(more());
+    expect(moreSaid()).toBe(READING_MORE);
+    view.rerender(<RunsPanel {...panel({ closed: okClosed(many(30), { next: null }) })} />);
+    expect(drawnIds()).toHaveLength(30);
+    expect(moreSaid()).toBe('');
   });
 
   it('a failed next page keeps the held rows and says so with Try again, which reads that page again', () => {
@@ -447,12 +543,19 @@ describe('the tab', () => {
   it('a 2xx the console cannot read says the break may have landed, reads the list again and puts the focus on the heading', async () => {
     const claims = vi.fn(async () => answer([claim({ id: 87 })]));
     breakTab(claims, vi.fn(async () => 'unreadable'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Break claim 87' }));
+    // The row stays (the re-read still holds it), so the sheet gives the focus back to Break; the settled break moves it on to
+    // the heading anyway, which only the "always" arm does (review 5053 P1).
+    const opener = await screen.findByRole('button', { name: 'Break claim 87' });
+    opener.focus();
+    fireEvent.click(opener);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Break' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(claimsStatus().textContent).toBe(breakMaybeLandedWords(87));
     await waitFor(() => expect(claims).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'Break claim 87' })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(claimsHeading()));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement).toBe(claimsHeading());
   });
 
   it('a refusal that takes the row away leaves the sheet\'s Cancel putting the focus on the heading, never the page', async () => {
