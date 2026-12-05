@@ -88,11 +88,14 @@ describe('researchFactsOf: the checks\' facts', () => {
   });
 
   it('wired to the question\'s check: a fleet name refuses, and an unmeasured list refuses every question', () => {
+    const storage = { text: false, seeds: [] };
+    const facts = { ...researchFactsOf(SOURCES), storage };
     const q = { ask: 'When does quiet-harbour ship its next release?', fields: [{ name: 'when', type: 'date' }] };
-    expect(researchQuestionVerdict(q, researchFactsOf(SOURCES))).toMatchObject({ verdict: 'egress-refused', check: 'fleet-name' });
+    expect(researchQuestionVerdict(q, facts)).toMatchObject({ verdict: 'egress-refused', check: 'fleet-name' });
     const plain = { ask: 'What is the latest zlib release?', fields: [{ name: 'latest', type: 'version' }] };
-    expect(researchQuestionVerdict(plain, researchFactsOf(SOURCES))).toMatchObject({ verdict: 'ok' });
-    expect(researchQuestionVerdict(plain, researchFactsOf({ ...SOURCES, listing: () => null }))).toMatchObject({ check: 'fleet-names-unmeasured' });
+    expect(researchQuestionVerdict(plain, facts)).toMatchObject({ verdict: 'ok' });
+    const unmeasured = { ...researchFactsOf({ ...SOURCES, listing: () => null }), storage };
+    expect(researchQuestionVerdict(plain, unmeasured)).toMatchObject({ check: 'fleet-names-unmeasured' });
   });
 });
 
