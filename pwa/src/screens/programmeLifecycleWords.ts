@@ -23,12 +23,14 @@ export const lifecycleOffer = (l: ProgrammeLifecycle | null): Extract<ProgrammeS
 
 /** The state door's refusals to Pause and Resume, one plain sentence per word `POST /api/programmes/:slug/state` answers
  *  (review 4952 F3): the door's own table (`PROGRAMME_DOOR_REFUSALS`), the ledger's `programme-ended`, and the account gate's
- *  `auth-off` (Resume while sign-in is dark). Never the item doors' words: their `programme-ended` says to dismiss an item.
+ *  `auth-off` (Resume while sign-in is dark), and the route's own `not-configured` (no coordination store) and `bad-request` (an
+ *  edge the decider does not decide; wave 234's second review, F7). Never the item doors' words: their `programme-ended` says to
+ *  dismiss an item.
  *  `step-up-required` is the step-up's to show and `unauthenticated` the sign-in's, so neither has a sentence here; any other
  *  word reads through `apiErrorText`. */
 export const PROGRAMME_STATE_REFUSAL_TEXT: Readonly<Record<
   Extract<ProgrammeDoorRefusal, 'not-paused' | 'why-required' | 'programme-provisional' | 'programme-unknown' | 'unknown-programme'>
-  | 'programme-ended' | 'auth-off', string>> = {
+  | 'programme-ended' | 'auth-off' | 'not-configured' | 'bad-request', string>> = {
   'programme-ended': 'This programme has already ended, so there is nothing to pause. Refresh to see its state.',
   'not-paused': 'This programme is not paused, so there is nothing to resume. Refresh to see its state.',
   'why-required': 'Say in one line why, then try again.',
@@ -36,6 +38,8 @@ export const PROGRAMME_STATE_REFUSAL_TEXT: Readonly<Record<
   'programme-unknown': 'This programme\'s stored state cannot be read, so it cannot be paused until it is repaired.',
   'unknown-programme': 'There is no programme by this name any more. Go back to Fleet and open it again.',
   'auth-off': 'Resuming a programme needs sign-in, which is off on this console.',
+  'not-configured': 'This console cannot change a programme\'s state: its coordination store is not running.',
+  'bad-request': 'This console asked for a change the server does not make here. Refresh and try again.',
 };
 
 /** The state word, one per lifecycle; a word a newer server adds reads as itself. */

@@ -1,37 +1,10 @@
-// The Work map tab's words and its one state-to-tone table (desktop polish wave 234; spec 2026-12-03 §3 and §5). Every state
-// word the tab draws (a ticket's status, an epic's state, a checkpoint's state, a run's state) has exactly one of five tones,
-// so a state looks the same on every row and every tab.
+// The Work map tab's words (desktop polish wave 234; spec 2026-12-03 §3 and §5). The one state-to-tone table moved to its own
+// module in wave 235, and its cases with it (`state-tone.test.ts`).
 import { describe, expect, it } from 'vitest';
-import { CHECKPOINT_STATES, EPIC_STATES, WORK_STATUSES } from '../../shared/plan';
-import type { RunState } from '../../shared/api';
 import {
-  FILTER_WORDS, STATE_TONE, STORED_DONE_WHEN_NOTE, TONES, barWords, doneWhenHeading, epicCarriedWords, epicFigures, exactWhen, metAgoWords,
-  phaseEpicsWords, pillWords, projectsWords, syncWords, toneOf, wavesWords,
+  FILTER_WORDS, STORED_DONE_WHEN_NOTE, barWords, doneWhenHeading, epicCarriedWords, epicFigures, exactWhen, metAgoWords,
+  percentDown, phaseEpicsWords, pillWords, projectsWords, syncWords, wavesWords,
 } from '../src/ledgers/workTreeWords';
-
-const RUN_STATES: readonly RunState[] = ['planned', 'dispatched', 'working', 'awaiting-review', 'merging', 'closing', 'done', 'failed', 'unknown'];
-
-describe('the one state-to-tone table', () => {
-  it('gives every ticket status, epic state, checkpoint state and run state one of the five tones', () => {
-    for (const w of [...WORK_STATUSES, ...EPIC_STATES, ...CHECKPOINT_STATES, ...RUN_STATES, 'stuck', 'carried']) {
-      expect(TONES, w).toContain(STATE_TONE[w as keyof typeof STATE_TONE]);
-    }
-    expect(TONES).toEqual(['neutral', 'accent', 'success', 'warning', 'danger']);
-  });
-
-  it('done and met are success, working is accent, waiting and review are warning, failed, stuck and blocked are danger', () => {
-    expect(['done', 'met'].map(toneOf)).toEqual(['success', 'success']);
-    expect(['working', 'active', 'dispatched'].map(toneOf)).toEqual(['accent', 'accent', 'accent']);
-    expect(['waiting-on-you', 'in-review', 'awaiting-review', 'done-unverified'].map(toneOf)).toEqual(['warning', 'warning', 'warning', 'warning']);
-    expect(['failed', 'stuck', 'blocked'].map(toneOf)).toEqual(['danger', 'danger', 'danger']);
-    expect(['not-started', 'open', 'planned', 'dropped', 'closed', 'left-open'].map(toneOf)).toEqual(Array(6).fill('neutral'));
-  });
-
-  it('a word this build does not hold reads neutral, never undefined', () => {
-    expect(toneOf('retired-later')).toBe('neutral');
-    expect(toneOf('constructor')).toBe('neutral');
-  });
-});
 
 describe('the bars', () => {
   it('reads n/m (p%), p rounded down so a bar never reads 100% short of done', () => {
@@ -43,6 +16,19 @@ describe('the bars', () => {
 
   it('with nothing to count it reads none yet and draws no fill', () => {
     expect(barWords(0, 0)).toEqual({ text: 'none yet', fill: 0, full: false });
+  });
+
+  it('one rounding, percentDown: whole percent, rounded down, a whole share exact, null with nothing to count', () => {
+    expect(percentDown(17, 22)).toBe(77);
+    expect(percentDown(199, 200)).toBe(99);
+    expect(percentDown(29, 100)).toBe(29);
+    expect(percentDown(5, 5)).toBe(100);
+    expect(percentDown(0, 7)).toBe(0);
+    expect(percentDown(6, 5)).toBe(100);
+    expect(percentDown(-1, 5)).toBe(0);
+    expect(percentDown(0, 0)).toBeNull();
+    expect(percentDown(3, -1)).toBeNull();
+    expect(barWords(29, 100).text).toBe('29/100 (29%)');
   });
 
   it('the definition of done heading counts the proved items', () => {

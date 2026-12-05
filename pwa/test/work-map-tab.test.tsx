@@ -21,7 +21,7 @@ import {
   NOTES, carriedWords, carriedTargetsOf, foldLabel, headline, initiativeNote, outstandingLine, phaseLine, sourceLine, statusWord,
   readFailedNote, unreadableNote, untitledWords, wholeEpicLine,
 } from '../src/ledgers/workMapWords';
-import { declaredValues, effectiveValue, stripComments } from './cssRule';
+import { atBlock, declaredValues, effectiveValue, stripComments } from './cssRule';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -425,6 +425,9 @@ describe('the epic rows (the card\'s epic strip became the tree\'s epic level)',
   it('a text filter keeps its epic\'s rows, hides a phase with nothing of it, and Clear brings everything back', () => {
     const { container } = draw(phased(), NOW - MIN, true);
     expect(container.querySelector('[data-ticket="t-4"]')).not.toBeNull();
+    // The status region is in the page, empty, before anything fails to match, so its words are announced when they come
+    // (review 4952 C7).
+    expect(screen.getByRole('status').textContent).toBe('');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by key or title' }), { target: { value: 'Epic A' } });
     expect(container.querySelector('[data-ticket="t-4"]')).toBeNull();
     expect(container.querySelector('[data-ticket="t-2"]')).not.toBeNull();
@@ -433,6 +436,9 @@ describe('the epic rows (the card\'s epic strip became the tree\'s epic level)',
     expect(screen.getByRole('status').textContent).toMatch(/^Nothing matches this filter/);
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(container.querySelector('[data-ticket="t-4"]')).not.toBeNull();
+    // Clear takes the button away, so focus goes to the text box, where the next filter is typed (review 4952 C7).
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Filter by key or title' }));
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('an epic row draws its checkpoints under it: title, kind, state, when met with the exact time on hover, and the evidence', () => {
@@ -938,11 +944,38 @@ describe('the layout rows of the plan table', () => {
     for (const sel of ['.pw-map .pw-fold', '.pw-map .pw-filter-text', '.pw-map .pw-epics']) {
       expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('0');
     }
+    // The epic's carried-from line is set at the row's small size like its neighbours (wave 1's second review, F8a), and the ticket
+    // row's key, project, sync and identifier are not given a second rule that repeats the map's (F8b).
+    expect(effectiveValue(tree, '.pw-map .pw-carried', 'font-size')).toBe('var(--fs-xs)');
+    expect(effectiveValue(tree, '.pw-map .pw-carried', 'color')).toBe('var(--ink-secondary)');
+    expect(tree).not.toMatch(/\.pw-ticket \.pw-(key|project|sync|identifier)\b/);
+    // The no-match status region is mounted empty and takes no room while it is (review 4952 C7), and stays in the accessibility
+    // tree so its words are announced when they come: out of flow with no size, never `display: none` (review 5045 F6). The
+    // tree's heading is the panel heading's look.
+    expect(declaredValues(tree, '.pw-map .pw-nomatch:empty', 'display')).not.toContain('none');
+    for (const [prop, value] of [['position', 'absolute'], ['width', '0'], ['height', '0'], ['overflow', 'hidden']] as const) {
+      expect(effectiveValue(tree, '.pw-map .pw-nomatch:empty', prop), prop).toBe(value);
+    }
+    // A fold head disabled while a filter is on stands still under the pointer: no hover or press ground and no press scale,
+    // a rule of this screen's on the head's `aria-disabled` state (review 5045 F10; the design system's ghost button lifts only
+    // when enabled, and the head is `aria-disabled` so it stays in the tab order).
+    expect(effectiveValue(tree, ".pw-map .pw-fold[aria-disabled='true']:active", 'background')).toBe('transparent');
+    expect(effectiveValue(tree, ".pw-map .pw-fold[aria-disabled='true']:active", 'scale')).toBe('none');
+    expect(effectiveValue(atBlock(tree, '@media (hover: hover)'), ".pw-map .pw-fold[aria-disabled='true']:hover", 'background')).toBe('transparent');
+    expect(effectiveValue(tree, '.pw-map .pw-work-head', 'font-size')).toBe('var(--fs-xs)');
   });
 
   it('the header, the tabs and the goals panel keep every control at the tap floor and every row wrapping', () => {
     for (const sel of ['.ph-head .ph-counter', '.ph-head .ph-acts > button', '.ph-head .ph-picker', '.ph-picker-link', '.ph-tabs .ph-tab', '.pw-goals-strip .pw-goals-spec']) {
       expect(effectiveValue(tree, sel, 'min-height'), sel).toBe('var(--tap-min)');
+    }
+    // A run pill is a ghost anchor, which sinks to the pressed ground; its label's done and attention inks are not gated on that
+    // ground (the done ink measures 4.38 on one theme), so the label paints its own surface, as a chip inside a pressed control
+    // does (wave 1's second review, F5, measured in wave 235).
+    expect(effectiveValue(tree, '.pw-ticket .pw-run-label', 'background')).toBe('var(--bg-surface)');
+    // The two controls that can be narrower than they are tall keep the floor's width too (wave 1's second review, F3).
+    for (const sel of ['.ph-head .ph-picker', '.pw-map .pw-run']) {
+      expect(effectiveValue(tree, sel, 'min-width'), sel).toBe('var(--tap-min)');
     }
     for (const sel of ['.ph-head .ph-name', '.ph-head .ph-bar', '.ph-head .ph-counters', '.ph-tabs', '.pw-goals-strip']) {
       expect(effectiveValue(tree, sel, 'flex-wrap'), sel).toBe('wrap');
@@ -987,9 +1020,21 @@ describe('review 2891 F1: the pins the survivors needed', () => {
     const open = container.querySelector('[data-phase="p1"] [data-checkpoint="c-2"]') as HTMLElement;
     expect([...met.querySelectorAll('.pw-kind, .pw-pill, .pw-evidence .wk-cp-facts')].map((el) => el.textContent)).toEqual(['met', 'acceptance', 'PR #88']);
     expect(met.querySelector('.pw-right')?.getAttribute('title')).toBe('2026-11-02 12:00 UTC');
+    // The exact time is in the evidence disclosure as well, as a <time>, for touch, where no hover shows a title (review 4952 C7).
+    const at = met.querySelector('.pw-evidence time');
+    expect(at?.textContent).toBe('2026-11-02 12:00 UTC');
+    expect(at?.getAttribute('datetime')).toBe('2026-11-02T12:00:00.000Z');
     expect([...open.querySelectorAll('.pw-kind, .pw-pill')].map((el) => el.textContent)).toEqual(['open', 'operator act']);
     expect(open.querySelector('.pw-right')).toBeNull();
     expect(open.querySelector('.pw-evidence')).toBeNull();
+  });
+
+  it('a level-2 heading, Work, opens the tree after the goals panel, so a screen reader can jump to it (review 4952 C7)', () => {
+    render(
+      <WorkMapTab slug="prog-a" read={{ state: 'card', answer: phased(), readAt: NOW, plan: null }} runs={NO_RUNS} runHref={runHref}
+        itemHref={itemHref} epicHref={() => null} goals={() => <section><h2>Goals</h2></section>} />,
+    );
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Goals', 'Work']);
   });
 
   it('(d) a held filter is applied to a re-read, and a re-read that leaves it nothing says so and offers Clear', () => {
