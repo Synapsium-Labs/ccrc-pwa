@@ -5375,6 +5375,18 @@ export const MIGRATIONS: readonly string[] = [
   );
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('cap-adaptive', 'shadow', 0);
   `,
+
+  // ── 160: user_version 159 -> 160 ──────────────────────────────────────────
+  // The effect an item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b; plan
+  // `docs/superpowers/plans/2026-12-04-dr-stated-none-effect.md`, Task 3): `operator_items.effect`, one act kind from the
+  // catalogue, `pick-option` beside the stated class `none` (one writer: `ledgersStore.ts#raiseItemInTx`). NULL is a row
+  // from before this entry or one raised with no effect stated. No CHECK: a word a newer build writes must not stop an older
+  // build opening the file, and the one reader, `readStoredEffect`, reads a word it does not know as `unknown`. ONE NULLABLE
+  // COLUMN: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots; its reads name their own
+  // columns. Positional slot 160 follows the adaptive cap at 159 (#4244).
+  `
+  ALTER TABLE operator_items ADD COLUMN effect TEXT;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

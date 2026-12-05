@@ -536,6 +536,8 @@ const ITEM_FIELDS: Fields<ItemView> = {
   action: 'word', revision: 'word', answerMarks: 'never', history: { nested: ITEM_HISTORY_FIELDS },
   // The ask list (D-9314): the class is a closed word; its proof (O7's `notInferable`, O8's `reservedBy`) is the coordinator's text.
   operatorClass: 'word', classProof: 'marked',
+  // The effect (delegated rulings PR 2): an act kind from the catalogue, or `unknown`, a closed word the store reads back.
+  effect: 'word',
 };
 /** Every field of an item, each carrying a value, the free text planted; typed so a new field of `ItemView` does not compile here
  *  either (`answerMarks` is the one left out: the port never builds it, `'none'`). */
@@ -546,7 +548,7 @@ const fullItemOf = (id: number): Required<Omit<ItemView, 'answerMarks'>> => ({
   note: planted('note'), secretSlot: 'slot-a', secretSet: { at: NOW, tail: 'abcd', masked: true },
   action: { verb: 'end-run', runId: 4, stuckReason: null }, revision: 3,
   history: [{ at: NOW, act: 'raise', note: planted('history-note'), actor: 'coordinator' }],
-  operatorClass: 'O8', classProof: planted('class-proof'),
+  operatorClass: 'O8', classProof: planted('class-proof'), effect: 'pick-option',
 });
 
 type StoryProgramme = Extract<ProgrammeHistoryEntry, { source: 'programme' }>;
