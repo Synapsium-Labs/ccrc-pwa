@@ -106,6 +106,14 @@ describe('the goal rows', () => {
     expect(all).toHaveTextContent('See all');
   });
 
+  it('one goal past four is enough for See all', async () => {
+    vi.spyOn(api, 'plan').mockResolvedValue(answer(Array.from({ length: 5 }, (_, i) => epic(`k${i}`, i, 5))));
+    render(section());
+    const list = await screen.findByRole('list', { name: 'Goals of Programme A' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByRole('link', { name: 'See all 5 goals on the Work map' })).toHaveAttribute('href', '/programmes/prog-a');
+  });
+
   it('four rows or fewer draw no See all', async () => {
     vi.spyOn(api, 'plan').mockResolvedValue(answer(FIVE));
     render(section());
