@@ -38,7 +38,7 @@ import { operatorWasShown, type ItemRow } from '../coord/ledgersStore.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
 import { designationFactFrom, identityOf, roleFactsOf, type DesignationFact } from '../roleOf.js';
 import { CARD_REGISTRY_UNREAD, cardRoleOf, oneLine, type CardRole } from './card.js';
-import { noteKeyReader, type NoteKeysCaller } from './noteKeys.js';
+import { callerIncarnation, noteKeyReader, type NoteKeysCaller } from './noteKeys.js';
 import { noteKeyFact } from './notes.js';
 import { timerPreview } from './timers.js';
 
@@ -242,11 +242,11 @@ export async function gatherCardFacts(deps: CardFactsDeps, who: NoteKeysCaller, 
   const mailMore = mailRead.kind === 'read' && mailRead.value.length > CARD_MAIL_MAX;
 
   // The notes: the identity's live ones (the identity is the session id: notes stay keyed by it, slug notes-keyed-by-session-id), each with what its key's row is now.
-  const keyOf = noteKeyReader(coord, who, deps.messages?.() ?? undefined);
+  const keyOf = noteKeyReader(coord, who, deps.messages?.() ?? undefined, await callerIncarnation(coord, id, deps.childMark));
   const notes = attempt<readonly CardNote[]>('the notes', () => {
     const r = coord.liveNotes(id);
     return !r.ok ? null : r.notes.map((n) => ({
-      id: n.id, at: n.at, kind: n.kind, key: noteKeyText(n.key), keyFact: noteKeyFact(keyOf(n.key), id), waitsOn: n.waitsOn, next: n.next,
+      id: n.id, at: n.at, kind: n.kind, key: noteKeyText(n.key), keyFact: noteKeyFact(keyOf(n.key), id, n.kind), waitsOn: n.waitsOn, next: n.next,
     }));
   });
   // The checkpoint: what the generation the live one replaced stored when the lane renewed it (the renewal act), read only
