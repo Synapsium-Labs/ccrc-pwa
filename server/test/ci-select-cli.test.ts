@@ -142,7 +142,7 @@ function parseGithubOutput(text: string): Record<string, string> {
   return out;
 }
 
-type RunOpts = { event: string; inputMode?: string; selection?: 'shadow' | 'enforce'; fullGreen?: 'true' | 'false'; mapFile?: string; base?: string; timesFile?: string; traceList?: string; floorList?: string; floorStatic?: string; workers?: string };
+type RunOpts = { event: string; inputMode?: string; selection?: 'shadow' | 'enforce'; fullGreen?: 'true' | 'false'; mapFile?: string; base?: string; timesFile?: string; macosTimesFile?: string; traceList?: string; floorList?: string; floorStatic?: string; workers?: string };
 
 function runSelect(repo: string, opts: RunOpts) {
   const io = mkTmp('ccrc-ci-select-io-');
@@ -162,6 +162,7 @@ function runSelect(repo: string, opts: RunOpts) {
   if (opts.mapFile) args.push('--map', opts.mapFile);
   if (opts.base) args.push('--base', opts.base);
   if (opts.timesFile) args.push('--times', opts.timesFile);
+  if (opts.macosTimesFile) args.push('--macos-times', opts.macosTimesFile);
   if (opts.traceList) args.push('--trace-list', opts.traceList);
   if (opts.floorList) args.push('--floor-list', opts.floorList);
   if (opts.floorStatic) args.push('--floor-static', opts.floorStatic);
@@ -767,6 +768,57 @@ describe('select.mjs CLI — pull_request', () => {
     const daily = runSelect(repo, { event: 'schedule', timesFile: times });
     expect(daily.outputs.tests).toBe('full');
     expect(JSON.parse(daily.outputs.macos_matrix).include).toHaveLength(4);
+  });
+
+  describe('--macos-times: the macOS plan packs by the times the Mac recorded (D-9360)', () => {
+    const write = (prefix: string, table: Record<string, number>) => {
+      const file = path.join(mkTmp(prefix), 'times.json');
+      writeFileSync(file, JSON.stringify(table));
+      return file;
+    };
+    const each = (ms: number) => Object.fromEntries(['a', 'b', 'c', 'd'].map((n) => [`server/test/${n}.test.ts`, ms]));
+    const shardsOf = (outputs: Record<string, string>) =>
+      (JSON.parse(outputs.macos_matrix).include as Array<{ files: string }>).map((r) => r.files);
+
+    it('a file with a macOS time is planned at that time, not at its Linux time times the scale', () => {
+      const { repo } = buildMainFixture();
+      const linux = write('ccrc-ci-select-times-', each(1000));
+      const macos = write('ccrc-ci-select-mtimes-', each(10_000_000));
+      const daily = runSelect(repo, { event: 'schedule', timesFile: linux, macosTimesFile: macos });
+      expect(daily.outputs.tests).toBe('full');
+      // 4 x 1000 ms x 1.6 is one shard; 4 x 10,000 s measured on the Mac is a shard each.
+      expect(shardsOf(daily.outputs)).toHaveLength(4);
+      expect(shardsOf(runSelect(repo, { event: 'schedule', timesFile: linux }).outputs)).toHaveLength(1);
+      // The Linux plan does not read the macOS times.
+      expect(daily.outputs.matrix).toBe(runSelect(repo, { event: 'schedule', timesFile: linux }).outputs.matrix);
+    });
+
+    it('a file without a macOS time is planned at its Linux time times the scale', () => {
+      const { repo } = buildMainFixture();
+      const linux = write('ccrc-ci-select-times-', each(1000));
+      // a, b and c measured at 1500 ms on the Mac; d has no macOS time, so it is planned at 1000 x 1.6 = 1600 ms and
+      // runs first. Planned by Linux times alone all four tie, and the tie goes to a by path.
+      const macos = write('ccrc-ci-select-mtimes-', { 'server/test/a.test.ts': 1500, 'server/test/b.test.ts': 1500, 'server/test/c.test.ts': 1500 });
+      for (const event of ['schedule', 'pull_request']) {
+        const run = runSelect(repo, { event, timesFile: linux, macosTimesFile: macos });
+        expect(shardsOf(run.outputs), event).toEqual(['test/d.test.ts test/a.test.ts test/b.test.ts test/c.test.ts']);
+        expect(shardsOf(runSelect(repo, { event, timesFile: linux }).outputs), event)
+          .toEqual(['test/a.test.ts test/b.test.ts test/c.test.ts test/d.test.ts']);
+      }
+    });
+
+    it('without the flag, or with a file that cannot be read, the plan is exactly today\'s', () => {
+      const { repo } = buildMainFixture();
+      const linux = write('ccrc-ci-select-times-', { ...each(1000), 'server/test/d.test.ts': 9_000_000 });
+      const missing = path.join(mkTmp('ccrc-ci-select-mtimes-'), 'absent.json');
+      for (const event of ['schedule', 'pull_request']) {
+        const today = runSelect(repo, { event, timesFile: linux });
+        const unread = runSelect(repo, { event, timesFile: linux, macosTimesFile: missing });
+        expect(unread.status).toBe(0);
+        expect(unread.outputs.macos_matrix).toBe(today.outputs.macos_matrix);
+        expect(unread.outputs.matrix).toBe(today.outputs.matrix);
+      }
+    });
   });
 
   it('a full trigger (package.json changed) -> full, fallback names the file', () => {
