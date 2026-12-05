@@ -60,6 +60,7 @@ import { placementOfRow, poolOfPlacement } from '../fleet/placementWords';
 import { isRunClosed, programmeTitle, sessionProgramme } from '../fleet/runWords';
 import { HistoryTab } from '../session/HistoryTab';
 import { TimersSection } from '../session/TimersSection';
+import { WorkStateSection } from '../session/WorkStateSection';
 import { TerminalDrawer } from '../session/TerminalDrawer';
 import { DocsDrawer } from '../docs/DocsDrawer';
 import { DocsDrawerOpenerContext } from '../session/docsDrawerOpener';
@@ -813,6 +814,7 @@ export function SessionScreen({
         {/* Overlord W1a, timers Task 13: the reminders this session set itself, with Cancel. Quiet: no line while it has
             no pending timer, as the workflow strip; a failed read says so. */}
         <TimersSection sessionId={id} quiet className="mx-4 mb-2 flex-none" />
+        <WorkStateSection sessionId={id} mode="quiet" className="mx-4 mb-2 flex-none" />
 
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}
