@@ -211,6 +211,19 @@ describe('the Runs panel', () => {
     await waitFor(() => expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe(COPY_FAILED));
   });
 
+  it('says nothing while the clipboard has not answered', async () => {
+    let settle: () => void = () => {};
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { settle = resolve; }));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<RunsPanel {...panel({ open: [live(13, { handoffCommit: 'abcdef0123456789abcdef0123456789abcdef01' })] })} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Copy .*13/ }));
+    await act(async () => { await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe('');
+    await act(async () => { settle(); });
+    await waitFor(() => expect(document.querySelector('li[data-run="13"] [role="status"]')!.textContent).toBe('Copied'));
+  });
+
   it('reads one suite per live work run, none for a review, and Finished rows only once drawn', async () => {
     const readSignals = vi.fn(async (_id: number) => signals('green'));
     render(<RunsPanel {...panel({ open: [live(12), live(13, { kind: 'review', reviews: 12 })], closed: okClosed([hit(5, NOW - HOUR)]), readSignals })} />);

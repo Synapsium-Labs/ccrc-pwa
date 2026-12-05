@@ -52,7 +52,15 @@ Desktop polish wave 235. Plan: `docs/superpowers/plans/2026-12-05-programme-runs
   Finished 20 ms at both (target 50 ms); each Show more 21 to 49 ms at 1280 and 24 to 47 ms at 390 (target 50 ms); no long
   task. The first build missed the 50 ms targets (Finished 87 ms, Show more up to 201 ms, long tasks up to 106 ms) because
   every settled suite read drew every row again; the rows are memoised now and each row is handed its own suite only.
-- One typecheck run was killed by the test slice's memory cap and was re-run alone, clean.
+- **Mutants**, on a scratch clone: 28, one per decision and guard this wave added; 27 killed. The survivor said Copied before
+  the clipboard's promise settled, because the copy cases waited only for the final word; a case now holds the clipboard
+  unanswered and proves the status stays empty, measured red against that mutant.
+- **Red first, not everywhere.** The deciders and words were written red first, and every carry's case was measured red
+  before its fix. The tab's own component cases and the two clients' cases were written after their code; the mutant run
+  is what stands behind them.
+- The contrast suite caught the new stylesheet missing from its audited list and three of its ink rules naming no ground;
+  the sheet is listed and the rules now sit under the panel that sets the ground.
+- One typecheck run and one browser run were killed by the test slice's memory cap and were re-run alone, clean.
 
 ## For the ledger
 
