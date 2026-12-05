@@ -136,6 +136,8 @@ each. See the departures below for why the coordinator's runner was not used.
 | Mermaid c | a page key overridden (layout always `dagre`) | browser "a page naming elk" |
 | Mermaid d | the module written when the build's digest fails | 1 case (Mermaid's digest: neither entry is written) |
 | Mermaid e | the front module written when its build's map entry does not fit | 1 case (a build too large: neither entry is written) |
+| Cache check a | the check taken out of the generated worker's library route, in the text the case reads | 1 case ("kept only as a script": the route holds no check) |
+| Cache check b | the check made to keep every answer (`?s:null` read as `?s:s`), in the text the case reads | 1 case ("kept only as a script": the app page, 200, is kept) |
 
 LIB-M7, LIB-M8 and LIB-M15 change `frameCap.ts`, which this wave does not build. The cap's value is unchanged here, by the
 coordinator's ruling (departure 14).
@@ -241,6 +243,14 @@ cap's value does not change in this wave (the coordinator's ruling of 2026-12-05
     `pwa/src/docs/mockup/listed/`, whose name starts with the prefix, and Vite names the chunk after that module, as the PDF
     assets' chunk takes its name from `pdfAssets.ts`. The built cases prove that the prefix is on every listed chunk and on
     no other. LIB-M6 and LIB-M14 were run again on the config's three rows and are red.
+    The config-only pull request's review added one check to the cache-first rule: it keeps an answer only when its
+    status is 200 and its content type names JavaScript. The server answers an address it does not hold with the app's
+    own page and status 200, so without the check that page would be kept under a chunk's address. The built case
+    "kept only as a script" proves it on behaviour: it takes the route's options from the generated worker as written,
+    evaluates them, and calls the check with stand-in answers. The app's HTML page with 200, a 200 answer naming no
+    type and a 404 are not kept; a script with 200, under either JavaScript type, is. Two mutants of the text the case
+    reads are red ("Cache check a" and "b" above). The config file in this branch is main's, so the case is measured on
+    main's rule.
 19. **Chart.js ships at 4.6.1, not 4.6.2 (D-9383).** The design's table and example page, and the plan's LIB.1, name 4.6.2.
     The build's install step runs npm's signature check, which asks the registry for the provenance record a version
     declares. Chart.js 4.6.2's registry entry declares one, but the registry does not serve it: it answered 404 here and a

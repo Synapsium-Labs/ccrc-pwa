@@ -6,7 +6,9 @@
 // - no chunk the built index.html loads, nor any chunk reached from one through static `import` statements, holds a listed
 //   file's text, so no library adds to the first paint;
 // - the service worker precaches no library chunk (the parse and highlight worker chunks still are), and answers them by
-//   one cache-first route whose pattern matches every library chunk's name and no other asset's.
+//   one cache-first route whose pattern matches every library chunk's name and no other asset's;
+// - that route keeps only an answer with status 200 whose content type names JavaScript, so the app's own HTML page,
+//   which answers an address the server does not hold with 200, is never kept under a chunk's address.
 // The build sets no `build.manifest`; chunks are found from the built index.html's module scripts and by content. A `?raw`
 // import is emitted as a string literal with its quotes and newlines escaped, so a library chunk is found by importing
 // each bare string module and hashing its default export (reader-built.test.ts's HASHER), and a library's text inside any
@@ -16,6 +18,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 
@@ -152,5 +155,33 @@ describe('LIB.4: the built listed libraries', () => {
     expect(library).toHaveLength(LISTED_FILES.length);
     for (const u of library) expect(re.test(`https://console.example${u}`), u).toBe(true);
     expect(all.filter((u) => !library.includes(u) && re.test(`https://console.example${u}`))).toEqual([]);
+  });
+
+  it('kept only as a script: the route keeps a 200 answer whose type names JavaScript, never the app\'s HTML page', async () => {
+    // An address the server does not hold is answered with the app's own page and status 200, so without this check
+    // that page would be kept under a library chunk's address for good. The route's options are taken from the
+    // generated worker as written and evaluated, with the worker's library namespace stood in, and the check they hold
+    // is called with stand-in answers.
+    const route = /registerRoute\(\/(?:\\.|[^/\n])+\/[a-z]*,new (\w+)\.CacheFirst\((\{.*?\})\),"GET"\)/s.exec(sw());
+    expect(route, 'sw.js registers the cache-first route with options').not.toBeNull();
+    const namespace = { ExpirationPlugin: class { config: unknown; constructor(config: unknown) { this.config = config; } } };
+    const options = runInNewContext(`(${route![2]!})`, { [route![1]!]: namespace }) as {
+      cacheName?: string;
+      plugins?: Array<{ cacheWillUpdate?: (p: { response: Response }) => Promise<Response | null> }>;
+    };
+    expect(options.cacheName).toBe('listed-libraries');
+    const checks = (options.plugins ?? []).flatMap((p) => (p.cacheWillUpdate === undefined ? [] : [p.cacheWillUpdate]));
+    expect(checks, 'the route holds one check on what it keeps').toHaveLength(1);
+    const kept = async (status: number, type: string | null): Promise<boolean> => {
+      const response = new Response(status === 200 ? 'x' : null, {
+        status, headers: type === null ? {} : { 'content-type': type },
+      });
+      return (await checks[0]!({ response })) === response;
+    };
+    expect(await kept(200, 'text/html; charset=utf-8'), 'the app page, 200').toBe(false);
+    expect(await kept(200, null), 'a 200 answer naming no type').toBe(false);
+    expect(await kept(404, 'text/javascript'), 'a 404').toBe(false);
+    expect(await kept(200, 'text/javascript; charset=utf-8'), 'a script, 200').toBe(true);
+    expect(await kept(200, 'application/javascript'), 'a script by its other type, 200').toBe(true);
   });
 });
