@@ -345,6 +345,10 @@ focuses Reading settings. At that end position the old heading was 33 px behind 
 | Guard | Mutant | Measured result |
 |---|---|---|
 | The reader top clears the pin at the measured short sizes, including with keyboard focus in the reader | Replace the adaptive minimum with bare `20rem` | All three end-of-scroll cases and the focused heading case fail on the same overlap as the old tip; all four pass when the rule is restored. |
+| The reader top clears the pin at scroll end after Collapse to short rest | Remove only `resized.observe(body)` | The frame starts 23 px under the pin after opening expanded at 844×390, raising the height to 520, and pressing Collapse. Restored: the pin clears it and the frame receives its own top hit. |
+| The reader top clears the pin at scroll end after a height-only resize while at rest | Remove only `resized.observe(body)` | At width 320, reducing height from 568 to 520 leaves the frame 32 px under the pin. Restored: the pin clears it and the frame receives its own top hit. |
+| At 360×844 with Page details open the reader is 320 px tall, within half a pixel | Replace the adaptive minimum with bare `8rem` | The height assertion measures 128 px, not 320 px; it passes on restoration. |
+| At 360×844 with Page details open the reader is 320 px tall, within half a pixel | Lower only the clamp's upper bound to `14rem` | The height assertion measures 224 px, not 320 px; it passes on restoration. |
 
 At the usual body sizes the fresh frame tops are still 144/144/144/132/132 px at 320/360/390/900/1280 px,
 with and without Previous. Row offsets stay 44 px for line one and 96 px for phone line two (92 px on desk).
@@ -360,6 +364,14 @@ letting the frame shrink toward zero. The open Page details keyboard-inset resid
 Local verification: 166/166 unit and guard assertions across seven files, PWA typecheck, and 46/46 focused
 browser cases covering the changes and their neighbors. The one whole-file attempt did not finish inside the
 ten-minute foreground command limit and was stopped; no local whole-file result is claimed.
+
+**2026-12-05, fix round 6 (tests only).** The four rows above protect the existing body observation and tall-body
+minimum. The two short-drawer cases move the body after the reader is already open and reuse the scroll-end
+clearance and hit checks. The version reader checks its height with Page details open before either scroll check,
+so neither minimum mutation can fail earlier on the old scroll precondition. All four mutations failed on their
+intended assertions in isolated runs; all three cases passed individually after restoration. The whole 180-case
+browser file built but did not finish inside the foreground limit; the PR's automatic browser shards are the
+whole-file gate. No production code, styles or deviation changed.
 
 ## Follow-up, not in this wave
 

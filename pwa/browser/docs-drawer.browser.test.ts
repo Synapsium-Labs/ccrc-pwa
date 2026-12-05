@@ -2421,6 +2421,29 @@ for (const { width, height, skin, stop } of SHORT_READER_VIEWS) {
   }, T);
 }
 
+it('the reader clears the pin after Collapse from expanded to a short rest stop', async () => {
+  await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'expanded');
+    // The short opening has no rest stop. Make Collapse available without reopening the drawer.
+    await page.setViewportSize({ width: 844, height: 520 });
+    await waitStop(page, 'expanded');
+    await control(page, DRAWER_WORDS.collapse).click();
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '844×520 after Collapse');
+  }, { height: 390 });
+}, T);
+
+it('the reader clears the pin after a height-only resize while at rest', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'rest');
+    await page.setViewportSize({ width: 320, height: 520 });
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '320×520 after height-only resize');
+  }, { height: 568 });
+}, T);
+
 it('forward Tab into the short reader reveals its top row under the pin at 320×568 rest', async () => {
   await withSession(LINE_VIEWS[0]!, async ({ page }) => {
     await openDrawer(page, refLink(page));
@@ -2518,10 +2541,16 @@ it('the version reader and pinned controls are hittable at the end at 360×844, 
   const view = LINE_VIEWS.find((v) => v.width === 360)!;
   await withSession(view, async ({ page }) => {
     await openDrawer(page, page.locator('.msg-assist a', { hasText: VERSION_LINK.text }));
-    await expectReaderAndBarAtEnd(page, '360×844 version, Page details shut');
-    await page.locator(`${FIRST_LINE} .docs-title`).click();
-    await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+    const title = page.locator(`${FIRST_LINE} .docs-title`);
+    const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+    await title.click();
+    await details.waitFor({ timeout: 15_000 });
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    expect((await frame.boundingBox())?.height, 'the tall drawer keeps a 320 px reader with Page details open').toBeCloseTo(320, 0);
     await expectReaderAndBarAtEnd(page, '360×844 version, Page details open');
+    await title.click();
+    await details.waitFor({ state: 'hidden', timeout: 15_000 });
+    await expectReaderAndBarAtEnd(page, '360×844 version, Page details shut');
   }, { height: 844, tree: FRESH_TREE, links: [VERSION_LINK] });
 }, T);
 
