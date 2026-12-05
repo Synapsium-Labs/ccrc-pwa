@@ -1500,7 +1500,8 @@ _hook_lock_acquire() {   # <wait-seconds> -> 0 acquired (HOOK_LOCK_FD set); 1 re
   # zero owned artifacts and a crash leaves at most one aged, exact-family name.
   rm -f "$al" 2>/dev/null || true
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$1" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  # Flock's stdout goes to /dev/null: Homebrew's flock (macOS) exits 1 when its stdout is closed, after taking the lock.
+  flock -w "$1" "$fd" >/dev/null 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   HOOK_LOCK_FD="$fd"
   return 0
@@ -3990,7 +3991,7 @@ _hook_join_record() {   # $aid -> 0 appended; 1 refused (never fatal: the caller
     # is never true there and the rotation never ran (measured, D-5435). Both sides through `/dev/fd` carry the same device on either
     # platform, so the inode decides. A failed open (the path was renamed away) skips; fd2 is closed on every path.
     same=0
-    if flock -n "$fd" 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
+    if flock -n "$fd" >/dev/null 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
       [[ "/dev/fd/$fd2" -ef "/dev/fd/$fd" ]] && same=1
       { exec {fd2}<&-; } 2>/dev/null
     fi
