@@ -54,7 +54,8 @@ export class AdaptiveCapLane {
   private warnedUnreadable: string | null = null;
   /** The unmeasured signals last named in the log (`, `-joined; empty: all measured, which boot assumes). */
   private saidUnmeasured = '';
-  /** Whether a step has run since boot: the first is the restart step (spec 5.2's restart rule, D-9358). */
+  /** Whether a step has run and its row been written since boot: the first is the restart step (spec 5.2's restart rule,
+   *  D-9358; review 5002 F1). */
   private stepped = false;
   /** The end of the last pass that ran without throwing, or `null` before the first (D-9364). In memory. */
   private passedAt: number | null = null;
@@ -133,14 +134,14 @@ export class AdaptiveCapLane {
         : `ccrc-server: run cap: unmeasured this sample, so they cannot fire: ${blind}`);
     }
 
-    // The restart is spent only by a step that ran: a throw while its inputs are read leaves it for the next pass (F7).
+    // The restart is spent only by a step whose row was written: a throw while its inputs are read (review 4979 F7) or
+    // while the row is written (review 5002 F1) leaves it for the next pass.
     const { next, move, aged } = adaptiveStep(state, {
       fired, demand: coord.admissionDemand(), ceiling: capCeiling(coord, this.deps.hostMachine), cleanSince: this.cleanSince, now, restart: !this.stepped,
     });
+    if (next !== null && (state === null || !sameRow(state, next))) coord.setAdaptiveCap(next);
     this.stepped = true;
-    if (next === null) return;
-    if (state === null || !sameRow(state, next)) coord.setAdaptiveCap(next);
-    if (move === null) return;
+    if (next === null || move === null) return;
 
     const mode = laneArmRowViewOf(CAP_ADAPTIVE_LANE, coord.laneArmSetting(CAP_ADAPTIVE_LANE)).live ? 'live' : 'shadow';
     const n = adaptiveMoveNotice(state?.effective ?? next.ceiling, next, mode, aged === true ? fired : null);

@@ -15,6 +15,7 @@ import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWor
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
 import { isPlanKebab } from '../../shared/plan.js';
 import { isDocCommentWord } from '../../shared/docComments.js';
+import { isPageMemoryWord } from '../../shared/pageMemory.js';
 import { isResearchWord } from '../../shared/research.js';
 import { isLinkingRefusal } from '../../shared/linking.js';
 import { isLinearActionVerb } from '../../shared/ledgers.js';
@@ -1517,6 +1518,11 @@ describe('the rejection table is total, in both directions', () => {
         // `docCommentsRoutes.ts` name comments' own refusal words as literals; each rides a route's `error` with its one
         // status. Admitted through L0's guard, derived from `DOC_COMMENT_REFUSALS`, never NOT_CODES.
         || isDocCommentWord(tok)
+        // PAGES THAT REMEMBER (Docs interactive pages M1): `coord/pageMemoryPolicy.ts`, `pageMemoryStore.ts` and
+        // `pageMemoryRoutes.ts` name page memory's refusal words and its `why` words as literals; each rides a route's
+        // `error` with its one status, or a change's `why`. Admitted through L0's guard, derived from `PAGE_MEMORY_REFUSALS`
+        // and `PAGE_MEMORY_WHY`, never NOT_CODES.
+        || isPageMemoryWord(tok)
         // THE RESEARCH DECIDERS (Overlord W2r PR 2, C91 to C93): `coord/researchFetchTarget.ts`, `researchQuestion.ts` and
         // `researchRecord.ts` name their verdicts' reasons and the doors' one words as literals, for the research log. None is
         // a mail or run code. Admitted through L0's guard, derived from `shared/research.ts`'s declared lists, never NOT_CODES,

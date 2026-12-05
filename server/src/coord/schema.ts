@@ -5402,6 +5402,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // Page memory (Docs interactive pages design 2026-12-04 §6.1; plan docs/superpowers/plans/2026-12-05-docs-interactive-pages.md,
+  // M1.2): `docs_page_memory_pages`, one row per page that ever kept a value (its key, a random `handle`, anchor, default ref,
+  // revision, epoch, the last batches' answers, totals), and `docs_page_memory`, one row per kept value. One writer of both,
+  // `coord/pageMemoryStore.ts`. The pages' scope index serves the project limit; the values' table needs none (its totals are
+  // the pages' `bytes`). TWO NEW TABLES: an older build opening a file at this version takes `db.ts` rule 3 and boots, and never
+  // names them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts;
+  // RE-MEASURE (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE docs_page_memory_pages (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL,
+    handle TEXT NOT NULL UNIQUE,
+    anchor TEXT, defaultRef TEXT,
+    revision INTEGER NOT NULL, epoch INTEGER NOT NULL,
+    recentBatches TEXT NOT NULL,
+    bytes INTEGER NOT NULL, keys INTEGER NOT NULL,
+    savedAt INTEGER,
+    PRIMARY KEY (scope, view, section, path)
+  );
+  CREATE INDEX docs_page_memory_pages_scope ON docs_page_memory_pages (scope);
+  CREATE TABLE docs_page_memory (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL,
+    value TEXT NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL, savedAt INTEGER NOT NULL, savedBy TEXT NOT NULL,
+    PRIMARY KEY (scope, view, section, path, key)
+  );
+  `,
+
+  // ── 163: user_version 162 -> 163 ──────────────────────────────────────────
   // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
   // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
   // research ask door records the question with its verdict and answers `research-shadow`, and nothing leaves.
@@ -5409,7 +5437,7 @@ export const MIGRATIONS: readonly string[] = [
   // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
   // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
   // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
-  // reads the row as a lane it does not know. Positional slot 162 follows the start lane's failed item at 161 (#4255).
+  // reads the row as a lane it does not know. Positional slot 163 follows page memory at 162 (#4364).
   `
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
   `,

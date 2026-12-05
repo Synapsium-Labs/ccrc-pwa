@@ -434,6 +434,14 @@ const CONTROLS: Record<string, string> = {
     'VARIANT buttonVariants. The Work map\'s run pills (desktop polish wave 234, review 4952 F5): one per run a ticket names, each '
     + 'opening that run: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
     + 'because it navigates; it stands alone beside the row\'s facts, so it is no in-sentence TextLink.',
+  'ledgers/RunsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Runs & claims tab\'s run rows (desktop polish wave 235): the row\'s run, the run a review reviews, '
+    + 'its tickets\' epics and the run it waits on: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census '
+    + 'checks. Anchors, not buttons, because they navigate; each stands alone in its cell, so none is an in-sentence TextLink.',
+  'ledgers/ClaimsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Runs & claims tab\'s claim rows (desktop polish wave 235): the claim\'s run and its holder\'s '
+    + 'session: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. Anchors, not buttons, because '
+    + 'they navigate; each stands alone in its row, so neither is an in-sentence TextLink.',
   'screens/RunDetailScreen.tsx <a> (computed)':
     'VARIANT buttonVariants. The run page\'s stand-alone links (the runs rebuild, D-8072): "Back to Runs" under "There is '
     + 'no run N.", and the controls "Open the session" and "Open the coordinator": `GHOST_ANCHOR`, the ghost button on an '

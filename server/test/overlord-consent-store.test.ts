@@ -266,11 +266,13 @@ describe('the migrations from a database at the face-names version (review 4869 
     // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
     // dropping them and the version puts the file where a build of the face-names wave left it. The name pool's two tables
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
-    // ask-class lane-arm row (158, overlord wave 320). Undo the research seed (162, W2r PR 3); the failed item column
-    // (161, auto-start PR 3) goes with the lane's table. Undo operator_items.effect (160, delegated rulings PR 2)
+    // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
-    // Remove the research row so it is restored by the reopen.
+    // Undo the research seed (163, W2r PR 3) so its shadow row is restored by the reopen.
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    // Undo page memory's two tables (162, Docs interactive pages M1) next; their index goes with them. The
+    // start lane's failed item's column (161, auto-start PR 3) goes with overlord_autostart below.
+    db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');

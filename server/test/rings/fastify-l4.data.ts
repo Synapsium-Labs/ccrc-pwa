@@ -35,6 +35,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/operatorModel/nameListRoutes.ts': { reason: "the private-name list's upload door and status read (Overlord W2, private names B)", since: '2026-11-17' },
   'server/src/coord/docCommentsRoutes.ts': { reason: "comments on a document section's reader doors: the destination read, behind the account gate (spec 2026-11-30, SC1)", since: '2026-11-30' },
   'server/src/coord/docCommentsCoordRoutes.ts': { reason: "comments on a document section's coordinator doors: list, read and answer, box-token lanes (spec 2026-11-30, SC3)", since: '2026-12-01' },
+  'server/src/coord/pageMemoryRoutes.ts': { reason: "pages that remember: the eight doors, registered inside the docs plugin's scope, dark-allowed (Docs interactive pages M1.4, spec 2026-12-04 section 6.2)", since: '2026-12-05' },
   'server/src/coord/labelCardRoutes.ts': { reason: "the operator's label card doors: the read and the answer, behind the account gate (Overlord W2, the label queue)", since: '2026-11-28' },
   'server/src/coord/overlordActRoutes.ts': { reason: "the Overlord's act read and the operator's Seen door on an act (Overlord W2, the act reads)", since: '2026-11-28' },
   'server/src/coord/nextStepTap.ts': { reason: "the next-step tap, the console's prompt route's body branch: it answers the tap on the route's reply (Overlord W2 home requests A)", since: '2026-11-28' },

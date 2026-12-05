@@ -350,6 +350,22 @@ describe('adaptiveCapLane: the age reset at restart or under signals only (D-935
     expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 8, move: 'ceiling' } });
     expect(feed(r)).toEqual(['run cap would go back to the ceiling, 8 (the cut aged out at restart)']);
   });
+
+  it('a first pass whose row write throws leaves the restart for the next pass (review 5002 F1)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    r.coord.setAdaptiveCap({ effective: 4, ceiling: 8, movedAt: T0 - 70 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: T0 - 70 * MIN, lastRaiseAt: null });
+    const write = vi.spyOn(r.coord, 'setAdaptiveCap').mockImplementationOnce(() => { throw new Error('the database is locked'); });
+    const lane = new AdaptiveCapLane(r.deps, T0);
+    lane.pass(T0);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(lane.lastPassAt(), 'a pass whose write threw does not count').toBeNull();
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 4, move: 'lower' } });
+    write.mockRestore();
+    lane.pass(T0 + MIN);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 8, move: 'ceiling' } });
+    expect(feed(r)).toEqual(['run cap would go back to the ceiling, 8 (the cut aged out at restart)']);
+  });
 });
 
 describe('adaptiveCapLane: a clock that stepped back', () => {

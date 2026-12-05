@@ -1,7 +1,8 @@
 // The programme screen (desktop polish wave 234; spec 2026-12-03 §2 and §3; before it, the Goals page of PL5b, D-7713), at
 // `/programmes/<slug>`: a header (name, slug, a picker of every programme, four counters, Refresh, Pause or Resume, and today's
 // head facts under them) and three tabs. **Work map** (the default) holds the goals panel and the tree of phases, epics,
-// checkpoints and tickets (`WorkMapTab`, `ProgrammeGoals`); **Runs & claims** holds today's Runs section and Stored secrets whole;
+// checkpoints and tickets (`WorkMapTab`, `ProgrammeGoals`); **Runs & claims** (wave 235, `RunsClaimsTab`) holds the Runs table with
+// its Finished fold, the programme's claims with Break, and Stored secrets whole;
 // **Waiting on you** holds today's Waiting card whole. The title of the programme's box opens it, and so does the Goals icon in the
 // chrome of a session in the programme.
 //
@@ -60,7 +61,8 @@ import { needsYou, needsYouCount } from './needsYou';
 import { ProgrammeGoals, useGoalsRead } from './ProgrammeGoals';
 import { ProgrammeHeader, type ProgrammeStateCall } from './ProgrammeHeader';
 import { NO_FRAME, programmeCounters, programmePickerRows, type CounterTab } from './programmeHeadWords';
-import { HeadResumeSheet, ProgrammeHeadFacts, ProgrammeRunsSection, useProgrammeRuns, type ProgrammeRunsReaders } from './ProgrammeRuns';
+import { HeadResumeSheet, ProgrammeHeadFacts, useProgrammeRuns, type ProgrammeRunsReaders } from './ProgrammeRuns';
+import { RunsClaimsTab, type RunsClaimsReaders } from './RunsClaimsTab';
 import { useHeard } from '../fleet/useHeard';
 import { Back, useUnavailable } from './WaitingRoutes';
 import { WorkMapTab } from './WorkMapTab';
@@ -231,7 +233,10 @@ function Tabs({ tab, onTab, counts, ids }: {
         const count = counts[t];
         return (
           <Button key={t} ref={(el: HTMLButtonElement | null) => { if (el === null) refs.current.delete(t); else refs.current.set(t, el); }}
-            variant="ghost" size="fit" role="tab" id={ids(t).tab} aria-selected={tab === t} aria-controls={ids(t).panel}
+            variant="ghost" size="fit" role="tab" id={ids(t).tab} aria-selected={tab === t}
+            // Only the selected tab names its panel: the screen draws one panel, so an unselected tab's id would be in no page
+            // (wave 1's second review, F1).
+            aria-controls={tab === t ? ids(t).panel : undefined}
             tabIndex={tab === t ? 0 : -1} className="ph-tab" data-tab={t} onClick={() => onTab(t)}>
             <span>{TAB_WORD[t]}</span>
             {count !== null && <span className="ph-tab-count" data-tone={count.tone}>{count.text}</span>}
@@ -245,10 +250,12 @@ function Tabs({ tab, onTab, counts, ids }: {
 /** `/programmes/<slug>`. Keyed by the slug where it is mounted, so one programme's Goals never show under another's name.
  *  `secrets` replaces the stored-secrets read, the Remove call and the step-up's injectables (a test's); `caps` the cap read;
  *  `state` the lifecycle door's call. */
-export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, caps, state }: {
+export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, tabReaders, caps, state }: {
   slug: string; store?: FleetStore;
   /** The Runs section's two reads (`GET /api/programmes` and `GET /api/runs/find`), a test's. */
   readers?: ProgrammeRunsReaders;
+  /** The Runs & claims tab's claims read, suite read and Break, a test's. */
+  tabReaders?: RunsClaimsReaders;
   secrets?: { read?: ReadStoredSecrets; remove?: RemoveSecret; stepUpDeps?: StepUpDeps };
   caps?: ReadCaps;
   state?: ProgrammeStateCall;
@@ -279,11 +286,14 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   const coordPaused = store((s) => markerState(s.coord?.pause) === 'set');
   const [resumeOpen, setResumeOpen] = useState(false);
   const runsNow = useNow(30_000);
-  // Refresh re-reads Goals, the plan, the programmes row, the closed waves and the cap: one handler over the existing re-reads.
+  // Refresh re-reads Goals, the plan, the programmes row, the closed waves and the cap, and (through `epoch`) the Runs & claims
+  // tab's claims and suites: one handler over the existing re-reads.
   const [epoch, setEpoch] = useState(0);
   const cap = useCap(epoch, caps ?? readCaps);
   const { reload: reloadRuns } = runsView;
   const refresh = useCallback(() => { reread(); reloadRuns(); setEpoch((n) => n + 1); }, [reread, reloadRuns]);
+  // One link maker per programme, so the Runs table's memoised rows are not drawn again on every render of the screen.
+  const epicHrefOf = useCallback((key: string) => epicPath(slug, key), [slug]);
   // The plan is read again when one of this programme's runs or items moves (the frames' own rows, never a second poll), or on Refresh.
   const work = useWorkRead(slug, `${planKey(slug, heard, view)}#${epoch}`);
   const runFacts = useMemo(() => runFactsOf(slug, heard), [slug, heard]);
@@ -333,13 +343,12 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
               )} />
           )}
           {tab === 'runs' && (
-            <>
-              <ProgrammeRunsSection view={runsView} sessions={fleetSessions} fleetFrameSeen={fleetFrameSeen} runsHeard={runs !== null}
-                quietMs={stallQuietMs} />
+            <RunsClaimsTab view={runsView} work={work} sessions={fleetSessions} fleetFrameSeen={fleetFrameSeen} runsHeard={runs !== null}
+              quietMs={stallQuietMs} epicHref={epicHrefOf} epoch={epoch} {...(tabReaders === undefined ? {} : { readers: tabReaders })}>
               <StoredSecretsSection slug={slug} secrets={stored.secrets} now={now} onRemoved={stored.reread}
                 removeSecret={secrets?.remove ?? removeStoredSecret}
                 {...(secrets?.stepUpDeps === undefined ? {} : { stepUpDeps: secrets.stepUpDeps })} />
-            </>
+            </RunsClaimsTab>
           )}
           {tab === 'waiting' && <WaitingCard slug={slug} view={view} sessions={sessions} runs={runs} unavailable={unavailable} />}
         </div>

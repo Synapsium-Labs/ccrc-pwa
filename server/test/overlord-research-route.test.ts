@@ -427,7 +427,7 @@ describe('the shadow ask through the server composition', () => {
 
   it('masks escaped seeds without depending on the number of decoding passes', async () => {
     const r = await rig({ composed: true });
-    const risky = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
+    const risky = `https://docs.example.org/${encodedKey.replaceAll('%', '%25')}`;
     const nested = 'https://docs.example.org/%25252541';
     const opaque = 'https://docs.example.org/%2525252541';
     expect((await ask(r, { ...QUESTION, seeds: [risky, nested, opaque] })).statusCode).toBe(200);

@@ -49,8 +49,8 @@ are product code. Nothing in this pull request starts a body, calls the harness 
 ## Migrations and their slots
 
 - The private store: migration 5 (its own list; 4 on `main`).
-- `coord.db`: migration 162, one unchanged statement seeding the research row. The land-sync follows #4244 at 159,
-  #4285 at 160 and #4255 at 161. It updates the migration marker, count pins and affected rewind fixtures together.
+- `coord.db`: migration 163, one unchanged statement seeding the research row. The land-sync follows #4244 at 159,
+  #4285 at 160, #4255 at 161 and #4364 at 162. It updates the migration marker, count pins and affected rewind fixtures together.
   The Shadow lanes lists keep landing order, with the adaptive cap first.
 
 ## Starting values, starred for the operator
@@ -332,6 +332,18 @@ exited 0, though the wrapper still reported a kill in the shared slice. No full-
 The claim on the fingerprint test file reached its hard cap before the round 9 mail could be acted on. Claim history and
 Git showed no intervening holder or tracked edit. The file was claimed again before editing; that was a new claim, not a
 continuous re-chain. The other due claims were re-chained while live.
+
+## Fix round 10 — page memory lands first and the fixture encodes every percent sign
+
+#4364 landed on main at `6e248e6187` with page memory at migration 162. The research seed is now 163, with its SQL unchanged;
+private-store migration 5 did not move. The limit-samples rewind replays 38 migrations, the auto-start rewind replays 156–163,
+and the run-close rewind replays 54–163. The combined gate census keeps page memory's eight session-gated routes and the
+research box-token route: 404 HTTP routes, 264 gated and 140 exempt, plus three websocket upgrades.
+
+CodeQL alert 349 flagged a single-occurrence replacement in the escaped-seed test fixture. It now replaces every percent sign.
+The existing fixture has one percent sign, so its bytes and assertions are unchanged. The earlier redaction bypass was not
+replayed against the vulnerable base. The scoped migration and rewind suites passed 248 cases; the route census and
+research route suites passed 720 cases. The tests-inclusive server typecheck passed. No full-suite run.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

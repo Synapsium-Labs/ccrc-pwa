@@ -31,7 +31,8 @@ retention are product code; nothing here starts a session or reads a transcript.
 - **Two migrations, numbered in two separate sequences.** The private store's schema is its own list
   (`OPERATOR_MODEL_MIGRATIONS`, `server/src/operatorModel/schema.ts`), highest 4 on `main`, so its tables are private-store
   migration **5**; no open pull request touches that list. The Shadow lanes row is a seed of `lane_arm_settings` in
-  `coord.db` (`MIGRATIONS`), at migration **162** after the land-sync: #4244 took 159, #4285 took 160 and #4255 took 161.
+  `coord.db` (`MIGRATIONS`), at migration **163** after the land-sync: #4244 took 159, #4285 took 160, #4255 took 161,
+  and #4364 took 162.
 - **The rows.** `research_questions` (the question, every check's verdict, its state through `RESEARCH_MOVES`),
   `research_pages`, `research_records`, and `egress_refusals` (the count the throttle reads, shared with W2's relay), all in the
   private store. In this pull request only the ask door writes, and only `research_questions` (state `recorded` or
@@ -83,7 +84,7 @@ retention are product code; nothing here starts a session or reads a transcript.
 | `server/src/operatorModel/researchStore.ts` (new) | L3, OM | the research tables' one writer: insert, move, the egress count, retention deletes, the wipe form | 2, 3, 4 |
 | `server/src/coord/researchFacts.ts` (new) | L3, C5 | measures `FetchUrlFacts`: fleet names, console hosts, the name list, the mask | 5 |
 | `shared/lane-arm.ts` | L0 | the `overlord-research` row, its gate text and shadow log | 7 |
-| `server/src/coord/schema.ts` | L3, C5 | coord.db migration 162: the lane's seed | 7 |
+| `server/src/coord/schema.ts` | L3, C5 | coord.db migration 163: the lane's seed | 7 |
 | `server/src/coord/overlordResearchRoutes.ts` (new) | L4, C5 | `POST /api/overlord/research`, shadow only | 8 |
 | `server/src/coord/overlordDoors.ts`, `shared/operatorMessages.ts`, `shared/overlordInbox.ts` | L1/L0 | the door's row, its read-door word and its ceiling | 8 |
 | `server/src/server.ts` | L5 | registers the routes file | 8 |
@@ -229,8 +230,8 @@ coordinator's mutation runner. Every test runs through `ccrc test -- …`.
   for the research lane's last pull request, which first proves its bodies' transcripts closed: the history store skips the
   research project, and the history door refuses it. Until then each question is recorded in shadow and nothing leaves."
   (wording open to the coordinator).
-- [ ] coord.db migration 162, one statement: `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt)
-  VALUES ('overlord-research', 'shadow', 0)`. Keep landed migrations through 161 unchanged. The census of
+- [ ] coord.db migration 163, one statement: `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt)
+  VALUES ('overlord-research', 'shadow', 0)`. Keep landed migrations through 162 unchanged. The census of
   `'overlord-research'` (`research-callers.test.ts`) gains `server/src/coord/schema.ts` as the seed's named second home: a
   frozen migration cannot import a constant. Update `coord-db.test.ts`'s counts and seed list and
   `continuity-generations-store.test.ts`'s lane list. A rewind that keeps `lane_arm_settings` deletes the research row so it

@@ -1617,20 +1617,53 @@ describe('the docs surface: twenty-two session-gated doors, no box token, no /do
     }
   });
 
+  /** Pages that remember (Docs interactive pages M1.4): the one other file admitted, and only for its own prefix. */
+  const PAGE_MEMORY_FILE = 'server/src/coord/pageMemoryRoutes.ts';
+  const PAGE_MEMORY_PREFIX = '/api/docs-page-memory';
+  /** The `/api/docs` registrations in `files` that are neither the docs plugin's own nor page memory's, as `rel: key`. */
+  const misplacedDocsRoutes = (files: ReadonlyArray<readonly [string, string]>): string[] => {
+    const out: string[] = [];
+    for (const [rel, text] of files) {
+      for (const { key: k } of registrationsIn(text)) {
+        const p = pathOf(k);
+        if (!p.startsWith('/api/docs') || rel === 'server/src/docs/routes.ts') continue;
+        if (rel === PAGE_MEMORY_FILE && (p === PAGE_MEMORY_PREFIX || p.startsWith(`${PAGE_MEMORY_PREFIX}/`))) continue;
+        out.push(`${rel}: ${k}`);
+      }
+    }
+    return out;
+  };
+
   it('every /api/docs route lives in docs/routes.ts, and no file in server/src registers a /docs route', () => {
     // §3.13's new scan, over every file and through the quote-agnostic `registrationsIn`: a docs route registered
     // anywhere else would miss the docs plugin's provenance and response policy, and a `/docs` route would answer a
-    // URL that is the PWA's page.
-    const misplaced: string[] = [];
+    // URL that is the PWA's page. One file is admitted beside docs/routes.ts, for one prefix only: page memory's eight
+    // doors (Docs interactive pages M1.4) register from coord/pageMemoryRoutes.ts INSIDE the docs plugin's scope. This
+    // scan cannot see a scope, so it is no proof that those doors carry the plugin's policies: what proves it is the
+    // routes suite's "the docs wall, by behaviour", which asks every door without the marker, as a navigation and from
+    // another site, dark and armed, and reads 403 `foreign-request` each time.
+    const misplaced = misplacedDocsRoutes(SERVER_FILES.map((rel) => [rel, read(rel)] as const));
     const pageRoutes: string[] = [];
     for (const rel of SERVER_FILES) {
       for (const { key: k } of registrationsIn(read(rel))) {
-        if (pathOf(k).startsWith('/api/docs') && rel !== 'server/src/docs/routes.ts') misplaced.push(`${rel}: ${k}`);
         if (pathOf(k).startsWith(DOCS_PAGE_PREFIX)) pageRoutes.push(`${rel}: ${k}`);
       }
     }
     expect(misplaced, 'a docs route is registered outside the docs plugin').toEqual([]);
     expect(pageRoutes, 'a server route answers the Docs page prefix').toEqual([]);
+  });
+
+  it('the page memory admission is that file and that prefix only: two planted routes are SEEN', () => {
+    const body = 'async (req, reply) => { reply.code(200).send({ ok: true }); }';
+    // Another /api/docs path in the admitted file still reds.
+    const inFile = `${read(PAGE_MEMORY_FILE)}\napp.get('/api/docs-other', ${body});\n`;
+    expect(misplacedDocsRoutes([[PAGE_MEMORY_FILE, inFile]]), 'a planted /api/docs-other in the page memory file went unseen')
+      .toEqual([`${PAGE_MEMORY_FILE}: GET /api/docs-other`]);
+    // The admitted prefix in any other file still reds.
+    const other = 'server/src/coord/routes.ts';
+    const inOther = `${read(other)}\napp.get('${PAGE_MEMORY_PREFIX}', ${body});\n`;
+    expect(misplacedDocsRoutes([[other, inOther]]), 'a planted page memory path in another file went unseen')
+      .toEqual([`${other}: GET ${PAGE_MEMORY_PREFIX}`]);
   });
 
   it('a /docs route planted in each quote form, or through app.route(), is SEEN by that scan', () => {
@@ -1701,6 +1734,47 @@ describe('comments on a document section: the reader doors are session-gated, no
     expect(READER_SRC, 'the registration line moved — re-point this control at it').toContain(anchor);
     const planted = READER_SRC.replace(anchor, `${anchor}\n    requireMailToken(req, reply);`);
     expect(lanesIn(planted)).toEqual(['GET /api/doc-comments/destination']);
+  });
+});
+
+// ── pages that remember: page memory's eight doors (Docs interactive pages M1.4, spec 2026-12-04 §6.2) ─────────────────
+//
+// `server/src/coord/pageMemoryRoutes.ts` registers the eight doors inside the docs plugin's scope: the five project doors
+// (the read, the save, the revision, the list and the clear) and the three folder twins. Each is session-gated by the
+// dark-allowed form the rank door uses, NOT EXEMPT, and consults no box token, so the census is the comment reader
+// doors': every registration the file holds is a door in `PAGE_MEMORY_DOORS`, in both directions, and the file is no lane
+// source. They join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves. The root instructions' sentence
+// naming the eight lands in a rules-only change of its own, and the case that pins it rides a later server wave.
+describe('pages that remember: the eight doors are session-gated, no box token (spec 2026-12-04 §6.2)', () => {
+  const PM_SRC = read('server/src/coord/pageMemoryRoutes.ts');
+  /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
+  const PAGE_MEMORY_DOORS = ['GET /api/docs-page-memory', 'GET /api/docs-page-memory/folder', 'PUT /api/docs-page-memory',
+    'PUT /api/docs-page-memory/folder', 'GET /api/docs-page-memory/revision', 'GET /api/docs-page-memory/folder/revision',
+    'GET /api/docs-page-memory/list', 'POST /api/docs-page-memory/clear'];
+  const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
+
+  it('PAGE_MEMORY_DOORS is exactly what pageMemoryRoutes.ts registers, in both directions', () => {
+    expect(registrationsIn(PM_SRC).map((r) => r.key).sort(),
+      'pageMemoryRoutes.ts and PAGE_MEMORY_DOORS disagree — a door was registered, or a name listed, on one side only')
+      .toEqual([...PAGE_MEMORY_DOORS].sort());
+  });
+
+  it('no door consults the box token, none is EXEMPT, and none joins the coordination writes or the lanes', () => {
+    for (const re of GATE_PATTERNS) expect(re.test(PM_SRC), `pageMemoryRoutes.ts consults the box token (${re.source})`).toBe(false);
+    expect(lanesIn(PM_SRC)).toEqual([]);
+    const gate = read('server/src/auth/gate.ts');
+    for (const k of PAGE_MEMORY_DOORS) {
+      expect(gate, `${k} is EXEMPT — page memory's doors sit behind the auth gate`).not.toContain(`  ['${k}',`);
+      expect(SESSION_ONLY_ALL, `${k} was counted as a coordination write`).not.toContain(pathOf(k));
+      expect(ALL_LANES.map(pathOf), `${k} was counted as a box-token lane`).not.toContain(pathOf(k));
+    }
+  });
+
+  it('a box-token call planted in the project read is SEEN — the scan is live', () => {
+    const anchor = PM_SRC.split('\n').find((l) => /app\.get\(\s*'\/api\/docs-page-memory'\s*,/.test(l));
+    expect(anchor, "the project read's registration line is not found — re-point this control at it").toBeDefined();
+    const planted = PM_SRC.replace(anchor!, `${anchor!}\n    requireMailToken(req, reply);`);
+    expect(lanesIn(planted)).toEqual(['GET /api/docs-page-memory']);
   });
 });
 

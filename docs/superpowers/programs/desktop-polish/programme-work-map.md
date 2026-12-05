@@ -148,7 +148,9 @@ The review's findings, as the coordinator ruled them:
   it. The header's words read both, and the Waiting tab's tone reads the waiting counter's.
 - **The look and C7.** Fold heads and tabs draw no hairline at rest. The map panel has the other panels' inner padding.
   The picker trigger is at the tap floor on both axes. The ticket row's inks name the raised row they sit on, so the
-  contrast gate measures them there. `aria-controls` names only a region that is drawn.
+  contrast gate measures them there. `aria-controls` names only a region that is drawn: on a fold, while it is open; on the
+  tabs, only the selected tab names its panel, since the screen draws one panel (corrected in wave 235: the tabs named all
+  three panels until then).
 
 **Mutants of fix round 1**, on the scratch clone with the corrected runner: every new guard above, 47 in all, 46 killed
 and one equivalent

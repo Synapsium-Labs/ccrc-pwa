@@ -37,6 +37,19 @@ export const HEADER_TEXT = {
   stepUpSubject: 'resuming a programme',
 } as const;
 
+/** A confirmation sheet's two buttons, Cancel then the act: the header's Pause and Resume and the Runs & claims tab's Break share
+ *  them (wave 235), so the screen's confirmations look and order alike. */
+export function SheetActions({ onCancel, act, variant, disabled }: {
+  onCancel: () => void; act: string; variant: 'primary' | 'danger'; disabled: boolean;
+}): ReactNode {
+  return (
+    <div className="ph-actions">
+      <Button variant="ghost" size="fit" onClick={onCancel}>{HEADER_TEXT.cancel}</Button>
+      <Button type="submit" size="fit" variant={variant} disabled={disabled}>{act}</Button>
+    </div>
+  );
+}
+
 /** A programme's state edge through the lifecycle door; a test passes its own. */
 export type ProgrammeStateCall = (slug: string, body: { edge: 'pause' | 'resume'; why: string }) => Promise<unknown>;
 const callState: ProgrammeStateCall = (slug, body) => api.programmeState(slug, body);
@@ -127,10 +140,8 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
           <TextInput id={whyId} value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder={HEADER_TEXT.whyHint} required />
           {edge === 'resume' && <ConfirmItsYou stepUp={stepUp} subject={HEADER_TEXT.stepUpSubject} />}
           {refusal !== null && <p className="ph-refusal" role="alert">{refusal}</p>}
-          <div className="ph-actions">
-            <Button variant="ghost" size="fit" onClick={() => setAsking(false)}>{HEADER_TEXT.cancel}</Button>
-            <Button type="submit" size="fit" variant={edge === 'pause' ? 'danger' : 'primary'} disabled={busy || why.trim() === ''}>{label}</Button>
-          </div>
+          <SheetActions onCancel={() => setAsking(false)} act={label} variant={edge === 'pause' ? 'danger' : 'primary'}
+            disabled={busy || why.trim() === ''} />
         </form>
       </Sheet>
     </>
