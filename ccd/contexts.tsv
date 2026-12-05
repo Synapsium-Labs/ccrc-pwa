@@ -110,6 +110,7 @@ _reg_claim	C1
 _usage_purge	C1
 _compact_lock_same	C3
 _compact_lock_vanished	C3
+_compact_lock_flock	C3
 _compact_lock_acquire	C3
 _compact_lock_release	C3
 _compact_lock_why_remedy	C3
