@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, type PageMemoryRoom,
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, type PageMemoryBatch, type PageMemoryRoom,
 } from '../../../shared/pageMemory.js';
 import type { BatchVerdict, PageMemoryRecentBatch, PageRow } from './pageMemoryPolicy.js';
 import { tx } from './tx.js';
@@ -138,9 +138,12 @@ function insertPage(db: DatabaseSync, key: PageKey): void {
 
 /** Apply a batch's verdict (design §6.3 step 7) in one transaction, exactly as given. A retried batch (`retried`)
  *  writes nothing. An `apply` on a page with no row and nothing landed writes nothing either (the batch is answered, not
- *  recorded); one that landed creates the row first. The verdict carries all the plan's `batch` parameter would have added,
- *  so there is none. */
-export function applyBatch(db: DatabaseSync, key: PageKey, verdict: BatchVerdict, savedBy: string, now: number): void {
+ *  recorded); one that landed creates the row first. `batch` is the batch the verdict was decided for, and it is read for one
+ *  thing only: the verdict answers one row per change of it, or this throws before anything is written (a verdict of another
+ *  batch is never applied). Its keys are never read: the stored answer is the verdict's, whose row for a key the masker would
+ *  change has no key (the brief's corrections 1 and 3, mutant M1-M29). */
+export function applyBatch(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, verdict: BatchVerdict, savedBy: string, now: number): void {
+  if (verdict.answer.results.length !== batch.changes.length) throw new Error('page memory: the verdict is not this batch\'s');
   if (verdict.kind === 'retried') return;
   tx(db, () => {
     const has = db.prepare(`SELECT 1 AS one FROM docs_page_memory_pages WHERE ${WHERE_PAGE}`).get(...keyArgs(key)) !== undefined;

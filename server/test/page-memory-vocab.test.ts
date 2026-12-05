@@ -9,7 +9,7 @@ import {
   PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_WHY, DEFAULT_VIEW, FOLDER_VIEW,
   branchView, folderScope, isPageMemoryWord, admitPageMemoryKey, admitPageMemoryValue, pageMemoryUtf8Bytes,
 } from '../../shared/pageMemory.js';
-import { PAGE_MEMORY_REFUSALS } from '../../shared/refusal.js';
+import { PAGE_MEMORY_NOT_HELD, PAGE_MEMORY_REFUSALS } from '../../shared/refusal.js';
 
 /** A value nested `n` containers deep: `[[...[]...]]` with `n` arrays. */
 function nestedArrays(n: number): unknown {
@@ -180,8 +180,17 @@ describe('page memory vocabulary: the page key and the words', () => {
     expect(isPageMemoryWord('toString')).toBe(false);
   });
 
-  it('declares its two refusals with their statuses', () => {
-    expect(PAGE_MEMORY_REFUSALS).toEqual({ 'bad-batch': 400, 'folder-unmeasured': 503 });
+  it('declares its three refusals with their statuses', () => {
+    expect(PAGE_MEMORY_REFUSALS).toEqual({ 'bad-batch': 400, 'folder-unmeasured': 503, 'no-memory-here': 409 });
+  });
+
+  it('writes the word a door and a key share once: the per-key list takes it from the refusal list (ruling a)', () => {
+    expect(PAGE_MEMORY_NOT_HELD).toBe('no-memory-here');
+    expect(PAGE_MEMORY_WHY).toContain(PAGE_MEMORY_NOT_HELD);
+    expect(Object.keys(PAGE_MEMORY_REFUSALS)).toContain(PAGE_MEMORY_NOT_HELD);
+    const count = (rel: string): number =>
+      (readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').match(/'no-memory-here'/g) ?? []).length;
+    expect(count('../../shared/refusal.ts') + count('../../shared/pageMemory.ts'), 'the word is spelled twice in shared').toBe(1);
   });
 });
 

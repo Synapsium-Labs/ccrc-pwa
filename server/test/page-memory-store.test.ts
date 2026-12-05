@@ -7,10 +7,11 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES,
+  type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace,
 } from '../../shared/pageMemory.js';
 import { openCoordDb } from '../src/coord/db.js';
-import type { BatchVerdict, PageMemoryRecentBatch } from '../src/coord/pageMemoryPolicy.js';
+import { verdictOfBatch, type BatchVerdict, type PageMemoryRecentBatch } from '../src/coord/pageMemoryPolicy.js';
 import {
   applyBatch, clearPages, listPages, mintHandle, readPage, readRevision, readStored, readValues, roomLeft,
   type PageKey,
@@ -47,11 +48,19 @@ function setting(key: string, value: string, revision: number, over: Partial<App
   };
 }
 
+/** A batch a hand-built verdict could have been decided for: one change per row of its answer, and the id it records last. */
+function batchFor(v: BatchVerdict): PageMemoryBatch {
+  const id = v.kind === 'apply' ? (v.recentBatches?.[v.recentBatches.length - 1]?.id ?? BATCH.id) : BATCH.id;
+  return { id, epoch: 0, place: { kind: 'folder' }, changes: v.answer.results.map((_, i) => ({ key: `k${i}`, seenRev: 0 })) };
+}
+/** `applyBatch` with that batch: the cases below build the verdict by hand, and the batch only has to match it. */
+const apply = (db: DatabaseSync, key: PageKey, v: BatchVerdict, by: string, now: number): void => applyBatch(db, key, batchFor(v), v, by, now);
+
 describe('the handles (plan M1.2)', () => {
   it('two pages get two distinct 32-hex handles, a clear keeps a page\'s handle, and no later page takes one', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1), 'sess-a', 10);
-    applyBatch(db, page({ path: 'b.md' }), setting('k', '1', 1), 'sess-a', 10);
+    apply(db,page(), setting('k', '1', 1), 'sess-a', 10);
+    apply(db,page({ path: 'b.md' }), setting('k', '1', 1), 'sess-a', 10);
     const a = readPage(db, page())!.handle;
     const b = readPage(db, page({ path: 'b.md' }))!.handle;
     expect(a).toMatch(/^[0-9a-f]{32}$/);
@@ -59,7 +68,7 @@ describe('the handles (plan M1.2)', () => {
     expect(a).not.toBe(b);
     expect(clearPages(db, { handles: [a] })).toBe(1);
     expect(readPage(db, page())!.handle).toBe(a);
-    applyBatch(db, page({ path: 'c.md' }), setting('k', '1', 1), 'sess-a', 11);
+    apply(db,page({ path: 'c.md' }), setting('k', '1', 1), 'sess-a', 11);
     const c = readPage(db, page({ path: 'c.md' }))!.handle;
     expect([a, b]).not.toContain(c);
     expect(mintHandle()).toMatch(/^[0-9a-f]{32}$/);
@@ -78,7 +87,7 @@ describe('the handles (plan M1.2)', () => {
 describe('backup carries the tables (design §6.4)', () => {
   it('a snapshot taken as the update\'s backup holds both tables\' rows, and each page keeps its handle', () => {
     const { db, file } = fresh();
-    applyBatch(db, page(), setting('k', '"v"', 1, { anchor: null, defaultRef: 'refs/heads/main' }), 'sess-a', 10);
+    apply(db,page(), setting('k', '"v"', 1, { anchor: null, defaultRef: 'refs/heads/main' }), 'sess-a', 10);
     const handle = readPage(db, page())!.handle;
     const dest = path.join(mkTmp('ccrc-page-memory-snap-'), 'coord.db');
     const r = spawnSync(process.execPath, ['--no-warnings', BACKUP_COORD, file, dest], { encoding: 'utf8' });
@@ -94,18 +103,18 @@ describe('backup carries the tables (design §6.4)', () => {
 describe('applyBatch (one transaction, the verdict applied as given)', () => {
   it('writes nothing for a retried batch', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1), 's', 10);
-    applyBatch(db, page(), { kind: 'retried', answer: BATCH.answer }, 's', 20);
+    apply(db,page(), setting('k', '1', 1), 's', 10);
+    apply(db,page(), { kind: 'retried', answer: BATCH.answer }, 's', 20);
     expect(readPage(db, page())).toMatchObject({ revision: 1, savedAt: 10 });
     expect(readValues(db, page())).toEqual([{ key: 'k', value: '1', rev: 1, bytes: 2 }]);
   });
 
   it('creates the row only when something landed, at revision 0 and epoch 0 before the batch raises it', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 0, { landed: false, sets: [], recentBatches: [BATCH] }), 's', 10);
+    apply(db,page(), setting('k', '1', 0, { landed: false, sets: [], recentBatches: [BATCH] }), 's', 10);
     expect(readPage(db, page())).toBeNull();
     expect(db.prepare('SELECT count(*) AS c FROM docs_page_memory_pages').get()).toEqual({ c: 0 });
-    applyBatch(db, page(), setting('k', '1', 1), 's', 11);
+    apply(db,page(), setting('k', '1', 1), 's', 11);
     expect(readPage(db, page())).toMatchObject({ revision: 1, epoch: 0, savedAt: 11, bytes: 2, keys: 1, anchor: null, defaultRef: null });
   });
 
@@ -115,28 +124,28 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
       BATCH,
       { id: 'b'.repeat(32), answer: { ok: true, revision: 1, prev: 1, results: [{ ok: false, why: 'looks-secret' }, { key: 'x', ok: true, rev: 0 }] } },
     ];
-    applyBatch(db, page(), setting('k', '1', 1, { recentBatches: batches }), 's', 10);
+    apply(db,page(), setting('k', '1', 1, { recentBatches: batches }), 's', 10);
     expect(db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get()).toEqual({ recentBatches: JSON.stringify(batches) });
     expect(readPage(db, page())!.recentBatches).toEqual(batches);
   });
 
   it('records anchor and default ref only on a row that has none', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1, { anchor: 'c'.repeat(40), defaultRef: 'refs/heads/main' }), 's', 10);
-    applyBatch(db, page(), setting('j', '2', 2, { anchor: 'd'.repeat(40), defaultRef: 'refs/heads/other' }), 's', 11);
+    apply(db,page(), setting('k', '1', 1, { anchor: 'c'.repeat(40), defaultRef: 'refs/heads/main' }), 's', 10);
+    apply(db,page(), setting('j', '2', 2, { anchor: 'd'.repeat(40), defaultRef: 'refs/heads/other' }), 's', 11);
     expect(readPage(db, page())).toMatchObject({ anchor: 'c'.repeat(40), defaultRef: 'refs/heads/main' });
-    applyBatch(db, page({ path: 'n.md' }), setting('j', '2', 1), 's', 11);
-    applyBatch(db, page({ path: 'n.md' }), setting('i', '3', 2, { anchor: 'e'.repeat(40) }), 's', 12);
+    apply(db,page({ path: 'n.md' }), setting('j', '2', 1), 's', 11);
+    apply(db,page({ path: 'n.md' }), setting('i', '3', 2, { anchor: 'e'.repeat(40) }), 's', 12);
     expect(readPage(db, page({ path: 'n.md' }))).toMatchObject({ anchor: 'e'.repeat(40), defaultRef: null });
   });
 
   it('removes, replaces and totals: revision, bytes and keys follow the values table, savedAt moves only on a landing', () => {
     const { db } = fresh();
-    applyBatch(db, page(), { ...setting('a', '"xx"', 1), sets: [
+    apply(db,page(), { ...setting('a', '"xx"', 1), sets: [
       { key: 'a', value: '"xx"', bytes: 5 }, { key: 'b', value: '1', bytes: 2 }, { key: 'c', value: '[]', bytes: 3 },
     ] }, 'sess-a', 10);
     expect(readPage(db, page())).toMatchObject({ revision: 1, bytes: 10, keys: 3, savedAt: 10 });
-    applyBatch(db, page(), { ...setting('a', '"y"', 2, { removals: ['b'] }), sets: [{ key: 'a', value: '"y"', bytes: 4 }] }, 'sess-b', 20);
+    apply(db,page(), { ...setting('a', '"y"', 2, { removals: ['b'] }), sets: [{ key: 'a', value: '"y"', bytes: 4 }] }, 'sess-b', 20);
     expect(readValues(db, page())).toEqual([
       { key: 'a', value: '"y"', rev: 2, bytes: 4 },
       { key: 'c', value: '[]', rev: 1, bytes: 3 },
@@ -145,25 +154,34 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
     expect(db.prepare("SELECT savedBy FROM docs_page_memory WHERE key = 'a'").get()).toEqual({ savedBy: 'sess-b' });
     // A batch on an existing row that lands nothing: the revision is the answer's, savedAt stays, the list is recorded.
     const second: PageMemoryRecentBatch = { id: 'e'.repeat(32), answer: { ok: true, revision: 2, prev: 2, results: [] } };
-    applyBatch(db, page(), { ...setting('a', '1', 2, { landed: false, sets: [], recentBatches: [BATCH, second] }) }, 'sess-c', 30);
+    apply(db,page(), { ...setting('a', '1', 2, { landed: false, sets: [], recentBatches: [BATCH, second] }) }, 'sess-c', 30);
     expect(readPage(db, page())).toMatchObject({ revision: 2, bytes: 7, keys: 2, savedAt: 20 });
     expect(readPage(db, page())!.recentBatches).toEqual([BATCH, second]);
   });
 
   it('a transaction that throws leaves nothing behind', () => {
     const { db } = fresh();
-    expect(() => applyBatch(db, page(), setting('k', '1', 1, { recentBatches: undefined as never }), 's', 10)).toThrow();
+    expect(() => apply(db, page(), setting('k', '1', 1, { recentBatches: undefined as never }), 's', 10)).toThrow();
     expect(db.prepare('SELECT count(*) AS c FROM docs_page_memory_pages').get()).toEqual({ c: 0 });
     expect(db.prepare('SELECT count(*) AS c FROM docs_page_memory').get()).toEqual({ c: 0 });
+  });
+
+  it('a verdict that does not answer one row per change of the batch is refused before anything is written', () => {
+    const { db } = fresh();
+    const v = setting('k', '1', 1);
+    const two = { ...batchFor(v), changes: [{ key: 'k', seenRev: 0 }, { key: 'j', seenRev: 0 }] };
+    expect(() => applyBatch(db, page(), two, v, 's', 10)).toThrow(/not this batch's/);
+    expect(() => applyBatch(db, page(), { ...two, changes: [] }, { kind: 'retried', answer: BATCH.answer }, 's', 10)).toThrow(/not this batch's/);
+    expect(db.prepare('SELECT count(*) AS c FROM docs_page_memory_pages').get()).toEqual({ c: 0 });
   });
 });
 
 describe('the reads', () => {
   it('readValues and readStored answer exactly one page, though two pages of a scope hold values', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1), 's', 10);
-    applyBatch(db, page({ path: 'b.md' }), setting('other', '22', 1), 's', 10);
-    applyBatch(db, page({ view: 'refs/heads/x' }), setting('third', '333', 1), 's', 10);
+    apply(db,page(), setting('k', '1', 1), 's', 10);
+    apply(db,page({ path: 'b.md' }), setting('other', '22', 1), 's', 10);
+    apply(db,page({ view: 'refs/heads/x' }), setting('third', '333', 1), 's', 10);
     expect(readValues(db, page())).toEqual([{ key: 'k', value: '1', rev: 1, bytes: 2 }]);
     expect([...readStored(db, page({ path: 'b.md' }))]).toEqual([['other', { rev: 1, bytes: 7 }]]);
     expect(readValues(db, page({ path: 'none.md' }))).toEqual([]);
@@ -172,14 +190,14 @@ describe('the reads', () => {
   it('readRevision answers revision and epoch, or null for a page with no row', () => {
     const { db } = fresh();
     expect(readRevision(db, page())).toBeNull();
-    applyBatch(db, page(), setting('k', '1', 1), 's', 10);
+    apply(db,page(), setting('k', '1', 1), 's', 10);
     clearPages(db, { scope: 'project-a' });
     expect(readRevision(db, page())).toEqual({ revision: 2, epoch: 1 });
   });
 
   it('a row whose recentBatches does not parse throws, never an empty list', () => {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1), 's', 10);
+    apply(db,page(), setting('k', '1', 1), 's', 10);
     db.exec("UPDATE docs_page_memory_pages SET recentBatches = '{not json'");
     expect(() => readPage(db, page())).toThrow();
     db.exec("UPDATE docs_page_memory_pages SET recentBatches = '{}'");
@@ -188,9 +206,9 @@ describe('the reads', () => {
 
   it('listPages answers every page row, ordered by scope, view, section, path, with no value or key', () => {
     const { db } = fresh();
-    applyBatch(db, page({ scope: 'project-b' }), setting('k', '1', 1), 's', 10);
-    applyBatch(db, page({ path: 'z.md' }), setting('k', '1', 1), 's', 11);
-    applyBatch(db, page(), setting('k', '1', 1), 's', 12);
+    apply(db,page({ scope: 'project-b' }), setting('k', '1', 1), 's', 10);
+    apply(db,page({ path: 'z.md' }), setting('k', '1', 1), 's', 11);
+    apply(db,page(), setting('k', '1', 1), 's', 12);
     const rows = listPages(db);
     expect(rows.map((r) => [r.scope, r.path])).toEqual([['project-a', 'a.md'], ['project-a', 'z.md'], ['project-b', 'a.md']]);
     expect(Object.keys(rows[0]!).sort()).toEqual(['bytes', 'handle', 'keys', 'path', 'savedAt', 'scope', 'section', 'view']);
@@ -201,9 +219,9 @@ describe('the reads', () => {
 describe('clearPages (design §6.1: a clear keeps the page row)', () => {
   function seeded(): DatabaseSync {
     const { db } = fresh();
-    applyBatch(db, page(), setting('k', '1', 1, { anchor: 'c'.repeat(40), defaultRef: 'refs/heads/main' }), 's', 10);
-    applyBatch(db, page({ path: 'b.md' }), setting('k', '1', 1), 's', 10);
-    applyBatch(db, page({ scope: 'project-b' }), setting('k', '1', 1), 's', 10);
+    apply(db,page(), setting('k', '1', 1, { anchor: 'c'.repeat(40), defaultRef: 'refs/heads/main' }), 's', 10);
+    apply(db,page({ path: 'b.md' }), setting('k', '1', 1), 's', 10);
+    apply(db,page({ scope: 'project-b' }), setting('k', '1', 1), 's', 10);
     return db;
   }
 
@@ -242,7 +260,7 @@ describe('clearPages (design §6.1: a clear keeps the page row)', () => {
 describe('roomLeft (design §4.2)', () => {
   /** A page row with a stated byte total, made by landing one value then setting the totals the policy's room reads. */
   function holding(db: DatabaseSync, key: PageKey, bytes: number): void {
-    applyBatch(db, key, setting('k', '1', 1), 's', 10);
+    apply(db,key, setting('k', '1', 1), 's', 10);
     db.prepare('UPDATE docs_page_memory_pages SET bytes = ? WHERE scope = ? AND view = ? AND section = ? AND path = ?')
       .run(bytes, key.scope, key.view, key.section, key.path);
   }
@@ -277,5 +295,83 @@ describe('roomLeft (design §4.2)', () => {
     expect(roomLeft(db, f1)).toMatchObject({ page: PAGE_MEMORY_MAX_PAGE_BYTES - 700, project: PAGE_MEMORY_MAX_PROJECT_BYTES - 900 });
     expect(roomLeft(db, f2).project).toBe(PAGE_MEMORY_MAX_PROJECT_BYTES - 900);
     expect(roomLeft(db, page({ scope: 'folderish' })).project).toBe(PAGE_MEMORY_MAX_PROJECT_BYTES - 90);
+  });
+});
+
+// The brief's corrections 1 and 3 (the coordinator, run 5065): M1.3's own case asserts the verdict's keyless row; this one
+// asserts what the STORE keeps. Each batch is decided by the real policy over what the store holds, applied with the batch,
+// and then nothing the store holds (the page row with its recorded batches, and every value row) may carry the text of a
+// key the probe refuses, whichever step refused the batch. The recorded answer holds the keyless row at the key's place.
+// Mutant M1-M29 (the store rebuilds the stored answer with the batch's keys) reds every case here.
+describe('a key that looks secret is never stored, whichever step refused it (brief corrections 1 and 3)', () => {
+  const SECRET = 'sk-secret';
+  const SECRET_KEY = 'sk-secret-key-7';
+  const looksSecret = (t: string): boolean => t.includes(SECRET);
+  const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
+  const KEYLESS = { ok: false, why: 'looks-secret' };
+  const bid = (n: number): string => n.toString(16).padStart(32, '0');
+  const set = (key: string, value: unknown, seenRev = 0): PageMemoryChange => ({ key, value: JSON.stringify(value), seenRev });
+  const rm = (key: string, seenRev: number): PageMemoryChange => ({ key, seenRev });
+  const batchOf = (n: number, changes: readonly PageMemoryChange[], over: Partial<PageMemoryBatch> = {}): PageMemoryBatch =>
+    ({ id: bid(n), epoch: 0, place: PLACE, changes, ...over });
+
+  /** Decide `batch` with the real policy over what the store holds, and apply it with the batch, as the save door does. */
+  function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): void {
+    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomLeft(db, key), looksSecret);
+    applyBatch(db, key, batch, verdict, 'sess-a', 20);
+  }
+  /** A page that already has a row (so a refused batch is still recorded) and one value, `plain`, at revision 1. */
+  function seeded(): { db: DatabaseSync; key: PageKey } {
+    const { db } = fresh();
+    const key = page();
+    save(db, key, batchOf(1, [set('plain', 1)]));
+    expect(readPage(db, key)!.revision).toBe(1);
+    return { db, key };
+  }
+  /** Everything the store holds, as text. */
+  const everything = (db: DatabaseSync): string => JSON.stringify([
+    db.prepare('SELECT * FROM docs_page_memory_pages').all(), db.prepare('SELECT * FROM docs_page_memory').all(),
+  ]);
+  /** The store holds no text of the key, and the batch's recorded answer has the keyless row at `at`. */
+  function expectNoKeyStored(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, at: number): void {
+    expect(everything(db)).not.toContain(SECRET);
+    const recorded = readPage(db, key)!.recentBatches.find((r) => r.id === batch.id);
+    expect(recorded, 'the batch was not recorded').toBeDefined();
+    const row = recorded!.answer.results[at]!;
+    expect(row).toStrictEqual(KEYLESS);
+    expect('key' in row).toBe(false);
+  }
+
+  const CASES: ReadonlyArray<readonly [string, PageMemoryBatch, number]> = [
+    ['step 1, another epoch', batchOf(2, [set(SECRET_KEY, 1), set('plain', 2, 1)], { epoch: 5 }), 0],
+    ['step 3, a place the row does not hold', batchOf(3, [set('plain', 2, 1), set(SECRET_KEY, 1)],
+      { place: { ...PLACE, servedRef: 'refs/remotes/origin/other' } }), 1],
+    ['step 4, a key seen at another revision beside it', batchOf(4, [set('plain', 2, 0), set(SECRET_KEY, 1)]), 1],
+    ['step 5, a removal of the key', batchOf(5, [rm(SECRET_KEY, 0), set('plain', 2, 1)]), 0],
+    ['step 6, a value of the key, beside one that lands', batchOf(6, [set(SECRET_KEY, 'v'), set('plain', 2, 1)]), 0],
+    ['step 6, a value of the key, beside one too large', batchOf(7, [set('plain', 'x'.repeat(PAGE_MEMORY_MAX_VALUE_BYTES), 1),
+      set(SECRET_KEY, 'v')]), 1],
+  ];
+  for (const [name, batch, at] of CASES) {
+    it(`${name}: the stored answer has the keyless row, and nothing stored holds the key`, () => {
+      const { db, key } = seeded();
+      save(db, key, batch);
+      expectNoKeyStored(db, key, batch, at);
+    });
+  }
+
+  it('a secret-looking key in the batch that creates the page is not stored either', () => {
+    const { db } = fresh();
+    const key = page({ path: 'new.md' });
+    const batch = batchOf(8, [set(SECRET_KEY, 1), set('plain', 1)]);
+    save(db, key, batch);
+    expectNoKeyStored(db, key, batch, 0);
+    expect(readValues(db, key).map((v) => v.key)).toEqual(['plain']);
+  });
+
+  it('CONTROL: a plain key IS stored where this case looks, so the scan is not over an empty store', () => {
+    const { db, key } = seeded();
+    expect(everything(db)).toContain('plain');
+    expect(readPage(db, key)!.recentBatches[0]!.answer.results[0]).toStrictEqual({ key: 'plain', ok: true, rev: 1 });
   });
 });

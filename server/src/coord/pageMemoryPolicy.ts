@@ -10,14 +10,22 @@
 //   * `verdictOfBatch`           §6.3's seven steps in order (epoch, retried, place, seen, removals, values, record), key by
 //                                key, with the answer AND what the row records: `landed`, the `anchor` or `defaultRef` to
 //                                set, and the whole new `recentBatches` list. The store (L3) applies the verdict as given and
-//                                never decides, and never rebuilds an answer.
+//                                never decides, and never rebuilds an answer;
+//   * `parsePageQuery`, `parseClearBody`, `folderPlaceOf`, `asksFolders`, `listAnswer`, `wholeBatchAnswer`
+//                                the doors' decisions (plan M1.4): the query and the clear body before any read, where a folder
+//                                label stands in the folder list, what the list shows and marks, and the answer for a label the
+//                                list no longer holds. Every refusal phrase is fixed and quotes nothing of the request.
 // A key the masker would alter (`looksSecret(key)`) is answered with the keyless row at every step and is never applied, so
 // no text of it reaches an answer or a stored `recentBatches`. Every limit is read from `shared/pageMemory.ts`, once.
-import { isDocsCommit, isDocsQualifiedRef } from '../../../shared/docs.js';
+import {
+  DOCS_FOLDER_LABEL_RE, isDocsBareRef, isDocsCommit, isDocsProject, isDocsQualifiedRef, isDocsRelPath, isDocsSection,
+  type DocsFolderListRow,
+} from '../../../shared/docs.js';
 import {
   DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_RECENT_BATCHES,
   admitPageMemoryKey, admitPageMemoryValue, branchView, pageMemoryUtf8Bytes,
-  type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult, type PageMemoryWhy,
+  type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryClear, type PageMemoryList, type PageMemoryListRow,
+  type PageMemoryPlace, type PageMemoryResult, type PageMemoryWhy,
 } from '../../../shared/pageMemory.js';
 
 /** One remembered batch on a page's row: its id and the answer it was given, so a retry of it is answered the same,
@@ -278,7 +286,7 @@ export function verdictOfBatch(
 }
 
 /** The keyless row a secret-looking key is answered with, wherever the batch is decided (decision I). */
-const KEYLESS: PageMemoryResult = { ok: false, why: 'looks-secret' };
+export const KEYLESS: PageMemoryResult = { ok: false, why: 'looks-secret' };
 
 /** Build the `apply` verdict: the answer, what lands, and the row's new `recentBatches` (this batch's id and answer appended,
  *  only the newest `PAGE_MEMORY_RECENT_BATCHES` kept: this function owns "keep eight", and the store writes the list as
@@ -289,4 +297,142 @@ function recorded(
 ): BatchVerdict {
   const recentBatches = [...(page?.recentBatches ?? []), { id: batch.id, answer }].slice(-PAGE_MEMORY_RECENT_BATCHES);
   return { kind: 'apply', answer, ...lands, landed: lands.removals.length > 0 || lands.sets.length > 0, recentBatches };
+}
+
+// ===== The doors' decisions (design §5.1, §6.2; plan M1.4) =====
+//
+// What a door asks before it reads or writes, and how a list is shaped. Every refusal phrase below is fixed: it names the
+// parameter or the field that failed and never quotes any text of the request, because a page wrote it.
+
+/** A page memory door's query, read: a project page's four parts, or an outside folder's label with the folder view. */
+export type ProjectPageQuery = { readonly ok: true; readonly project: string; readonly view: string; readonly section: string; readonly path: string };
+export type FolderPageQuery = { readonly ok: true; readonly label: string; readonly view: string; readonly section: string; readonly path: string };
+export type PageQueryRefused = { readonly ok: false; readonly detail: string };
+
+/** Exactly these own keys, each a single string. A repeated query parameter arrives as an array, so it is refused here. */
+function exactStrings(q: unknown, names: readonly string[]): Record<string, string> | string {
+  if (!isRecord(q)) return 'the query is not a set of parameters';
+  const keys = Object.keys(q);
+  if (keys.length !== names.length || !names.every((n) => keys.includes(n))) return `the query is not exactly ${names.join(', ')}`;
+  for (const n of names) if (typeof q[n] !== 'string') return `${n} is missing or given more than once`;
+  return q as Record<string, string>;
+}
+
+/** The view a project page's query names: the default view, or `refs/heads/<bare branch>`. */
+function projectViewOk(view: string): boolean {
+  return view === DEFAULT_VIEW || (view.startsWith(BRANCH_VIEW_PREFIX) && isDocsBareRef(view.slice(BRANCH_VIEW_PREFIX.length)));
+}
+
+/** Read a page memory door's query string before any read (design §6.2): the project doors take exactly `project, view,
+ *  section, path`; the folder twins exactly `label, section, path`, with the folder view, which has no query parameter.
+ *  Each part is held to the Docs reader's own predicate, so a page the reader could not serve has no memory. */
+export function parsePageQuery(kind: 'project', q: unknown): ProjectPageQuery | PageQueryRefused;
+export function parsePageQuery(kind: 'folder', q: unknown): FolderPageQuery | PageQueryRefused;
+export function parsePageQuery(kind: 'project' | 'folder', q: unknown): ProjectPageQuery | FolderPageQuery | PageQueryRefused {
+  const p = exactStrings(q, kind === 'project' ? ['project', 'view', 'section', 'path'] : ['label', 'section', 'path']);
+  if (typeof p === 'string') return { ok: false, detail: p };
+  const { section, path } = p;
+  if (!isDocsSection(section)) return { ok: false, detail: 'section is not a docs section' };
+  if (!isDocsRelPath(path)) return { ok: false, detail: 'path is not a docs path' };
+  if (kind === 'folder') {
+    return DOCS_FOLDER_LABEL_RE.test(p.label) ? { ok: true, label: p.label, view: FOLDER_VIEW, section, path }
+      : { ok: false, detail: 'label is not a folder label' };
+  }
+  if (!isDocsProject(p.project)) return { ok: false, detail: 'project is not a docs project' };
+  if (!projectViewOk(p.view)) return { ok: false, detail: 'view is not the default view or a branch view' };
+  return { ok: true, project: p.project, view: p.view, section, path };
+}
+
+/** A page's handle as the store mints it: 128 bits, 32 lower-case hex characters (`pageMemoryStore.ts#mintHandle`). */
+const HANDLE_RE = /^[0-9a-f]{32}$/;
+
+export type ParsedClear = { readonly ok: true; readonly form: PageMemoryClear } | { readonly ok: false; readonly detail: string };
+
+/** Read the clear door's body (design §6.2): exactly one of `{handles}` (each well formed; an empty list is allowed and
+ *  clears nothing), `{project}` or `{all: true}`. Anything else is refused with a fixed phrase. */
+export function parseClearBody(body: unknown): ParsedClear {
+  if (!isRecord(body)) return { ok: false, detail: 'the body is not an object' };
+  const keys = Object.keys(body);
+  if (keys.length !== 1) return { ok: false, detail: 'the body is not exactly one of handles, project and all' };
+  if (keys[0] === 'handles') {
+    const h = body.handles;
+    return Array.isArray(h) && h.every((x) => typeof x === 'string' && HANDLE_RE.test(x))
+      ? { ok: true, form: { handles: h as string[] } } : { ok: false, detail: 'handles is not a list of page handles' };
+  }
+  if (keys[0] === 'project') {
+    return typeof body.project === 'string' && isDocsProject(body.project) ? { ok: true, form: { project: body.project } }
+      : { ok: false, detail: 'project is not a docs project' };
+  }
+  if (keys[0] === 'all') return body.all === true ? { ok: true, form: { all: true } } : { ok: false, detail: 'all is not true' };
+  return { ok: false, detail: 'the body is not exactly one of handles, project and all' };
+}
+
+/** Where a folder label stands in the folder list (design §5.1; review 5050's N24): registered at a path, no longer in the list,
+ *  or present but not measured (an unreadable row, or one with no path: the folder may still be registered, so it is never
+ *  read as a label that is not held). */
+export type FolderPlace = { readonly kind: 'held'; readonly path: string } | { readonly kind: 'not-held' } | { readonly kind: 'unmeasured' };
+
+export function folderPlaceOf(rows: readonly DocsFolderListRow[], label: string): FolderPlace {
+  const row = rows.find((r) => r.label === label);
+  if (row === undefined) return { kind: 'not-held' };
+  return row.state === 'ok' && row.path !== null ? { kind: 'held', path: row.path } : { kind: 'unmeasured' };
+}
+
+/** A stored page as the list reads it: the store's `PageListRow`, declared here by structure because L1 imports no adapter. */
+export interface PageListFact {
+  readonly handle: string;
+  readonly scope: string;
+  readonly view: string;
+  readonly section: string;
+  readonly path: string;
+  readonly keys: number;
+  readonly bytes: number;
+  readonly savedAt: number | null;
+}
+
+/** What the door learnt of the folder list for the list answer: each held label's digest, or that it could not be read, or
+ *  that it was not asked (while dark, or when no row is a folder's). */
+export type ListFolders =
+  | { readonly kind: 'read'; readonly digestOf: ReadonlyMap<string, string> }
+  | { readonly kind: 'unmeasured' }
+  | { readonly kind: 'not-asked' };
+
+const FOLDER_SCOPE_PREFIX = 'folder:';
+
+/** Does the list need the folder list? Only when sign-in is armed (dark hides the folder rows) and some page is a folder's. */
+export function asksFolders(rows: readonly PageListFact[], dark: boolean): boolean {
+  return !dark && rows.some((r) => r.scope.startsWith(FOLDER_SCOPE_PREFIX));
+}
+
+/** The settings list (design §6.2). A scope that starts `folder:` names an outside folder by label: its row carries `label`, and
+ *  `earlierFolder` when the folder list holds that label and its current digest is not the scope's (a label the list no
+ *  longer holds is not marked); any other scope is a project's. A row never carries the scope's text, a digest or a path.
+ *  While dark the folder rows are dropped and counted in `folderPages`; armed with the folder list unmeasured the rows stay
+ *  unmarked and `foldersUnchecked` says so. */
+export function listAnswer(rows: readonly PageListFact[], dark: boolean, folders: ListFolders): PageMemoryList {
+  const out: PageMemoryListRow[] = [];
+  let folderPages = 0;
+  for (const r of rows) {
+    const common = { view: r.view, section: r.section, path: r.path, keys: r.keys, bytes: r.bytes, savedAt: r.savedAt };
+    if (!r.scope.startsWith(FOLDER_SCOPE_PREFIX)) { out.push({ handle: r.handle, project: r.scope, ...common }); continue; }
+    if (dark) { folderPages += 1; continue; }
+    const rest = r.scope.slice(FOLDER_SCOPE_PREFIX.length);
+    const at = rest.lastIndexOf('@');
+    const label = at < 0 ? rest : rest.slice(0, at);
+    const now = folders.kind === 'read' ? folders.digestOf.get(label) : undefined;
+    const earlier = now !== undefined && now !== rest.slice(at + 1);
+    out.push({ handle: r.handle, label, ...(earlier ? { earlierFolder: true } : {}), ...common });
+  }
+  return {
+    ok: true, rows: out, ...(dark ? { folderPages } : {}), ...(!dark && folders.kind === 'unmeasured' ? { foldersUnchecked: true as const } : {}),
+  };
+}
+
+/** A batch for a folder label the list no longer holds: nothing is recorded (there is no page to record on), every key is
+ *  answered `no-memory-here` at its place, and a key the masker would change keeps the keyless row (decision I). */
+export function wholeBatchAnswer(batch: PageMemoryBatch, why: 'no-memory-here', looksSecret: (text: string) => boolean): PageMemoryAnswer {
+  return {
+    ok: true, revision: 0, prev: 0,
+    results: batch.changes.map((c): PageMemoryResult => (looksSecret(c.key) ? KEYLESS : { key: c.key, ok: false, why })),
+  };
 }

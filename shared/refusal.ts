@@ -432,12 +432,17 @@ export const DOC_COMMENT_REFUSALS = {
   'section-no-comments': 400,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
-/** Docs interactive pages' page memory, the two words its doors add (design 2026-12-04-docs-interactive-pages-design.md §6.2,
+/** The page's own word for a place whose memory is not kept (design §5.1), its text written once, here: a folder twin's read or
+ *  revision of a label the folder list no longer holds is refused with it at 409 below, and `shared/pageMemory.ts`'
+ *  per-key `PAGE_MEMORY_WHY` takes it from here (the coordinator's ruling of 2026-12-05, condition a). */
+export const PAGE_MEMORY_NOT_HELD = 'no-memory-here' as const;
+/** Docs interactive pages' page memory, the three words its doors add (design 2026-12-04-docs-interactive-pages-design.md §6.2,
  *  §6.3; plan M1.4), each with its one status, declared once here and spread into `REFUSAL_STATUS` (`DOC_COMMENT_REFUSALS`'
  *  idiom). CHOSEN, not measured: 400 for a malformed batch, which the console would send the same way again; 503 for an
- *  outside folder's list the server could not read, which can change. Every other refusal a memory door answers reuses an
- *  older table's word with that table's status. */
-export const PAGE_MEMORY_REFUSALS = { 'bad-batch': 400, 'folder-unmeasured': 503 } as const;
+ *  outside folder's list the server could not read, which can change; 409 for a folder twin's read or revision of a label the
+ *  folder list no longer holds (design §5.1: "answered `no-memory-here`", the page's own word; a write answers it per key
+ *  instead). Every other refusal a memory door answers reuses an older table's word with that table's status. */
+export const PAGE_MEMORY_REFUSALS = { 'bad-batch': 400, 'folder-unmeasured': 503, [PAGE_MEMORY_NOT_HELD]: 409 } as const;
 export type PageMemoryRefusal = keyof typeof PAGE_MEMORY_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
  *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). CHOSEN, not measured: 400 for a build or a frame id the caller can fix, 404 for a

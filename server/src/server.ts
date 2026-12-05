@@ -77,6 +77,8 @@ import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
 import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
+import { registerPageMemoryRoutes } from './coord/pageMemoryRoutes.js';
+import * as pageStore from './coord/pageMemoryStore.js';
 import {
   acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
   markReadInTx as markCommentRead, notifyFactsOf as notifyCommentFacts, notifyInTx as notifyComment, ownerFactsOf,
@@ -223,7 +225,7 @@ import {
   type DelegationProjectionWire, type FloorState, type ProjectRow, type ProjectPoolsWire, type ProjectRepoWire,
   isRegistryId, parseRouteFields, programKickoffVerdict, routeFieldsOrNull, routeForBrowserCap, routeParseDetail, type RouteFields,
 } from '../../shared/api.js';
-import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
+import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SECRET_MASK, SECRET_MASK_TOO_LARGE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
 import { refuseRoute } from './refuse.js';
 import { DrawerInterruptThrottle, drawerInterruptSource, recordInterrupt } from './interruptlog.js';
 import { noticeBanner, noticeSink, notifyPushOnly, questionOutboxOf } from './notice.js';
@@ -366,6 +368,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/timers', '/api/sessions/:id/timers',
   // The portfolio (Overlord W1): programme titles a coordinator wrote, and blocking items' titles a session wrote.
   '/api/portfolio', '/api/overlord/ladder', '/api/overlord/readiness',
+  // Pages that remember (Docs interactive pages M1): a page's keys and values, text a page wrote.
+  '/api/docs-page-memory', '/api/docs-page-memory/folder', '/api/docs-page-memory/revision', '/api/docs-page-memory/folder/revision', '/api/docs-page-memory/list',
   // The operator's messages, one by its id (W1 inbox piece): the text is the operator's own words, masked by the one answer hook.
   '/api/overlord/inbox', '/api/overlord/messages/:id',
   // The Overlord's board (W1 PR B2): programme titles, session ids and item titles a session wrote, each marked untrusted.
@@ -2657,6 +2661,12 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     : null;
   app.decorate('artifactServer', artifactApp);
   if (artifactApp !== null) app.addHook('onClose', async () => { await artifactApp.close(); });
+  // The open coordination store, for the doors that bind the store files' functions (the comment doors below, the page memory doors
+  // inside the docs plugin). No store: the accessor throws, and each door answers `unavailable`.
+  const commentsDb = (): NonNullable<Deps['coord']> => {
+    if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
+    return deps.coord;
+  };
   await app.register(async (app) => {
     installDocsRequestPolicy(app);
     installDocsResponsePolicy(app);
@@ -2681,6 +2691,22 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       consoleOrigin: deps.cfg.origin,
       maskChanges: (answer) => !isDeepStrictEqual((deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(answer), answer),
     });
+    // Pages that remember (Docs interactive pages M1, design §6.2): inside this scope, so the docs wall applies to all eight doors.
+    // The actor is the rank door's dark-allowed form; the folder twins read the folder list on the primary node; the masker's probe
+    // is the settings door's, plus its own marker check; the store files' functions are bound to the open store's handle here.
+    const db = () => commentsDb().db;
+    registerPageMemoryRoutes(app, {
+      actor: (req) => consoleSubject(identity.console(deps.cfg.authEnabled, deps.cfg.authEnabled ? sessionAuth(req).device : null)),
+      signIn: folderSignIn, hasSession: folderSession, now: () => deps.time.clock.wall(),
+      folderList: () => docs.folderReaders.byNode.get(docs.folderReaders.primary)!.list({ node: docs.folderReaders.primary }),
+      looksSecret: (text) => {
+        const probe = { value: text };
+        return !isDeepStrictEqual((deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(probe), probe) || text.includes(SECRET_MASK) || text.includes(SECRET_MASK_TOO_LARGE);
+      },
+      readPage: (k) => pageStore.readPage(db(), k), readValues: (k) => pageStore.readValues(db(), k), readStored: (k) => pageStore.readStored(db(), k),
+      readRevision: (k) => pageStore.readRevision(db(), k), roomLeft: (k) => pageStore.roomLeft(db(), k), listPages: () => pageStore.listPages(db()),
+      applyBatch: (k, b, v, by, now) => pageStore.applyBatch(db(), k, b, v, by, now), clearPages: (f) => pageStore.clearPages(db(), f),
+    });
   });
   registerReaderLabRoutes(app, readerLab);
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
@@ -2692,11 +2718,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the store file's
   // functions (its one writer's transaction among them), bound here to the open store's handle, since binding is the
   // composition root's work (the route file holds no handle), and one registry reading of the bound session. No store: every
-  // bound function throws, and the door answers `unavailable`.
-  const commentsDb = (): NonNullable<Deps['coord']> => {
-    if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
-    return deps.coord;
-  };
+  // bound function throws, and the door answers `unavailable` (`commentsDb`, above the docs plugin).
   registerDocCommentsRoutes(app, {
     gate: accountGate,
     docsIndex: () => readPrimaryIndex(docs.readers, docs.lanes, new AbortController().signal),

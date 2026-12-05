@@ -3,7 +3,7 @@
 // and limits, §5.1 the page key, §6.2 and §6.3 the wire; plan M1.1). The frame's helper, the port worker, the console and the
 // server all read these one definitions: the key rule and the value rule are functions here, so no side keeps a second copy
 // of a bound and a value the helper admits is a value the server admits.
-import { PAGE_MEMORY_REFUSALS } from './refusal.js';
+import { PAGE_MEMORY_NOT_HELD, PAGE_MEMORY_REFUSALS } from './refusal.js';
 
 // ===== The limits (design §4.2) =====
 
@@ -59,10 +59,11 @@ export interface PageMemorySeed {
   readonly values: readonly (readonly [key: string, valueJson: string, rev: number])[];
 }
 
-/** Why a save was refused, a closed set (design §4.2, "What the page is told at a limit"). */
+/** Why a save was refused, a closed set (design §4.2, "What the page is told at a limit"). `no-memory-here` is the one word a
+ *  door also refuses with, so its text is written once, in `refusal.ts`, and taken from there. */
 export const PAGE_MEMORY_WHY = [
   'value-too-large', 'page-full', 'project-full', 'box-full', 'too-fast', 'looks-secret',
-  'changed-elsewhere', 'cleared-elsewhere', 'not-kept-here', 'no-memory-here', 'not-accepted',
+  'changed-elsewhere', 'cleared-elsewhere', 'not-kept-here', PAGE_MEMORY_NOT_HELD, 'not-accepted',
 ] as const;
 export type PageMemoryWhy = typeof PAGE_MEMORY_WHY[number];
 
@@ -185,10 +186,14 @@ export interface PageMemoryListRow {
   readonly savedAt: number | null;
 }
 
+/** The list (design §6.2). While sign-in is dark: project pages only, with `folderPages` counting the outside-folder pages it
+ *  hides. Armed: every page, and `foldersUnchecked` when the folder list could not be read, so no row could be marked
+ *  `earlierFolder` (an unmeasured list is said, never read as "no folder changed"). */
 export interface PageMemoryList {
   readonly ok: true;
   readonly rows: readonly PageMemoryListRow[];
   readonly folderPages?: number;
+  readonly foldersUnchecked?: true;
 }
 
 /** The clear door's request body: some pages by handle, every page of one project, or all of them. */
