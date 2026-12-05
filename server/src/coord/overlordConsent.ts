@@ -77,6 +77,19 @@ export function consentReadOf(row: ConsentRowSeen, autostart: AutoStartRowSeen):
   return { word: 'on', values: row.values, tryAgainAt: row.tryAgainAt };
 }
 
+/** The class and set a start under the consent uses (C83; review 4831 F1; review 5078 F9): the consent's values while the
+ *  designation row is absent or never went live (`designatedTerm` 0, a failed first start or a row Confirm the restore
+ *  inserted), and the row's own once a designate has gone live. The one rule: the lane's verdict
+ *  (`overlordAutoStart.ts#autoStartVerdict`), the consent actor's check (`overlordDesignationStore.ts#consentActorStands`) and
+ *  the console's `startsWith` (`consentStartsWithOf`) each call it. */
+export function consentStartValuesOf(
+  row: { readonly designatedTerm: number; readonly model: OverlordModelClass; readonly accountPools: PoolSet } | null,
+  values: { readonly model: OverlordModelClass; readonly accountPools: PoolSet },
+): { readonly model: OverlordModelClass; readonly accountPools: PoolSet } {
+  const source = row === null || row.designatedTerm === 0 ? values : row;
+  return { model: source.model, accountPools: source.accountPools };
+}
+
 /** The values an `off` record carries: the row's last values when it has them, else the narrowest (a fresh box's no). */
 const NARROWEST_VALUES = { model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] } as const;
 function offValues(read: ConsentRead, opKey: string): ConsentValues {
