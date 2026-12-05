@@ -1809,6 +1809,17 @@ describe('the start-up sweep removes every slot\'s leftover temps across the sto
 });
 
 describe('bounded research storage lookup', () => {
+  it('returns unmeasured when a retained fingerprint generation has no held key', async () => {
+    const r = await rig();
+    const text = 'Where are the release notes?';
+    expect(r.masker.ingestSecret('operator-secret:prog-a:research-fixture', mark())).toBe('masked');
+    expect(r.masker.researchSubstringSpans()(text)).toEqual([]);
+
+    const restarted = new SecretMasker({ db: r.coord.db, token: () => 'b'.repeat(64), log: () => {} });
+    maskers.push(restarted);
+    expect(restarted.researchSubstringSpans()(text)).toBeNull();
+  });
+
   it('returns unmeasured rather than partial matches when inspection runs out of budget', async () => {
     const r = await rig();
     const value = 'fixturecredentialonlyunit';

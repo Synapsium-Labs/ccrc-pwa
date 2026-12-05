@@ -150,7 +150,8 @@ const hasUserPart = (url: URL): boolean => url.username !== '' || url.password !
 const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].some(credentialShaped);
 const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
 
-const storageSpelling = (text: string): string => stripMaskIgnorables(text.normalize('NFKC'));
+/** Lookup only: spacing variants share one spelling without changing what is stored. */
+const storageSpelling = (text: string): string => stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
 const STORAGE_DELIMITERS = /([\p{White_Space}"'`“”‘’()[\]{}<>,;|]+)/u;
 const CONTROL_JOINED_RUN = /(?:[^\p{White_Space}]|\p{Cc})+/gu;
 const SEED_WHITE_OR_CONTROL = /[﻿\p{White_Space}\p{Cc}]/u;

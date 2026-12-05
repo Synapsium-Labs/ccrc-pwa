@@ -146,6 +146,12 @@ export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void
     expect(typeof v.verdicts.seed?.reason).toBe('string');
     expect(v.verdicts.addresses).toBe(RESEARCH_ADDRESS_UNRESOLVED);
   } },
+  { name: 'researchShadowAskVerdict: a storage-only seed rewrite records a counted refusal at its own index', run: (m) => {
+    const plain = 'https://docs.example.org/plain';
+    const v = m.researchShadowAskVerdict({ ...QUESTION, seeds: [plain, 'https://docs.example.org/sample%20label'] }, facts(false));
+    expect(v).toMatchObject({ kind: 'record', state: 'refused', question: { seeds: [plain, '[REDACTED]'] },
+      verdicts: { refused: 'seed', seed: { index: 1, reason: 'secret' } }, egress: { door: 'research', throttled: false } });
+  } },
   { name: 'researchShadowAskVerdict: a masked part is recorded masked, never in the clear', run: (m) => {
     const v = m.researchShadowAskVerdict({ ...QUESTION, ask: `is ${SECRET} valid` }, facts(false));
     expect(v).toMatchObject({ kind: 'record', state: 'refused', verdicts: { refused: 'mask' }, egress: { door: 'research', throttled: false } });

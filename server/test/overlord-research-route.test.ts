@@ -25,6 +25,7 @@ import type { OverlordGateDeps } from '../src/coord/overlordGateRun.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from '../src/coord/overlordGateStore.js';
 import { registerOverlordResearchRoutes } from '../src/coord/overlordResearchRoutes.js';
 import { runOverlordRead } from '../src/coord/overlordRead.js';
+import type { ShadowAskFacts } from '../src/coord/researchAsk.js';
 import type { QuestionFacts } from '../src/coord/researchQuestion.js';
 import * as fetchTarget from '../src/coord/researchFetchTarget.js';
 import { buildServer } from '../src/server.js';
@@ -110,6 +111,7 @@ interface RigOpts {
   words?: readonly string[]; operatorRung?: string; facts?: () => QuestionFacts; laneGate?: string | null; storeUp?: boolean;
   composed?: boolean;
   registeredSecret?: string;
+  storageLookups?: Pick<ShadowAskFacts, 'maskText' | 'registeredSpans'>;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
   const { gen, key } = fresh();
@@ -163,8 +165,10 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
       store: o.storeUp === false ? undefined : store,
       laneArm: () => s.laneArmSetting(OVERLORD_RESEARCH_LANE),
       ...(o.laneGate === undefined ? {} : { laneGate: o.laneGate }),
-      facts: () => ({ question: o.facts === undefined ? QUESTION_FACTS : o.facts(), maskText: (t) => t.split(SECRET).join('[masked]'),
-        registeredSpans: () => [] }),
+      facts: () => ({
+        question: o.facts === undefined ? QUESTION_FACTS : o.facts(),
+        ...(o.storageLookups ?? { maskText: (t) => t.split(SECRET).join('[masked]'), registeredSpans: () => [] }),
+      }),
       now: () => NOW,
     });
   }
@@ -304,6 +308,28 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
     expect(JSON.stringify(q)).not.toContain(SECRET);
     expect(JSON.parse(q[0]!['verdicts'] as string)).toMatchObject({ refused: 'mask' });
   });
+
+  it.each([['U+1680', ' '], ['U+2028', ' '], ['U+2029', ' '], ['two spaces', '  ']] as const)(
+    'uses one lookup space for %s without rewriting ordinary stored text', async (_label, separator) => {
+      // Harmless labels at the lookup ports; the route, verdict and private-store transaction are real.
+      const r = await rig({ storageLookups: {
+        maskText: (text) => text === 'shape marker' ? '[REDACTED]' : text,
+        registeredSpans: (text) => text === 'range marker' ? [[0, 12]] : [],
+      } });
+      const res = await ask(r, {
+        ...QUESTION, ask: `shape${separator}marker`, seeds: [],
+        fields: [{ name: 'variant', type: 'choice', options: [`range${separator}marker`, 'Keep  this option'] }],
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const row = r.questions()[0]!;
+      expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+      expect({ ...row, fields: JSON.parse(String(row.fields)) }).toMatchObject({
+        ask: '[REDACTED]', fields: [{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'Keep  this option'] }], state: 'refused',
+      });
+      expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+      expect(r.refusals()).toMatchObject([{ door: 'research', throttled: 0 }]);
+    },
+  );
 
   it('a retry under the same operation key answers the first id: no second row, no second count', async () => {
     const r = await rig();
@@ -564,6 +590,19 @@ describe('the shadow ask through the server composition', () => {
     expect(row.ask).toBe('Check [REDACTED] now.');
     expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'plain English'] }]);
     expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]', 'https://docs.example.org/plain']);
+  });
+
+  it('counts a refusal at the original index of a seed masked only for storage', async () => {
+    const r = await rig({ composed: true });
+    const plain = 'https://docs.example.org/plain';
+    const res = await ask(r, { ...QUESTION, seeds: [plain, 'https://docs.example.org/sample%20label'] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(JSON.parse(String(row.seeds))).toEqual([plain, '[REDACTED]']);
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'seed', seed: { index: 1, reason: 'secret' } });
+    expect(r.refusals()).toMatchObject([{ door: 'research', throttled: 0 }]);
   });
 
   it('counts a refusal when the registered storage check masks an embedded fixture value', async () => {

@@ -278,6 +278,13 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
     expect(m.maskStorageTokens('See café now.', () => false)).toBe('See [REDACTED] now.');
     expect(m.maskStorageTokens('See 100% complete now.', () => false)).toBe('See 100% complete now.');
   } },
+  { name: 'maskStorageTokens: a malformed percent before punctuation makes a following at sign opaque', run: (m) => {
+    expect(m.maskStorageTokens('See left%ZZ,right@ now.', () => false)).toBe('See [REDACTED] now.');
+  } },
+  { name: 'maskStorageTokens: a folded match containing delimiters masks the whole field', run: (m) => {
+    const spans = (text: string) => text === 'before part(one) after' ? [[7, 16] as const] : [];
+    expect(m.maskStorageTokens('before part（one） after', () => false, spans)).toBe('[REDACTED]');
+  } },
   { name: 'maskStorageTokens: a printable normalized match masks its original token', run: (m) => {
     const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
     expect(m.maskStorageTokens('Check ｆixture-value now.', () => false, spans)).toBe('Check [REDACTED] now.');

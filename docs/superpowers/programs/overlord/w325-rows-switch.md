@@ -203,13 +203,14 @@ byte lengths, generation keys and hash routine. Only match offsets reach the res
 original and normalized spellings across the field, and bounded decodes of the normalized tokens. A match masks the original token; a match
 across tokens, one that cannot be mapped safely, or an unfinished fingerprint lookup masks the field. The lookup caps
 both hash count and hashed bytes. The shared transcript masker's boundary rule is unchanged: `w2r-masker-glued` covers that
-shared behaviour only, not the research storage path. The substring lookup does not participate in the question's refusal.
+shared behaviour only, not the research storage path. The lookup was storage-only in round 6; the closing round makes refusal
+consume the same storage assessment.
 
 The userinfo rule also inspects runs with controls removed; a match masks the original pieces across tab, CR, LF and CRLF.
-A seed with literal whitespace or a control is masked, and the non-HTTP decoded-path check for `@` is restored. The former
-rule masking any residual escape after one decode is not restored: all stored seeds pass the common four-decode rule, which
-masks a matching credential or an uninspectable spelling and keeps a safe source spelling at the bound. The seed URL and
-address verdicts themselves, the shadow response, the ledger transaction and the no-network path are unchanged.
+A seed with literal whitespace or a control is masked, and the non-HTTP decoded-path check for `@` is restored. Round 6's
+storage rule decoded up to four times and kept some original spellings at that bound. The closing round supersedes that
+rule: storage masks opaque runs without decoding them. The seed URL and address verdicts themselves, the shadow response,
+the ledger transaction and the no-network path did not change in round 6.
 
 Nineteen stored-row assertions failed on the preceding implementation before the fix. The final slice passed 152 tests across
 five files. All six selected mutation sets passed, including rows for the whole-field and normalized cross-run fallbacks, cross-token
@@ -226,8 +227,9 @@ paths, and the research regressions. The full suite was not run.
 ### Blind-egress census correction in fix round 6
 
 The first fast run after the merge failed the masker census: it listed 25 of the 26 prototype members. The missing
-`researchSubstringSpans` belongs in `NOT_EGRESS`: its offsets stay in the server process and are used only to mask the
-private research write. The route returns the fixed shadow answer and question id, not the offsets or the stored text.
+`researchSubstringSpans` belongs in `NOT_EGRESS`: its offsets stay in the server process. They affected only the stored
+copy in round 6; since the closing round, that storage assessment also informs the recorded refusal and its count. The
+route returns the fixed shadow answer and question id, not the offsets or the stored text.
 The census failed in isolation before the change, and all 96 tests in the secret-ledger file passed after it.
 No production code changed.
 
@@ -243,7 +245,9 @@ rewrites still fail closed. It remains distinct from the transcript masker becau
 
 The refusal uses the very same storage assessment, not a second pass over its budget. A changed text part refuses as `mask`;
 a changed seed that would otherwise pass its URL check refuses as `secret` at that seed's index. Existing URL refusal reasons
-keep precedence. The shadow answer, ledger transaction, throttling, and absence of an outbound fetch are unchanged. The
+keep precedence. An ordinary ask whose line controls, accented letters, or percent escapes trigger storage masking also
+writes a counted refusal. Ten counted refusals in a rolling hour can throttle the next ask, even plain prose. The throttle
+rule itself, the shadow answer, the ledger transaction, and the absence of an outbound fetch are unchanged. The
 blind-egress census now describes lookups that affect only this box's writes.
 
 The URL spelling helper trims the same control and space range with one scan from each end, then removes tab and line
@@ -253,9 +257,33 @@ The other scanner alert is fixture-only: the fixture is built with exactly one p
 changes every percent sign it contains. The flagged expression was not changed.
 
 Before the fix, four new stored-row cases failed (three opacity classes and the refusal for an embedded registered value).
-After it, 294 scoped tests across six files and all six selected mutation sets passed. The normalized registered lookup
-and the two-rewrite fallback are pinned by mutation rows; the budget test failed against a temporary partial-return mutant
-and passed after restoration. No new test file or full-suite run. This round does not edit either migration.
+The 294 passes came from this six-file slice (it included the 45-test caller census, not the research-facts adapter). The
+narrow review's separate six-file slice substituted the 14-test adapter for that census and passed 263 tests.
+
+```sh
+ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/overlord-research-route.test.ts test/research-shadow-ask.test.ts test/research-question.test.ts test/research-fetch-target.test.ts test/ledgers-secrets.test.ts test/single-definition/research-callers.test.ts
+```
+
+All six selected mutation sets passed. The normalized registered lookup and the two-rewrite fallback are pinned by
+mutation rows; the budget test failed against a temporary partial-return mutant and passed after restoration. No new test
+file or full-suite run. This round did not edit either migration.
+
+## Fix round 8 — collapse whitespace in the storage lookup
+
+The NFKC lookup spelling now collapses each Unicode `White_Space` run to one ASCII space before both the shared-mask and
+registered-span checks. The registered check still inspects the original spelling too. Normalization is for inspection only;
+if neither check needs a mask, the original text is kept. Four cases with harmless labels at the lookup ports failed before
+the change on the real stored rows and passed after, with the counted refusal checked in each case.
+
+The composed seed test and the shadow-policy case both failed with the seed-change producer forced false and passed after
+restoration. The missing-generation-key test asks the lookup about unrelated text and distinguishes unmeasured from no
+matches; it failed with the guard removed and passed after restoration. Removing the malformed-percent fallback or the
+folded-span delimiter check separately also made its case fail. Both storage guards are now pinned in the mutation table.
+The scoped slice passed 211 tests in three files; both selected mutation sets and the tests-inclusive server typecheck
+passed. No new test file, migration change, or full-suite run.
+
+**Carry for `w2r-masker-confusables`:** visual lookalikes and deliberate ASCII respellings, such as using underscores or
+plus signs for spaces, are outside this storage rule. No code change for that ticket is included here.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
