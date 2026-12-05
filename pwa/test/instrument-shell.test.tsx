@@ -302,7 +302,7 @@ const { deskDoorsFor, DOOR_WORDS_QUERY, HOME_DOOR_NAME } = await import('../src/
 const { deskPlacesFor } = await import('../src/lib/places');
 const { useOverlordStore } = await import('../src/stores/overlord');
 /** The desk doors with no Overlord (Overlord W1 home): the places every desk bar draws before `overlord-v1`. */
-const DESK_DOORS = deskDoorsFor(deskPlacesFor(false, { kind: 'none' }, { place: 'fleet', why: 'none' }));
+const DESK_DOORS = deskDoorsFor(deskPlacesFor(false, { kind: 'none' }, { place: 'fleet', why: 'none' }, 'not-served'));
 const { fleetSummary } = await import('../src/fleet/fleetSummary');
 const { ack, FEED_ACK_KEY, resetAcks } = await import('../src/lib/seen');
 const { ShellFrame } = await import('../src/skins/frame');
@@ -576,6 +576,27 @@ describe('the desk top bar (desk-nav Task A)', () => {
       .toEqual(['go-home', 'go-overlord', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
     expect(currents()).toEqual(['go-home']);
     act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' } }));
+  });
+
+  // Auto-start PR 4 (spec §4, "Its door"): with the start consent on and nothing bound, the Overlord's door is drawn and the
+  // home is the Throne Room, so the desk gains its Fleet door and the wordmark leads to the place.
+  it('with the start consent on and nothing bound: the Overlord and Fleet doors are drawn and the wordmark leads to the place', () => {
+    stubAt(1280);
+    const at = 1_700_000_000_000;
+    const consent = {
+      read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null,
+    } as const;
+    act(() => useOverlordStore.setState({
+      caps: { state: 'answered', value: ['overlord-v1'], at }, designation: { state: 'answered', value: null, at },
+      ladder: { state: 'answered', value: { operatorRung: 'chat' } as never, at }, consent,
+    }));
+    mount('/fleet');
+    expect([...primary().children].map((c) => c.getAttribute('data-command')))
+      .toEqual(['go-home', 'go-overlord', 'go-fleet', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
+    fireEvent.click(homeDoor());
+    expect(window.location.pathname).toBe('/overlord');
+    cleanup();
+    act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' }, consent: undefined }));
   });
 
   it('it is current nowhere else', () => {

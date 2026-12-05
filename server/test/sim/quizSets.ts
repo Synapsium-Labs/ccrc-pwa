@@ -21,7 +21,8 @@ export const QUIZ_RULE_KEY = 'server/src/continuity/quiz.ts#quizRuleVerdict';
 export const QUIZ_RECORD_KEY = 'server/src/continuity/quiz.ts#quizRecordVerdict';
 export const LANE_ARM_QUIZ_KEY = 'server/src/coord/laneArm.ts#laneArmQuizViewOf';
 type TimeRules = typeof TimeRulesModule;
-const TIME_RULES_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/time/rules.ts');
+// `utcIsoWeek` is defined in `shared/iso-week.ts` (D-9444) and re-exported by `time/rules.ts`: the set mutates the definition.
+const ISO_WEEK_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../shared/iso-week.ts');
 const LANE_ARM_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/laneArm.ts');
 
 const row = (choice: unknown): LaneArmRead => ({ kind: 'row', choice, updatedAt: 0, importedAt: null, imported: null });
@@ -320,8 +321,8 @@ const LANE_ARM_QUIZ_SET: MutantSet<typeof LaneArmModule> = {
 };
 
 export const QUIZ_LANE_KEY = 'server/src/continuity/quiz.ts#quizLaneVerdict';
-// The floor's NAME, kept through the move (slug quiz-week-floor-keeps-its-key): the decider now lives in
-// server/src/time/rules.ts#utcIsoWeek, and `mutate.ts#floorsFallen` reads a removed key as a fallen floor, with no rename path.
+// The floor's NAME, kept through the moves (slug quiz-week-floor-keeps-its-key): the decider now lives in
+// shared/iso-week.ts#utcIsoWeek (D-9444; time/rules.ts re-exports it), and `mutate.ts#floorsFallen` reads a removed key as a fallen floor, with no rename path.
 export const QUIZ_WEEK_KEY = 'server/src/continuity/quiz.ts#quizWeek';
 const MON = Date.UTC(2026, 10, 16);
 const DAY = 86_400_000;
@@ -466,13 +467,15 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
 };
 
 const QUIZ_WEEK_SET: MutantSet<TimeRules> = {
-  modulePath: TIME_RULES_TS,
+  modulePath: ISO_WEEK_TS,
   mutants: [
     { id: 'W1', old: 'const dow = (d.getUTCDay() + 6) % 7;', new: 'const dow = d.getUTCDay();' },
     { id: 'W2', old: 'const thursday = new Date(start + 3 * 86_400_000);', new: 'const thursday = new Date(start);' },
     { id: 'W3', old: 'const week = 1 + Math.floor(', new: 'const week = Math.floor(' },
     { id: 'W4', old: "String(week).padStart(2, '0')", new: 'String(week)' },
     { id: 'W5', old: 'const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());', new: 'const midnight = now;' },
+    // The ISO year is the Thursday's (moved here from the console's copy, `startLineSets.ts` W7, when that copy became this one).
+    { id: 'W6', old: 'const year = thursday.getUTCFullYear();', new: 'const year = d.getUTCFullYear();' },
   ],
   suite(m): Record<string, SuiteCase> {
     return {

@@ -5,6 +5,8 @@
 //   the registry's `go-settings-overlord` command (`commandDoor`), never a handler of its own, so it and the palette agree.
 // - `StartNote`: with no Overlord designated, or after a failed first start, one sentence with a link to that screen. It never
 //   draws Start.
+// - `ConsentPrompt` (auto-start PR 4): the consent's one-time confirm in the notes slot, drawn while the consent reads
+//   `unconfirmed`; it takes the place's one step-up handle.
 // - `StoppedNote` (review 4713 C, by cause since review 4725 F1): a bound Overlord whose readiness reads dead, in one line under
 //   the header with a link to Settings › The Overlord, in words true for its cause (`stoppedNoteOf`): Restart when it would act,
 //   Rebind after a third restart in the hour, a start or rebind under way while one is pending. It comes before the latch lines.
@@ -19,15 +21,21 @@
 //
 // Class hooks for the place's one stylesheet: `ov-throne-gear`, `ov-throne-notes`, `ov-throne-note`, `ov-reports`,
 // `ov-reports-toggle` and `ov-reports-body`.
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Button, Door, Icon, TextLink, useNow } from '@overlord/ui';
 import { commandDoor } from '../command/door';
 import { NAME_CARD_WORDS, nameCardShown } from '../fleet/characterWords';
 import { endNameCard, useCharacter, useCharacterNames } from '../lib/character';
 import { NameSave } from './NameField';
 import { inAppClick } from '../fleet/settingsText';
-import { useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
+import {
+  refreshOverlord, useConsent, useConsentRefused, useDesignationState, useLadder, useOverlordStore, useReadiness,
+} from '../stores/overlord';
+import { ConsentConfirm } from './ConsentConfirm';
+import { consentPromptShown, type LaneArmRead, type SignInRead } from './consentWords';
+import { capReadOf } from './homePlace';
 import { latchHoldsOf } from './ladderWords';
+import { startLineHoldsNotes, startOfReadiness } from './startLine';
 import {
   STOPPED_LINE_WORDS, THRONE_WORDS, pendingOf, pendingStoppedWords, startNoteOf, stoppedNoteOf,
 } from './placeWords';
@@ -76,8 +84,33 @@ export function NameCard(): ReactNode {
   );
 }
 
-export function StartNote(): ReactNode {
-  const note = startNoteOf(useDesignationState());
+/** Whether the start line holds the slot, so the two notes below yield to it (F8): a moving or failed line only (D-9442). Reads
+ *  only; `startLineHoldsNotes` decides. */
+function useStartLineDrawn(signIn: SignInRead): boolean {
+  return startLineHoldsNotes(useConsent(), useConsentRefused(), useDesignationState(), startOfReadiness(useReadiness()), signIn);
+}
+
+/** The one-time prompt (C84, auto-start PR 4): the consent's confirm in the notes slot while the consent reads `unconfirmed`
+ *  (`consentPromptShown`, L1). The step-up handle is the place's one (F3), and the place draws its step (`hostDrawsStep`), so the
+ *  restore banner beside it never draws a second. A confirm or "Not by itself" reads the designation again, which takes the
+ *  prompt away. */
+export function ConsentPrompt({ stepUp, laneArm, signIn, now }: {
+  readonly stepUp: ComponentProps<typeof ConsentConfirm>['stepUp']; readonly laneArm: LaneArmRead; readonly signIn: SignInRead;
+  readonly now: number;
+}): ReactNode {
+  const consent = useConsent();
+  const caps = useOverlordStore((s) => s.caps);
+  const capRead = useMemo(() => capReadOf(caps), [caps]);
+  if (consent === undefined || !consentPromptShown(consent, capRead, signIn)) return null;
+  return (
+    <div className="ov-throne-note" data-throne-consent-prompt="">
+      <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} hostDrawsStep />
+    </div>
+  );
+}
+
+export function StartNote({ signIn }: { readonly signIn: SignInRead }): ReactNode {
+  const note = startNoteOf(useDesignationState(), useStartLineDrawn(signIn));
   if (note === null) return null;
   return (
     <p className="ov-throne-note" role="status" data-throne-start-note={note.kind}>
@@ -87,11 +120,11 @@ export function StartNote(): ReactNode {
   );
 }
 
-export function StoppedNote(): ReactNode {
+export function StoppedNote({ signIn }: { readonly signIn: SignInRead }): ReactNode {
   const pending = pendingOf(useOverlordStore((s) => s.designation));
   // The clock ticks only while an attempt is pending, so the line leaves "under way" once its deadline passes.
   const now = useNow(PENDING_TICK_MS, pending !== null);
-  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now);
+  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now, useStartLineDrawn(signIn));
   if (note === null) return null;
   const words = note.kind === 'pending' ? pendingStoppedWords(note.attempt) : STOPPED_LINE_WORDS[note.kind];
   return (
