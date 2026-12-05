@@ -675,7 +675,7 @@ function newestMail(rows: readonly StallMailRow[], pick: (m: StallMailRow) => bo
 /** The watch's own notices are not mail on the run: a stall-check to the worker, a stall report to the coordinator,
  *  and an orphaned or failed notice to the session itself. Counting them would restart the clock the notice
  *  reports. A reply is the worker's mail. */
-function isWatchNotice(m: StallMailRow): boolean {
+export function isWatchNotice(m: StallMailRow): boolean {
   const c = stallMailClass({ fromId: m.fromId, runId: m.runId, subject: m.subject, mailId: m.id });
   return c === 'check' || c === 'report' || c === 'self-wake';
 }
@@ -722,7 +722,7 @@ function stallToWorker(m: StallMailRow, workerId: string, runs: readonly StallRu
  *  `unmeasured`, which §10 step 2c holds on before any quiet clock is read: only steps 2a and 2b, which read the
  *  episode key and never a quiet clock, run past it, keyed as they were before this term, as they are for a null
  *  `dispatchedAt`. */
-function stallReactivatedAt(input: StallInput): number {
+export function stallReactivatedAt(input: StallInput): number {
   return input.activation.kind === 'reactivated' ? input.activation.at : 0;
 }
 
@@ -855,7 +855,7 @@ export function stallArmHasRung(arm: StallArm, rung: 1 | 2 | 3): boolean {
  *  earliest row: a rung re-sent live is timed from the notice its recipient actually got, so the next
  *  rung waits the hour the r1 body promises (spec §4.2, "r2 at r1 + 1 h … r3 at r2 + 1 h"), and a rung
  *  standing in shadow is timed from its shadow row. Not done: null. */
-function rungDoneAt(input: Pick<StallInput, 'notices' | 'arming'>, arm: StallArm, rung: 1 | 2 | 3, key: number): number | null {
+export function rungDoneAt(input: Pick<StallInput, 'notices' | 'arming'>, arm: StallArm, rung: 1 | 2 | 3, key: number): number | null {
   const rows = input.notices.filter((n) => n.arm === arm && n.rung === rung && n.key === key);
   const liveRow = rows.some((n) => n.mode === 'live');
   const shadowStands = rows.some((n) => n.mode === 'shadow') && stallNotifyDelivery(arm, rungRecipient(arm, rung), input.arming, rung) === 'shadow';
@@ -1257,7 +1257,7 @@ export function stallSafe(v: string): string {
 }
 
 /** An id, printed only when it is an integer. */
-function stallInt(n: number): string {
+export function stallInt(n: number): string {
   return Number.isSafeInteger(n) ? String(n) : STALL_UNPRINTABLE;
 }
 
@@ -1329,7 +1329,7 @@ function stallQuietFrom(facts: StallFacts): number {
  *  armed, a marker that reads on a present worker, and a view that is not `working` and names a turn end. Null when
  *  wave 1's ladder decides it. `stallVerdictInner` sends a `working` view to hold `busy` and a view with no `stopAt` to
  *  wave 1's ladder, so this is exactly the set of r1s the marker clock sent. */
-function stallR1MarkQuiet(input: StallInput, facts: StallFacts): number | null {
+export function stallR1MarkQuiet(input: StallInput, facts: StallFacts): number | null {
   const w = input.worker;
   if (input.arming.w2Live !== true || input.w2 === undefined || !input.w2.mark.ok || w.present !== true) return null;
   const view = stallMarkView(input.w2.mark, w.live);
@@ -1617,6 +1617,8 @@ export interface TurnMark {
   /** The epochs of the last consecutive provider failures, at most eight, oldest first (`stopFailure.ts`'s tokens). The
    *  reader always sets it; a line with none, or with one it cannot judge, reads as no failures. */
   readonly failAts?: readonly number[];
+  /** The last time the worker produced, or `none` (measured, no work yet); absent: an older hook, or a value not judged (collaboration 6.1 A). */
+  readonly producedAt?: number | 'none';
   /** `restartAt + RESTART_GRACE_MS` when that restart cut a turn short (`turnMarkGraceUntil`), else null. */
   readonly graceUntil: number | null;
 }
