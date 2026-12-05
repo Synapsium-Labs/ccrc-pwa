@@ -11,6 +11,13 @@ import { compressAssets } from './build/compressAssets.js';
 import { REACT_SINGLETON } from './vite.react-singleton.js';
 import { PDF_ASSETS_INCLUDE } from './vite.pdf-assets.js';
 
+// The listed libraries' chunks (interactive pages design 2026-12-04 §3.3 "Offline"). Each listed library file is a lazy
+// chunk of its own whose name starts with this prefix, because the module that reads it is named so, as the PDF assets'
+// chunk takes its name from its module. The service worker's two rules below name exactly these chunks and no other asset:
+// they are not precached (an install does not grow by megabytes it may never use), and once loaded they are answered cache
+// first under their hashed names. With no such chunk in the build, both rules match nothing.
+const LISTED_CHUNK_PREFIX = 'listed-lib-';
+
 // The worker bundle resolves `decode-named-character-reference` (reached through
 // remark-gfm and micromark) to its plain `index.js`, never its `browser` entry,
 // `index.dom.js`, which decodes through `document.createElement` at module load.
@@ -194,13 +201,23 @@ export default defineConfig({
         // 4.4 MB, also over that ceiling. They load on demand, only when a PDF page opens, so they are not precached.
         // The draft review page is not precached either: an installed client would then answer `/review` from a cached
         // copy that carries none of the page's response headers (X3 R2.1; test/review-built.test.ts).
-        globIgnores: ['**/mermaid.frame-*.js', '**/pdfAssets-*.js', 'review.html'],
+        // The listed libraries' chunks are not precached either: they load only for a page that names one, and the runtime
+        // rule below keeps each once it has loaded.
+        globIgnores: ['**/mermaid.frame-*.js', `**/${LISTED_CHUNK_PREFIX}*.js`, '**/pdfAssets-*.js', 'review.html'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: swDenylist(process.env['CCRC_SW_DENYLIST']),
         // Web Push handlers (push + notificationclick) live in public/push-sw.js
         // and are pulled into the generated worker.
         importScripts: ['/push-sw.js'],
-        runtimeCaching: [{ urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' }],
+        runtimeCaching: [
+          { urlPattern: /\/(?:api|ws)\//, handler: 'NetworkOnly' },
+          // A listed library's chunk, cache first: its name carries its content hash, so a cached copy is never stale.
+          {
+            urlPattern: new RegExp(`/assets/${LISTED_CHUNK_PREFIX}[\\w.-]+\\.js$`),
+            handler: 'CacheFirst',
+            options: { cacheName: 'listed-libraries', expiration: { maxEntries: 32 } },
+          },
+        ],
       },
     }),
     reviewPageWithoutManifest(),
