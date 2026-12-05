@@ -287,8 +287,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     expect(columns).toEqual(expect.arrayContaining([
       'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
       'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId',
     ]));
-    expect(columns).toHaveLength(21);
+    expect(columns).toHaveLength(22);
   });
 });

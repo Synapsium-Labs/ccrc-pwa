@@ -5387,6 +5387,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE operator_items ADD COLUMN effect TEXT;
   `,
+
+  // ── 161: user_version 160 -> 161 ──────────────────────────────────────────
+  // The start lane's one `failed` item (Overlord spec §3.2.1, C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr3.md`, Task 5, D-9344): the id of the Waiting on you item the
+  // lane raised on its stop, or NULL, written in the same transaction as the stop and cleared when the item is settled. One
+  // writer, `overlordAutoStartStore.ts`. ONE ADDED COLUMN, NULL allowed, so a row PR 2 wrote reads "no item open": an older
+  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL and
+  // provisional (#4244's entry is 159 and #4285's is 160): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 160 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

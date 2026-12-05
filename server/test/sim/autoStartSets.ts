@@ -9,9 +9,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AUTOSTART_COUNTS_CASES, AUTOSTART_DIGEST_CASES, AUTOSTART_NEXT_TRY_CASES, AUTOSTART_PROBE_CASES, AUTOSTART_RECORD_CASES,
-  AUTOSTART_SIGN_IN_CASES, AUTOSTART_VERDICT_CASES, type AutoStartCase, type AutoStartModule,
+  AUTOSTART_ACT_CASES, AUTOSTART_COUNTS_CASES, AUTOSTART_DIGEST_CASES, AUTOSTART_INTENT_CASES, AUTOSTART_ITEM_CASES,
+  AUTOSTART_NEXT_TRY_CASES, AUTOSTART_PROBE_CASES, AUTOSTART_RECORD_CASES, AUTOSTART_SIGN_IN_CASES, AUTOSTART_VERDICT_CASES,
+  type AutoStartCase, type AutoStartModule,
 } from '../overlordAutoStartCases.js';
+import { expect } from 'vitest';
+import type { ActorWire } from '../../../shared/overlord-identity.js';
 import type { Mutant, MutantSet, SuiteCase } from './mutate.js';
 
 const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/overlordAutoStart.ts');
@@ -146,9 +149,9 @@ const RECORD: readonly Mutant[] = [
   { id: 'R14 a new generation is no go-live', old: 'f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration', new: 'f.binding.sessionId !== liveSessionId' },
   { id: 'R15 a new session at one generation is no go-live', old: 'f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration', new: 'f.binding.generation !== liveGeneration' },
   { id: 'R16 the go-live keeps its first time', old: 'c = { ...c, wentLiveAt: f.now,', new: 'c = { ...c, wentLiveAt: c.wentLiveAt ?? f.now,' },
-  { id: 'R17 any go-live clears a stop', old: 'stopped: own !== null && f.binding.sessionId === own ? null : c.stopped }', new: 'stopped: null }' },
-  { id: 'R18 no go-live clears a stop', old: 'stopped: own !== null && f.binding.sessionId === own ? null : c.stopped }', new: 'stopped: c.stopped }' },
-  { id: 'R19 the own id is read after the fold', old: 'const own = was.attemptId;', new: 'const own = attemptId;' },
+  { id: 'R17 any go-live clears a stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: null }' },
+  { id: 'R18 no go-live clears a stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: c.stopped }' },
+  { id: 'R19 the own id is read after the fold', old: 'const own = was.attemptId !== null && f.binding.sessionId === was.attemptId;', new: 'const own = attemptId !== null && f.binding.sessionId === attemptId;' },
   { id: 'R20 the 2-hour rule is strict', old: 'f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0', new: 'f.now - c.wentLiveAt > AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0' },
   { id: 'R21 the 2-hour rule clears without a back-off', old: 'AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0', new: 'AUTOSTART_LIVE_CLEARS_MS && c.backoffCount >= 0' },
   { id: 'R22 the 2-hour rule needs no body', old: 'if (bodyUp && c.wentLiveAt !== null &&', new: 'if (c.wentLiveAt !== null &&' },
@@ -198,7 +201,87 @@ const RECORD: readonly Mutant[] = [
   { id: 'R59 a new stop logs nothing', old: ' && was.counts.stopped === next.counts.stopped', new: '' },
   { id: 'R60 a wait on a new gate logs nothing', old: ' && was.gate === next.gate;', new: ';' },
   { id: 'R61 the probe time logs', old: 'if (same) return null;', new: 'if (same && was.probeAskedAt === next.probeAskedAt) return null;' },
-  { id: 'R62 the line names no gate or stop', old: 'return `${next.lastOutcome}${tail}`;', new: 'return `${next.lastOutcome}`;' },
+  { id: 'R62 the line names no gate or stop', old: "return parts.length === 0 ? `${next.lastOutcome}` : `${next.lastOutcome} (${parts.join('; ')})`;", new: 'return `${next.lastOutcome}`;' },
+  // Review 4903 (auto-start PR 3, Task 1): A1 the gate, then the stop; A3 a stop under any word; A5 a failed verdict's stop stored.
+  { id: 'R63 the stop is named before the gate', old: "[next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "[next.counts.stopped, next.lastOutcome === 'waiting' ? next.gate : null]" },
+  { id: 'R64 the stop is dropped from the line', old: "next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "next.lastOutcome === 'waiting' ? next.gate : null]" },
+  { id: 'R65 a gate is named under any word', old: "[next.lastOutcome === 'waiting' ? next.gate : null,", new: '[next.gate,' },
+  { id: 'R66 a failed verdict\'s stop is not stored', old: "  if (verdict.word === 'failed' && c.stopped === null) c = { ...c, stopped: verdict.stop };\n", new: '' },
+  { id: 'R67 a failed verdict\'s stop replaces a stored one', old: "if (verdict.word === 'failed' && c.stopped === null)", new: "if (verdict.word === 'failed')" },
+  // Auto-start PR 3, Tasks 3 and 4: the own go-live lifts `third` only and spends its id; `consent-off` counts nowhere.
+  { id: 'R68 the own go-live lifts every stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: own ? null : c.stopped }' },
+  { id: 'R69 the own go-live keeps its id', old: '    if (own) attemptId = null;\n', new: '' },
+  { id: 'R70 another door\'s go-live spends the lane\'s id', old: 'if (own) attemptId = null;', new: 'attemptId = null;' },
+  { id: 'R71 consent-off is a failing outcome', old: "'deadline-passed', 'authority-unrecorded']);", new: "'deadline-passed', 'authority-unrecorded', 'consent-off']);" },
+  // Review 4992 F2: with no standing consent the record folds no attempt and no death.
+  { id: 'R72 an early death counts with no consent', old: '    if (counting) c = foldFailedStart(c, f.now, f.now);', new: '    c = foldFailedStart(c, f.now, f.now);' },
+  { id: 'R73 a failed attempt folds with no consent', old: 'if (counting) c = foldFailedStart(c, la.at, f.now);', new: 'c = foldFailedStart(c, la.at, f.now);' },
+  { id: 'R74 a held consent counts', old: "(['consent-off', 'unconfirmed'])", new: "(['consent-off'])" },
+  { id: 'R75 only a lane with no consent counts', old: 'const counting = !NOT_UNDER_CONSENT.has(verdict.word);', new: 'const counting = NOT_UNDER_CONSENT.has(verdict.word);' },
+];
+
+// Auto-start PR 3, Task 4: the second decision (D-9340), the intent (D-9341) and the item (D-9344).
+const ACT: readonly Mutant[] = [
+  { id: 'A1 a word that is no act acts', old: 'if (!isAct(verdict)) return', new: 'if (false) return' },
+  { id: 'A2 a recorded stop does not hold the act', old: "  if (c.stop !== null) return { act: 'none', why: 'stopped' };\n", new: '' },
+  { id: 'A3 a recorded wait does not hold the act', old: "  if (c.backoffUntil !== null) return { act: 'none', why: 'backing-off' };\n", new: '' },
+  { id: 'A4 the recovery ceiling is one more', old: "c.recoveries >= AUTOSTART_RECOVERIES_MAX) return { act: 'none', why: 'recoveries' }", new: "c.recoveries > AUTOSTART_RECOVERIES_MAX) return { act: 'none', why: 'recoveries' }" },
+  { id: 'A5 a start is a recovery', old: "if ((verdict.word === 'restart' || verdict.word === 'rebind') && c.recoveries", new: 'if (c.recoveries' },
+  { id: 'A6 a rebind is no recovery', old: " || verdict.word === 'rebind') && c.recoveries", new: ') && c.recoveries' },
+  { id: 'A7 a Try again stands at the second decision', old: "digest: verdict.digest ?? '', tryAgainAt: null,", new: "digest: verdict.digest ?? '', tryAgainAt: now," },
+  { id: 'A8 the verdict\'s digest is not the counts\' key', old: "digest: verdict.digest ?? '', tryAgainAt: null,", new: "digest: '', tryAgainAt: null," },
+];
+const INTENT: readonly Mutant[] = [
+  { id: 'I1 a start names no id', old: "case 'start': return { ...rec, attemptId: i.newId };", new: "case 'start': return rec;" },
+  { id: 'I2 a start counts a recovery', old: "case 'start': return { ...rec, attemptId: i.newId };", new: "case 'start': return { ...rec, attemptId: i.newId, counts: recovered() };" },
+  { id: 'I3 a rebind names no id', old: "case 'rebind': return { ...rec, attemptId: i.newId, counts: recovered() };", new: "case 'rebind': return { ...rec, counts: recovered() };" },
+  { id: 'I4 a rebind counts no recovery', old: "case 'rebind': return { ...rec, attemptId: i.newId, counts: recovered() };", new: "case 'rebind': return { ...rec, attemptId: i.newId };" },
+  { id: 'I5 a restart counts no recovery', old: "case 'restart': return { ...rec, counts: recovered() };", new: "case 'restart': return rec;" },
+  { id: 'I6 a recovery replaces the list', old: 'recoveries: [...rec.counts.recoveries, i.now]', new: 'recoveries: [i.now]' },
+  { id: 'I7 an arm names an id', old: "case 'arm': return rec;", new: "case 'arm': return { ...rec, attemptId: i.newId };" },
+  // Review 4992 F1: the restart's answer (`autoStartRestartOutcomeOf`), the intent's companion, run against the intent cases.
+  { id: 'I8 a failed restart counts nothing', old: 'if (!i.ok) return { ...rec, counts: foldFailedStart(rec.counts, i.now, i.now), liveSessionId', new: 'if (!i.ok) return { ...rec, liveSessionId' },
+  { id: 'I9 a failed restart keeps the live binding', old: 'foldFailedStart(rec.counts, i.now, i.now), liveSessionId: null, liveGeneration: null };', new: 'foldFailedStart(rec.counts, i.now, i.now) };' },
+  { id: 'I10 an ok restart is no go-live', old: 'return { ...rec, counts: { ...rec.counts, wentLiveAt: i.now }, liveSessionId: i.binding.sessionId, liveGeneration: i.binding.generation };', new: 'return rec;' },
+  { id: 'I11 an ok restart keeps the old go-live time', old: 'counts: { ...rec.counts, wentLiveAt: i.now }, liveSessionId', new: 'counts: rec.counts, liveSessionId' },
+  { id: 'I12 an ok restart with no binding is a go-live', old: '  if (i.binding === null) return rec;\n', new: '' },
+];
+const ITEM: readonly Mutant[] = [
+  { id: 'T1 a stop raises a second item', old: 'if (stopped !== null && itemOpen === null) return', new: 'if (stopped !== null) return' },
+  { id: 'T2 an open item settles under a stop', old: "if (stopped === null && itemOpen !== null) return 'settle';", new: "if (itemOpen !== null) return 'settle';" },
+  { id: 'T3 a stop raises nothing', old: "? 'none' : 'raise';", new: "? 'none' : 'none';" },
+  // Review 4992 F2: with no standing consent a stop raises nothing.
+  { id: 'T5 a stop raises with no consent', old: "return NOT_UNDER_CONSENT.has(word) ? 'none' : 'raise';", new: "return 'raise';" },
+  { id: 'T4 a lifted stop settles nothing', old: "itemOpen !== null) return 'settle';", new: "itemOpen !== null) return 'none';" },
+];
+
+// Auto-start PR 3, Task 6: go-live re-reads the consent for the lane's own attempt only (D-9342). Its cases live here, beside its
+// mutants, because the cases module is another open PR's file; `overlord-autostart-go-live.test.ts` runs the store around it.
+const LANE_ACTOR: ActorWire = { kind: 'server', subject: 'overlord-start', issuer: 'server', strength: 'attributed' };
+const GO_LIVE_CASES: readonly AutoStartCase[] = [
+  { name: 'go-live: the lane\'s own attempt goes only while the consent reads on', run: (m) => {
+    expect(m.goLiveConsentVerdict(LANE_ACTOR, LANE_ACTOR, 'on')).toBe('go');
+    for (const w of ['off', 'unconfirmed', 'unmeasured'] as const) expect([w, m.goLiveConsentVerdict(LANE_ACTOR, LANE_ACTOR, w)]).toEqual([w, 'fail']);
+  } },
+  { name: 'go-live: another door\'s attempt, or one with no actor, is never re-checked', run: (m) => {
+    expect(m.goLiveConsentVerdict(undefined, LANE_ACTOR, 'off')).toBe('go');
+    expect(m.goLiveConsentVerdict({ ...LANE_ACTOR, kind: 'operator' }, LANE_ACTOR, 'off')).toBe('go');
+  } },
+  { name: 'go-live: an actor that differs from the lane\'s in any one field is another door\'s', run: (m) => {
+    const others: ActorWire[] = [
+      { ...LANE_ACTOR, subject: 'someone-else' }, { ...LANE_ACTOR, issuer: 'attribution' }, { ...LANE_ACTOR, strength: 'operator' },
+    ];
+    for (const o of others) expect([o, m.goLiveConsentVerdict(o, LANE_ACTOR, 'off')]).toEqual([o, 'go']);
+  } },
+];
+const GO_LIVE: readonly Mutant[] = [
+  { id: 'G1 every attempt re-checked', old: "return lane && consent !== 'on' ? 'fail' : 'go';", new: "return consent !== 'on' ? 'fail' : 'go';" },
+  { id: 'G2 the consent never read', old: "return lane && consent !== 'on' ? 'fail' : 'go';", new: "return lane && false ? 'fail' : 'go';" },
+  { id: 'G3 a missing actor read as the lane\'s', old: 'const lane = pending !== undefined && pending.kind', new: 'const lane = pending === undefined || pending.kind' },
+  { id: 'G4 the kind not compared', old: 'pending.kind === laneActor.kind && ', new: '' },
+  { id: 'G5 the subject not compared', old: ' && pending.subject === laneActor.subject', new: '' },
+  { id: 'G6 the issuer not compared', old: 'pending.issuer === laneActor.issuer && ', new: '' },
+  { id: 'G7 the strength not compared', old: ' && pending.strength === laneActor.strength', new: '' },
 ];
 
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
@@ -209,4 +292,8 @@ export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [KEY('autoStartRecordOf')]: setOf(AUTOSTART_RECORD_CASES, RECORD) as MutantSet<never>,
   [KEY('autoStartSignInOf')]: setOf(AUTOSTART_SIGN_IN_CASES, SIGN_IN) as MutantSet<never>,
   [KEY('autoStartMayAskProbe')]: setOf(AUTOSTART_PROBE_CASES, PROBE) as MutantSet<never>,
+  [KEY('autoStartActOf')]: setOf(AUTOSTART_ACT_CASES, ACT) as MutantSet<never>,
+  [KEY('autoStartIntentOf')]: setOf(AUTOSTART_INTENT_CASES, INTENT) as MutantSet<never>,
+  [KEY('autoStartItemOf')]: setOf(AUTOSTART_ITEM_CASES, ITEM) as MutantSet<never>,
+  [KEY('goLiveConsentVerdict')]: setOf(GO_LIVE_CASES, GO_LIVE) as MutantSet<never>,
 };

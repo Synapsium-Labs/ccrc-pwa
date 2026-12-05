@@ -33,8 +33,9 @@ import {
 import type { PoolSet } from '../../../shared/poolset.js';
 import { readActorColumns, type ActorWire } from '../../../shared/overlord-identity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
-import { consentRefOf, isAccountGateOperator, isConsentActor } from '../auth/attributionIdentity.js';
+import { CONSENT_ACTOR_COLUMNS, consentRefOf, isAccountGateOperator, isConsentActor } from '../auth/attributionIdentity.js';
 import { consentRead } from './overlordConsentStore.js';
+import { goLiveConsentVerdict } from './overlordAutoStart.js';
 
 /** What a writer needs of the journal: the one synchronous append (declared here by its consumer, so a test passes a fake). */
 export type AuthorityAppender = Pick<OverlordAuthorityJournal, 'appendInTx'>;
@@ -298,7 +299,8 @@ export function rebindPending(db: DatabaseSync, i: RebindInput): RebindResult {
 // ── goLive ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type GoLiveResult =
-  | { ok: true; changed: true; term: number; previous: string | null } | { ok: true; changed: false } | AuthorityRefused | RowUnreadable;
+  | { ok: true; changed: true; term: number; previous: string | null } | { ok: true; changed: false }
+  | { ok: true; changed: true; failed: 'consent-off' } | AuthorityRefused | RowUnreadable;
 
 /** Moves the queued deliveries of `overlord` mail from the old body to the new one, inside `goLive`'s transaction (the store's
  *  private member, through its one delivery writer; question 7). Declared here by its consumer, so this module never reaches it. */
@@ -311,7 +313,10 @@ export type OverlordMailRepoint = (to: string, from: string) => { changed: numbe
  *  `rebind` (plan Task 6): `authority-rebind` naming the old body, `designatedTerm` kept (§3.3.12), the old id onto `pastIds`
  *  and `stopsOwed`, its live generation ended before the new body's is re-stamped, its queued `overlord` mail repointed, and two
  *  lines, the old body `retired` then the new one `live`; `previous` names it for the caller's drain. A refused append, or a step
- *  that throws, rolls the whole move back and the attempt stays pending (question 10). */
+ *  that throws, rolls the whole move back and the attempt stays pending (question 10).
+ *  First, the consent re-check (auto-start PR 3, Task 6; D-9342): an attempt the start lane began goes live only while the start
+ *  consent reads `on` (`goLiveConsentVerdict`). Otherwise it ends `consent-off` through `failPending`'s own step, its stop owed,
+ *  in this transaction, before any append: no `authority-designate` or `authority-rebind` record and no term. */
 export function goLive(db: DatabaseSync, journal: AuthorityAppender, sessionId: string, generation: string, at: number,
   repoint?: OverlordMailRepoint): GoLiveResult {
   return txWithAuthorityStamp(db, journal, (add): GoLiveResult => {
@@ -319,6 +324,10 @@ export function goLive(db: DatabaseSync, journal: AuthorityAppender, sessionId: 
     if ('ok' in h) return h;
     const p = h.row?.pending ?? null;
     if (h.row === null || p === null || p.sessionId !== sessionId) return { ok: true, changed: false };
+    if (goLiveConsentVerdict(p.actorDetail, CONSENT_ACTOR_COLUMNS, consentRead(db).word) === 'fail') {
+      failPendingInTx(db, h.row, p, 'consent-off', at, true);
+      return { ok: true, changed: true, failed: 'consent-off' };
+    }
     const term = h.row.term + 1;
     if (p.kind === 'rebind') return goLiveRebind(db, add, h.row, p.actorDetail, sessionId, generation, term, at, repoint);
     const lines = [designationLine(sessionId, 'live', p.actorDetail, at)]; // the attempt's actor, which the binding copies
@@ -381,14 +390,22 @@ export function failPending(db: DatabaseSync, sessionId: string, outcome: Attemp
     if ('ok' in h) return h;
     const p = h.row?.pending ?? null;
     if (h.row === null || p === null || p.sessionId !== sessionId) return { ok: true, changed: false };
-    const owed = owesStop ? withId(h.row.stopsOwed, sessionId) : h.row.stopsOwed;
-    db.prepare(`UPDATE overlord_designation SET ${CLEAR_PENDING}, attemptId = ?, attemptOutcome = ?, attemptAt = ?, stopsOwed = ?, updatedAt = ? WHERE id = 1`)
-      .run(sessionId, outcome, at, JSON.stringify(owed), at);
-    endOverlordGeneration(db, sessionId, at); // the failed attempt's body never went live: its generation ends here (N3)
+    failPendingInTx(db, h.row, p, outcome, at, owesStop);
     const w = hold === undefined ? undefined : holdAccount(db, { lane: hold.lane, startId: hold.startId, at });
-    stampLines(db, [designationLine(sessionId, 'failed', p.actorDetail, at)]); // no append: the attempt's actor, as its row recorded it
     return w === undefined ? { ok: true, changed: true } : { ok: true, changed: true, held: w };
   });
+}
+
+/** The one step that ends a pending attempt, inside the caller's transaction: `failPending`'s, and go-live's consent re-check's
+ *  (auto-start PR 3, Task 6). Clears the slot, writes the outcome, owes the stop when asked, ends the body's generation and stamps
+ *  its `failed` line with the attempt's own actor. Appends nothing. */
+function failPendingInTx(db: DatabaseSync, row: DesignationView, p: NonNullable<DesignationView['pending']>, outcome: AttemptOutcome, at: number,
+  owesStop: boolean): void {
+  const owed = owesStop ? withId(row.stopsOwed, p.sessionId) : row.stopsOwed;
+  db.prepare(`UPDATE overlord_designation SET ${CLEAR_PENDING}, attemptId = ?, attemptOutcome = ?, attemptAt = ?, stopsOwed = ?, updatedAt = ? WHERE id = 1`)
+    .run(p.sessionId, outcome, at, JSON.stringify(owed), at);
+  endOverlordGeneration(db, p.sessionId, at); // the failed attempt's body never went live: its generation ends here (N3)
+  stampLines(db, [designationLine(p.sessionId, 'failed', p.actorDetail, at)]); // no append: the attempt's actor, as its row recorded it
 }
 
 // ── retire ────────────────────────────────────────────────────────────────────────────────────────────────────────────
