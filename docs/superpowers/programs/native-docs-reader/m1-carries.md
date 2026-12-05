@@ -87,6 +87,13 @@ New guards of this wave:
 | N9 | the clear registered with `reads` (no body limit of its own) | doors 1 ("body limit from shared"; the behaviour case stays green because the framework's default is the same size, as M1-M9 records) |
 | N10 | the folder label check replaced with `true` | doors 1 (batch 91 green) |
 | N11 | the clear's no-identity branch dropped | doors 1 |
+| R-a | the rules sentence as the census reads it loses a door (`/list` replaced by words) | census 1 (the rules case) |
+| R-b | the rules sentence as the census reads it gains a name that is no door (`/ghost`) | census 1 (the rules case) |
+| R-c | the rules sentence as the census reads it loses the sentence that keeps a page's values out of logs, the feed, notices and pushes | census 1 (the rules case) |
+| R-d | the census's door list gains a door the sentence does not name (`/ghost`) | census 2 (the list against the file, and the rules case) |
+
+R-a to R-d alter what the new case reads or the list it compares with, in the census file only; the root instructions file
+is never changed. The census is 122 green with the case.
 
 M1's rows the M1 note did not count (N1), measured at this tree. M1-M7 to M1-M10 were already killed in M1's note and are
 counted again here so the range is whole:
@@ -157,6 +164,12 @@ Each file alone through the fleet's test wrapper, two workers, in the foreground
   ok.
 - **Compile checks:** the server's is clean. The tests' shows 8 errors, all in `agent/src`, from the missing `ws` module, as
   on `main`; it showed 4 more in the batch test (the `reused` arm has no answer) until the test narrowed them.
+- **After the merge of `main` at f3a1498bdb** (wave 106's rules sentence, #4381; the build config rows, #4376; another
+  programme's tests, #4371), and with the census case added: page memory files 20, 91, 31, 27 and 5; the box-token census
+  121 before the case and 122 with it; ring totality 11, L4 ring data 5, shared imports 6, growth 63 and 3 skipped, growth
+  caps 12, deviation references 35, citations 4, anchors 9, private names 47, topology 65, the ledger guard's suite 32,
+  secret mask 100 and 1 skipped; the server's compile check clean, the tests' at main's 8 `agent/src` errors; the ledger
+  guard against `main` passed by the trailer, layout ok.
 - **Not run:** no browser suite and no browser install (the brief). The typecheck-tests file needs the PWA package's
   dependencies, which this worktree does not install.
 
@@ -168,4 +181,12 @@ Each file alone through the fleet's test wrapper, two workers, in the foreground
 - Page rows are not bounded in number: the kept-answers bound is per page, so a box's total is that bound times its page
   rows. A row is made only by a batch that lands, but a clear keeps it with no values, so the project and box ceilings,
   which count values' bytes, do not bound the number of rows. It was so before this wave.
-- The census case for the root instructions' page memory sentence waits for wave 106's sentence to merge.
+
+The census case for the root instructions' page memory sentence, once a follow-up here, is done: wave 106's sentence merged
+(#4381) and this branch took it in its one merge of `main`. The case reads the box-token bullet, finds every backticked verb
+and path with `docs-page-memory` in it, and compares them with the census's hand-kept door list in both directions (the
+comment doors' pin, over page memory's eight); it also holds the bullet to the sentence that keeps a page's values out of
+logs, the feed, notices and pushes. The sentence and the doors agreed on all eight names, so neither was bent. The census
+file is held by another session: the case went to its holder first as an exact unified diff against `main` at f3a1498bdb,
+and was applied by hand only after the holder consented to those bytes; the edited file's blob equals the packet applied
+to that base.
