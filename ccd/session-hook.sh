@@ -3474,27 +3474,38 @@ _hook_deny_tail() {   # -> the deny report; on the main thread the loop fold and
 # (`toolsCut` on the body and the done line). A read that fails or passes its deadline sends nothing and writes no counts, and it
 # records the span as SKIPPED: a second read, of the last 256 KiB under a 1 s bound, keeps that tail's last assistant row as the key
 # (`turn_end_skip_key`), so the next Stop reads only what follows and one long turn costs at most one bounded read, not one a Stop.
+# When the skip read itself fails or answers no key, the old key stands and the next turn-end covers the skipped span too.
+# X5 (D-9411 to D-9413): the read also takes the PREVIOUS Stop's `stopAt` from this session's marker line (a builtin read, no fork) and
+# hands it to the jq as `$since`, so a fallback prompt that does not postdate it is `start-not-in-tail`; the body carries it as
+# `sinceAt`. A key with nothing after it answers no report (`tet_word=nothing`: no body, no counts, the key stands). `tet_word` keeps
+# the read's outcome (`text`, `no-text`, `start-not-in-tail`, `nothing`; empty when the read failed or did not run) for the marker.
 TURN_END_TEXT_MAX_BYTES=16384   # shared/continuity-reports.ts's TURN_END_TEXT_MAX_BYTES, held equal by session-hook-collab-g.test.ts
-TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut=""
-_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut on a child's main-thread Stop; 0 always
-  local kf="$REG/$id.turnendkey" k="" tp="" out="" l1=""
+TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""
+_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut, tet_word on a child's main-thread Stop; 0 always
+  local kf="$REG/$id.turnendkey" mf="$REG/$id.turn.json" k="" tp="" out="" l1="" ml="" since=null re='"stopAt":([1-9][0-9]{0,15})[,}]'
   [[ "$event" == Stop && -z "$paid" && "$id" =~ ^[A-Za-z0-9_-]+$ && -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] || return 0
   [[ -f "$kf" && ! -L "$kf" ]] && { IFS= read -r k < "$kf"; } 2>/dev/null
+  # The PREVIOUS Stop's stamp (this Stop's done line is not written yet): the marker line's `stopAt`, this session's own line only.
+  [[ -f "$mf" && ! -L "$mf" ]] && { IFS= read -r ml < "$mf"; } 2>/dev/null
+  [[ "$ml" == *"\"sessionId\":\"$msid\","* && "$ml" =~ $re ]] && since=${BASH_REMATCH[1]}
   tp=$(jq -r '.transcript_path | strings' <<<"$payload" 2>/dev/null)
   [[ "$tp" == /* && -f "$tp" ]] || return 0
   # The tail and the jq run side by side in one pipeline, so each bound by REPORT_TIMEOUT_S is the read's one deadline
   # (`_hook_left`, the reply arm's, is defined below the marker block that calls this).
   out=$(_hook_timeout "$REPORT_TIMEOUT_S" tail -c "$REPLY_READ_MAX_BYTES" -- "$tp" 2>/dev/null | _hook_timeout "$REPORT_TIMEOUT_S" jq -Rsr -L "$ROSTER_CARD_LIB" \
-    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)' 2>/dev/null) \
+    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" --argjson since "$since" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)' 2>/dev/null) \
     || { l1=$(_hook_timeout 1 tail -c 262144 -- "$tp" 2>/dev/null | _hook_timeout 1 jq -Rsr -L "$ROSTER_CARD_LIB" 'include "transcript"; turn_end_skip_key(.)' 2>/dev/null); [[ "$l1" =~ ^[0123456789abcdef-]{36}$ ]] && TET_KEY=$l1; return 0; }
   l1=${out%%$'\n'*} out=${out#*$'\n'}
+  [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
   [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
   TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
+  # shellcheck disable=SC2034  # tet_word is a seam for the produced clock (#4355 reads it); nothing in this file does
+  k=${out#*\"word\":\"} tet_word=${k%%\"*}
   return 0
 }
 _hook_turn_end_report() {   # 0 on every path
   local kf="$REG/$id.turnendkey"
-  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing
+  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing (no skip key read: the old key stands, and the next turn-end covers the span)
   [[ -n "$TET_KEY" ]] && { ( umask 077; printf '%s\n' "$TET_KEY" > "$kf$$" ) && mv -f -- "$kf$$" "$kf"; } 2>/dev/null
   [[ -n "$TET_BODY" && "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
   [[ -e "$REG/$id.generation" ]] || rm -f -- "$kf" "$kf$$" 2>/dev/null   # a purge during the arm, as the reply arm's side (a)

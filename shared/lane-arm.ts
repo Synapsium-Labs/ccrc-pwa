@@ -74,6 +74,9 @@ export const ASK_CLASS_LANE = 'ask-class';
  *  it would make and the cap in force stays the ceiling (the operator's setting or the derived cap); live, the effective
  *  cap is the cap in force, lowered on two or more congestion signals and raised one step per clean window. */
 export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
+/** The turn-end report's row (collaboration section 2): a worker's turn-end report to its coordinator. Unseeded, so it reads
+ *  shadow until the operator sets it: shadow records what would have been reported and mails nothing; live mails. */
+export const TURN_REPORT_LANE = 'turn-report';
 /** The research lane's row (Overlord W2r PR 3, spec §3.9 C95): in shadow the Overlord's research ask door runs every check,
  *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
  *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
@@ -82,7 +85,7 @@ export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, OVERLORD_RESEARCH_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -122,7 +125,9 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null, [OVERLORD_RESEARCH_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
+  [TURN_REPORT_LANE]: null,
+  [OVERLORD_RESEARCH_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -460,6 +465,12 @@ export const LANE_ARM_TEXT = {
       liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
         + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
         + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [TURN_REPORT_LANE]: {
+      legend: 'Turn reports to coordinators',
+      shadowNote: 'Records when a worker\'s turn would have been reported; no mail',
+      liveNote: 'Mails a worker\'s coordinator once per turn that ends without naming its wake',
       gate: null,
     },
     [OVERLORD_RESEARCH_LANE]: {

@@ -2567,6 +2567,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       respond: (rid, at) => (deps.coord === undefined || deps.responseStamp === undefined ? { inserted: false } : insertReplyResponse(deps.coord.db, rid, deps.responseStamp(), at)) },
     attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'fromUuid'),
     attributeReader: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    // The turn-end arm's marker read (collaboration section 2, D-9421).
+    turnMark: (id, uuid) => readTurnMarkMeasured(deps.io, deps.cfg.registryDir, id, uuid, null),
     // The card's registry reads (the row's child mark, or that the registry could not say; its incarnation) and declared
     // intent, read from the delegation checkpoint, the authority (`not-ready` until the lane has one).
     cardRegistry: {
