@@ -6,7 +6,7 @@ import type { RunState } from '../../shared/api.js';
 import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { STALL_RESUMING_KINDS, type StallMailRow, type TurnMarkRead } from '../src/coord/stall.js';
 import {
-  TURN_REPORT_QUIET_WORDS, turnReportBody, turnReportSpanStart, turnReportVerdict,
+  TURN_REPORT_QUIET_WORDS, turnReportAskOpen, turnReportBody, turnReportMailFloor, turnReportSpanStart, turnReportVerdict,
   type TurnReportBodyInput, type TurnReportFacts,
 } from '../src/coord/turnReport.js';
 
@@ -87,6 +87,8 @@ describe('turnReportVerdict: the arms, in order', () => {
     expect(turnReportVerdict(facts({ mail: [mailRow({ subject: WAVE_DONE_SUBJECT, fromId: 'other' })] }))).toEqual({ act: 'send' });
     expect(turnReportVerdict(facts({ mail: [mailRow({ subject: WAVE_DONE_SUBJECT, runId: RUN + 1 })] }))).toEqual({ act: 'send' });
     expect(turnReportVerdict(facts({ mail: [mailRow({ subject: WAVE_DONE_SUBJECT, runId: null })] }))).toEqual({ act: 'send' });
+    // A wave-done subject on another kind is no done claim: it is mail on the run, so a named wake (review 5090 A5).
+    expect(turnReportVerdict(facts({ mail: [mailRow({ subject: WAVE_DONE_SUBJECT, kind: 'question' })] }))).toEqual(quiet('named-wake'));
   });
   it('arm 6 (2.5): any other mail from the worker on this run is named-wake', () => {
     expect(turnReportVerdict(facts({ mail: [mailRow({ kind: 'question', subject: 'q' })] }))).toEqual(quiet('named-wake'));
@@ -144,6 +146,32 @@ describe('turnReportVerdict: the span (X5c)', () => {
   });
 });
 
+describe('turnReportMailFloor: the act\'s mail read never scans from 0 (review 5090 F1)', () => {
+  const OPENED = 50_000;
+  it('is the span\'s start: the later of sinceAt and the assignment', () => {
+    expect(turnReportMailFloor(SINCE, ASSIGNED, OPENED)).toBe(SINCE);
+    expect(turnReportMailFloor(SINCE, SINCE + 50, OPENED)).toBe(SINCE + 50);
+    expect(turnReportMailFloor(null, ASSIGNED, OPENED)).toBe(ASSIGNED);
+  });
+  it('is never before the run opened, so a run with no dispatch stamp and no previous Stop does not read from 0', () => {
+    expect(turnReportMailFloor(null, 0, OPENED)).toBe(OPENED);
+  });
+  it('is unmeasured when the assignment is', () => {
+    expect(turnReportMailFloor(SINCE, 'unmeasured', OPENED)).toBe('unmeasured');
+  });
+});
+
+describe('turnReportAskOpen: whether the worker\'s newest ask stands (review 5090 F5)', () => {
+  it('held, released and answering are open; answered, declined and stale are closed; no ask is not open', () => {
+    for (const state of ['held', 'released', 'answering'] as const) expect(turnReportAskOpen(state), state).toBe(true);
+    for (const state of ['answered', 'declined', 'stale'] as const) expect(turnReportAskOpen(state), state).toBe(false);
+    expect(turnReportAskOpen(null)).toBe(false);
+  });
+  it('a state this build cannot name is unmeasured', () => {
+    expect(turnReportAskOpen('unknown')).toBe('unmeasured');
+  });
+});
+
 describe('turnReportVerdict: no arm sends on an unmeasured fact (D-9417)', () => {
   it('an unreadable binding is unmeasured', () => {
     expect(turnReportVerdict(facts({ binding: { kind: 'unmeasured' } }))).toEqual(quiet('unmeasured'));
@@ -197,6 +225,11 @@ describe('turnReportBody', () => {
     expect(b.body).not.toMatch(/replaces/i);
     expect(b.body).toContain('All done here.');
     expect(b.body).not.toMatch(/phase/i);
+  });
+  it('an end past the date range is written as its number, never a throw (review 5090 A6)', () => {
+    const b = turnReportBody(bodyIn({ stopAt: 9_000_000_000_000_000 }), fakeMask);
+    expect(b.body).toContain('The turn ended at epoch 9000000000000000.');
+    expect(turnReportBody(bodyIn({ stopAt: 8.64e15 }), fakeMask).body).toContain('+275760-09-13T00:00:00.000Z');
   });
   it('marks cut counts and says how many earlier reports it replaces', () => {
     const b = turnReportBody(bodyIn({ toolsCut: true, superseded: 2 }), fakeMask);

@@ -1,8 +1,8 @@
 import { ACTIVE_RUN_STATES, REVIEW_DONE_SUBJECT, WAVE_DONE_SUBJECT } from '../../../shared/api.js';
-import type { RunState } from '../../../shared/api.js';
+import type { AskState, RunState } from '../../../shared/api.js';
 import { isTurnEndWord, type TurnEndReport, type TurnEndWord } from '../../../shared/continuity-reports.js';
 import { capUtf8 } from './redact.js';
-import { STALL_RESUMING_KINDS, type StallMailRow, type TurnMarkRead } from './stall.js';
+import { STALL_EPOCH_MAX, STALL_RESUMING_KINDS, type StallMailRow, type TurnMarkRead } from './stall.js';
 import { untrustedBlock } from './untrusted.js';
 
 /**
@@ -65,12 +65,41 @@ export type TurnReportVerdict =
 
 const quiet = (why: TurnReportQuiet): TurnReportVerdict => ({ act: 'quiet', why });
 
+/** X5c's rule on its two inputs: the later of the previous Stop (`sinceAt`, null when unknown) and the run's assignment. */
+function spanStartOf(sinceAt: number | null, assignedAt: number | 'unmeasured'): number | 'unmeasured' {
+  return assignedAt === 'unmeasured' ? 'unmeasured' : Math.max(sinceAt ?? -Infinity, assignedAt);
+}
+
 /** X5c: the span opens at the later of the previous Stop (`sinceAt`, absent when unknown) and the run's assignment. */
 export function turnReportSpanStart(f: TurnReportFacts): number | 'unmeasured' {
   if (f.binding.kind !== 'run') return 'unmeasured';
-  const assigned = f.binding.run.assignedAt;
-  if (assigned === 'unmeasured') return 'unmeasured';
-  return Math.max(f.report.sinceAt ?? -Infinity, assigned);
+  return spanStartOf(f.report.sinceAt, f.binding.run.assignedAt);
+}
+
+/**
+ * The floor the act's mail read takes (review 5090 F1): the span's start, and never earlier than the run's opening, so a
+ * Stop never scans the worker's whole mail history. It loses nothing the verdict reads: arm 5 keeps only mail on this run at
+ * or after the span's start, and the read takes the run's own mail at any age through its run clause, so the floor only
+ * bounds the worker's mail on other runs, which the verdict drops. `'unmeasured'` when the assignment is: the act then makes
+ * no read, and the verdict answers quiet there anyway.
+ */
+export function turnReportMailFloor(sinceAt: number | null, assignedAt: number | 'unmeasured', openedAt: number): number | 'unmeasured' {
+  const start = spanStartOf(sinceAt, assignedAt);
+  return start === 'unmeasured' ? 'unmeasured' : Math.max(start, openedAt);
+}
+
+/**
+ * Whether the worker's newest ask stands as a named wake, from its state (review 5090 F5; D-9414, D-9417). `held`,
+ * `released` and `answering` are open. The stall watch's hold counts `held` and `answering` only (`stall.ts`, the ask hold);
+ * this one adds `released`, because a released ask is lapsed to the operator and is still answered (D-5289), so the worker
+ * that asked it is still waiting on it. `answered`, `declined` and `stale` are closed, no ask is not open, and `unknown` (a
+ * state this build cannot name) is unmeasured. A table keyed by the type, so a new state is a compile error here.
+ */
+const ASK_OPEN: Readonly<Record<AskState, boolean | 'unmeasured'>> = {
+  held: true, released: true, answering: true, answered: false, declined: false, stale: false, unknown: 'unmeasured',
+};
+export function turnReportAskOpen(state: AskState | null): boolean | 'unmeasured' {
+  return state === null ? false : ASK_OPEN[state];
 }
 
 const isDoneMail = (m: StallMailRow): boolean =>
@@ -142,7 +171,9 @@ export function turnReportBody(input: TurnReportBodyInput, mask: (s: string) => 
     : `tools ${input.tools}, of which plumbing ${input.plumb}${input.toolsCut ? ' (cut)' : ''}`;
   const head = [
     `Turn report for run #${input.runId}, worker ${input.workerId}.`,
-    `The turn ended at ${new Date(input.stopAt).toISOString()}.`,
+    // `stopAt` narrows as any safe integer, and `toISOString` throws past the date range, so an epoch past the markers' bound
+    // (`STALL_EPOCH_MAX`) is written as the number it is (review 5090 A6): a report is never lost to its own date.
+    `The turn ended at ${input.stopAt <= STALL_EPOCH_MAX ? new Date(input.stopAt).toISOString() : `epoch ${input.stopAt}`}.`,
     `Counts: ${counts}.`,
   ];
   if (input.superseded > 0) {

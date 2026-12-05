@@ -46,7 +46,9 @@ names its finding in brackets, so the build review can check that each one lande
 - Once per turn end (C2): the observation `turn-report:<stopAt>` (live) or `turn-report-shadow:<stopAt>` (shadow), keyed
   on the run through `insertObservation`'s `(runId, detail)` dedupe. Either one makes the verdict `observed`.
 - The reply lives only in the mail (C3). No table, no row of `continuity_hook_reports`, no feed text, no log line holds
-  it. In shadow it is dropped. A test pins this over every table of `coord.db` (§9).
+  it. In shadow it is dropped. A test pins this over every table of `coord.db` (§9). (Built: the mail's delivery envelope,
+  `mail_deliveries.envelope`, is the same mail rendered for its delivery and holds it too; the test pins exactly those
+  two columns.)
 - Every text a worker wrote is masked by the egress masker at the write into the mail, cut (the reply to 4 KiB), and
   wrapped by `untrustedBlock`; nothing the worker wrote sits outside the fence (§2.2).
 - At most one report waits per run: a newer report rejects a still-`queued` older one with the new reason
@@ -100,7 +102,8 @@ re-report the earlier turn"). Measured on `main`, two residuals stand, and a thi
 | X5b | **The key row last in the window.** A Stop with no main-thread assistant row after the key (a repeated Stop over the same rows, or one fired before its rows were written) answers `no-text` with counts 0 today (G test "the key row last in the window…"). That would mail "the turn ended with no text" for a turn that never ran. | **Nothing to report** (D-9412). When the start is the KEY and no non-error main-thread assistant row follows it, `turn_end_report` answers a head `- - -` and a body `-`. The hook sends nothing, keeps the key, and writes no counts (unmeasured, never 0). When the start is a PROMPT and no assistant row follows, the word stays `no-text`: that turn opened and wrote nothing, a measured silence. This settles §2.2's "which of the three empty arms is which": a missing start is `start-not-in-tail`, a prompt with nothing after it or no text is `no-text`, and a key with nothing after it is no report. A key followed by a newer prompt and no assistant row is also "nothing": the key wins as the start, as it does today. **Residual, named:** a final Stop fired before its rows were written, and a turn after the key whose rows are only notices or API-error rows, also report nothing; the stall ladder (§2.2) backstops a worker that then stops silently, and a "could not be read" mail on every repeated Stop would be the worse error. |
 | X5c | **The span the verdict reads.** §2.2's verdict asks what happened "since the turn opened", and the marker cannot say: its `turnAt` is written by the first main event of a turn, so a turn a notice opened and that ran no tool keeps the previous turn's `turnAt`. | The body carries `sinceAt` (D-9413), the same previous `stopAt` as X5a (absent when unknown). The verdict's span opens at `max(sinceAt, the run's last assignment)`, where the assignment is the run's dispatch or its newest transition into the active set (`stall.ts#stallReactivation` over `store.runEvents`, reused, never respelled). With no `sinceAt`, the span opens at the assignment. **Where the two spans differ** [F11]: after a StopFailure the hook writes a `failed` line with its own `stopAt` but runs the turn-end arm on `done` only, so `sinceAt` is the failed Stop while the key stays before the failed turn; and when a skip read fails, the old key stands. In both, the text covers more than the verdict's span, so mail sent in the earlier part does not quiet the report: the error is toward sending. |
 
-**Its key.** The arm's boundary key stays G's `turnendkey` (no change to its writer, its purge or its skip read). The
+**Its key.** The arm's boundary key stays G's `turnendkey` (no change to its writer, its purge or its skip read; the
+value a `start-not-in-tail` answer hands it is D-9411's, as amended at fix round 1). The
 send's once-only key is the spec's `turn-report:<stopAt>` on the run (C2): `stopAt` is this Stop's own stamp, and the
 hook never re-sends a body (Q7 of the G plan), so two Stops can never share it.
 
@@ -168,7 +171,8 @@ not a red-first case.
   `$since / 1000 | floor`; else none (`start-not-in-tail`). The signature comments at the top of the module and above
   `turn_end_report` name the new arity [F13].
 - X5b: the start found by KEY with no non-error main-thread assistant row after it answers the head `- - -` and the
-  body `-`. Every other path answers as today.
+  body `-`. Every other path answers as today, except that a `start-not-in-tail` answer now carries the window's newest
+  key (D-9411 as amended at fix round 1).
 - In the hook, `_hook_turn_end_read` reads the marker line once with builtins (`IFS= read -r` from
   `$REG/<id>.turn.json`), and takes `stopAt` only when the line names this `msid` and `"stopAt":<1-16 digits>` matches.
   It passes it as `--argjson since` (or `null`), and the body gets `"sinceAt":<n>` when known. It sets `tet_word`
@@ -329,12 +333,16 @@ fence dropped (the outside-the-fence scan); the mask dropped (the token cases).
 - `turnReportsSupersededSince(runId): number` [F5]: the run's `turn-report` deliveries rejected with that reason whose
   mail is newer than the run's newest `turn-report` delivery that is neither superseded nor still `queued` (the last
   one that reached the coordinator or was parked for another reason); all of them when there is none. The new body's
-  count is the run's still-`queued` older reports (which this send supersedes) plus that number.
+  count is the run's still-`queued` older reports (which this send supersedes) plus that number. (Built: the
+  still-queued count is a third read beside these two, `queuedTurnReports(runId)`.)
 - `turnReportAct(coord, input, mask): TurnReportActed`. `input` carries the narrowed report, the worker id, the child
   mark and the marker read. In ONE `tx` it reads the facts: the worker's incarnation through
   `runWire.ts#incarnationOfMark(coord, worker, mark)` (as `urgentVerdict` builds it) and the binding through
   `bindingsOf(worker).worker({incarnation})`; the run; the assignment through `stallReactivation(store.runEvents(run))`;
-  `stallMailFor`; `heldAskFor(worker)`; `pendingTimersOf(worker)`; the two observations; the worker's own `thread` note
+  `stallMailFor` (built: with the span's start as its floor, never before the run opened, `turnReportMailFloor`, review
+  5090 F1); `heldAskFor(worker)` (built: the question store's one sanctioned reader, `questions.ts#currentFor`, because
+  `ask-digest`'s guard refuses another reader, its state folded open or not by the L1 `turnReportAskOpen`, F5);
+  `pendingTimersOf(worker)`; the two observations; the worker's own `thread` note
   keyed to the run through `liveNotes(worker)` for the next step; `laneArmSetting(TURN_REPORT_LANE)` with
   `laneArmRowViewOf`. Each read that throws or answers not-ok is `unmeasured` in the facts. It runs the verdict, then:
   - `shadow`: `insertObservation(run, 'turn-report-shadow:<stopAt>', at, {kind:'active'})`, no mail;
@@ -451,7 +459,12 @@ the door now acts, and still stores no report row [F13].
 Allocated through the ledger allocator at the go (call 3604), in the order below.
 
 - **D-9411** — `x5-fallback-postdates-the-last-stop`: a no-key fallback prompt counts only when it is after the previous
-  Stop (X5a); otherwise the word is `start-not-in-tail`.
+  Stop (X5a); otherwise the word is `start-not-in-tail`. Amended at fix round 1 (review 5090 F6), recording what the build
+  did: every `start-not-in-tail` answer now also carries a key, the window's newest non-error assistant row (`tr_lastkey`,
+  the skip key's rule), where G answered none. So one unproven start is followed by a keyed turn, never by a run of
+  "could not be read" reports. It changes G's behaviour on purpose: G's pin in `session-hook-collab-g.test.ts` was
+  rewritten to it, and the case in `ccd-transcript-turn-reply.test.ts` retitled. The point came from the worker's own
+  review after Task 7, not from plan review 5076.
 - **D-9412** — `x5-key-with-nothing-after-is-no-report`: a Stop with no non-error assistant row after the key sends
   nothing (X5b), a fourth outcome beside §2.2's three words, never a word on the wire. The hook keeps it as `tet_word`
   `nothing` for the marker's other readers.

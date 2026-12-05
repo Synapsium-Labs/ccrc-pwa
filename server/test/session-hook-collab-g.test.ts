@@ -465,6 +465,17 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
       expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
     });
 
+    it('a marker that is a symlink is not read: no sinceAt (review 5090 A4)', () => {
+      child();
+      markerLine({ stopAt: 123456 });
+      fs.renameSync(reg(`${ID}.turn.json`), reg(`${ID}.elsewhere.json`));
+      fs.symlinkSync(reg(`${ID}.elsewhere.json`), reg(`${ID}.turn.json`));
+      transcript(TURN());
+      run(stop());
+      expect(of('turn-end')).toHaveLength(1);
+      expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+    });
+
     it('X5a through the hook: no key, a notice opened the turn, the previous Stop after its prompt: start-not-in-tail, never the earlier text', () => {
       child();
       const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });

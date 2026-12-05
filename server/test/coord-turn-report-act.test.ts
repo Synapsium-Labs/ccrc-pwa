@@ -1,8 +1,9 @@
 // Collaboration section 2, Task 5: the turn-end report's act, in one transaction, against a REAL store (no route), and the
 // superseding write. Plan docs/superpowers/plans/2026-12-05-overlord-collab-turn-end-report.md, spec 2026-12-01 section 2.5.
 // Every case builds its run through the store's own writers; the door (Task 6) has its own cases.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
+import { WAVE_DONE_SUBJECT } from '../../shared/api.js';
 import { TURN_REPORT_LANE } from '../../shared/lane-arm.js';
 import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -11,7 +12,7 @@ import { CoordStore, MAIL_TURN_REPORT_SUPERSEDED_ERROR } from '../src/coord/stor
 import { turnReportAct, type TurnReportActInput } from '../src/coord/turnReportTx.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
-afterEach(removeTmpFixtures);
+afterEach(() => { vi.restoreAllMocks(); removeTmpFixtures(); });
 
 const WORKER = 'worker-a';
 const COORD = 'coord-a';
@@ -98,6 +99,150 @@ describe('turnReportAct: the facts it reads from the store', () => {
       programme: null, setAt: 10, dueAt: 10_000_000, setRestoreGeneration: null }).ok).toBe(true);
     expect(turnReportAct(s2, input(5000), mask).verdict).toEqual({ act: 'quiet', why: 'named-wake' });
   });
+
+  // Review 5090 F5: the ask's states, read through the store and folded by `turnReportAskOpen`.
+  const askIn = (s: CoordStore, run: number, state: string): void => {
+    const id = s.insertAsk({ childId: WORKER, parentId: COORD, runId: run, askKey: `k-${state}`, askAt: 1, dialogId: 'd', question: 'q?',
+      options: ['a'], now: 2 });
+    s.db.prepare('UPDATE asks SET state = ? WHERE id = ?').run(state, id);
+  };
+  it('a released or an answering ask is a named wake', () => {
+    for (const state of ['released', 'answering']) {
+      const s = store(); live(s); const run = workingRun(s);
+      askIn(s, run, state);
+      expect(turnReportAct(s, input(5000), mask).verdict, state).toEqual({ act: 'quiet', why: 'named-wake' });
+    }
+  });
+  it('an answered or a declined ask names no wake: the report sends', () => {
+    for (const state of ['answered', 'declined']) {
+      const s = store(); live(s); const run = workingRun(s);
+      askIn(s, run, state);
+      expect(turnReportAct(s, input(5000), mask).verdict, state).toEqual({ act: 'send' });
+    }
+  });
+  it('an ask in a state this build cannot name is unmeasured, and nothing is written', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    askIn(s, run, 'not-a-state');
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual({ act: 'quiet', why: 'unmeasured' });
+    expect(details(s, run)).toEqual([]);
+    expect(reports(s, run)).toEqual([]);
+  });
+  it('two open runs on the worker\'s one incarnation are not the runs, and nothing is written', () => {
+    const s = store(); live(s);
+    const a = workingRun(s, { program: 'prog-a' });
+    const b = workingRun(s, { program: 'prog-b', coordinator: 'coord-b' });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual({ act: 'quiet', why: 'not-the-runs' });
+    expect([...details(s, a), ...details(s, b), ...reports(s, a), ...reports(s, b)]).toEqual([]);
+  });
+});
+
+describe('turnReportAct: the mail read takes the span\'s floor (review 5090 F1)', () => {
+  it('reads from the span\'s start, so the worker\'s older mail on another run is not read', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    s.db.prepare('UPDATE runs SET openedAt = 500 WHERE id = ?').run(run);
+    const old = s.insertMail({ fromId: WORKER, fromUuid: 'u', toId: COORD, runId: null, kind: 'status', subject: 'old', body: 'b', artifacts: [] });
+    s.db.prepare('UPDATE mail SET at = 100 WHERE id = ?').run(old.id);
+    const floors: number[] = []; const read: number[] = [];
+    const real = s.stallMailFor.bind(s);
+    vi.spyOn(s, 'stallMailFor').mockImplementation((id, runs, floor) => {
+      floors.push(floor);
+      const r = real(id, runs, floor);
+      if (r.ok) read.push(...r.mail.map((m) => m.id));
+      return r;
+    });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual({ act: 'send' });
+    expect(floors).toEqual([4900]);
+    expect(read).not.toContain(old.id);
+  });
+  it('with no previous Stop and no dispatch stamp the floor is the run\'s opening, never 0', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    s.db.prepare('UPDATE runs SET openedAt = 500, dispatchedAt = NULL WHERE id = ?').run(run);
+    const floors: number[] = [];
+    const real = s.stallMailFor.bind(s);
+    vi.spyOn(s, 'stallMailFor').mockImplementation((id, runs, floor) => { floors.push(floor); return real(id, runs, floor); });
+    const base = input(5000);
+    turnReportAct(s, { ...base, report: { ...base.report, sinceAt: null } }, mask);
+    expect(floors).toEqual([500]);
+  });
+});
+
+describe('turnReportAct: the span\'s start is the later of sinceAt and the assignment (review 5090 F4)', () => {
+  const doneAt = (s: CoordStore, run: number, at: number): void => {
+    const m = s.insertMail({ fromId: WORKER, fromUuid: 'u', toId: COORD, runId: run, kind: 'status', subject: WAVE_DONE_SUBJECT, body: 'b', artifacts: [] });
+    s.db.prepare('UPDATE mail SET at = ? WHERE id = ?').run(at, m.id);
+  };
+  it('with no sinceAt, a wave-done dated before the dispatch is an earlier assignment\'s and does not quiet', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    s.db.prepare('UPDATE runs SET openedAt = 100 WHERE id = ?').run(run);
+    doneAt(s, run, 500);
+    const base = input(5000);
+    expect(turnReportAct(s, { ...base, report: { ...base.report, sinceAt: null } }, mask).verdict).toEqual({ act: 'send' });
+    // CONTROL: the same wave-done dated after the dispatch (1_000) quiets.
+    const s2 = store(); live(s2); const run2 = workingRun(s2);
+    s2.db.prepare('UPDATE runs SET openedAt = 100 WHERE id = ?').run(run2);
+    doneAt(s2, run2, 1500);
+    expect(turnReportAct(s2, { ...base, report: { ...base.report, sinceAt: null } }, mask).verdict).toEqual({ act: 'quiet', why: 'done-sent' });
+  });
+  it('a reactivation after an earlier wave-done opens the span: the old done does not quiet', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    s.db.prepare('UPDATE runs SET openedAt = 100 WHERE id = ?').run(run);
+    doneAt(s, run, 2000);
+    expect(s.advance(run, 'awaiting-review', 'test').ok).toBe(true);
+    expect(s.advance(run, 'working', 'test').ok).toBe(true);
+    s.db.prepare("UPDATE run_events SET at = 3000 WHERE runId = ? AND toState = 'working' AND fromState = 'awaiting-review'").run(run);
+    const base = input(5000);
+    expect(turnReportAct(s, { ...base, report: { ...base.report, sinceAt: 1500 } }, mask).verdict).toEqual({ act: 'send' });
+    // CONTROL: with the reactivation before the done, the done is in the span.
+    s.db.prepare("UPDATE run_events SET at = 1800 WHERE runId = ? AND toState = 'working' AND fromState = 'awaiting-review'").run(run);
+    expect(turnReportAct(s, { ...input(5001), report: { ...input(5001).report, sinceAt: 1500 } }, mask).verdict)
+      .toEqual({ act: 'quiet', why: 'done-sent' });
+  });
+});
+
+describe('turnReportAct: an unreadable read is unmeasured, never a send (review 5090 F3, D-9417)', () => {
+  const nothingWritten = (s: CoordStore, run: number): void => {
+    expect(details(s, run)).toEqual([]);
+    expect(reports(s, run)).toEqual([]);
+  };
+  const quietUnmeasured = { act: 'quiet', why: 'unmeasured' };
+  it('a mail read that answers not ok, or throws', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    const spy = vi.spyOn(s, 'stallMailFor').mockReturnValue({ ok: false, kind: 'mail-unreadable', detail: 'x' });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual(quietUnmeasured);
+    spy.mockImplementation(() => { throw new Error('read failed'); });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual(quietUnmeasured);
+    nothingWritten(s, run);
+    spy.mockRestore();
+    expect(turnReportAct(s, input(5000), mask).verdict, 'CONTROL').toEqual({ act: 'send' });
+  });
+  it('a timer read that answers not ok', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    const spy = vi.spyOn(s, 'pendingTimersOf').mockReturnValue({ ok: false, detail: 'x' });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual(quietUnmeasured);
+    nothingWritten(s, run);
+    spy.mockRestore();
+    expect(turnReportAct(s, input(5000), mask).verdict, 'CONTROL').toEqual({ act: 'send' });
+  });
+  it('a lane read that answers unreadable', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    const spy = vi.spyOn(s, 'laneArmSetting').mockReturnValue({ kind: 'unreadable', detail: 'x' });
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual(quietUnmeasured);
+    nothingWritten(s, run);
+    spy.mockRestore();
+    expect(turnReportAct(s, input(5000), mask).verdict, 'CONTROL').toEqual({ act: 'send' });
+  });
+  it('a reactivation whose time the store cannot read', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    expect(s.advance(run, 'awaiting-review', 'test').ok).toBe(true);
+    expect(s.advance(run, 'working', 'test').ok).toBe(true);
+    const real = s.runEvents.bind(s);
+    const spy = vi.spyOn(s, 'runEvents').mockImplementation((id) => real(id).map((e) =>
+      e.toState === 'working' && e.fromState === 'awaiting-review' ? { ...e, at: 1.5 } : e));
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual(quietUnmeasured);
+    nothingWritten(s, run);
+    spy.mockRestore();
+    expect(turnReportAct(s, input(5000), mask).verdict, 'CONTROL').toEqual({ act: 'send' });
+  });
 });
 
 describe('turnReportAct: at most one report waits per run (D-9423)', () => {
@@ -155,6 +300,30 @@ describe('turnReportAct: at most one report waits per run (D-9423)', () => {
     expect(all.map((r) => r.state)).toEqual(['rejected', 'queued']);
     expect(all[1]!.body).toContain('worker worker-b');
   });
+
+  // Review 5090 F2: the superseding write's run key, and its subject and sender filter.
+  const stateOf = (s: CoordStore, mailId: number): string =>
+    (s.db.prepare('SELECT state FROM mail_deliveries WHERE mailId = ?').get(mailId) as { state: string }).state;
+  it('a report on one run leaves another run\'s queued report queued', () => {
+    const s = store(); live(s);
+    const a = workingRun(s, { program: 'prog-a' });
+    const b = workingRun(s, { program: 'prog-b', worker: 'worker-b', coordinator: 'coord-b' });
+    expect(turnReportAct(s, input(5000, { workerId: 'worker-b' }), mask).verdict).toEqual({ act: 'send' });
+    turnReportAct(s, input(5000), mask);
+    turnReportAct(s, input(6000), mask);
+    expect(reports(s, b).map((r) => r.state)).toEqual(['queued']);
+    expect(reports(s, a).map((r) => r.state)).toEqual(['rejected', 'queued']);
+  });
+  it('another queued system mail on the run, and a turn-report subject from another sender, stay queued', () => {
+    const s = store(); live(s); const run = workingRun(s);
+    const other = s.insertMail({ fromId: 'operator', fromUuid: '', toId: COORD, runId: run, kind: 'status', subject: 'stall-check', body: 'b', artifacts: [] });
+    s.queueDelivery(other.id, COORD, 'e');
+    const forged = s.insertMail({ fromId: 'coord-x', fromUuid: 'u', toId: COORD, runId: run, kind: 'status', subject: 'turn-report', body: 'b', artifacts: [] });
+    s.queueDelivery(forged.id, COORD, 'e');
+    expect(turnReportAct(s, input(5000), mask).verdict).toEqual({ act: 'send' });
+    expect(stateOf(s, other.id)).toBe('queued');
+    expect(stateOf(s, forged.id)).toBe('queued');
+  });
 });
 
 describe('turnReportAct: the binding is the worker\'s incarnation', () => {
@@ -194,6 +363,22 @@ describe('turnReportAct: the next step is the worker\'s own note (D-9420)', () =
     note(s, WORKER, run, 'run the suite');
     turnReportAct(s, input(5000), mask);
     expect(reports(s, run)[0]!.body).toContain("Next step (the worker's own note): run the suite");
+  });
+
+  // Review 5090 A2: the next step's three filters, each alone.
+  it('a worker note keyed to another run, a note of another kind, and an empty next are no next step', () => {
+    const cases: [string, (s: CoordStore, run: number) => void][] = [
+      ['another run', (s, run) => { const other = workingRun(s, { program: 'prog-other', worker: 'worker-z', coordinator: 'coord-z' }); expect(other).not.toBe(run); note(s, WORKER, other, 'other-run-step'); }],
+      ['another kind', (s, run) => { expect(s.appendNote({ identity: WORKER, sessionId: WORKER, generationId: null, key: { kind: 'run', id: run },
+        kind: 'caution', waitsOn: 'nothing', next: 'caution-step', revises: null, closes: false, at: 10 }).ok).toBe(true); }],
+      ['an empty next', (s, run) => note(s, WORKER, run, '')],
+    ];
+    for (const [label, plant] of cases) {
+      const s = store(); live(s); const run = workingRun(s);
+      plant(s, run);
+      expect(turnReportAct(s, input(5000), mask).mail, label).not.toBeNull();
+      expect(reports(s, run)[0]!.body, label).not.toContain('Next step');
+    }
   });
 });
 

@@ -154,5 +154,52 @@ watch's observations already are.
   (`claimedBy === ''` read as an equality site; now `!run.claimedBy`), and the coordination kebab scan in
   `mail-routes.test.ts` (the verdict's quoted words; now admitted by `isTurnReportKebab`, derived from the quiet map and
   L0's turn-end map, the scan's line added under the file holder's consent). Failure kind: shallow.
+- Fix round 1 (review 5090, call 3629) is section 8 below.
 - Harness dependence: none added. The hook reads only what it read before (the Stop payload's `transcript_path`, its
   own marker line); no new hook event.
+
+## 8. Fix round 1 (review 5090)
+
+- **F1, the mail read's floor.** The act read the worker's mail with a floor of 0, so every child Stop scanned the
+  worker's whole mail history twice inside the act's transaction (the reviewer measured 22 to 110 ms at 60,000 mail
+  rows). The floor is now `turnReportMailFloor` (L1): the span's start, `max(sinceAt, assignment)`, and never earlier than
+  the run's `openedAt`, so even a run with no dispatch stamp and no previous Stop does not read from 0. Nothing the
+  verdict reads is lost: `stallMailFor` takes the run's own mail at any age through its run clause, so the floor bounds
+  only the worker's mail on other runs, which arm 5 drops. An unmeasured assignment makes no read (the verdict is quiet
+  there anyway). Pinned by act cases that record the floor the read was given and that the worker's older mail on
+  another run is not read.
+- **F2, F3, F4.** New act cases for the superseding write's run key and its subject and sender filter; for a mail read,
+  a timer read, a lane read and a reactivation time that cannot be read (each quiet `unmeasured`, with no observation and
+  no mail); and for the assignment half of the span (a wave-done dated before the dispatch with no `sinceAt`, and a
+  reactivation after an earlier wave-done).
+- **F5, the ask fold.** "Is the worker's newest ask open" moved into the L1 file as `turnReportAskOpen`, one table keyed by
+  `AskState` (open: `held`, `released`, `answering`; closed: `answered`, `declined`, `stale`; `unknown` unmeasured), with
+  the reason it differs from the stall watch's hold, which counts `held` and `answering` only: a released ask is lapsed to
+  the operator and still answered (D-5289), so the worker is still waiting on it. The act only reads. Act cases drive
+  every state through the store, an unnamed state by a raw row write, and two open runs on one incarnation.
+- **F6.** D-9411 is amended in the plan (its text, the Task 1 line and the key line) to record the key every
+  `start-not-in-tail` answer now carries and G's rewritten pin; the jq comment's credit now names the worker's own review,
+  not review 5076. No new number.
+- **F7, a live turn report and the operator's push.** Not changed here. A live `turn-report` is `operator` mail of kind
+  `status`, and nothing marks it record-only, so once the lane is live each reported turn end would push. This is a gate
+  on arming the `turn-report` lane live, carried as ticket `collab-turn-report-no-push`: the likely fix is a
+  `turn-report` row in `FIXED_LINE_MAIL` with `push: 'record-only'`, pinned by a case that drives a real `pushNewMail`.
+  Shadow writes no mail, so nothing pushes today.
+- **Advisories taken:** A2 (the next step's three filters, one case each), A3 (the door: no store answers 503
+  `unavailable`; a marker port that throws is quiet `unmeasured`, never ignored; with no masker given the door masks with
+  the shape-only masker), A4 (a symlinked marker is not read; a 20-character stamp `strptime` cannot parse reaches the
+  catch and is not proven), A5 (a wave-done subject on another kind is a named wake, not a done claim), A6 (an end past
+  the date range is written as its epoch number, so `toISOString` never throws and the report is not lost), A7 (the plan's
+  text now names the three build departures: the delivery envelope, `currentFor`, `queuedTurnReports`).
+- **Advisories left, named here:**
+  - A1: in shadow, each `turn-report-shadow:<stopAt>` observation is a `run_events` row, and the idle-compaction nudge
+    reads the newest `run_events` time of a run as its coordinator's freshness (`idleNudgeOpenRunOf`), so a shadow
+    observation lifts that nudge's `tasks-stale` hold, as the stall watch's observations already do. A deliberate lift,
+    kept; it belongs to the arming decision with F7.
+  - A5's other half: commit 6814be516a retitled an unrelated case in `pwa/test/shadow-lanes-section.test.tsx` from "act:
+    its" to "act:its". That file is held by the work-state wave (claim 9530), so the space is not restored here; nothing
+    reads the title.
+  - CF5's residual: a `foreign` marker also covers an unregistered row with an empty uuid; the stricter reading would be a
+    one-word change and a plan amendment, not taken.
+  - CR3's residual: a fleet-clock step back larger than one turn drops that Stop's report (`sinceAt > stopAt`); it heals
+    at the next Stop.

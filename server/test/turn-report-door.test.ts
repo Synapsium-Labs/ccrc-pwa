@@ -30,6 +30,8 @@ let mark: ChildMark | typeof CARD_REGISTRY_UNREAD;
 let marker: TurnMarkRead;
 let withPort: boolean;
 let maskThrows: boolean;
+let withStore: boolean;
+let portThrows: boolean;
 
 beforeEach(() => {
   warns = [];
@@ -37,6 +39,8 @@ beforeEach(() => {
   mark = { kind: 'none' };
   withPort = true;
   maskThrows = false;
+  withStore = true;
+  portThrows = false;
   vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warns.push(a.map(String).join(' ')); });
 });
 afterEach(async () => {
@@ -59,11 +63,11 @@ async function open(attribute: ContinuityRouteDeps['attribute'] = async () => ({
   const a = Fastify({ logger: false });
   const unasked = async (): Promise<never> => { throw new Error('the turn-end arm reads no such port'); };
   registerContinuityRoutes(a, {
-    coord, mailToken: () => ID_GATE_TOKEN, wall: () => NOW, attribute, attributeReader: unasked, setterStamp: unasked,
+    coord: withStore ? coord : undefined, mailToken: () => ID_GATE_TOKEN, wall: () => NOW, attribute, attributeReader: unasked, setterStamp: unasked,
     cardRegistry: { childMark: async () => mark, incarnation: unasked, declaredIntent: () => false },
     notice: ((event, mode, opts) => { notices.push({ event: event as unknown as Record<string, unknown>, mode, opts: opts as Record<string, unknown> | undefined });
       return { recorded: true } as never; }),
-    ...(withPort ? { turnMark: async () => marker } : {}),
+    ...(withPort ? { turnMark: async (): Promise<TurnMarkRead> => { if (portThrows) throw new Error('marker read failed'); return marker; } } : {}),
     // A masker that fails with the text it was handed in its message: the worst error the act can raise.
     ...(maskThrows ? { masker: { maskText: (t: string): string => { throw new Error(`cannot mask ${t}`); } } as unknown as SecretMasker } : {}),
   });
@@ -170,6 +174,37 @@ describe('the turn-end door: the verdict, then the act', () => {
     expect(details(run)).toEqual([]);
     expect(reports(run)).toEqual([]);
     expect(notices).toEqual([]);
+  });
+
+  // Review 5090 A3: the door's three untested paths.
+  it('a door opened with no store refuses 503 unavailable', async () => {
+    withStore = false;
+    await open();
+    const res = await post({});
+    expect(res.statusCode).toBe(503);
+    expect((res.json() as { error?: string }).error).toBe('unavailable');
+  });
+
+  it('a marker port that throws is unmeasured, never ignored: answered unmeasured, and nothing is written', async () => {
+    portThrows = true;
+    await open(); const run = workingRun(); live();
+    expect(verdictOf(await post({}))).toEqual([200, 'unmeasured']);
+    expect(details(run)).toEqual([]);
+    expect(reports(run)).toEqual([]);
+    // CONTROL: the same body with a port that answers sends.
+    portThrows = false; marker = okMark(5_000);
+    expect(verdictOf(await post({}))).toEqual([200, 'send']);
+  });
+
+  it('with no masker given, the door masks with the shape-only masker: a shaped secret never reaches the mail', async () => {
+    // A shape the shape-only masker catches (coord-turn-report.test.ts drives the same one through the body).
+    const secret = 'sk-ant-api03-Zq8Xk2Lm9Rt4Vw7Yb3Nc6Hd1Fg5Js0PaQeUiWo2Xn8Bv4Cm7';
+    await open(); const run = workingRun(); live();
+    marker = okMark(5_000);
+    expect(verdictOf(await post({ text: `${SPOKEN} ${secret} done` }))).toEqual([200, 'send']);
+    const body = (coord!.db.prepare("SELECT body FROM mail WHERE runId = ? AND subject = 'turn-report'").get(run) as { body: string }).body;
+    expect(body).toContain(SPOKEN);
+    expect(body).not.toContain(secret);
   });
 
   it('a session that is not the run\'s worker writes nothing: the coordinator\'s own turn end, and a reused id of another incarnation', async () => {

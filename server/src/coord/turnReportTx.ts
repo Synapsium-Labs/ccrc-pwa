@@ -24,7 +24,10 @@ import { insertSystemMailTx } from './rundefsTx.js';
 import { stallReactivation, type TurnMarkRead } from './stall.js';
 import type { CoordStore, RunRow, StallObservation } from './store.js';
 import { tx } from './tx.js';
-import { turnReportBody, turnReportVerdict, type TurnReportBinding, type TurnReportFacts, type TurnReportVerdict } from './turnReport.js';
+import {
+  turnReportAskOpen, turnReportBody, turnReportMailFloor, turnReportVerdict,
+  type TurnReportBinding, type TurnReportFacts, type TurnReportVerdict,
+} from './turnReport.js';
 
 export interface TurnReportActInput {
   /** The narrowed turn-end report (`hookReportOf`); its text is read here for the mail body and nowhere else. */
@@ -82,14 +85,16 @@ export function turnReportAct(coord: CoordStore, input: TurnReportActInput, mask
     const run = binding.kind === 'run' ? binding.run : null;
     const observed = run === null ? 'unmeasured' : measured(() => coord.runEvents(run.id).some((e) =>
       e.detail === `turn-report:${report.stopAt}` || e.detail === `turn-report-shadow:${report.stopAt}`));
-    const mail = run === null ? 'unmeasured' : measured(() => { const m = coord.stallMailFor(workerId, [run.id], 0); return m.ok ? m.mail : 'unmeasured'; });
-    // The question store's one sanctioned reader (`questions.ts#currentFor`; `heldAskFor` is outside it): the worker's newest ask
-    // is open while held, released or being answered; a state this build cannot name is unmeasured.
+    // The mail read's floor is the span's start, never before the run opened (`turnReportMailFloor`, review 5090 F1): with no
+    // floor every Stop read the worker's whole mail history, twice, inside this transaction.
+    const floor = run === null || row === null ? 'unmeasured' : turnReportMailFloor(report.sinceAt, run.assignedAt, row.openedAt);
+    const mail = run === null || floor === 'unmeasured' ? 'unmeasured'
+      : measured(() => { const m = coord.stallMailFor(workerId, [run.id], floor); return m.ok ? m.mail : 'unmeasured'; });
+    // The question store's one sanctioned reader (`questions.ts#currentFor`; `heldAskFor` is outside it) reads the worker's
+    // newest ask; whether its state stands open is the L1 file's (`turnReportAskOpen`).
     const openAsk = measured(() => {
       const a = currentFor(coord, [workerId], 'ask');
-      if (!a.ok) return 'unmeasured';
-      const state = a.asks.get(workerId)?.state;
-      return state === 'unknown' ? 'unmeasured' : state === 'held' || state === 'released' || state === 'answering';
+      return a.ok ? turnReportAskOpen(a.asks.get(workerId)?.state ?? null) : 'unmeasured';
     });
     const pendingTimer = measured(() => { const t = coord.pendingTimersOf(workerId); return t.ok ? t.rows.length > 0 : 'unmeasured'; });
     const lane = measured((): 'shadow' | 'live' | 'unmeasured' => {

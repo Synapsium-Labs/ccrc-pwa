@@ -775,6 +775,8 @@ for (const jq of jqBinaries()) {
         const bare = [user(1, 'the prompt'), asst(2, [text('A')]), notice(5, 20), asst(6, [text('reply B')])];
         expect(te(bare, '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
         expect(te([user(1, 'the prompt', { timestamp: 'garbage-not-a-time' }), asst(2, [text('A')])], '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
+        // A stamp long enough to pass the length check that `strptime` cannot parse reaches the catch (review 5090 A4).
+        expect(te([user(1, 'the prompt', { timestamp: '2026-13-45T99:99:99Z' }), asst(2, [text('A')])], '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
         expect(te(bare).body, 'and with null the same rows answer as today').toMatchObject({ word: 'text', text: 'A\n\nreply B' });
       });
 
