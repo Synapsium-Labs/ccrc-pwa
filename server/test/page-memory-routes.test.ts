@@ -6,19 +6,22 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { FastifyInstance } from 'fastify';
-import { describe, expect, it } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../shared/api.js';
 import { DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, type DocsFolderListRow } from '../../shared/docs.js';
 import { FOLDER_VIEW, PAGE_MEMORY_MAX_BODY_BYTES, folderScope } from '../../shared/pageMemory.js';
+import { SecretMasker, fingerprintGeneration, fingerprintRow } from '../src/accounts/mask.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { DOCS_CAP, DOCS_FOLDERS_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
-import { verdictOfBatch } from '../src/coord/pageMemoryPolicy.js';
+import { REUSED_ID_DETAIL, verdictOfBatch } from '../src/coord/pageMemoryPolicy.js';
+import { PAGE_MEMORY_READ_ROUTES, registerPageMemoryRoutes, type PageMemoryDeps } from '../src/coord/pageMemoryRoutes.js';
 import { applyBatch } from '../src/coord/pageMemoryStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
-import { buildServer, type Deps } from '../src/server.js';
+import { ITEM_MASKED_GET_ROUTES, MASKED_GET_ROUTES, buildServer, type Deps } from '../src/server.js';
 import { line } from './docsRouteHelpers.js';
 import { sourceOfSymbol } from './scan/symbols.js';
 import { testDeps } from './helpers.js';
@@ -55,8 +58,9 @@ interface Rig {
   folders: { now: Folders };
 }
 
-/** The real server over a fresh fixture HOME, sign-in armed (and signed in) or dark. */
-async function pageServer(opts: { dark?: boolean; folders?: Folders } = {}): Promise<Rig> {
+/** The real server over a fresh fixture HOME, sign-in armed (and signed in) or dark; `masker`, when given, is built over the
+ *  rig's coord.db and is the one the answer hook and the write's probe use. */
+async function pageServer(opts: { dark?: boolean; folders?: Folders; masker?: (db: CoordStore['db']) => SecretMasker } = {}): Promise<Rig> {
   const calls: string[][] = [];
   const folders: { now: Folders } = { now: opts.folders ?? [] };
   const run: Runner = async (_cmd, args) => {
@@ -71,7 +75,10 @@ async function pageServer(opts: { dark?: boolean; folders?: Folders } = {}): Pro
   writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASSPHRASE, FAST_PARAMS, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const state: FleetState = { connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP, DOCS_FOLDERS_CAP], rosterFp: null, build: null };
-  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: opts.dark !== true, cookieSecure: false }, fleetState: state, coord };
+  const deps: Deps = {
+    ...base, cfg: { ...base.cfg, authEnabled: opts.dark !== true, cookieSecure: false }, fleetState: state, coord,
+    ...(opts.masker === undefined ? {} : { masker: opts.masker(coord.db) }),
+  };
   const app = await buildServer(deps);
   await app.ready();
   let cookie: string | null = null;
@@ -125,7 +132,9 @@ function seedFolderPage(r: Rig, label: string, p: string, key: string, value: un
   const pageKey = { scope: folderScope(label, digest16(p)), view: FOLDER_VIEW, section: 'specs', path: 'board.html' };
   const b = { id: BID(900), epoch: 0, place: FOLDER_PLACE, changes: [{ key, value: JSON.stringify(value), seenRev: 0 }] };
   const room = { project: 4_000_000, box: 60_000_000 };
-  applyBatch(r.coord.db, pageKey, b, verdictOfBatch(FOLDER_VIEW, null, new Map(), b, room, () => false), 'seed', 1000);
+  const verdict = verdictOfBatch(FOLDER_VIEW, null, new Map(), b, room, () => false);
+  if (verdict.kind === 'reused') throw new Error('a reused id');
+  applyBatch(r.coord.db, pageKey, b, verdict, 'seed', 1000);
 }
 
 describe('page memory doors over the real composition', () => {
@@ -298,10 +307,11 @@ describe('page memory doors over the real composition', () => {
   });
 
   it('body limit from shared', () => {
-    // Read through the symbol scan (the literal-source-pin ratchet's rule): the registrar holds both PUT doors and their options.
+    // Read through the symbol scan (the literal-source-pin ratchet's rule): the registrar holds both PUT doors, the clear (review
+    // 5086's N9) and their options.
     const text = sourceOfSymbol('server/src/coord/pageMemoryRoutes.ts', 'registerPageMemoryRoutes');
-    const puts = [...text.matchAll(/app\.put\('[^']+',\s*(\w+)/g)].map((m) => m[1]!);
-    expect(puts).toHaveLength(2);
+    const puts = [...text.matchAll(/app\.(?:put|post)\('[^']+',\s*(\w+)/g)].map((m) => m[1]!);
+    expect(puts).toHaveLength(3);
     for (const opts of puts) {
       const def = new RegExp(`const ${opts}\\b[^;]*;`).exec(text);
       expect(def, `${opts} is declared as a const`).not.toBeNull();
@@ -583,5 +593,156 @@ describe('page memory doors over the real composition', () => {
       expect(stored).not.toContain(secretValue);
       expect(stored).not.toContain('sk-');
     } finally { await rig.app.close(); }
+  });
+
+  // Review 5086's I3: the probe's notice half. A notice matches no secret shape, so only the notice check refuses it; without
+  // it a notice that came back from a masked read would be stored over the value it replaced. A key holding a notice is the
+  // keyless row; a plain key whose value holds one keeps its key (design §6.3: the key is what the mask would not alter).
+  it('a key or a value holding either mask notice is refused looks-secret', async () => {
+    const rig = await pageServer();
+    try {
+      const url = `${PM}?${PQ()}`;
+      let n = 0;
+      for (const notice of [SECRET_MASK, SECRET_MASK_TOO_LARGE]) {
+        n += 1;
+        const k = await go(rig, 'PUT', url, { payload: batch(n, DEFAULT_PLACE, [set(`note ${notice} here`, 1), set(`plain-${n}`, 1)]) });
+        expect({ status: k.status, results: k.json.results }).toStrictEqual({
+          status: 200, results: [{ ok: false, why: 'looks-secret' }, { key: `plain-${n}`, ok: true, rev: n }],
+        });
+        const v = await go(rig, 'PUT', url, { payload: batch(100 + n, DEFAULT_PLACE, [set('note', `was ${notice}`, 0)]) });
+        expect({ status: v.status, results: v.json.results }).toStrictEqual({ status: 200, results: [{ key: 'note', ok: false, why: 'looks-secret' }] });
+      }
+      const stored = JSON.stringify(rig.coord.db.prepare('SELECT * FROM docs_page_memory').all());
+      expect(stored).not.toContain(SECRET_MASK);
+      expect(stored).not.toContain(SECRET_MASK_TOO_LARGE);
+    } finally { await rig.app.close(); }
+  });
+
+  // Review 5086's N6, the coordinator's ruling 4 (D-9433): a kept id sent again with the same body is answered as it was, and
+  // with another body is the client's fault, 400 `bad-batch`, nothing written and no log line, never 503.
+  it('a reused batch id', async () => {
+    const rig = await pageServer({ dark: true });
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      const url = `${PM}?${PQ()}`;
+      const body = batch(1, DEFAULT_PLACE, [set('a', 1), set('b', 2)]);
+      const first = await go(rig, 'PUT', url, { payload: body });
+      expect(first.status).toBe(200);
+      const before = pageRows(rig);
+      const again = await go(rig, 'PUT', url, { payload: body });
+      expect({ status: again.status, body: again.json }).toStrictEqual({ status: 200, body: first.json });
+      warn.mockClear();
+      for (const other of [
+        batch(1, DEFAULT_PLACE, [set('a', 9), set('b', 2)]), // the same number of changes
+        batch(1, DEFAULT_PLACE, [set('a', 1)]), // fewer
+        batch(1, DEFAULT_PLACE, [set('a', 1), set('b', 2), set('c', 3)]), // more
+      ]) {
+        const r = await go(rig, 'PUT', url, { payload: other });
+        expect({ status: r.status, error: r.json.error, detail: r.json.detail }).toStrictEqual({ status: 400, error: 'bad-batch', detail: REUSED_ID_DETAIL });
+      }
+      expect(pageRows(rig)).toStrictEqual(before);
+      expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); await rig.app.close(); }
+  });
+
+  // Review 5086's N9: the clear's body limit is shared's too, one byte over is refused by the framework.
+  it('the clear\'s body over the limit', async () => {
+    const rig = await pageServer({ dark: true });
+    try {
+      const over = `"${'a'.repeat(PAGE_MEMORY_MAX_BODY_BYTES - 1)}"`;
+      const r = await go(rig, 'POST', `${PM}/clear`, { raw: over });
+      expect({ status: r.status, body: r.json }).toEqual({ status: 400, body: { ok: false, failure: 'bad-query', why: 'body' } });
+      const at = await go(rig, 'POST', `${PM}/clear`, { raw: `"${'a'.repeat(PAGE_MEMORY_MAX_BODY_BYTES - 2)}"` });
+      expect({ status: at.status, error: at.json.error }).toEqual({ status: 400, error: 'bad-request' });
+    } finally { await rig.app.close(); }
+  });
+
+  // Review 5086's N10: a folder twin's label is held to the folder label grammar before any read.
+  it('a bad folder label is bad-request before the folder list is read', async () => {
+    const rig = await pageServer({ folders: [held(PATH_ONE)] });
+    try {
+      for (const label of ['Docs-A', '-docs', 'docs a', 'a'.repeat(33), '']) {
+        for (const [method, door] of [['GET', ''], ['GET', '/revision'], ['PUT', '']] as const) {
+          const r = await go(rig, method, `${PM}/folder${door}?${FQ({ label })}`, method === 'PUT' ? { payload: batch(1, FOLDER_PLACE, [set('a', 1)]) } : {});
+          expect({ label, door, status: r.status, error: r.json.error, detail: r.json.detail })
+            .toStrictEqual({ label, door, status: 400, error: 'bad-request', detail: 'label is not a folder label' });
+        }
+      }
+      expect(listCalls(rig)).toBe(0);
+    } finally { await rig.app.close(); }
+  });
+
+  // Review 5086's I2 (D-9434), the coordinator's ruling 3, with the review's measured setup: a real masker holding two 20-byte
+  // secrets, four values of about 64 KB, each with 2 800 runs of a held secret's length. Each value passes the write's probe
+  // alone, so all four are stored; the read masks each item under its own budget, so all four read back equal. Masked as one
+  // frame, the read cut two of them and ended them in the too-large notice.
+  it('what the write let in, the read returns unaltered', async () => {
+    const BOX = 'box-token-for-the-page-memory-read-case';
+    const SECRETS = ['q'.repeat(18) + 'Hd', 'z'.repeat(18) + 'Kx'];
+    let masker: SecretMasker | null = null;
+    const rig = await pageServer({
+      folders: [held(PATH_ONE)],
+      masker: (db) => {
+        masker = new SecretMasker({ db, token: () => BOX, log: () => {} });
+        masker.ingest({ gen: fingerprintGeneration(BOX), rows: SECRETS.map((s, i) => fingerprintRow(BOX, `lane-${i}`, s)) });
+        return masker;
+      },
+    });
+    try {
+      // 2 800 runs of 20 bytes, none a held secret, each followed by a space: 58 800 bytes of text, about 64 KB of JSON.
+      const runs = (seed: number): string => Array.from({ length: 2_800 }, (_, i) => (seed * 10_000 + i).toString(36).padStart(20, 'm')).join(' ');
+      const values = [1, 2, 3, 4].map(runs);
+      for (const v of values) expect(JSON.stringify(v).length).toBeLessThan(65_536);
+      for (const [url, place] of [[`${PM}?${PQ()}`, DEFAULT_PLACE], [`${PM}/folder?${FQ()}`, FOLDER_PLACE]] as const) {
+        const w = await go(rig, 'PUT', url, { payload: batch(1, place, values.map((v, i) => set(`commits-${i}`, v))) });
+        expect(w.json.results).toStrictEqual(values.map((_, i) => ({ key: `commits-${i}`, ok: true, rev: 1 })));
+        // About 11 200 candidate runs in one read, past one frame's 8 192: measured 41 to 51 ms (the wave's note).
+        const r = await go(rig, 'GET', url);
+        expect(r.status).toBe(200);
+        expect((r.json.values as Rec[]).map((x) => x.value)).toStrictEqual(values.map((v) => JSON.stringify(v)));
+        expect(r.text).not.toContain(SECRET_MASK_TOO_LARGE);
+      }
+    } finally { (masker as SecretMasker | null)?.close(); await rig.app.close(); }
+  });
+
+  // D-9434: the five GET doors are the routes file's every GET registration, and the one answer hook masks exactly those item
+  // by item, each also masked by the hook at all. Dropping a door from the item path reds this case; dropping the hook's item
+  // branch reds the case above.
+  it('the five reads are the item-masked routes', () => {
+    const text = sourceOfSymbol('server/src/coord/pageMemoryRoutes.ts', 'registerPageMemoryRoutes');
+    const gets = [...text.matchAll(/app\.get\('([^']+)'/g)].map((m) => m[1]!);
+    expect([...PAGE_MEMORY_READ_ROUTES].sort()).toStrictEqual([...gets].sort());
+    expect(gets).toHaveLength(5);
+    expect([...ITEM_MASKED_GET_ROUTES].sort()).toStrictEqual([...PAGE_MEMORY_READ_ROUTES].sort());
+    for (const p of ITEM_MASKED_GET_ROUTES) expect(MASKED_GET_ROUTES.has(p), p).toBe(true);
+  });
+});
+
+// Review 5086's N11: the eight doors' no-identity branch. The real composition always mints the console's answer, so this one
+// case binds the registrar to a bare app whose actor answers null, as an answer that is not the identity port's would. Every
+// door refuses `internal` before it reads anything; a store or folder read would throw here.
+describe('the no-identity branch of every door (review 5086\'s N11)', () => {
+  it('answers internal on all eight doors, before any read', async () => {
+    const app = Fastify({ logger: false });
+    const boom = (): never => { throw new Error('read before the identity check'); };
+    const deps: PageMemoryDeps = {
+      actor: () => null, signIn: () => 'armed', hasSession: () => true, folderList: boom, looksSecret: () => false, now: () => 1,
+      readPage: boom, readValues: boom, readStored: boom, readRevision: boom, roomLeft: boom, applyBatch: boom, listPages: boom, clearPages: boom,
+    };
+    registerPageMemoryRoutes(app, deps);
+    await app.ready();
+    try {
+      const doors: [string, string, unknown][] = [
+        ['GET', `${PM}?${PQ()}`, undefined], ['GET', `${PM}/folder?${FQ()}`, undefined],
+        ['PUT', `${PM}?${PQ()}`, batch(1, DEFAULT_PLACE, [set('a', 1)])], ['PUT', `${PM}/folder?${FQ()}`, batch(1, FOLDER_PLACE, [set('a', 1)])],
+        ['GET', `${PM}/revision?${PQ()}`, undefined], ['GET', `${PM}/folder/revision?${FQ()}`, undefined],
+        ['GET', `${PM}/list`, undefined], ['POST', `${PM}/clear`, { all: true }],
+      ];
+      expect(doors).toHaveLength(DOORS.length);
+      for (const [method, url, payload] of doors) {
+        const res = await app.inject({ method: method as 'GET', url, ...(payload === undefined ? {} : { payload: payload as object }) });
+        expect({ url, method, status: res.statusCode, error: (JSON.parse(res.body) as Rec).error }).toStrictEqual({ url, method, status: 500, error: 'internal' });
+      }
+    } finally { await app.close(); }
   });
 });

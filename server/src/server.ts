@@ -68,7 +68,7 @@ import { sessionCommands } from './commands.js';
 import { CLIP_MIME, CLIP_NAME_RE, clipPath, clipStem, isSafeSessionId, stageUpload } from './clip.js';
 import type { SpawnPty } from './pty.js';
 import { SHAPE_ONLY_MASKER, type SecretMasker } from './accounts/mask.js';
-import { maskBody, maskedError, maskFleetFrame } from './accounts/egress.js';
+import { itemChangedByMask, maskBody, maskEachItem, maskedError, maskFleetFrame } from './accounts/egress.js';
 import { Viewers } from './viewer.js';
 import { MAIL_TOKEN_HEADER, checkMailToken } from './coord/token.js';
 import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from './coord/routes.js';
@@ -77,7 +77,8 @@ import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
 import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
-import { registerPageMemoryRoutes } from './coord/pageMemoryRoutes.js';
+import { PAGE_MEMORY_READ_ROUTES, registerPageMemoryRoutes } from './coord/pageMemoryRoutes.js';
+import { hasSecretMaskNotice } from '../../shared/docsTracker.js';
 import * as pageStore from './coord/pageMemoryStore.js';
 import {
   acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
@@ -225,7 +226,7 @@ import {
   type DelegationProjectionWire, type FloorState, type ProjectRow, type ProjectPoolsWire, type ProjectRepoWire,
   isRegistryId, parseRouteFields, programKickoffVerdict, routeFieldsOrNull, routeForBrowserCap, routeParseDetail, type RouteFields,
 } from '../../shared/api.js';
-import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SECRET_MASK, SECRET_MASK_TOO_LARGE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
+import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
 import { refuseRoute } from './refuse.js';
 import { DrawerInterruptThrottle, drawerInterruptSource, recordInterrupt } from './interruptlog.js';
 import { noticeBanner, noticeSink, notifyPushOnly, questionOutboxOf } from './notice.js';
@@ -416,6 +417,10 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
 /** Whether the one answer hook masks a route's answer (D-5995). */
 export const answerMasked = (method: string, url: string | undefined): boolean =>
   (method === 'GET' || method === 'HEAD' ? MASKED_GET_ROUTES.has(url ?? '') : !WRITE_ANSWER_EXEMPT.test(url ?? ''));
+/** D-9434 (review 5086's I2): the masked GET routes whose answers the hook masks item by item, each string under its own
+ *  budget (`egress.ts#maskEachItem`), not as one frame: page memory's five reads, whose every stored key and value passed
+ *  the write's probe through the same pass, so each reads back byte for byte. Each is also in `MASKED_GET_ROUTES`. */
+export const ITEM_MASKED_GET_ROUTES: ReadonlySet<string> = new Set(PAGE_MEMORY_READ_ROUTES);
 
 /**
  * Which `AuthStatus` fields an UNAUTHENTICATED caller may see on the exempt
@@ -1389,7 +1394,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     if (!answerMasked(req.method, req.routeOptions.url)) { done(null, payload); return; }
     maskedSend.add(reply);
     const mk = deps.masker ?? SHAPE_ONLY_MASKER;
-    done(null, req.routeOptions.url === '/api/fleet' ? maskFleetFrame(mk, payload) : mk.maskDeep(payload));
+    const url = req.routeOptions.url ?? '';
+    done(null, url === '/api/fleet' ? maskFleetFrame(mk, payload) : ITEM_MASKED_GET_ROUTES.has(url) ? maskEachItem(mk, payload) : mk.maskDeep(payload));
   });
   // D-5995, the backstop behind it: `preSerialization` never runs for a string, Buffer or stream body, nor for an
   // error's answer, so on the same routes a body that hook did not mask is masked as text here (a binary media type
@@ -2676,7 +2682,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The open coordination store, for the doors that bind the store files' functions (the comment doors below, the page memory doors
   // inside the docs plugin). No store: the accessor throws, and each door answers `unavailable`.
   const commentsDb = (): NonNullable<Deps['coord']> => {
-    if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
+    if (deps.coord === undefined) throw new Error('no coordination store');
     return deps.coord;
   };
   await app.register(async (app) => {
@@ -2705,16 +2711,14 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     });
     // Pages that remember (Docs interactive pages M1, design §6.2): inside this scope, so the docs wall applies to all eight doors.
     // The actor is the rank door's dark-allowed form; the folder twins read the folder list on the primary node; the masker's probe
-    // is the settings door's, plus its own marker check; the store files' functions are bound to the open store's handle here.
+    // is the read's own item mask (D-9434) plus the one owner's notice check (`hasSecretMaskNotice`); the store files' functions
+    // are bound to the open store's handle here.
     const db = () => commentsDb().db;
     registerPageMemoryRoutes(app, {
       actor: (req) => consoleSubject(identity.console(deps.cfg.authEnabled, deps.cfg.authEnabled ? sessionAuth(req).device : null)),
       signIn: folderSignIn, hasSession: folderSession, now: () => deps.time.clock.wall(),
       folderList: () => docs.folderReaders.byNode.get(docs.folderReaders.primary)!.list({ node: docs.folderReaders.primary }),
-      looksSecret: (text) => {
-        const probe = { value: text };
-        return !isDeepStrictEqual((deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(probe), probe) || text.includes(SECRET_MASK) || text.includes(SECRET_MASK_TOO_LARGE);
-      },
+      looksSecret: (text) => itemChangedByMask(deps.masker ?? SHAPE_ONLY_MASKER, text) || hasSecretMaskNotice(text),
       readPage: (k) => pageStore.readPage(db(), k), readValues: (k) => pageStore.readValues(db(), k), readStored: (k) => pageStore.readStored(db(), k),
       readRevision: (k) => pageStore.readRevision(db(), k), roomLeft: (k) => pageStore.roomLeft(db(), k), listPages: () => pageStore.listPages(db()),
       applyBatch: (k, b, v, by, now) => pageStore.applyBatch(db(), k, b, v, by, now), clearPages: (f) => pageStore.clearPages(db(), f),
