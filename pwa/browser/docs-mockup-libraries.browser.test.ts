@@ -17,21 +17,23 @@
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 // browser/docs-mockup-libraries.browser.test.ts )`, through `ccrc test`.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server.browser';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
-import { DOC_SECTION_SLUGS, type DocPin } from '../../shared/docs';
+import { REFINED } from '@overlord/ui';
+import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocPin } from '../../shared/docs';
+import { MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence } from '../src/docs/docsText';
 import { MockupFrame, mockupFrameProps } from '../src/docs/MockupFrame';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import { MOCKUP_CSP, metaFor, mockupCspWithThree } from '../src/docs/mockup/policy';
 import type { MockupAssetPlan, MockupContext } from '../src/docs/mockup/ports';
-import { COMMIT_A, entry, treeOk } from '../test/docsFixtures';
-import { sharedDist } from './app';
+import { BLOB_1, COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
+import { openApp, serveDist, sharedDist, type DistServer } from './app';
 import { onePixelPng, resolveChrome, startOrigins, type Origins } from './harness';
 
 const PROJECT = 'demo';
@@ -452,4 +454,114 @@ fetch(b + '/leak/fetch?row=${row}', { mode: 'no-cors' }).then(() => 'answered', 
     expect(await chart.page.locator('#host iframe').getAttribute('csp')).toBe(MOCKUP_CSP);
     expect(await metaOf(chart.frame)).toBe(MOCKUP_CSP);
   });
+});
+
+// ---- Task LIB.4: a library chunk in the real console -----------------------------------------------------------------------
+// The built console served from the run's one production build, its Docs reads answered by this file's route, a Chart.js page
+// opened in the real viewer and run with Run scripts. Neither row proves a page opens offline: the page itself is read from
+// the console's server (design §3.3's Offline row).
+
+const CHART_PAGE = doc(`<script src="${CHART}"></script>`, `<canvas id="c" width="300" height="200"></canvas><script>${PAINTED_2D}
+new Chart(document.getElementById('c'), { type: 'bar', options: { animation: false, responsive: false },
+  data: { labels: ['a', 'b', 'c'], datasets: [{ label: 'n', data: [3, 7, 5], backgroundColor: '#2f6f9f' }] } });
+window.__out = { painted: painted(document.getElementById('c')) };</script>`);
+
+/** The built chunk that holds Chart.js's text: found by content among the listed chunks, as the built tests find them. */
+function chartChunkPath(): string {
+  const assets = path.join(sharedDist(), 'assets');
+  const found = readdirSync(assets).filter((f) => f.startsWith('listed-lib-') && f.endsWith('.js'))
+    .filter((f) => readFileSync(path.join(assets, f), 'utf8').includes('Chart.js v4.6.2'));
+  if (found.length !== 1) throw new Error(`expected one listed chunk holding Chart.js, found ${JSON.stringify(found)}`);
+  return `/assets/${found[0]!}`;
+}
+
+describe('LIB.4: a listed library\'s chunk in the console', () => {
+  let server: DistServer;
+  beforeAll(async () => { server = await serveDist(sharedDist()); });
+  afterAll(async () => { await server?.close(); });
+
+  const docsRoute = async (ctx: BrowserContext): Promise<void> => {
+    const json = 'application/json; charset=utf-8';
+    await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
+      const req = route.request();
+      if (req.method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
+      const url = new URL(req.url());
+      if (url.pathname.endsWith('/tree')) {
+        const tree = treeResponse(treeOk({ entries: [entry(SECTION, 'chart.html', { committed: { kind: 'file', blob: BLOB_1, size: Buffer.byteLength(CHART_PAGE) } })] }));
+        await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': json }, body: JSON.stringify(tree) });
+        return;
+      }
+      if ((url.searchParams.get('path') ?? '') !== 'chart.html') {
+        await route.fulfill({ status: 404, headers: { 'content-type': json }, body: JSON.stringify({ ok: false, failure: 'not-a-file' }) });
+        return;
+      }
+      const show = {
+        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: SECTION, path: 'chart.html', size: Buffer.byteLength(CHART_PAGE),
+        sha256: '1'.repeat(64), encoding: 'utf8', text: CHART_PAGE, commit: COMMIT_A, blob: BLOB_1, onRef: 'contains',
+      };
+      await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': json }, body: JSON.stringify({ ok: true, contentClass: 'html', from: 'ccd', show }) });
+    });
+  };
+  const leaf = (): string => `${server.origin}/docs/${PROJECT}/${SECTION}/chart.html`;
+  const framed = (page: Page): Promise<void> => page.locator('.docs-mockup[data-state="framed"]').waitFor({ timeout: 60_000 });
+  /** Run scripts, then the frame's report once the chart has drawn. */
+  const runChart = async (page: Page): Promise<{ painted: number }> => {
+    await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).click();
+    const h = await page.locator('iframe.docs-mockup-frame').first().elementHandle({ timeout: 30_000 });
+    const f = await h?.contentFrame();
+    if (f === null || f === undefined) throw new Error('the viewer has no frame');
+    return outOf<{ painted: number }>(f, 'the chart in the viewer');
+  };
+  const verdicts = async (page: Page): Promise<string[]> => {
+    await page.locator('details.docs-mockup-census > summary').click();
+    return page.locator('details.docs-mockup-census .docs-mockup-verdict').allInnerTexts();
+  };
+
+  it('a library chunk from the cache with the network cut: the chunk the first run loaded is answered by the worker and the chart draws', async () => {
+    const chunk = chartChunkPath();
+    const app = await openApp(browser, { width: 1280, skin: REFINED, theme: 'light', serviceWorkers: 'allow' }, { api: {}, fleetFrames: [] });
+    contexts.push(app.ctx);
+    app.ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
+    await docsRoute(app.ctx);
+    const chunkAnswers: { readonly viaWorker: boolean; readonly status: number }[] = [];
+    app.ctx.on('response', (r) => { if (new URL(r.url()).pathname === chunk) chunkAnswers.push({ viaWorker: r.fromServiceWorker(), status: r.status() }); });
+    const { page } = app;
+    await page.goto(leaf());
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
+    await page.reload({ waitUntil: 'load' }); // controlled from the document's first byte
+    await framed(page);
+    expect((await runChart(page)).painted).toBeGreaterThan(1000);
+    expect(await page.evaluate(async (p) => (await (await caches.open('listed-libraries')).match(p)) !== undefined, chunk), 'the runtime rule kept the chunk').toBe(true);
+
+    await app.ctx.setOffline(true);
+    const before = chunkAnswers.length;
+    await page.reload({ waitUntil: 'load' });
+    await framed(page);
+    expect((await runChart(page)).painted, 'the chart draws with the network cut').toBeGreaterThan(1000);
+    expect(chunkAnswers.slice(before), 'the chunk asked again was answered by the worker\'s cache').toEqual([{ viaWorker: true, status: 200 }]);
+    expect(app.errors).toEqual([]);
+  }, 180_000);
+
+  it('the census after a failed chunk says the listed-failed load sentence; with the refusal lifted and the console reloaded, the chart draws', async () => {
+    const chunk = chartChunkPath();
+    const app = await openApp(browser, { width: 1280, skin: REFINED, theme: 'light' }, { api: {}, fleetFrames: [] });
+    contexts.push(app.ctx);
+    app.ctx.on('request', (r) => { if (/^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\//.test(r.url())) cdnRequests.push(r.url()); });
+    await docsRoute(app.ctx);
+    const refuse = (u: URL): boolean => u.pathname === chunk;
+    let refused = 0;
+    await app.ctx.route(refuse, async (route) => { refused += 1; await route.abort('failed'); });
+    const { page } = app;
+    await page.goto(leaf());
+    await framed(page);
+    const sentence = fillSentence(MOCKUP_VERDICT_SENTENCE.listedFailed.load, { library: 'chart.js' });
+    expect(await verdicts(page)).toEqual([sentence]);
+    expect(refused).toBeGreaterThan(0);
+
+    await app.ctx.unroute(refuse);
+    await page.reload({ waitUntil: 'load' });
+    await framed(page);
+    expect(await verdicts(page)).toEqual([fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: 'chart.js', version: '4.6.2' })]);
+    expect((await runChart(page)).painted).toBeGreaterThan(1000);
+  }, 180_000);
 });
