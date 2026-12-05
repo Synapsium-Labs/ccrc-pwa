@@ -7,8 +7,8 @@
 import { programmeNameFromSlug } from '../../../shared/api';
 import {
   DOCS_PROGRAMME_MAX_LINKS, docsBranchAddressable, docsPageUrl, docTitle, entryView, programmeEntryOpensAt,
-  programmeEntryTitle, type DocsFailure, type DocsFailureBody, type DocsFailureContext, type DocsPageLocation, type DocsProgrammeEntry,
-  type DocsProgrammeOk, type DocsRefSpec, type DocsTreeOk, type EntryMode,
+  programmeEntryTitle, type DocsFailure, type DocsFailureBody, type DocsFailureContext, type DocsPageLocation,
+  type DocsProgrammeEntry, type DocsProgrammeOk, type DocsRefSpec, type DocsTreeOk, type EntryMode,
 } from '../../../shared/docs';
 import { PROGRAMME_TEMPLATE_SLUG, isProgramSlug } from '../../../shared/ledgers';
 import { docsLocation } from './docLinkTarget';
