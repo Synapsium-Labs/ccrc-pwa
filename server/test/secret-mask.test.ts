@@ -1695,7 +1695,7 @@ describe('the round-2 review: the drawer, the cost and every write answer (D-599
 
   it('every write route is masked by the one write-answer hook, or exempt with a reason; the exemption names only auth and token routes and the upload', () => {
     const read = (f: string[]): string => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', ...f), 'utf8');
-    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*done\(null, req\.routeOptions\.url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
+    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*const url = req\.routeOptions\.url \?\? '';\s*done\(null, url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : ITEM_MASKED_GET_ROUTES\.has\(url\) \? maskEachItem\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
     const seen: string[] = [];
     for (const f of routeFiles()) {
       for (const m of read(f).matchAll(/app\.(?:post|put|patch|delete)\('(\/[^']*)'/g)) {

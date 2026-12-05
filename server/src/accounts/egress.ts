@@ -23,8 +23,10 @@ export function itemChangedByMask(mk: SecretMasker, text: string): boolean {
 
 /** A structured answer masked item by item (D-9434): every string field through `maskItem`, each under its own budget, where
  *  `maskDeep` shares one budget across the frame (D-5995). Only for answers whose every string the write side already held to
- *  `itemChangedByMask`, plus server-built fields: page memory's five GET doors (`server.ts#ITEM_MASKED_GET_ROUTES`). Its cost
- *  is bounded by the answer's size, not by one frame's budget; every other route keeps the frame budget. A copy. */
+ *  `itemChangedByMask`, plus server-built fields: page memory's five read paths (`server.ts#ITEM_MASKED_GET_ROUTES`). The hook
+ *  keys on the route's path, so the two writes on the same paths are answered through it too: their strings are keys the
+ *  probe passed and fixed words. Its cost is bounded by the answer's size, not by one frame's budget; every other route keeps
+ *  the frame budget. A copy. */
 export function maskEachItem<T>(mk: SecretMasker, value: T): T {
   return walkStrings(value, (s) => maskItem(mk, s)) as T;
 }
