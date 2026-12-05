@@ -14,6 +14,10 @@
 //   W98-M21 the carry's order check deleted (every settled answer moves its programme's carry): both cases of "the carry's order"
 //   W98-M22 one carry for the whole slot (a settled answer clears every other programme's): "a programme visited again keeps its
 //           own carry"
+//   W101-M1 the automatic re-read's timer drops its current-key check (a superseded key is read again): the two direction cases
+//           of "the automatic re-read is for the key still shown", and the third at its no-stray-read check
+//   W101-M2 the timer skips a superseded key but keeps its retried mark: "a key whose re-read was skipped keeps its one
+//           automatic re-read"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -738,6 +742,71 @@ describe('the carry\'s order: an older read that answers after a newer one moves
     expect(count()).toBe('loading');
     await act(async () => { reads[2]!.resolve(answerOk(listOk({ count: 6, listed: 6 }))); });
     expect(count()).toBe(6);
+  });
+});
+
+/** Waits out an automatic re-read's wait, then answers every read the hook made past the first `made` with `answer`. */
+async function answerStrays(reads: Gate<DocsProgrammeAnswer>[], made: number, answer: DocsProgrammeAnswer): Promise<void> {
+  await tick();
+  await tick();
+  await act(async () => { for (const g of reads.slice(made)) g.resolve(answer); });
+}
+
+describe('the automatic re-read is for the key still shown (build 4, task 4.0: review 5036, H1 and A1)', () => {
+  it('a superseded key\'s re-read that would answer ok: the newer failure\'s Retry shows the loading line, never that list', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => { reads[0]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(failure('git-failed')); });
+    expect(count()).toBe('failed');
+    await answerStrays(reads, 2, answerOk(listOk({ count: 7, listed: 7 })));
+    expect(count()).toBe('failed');
+    const before = reads.length;
+    act(() => { hook.result.current.retry(); });
+    await waitFor(() => expect(reads).toHaveLength(before + 1));
+    expect(count()).toBe('loading');
+    expect(reads).toHaveLength(3);
+  });
+
+  it('a superseded key\'s re-read that would fail: the newer list on screen stays carried under the read that follows', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => { reads[0]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(answerOk(listOk({ count: 5, listed: 5 }))); });
+    expect(count()).toBe(5);
+    await answerStrays(reads, 2, failure('git-failed'));
+    const before = reads.length;
+    hook.rerender({ tk: 't3' });
+    await waitFor(() => expect(reads).toHaveLength(before + 1));
+    expect(count()).toBe(5);
+    expect(reads).toHaveLength(3);
+  });
+
+  it('a key whose re-read was skipped keeps its one automatic re-read: back on it, a Retry that fails the same way is read once more', async () => {
+    const { reads, hook, count } = slot();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => { reads[0]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    hook.rerender({ tk: 't2' });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!.resolve(answerOk()); });
+    await tick();
+    await tick();
+    expect(reads).toHaveLength(2);
+    hook.rerender({ tk: 't1' });
+    expect(count()).toBe('failed');
+    act(() => { hook.result.current.retry(); });
+    await waitFor(() => expect(reads).toHaveLength(3));
+    await act(async () => { reads[2]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    await waitFor(() => expect(reads).toHaveLength(4));
+    await act(async () => { reads[3]!.resolve(failure('docs-busy', { retryAfterMs: 5 })); });
+    await tick();
+    await tick();
+    expect(reads).toHaveLength(4);
+    expect(count()).toBe('failed');
   });
 });
 

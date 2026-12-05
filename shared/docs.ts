@@ -2151,3 +2151,99 @@ export function docTitle(name: string): { title: string; date: string | null } {
   const title = body.replace(/[-_]+/g, ' ').replace(/ {2,}/g, ' ').trim();
   return title === '' ? { title: name, date: null } : { title, date: m === null ? null : m[1]! };
 }
+
+// ---- A programme list entry's rules (W101, design 2026-12-03 sections 5.2, 6.1 and 7) ----------------------------------------
+//
+// One owner for the two decisions both the reader's list (`pwa/src/docs/programmeList.ts`) and the programme card's helper
+// (`programmeKeyDocs`, below) take of one entry: where it opens, and the words it reads as. Each caller still builds its address
+// with `docsPageUrl`. Moved here from the list (D-9378), so the rule has one owner.
+
+/** Where an entry opens: at `ref` (`null`: the default address), or nowhere. Two arms, so "the default address" and "opens
+ *  nothing" never share one null. */
+export type ProgrammeEntryOpens = { readonly opens: true; readonly ref: DocsRefSpec | null } | { readonly opens: false };
+
+/** Where an entry opens, by its `where` word (design 5.2's table), in a view at `viewRef` (`null`: the default view):
+ *  `list-ref` at the view's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address; `branch` at
+ *  `?ref=<branch>`, or, for a name that cannot be a link (`docsBranchAddressable`), at the default address, where wave 88's
+ *  fallback decides at open; `nowhere` opens nothing. */
+export function programmeEntryOpensAt(where: DocsProgrammeWhere, viewRef: DocsRefSpec | null): ProgrammeEntryOpens {
+  switch (where.word) {
+    case 'list-ref': return { opens: true, ref: viewRef };
+    case 'default':
+    case 'unchecked':
+    case 'default-carries':
+    case 'unmeasured': return { opens: true, ref: null };
+    case 'branch':
+      return { opens: true, ref: docsBranchAddressable(where.branch) ? { kind: 'bare', name: where.branch } : null };
+    case 'nowhere': return { opens: false };
+  }
+}
+
+/** An entry's words (design 5.2 and 6.1): the link's text when `titleFrom` is `link`, else the file-name title (`docTitle` of
+ *  the leaf name); the date label is the file name's either way. */
+export function programmeEntryTitle(e: DocsProgrammeEntry): { title: string; date: string | null } {
+  const named = docTitle(e.path.slice(e.path.lastIndexOf('/') + 1));
+  return { title: e.titleFrom === 'link' && e.title !== null ? e.title : named.title, date: named.date };
+}
+
+/** One key document as the programme card receives it (design section 7): its group word, its title, its `where` word and its
+ *  address, which is `null` for an entry that opens nothing (`nowhere`). `section` and `path` are the entry's own identity (the
+ *  card's key, since the address can be null) and `date` is `programmeEntryTitle`'s: three fields beside section 7's four, each
+ *  passed through or taken from the one rule, never computed afresh (D-9379). */
+export interface ProgrammeKeyDoc {
+  readonly section: DocSectionSlug;
+  readonly path: string;
+  readonly group: string;
+  readonly title: string;
+  readonly date: string | null;
+  readonly where: DocsProgrammeWhere;
+  readonly href: string | null;
+}
+
+/** What the programme card receives: every key document with the answer's `count` and `keyFrom` and the See all address, or the
+ *  read's failure, whole. A failure is never an empty list. */
+export type ProgrammeKeyDocs =
+  | {
+    readonly ok: true; readonly keys: readonly ProgrammeKeyDoc[]; readonly count: number; readonly keyFrom: DocsProgrammeKeyFrom;
+    readonly seeAll: string;
+  }
+  | { readonly ok: false; readonly failure: DocsFailureBody };
+
+/**
+ * The programme card's helper (W101, design 2026-12-03 section 7). Pure, and it reads nothing itself: it takes the programme
+ * read's answer as the route sent it, its 200 or its failure body, and decides nothing the read decided.
+ * - Every entry the read marked key, in `keyRank` order across the groups, and no count taken: how many it shows is the card's.
+ *   A ledger or a task note is never key (the read's rule), so no key entry is in the Notes group.
+ * - Each with the group word the read filed it under (the list's own, from `DOC_SECTION_WORDS`), `programmeEntryTitle`'s words,
+ *   its `where` word as sent, and its address in the default view (the view the card asks in, where `where` and `onDefault` say
+ *   the same), built by `docsPageUrl` from `programmeEntryOpensAt`'s answer.
+ * - The answer's `count` and `keyFrom` beside them, and See all: the programme's folder page at the default view.
+ * - A failure body comes back whole as the `ok: false` arm; with `keyFrom` `none` or `unmeasured` the keys are empty and the
+ *   word says why. The card draws its own empty or failed state from either.
+ */
+export function programmeKeyDocs(answer: DocsProgrammeResponse | DocsFailureBody): ProgrammeKeyDocs {
+  if (!answer.ok) return { ok: false, failure: answer };
+  const a = answer.programme;
+  const place = {
+    kind: 'path', project: a.project, dirSlash: false, ref: null, at: null, view: 'effective', frame: 'inline',
+  } as const;
+  const keys: ProgrammeKeyDoc[] = [];
+  const ranks: number[] = [];
+  for (const g of a.groups) {
+    for (const e of g.entries) {
+      if (!e.key) continue;
+      const opens = programmeEntryOpensAt(e.where, null);
+      const href = opens.opens ? docsPageUrl({ ...place, section: e.section, path: e.path, ref: opens.ref }) : null;
+      keys.push({ section: e.section, path: e.path, group: g.group, ...programmeEntryTitle(e), where: e.where, href });
+      ranks.push(e.keyRank ?? Number.MAX_SAFE_INTEGER);
+    }
+  }
+  const order = keys.map((_, i) => i).sort((i, j) => ranks[i]! - ranks[j]! || i - j);
+  return {
+    ok: true,
+    keys: order.map((i) => keys[i]!),
+    count: a.count,
+    keyFrom: a.keyFrom,
+    seeAll: docsPageUrl({ ...place, section: 'programs', path: a.slug, dirSlash: true }),
+  };
+}
