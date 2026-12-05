@@ -11,7 +11,7 @@
 # compaction is an idle one with no turn since), and, for the same hook's main-turn Stop reply report (Overlord W1 chat,
 # PR B), `turn_reply($w; $k)` (the reply of the turn a raw tail window ends in, after the last reported key, `{entryUuid, text}` or nothing) and
 # `reply_report` (its report body, the text cut at a code point), and, for the same hook's child Stop (collaboration G),
-# `turn_end_report($w; $k; $id; $stopAt; $max)` (the turn's word, text and tool counts: `turn_end`, `turn_tools`,
+# `turn_end_report($w; $k; $id; $stopAt; $max; $since)` (the turn's word, text and tool counts: `turn_end`, `turn_tools`,
 # `plumbing_list`). Everything else is a
 # helper. A named jq argument (`--arg u`) is not visible inside a module, so
 # the uuid travels as a parameter.
@@ -578,7 +578,8 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     `no-text` when the turn is found and its non-error assistant rows hold no non-blank text; `text` otherwise, the text joined
 #     as the reply's is and cut by `reply_cut($max)`.
 #   * `entryUuid`, the turn's last non-error assistant row's uuid when it has the 36-character shape, is the hook's next key; it is
-#     not part of the body the door takes.
+#     not part of the body the door takes. On `start-not-in-tail` it is the WINDOW's last such row (`tr_lastkey`, the skip key's
+#     rule), so one unproven start is followed by a keyed turn, never by a run of them (review 5076 follow-up, D-9411).
 #   * THE COUNTS (`turn_tools`): every `tool_use` block of the turn's main-thread assistant rows is `tools` (work) or `plumb`, by the
 #     §6.1 grammar. Only a Bash call can be plumbing (rule 1). Its command is split into segments at `;`, `&&`, `||`, `|`, `|&` and
 #     newlines outside quotes (rule 2, `tt_segs`); a segment's head is its first word after leading `NAME=value` words (rule 3); the
@@ -600,9 +601,14 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     and the client's verb table in both directions (D-9339: a def here, beside its one reader, not a lib file of its own).
 #   * Spelled without `first`, `limit`, `any`, `all`, `IN`, `nth` or `label` (the jq 1.6 rule above): membership is `tt_in`, and
 #     the segment reader is one `reduce` over the command's code points with a one-character look ahead and behind.
-# `turn_end_report($w; $k; $id; $stopAt; $max)` answers two lines (`jq -r`): `<entryUuid|-> <tools|-> <plumb|->`, then the body
-# `{kind: "turn-end", word, text?, truncated?, tools?, plumb?, toolsCut?, stopAt, fromId}` as one JSON line; the hook adds `fromUuid`
-# and `at` at the send. A window with no rows at all is `start-not-in-tail`; an empty window answers the same.
+# `turn_end_report($w; $k; $id; $stopAt; $max; $since)` answers two lines (`jq -r`): `<entryUuid|-> <tools|-> <plumb|->`, then the body
+# `{kind: "turn-end", word, text?, truncated?, tools?, plumb?, toolsCut?, stopAt, sinceAt?, fromId}` as one JSON line; the hook adds
+# `fromUuid` and `at` at the send. A window with no rows at all is `start-not-in-tail`; an empty window answers the same.
+# `$since` is the PREVIOUS Stop's stamp (epoch ms) or null (X5a, D-9411): the turn starts at the arm's key, which ignores `$since`
+# entirely, else at the newest real prompt, and that fallback prompt counts only when it postdates the previous Stop (its stamp's
+# whole second is after `$since`'s; no readable stamp is not proven), else `start-not-in-tail`. A number is also the body's `sinceAt`.
+# X5b (D-9412): a turn found by the KEY with no non-error main-thread assistant row after it is a Stop with nothing new, answered as
+# the head `- - -` and the body `-` (no report); a turn found by a PROMPT with no assistant row after it stays `no-text`.
 # `turn_end_skip_key($w)` answers the uuid of the window's last non-error main-thread assistant row, or `-`: the key the hook keeps
 # when its read of a turn fails or passes its deadline, so the span is recorded as skipped and the next Stop reads only what follows.
 def plumbing_list: {names: ["ccrc-api", "overlord-api"],
@@ -661,21 +667,28 @@ def turn_tools($rows; $p; $l): reduce ($rows[$p + 1:][] | select(.type == "assis
       elif ($c | tt_segs | tt_plumb($l)) then .used += ($c | length) | .plumb += 1
       else .used += ($c | length) | .tools += 1 end)
   | {tools, plumb} + (if .cut then {toolsCut: true} else {} end);
-def turn_end($w; $k; $max):
+def tr_postdates($row; $since): $row.timestamp | type == "string" and length >= 19
+  and ((.[:19] | try (strptime("%Y-%m-%dT%H:%M:%S") | mktime) catch null) as $t | $t != null and $t > ($since / 1000 | floor));
+def tr_lastkey($rows): [$rows[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
+  | if . == [] then null else .[-1] end;
+def turn_end($w; $k; $max; $since):
   tr_rows($w) as $rows
-  | (tr_key($rows; $k; ($rows | length) - 1) // tr_find($rows; ($rows | length) - 1)) as $p
-  | if $p == null then {word: "start-not-in-tail"}
+  | tr_key($rows; $k; ($rows | length) - 1) as $kp
+  | (if $kp != null then $kp else tr_find($rows; ($rows | length) - 1) as $f
+      | if $f == null or ($since | type) != "number" or tr_postdates($rows[$f]; $since) then $f else null end end) as $p
+  | if $p == null then {word: "start-not-in-tail"} + (tr_lastkey($rows) | if . == null then {} else {entryUuid: .} end)
     else [$rows[$p + 1:][] | select(.type == "assistant" and .isApiErrorMessage != true)] as $a
-    | [$a[] | tr_texts[] | select(tr_nonblank)] as $t
+    | if $kp != null and $a == [] then {word: "nothing"} else
+      [$a[] | tr_texts[] | select(tr_nonblank)] as $t
     | (if ($a | length) > 0 and ($a[-1].uuid | tr_isuuid) then {entryUuid: $a[-1].uuid} else {} end)
       + (if $t == [] then {word: "no-text"} else ($t | join("\n\n") | reply_cut($max)) as $x | {word: "text", text: $x.text, truncated: $x.truncated} end)
-      + turn_tools($rows; $p; plumbing_list)
+      + turn_tools($rows; $p; plumbing_list) end
     end;
-def turn_end_report($w; $k; $id; $stopAt; $max):
-  turn_end($w; $k; $max) as $e
-  | "\($e.entryUuid // "-") \($e.tools // "-") \($e.plumb // "-")",
+def turn_end_report($w; $k; $id; $stopAt; $max; $since):
+  turn_end($w; $k; $max; $since) as $e
+  | if $e.word == "nothing" then "- - -", "-" else
+    "\($e.entryUuid // "-") \($e.tools // "-") \($e.plumb // "-")",
     ({kind: "turn-end", word: $e.word} + ($e | with_entries(select(.key == "text" or .key == "truncated" or .key == "tools" or .key == "plumb"
         or .key == "toolsCut")))
-      + {stopAt: $stopAt, fromId: $id} | tojson);
-def turn_end_skip_key($w): [tr_rows($w)[] | select(.type == "assistant" and .isApiErrorMessage != true) | .uuid | select(tr_isuuid)]
-  | if . == [] then "-" else .[-1] end;
+      + {stopAt: $stopAt} + (if ($since | type) == "number" then {sinceAt: $since} else {} end) + {fromId: $id} | tojson) end;
+def turn_end_skip_key($w): tr_lastkey(tr_rows($w)) // "-";
