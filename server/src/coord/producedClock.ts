@@ -1,5 +1,5 @@
 import {
-  isWatchNotice, stallInt, stallR1MarkQuiet, stallReactivatedAt, stallSpan, stallUtc, STALL_REPLY_PREFIX,
+  isWatchNotice, stallFacts, stallInt, stallR1MarkQuiet, stallReactivatedAt, stallSpan, stallUtc, STALL_REPLY_PREFIX,
   type StallFacts, type StallInput, type StallMailRow, type StallRunRow, type StallVerdict, type TurnMark, type stallMarkView,
 } from './stall.js';
 
@@ -45,19 +45,52 @@ export function producedMail(input: StallInput): StallMailRow | null {
   return best;
 }
 
+/** The newest quiet r1 the watch recorded on the subject, live or shadow, whatever its episode key: 0 when none. A reply
+ *  moves the episode key but is no production, so without this floor a worker that answers every check with a plumbing
+ *  `working` reply would draw a new r1 on the next sweep once its last production is older than the back-off (review 5125
+ *  F2). With it, each first check waits one back-off from the one before, as today's clock does from the reply. */
+export function producedLastCheckAt(input: StallInput): number {
+  return input.notices.reduce((max, n) => (n.arm === 'quiet' && n.rung === 1 && n.at > max ? n.at : max), 0);
+}
+
 /** The produced clock's start, or `unmeasured` when the tip, the marker's `producedAt` (an older hook wrote none) or the
- *  dispatch time could not be read. `producedAt: 'none'` is measured and adds no term: the dispatch time then decides. */
+ *  dispatch time could not be read. `producedAt: 'none'` is measured and adds no term: the dispatch time then decides.
+ *  The newest quiet r1 (`producedLastCheckAt`) is a floor, not a production: it only keeps first checks one back-off apart. */
 export function producedStart(input: StallInput, mark: TurnMark, view: MarkView, tip: ProducedTip): number | 'unmeasured' {
   const dispatchedAt = input.subject.primary.dispatchedAt;
   if (tip.kind !== 'seen' || mark.producedAt === undefined || dispatchedAt === null) return 'unmeasured';
   return Math.max(
     dispatchedAt, stallReactivatedAt(input), tip.at, mark.producedAt === 'none' ? 0 : mark.producedAt,
-    producedMail(input)?.at ?? 0, view.interrupted ? (view.stopAt ?? 0) : 0,
+    producedMail(input)?.at ?? 0, view.interrupted ? (view.stopAt ?? 0) : 0, producedLastCheckAt(input),
   );
 }
 
-/** Would the produced clock's ring have been false? Its would-ring line stands on this episode key (the produced clock was
- *  due while today's was not), r1 has not been sent, and the produced clock is no longer due: the worker produced after the
+/** How many episode keys `producedRingKeys` offers at most: the current one and the seven before it. A false ring is looked
+ *  for on every sweep, so the worker's first mail after a would-ring line is normally the newest or the next; the bound only
+ *  caps the archive reads one pass makes. */
+export const PRODUCED_RING_KEYS_MAX = 8;
+
+/** The episode keys a would-ring line may stand on, newest first (review 5125 F1): the current key, then the key the run had
+ *  before each of the worker's own mails on it, newest first, distinct, at most `PRODUCED_RING_KEYS_MAX`. Any mail of the
+ *  worker's moves the key (`stallFacts`' `capKeyMs`), and resuming by mail is the commonest way a worker shows it was not
+ *  stuck, so the line is found by the episode it rang in, never by the key the mail made. */
+export function producedRingKeys(input: StallInput): number[] {
+  const workerId = input.subject.primary.sessionId;
+  const own = input.mail.filter((m) => m.fromId === workerId).sort((a, b) => b.id - a.id);
+  const keys = [stallFacts(input).episodeKeyMs];
+  let mail = input.mail;
+  for (const m of own) {
+    if (keys.length >= PRODUCED_RING_KEYS_MAX) break;
+    mail = mail.filter((x) => x.id !== m.id);
+    const k = stallFacts({ ...input, mail }).episodeKeyMs;
+    if (!keys.includes(k)) keys.push(k);
+  }
+  return keys;
+}
+
+/** Would the produced clock's ring have been false? Its would-ring line stands on the episode key it rang in (the newest of
+ *  `producedRingKeys` that holds one: the produced clock was due while today's was not), r1 has not been sent on that key,
+ *  and the produced clock is no longer due: the worker produced after the
  *  line and before today's r1, so it was not stuck. It needs no stored time, because the produced start only moves forward
  *  and every production before the line was in that pass's reads.
  *  `ringed` is the line's presence (`hasNotice`); `r1Sent` is `rungDoneAt(input, 'quiet', 1, key) !== null`. */
@@ -78,8 +111,9 @@ export function producedWouldRing(today: StallVerdict, produced: StallVerdict): 
 export interface ProducedNotice { readonly title: string; readonly body: string; readonly dedupeKey: string }
 
 /** The two feed lines the shadow row records. `leadMs` is how much sooner the produced clock falls due than today's (today's
- *  quiet start less the produced start). Ids, times and spans only (`stallInt`, `stallUtc`, `stallSpan`): never a command, a
- *  subject or transcript text. */
+ *  quiet start less the produced start), and only the would-ring line names it: on the false-ring pass the produced start
+ *  has already moved past the worker's new production, so that pass cannot measure the lead (review 5125 F9). Ids, times and
+ *  spans only (`stallInt`, `stallUtc`, `stallSpan`): never a command, a subject or transcript text. */
 export function producedNotices(run: StallRunRow, key: number, now: number, leadMs: number):
   { readonly wouldRing: ProducedNotice; readonly falseRing: ProducedNotice } {
   const id = stallInt(run.id);
@@ -93,7 +127,7 @@ export function producedNotices(run: StallRunRow, key: number, now: number, lead
     },
     falseRing: {
       title: `stall: run ${id}'s first check on the produced clock would have been a false ring`,
-      body: `At ${at} the worker of run ${id} (episode ${stallInt(key)}) had produced since the produced clock would have sent r1, and before today's r1 was sent: it was not stuck. The produced clock fell due ${span} sooner than today's.`,
+      body: `At ${at} the worker of run ${id} (episode ${stallInt(key)}) had produced since the produced clock would have sent r1, and before today's r1 was sent: it was not stuck.`,
       dedupeKey: `stall-produced-false:${id}:${stallInt(key)}`,
     },
   };

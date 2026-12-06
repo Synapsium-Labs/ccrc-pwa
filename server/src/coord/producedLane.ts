@@ -21,7 +21,8 @@ import { readBranchTip } from './gitref.js';
 import { laneArmRowViewOf } from './laneArm.js';
 import type { WatcherCoordPort } from './ports.js';
 import {
-  producedConsulted, producedFalseRing, producedNotices, producedStart, producedWouldRing, type ProducedNotice, type ProducedTip,
+  producedConsulted, producedFalseRing, producedNotices, producedRingKeys, producedStart, producedWouldRing, type ProducedNotice,
+  type ProducedTip,
 } from './producedClock.js';
 import {
   rungDoneAt, stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, stallVerdict, type StallInput, type StallVerdict,
@@ -80,13 +81,18 @@ export async function producedPass(
 
   try {
     const run = input.subject.primary;
-    const key = facts.episodeKeyMs;
-    const notices = producedNotices(run, key, now, stallR1QuietFrom(input, facts) - start);
-    if (producedWouldRing(today.verdict, stallVerdict(produced, now))) raise(deps, store, run.id, notices.wouldRing);
-    else if (!store.hasNotice('coord', '', notices.falseRing.dedupeKey) && producedFalseRing({
-      ringed: store.hasNotice('coord', '', notices.wouldRing.dedupeKey), r1Sent: rungDoneAt(input, 'quiet', 1, key) !== null,
-      producedFrom: start, quietMs: stallBackoff(input).quietMs, now,
-    })) raise(deps, store, run.id, notices.falseRing);
+    if (producedWouldRing(today.verdict, stallVerdict(produced, now))) {
+      raise(deps, store, run.id, producedNotices(run, facts.episodeKeyMs, now, stallR1QuietFrom(input, facts) - start).wouldRing);
+    } else {
+      // The line is found by the episode it rang in: a worker's mail since has moved the key (review 5125 F1). The lead is
+      // the would-ring line's alone, so none is measured here.
+      const lines = (k: number): ReturnType<typeof producedNotices> => producedNotices(run, k, now, 0);
+      const rang = producedRingKeys(input).find((k) => store.hasNotice('coord', '', lines(k).wouldRing.dedupeKey));
+      if (rang !== undefined && !store.hasNotice('coord', '', lines(rang).falseRing.dedupeKey) && producedFalseRing({
+        ringed: true, r1Sent: rungDoneAt(input, 'quiet', 1, rang) !== null,
+        producedFrom: start, quietMs: stallBackoff(input).quietMs, now,
+      })) raise(deps, store, run.id, lines(rang).falseRing);
+    }
   } catch (err) {
     // The record is shadow's only output: a failure to write it costs the line, never today's verdict.
     console.warn(`ccrc-server: stall clock: the produced clock's feed line failed (${err instanceof Error ? err.message : String(err)})`);

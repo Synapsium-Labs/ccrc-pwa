@@ -218,6 +218,21 @@ describe('the lane in shadow: today\'s answer, and a feed line where the produce
     expect(producedFeed(r.coord)).toHaveLength(2);
   });
 
+  it('the worker resumes by a mail that is not a stall-check reply: the false-ring line is found by the episode it rang in, once (F1)', async () => {
+    const r = await rig();
+    await sweep(r, PRODUCED_DUE);
+    expect(producedFeed(r.coord)).toHaveLength(1);
+    at(PRODUCED_DUE + 5 * MIN);                                      // the worker's mail moves the episode key
+    r.coord.insertMail({ fromId: WORKER, fromUuid: UUID, toId: 'coordinator', runId: r.runId, kind: 'status', subject: 'progress', body: 'b', artifacts: [] });
+    await sweep(r, PRODUCED_DUE + 6 * MIN);
+    const lines = producedFeed(r.coord);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]!.title).toContain('would have been a false ring');
+    expect(r.coord.hasNotice('coord', '', FALSE_RING(r.runId))).toBe(true);   // keyed on the would-ring line's episode
+    await sweep(r, PRODUCED_DUE + 7 * MIN);
+    expect(producedFeed(r.coord)).toHaveLength(2);
+  });
+
   it('r1 was sent first (today\'s clock came due), then the worker commits: no false-ring line', async () => {
     const r = await rig();
     await sweep(r, PRODUCED_DUE);                                    // the would-ring line
@@ -380,6 +395,53 @@ describe('producedPass live: the timer hold keeps today\'s start (C6)', () => {
     const held = (i: StallInput): string[] => stallCheckMail(i, stallFacts(i), NOW).body.split('\n').filter((l) => l.startsWith('Held by'));
     expect(held(out.input)).toEqual(held(base));
   });
+});
+
+describe('producedPass live: a check answered only by a working reply draws its next r1 one back-off after that check (F2)', () => {
+  // The worker's last production is 20 h old. r1 went out 10 min ago and the worker answered `working` with plumbing only:
+  // the reply moves the episode key, so r1 is not done for the new key, and the reply is no production.
+  const CHECK_AT = NOW - 10 * MIN;
+  const loop = (): StallInput => ({
+    ...input({
+      mail: [
+        mailRow(1, NOW - 20 * H, PWORKER, 'coordinator'),
+        mailRow(2, CHECK_AT, stall.STALL_SENDER, PWORKER, `${STALL_CHECK_PREFIX} run 67 quiet`),
+        mailRow(3, NOW - 9 * MIN, PWORKER, 'coordinator', `${stall.STALL_REPLY_PREFIX} working, still at it`),
+      ],
+      w2: w2of({ mark: markOf({ producedAt: NOW - 20 * H }) }),
+    }),
+    notices: [{ mode: 'live', arm: 'quiet', rung: 1, key: NOW - 20 * H, at: CHECK_AT }],
+  });
+
+  it('no r1 on the next sweep, and r1 again once one back-off has passed since the check', async () => {
+    const p = pure({ live: true });
+    p.seen(NOW - 20 * H);
+    const i = loop();
+    const quietMs = stall.stallBackoff(i).quietMs;
+    const next = await producedPass(p.deps, p.coord, i, ptick(), NOW);
+    expect(next.verdict).toEqual({ act: 'none' });                  // main's code: a quiet r1 here, on every sweep
+    expect(next.input.producedFrom).toBe(CHECK_AT);
+    const later = await producedPass(p.deps, p.coord, i, ptick(), CHECK_AT + quietMs);
+    expect(later.verdict).toMatchObject({ act: 'notify', arm: 'quiet', rung: 1 });
+  });
+});
+
+describe('producedPass: a tip store that throws costs the produced clock, never today\'s verdict (F11)', () => {
+  for (const liveRow of [false, true]) {
+    it(`${liveRow ? 'live' : 'shadow'}: the verdict and the input are today's`, async () => {
+      const p = pure({ live: liveRow });
+      const store: Parameters<typeof producedPass>[1] = {
+        noteRunTip: () => { throw new Error('disk full'); },
+        laneArmSetting: (l) => p.coord.laneArmSetting(l),
+        hasNotice: (...a) => p.coord.hasNotice(...a),
+        recordFeedEvent: (...a) => p.coord.recordFeedEvent(...a),
+      };
+      const i = input();
+      const out = await producedPass(p.deps, store, i, ptick(), NOW);
+      expect(out.verdict).toEqual(stallVerdict(i, NOW));
+      expect(out.input).toBe(i);
+    });
+  }
 });
 
 describe('producedPass reads no tip unless the produced clock is consulted', () => {

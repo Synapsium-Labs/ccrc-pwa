@@ -3,7 +3,8 @@
 // and the two feed notices. Nothing here touches a clock, a file or a store.
 import { describe, it, expect } from 'vitest';
 import {
-  producedConsulted, producedFalseRing, producedMail, producedNotices, producedStart, producedWouldRing, type ProducedTip,
+  PRODUCED_RING_KEYS_MAX, producedConsulted, producedFalseRing, producedMail, producedNotices, producedRingKeys, producedStart,
+  producedWouldRing, type ProducedTip,
 } from '../src/coord/producedClock.js';
 import {
   stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, STALL_CHECK_PREFIX, STALL_REPLY_PREFIX, STALL_SENDER,
@@ -91,6 +92,26 @@ describe('producedStart: what restarts the clock', () => {
       mail(9, STALL_SENDER, COORD, 'progress', NOW - 100 * MIN),
     ] });
     expect(producedMail(i)?.id).toBe(9);
+  });
+  it('the newest quiet r1 floors the start, so a check answered only by a working reply waits one back-off from it (F2)', () => {
+    const checkAt = NOW - 90 * MIN;
+    const i = input({
+      mail: [
+        mail(10, STALL_SENDER, WORKER, `${STALL_CHECK_PREFIX} quiet`, checkAt, 'status'),
+        mail(11, WORKER, COORD, `${STALL_REPLY_PREFIX} working`, NOW - 80 * MIN),
+      ],
+      notices: [
+        { mode: 'live', arm: 'quiet', rung: 1, key: DISPATCHED, at: checkAt - 3 * H },
+        { mode: 'live', arm: 'quiet', rung: 1, key: DISPATCHED + 1, at: checkAt },
+      ],
+    });
+    expect(startOf(i)).toBe(checkAt);
+    // only the quiet arm's first rung is a check of this clock: a later rung or another arm's row floors nothing
+    const other = input({ notices: [
+      { mode: 'live', arm: 'quiet', rung: 2, key: DISPATCHED, at: NOW - 30 * MIN },
+      { mode: 'live', arm: 'coord-ball', rung: 1, key: DISPATCHED, at: NOW - 20 * MIN },
+    ] });
+    expect(startOf(other)).toBe(DISPATCHED);
   });
   it('a fix round restarts at the transition', () => {
     const i = input({ activation: { kind: 'reactivated', at: NOW - 70 * MIN } });
@@ -195,6 +216,22 @@ describe('producedWouldRing: the produced verdict is a quiet r1 and today\'s is 
   });
 });
 
+describe('producedRingKeys: the episodes a would-ring line may stand on (F1)', () => {
+  it('the current key, then the key before each of the worker\'s own mails, newest first, distinct', () => {
+    const i = input({ mail: [
+      mail(10, WORKER, COORD, 'progress', NOW - 3 * H),
+      mail(11, COORD, WORKER, 'nudge', NOW - 2 * H, 'nudge'),
+      mail(12, WORKER, COORD, 'progress', NOW - H),
+    ] });
+    expect(producedRingKeys(i)).toEqual([NOW - H, NOW - 3 * H, DISPATCHED]);
+    expect(producedRingKeys(input())).toEqual([DISPATCHED]);
+  });
+  it('offers at most PRODUCED_RING_KEYS_MAX keys', () => {
+    const many = Array.from({ length: 20 }, (_, n) => mail(100 + n, WORKER, COORD, 'progress', NOW - (20 - n) * MIN));
+    expect(producedRingKeys(input({ mail: many }))).toHaveLength(PRODUCED_RING_KEYS_MAX);
+  });
+});
+
 describe('producedNotices: ids, times and spans only', () => {
   const r = run({ program: 'demo-program' });
   const n = producedNotices(r, 1_800_000_000_000, NOW, 95 * MIN);
@@ -202,13 +239,17 @@ describe('producedNotices: ids, times and spans only', () => {
     expect(n.wouldRing.dedupeKey).toBe('stall-produced:67:1800000000000');
     expect(n.falseRing.dedupeKey).toBe('stall-produced-false:67:1800000000000');
   });
-  it('names the run, a time and a span, and never a subject or a command', () => {
+  it('names the run and a time, and never a subject or a command', () => {
     for (const t of [n.wouldRing, n.falseRing]) {
       expect(t.title).toContain('67');
-      expect(t.body).toContain('1h 35m');
       expect(t.body).toContain('2026-12-05T12:00Z');
       expect(`${t.title} ${t.body}`).not.toMatch(/stall-check|nudge|\$\(|`/);
     }
+  });
+  it('the would-ring line names the lead; the false-ring line names none, because its pass cannot measure it (F9)', () => {
+    expect(n.wouldRing.body).toContain('1h 35m sooner');
+    expect(n.falseRing.body).not.toContain('1h 35m');
+    expect(n.falseRing.body).not.toContain('sooner than today');
   });
   it('the two lines differ', () => {
     expect(n.wouldRing.title).not.toBe(n.falseRing.title);
