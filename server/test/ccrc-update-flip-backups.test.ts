@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, chmodSync, readdirSync, appendFileSync, rmSync, symlinkSync, openSync, closeSync, constants as fsConstants } from 'node:fs';
 import path, { join, dirname } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { scaled } from './timeScale.js';
+import { platformDeadline, scaled } from './timeScale.js';
 import { ccrcSettingsNames } from './ccrcSettingsLine.js';
 import { assertNoRealTool, CONTAINED_TOOLS } from './containedTools.js';
 import { itLinux } from './platformFixtures.js';
@@ -752,7 +752,9 @@ describe('ccrc update and rollback: ~/ccrc-backups is pruned after a completed r
     expect(existsSync(join(home, 'systemd-run-argv')), 'systemd-run was touched — no case here drives --detach').toBe(false);
     expect(readFileSync(join(home, 'tmux-argv'), 'utf8')).toBe(DOCTOR_TMUX_ARGV);
     expect(readFileSync(join(home, 'gh-calls'), 'utf8')).toBe('auth status --hostname github.com\n');
-  }, scaled(60_000));
+    // A Darwin deadline (D-8398), measured: this case ran to its end in 70.1 s on the Mac (macos.yml run 47581060500),
+    // past its 60, and 33.2 s on Linux; it is a real update and a real flip rollback, slow there and never a hang.
+  }, platformDeadline(60_000));
 
   it('P5: no prune on a failed gate (exit 4) — the parent\'s own backup and every planted dir survive', () => {
     const home = freshUpdateBox('ccrc-fx-b-p5-');

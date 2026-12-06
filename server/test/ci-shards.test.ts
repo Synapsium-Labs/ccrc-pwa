@@ -95,7 +95,7 @@ describe('PROFILES', () => {
       linux: { targetMs: 240_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
       linuxFast: { targetMs: 120_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
       macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.6 },
-      macosFull: { targetMs: 900_000, min: 1, max: 12, workers: 2, defaultMs: 5000, scale: 1.6 },
+      macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
       trace: { targetMs: 900_000, min: 1, max: 8, workers: 2, defaultMs: 5000, scale: 6, budgetMs: 2_700_000 },
       traceRebuild: { targetMs: 2_400_000, min: 1, max: 24, workers: 2, defaultMs: 5000, scale: 6 },
     });
@@ -114,12 +114,29 @@ describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-
   const files = Array.from({ length: 1500 }, (_, i) => `server/test/m${String(i).padStart(4, '0')}.test.ts`);
   const durations = Object.fromEntries(files.map((f) => [f, 21_240]));
 
-  it('plans 12 shards, each inside the timeout at the worst measured macOS ratio', () => {
+  it('plans 16 shards, each inside the timeout at the worst measured macOS ratio', () => {
     const plan = planMacosShards(files, durations, null, PROFILES.macosFull);
-    expect(plan).toHaveLength(12);
+    expect(plan).toHaveLength(16);
     const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + durations[f], 0) / s.workers));
     expect(longest * WORST_RATIO + SETUP_MS).toBeLessThan(TIMEOUT_MS);
     expect(plan.flatMap((s) => s.files).sort()).toEqual([...files].sort());
+  });
+
+  // macos.yml run 47581060500 (2026-12-05), the first plan packed by the Mac's own times: its 12 Test steps ran 37.0,
+  // 31.7, 38.8, 36.2, 45.2 (cut at the step's 45), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3 and 34.7 minutes, about 452 in all,
+  // and the longest step ran 1.2 times the mean. Packed by those times, every shard's mean share at that spread must
+  // stay inside the step's 45 minutes: at 12 it does not (the measured cut), at 16 it does.
+  it('the measured macOS suite, packed by its own times, keeps every shard inside the Test step at the measured spread', () => {
+    const STEP_MS = 45 * 60_000;
+    const SPREAD = 1.2;
+    const macFiles = Array.from({ length: 1500 }, (_, i) => `server/test/n${String(i).padStart(4, '0')}.test.ts`);
+    const macos = Object.fromEntries(macFiles.map((f) => [f, (452 * 60_000 * 2) / 1500]));   // 452 wall minutes at 2 workers
+    const plan = planMacosShards(macFiles, null, macos, PROFILES.macosFull);
+    const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers));
+    expect(longest * SPREAD).toBeLessThan(STEP_MS);
+    const at12 = planMacosShards(macFiles, null, macos, { ...PROFILES.macosFull, max: 12 });
+    expect(Math.max(...at12.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers)) * SPREAD)
+      .toBeGreaterThan(STEP_MS);
   });
 });
 
