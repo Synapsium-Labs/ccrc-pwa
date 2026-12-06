@@ -313,6 +313,43 @@ describe('graph settings: _graph_knobs reads them through _ccrc_knob, _gr_knobs 
     }
   });
 
+  // Effortless install wave 2 (plan step 6): the sizing layer's `sized` source word is a measured value like `file`, so the
+  // graph path keeps it, with no warning and no fall back to the default, and the unit renders the sized budget.
+  it('a value only in ~/.ccrc/sized.env keeps its sized word: _gr_knobs reads it, warns nothing, and the unit renders the sized budget', () => {
+    const b = box();
+    writeFileSync(path.join(b.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
+    const lines = raw(b);
+    const word = (key: string): string[] => lines.filter((l) => l[0] === key).map((l) => `${l[2]}|${l[3]}`);
+    expect([word('CCRC_GRAPH_MAX_WORKERS'), word('CCRC_GRAPH_BUDGET')]).toEqual([['2|sized'], ['3|sized']]);
+    for (const mode of ['', 'file'] as const) {
+      const k = gr(b, mode);
+      expect(k.status, k.stderr).toBe(0);
+      expect(k.warn, `mode ${mode || 'sweep'}`).toEqual([]);
+      expect([k.gk['CCRC_GRAPH_MAX_WORKERS'], k.gk['CCRC_GRAPH_BUDGET']], `mode ${mode || 'sweep'}`).toEqual(['2', '3']);
+    }
+    // ccrc.env still wins over the sized file, and the environment over both (outside file mode).
+    writeFileSync(path.join(b.home, '.ccrc', 'ccrc.env'), 'CCRC_GRAPH_BUDGET=6\n');
+    const over = gr({ home: b.home, env: { ...b.env, CCRC_GRAPH_MAX_WORKERS: '5' } });
+    expect([over.gk['CCRC_GRAPH_MAX_WORKERS'], over.gk['CCRC_GRAPH_BUDGET'], over.warn]).toEqual(['5', '6', []]);
+    // A sized value that is not its shape keeps the default and names the sized file, not ccrc.env.
+    const bad = box();
+    writeFileSync(path.join(bad.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_BUDGET=0\n');
+    const badK = gr(bad);
+    expect(badK.warn).toEqual(["CCRC_GRAPH_BUDGET: '0' from ~/.ccrc/sized.env is not a whole number, 1 or more; using 4"]);
+    // The unit: TimeoutStartSec= is BUDGET x (SLOT_WAIT_SECS + BUILD_TIMEOUT) + 600, here the sized budget 3 over the defaults.
+    const b2 = box();
+    writeFileSync(path.join(b2.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
+    const dest = path.join(b2.home, 'unit.out');
+    const template = path.join(REPO, 'deploy', 'systemd', 'ccd-graph-sweep.service');
+    const r = spawnSync('bash', ['-c', '. "$1" || exit 97\n_inst_graph_service "$2" "$3"', 'unit-driver', CCRC, template, dest],
+      { env: { ...b2.env, LC_ALL: 'C' }, encoding: 'utf8', cwd: b2.home, timeout: 60000 });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toMatch(/WARN/);
+    const slot = Number(specDefault(b2.home, 'CCRC_GRAPH_SLOT_WAIT_SECS'));
+    const build = Number(specDefault(b2.home, 'CCRC_GRAPH_BUILD_TIMEOUT'));
+    expect(readFileSync(dest, 'utf8').split('\n').filter((l) => l.startsWith('TimeoutStartSec='))).toEqual([`TimeoutStartSec=${3 * (slot + build) + 600}`]);
+  });
+
   it('with no ccrc.env every key is its spec default and nothing is warned', () => {
     const b = box();
     const k = gr(b);
