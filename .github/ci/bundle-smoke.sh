@@ -112,7 +112,11 @@ p.onData((d) => { out += d; });
 const t = setTimeout(() => { console.error("pty spawn timed out"); process.exit(1); }, 15000);
 p.onExit(() => { clearTimeout(t); if (/ok/.test(out)) process.exit(0); console.error("pty output was: " + JSON.stringify(out)); process.exit(1); });
 '
-(cd "$tree/server" && node -e "$pty_js") || fail "server's node-pty loads but cannot spawn a pty"
+# Both packages spawn, not only the server: each has its own copy of node-pty, and on macOS its spawn-helper must be
+# executable in each copy (the agent's can be missing the bit the server's postinstall sets).
+for pkg in server agent; do
+  (cd "$tree/$pkg" && node -e "$pty_js") || fail "$pkg's node-pty loads but cannot spawn a pty"
+done
 echo "bundle-smoke: stage 3 ok (node-pty loads from server and agent, a pty spawns)"
 
 # --- 4. the server boots on a scratch HOME ---------------------------------------------------------------------

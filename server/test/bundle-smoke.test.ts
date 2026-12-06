@@ -18,6 +18,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { scaled } from './timeScale.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -40,6 +41,8 @@ interface Fixture {
   namePlatform?: string;
   /** node-pty: loads and spawns (default), spawn throws, spawn prints something else, or the call runs npm. */
   pty?: 'ok' | 'throws' | 'wrong-output' | 'runs-npm' | 'runs-all-stubs';
+  /** The agent's own node-pty, when it differs from the server's: it loads, and its spawn behaves as this says. */
+  agentPty?: 'ok' | 'throws' | 'wrong-output';
   /** Leave node-pty out of agent/node_modules. */
   noAgentPty?: boolean;
   /** The server: answers /health 200 (default), answers 500, or exits at once. */
@@ -115,7 +118,8 @@ function buildBundle(f: Fixture = {}): { tarball: string; rec: string } {
   for (const pkg of ['server', 'agent']) {
     if (pkg === 'agent' && f.noAgentPty) continue;
     put(`${pkg}/node_modules/node-pty/package.json`, JSON.stringify({ name: 'node-pty', version: '0.0.0', main: 'index.js' }));
-    put(`${pkg}/node_modules/node-pty/index.js`, FAKE_PTY(f.pty ?? 'ok'));
+    const mode = pkg === 'agent' && f.agentPty !== undefined ? f.agentPty : (f.pty ?? 'ok');
+    put(`${pkg}/node_modules/node-pty/index.js`, FAKE_PTY(mode));
   }
   put('server/dist/server/src/index.js', fakeServer(rec, f.server ?? 'ok'));
   put('agent/dist/agent/src/index.js', fakeAgent(rec, f.agent ?? 'refuses'));
@@ -129,18 +133,25 @@ interface Run { status: number | null; stdout: string; stderr: string; tmp: stri
 
 /** Runs the script on a fake bundle under an explicit env: a fixture HOME, the test's own TMPDIR, the caller's PATH
  *  (the script prepends its stubs) and one CCRC_* variable that `env -i` must keep from the server and the agent. */
-function run(f: Fixture = {}, waits: { health: number; agent: number } = { health: 3, agent: 3 }): Run {
+function run(f: Fixture = {}, waits: { health: number; agent: number } = { health: 3, agent: 3 },
+  spawnTimeoutMs: number = SPAWN_TIMEOUT_MS): Run {
   const { tarball, rec } = buildBundle(f);
   const tmp = mkTmp('ccrc-bundle-smoke-tmp-');
   const home = mkTmp('ccrc-bundle-smoke-home-');
   // A group of its own (#896): a timeout kills the server and agent the script started, not only the script.
   const r = spawnSyncGroup(BASH, [SMOKE, tarball], {
-    encoding: 'utf8', timeout: 60_000, cwd: home,
+    encoding: 'utf8', timeout: spawnTimeoutMs, cwd: home,
     env: {
       PATH: process.env.PATH ?? '', HOME: home, TMPDIR: tmp, CCRC_LEAK_PROBE: 'leaked',
       BUNDLE_SMOKE_HEALTH_WAIT_S: String(waits.health), BUNDLE_SMOKE_AGENT_WAIT_S: String(waits.agent),
     },
   });
+  // A hang is named here, with what the script had printed, rather than left to vitest's own per-test limit (M8).
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    const tail = (s: string | null): string => (s ?? '').split('\n').slice(-20).join('\n');
+    throw new Error(`the bundle smoke script timed out after ${spawnTimeoutMs} ms and its process group was killed.\n`
+      + `--- stdout (last 20 lines) ---\n${tail(r.stdout)}\n--- stderr (last 20 lines) ---\n${tail(r.stderr)}`);
+  }
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, tmp, rec };
 }
 
@@ -148,7 +159,13 @@ const recorded = <T = Record<string, string>>(rec: string, file: string): T =>
   JSON.parse(readFileSync(join(rec, file), 'utf8')) as T;
 interface Seeded { rosterIdentical: boolean; tokenShape: boolean; tokenMode: string | null }
 
-describe.skipIf(SKIP)('.github/ci/bundle-smoke.sh on a fake bundle', () => {
+// The spawn's own timeout sits below the case limit, so a hung script is reported by `run` as a bundle smoke timeout
+// that names the script, and never as vitest's anonymous "Test timed out" (M8). The suite's default per-test limit
+// (20 s on Linux) is below the spawn timeout, so the cases that run the script carry a limit of their own.
+const SPAWN_TIMEOUT_MS = scaled(60_000);
+const CASE_TIMEOUT_MS = scaled(120_000);
+
+describe.skipIf(SKIP)('.github/ci/bundle-smoke.sh on a fake bundle', { timeout: CASE_TIMEOUT_MS }, () => {
   it('a sound bundle passes every stage and prints its platform', () => {
     const r = run();
     expect(r.stderr).toBe('');
@@ -218,6 +235,23 @@ describe.skipIf(SKIP)('.github/ci/bundle-smoke.sh on a fake bundle', () => {
     expect(r.stderr).toContain("server's node-pty loads but cannot spawn a pty");
   });
 
+  it('an agent whose node-pty loads but cannot spawn fails at stage 3, naming the agent and not the server (R3)', () => {
+    // The server's pty works, so only the agent's own spawn can tell (a Mac bundle's agent can lack the helper's
+    // execute bit while the server's has it).
+    const r = run({ pty: 'ok', agentPty: 'throws' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("agent's node-pty loads but cannot spawn a pty");
+    expect(r.stderr).not.toContain("server's node-pty loads but cannot spawn a pty");
+    expect(r.stdout).not.toContain('stage 3 ok');
+  });
+
+  it('a server whose node-pty cannot spawn is named as the server, with the agent\'s working', () => {
+    const r = run({ pty: 'throws', agentPty: 'ok' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("server's node-pty loads but cannot spawn a pty");
+    expect(r.stderr).not.toContain("agent's node-pty loads but cannot spawn a pty");
+  });
+
   it('a pty that spawns but prints something else fails at stage 3', () => {
     const r = run({ pty: 'wrong-output' });
     expect(r.status).toBe(1);
@@ -282,6 +316,18 @@ describe.skipIf(SKIP)('.github/ci/bundle-smoke.sh on a fake bundle', () => {
     expect(Number(server.CCRC_PORT)).toBeGreaterThan(0);
     // The stubs are first on the PATH the server and the agent get, so a bundle's own `npm` call cannot reach npm.
     expect(server.PATH.split(':')[0]).toMatch(/\/bundle-smoke\.[^/]+\/stubs$/);
+  });
+
+  it('a script that outlasts its spawn timeout is reported as a bundle smoke timeout, with its output so far (M8)', () => {
+    // The server answers /health 500 and the script is told to wait 30 s, so a 4 s spawn timeout cuts it short.
+    let message = '';
+    try {
+      run({ server: 'health-500' }, { health: 30, agent: 3 }, 4_000);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('the bundle smoke script timed out after 4000 ms');
+    expect(message).toContain('bundle-smoke: stage 3 ok');
   });
 
   it('the script removes its scratch directory at exit, pass or fail', () => {
