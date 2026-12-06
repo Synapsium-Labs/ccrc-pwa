@@ -1,0 +1,109 @@
+// Effortless install wave 10, task 1: the first-run reader (L3), `GET /api/setup` (L4) on the real server over a fixture
+// HOME, armed and dark, and the census that the route has no box-token lane.
+import { afterEach, describe, expect, it } from 'vitest';
+import path from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { FastifyInstance } from 'fastify';
+import { buildServer } from '../src/server.js';
+import { readFirstRunFacts, type FirstRunPorts } from '../src/setup/firstRunRead.js';
+import { hashLine, type ScryptParams } from '../src/auth/secret.js';
+import { testDeps } from './helpers.js';
+import { recorder } from './idGateFixture.js';
+import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+import type { MeasuredRead } from '../src/io.js';
+
+let app: FastifyInstance | undefined;
+afterEach(async () => {
+  if (app) await app.close();
+  app = undefined;
+  removeTmpFixtures();
+});
+
+const ports = (readSetup: () => Promise<MeasuredRead>, over: Partial<FirstRunPorts> = {}): FirstRunPorts => ({
+  readSetup, projectCount: async () => 0, fleetSessions: () => 0, anyStart: () => false, signInArmed: false, ...over,
+});
+const ok = (content: string) => async (): Promise<MeasuredRead> => ({ ok: true, content });
+
+describe('readFirstRunFacts', () => {
+  it('an absent file is absent; an unreadable one is unreadable', async () => {
+    expect((await readFirstRunFacts(ports(async () => ({ ok: false, reason: 'absent' })))).setup).toEqual({ kind: 'absent' });
+    expect((await readFirstRunFacts(ports(async () => ({ ok: false, reason: 'unreadable' })))).setup).toEqual({ kind: 'unreadable' });
+  });
+
+  it.each([
+    ['not json', { kind: 'unreadable' }],
+    ['[1]', { kind: 'unreadable' }],
+    ['null', { kind: 'unreadable' }],
+    ['{"version":1,"claude":null}', { kind: 'read', claude: null }],
+    ['{"version":1}', { kind: 'read', claude: null }],
+    ['{"claude":{"state":"already","at":1}}', { kind: 'read', claude: 'already' }],
+    ['{"claude":{"at":1}}', { kind: 'unreadable' }],
+    ['{"claude":7}', { kind: 'unreadable' }],
+  ] as const)('record %s', async (text, setup) => {
+    expect((await readFirstRunFacts(ports(ok(text)))).setup).toEqual(setup);
+  });
+
+  it('a throwing project count is unmeasured', async () => {
+    const facts = await readFirstRunFacts(ports(ok('{}'), { projectCount: async () => { throw new Error('boom'); } }));
+    expect(facts.projects).toBe('unmeasured');
+  });
+
+  it('the other ports pass through', async () => {
+    const facts = await readFirstRunFacts(ports(ok('{}'), { projectCount: async () => 3, fleetSessions: () => 'unmeasured', anyStart: () => true, signInArmed: true }));
+    expect(facts).toMatchObject({ projects: 3, fleetSessions: 'unmeasured', anyStart: true, signInArmed: true });
+  });
+});
+
+const PASS = 'correct horse battery staple';
+const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
+
+async function server(armed: boolean, record?: string): Promise<FastifyInstance> {
+  const home = mkTmp('ccrc-setup-route-');
+  mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+  if (record !== undefined) writeFileSync(path.join(home, '.ccrc', 'setup.json'), record);
+  if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
+  const base = testDeps(home, recorder().run);
+  const a = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed } });
+  await a.ready();
+  app = a;
+  return a;
+}
+
+describe('GET /api/setup on the real server', () => {
+  it('dark, with the record written: claude done, nothing ever ran', async () => {
+    const a = await server(false, '{"version":1,"claude":{"state":"already","at":1},"github":null,"project":null,"session":null}');
+    const res = await a.inject({ method: 'GET', url: '/api/setup' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ claude: 'done', everRan: false, signInArmed: false, claudeCommand: 'overlord setup --claude' });
+  });
+
+  it('dark, with no record: claude open', async () => {
+    const a = await server(false);
+    expect((await a.inject({ method: 'GET', url: '/api/setup' })).json()).toMatchObject({ claude: 'open' });
+  });
+
+  it('armed: 401 with no session, 200 with one', async () => {
+    const a = await server(true);
+    const no = await a.inject({ method: 'GET', url: '/api/setup' });
+    expect([no.statusCode, (no.json() as { error?: string }).error]).toEqual([401, 'unauthenticated']);
+    const login = await a.inject({ method: 'POST', url: '/api/auth/login', payload: { passphrase: PASS } });
+    expect(login.statusCode, login.body).toBe(204);
+    const sc = login.headers['set-cookie'];
+    const line = Array.isArray(sc) ? sc[0]! : String(sc);
+    const res = await a.inject({ method: 'GET', url: '/api/setup', headers: { cookie: line.slice(0, line.indexOf(';')) } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ signInArmed: true });
+  });
+});
+
+describe('no box-token lane', () => {
+  const root = path.resolve(__dirname, '..', '..');
+  const TOKEN = /requireMailToken|checkMailToken|MAIL_TOKEN_HEADER|x-ccrc-mail-token/;
+  it('the route file names no box-token function, and the gate has no EXEMPT row for it', () => {
+    expect(readFileSync(path.join(root, 'server/src/setup/routes.ts'), 'utf8')).not.toMatch(TOKEN);
+    expect(readFileSync(path.join(root, 'server/src/auth/gate.ts'), 'utf8')).not.toContain('GET /api/setup');
+  });
+  it('control: the pattern sees a planted call', () => {
+    expect('requireMailToken(req, reply);').toMatch(TOKEN);
+  });
+});
