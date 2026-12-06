@@ -371,7 +371,12 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
       expect(out).toMatch(/^usage: bash install\.sh \[--role <role>\] — build this checkout and run 'ccrc install' \(checkout mode, single box, localhost\)$/m);
       expect(out).toMatch(/^ {7}curl -fsSL <install\.sh URL> \| bash -s -- \[--yes\] \[--role <role>\]$/m);
       expect(out).toMatch(/^ {9}release mode: survey this machine, print the plan, ask once, then fetch and verify a release/m);
-      for (const flag of ['--yes', '--release [tag]', '--role <role>']) expect(out).toMatch(new RegExp(`^  ${flag.replace(/[[\]]/g, '\\$&')} +\\S`, 'm'));
+      // A plain-text match, so the flag needs no escaping: a line that starts with two spaces and the flag, then spaces,
+      // then a word. The split is on the line ends a multiline ^ uses.
+      const lines = out.split(/[\n\r\p{Zl}\p{Zp}]/u);
+      for (const flag of ['--yes', '--release [tag]', '--role <role>']) {
+        expect(lines.some((l) => l.startsWith(`  ${flag}`) && /^ +\S/.test(l.slice(2 + flag.length))), `${flag} in:\n${out}`).toBe(true);
+      }
       expect(out).not.toMatch(/survey:/);
     }
   });

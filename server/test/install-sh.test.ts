@@ -194,8 +194,8 @@ describe('install.sh: the node floor, before anything is built', () => {
     plantLowNode(home, '1.0.0');
     const r = runInstallSh(root, [], home, fixtureBin(home));
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(
-      new RegExp(`^install\\.sh: node 1\\.0\\.0 is below the required ${REAL_FLOOR.replace(/\./g, '\\.')}$`, 'm'));
+    // A whole line, matched as plain text, so the floor needs no escaping; the split is on the line ends a multiline ^ uses.
+    expect(r.stderr.split(/[\n\r\p{Zl}\p{Zp}]/u)).toContain(`install.sh: node 1.0.0 is below the required ${REAL_FLOOR}`);
     expect(existsSync(join(home, 'npm-argv')), 'npm ran before the refusal').toBe(false);
   });
 
