@@ -35,6 +35,8 @@ export const RESEARCH_CALLERS: readonly string[] = [
   'server/src/operatorModel/store.ts', 'server/src/responses/lane.ts',
   // PR 4 (the fetcher): the lane's one egress, `FETCH_EGRESS` below. Built, not composed: PR 5's fetch door composes it (D-9479).
   'server/src/coord/researchFetcher.ts', 'server/src/coord/researchResolver.ts', 'server/src/coord/researchFetchChild.ts',
+  // PR 4 (Task 8): the server's own facts, read through the resolver port it is handed; no network module of its own.
+  'server/src/coord/researchOwnFacts.ts',
 ];
 /** The research lane's one egress (PR 4): the fetcher adapter, its resolver and its child. Each may reach the network; nothing in
  *  `server/src` outside this set imports one of them, but an importer `FETCH_EGRESS_IMPORTERS` names for it. */

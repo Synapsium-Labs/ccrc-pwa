@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
   HISTORY_REQUEST_CASES, MASK_ROW_CASES, REGISTERED_SPELLING_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES,
-  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, FETCHER_CASES, type FetcherModule, type HopModule, type MaskRowModule, type RegisteredSpellingModule,
+  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, FETCHER_CASES, type FetcherModule, type HopModule,
+  FACTS_CASES, OWN_CASES, BOX_NAMES_CASES, type FactsModule, type OwnModule, type BoxNamesModule, type MaskRowModule, type RegisteredSpellingModule,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
@@ -442,6 +443,39 @@ const FETCHER_SET = setOver<FetcherModule>(FETCHER, FETCHER_CASES, [
   { id: 'RA-FETCHER-11 a throw passed to the caller', old: 'walk().catch(() => failed(\'child-failed\'))', new: 'walk()' },
 ]);
 
+// W2r PR 4, Task 8: the fleet names the server now measures, its own facts, and the ready field's one reader.
+const FACTS = 'server/src/coord/researchFacts.ts';
+const FACTS_SET = setOver<FactsModule>(FACTS, FACTS_CASES, [
+  { id: 'RA-FACTS-1 an unmeasured repo cell read as none', ...drop("      if (cell.state === 'unmeasured') throw new Error('a project repository unmeasured');") },
+  { id: 'RA-FACTS-2 a listed project with no cell read as none', ...drop("    if (unseen.size > 0) throw new Error('a listed project with no repository cell');") },
+  { id: 'RA-FACTS-3 no cells yet read as none', old: 'const repos = s.repos();', new: 'const repos = s.repos() ?? new Map();' },
+  { id: 'RA-FACTS-4 the remote owner left out', old: "add('remote-owner', parts[0]); ", new: '' },
+  { id: 'RA-FACTS-5 the fleet box unmeasured read as none', old: "    if (box === 'unmeasured') throw new Error('the fleet box names unmeasured');\n", new: "    if (box === 'unmeasured') return out;\n" },
+  { id: 'RA-FACTS-6 the agent\'s field absent read as an empty list', old: "return read?.kind === 'names' ? read.names : 'unmeasured';", new: "return read?.kind === 'names' ? read.names : { host: '', addresses: [] };" },
+  { id: 'RA-FACTS-7 the fleet box\'s host left out', old: "    if (box !== 'none') add('host', box.host);\n", new: '' },
+]);
+
+const OWN = 'server/src/coord/researchOwnFacts.ts';
+const OWN_SET = setOver<OwnModule>(OWN, OWN_CASES, [
+  { id: 'RA-OWN-1 one failed own source dropped instead of unmeasured', old: "if (answer === 'failed') return 'unmeasured';", new: "if (answer === 'failed') continue;" },
+  { id: 'RA-OWN-2 the fleet box\'s addresses left out', old: "...(box === 'none' ? [] : box.addresses), ", new: '' },
+  { id: 'RA-OWN-3 the console\'s resolved addresses left out', old: ', ...resolved];', new: '];' },
+  { id: 'RA-OWN-4 a console that does not parse read as none', old: "if (consoleHosts === 'unmeasured') return 'unmeasured';", new: "if (consoleHosts === 'unmeasured') return { addresses: [...server.addresses], names: [server.host] };" },
+  { id: 'RA-OWN-5 the fleet box unmeasured read as none', old: "if (box === 'unmeasured') return 'unmeasured';", new: "if (box === 'unmeasured') return { addresses: [...server.addresses], names: [server.host] };" },
+  { id: 'RA-OWN-6 a throw answers an empty list', old: "  } catch {\n    return 'unmeasured';", new: "  } catch {\n    return { addresses: [], names: [] };" },
+  { id: 'RA-OWN-7 the fleet box\'s host left out of the names', old: ", ...(box === 'none' ? [] : [box.host])]", new: ']' },
+]);
+
+const PROTOCOL = 'shared/agent-protocol.ts';
+const BOX_NAMES_SET = setOver<BoxNamesModule>(PROTOCOL, BOX_NAMES_CASES, [
+  { id: 'RA-BOX-1 an absent field read as an empty list', old: "  if (raw === undefined) return { kind: 'absent' };\n  if (raw === 'unmeasured') return { kind: 'unmeasured' };\n  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'malformed' };",
+    new: "  if (raw === undefined) return { kind: 'names', names: { host: '', addresses: [] } };\n  if (raw === 'unmeasured') return { kind: 'unmeasured' };\n  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'malformed' };" },
+  { id: 'RA-BOX-2 an address off the grammar skipped', old: '!BOX_ADDRESS.test(a)) return { kind: \'malformed\' };', new: '!BOX_ADDRESS.test(a)) continue;' },
+  { id: 'RA-BOX-3 an unknown key kept', ...drop("  if (Object.keys(r).some((k) => k !== 'host' && k !== 'addresses')) return { kind: 'malformed' };") },
+  { id: 'RA-BOX-4 no bound on the address count', old: 'r.addresses.length > BOX_NAMES_BOUNDS.addresses', new: 'false' },
+  { id: 'RA-BOX-5 a blank host read', old: "r.host.trim() === '' || ", new: '' },
+]);
+
 // The child's `hop` runs in this process here, against loopback servers (`researchChildCases.ts`). Its process boundary, the
 // empty environment, is the adapter's spawn, measured by hand (the note's mutation table): a copy of the adapter cannot find
 // the child file beside it.
@@ -491,6 +525,9 @@ export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${HOP}#fetchHopVerdict`]: HOP_SET as MutantSet<never>,
   [`${FETCHER}#researchFetcher`]: FETCHER_SET as MutantSet<never>,
   [`${CHILD}#hop`]: CHILD_SET as MutantSet<never>,
+  [`${FACTS}#fleetNamesOf`]: FACTS_SET as MutantSet<never>,
+  [`${OWN}#researchOwnOf`]: OWN_SET as MutantSet<never>,
+  [`${PROTOCOL}#readReadyBoxNames`]: BOX_NAMES_SET as MutantSet<never>,
   [`${MASK}#fingerprintRow`]: MASK_ROW_SET as MutantSet<never>,
   'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,

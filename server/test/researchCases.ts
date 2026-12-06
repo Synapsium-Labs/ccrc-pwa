@@ -14,6 +14,9 @@ import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
 import type * as ResearchFetchHop from '../src/coord/researchFetchHop.js';
 import type * as ResearchFetcher from '../src/coord/researchFetcher.js';
+import type * as ResearchFacts from '../src/coord/researchFacts.js';
+import type * as ResearchOwnFacts from '../src/coord/researchOwnFacts.js';
+import type * as AgentProtocol from '../../shared/agent-protocol.js';
 import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
 import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
@@ -936,6 +939,116 @@ export const FETCHER_CASES: { name: string; run: (m: FetcherModule) => Promise<v
       for (const url of ['https://docs.example.org/', 'https://user:pw@docs.example.org/']) await fetcherRig(m, { answers: [PAGE_ANSWER] }).fetcher.fetch(url);
       expect(spies.map((s) => s.calls())).toEqual([0, 0, 0, 0, 0]);
     } finally { for (const s of spies) s.restore(); }
+  } },
+];
+
+// ── W2r PR 4, Task 8: the fleet names the server now measures, its own facts, and the ready field's reader (RA-FACTS) ────────
+
+export type FactsModule = Pick<typeof ResearchFacts, 'fleetNamesOf' | 'fleetBoxNamesOf'>;
+export type OwnModule = Pick<typeof ResearchOwnFacts, 'researchOwnOf'>;
+export type BoxNamesModule = Pick<typeof AgentProtocol, 'readReadyBoxNames'>;
+
+const BOX = { host: 'box-east', addresses: [ip(93, 184, 216, 51)] };
+export const FACT_SOURCES: Parameters<FactsModule['fleetNamesOf']>[0] = {
+  listing: () => ({ sessions: [{
+    id: 'lane-a-project-a', wrapper: 'lane-a', home: '/home/operatorx/.lane-a', project: 'project-a', workdir: '/home/operatorx/work/project-a',
+    workspace: null, branch: null,
+  }] }),
+  programmes: () => [], accounts: () => [],
+  own: () => ({ host: 'box-west', user: 'svcuser', home: '/home/svcuser' }),
+  console: () => ({ origin: null, rpId: null }),
+  repos: () => new Map([['project-a', { state: 'named', slug: 'acmecorp/widgetry' }]]),
+  fleetBox: () => BOX,
+};
+const fleetKinds = (f: ReturnType<FactsModule['fleetNamesOf']>, kind: string): string[] | 'unmeasured' =>
+  (f === 'unmeasured' ? f : f.filter((n) => n.kind === kind).map((n) => n.name));
+
+export const FACTS_CASES: { name: string; run: (m: FactsModule) => void }[] = [
+  { name: 'fleetNamesOf: a named cell gives its owner and repository, the fleet box its host', run: (m) => {
+    const f = m.fleetNamesOf(FACT_SOURCES);
+    expect(fleetKinds(f, 'remote-owner')).toEqual(['acmecorp']);
+    expect(fleetKinds(f, 'remote-repository')).toEqual(['widgetry']);
+    expect(fleetKinds(f, 'host')).toEqual(['box-west', 'box-east']);
+  } },
+  { name: 'fleetNamesOf: an unmeasured cell, a listed project with no cell or no cells at all is unmeasured', run: (m) => {
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-a', { state: 'unmeasured' }]]) })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-z', { state: 'absent' }]]) })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => null })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, listing: () => ({ sessions: [] }), repos: () => null })).toBe('unmeasured');
+    const absent = m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-a', { state: 'absent' }]]) });
+    expect(fleetKinds(absent, 'remote-owner')).toEqual([]);
+  } },
+  { name: 'fleetNamesOf: the fleet box unmeasured is the whole list unmeasured; none adds nothing', run: (m) => {
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, fleetBox: () => 'unmeasured' })).toBe('unmeasured');
+    expect(fleetKinds(m.fleetNamesOf({ ...FACT_SOURCES, fleetBox: () => 'none' }), 'host')).toEqual(['box-west']);
+  } },
+  { name: 'fleetBoxNamesOf: local is none; remote reads names, and anything else is unmeasured, never an empty list', run: (m) => {
+    expect(m.fleetBoxNamesOf('local', { boxNames: { kind: 'names', names: BOX } })).toBe('none');
+    expect(m.fleetBoxNamesOf('remote', { boxNames: { kind: 'names', names: BOX } })).toEqual(BOX);
+    for (const boxNames of [undefined, { kind: 'absent' }, { kind: 'malformed' }, { kind: 'unmeasured' }] as const) {
+      expect(m.fleetBoxNamesOf('remote', { boxNames }), String(boxNames?.kind)).toBe('unmeasured');
+    }
+  } },
+];
+
+/** The own facts over stub sources: the resolver answers from `names`, counting each ask. */
+export function ownRig(over: Partial<Parameters<OwnModule['researchOwnOf']>[0]> = {}, names: Record<string, readonly string[] | 'failed'> = {}) {
+  const asked: string[] = [];
+  const sources = {
+    server: () => ({ host: 'box-west', addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50)] }),
+    fleetBox: () => BOX as ReturnType<Parameters<OwnModule['researchOwnOf']>[0]['fleetBox']>,
+    console: () => ({ origin: 'https://console-a.example.net', rpId: 'example.net' }),
+    resolver: { lookup: async (host: string) => { asked.push(host); return names[host] ?? [ip(93, 184, 216, 60)]; } },
+    ...over,
+  };
+  return { sources, asked };
+}
+
+export const OWN_CASES: { name: string; run: (m: OwnModule) => Promise<void> }[] = [
+  { name: 'researchOwnOf: the server\'s, the fleet box\'s and the console\'s addresses, and their names', run: async (m) => {
+    const r = ownRig({}, { 'console-a.example.net': [ip(93, 184, 216, 61)], 'example.net': [ip(93, 184, 216, 62), OWN_V6] });
+    expect(await m.researchOwnOf(r.sources)).toEqual({
+      addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50), ip(93, 184, 216, 51), ip(93, 184, 216, 61), ip(93, 184, 216, 62), OWN_V6],
+      names: ['console-a.example.net', 'example.net', 'box-west', 'box-east'],
+    });
+    expect(r.asked).toEqual(['console-a.example.net', 'example.net']);
+  } },
+  { name: 'researchOwnOf: local mode adds nothing of a fleet box; a console never exposed asks no resolver', run: async (m) => {
+    const r = ownRig({ fleetBox: () => 'none', console: () => ({ origin: null, rpId: null }) });
+    expect(await m.researchOwnOf(r.sources)).toEqual({ addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50)], names: ['box-west'] });
+    expect(r.asked).toEqual([]);
+  } },
+  { name: 'researchOwnOf: any source that fails is the whole answer unmeasured, never a partial list', run: async (m) => {
+    const failing: Partial<Parameters<OwnModule['researchOwnOf']>[0]>[] = [
+      { server: () => { throw new Error('no interface list'); } },
+      { fleetBox: () => 'unmeasured' },
+      { console: () => ({ origin: 'not a url', rpId: null }) },
+      { console: () => { throw new Error('config unreadable'); } },
+      { resolver: { lookup: () => Promise.reject(new Error('a resolver that breaks its contract')) } },
+    ];
+    for (const over of failing) expect(await m.researchOwnOf(ownRig(over).sources)).toBe('unmeasured');
+    for (const name of ['console-a.example.net', 'example.net']) {
+      expect(await m.researchOwnOf(ownRig({}, { [name]: 'failed' }).sources), name).toBe('unmeasured');
+    }
+  } },
+];
+
+const BOX_ADDR = ip(93, 184, 216, 51);
+export const BOX_NAMES_CASES: { name: string; run: (m: BoxNamesModule) => void }[] = [
+  { name: 'readReadyBoxNames: names read whole; absent, unmeasured and malformed kept apart', run: (m) => {
+    expect(m.readReadyBoxNames({ host: 'box-east', addresses: [BOX_ADDR, OWN_V6] })).toEqual({ kind: 'names', names: { host: 'box-east', addresses: [BOX_ADDR, OWN_V6] } });
+    expect(m.readReadyBoxNames({ host: 'box-east', addresses: [] })).toEqual({ kind: 'names', names: { host: 'box-east', addresses: [] } });
+    expect(m.readReadyBoxNames(undefined)).toEqual({ kind: 'absent' });
+    expect(m.readReadyBoxNames('unmeasured')).toEqual({ kind: 'unmeasured' });
+  } },
+  { name: 'readReadyBoxNames: anything off the grammar is malformed, never a partial list', run: (m) => {
+    for (const raw of [null, 'x', [], 3, { host: '', addresses: [] }, { host: ' ', addresses: [] }, { host: 'box-east' },
+      { host: 'box-east', addresses: 'x' }, { host: 'box-east', addresses: [BOX_ADDR, 'not an address'] }, { host: 'box-east', addresses: [BOX_ADDR, ''] },
+      { host: 'box-east', addresses: [7] }, { host: 'box-east', addresses: [], extra: 1 }, { host: 'h'.repeat(254), addresses: [] },
+      { host: 'box-east', addresses: ['1'.repeat(46)] }, { host: 'box-east', addresses: Array.from({ length: 257 }, () => BOX_ADDR) }]) {
+      expect(m.readReadyBoxNames(raw), JSON.stringify(raw)?.slice(0, 60)).toEqual({ kind: 'malformed' });
+    }
+    expect(m.readReadyBoxNames({ host: 'h'.repeat(253), addresses: Array.from({ length: 256 }, () => '1'.repeat(45)) }).kind).toBe('names');
   } },
 ];
 

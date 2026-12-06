@@ -35,6 +35,7 @@ import { CoordStore } from '../src/coord/store.js';
 import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operatorModel/db.js';
 import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/store.js';
 import type { DesignationRead } from '../../shared/overlord-designation.js';
+import type { FleetSession, ProjectRepoWire } from '../../shared/api.js';
 import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
 import { OVERLORD_RESEARCH_LANE } from '../../shared/lane-arm.js';
 import { EGRESS_THROTTLE } from '../../shared/research.js';
@@ -115,6 +116,9 @@ interface RigOpts {
   /** What the operator save answers (`ingestSecret`); `not-one-run` unless a case measures otherwise. */
   operatorStorageAnswer?: 'masked' | 'not-one-run';
   storageLookups?: Pick<ShadowAskFacts, 'maskText' | 'registeredSpans'>;
+  /** The composed watcher's listed sessions and repo cells (W2r PR 4); none of either unless a case names them. */
+  sessions?: readonly Record<string, unknown>[];
+  repos?: readonly [string, ProjectRepoWire][];
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
   const { gen, key } = fresh();
@@ -147,8 +151,10 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
     const gateFactory = vi.spyOn(gateModule, 'overlordGateRun').mockReturnValue(gate);
     try {
       const base = testDeps(mkTmp('ccrc-research-server-'));
-      const watcher: Pick<FleetWatcher, 'currentFleetListing' | 'stop' | 'serverCapsSettled'> = {
-        currentFleetListing: () => ({ sessions: [], listedAt: NOW }),
+      const watcher: Pick<FleetWatcher, 'currentFleetListing' | 'currentProjectRepos' | 'stop' | 'serverCapsSettled'> = {
+        currentFleetListing: () => ({ sessions: [...(o.sessions ?? [])] as unknown as FleetSession[], listedAt: NOW }),
+        // W2r PR 4: the repo cells the research facts read for each listed project's remote (D-9353).
+        currentProjectRepos: () => new Map(o.repos ?? []),
         stop: () => {},
         serverCapsSettled: async () => {},
       };
@@ -726,6 +732,18 @@ describe('the shadow ask through the server composition', () => {
     const r = await rig({ composed: true });
     expect((await ask(r, { ...QUESTION, ask: 'What did fixture-harbour publish?' })).statusCode).toBe(200);
     expect(JSON.parse(String(r.questions()[0]?.verdicts))).toMatchObject({ refused: 'fleet-name' });
+  });
+
+  it('reads each listed project\'s remote through the watcher handed to buildServer (W2r PR 4)', async () => {
+    const session = { id: 'lane-a-project-a', wrapper: 'lane-a', home: '/home/operatorx/.lane-a', project: 'project-a',
+      workdir: '/home/operatorx/work/project-a', workspace: null, branch: null };
+    const named = await rig({ composed: true, sessions: [session], repos: [['project-a', { state: 'named', slug: 'acmecorp/widgetry' }]] });
+    expect((await ask(named, { ...QUESTION, ask: 'Who maintains widgetry these days?' })).statusCode).toBe(200);
+    expect(JSON.parse(String(named.questions()[0]?.verdicts))).toMatchObject({ refused: 'fleet-name' });
+    // A listed project the watcher has no cell for leaves the fleet names unmeasured, so even a plain ask refuses.
+    const unmeasured = await rig({ composed: true, sessions: [session] });
+    expect((await ask(unmeasured)).statusCode).toBe(200);
+    expect(JSON.parse(String(unmeasured.questions()[0]?.verdicts))).toMatchObject({ refused: 'fleet-names-unmeasured' });
   });
 
   it('records a seeded ask without calling the address-half decider', async () => {

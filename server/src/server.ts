@@ -176,7 +176,7 @@ import { readTurnMarkMeasured } from './turnmark.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from './coord/overlordGateStore.js';
 import { CONTINUITY_LANE, KIT_GATEWAY_LANE, OVERLORD_RESEARCH_LANE, laneArmGate } from '../../shared/lane-arm.js';
 import { registerOverlordResearchRoutes } from './coord/overlordResearchRoutes.js';
-import { researchFactsOf, serverResearchSourcesOf } from './coord/researchFacts.js';
+import { fleetBoxNamesOf, researchFactsOf, serverResearchSourcesOf } from './coord/researchFacts.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
 import { generationsOf } from './continuity/continuityStore.js';
@@ -2778,7 +2778,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     now: () => deps.time.clock.wall() });
   // The research ask door (Overlord W2r PR 3, C93, C95): a box-token lane behind the gate above, in shadow: each question is
   // checked, recorded with its line through the one runner, and nothing leaves. The facts are read per ask from this server's
-  // own reads: the watcher's fleet listing, the runs' programmes, the roster, the console's origin and the private-name list.
+  // own reads: the watcher's fleet listing and repo cells, the runs' programmes, the roster, the console's origin, the fleet box's
+  // names from its agent's ready (W2r PR 4) and the private-name list.
   registerOverlordResearchRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, store: deps.operatorModel,
     laneArm: () => deps.coord?.laneArmSetting(OVERLORD_RESEARCH_LANE) ?? { kind: 'absent' },
     facts: () => {
@@ -2787,6 +2788,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
         nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir),
         maskText: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
+        repos: () => watcher?.currentProjectRepos() ?? null,
+        fleetBox: () => fleetBoxNamesOf(deps.cfg.fleetMode, deps.fleetState),
       });
       return { question: researchFactsOf(sources), maskText: sources.maskText,
         registeredSpans: (deps.masker ?? SHAPE_ONLY_MASKER).researchSubstringSpans() };
