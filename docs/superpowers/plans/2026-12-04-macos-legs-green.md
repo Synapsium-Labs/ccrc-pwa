@@ -118,6 +118,10 @@ The heaviest files on the Mac:
   onto its caller's run, where ci.yml's `times-build` downloads `times-*`, so the daily run's Linux durations would
   have folded in the Mac's. The uploads are `macos-times-<shard>`, merged as `testtimes-macos`, and a ci-pipeline case
   pins that `times-build`'s pattern cannot match them.
+- **D-9458 (2026-12-06)** — the test box updater's lock copy. `deploy/testbox/bin/box-update` held the update lock on a
+  descriptor its children inherit, so a call still running when the updater was ended kept the lock held. Wave 343 adds
+  an exit arm that withdraws the drain request and then unlocks the open file with `flock -u`, which every copy shares;
+  the row and its red-first case are in `docs/superpowers/programs/overlord/w343-macos-legs-i.md`.
 
 ## Tasks
 
