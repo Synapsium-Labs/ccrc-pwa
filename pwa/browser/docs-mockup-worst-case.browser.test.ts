@@ -5,10 +5,14 @@
 //
 // Two blocks:
 //   the worst case, built            always: the page `worst-case-page.mjs` writes is built through the real planner and builder
-//                                    with a full seed, answers ok with no row skipped or failed, is at most the cap before any
-//                                    padding (so the cap's terms are enough), and pads to the cap exactly; its plain form, built
-//                                    with a `none` opening, fits the cap a reverted LIB-2 leaves (review 5052's F5).
-//   the measurement                  only under `CCRC_MEASURE=1` (`measurement.ts#MEASURE`), so CI never times it: the base
+//                                    with a full seed. While the cap carries the listed files' and the seed's terms (`GROWN`), it
+//                                    answers ok with no row skipped or failed, is at most the cap before any padding (so the
+//                                    cap's terms are enough), and pads to the cap exactly. At the cap LIB-2 left after LIB.8's
+//                                    miss (D-9485), it answers ok, cut: nothing failed, and a use the cap cannot hold is
+//                                    `skipped:over-budget`. Its plain form, built with a `none` opening, fits the reverted cap
+//                                    either way (review 5052's F5).
+//   the measurement                  only under `CCRC_MEASURE=1` (`measurement.ts#MEASURE`) and while `GROWN`, so CI never times
+//                                    it and a reverted cap is never timed again (a miss is never re-run): the base
 //                                    (today's worst case, the plain form padded to `MOCKUP_PAGE_SRCDOC_CHARS`, no seed) five
 //                                    opens, then the worst case padded to `MOCKUP_MAX_SRCDOC_CHARS` five opens, each timed from
 //                                    setting `srcdoc` to the frame's `load`, beside the page's own clock. One WORST-CASE-MEASURE
@@ -115,6 +119,12 @@ function padTo(page: string, to: number): { readonly page: string; readonly fill
 
 const median = (xs: readonly number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
+/** The cap LIB-2 leaves when LIB.8 misses (review 5052's F5): the page part, the helper with its element and the longer meta. */
+const REVERTED = MOCKUP_PAGE_SRCDOC_CHARS + MEMORY_HELPER_CHARS + '<script></script>'.length
+  + metaFor(mockupCspWithThree([])).length - metaFor(MOCKUP_CSP).length;
+/** Whether the cap carries the listed files' and the seed's terms (LIB.7's grown cap) or is the reverted one. */
+const GROWN = MOCKUP_MAX_SRCDOC_CHARS > REVERTED;
+
 let worst: Built;
 let plain: Built;
 
@@ -138,7 +148,7 @@ describe('the worst case, built through the real planner and builder (LIB.8)', (
     expect(SEED.values.reduce((n, [k, v]) => n + enc.encode(k).byteLength + enc.encode(v).byteLength, 0)).toBe(PAGE_MEMORY_MAX_PAGE_BYTES);
   });
 
-  it('answers ok with every listed file written and every asset inlined, and is at most the cap before any padding', () => {
+  it.runIf(GROWN)('answers ok with every listed file written and every asset inlined, and is at most the cap before any padding', () => {
     const listed = WORST_CASE_CLASSIC_ADDRESSES.length + WORST_CASE_MODULE_ADDRESSES.length;
     expect(worst.verdicts.filter((v) => v === 'listed')).toHaveLength(listed);
     expect(worst.verdicts.filter((v) => v === 'inline')).toHaveLength(MOCKUP_MAX_ASSETS);
@@ -151,16 +161,28 @@ describe('the worst case, built through the real planner and builder (LIB.8)', (
     process.stdout.write(`WORST-CASE-BUILT ${JSON.stringify({ built: worst.page.length, cap: MOCKUP_MAX_SRCDOC_CHARS, filler: padded.filler })}\n`);
   });
 
+  it.runIf(!GROWN)('at the cap LIB-2 left after LIB.8\'s miss, answers ok, cut: nothing failed, and what the cap cannot hold is skipped over budget (D-9485)', () => {
+    expect(MOCKUP_MAX_SRCDOC_CHARS).toBe(REVERTED);
+    const listed = WORST_CASE_CLASSIC_ADDRESSES.length + WORST_CASE_MODULE_ADDRESSES.length;
+    expect(worst.verdicts).toHaveLength(listed + MOCKUP_MAX_ASSETS);
+    // Nothing failed, was refused or went missing: each use is written (listed, inline) or cut (skipped over budget).
+    expect(worst.verdicts.filter((v) => !['listed', 'inline', 'skipped:over-budget'].includes(v))).toEqual([]);
+    expect(worst.verdicts.filter((v) => v === 'skipped:over-budget').length).toBeGreaterThan(0);
+    expect(worst.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+    const count = (v: string): number => worst.verdicts.filter((x) => x === v).length;
+    process.stdout.write(`WORST-CASE-CUT ${JSON.stringify({
+      built: worst.page.length, cap: MOCKUP_MAX_SRCDOC_CHARS, listed: count('listed'), inline: count('inline'), skipped: count('skipped:over-budget'),
+    })}\n`);
+  });
+
   it('its plain form, with a none opening, fits the cap a reverted LIB-2 leaves (review 5052\'s F5)', () => {
     expect(plain.verdicts.filter((v) => v === 'inline')).toHaveLength(MOCKUP_MAX_ASSETS);
     expect(plain.verdicts).toHaveLength(MOCKUP_MAX_ASSETS);
-    const reverted = MOCKUP_PAGE_SRCDOC_CHARS + MEMORY_HELPER_CHARS + '<script></script>'.length
-      + metaFor(mockupCspWithThree([])).length - metaFor(MOCKUP_CSP).length;
-    expect(plain.page.length).toBeLessThanOrEqual(reverted);
+    expect(plain.page.length).toBeLessThanOrEqual(REVERTED);
   });
 });
 
-describe.runIf(MEASURE)('the measurement: the worst case within its render budget (CCRC_MEASURE=1)', () => {
+describe.runIf(MEASURE && GROWN)('the measurement: the worst case within its render budget (CCRC_MEASURE=1)', () => {
   let browser: Browser;
   let origins: Origins;
   const BUILT = new Map<string, string>();

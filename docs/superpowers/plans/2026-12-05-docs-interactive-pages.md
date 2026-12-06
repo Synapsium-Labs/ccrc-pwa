@@ -1898,7 +1898,11 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   upper bound (D3's text is 3 characters shorter than its bytes). The builder's term is 7 686 219 characters against the
   formula's 7 685 271: 948 more (the rewrite 80, the three.js map names at the sites 203, Mermaid's front module, map
   name at its site and second entry 651, the map element 48, less the classic tags 34; per file in LIB-2's note,
-  `docs/superpowers/programs/native-docs-reader/lib2-render-budget.md`).
+  `docs/superpowers/programs/native-docs-reader/lib2-render-budget.md`). None of this is on `main`: LIB.8 measured the
+  heaviest page this term admits over its budget (a median of 4 831 ms against 2 000), so LIB-2 took the listed-files
+  term, the seed's term and the `rewriteGrowth` field out again in its revert commit, and the cap went back to its page
+  part, the helper with its element (D-9486) and the meta's correction. The terms commit keeps them in the branch's
+  history for the wave that measures again; the note names both commits.
 - **D-9486** (LIB-2, wave 110; measured through the real builder, the coordinator's ruling of 2026-12-06) — Task LIB.7's
   helper term, `MEMORY_HELPER_CHARS`, and the "cap terms" formula that adds it. Instead: the builder charges the helper's
   text and its own script element's tags (`'<script></script>'.length`, 17), so the term is `MEMORY_HELPER_CHARS` plus
