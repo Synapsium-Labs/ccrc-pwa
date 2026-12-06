@@ -672,7 +672,8 @@ describe('the rejection table is total, in both directions', () => {
 
   // The research deciders' words (Overlord W2r PR 2, review 4893 A3): admitted only where they are spelled, in the research
   // files. The same word quoted in any other coordination file needs a guard of its own.
-  const RESEARCH_FILES = ['researchFetchTarget.ts', 'researchQuestion.ts', 'researchRecord.ts', 'researchNames.ts', 'registrableDomain.ts'];
+  const RESEARCH_FILES = ['researchFetchTarget.ts', 'researchQuestion.ts', 'researchRecord.ts', 'researchNames.ts', 'registrableDomain.ts',
+    'researchFacts.ts', 'researchFetchHop.ts', 'researchFetcher.ts', 'researchFetchChild.ts'];
   const isResearchWordHere = (tok: string, elsewhere: string): boolean => isResearchWord(tok) && !elsewhere.includes(`'${tok}'`);
 
   it('CONTROL (W2r PR 2, A3): a research word is admitted only while no other coordination file quotes it', () => {
@@ -773,6 +774,10 @@ describe('the rejection table is total, in both directions', () => {
       ...Object.keys(BUILD_CAPTURE_NOT_SENT_MAP),
       'x-ccrc-mail-token',   // coord/token.ts's header name
       'content-type',        // coord/decisionModelHttp.ts's request header name (Overlord W2 decision model A)
+      'accept-encoding',     // coord/researchFetchChild.ts's request header name (Overlord W2r PR 4)
+      'content-encoding',    // coord/researchFetchChild.ts's response header name (Overlord W2r PR 4)
+      'user-agent',          // coord/researchFetchChild.ts's request header name (Overlord W2r PR 4)
+      'x-gzip',              // coord/researchFetchChild.ts's encoding token, read as gzip (Overlord W2r PR 4)
       'not-configured',      // the generic "no store wired" answer, shared with push/notifyLog
       // D-2545 — the READ-FAILURE family, and the same family as
       // `not-configured` directly above: a fact about THIS BOX, not about the

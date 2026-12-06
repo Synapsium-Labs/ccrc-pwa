@@ -124,3 +124,8 @@ Three rows measured by hand, because the runner loads a copy away from the file 
   load.
 - `server/test/researchChildCases.ts` was written before its claim (9905) was taken; it was claimed minutes later, before any
   other session could need it.
+- **The first fast run, on `a1c0fabda3`, was red on two tests, both mine**, which the pre-push sweep did not run: the mail
+  routes' code-word scan (the four new research modules were not in its research files list, and the child's four header
+  names were not in its not-a-code list) and the fleet client's whole-object pin of `FleetState`'s keys (it did not name
+  `boxNames`). Both are fixed in the second push: the pin names the field, and the scan's two lists gain the four files and
+  the four names (a packet to that file's holder, answered yes).
