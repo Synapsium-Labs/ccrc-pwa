@@ -71,6 +71,24 @@ Phone: compact header → conversation → overview handle → composer
 | Programme navigation | Carry the same typography and selection treatment into the approved programme-first layout. Do not add a competing reorg or repeat status facts for decoration. |
 | Settings, queue and overlays | Apply the same control and spacing rules through the existing primitives. Preserve the Debug separation, existing empty/loading/error meanings, and nested overlay focus. |
 
+### 3.1 Pilot round 2: fix what is visibly wrong (approved 2026-12-03)
+
+The operator found too little visible improvement in the first round, which only quietened the header doors, the
+metadata size and the card's headings. Round 2 stays on the session screen and fixes what a person can see is wrong or
+wasted in the round 1 pictures. It may change layout and density; it still changes no colour token, font, brand
+primitive or motion. Three parallel waves, each with its own before/after fixture pictures:
+
+| Wave | Surface | Change |
+|---|---|---|
+| R2-A | Sidebar | A session row's status line ("working · ctx 95% · stalled 3h") stays on one line, cut with an ellipsis, never wrapping under or over its neighbours. The dispatch mode chooser drawn as a raw browser select becomes the design system's own control. The rail's top (session count, runs, New project, the mode chooser, the working and idle counts) sits on one or two lines instead of five. |
+| R2-B | Conversation | Prose gets a reading edge: about 72 to 80 characters a line, centred or left-aligned consistently with the header; code blocks, diffs, tables and tool output keep the full pane width. A stretch of tool activity with one call draws one row, not three nested levels; a stretch with several calls keeps its header and one row per call, with no middle level for a group of one. The one-disclosure-per-stretch rule, the fold, the stable keys and the scroll anchoring stay. |
+| R2-C | Header | The session title is one line, cut with an ellipsis, the whole title on hover and to a screen reader. The PR door is removed from the header and the ⋯ menu completely (operator, 2026-12-03: nobody opens a PR by hand); the card's PR section still shows the PR's state. The ⋯ menu's removal waits on the operator (item 897). |
+
+> **R2-B desktop amendment (2026-12-05, D-9445):** On desktop, restore the chat-reading design's wider assistant prose caps: 90ch in Refined and 100ch in Instrument, bounded by the available pane. The narrower reading edge remains on smaller layouts. The alignment, tool disclosure, user bubbles and attachment limits do not change. This amends only the prose width above.
+
+The overview card's own steer of the same day (remove Routing, fold the Lane meter into Session, goals with completion,
+History as a timeline) is in section 2.8 of the session overview card's design and runs as that card's waves.
+
 ## 4. Acceptance
 
 UI UX Pro Max's [quick reference](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/main/.claude/skills/ui-ux-pro-max/references/quick-reference.md) supplies the order: accessibility, interaction, layout stability, and consistency before decorative choices. Use the existing React design system. No new fonts, styles framework, runtime package, or external request for design data.
@@ -86,6 +104,8 @@ UI UX Pro Max's [quick reference](https://github.com/nextlevelbuilder/ui-ux-pro-
 
 - The operator requested overall UI polish alongside the Overlord rebrand, using UI UX Pro Max.
 - The approved brand and the existing overview and programme-navigation rulings remain the sources of truth.
+- Round 1 (the session-screen pilot) merged; the operator found its change too small to see (2026-12-03).
+- Round 2, section 3.1, approved (item 896, 2026-12-03), to take the same day's chat steers into account.
 
 ### Waiting on you
 

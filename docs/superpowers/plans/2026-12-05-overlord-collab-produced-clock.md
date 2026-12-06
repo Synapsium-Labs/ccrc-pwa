@@ -89,7 +89,7 @@ folded in below; each fix names its finding (C1 to C14, M1 to M4), and the build
 | `ccd/lib/transcript.jq` | X2: `tt_segs` heredoc, here-string, `#`, pipe and substitution state; `tt_plumb` feeder and assignment rules; the header comment's "open forms" paragraph rewritten (C1) | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
 | `server/test/ccd-transcript-turn-reply.test.ts` | the six forms X2 now settles as plumbing move out of "every form … counts as work" (C1) | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
 | `ccd/session-hook.sh` | X6: `TURN_MARK_PROGRAM` states and carries `producedAt`; `_hook_turn_mark` passes the child flag | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
-| `server/src/coord/schema.ts` | migration 164 (provisional): `run_tip_seen` and the `stall-produced` seed row | **claim 9512, ccrc-pwa-linear-hier-auto-rollout** |
+| `server/src/coord/schema.ts` | migration 166 (at the land-sync after #4357): `run_tip_seen` and the `stall-produced` seed row | **claim 9512, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/coord-db.test.ts` | the migration count | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/limit-samples-store.test.ts` | its rewind drops `run_tip_seen`; its `COORD_SCHEMA_VERSION - 36` becomes `- 37` (C13) | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/run-close-switch.test.ts` | its rewind drops `run_tip_seen` (C13) | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
@@ -138,6 +138,8 @@ first, I claim the file and edit it directly. The four history gate-code files a
 **Migration slot: 164, provisional.** Measured on main at c042a06ad0 (#4276), which holds 163 entries, so this entry is
 the 164th. The coordinator ruled (call 3693) to push at 164 and land after #4357 (work state, slot 164) and #4232: at that
 land-sync this entry renumbers to 165, or past whatever then stands before it, on the coordinator's word.
+**At that land-sync (call 3838) it took 166:** #4357 landed as 3b793a9179, and main then held 165 entries, #4434's
+activity indexes at 164 and the work state at 165.
 It is built to move by one edit: the migration is one entry at the end of the list, its SQL in one
 named constant, and every test counts from `COORD_SCHEMA_VERSION`, so a merge that puts #4276's entry first needs only the
 list order resolved.
@@ -406,14 +408,14 @@ L0 only; `stall.ts` imports nothing of it, so there is no cycle (C7). Test `serv
 absent `producedAt` read as `none`; the inbound mail term added back; the interrupted term dropped; the `dispatchedAt`
 term dropped; the gate ignoring the ball; the false ring without `r1Sent`.
 
-### Task 5: The tip row and the lane row (migration 164, provisional)
+### Task 5: The tip row and the lane row (migration 166, renumbered from 164 at the land-sync)
 
 **Files:** `server/src/coord/runTipStore.ts` (new), `server/test/run-tip-store.test.ts` (new),
 `server/test/stall-produced-lane-arm.test.ts` (new); by peer packet `server/src/coord/schema.ts`, `shared/lane-arm.ts`,
 `server/test/lane-arm-route.test.ts`, `server/test/coord-db.test.ts` and the five fixtures of C13.
 
 **Interfaces:**
-- Migration 164 (provisional): `CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL)` and
+- Migration 166 (164 when built): `CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL)` and
   `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('stall-produced', 'shadow', 0)`, one entry,
   its SQL in one named constant (**Migration slot**).
 - `runTipStore.ts` (L3, C5), in `limitSamplesStore.ts`'s idiom, each function taking `coord.db` (the port's `db`):

@@ -82,7 +82,8 @@ export const PAGE_MEMORY_KEPT_BATCH_MAX_BYTES =
 export const PAGE_MEMORY_MAX_KEPT_BYTES = 2 + PAGE_MEMORY_RECENT_BATCHES * PAGE_MEMORY_KEPT_BATCH_MAX_BYTES + (PAGE_MEMORY_RECENT_BATCHES - 1);
 
 /** A batch's digest: its place and its changes, as one canonical text, hashed. The id is left out (it is what is compared
- *  against), and the epoch is too: a clear empties the kept answers, so every kept answer is of the row's own epoch. */
+ *  against), and the epoch is too: a clear empties the kept answers, and a batch refused for its epoch is not kept (step 1,
+ *  review 5105's F2; D-9457), so every kept answer is of the row's own epoch. */
 export function batchDigest(batch: PageMemoryBatch): string {
   const p = batch.place;
   const place = p.kind === 'default' ? [p.kind, p.servedRef, p.servedVia] : p.kind === 'branch' ? [p.kind, p.servedAt ?? null] : [p.kind];
@@ -106,9 +107,15 @@ function codeOfStored(r: unknown): string | null {
   return r.ok === false && typeof r.why === 'string' && (PAGE_MEMORY_WHY as readonly string[]).includes(r.why) ? KEPT_WHY[r.why as PageMemoryWhy] : null;
 }
 
+/** What `keptOf` answers for a first-build kept answer that no retry can reach: it is left out of the list (review 5105's F1). */
+const UNREACHABLE = 'unreachable';
+
 /** One stored kept answer: this build's shape, or the first build's `{id, answer}` (whose keys are dropped here, so the next
- *  write of the row stores this shape), or null for anything else. */
-function keptOf(e: unknown): PageMemoryRecentBatch | null {
+ *  write of the row stores this shape), or `UNREACHABLE` for a first-build answer of more results than a batch may hold, or
+ *  null for anything else. The first build had no batch cap; read as letters, such an answer would be written back over the
+ *  column's bound and the row would no longer read. A retry of it has more changes than `parseBatch` admits, so it never
+ *  reaches step 2, and leaving it out changes no answer (D-9456). */
+function keptOf(e: unknown): PageMemoryRecentBatch | typeof UNREACHABLE | null {
   if (!isRecord(e) || !batchIdOk(e.id)) return null;
   const id = e.id as string;
   if ('codes' in e) {
@@ -121,6 +128,7 @@ function keptOf(e: unknown): PageMemoryRecentBatch | null {
   if (!hasKeys(e, ['id', 'answer']) || !isRecord(e.answer)) return null;
   const a = e.answer;
   if (!isCount(a.revision) || !isCount(a.prev) || !Array.isArray(a.results)) return null;
+  if (a.results.length > PAGE_MEMORY_MAX_CHANGES) return UNREACHABLE;
   const codes: string[] = [];
   for (const r of a.results as readonly unknown[]) {
     const c = codeOfStored(r);
@@ -130,16 +138,16 @@ function keptOf(e: unknown): PageMemoryRecentBatch | null {
   return keptRow(id, null, a.revision, a.prev, codes.join(''));
 }
 
-/** What a row's stored `recentBatches`, parsed from its JSON text, means: the kept answers, or null when any part of it is
- *  not a kept answer of either shape. The store throws on null: an unreadable list read as "nothing remembered" would let a
- *  retried batch be applied twice (design §6.3 step 2). */
+/** What a row's stored `recentBatches`, parsed from its JSON text, means: the kept answers, less any first-build answer no
+ *  retry can reach, or null when any part of it is not a kept answer of either shape. The store throws on null: an unreadable
+ *  list read as "nothing remembered" would let a retried batch be applied twice (design §6.3 step 2). */
 export function readRecentBatches(parsed: unknown): PageMemoryRecentBatch[] | null {
   if (!Array.isArray(parsed)) return null;
   const out: PageMemoryRecentBatch[] = [];
   for (const e of parsed as readonly unknown[]) {
     const k = keptOf(e);
     if (k === null) return null;
-    out.push(k);
+    if (k !== UNREACHABLE) out.push(k);
   }
   return out;
 }
@@ -195,7 +203,8 @@ export interface PageMemorySet {
  *    and `savedAt` moves only then; a missing row is created only then, at revision 0 and epoch 0, before the batch raises
  *    it); `anchor` and `defaultRef` are the values to record on a row that has none (null: record nothing); and
  *    `recentBatches` is the row's whole new list, this batch's answer appended and only the newest
- *    `PAGE_MEMORY_RECENT_BATCHES` kept. The store writes `recentBatches` only on a row that exists after the batch. */
+ *    `PAGE_MEMORY_RECENT_BATCHES` kept; for a batch refused for its epoch (step 1), the row's list as it was, since that
+ *    refusal is not recorded (D-9457). The store writes `recentBatches` only on a row that exists after the batch. */
 export type BatchVerdict =
   | { readonly kind: 'retried'; readonly answer: PageMemoryAnswer }
   | { readonly kind: 'reused'; readonly detail: string }
@@ -330,13 +339,19 @@ export function verdictOfBatch(
   const digest = batchDigest(batch);
   const secretKey = batch.changes.map((c) => looksSecret(c.key));
   /** An answer in which nothing lands: every key `why`, except a secret-looking key's keyless row. */
-  const refuseAll = (why: PageMemoryWhy): BatchVerdict => {
-    const refused = batch.changes.map((c, i): PageMemoryResult => (secretKey[i] ? KEYLESS : { key: c.key, ok: false, why }));
-    return recorded(page, batch.id, digest, { ok: true, revision, prev: revision, results: refused }, { removals: [], sets: [], anchor: null, defaultRef: null });
-  };
+  const refuseAll = (why: PageMemoryWhy): PageMemoryAnswer => ({
+    ok: true, revision, prev: revision,
+    results: batch.changes.map((c, i): PageMemoryResult => (secretKey[i] ? KEYLESS : { key: c.key, ok: false, why })),
+  });
+  const nothingLands = { removals: [], sets: [], anchor: null, defaultRef: null } as const;
 
-  // 1. Epoch: a batch of another epoch is refused whole (a page with no row has epoch 0).
-  if (batch.epoch !== (page?.epoch ?? 0)) return refuseAll('cleared-elsewhere');
+  // 1. Epoch: a batch of another epoch is refused whole (a page with no row has epoch 0), and is not recorded: the row's
+  //    kept answers are left as they are, so the same stale send, repeated, changes nothing about the page and is refused the
+  //    same way again, and its id never makes the same body sent at the row's epoch read as a retry (review 5105's F2;
+  //    design §6.3, amended 2026-12-06; D-9457).
+  if (batch.epoch !== (page?.epoch ?? 0)) {
+    return { kind: 'apply', answer: refuseAll('cleared-elsewhere'), ...nothingLands, landed: false, recentBatches: page?.recentBatches ?? [] };
+  }
 
   // 2. Retried: an id the row remembers, with the same body, is answered as it was, rebuilt from the kept answer in the
   //    batch's order, and nothing is applied or recorded. The same id with another body is `reused`, the client's fault. A
@@ -348,7 +363,7 @@ export function verdictOfBatch(
   }
 
   // 3. Place: a batch served from a place the row does not hold is refused whole.
-  if (placeVerdict(view, page, batch.place) === 'no-memory-here') return refuseAll('no-memory-here');
+  if (placeVerdict(view, page, batch.place) === 'no-memory-here') return recorded(page, batch.id, digest, refuseAll('no-memory-here'), nothingLands);
 
   // 4. Seen: a key whose stored revision (0 for absent) is not the one the batch saw is refused; the others go on.
   const results: (PageMemoryResult | null)[] = batch.changes.map((c, i): PageMemoryResult | null => {

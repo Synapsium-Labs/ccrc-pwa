@@ -56,6 +56,8 @@ export const TREE_FILES = [
   // D-7298: the `ccrc test` wrapper, which doctor's closing `test-slice` check asks for the slice and
   // the queue (`$CCRC_HERE/ccrc-test --status`). A real tree has it: `_inst_tree` rsyncs `ccd/` whole.
   'ccd/ccrc-test',
+  // `ccrc setup`'s body (wave 9): `ccrc` execs it from beside itself. A real tree has it: `ccd/` is rsynced whole.
+  'ccd/ccrc-setup',
   // D-7354, D-7360: the graph resolver, which `ccrc install`/`update` (the sweep units' renderers and the store's
   // creation) and `ccrc uninstall` (the marked store) source from beside ccrc. A real tree has it: `ccd/` is rsynced whole.
   'ccd/graph-resolve',
@@ -119,6 +121,10 @@ export const TREE_FILES = [
   // The Anthropic arm's pure rules (model-class Anthropic arm A2): `deploy/models-op.mjs` imports them at load too.
   'shared/model-aliases.mjs',
   'shared/model-suggest.mjs',
+  // The sizing op (effortless install wave 2): `_inst_sizing` runs `deploy/sizing-op.mjs write` from the placed tree,
+  // and the op imports the decider at load, so a tree without either fails the step for a fixture reason.
+  'deploy/sizing-op.mjs',
+  'shared/sizing.mjs',
   // The roster SEED `_inst_roster` places on a box that has none. The
   // realistic "the operator already has a roster" fixture is no repo file any
   // more — the shipped five-account migration roster left the tree with the

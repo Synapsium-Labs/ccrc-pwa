@@ -869,6 +869,9 @@ describe('one bash reader of ~/.ccrc/build.json', () => {
       '4) printf \'build:     unreadable (%s is not a regular file)\\n\' "$BOX_STAMP_FILE" ;;',
       '5) printf \'build:     unreadable (jq is not on PATH, so %s cannot be parsed)\\n\' "$BOX_STAMP_FILE" ;;',
       '*) printf \'build:     unreadable (%s does not parse as a build stamp)\\n\' "$BOX_STAMP_FILE" ;;',
+      // Effortless install wave 2: `cmd_install` decides INST_FRESH once from the record, the stamp and the tree — an
+      // existence test, not a parse.
+      'for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do',
       // W6 Task 2: `_ver_keep_state` copies the stamp into the version
       // directory it describes — a reader, through one local.
       'local from_stamp="$BOX_STAMP_FILE"',
@@ -993,6 +996,11 @@ describe('one bash spelling of ~/.ccrc/installed', () => {
       // unsigned/verified marker, so `cmd_version` reads both lines in one
       // redirect rather than the record's first line alone.
       '{ IFS= read -r rec || rec=""; IFS= read -r prov || prov=""; } < "$BOX_INSTALLED_FILE"',
+      // #4395: `_inst_cleanup_arms` arms the cleanup lanes only on a FIRST install. The record is half its measure; an
+      // update clears it before its staged install, so the non-empty registry is what keeps an update from arming.
+      'if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name \'[!.]*\' -print -quit 2>/dev/null)" ]; then',
+      // Effortless install wave 2: `cmd_install` decides INST_FRESH once; the record is one of its three signs.
+      'for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do',
       // W6 Task 2: `_ver_keep_state` copies the record into the version
       // directory it describes, as that version's completeness mark.
       'local from_record="$BOX_INSTALLED_FILE"',

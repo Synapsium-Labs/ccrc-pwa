@@ -324,8 +324,9 @@ describe('mail: G\'s three reports through the real door write no mail, delivery
 // ---------------------------------------------------------------------------------------------------------------------------
 // No lane row: G arms nothing (§8: each later PR brings its own Shadow lanes row).
 // ---------------------------------------------------------------------------------------------------------------------------
+// Section 3 brings its own row, `work-state` (D-9393), seeded shadow: it is the one such row so far, named here.
 describe('no lane row', () => {
-  it('no Shadow lanes row names a deny, a loop, a turn end or the work state', () => {
-    expect(LANE_ARM_LANES.filter((l) => /deny|loop|turn-end|work-state|collab/.test(l))).toEqual([]);
+  it('no Shadow lanes row names a deny, a loop or a turn end; the work state\'s is section 3\'s own', () => {
+    expect(LANE_ARM_LANES.filter((l) => /deny|loop|turn-end|work-state|collab/.test(l))).toEqual(['work-state']);
   });
 });

@@ -4846,9 +4846,13 @@ export class CoordStore {
       };
       const runAt = t('SELECT MAX(at) AS t FROM run_events WHERE runId = ? OR runId IN (SELECT id FROM runs WHERE sessionId = ?)',
         mintingRunId, sessionId);
+      // One MAX per column, each with its `> 0`: that term is what lets the read use migration 164's partial indexes, which
+      // no other statement can (`child-reclaim-stale.test.ts` pins the plans). A time at or below zero is no real time.
       const mails = [
-        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? OR toId = ?', sessionId, sessionId),
-        t('SELECT MAX(deliveredAt) AS d, MAX(ackedAt) AS a FROM mail_deliveries WHERE toId = ?', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? AND at > 0', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE toId = ? AND at > 0', sessionId),
+        t('SELECT MAX(deliveredAt) AS t FROM mail_deliveries WHERE toId = ? AND deliveredAt > 0', sessionId),
+        t('SELECT MAX(ackedAt) AS t FROM mail_deliveries WHERE toId = ? AND ackedAt > 0', sessionId),
       ].filter((x): x is number => x !== null);
       return { ok: true, runAt, mailAt: mails.length === 0 ? null : Math.max(...mails) };
     } catch (err) {

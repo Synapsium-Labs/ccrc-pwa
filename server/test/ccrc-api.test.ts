@@ -335,13 +335,17 @@ describe('the closed route table', () => {
     // so each runs in a pane. `ccrc-mcp.test.ts` holds their bodies, the launch's rules and the credential header.
     [['gateway', 'tools'], 'POST', '/api/gateway/tools'],
     [['gateway', 'call', '--service', 'linear', '--tool', 'linear_issue', '--json', '-'], 'POST', '/api/gateway/call'],
+    // The work state (collaboration section 3, Task 7): the pane's own id is derived, so each runs in a pane;
+    // `ccrc-api-work-state.test.ts` holds the bodies, the query, the refusals and the gate.
+    [['work-state', 'set', '--json', '-'], 'POST', '/api/sessions/demo-ws/work-state'],
+    [['work-state', 'show'], 'GET', '/api/sessions/demo-ws/work-state'],
   ];
 
   it.each(ROWS)('%s -> %s %s', async (args, method, url, family) => {
     const paned = (args[0] === 'asks' && args[1] === 'list') || args[0] === 'coordinators'
       || (args[0] === 'approvals' && args[1] === 'show') || args[0] === 'linear' || args[0] === 'linking' || (args[0] === 'plan' && args[1] !== 'show') || (args[0] === 'runs' && args[1] === 'review-rounds')
       || args[0] === 'calls' || args[0] === 'programme' || (args[0] === 'goals' && args[1] !== 'show') || (args[0] === 'mail' && args[1] === 'inbox') || (args[0] === 'sessions' && (args[1] === 'card' || args[1] === 'probe')) || args[0] === 'note' || args[0] === 'probe' || args[0] === 'timer' || args[0] === 'overlord'
-      || args[0] === 'request' || args[0] === 'comments' || args[0] === 'gateway';
+      || args[0] === 'request' || args[0] === 'comments' || args[0] === 'gateway' || args[0] === 'work-state';
     if (paned) plantPane('demo-ws');
     await run(args as string[], args.includes('--json') ? '{"class":"routine","text":"q"}' : undefined,
       paned ? { TMUX_PANE: '%7', CCRC_LAUNCH_ID: undefined } : undefined);
@@ -415,7 +419,8 @@ describe('the closed route table', () => {
     // One hundred and twenty-two with `overlord.docs`, `overlord.item`, `overlord.story`, `overlord.landing` and `overlord.feed`
     // (Overlord W2r PR 1, the reader doors, C94).
     // One hundred and twenty-four with `overlord.name-pool-read` and `overlord.name-pool` (delegated rulings PR 13, the name pool).
-    expect(keys).toHaveLength(124);
+    // One hundred and twenty-six with `work-state.set` and `work-state.show` (collaboration section 3, Task 7).
+    expect(keys).toHaveLength(126);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -433,7 +438,7 @@ describe('the closed route table', () => {
       79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six', 107: 'one-hundred-and-seven', 108: 'one-hundred-and-eight', 109: 'one-hundred-and-nine', 110: 'one-hundred-and-ten', 111: 'one-hundred-and-eleven', 112: 'one-hundred-and-twelve', 113: 'one-hundred-and-thirteen',
       114: 'one-hundred-and-fourteen', 115: 'one-hundred-and-fifteen', 116: 'one-hundred-and-sixteen', 117: 'one-hundred-and-seventeen',
       118: 'one-hundred-and-eighteen', 119: 'one-hundred-and-nineteen', 120: 'one-hundred-and-twenty', 121: 'one-hundred-and-twenty-one',
-      122: 'one-hundred-and-twenty-two', 123: 'one-hundred-and-twenty-three', 124: 'one-hundred-and-twenty-four',
+      122: 'one-hundred-and-twenty-two', 123: 'one-hundred-and-twenty-three', 124: 'one-hundred-and-twenty-four', 125: 'one-hundred-and-twenty-five', 126: 'one-hundred-and-twenty-six',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -651,6 +656,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['kit', 'route', '--role', 'plain', '--project', 'project-a'],
       // Kit W4, Task 11: the credential gateway's two rows.
       ['gateway', 'tools'], ['gateway', 'call', '--service', 'linear', '--tool', 'linear_issue', '--json', '-'],
+      ['work-state', 'set', '--json', '-'], ['work-state', 'show'],
       ['quiz', 'record', '--json', '-'], ['quiz', 'confirm', '12', '--json', '-'], ['quiz', 'live', '--json', '-'], ['quiz', 'status', '--json', '-'],
       ['comments', 'list', 'prog-a'], ['comments', 'read', '7'], ['comments', 'answer', '7', '--json', '-'],
     ];
@@ -664,7 +670,8 @@ describe('the four claimant rows send the question door family, and refuse local
     };
     fs.rmSync(capFile(), { force: true });
     const without = await sendAll();
-    writeCaps();
+    // `work-state-v1` is advertised by the server's word line only from Task 9, so the current file here names it itself.
+    writeCaps([...new Set([...SERVER_CAPS, 'work-state-v1'])]);
     const withFile = await sendAll();
     expect(without).toHaveLength(rows.length);
     expect(withFile).toEqual(without);

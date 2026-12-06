@@ -557,6 +557,22 @@ environment) per account.
 re-enables the timer. What it costs and what it never touches: "Account health and the telemetry
 keepalive", below.
 
+**A first install arms the cleanup lanes.** Each cleanup lane ships in shadow, recording what it would do, until its
+file stands. On a first install (no `~/.ccrc/installed` and nothing in `~/.cc-sessions`), on a `fleet` or `both` box,
+`overlord install` creates all sixteen: in `~/.cc-sessions/`, `child-stale-reclaim-live`, `child-superseded-reclaim-live`,
+`nested-rescue-live`, `expire-lane-live`, `expire-child-live`, `stale-archive-live`, `collect-lane-live`,
+`collect-loose-live`, `orphan-tree-live`, `orphan-tree-rescue-live`, `deps-shed-live`, `hibernate-live`,
+`pane-scope-stop-live`, `scope-sweep-live` and `scope-sweep-busy-live`, and `~/.ccrc/tmp-sweep-live-arm`.
+`--cleanup=shadow` (`bash install.sh --release --cleanup=shadow` passes it through) leaves them all in shadow; a
+re-install or an update never creates or removes one, and `rm` disarms a lane. `expire-lane-live` is not the only lane
+that deletes worktrees: the expiry lane takes an archived workspace seven days after its archive (`expire-child-live`
+adds archived children), the two child-reclaim arms take a finished worker's workspace (its work pinned to the attic
+first), and the orphan lane takes a clean worktree no registry row names whose commits are on a remote
+(`orphan-tree-rescue-live` pins an unpushed one to the attic first). The rest archive a workspace with no pane for 14 days, remove orphaned and loose temp entries,
+scratch entries and a sleeping session's ignored dependency directories, put a long-idle session to sleep, and stop the
+processes a dead or stopped pane left running. `overlord doctor`'s `cleanup-lanes` check WARNs with the path of each one
+still in shadow.
+
 **Two files in your own namespace.** On a `fleet` or `both` box, `overlord install` (and every update)
 replaces `~/.tmux.conf` with Overlord's `ccd/tmux.conf` — two settings, truecolor passthrough for the
 PWA's terminal drawer — and `~/.claude/statusline-command.sh` with Overlord's statusline, which writes the
@@ -674,10 +690,12 @@ This is the **single-box** shape only: local fleet mode, localhost, no TLS, no
 agent (`ccrc-agent.service` is deliberately not installed — local mode never
 touches it). The two-box shape — a fleet box installed with `--role fleet`,
 the server box flipped to `CCRC_FLEET=remote` — is "Releases" below plus
-"Remote fleet mode"; runbook step 12 is its worked, boxed proof. Checkout mode takes no arguments
-and always installs the default role, `both` — `bash install.sh --role fleet` is refused; `--role`
-rides only the release lane (`bash install.sh --release [vX.Y.Z] --role fleet`) or, from an already
-built checkout, `bash ccd/ccrc install --role fleet` directly.
+"Remote fleet mode"; runbook step 12 is its worked, boxed proof. Checkout mode takes `--role`
+(`bash install.sh --role fleet`) and installs the default role, `both`, without it; it asks no
+question, so `--yes` changes nothing there. Release mode (piped, or `bash install.sh --release
+[vX.Y.Z]`) takes `--role` and `--yes`: it asks once on the terminal before it changes anything, and
+`--yes` answers for a run with no terminal (`… | bash -s -- --yes --role fleet`). From an already
+built checkout, `bash ccd/ccrc install --role fleet` works directly.
 
 The steps above are proven hermetically (fixture `$HOME`s, every suite in "Develop" below); the
 real-VM proof — an actual fresh box, a stopwatch, RC verifiably off — is the operator's stage gate
@@ -1365,7 +1383,9 @@ update before anything on the box changes (D-6594), the models budget turns the 
 the versions keep stops the versions prune while `overlord versions` still lists (D-6596), and a slice limit keeps the
 value its installed `limits.conf` already carries (its default, 24G or 6G, only when nothing is installed yet) with a
 WARN while the install or deploy goes on, so one typo never shrinks a box tuned above the default
-(D-7296). When `ccrc.env` cannot be
+(D-7296). The pane scope's three limits, `CCRC_PANE_SCOPE_MEMORY_HIGH`, `CCRC_PANE_SCOPE_MEMORY_MAX` and `CCRC_PANE_SCOPE_SWAP_MAX`
+(each session's own cap, applied within a minute by the cap timer, and read below `ccrc.env` from the file sizing derives from the
+machine), keep their built-in values when a line cannot be used. When `ccrc.env` cannot be
 read at all (unreadable, or holding a NUL byte), every act that reads a setting from it refuses, or falls back as its
 own text says (the health gate waits its 90 seconds; the watchdog uses the largest reading it could decide), and each
 says so. Two causes are model-wide too: a non-ASCII (UTF-8) `NAME=value` line, and a line with an inner CR. Each refuses
@@ -1589,7 +1609,7 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and twenty-eight machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and thirty machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
@@ -1627,13 +1647,15 @@ section comment doors (`GET /api/programmes/:slug/doc-comments`, `POST /api/doc-
 `POST /api/doc-comments/:id/answer`, attributed and owned; a comment's words reach the coordinator only inside the read's fenced
 envelope, and the reader's own doors, Notify among them, are gated, behind a session), the test box's frames read (`GET /api/testbox/frames`, a session or the token, reduced
 frames only; its route is in a file of its own and its box-token check is composed in the coordination routes),
+the work state's doors (`POST` and `GET /api/sessions/:id/work-state`, in a file of their own: a session's own typed state,
+attributed, the token arm reading the caller's own state only, and the GET also read by the console with a session),
 `/api/notify`, which refuses an absent token like every lane,
 `/api/pools/epoch` and `/api/updates/intent/:nodeId` — the callers are `curl` inside a
 Claude Code session, `ccd-pool-sync.timer` and, from update-management W4, `ccd-update-sync.timer`, none with a cookie jar, though the
 exempt-but-authenticated GETs among them (`/api/runs`, `/api/runs/:id/items`,
 `/api/runs/:id`, `/api/runs/:id/record`, `/api/runs/:id/signals`, `/api/feed`, `/api/lifecycle`, `/api/peers`, `/api/claims`,
 `/api/asks`, `/api/pools/epoch`, `/api/updates/intent/:nodeId`, `/api/testbox`, `/api/testbox/frames`, `/api/programmes/:slug/goals`, `/api/programmes/:slug/plan`, `/api/landing`,
-`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, and the
+`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, `/api/sessions/:id/work-state`, and the
 one POST of the kind, `/api/testbox/tools-sync`) take a live session
 cookie **or** the token, which is how a coordinator reads its own wave ledger from
 the fleet host), `POST /api/token/claim` (the box token's claim door, which
@@ -4617,7 +4639,7 @@ pre-flight before a programme's first run, cross-repo programmes, and workspace 
 
 **All five skills ship to every rostered account's config dir, and `ccrc-overlord` is staged once per box (below).** The
 coordinator's protocol is now a trio: its worker counterpart is the
-`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty clauses pinned by
+`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty-one clauses pinned by
 `server/test/worker-skill.test.ts`), and its reviewer counterpart is the
 `ccrc-reviewer` skill (`ccd/reviewer-skill/SKILL.md`, ten clauses pinned by
 `server/test/reviewer-skill.test.ts`), which reads a finished wave in its own
@@ -5322,7 +5344,7 @@ replacement for them, and a lost `coord.db` reconstructs from them.
 the `ccrc-coordinator` skill (`ccd/coordinator-skill/SKILL.md`), and its twenty-four
 clauses are pinned verbatim by `server/test/coordinator-skill.test.ts` — a
 softened clause is a red suite, not a silent drift. **A worker is the same
-shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty clauses,
+shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty-one clauses,
 pinned the same way by `server/test/worker-skill.test.ts`, and it is what a
 dispatched session is told to run by the kickoff sentence dispatch composes
 onto every brief mail. That is why a wave brief is short: the standing
@@ -6841,7 +6863,7 @@ is that the read side lives only where Overlord owns the file it is written in, 
   `server/test/session-hook-sync-advisory.test.ts`, the merge deny by
   `server/test/session-hook-merge-deny.test.ts`, the role-skill deny by
   `server/test/session-hook-role-skill-deny.test.ts`.
-- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20), pinned verbatim: a
+- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty-one clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20, the work-state rule added 21), pinned verbatim: a
   workspace with a `graphify-out/graph.json` takes a codebase question to `graphify query` before
   `grep`, **weighted by the card's freshness word** — only `fresh` licenses taking an answer as read,
   and every other word makes a query answer a lead to verify by opening the file it names — and never
