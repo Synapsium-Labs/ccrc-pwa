@@ -25,6 +25,22 @@ The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1,
 in all, a mean of 37.7, and the longest 1.2 times the mean. The plan job did pack by the Mac's own times (the
 `testtimes-macos` artifact of run 47472632919), so the spread is what a packed plan leaves.
 
+## The second round: what the wave's second Mac run showed
+
+The coordinator asked for one more round (call 3744) after this wave's second Mac run, macos.yml run 47628446721 on
+`1074270848`. In that run, the six rows above were green. Two shards were red, and a third case came within 4 s of its bound.
+
+| Row | Mac | Linux | Verdict | Change |
+|---|---|---|---|---|
+| mutation-floors, the worker's heap | "Reached heap limit", Mark-Compact at about 1941 MB, in both of this wave's Mac runs (507 s and 476 s) | green | the Mac runner's default heap, which Node sizes from its memory; nothing in the step set one | `NODE_OPTIONS=--max-old-space-size=4096` on the Test step, and a step before it that prints the runner's memory |
+| ccrc-install-role and ccrc-install-units, the fleet install on a pty | `expected -1 to be +0`: the fixture's own 19 s pty guard killed both runs, at 19.2 s and 19.7 s, while they were still in doctor's checks; one install alone took 18 to 22 s there | green | slow, not a hang | the D-8398 Darwin deadline on the guard (`runInstallTty`) |
+| ccrc-install-role, "floor: written by the LAST step" | three installs ran to their end in 62.0 s, past their 60 | green, 29.2 s | slow, not a hang | the D-8398 Darwin deadline, which the install-tree pin (final review F4) now accepts beside `scaled` |
+| the compile suite's helpers case | 116.3 s against its 120 | green | slow, not a hang | the D-8398 Darwin deadline, as on its two siblings |
+
+The install fixture and the install-tree pin belong to another run's claims (#4430). Their holder agreed, by peer packet,
+that this PR carries the two hunks exactly as sent, and each side resolves its own sync when it lands. The pin was
+measured red on this branch with the floor case's new bound and without its hunk, and green with it.
+
 ## The lock (D-9458)
 
 `deploy/testbox/bin/box-update` takes the box's update lock on a descriptor every child it starts inherits. The drain's
