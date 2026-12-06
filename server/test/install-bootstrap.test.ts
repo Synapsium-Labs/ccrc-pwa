@@ -31,8 +31,13 @@ const realPath = (name: string): string => {
   return p;
 };
 const BASH = realPath('bash');
+// The digest tool is chosen by the HOST's platform, so this file collects on macOS too (no coreutils there): the
+// fixture machine's `uname -s` says Linux on Linux rows, so install.sh asks for `sha256sum`, and on a Darwin host
+// the fixture bin carries a `sha256sum` wrapper over the real `shasum -a 256`.
+const IS_DARWIN_HOST = process.platform === 'darwin';
 const REAL = {
-  cat: realPath('cat'), tar: realPath('tar'), gzip: realPath('gzip'), sum: realPath('sha256sum'),
+  cat: realPath('cat'), tar: realPath('tar'), gzip: realPath('gzip'),
+  sum: realPath(IS_DARWIN_HOST ? 'shasum' : 'sha256sum'),
   mktemp: realPath('mktemp'), mkdir: realPath('mkdir'), cp: realPath('cp'),
 };
 const q = (s: string): string => JSON.stringify(s);
@@ -87,7 +92,8 @@ function machine(o: MachineOpts = {}): Machine {
   stub(bin, 'bash', `if [ "$1" = --version ]; then echo "GNU bash, version ${bashVersion} (fixture)"; exit 0; fi\nexec ${q(BASH)} "$@"`);
   symlinkSync(REAL.tar, join(bin, 'tar'));
   symlinkSync(REAL.gzip, join(bin, 'gzip'));
-  symlinkSync(REAL.sum, join(bin, 'sha256sum'));
+  if (IS_DARWIN_HOST) stub(bin, 'sha256sum', `exec ${q(REAL.sum)} -a 256 "$@"`);
+  else symlinkSync(REAL.sum, join(bin, 'sha256sum'));
   symlinkSync(REAL.mktemp, join(bin, 'mktemp'));
   symlinkSync(REAL.mkdir, join(bin, 'mkdir'));
   symlinkSync(REAL.cp, join(bin, 'cp'));
@@ -174,7 +180,8 @@ function fixtureRelease(m: Machine): void {
   const name = 'ccrc-v9.9.9.tar.gz';
   const t = spawnSync('tar', ['-czf', join(relDir, name), '-C', payload, '.'], { encoding: 'utf8' });
   if (t.status !== 0) throw new Error(`fixture tar failed: ${t.stderr}`);
-  const s = spawnSync('bash', ['-c', `sha256sum '${name}' > SHA256SUMS`], { cwd: relDir, encoding: 'utf8' });
+  const digest = IS_DARWIN_HOST ? `${q(REAL.sum)} -a 256` : q(REAL.sum);
+  const s = spawnSync('bash', ['-c', `${digest} '${name}' > SHA256SUMS`], { cwd: relDir, encoding: 'utf8' });
   if (s.status !== 0) throw new Error(`fixture digest failed: ${s.stderr}`);
 }
 
