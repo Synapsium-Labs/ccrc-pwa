@@ -47,6 +47,8 @@ this note edits nothing else.
   and 142 exempt. The first build missed this; the suite's completeness case caught it. It consults no box token, has no
   EXEMPT row and opens no new box-token lane. The console's account gate is unchanged (D14), and an installed box sees no
   change until its operator opts in (D8, D12).
+  - The secret-mask census lists `/api/setup` as exempt, with its reason. Its answer holds two booleans, three closed
+    step words and one fixed command, and no session text or file text.
 - **The facts carry `unmeasured`, never a folded null:** the plan's `FirstRunFacts` had bare counts. The built one carries
   `'unmeasured'` on the project count, the fleet session count and "any start recorded", so a read that failed is never
   read as zero.
@@ -70,6 +72,11 @@ this note edits nothing else.
   - `/setup` heads its page with its own h1, "Set up this box", in the loading, ready and unavailable states, because
     the shell asks every routed page to say where you are.
   - `pwa/src/lib/api.ts` gains `setup()`; its holder agreed to it by peer packet.
+  - The styles are in a new sheet, `pwa/src/fleet/firstRun.css`, which the panel imports. `fleet.css` is at its growth
+    cap, and the first build's rules took it 66 lines over it. Every rule in the new sheet that sets a text colour sets
+    its background beside it: the page's for the `/setup` heading, a step card's for a step's title and state. So the
+    contrast gate measures each pair instead of counting it in its census of colours with no background. The gate's
+    sheet list gains the sheet's row.
 - **The help door:** the plan left the link from Help open. It is a palette command in the Help group, placed right after
   Show shortcuts, because the reader-mode suite pins the reader commands last. The file's holder agreed to it by peer
   packet, then to a one-token correction of the test's route assertion.
@@ -102,6 +109,9 @@ this note edits nothing else.
 - **Test runs:** `ccrc test` runs on the fleet's test box by default, and that checkout has no `pwa` modules. The PWA
   suites and `typecheck-tests` ran with `ccrc test --local`. The rings suites' slow files timed out at load 12 and
   passed alone with a longer test timeout.
+  - The pull request's first fast run, on 4f7f1764c7, was red on three whole-tree guards, all from this wave's own
+    lines: the growth cap on `fleet.css`, the contrast gate's census and the secret-mask route census. They were not
+    run before that push. The next commits fix all three.
 - **Peer packets this wave sent, each answered yes:**
   - `pwa/src/lib/api.ts`;
   - the architecture spec's C1 row;
@@ -109,6 +119,7 @@ this note edits nothing else.
   - `server/test/auth-gate.test.ts`. That file's holder (#4357) moved the same count lines for its own two doors.
     #4357 landed first; this branch absorbed main once (the probe measured the conflict) and re-derived them: `ROUTES`
     410, HTTP 407, gated 265, exempt 142, "410 scanned", and `gate.ts` "all 407 routes".
+  - `pwa/test/contrast.test.ts`: one row in the sheet list, for the new first-run sheet.
 - **Peer packets answered yes, for other waves' edits of files this wave held:**
   - wave 5: private Node in the doctor checks and the core doctor suite, and the landing suite's two openers;
   - wave 3: the sizing check's fixes in the same two doctor files;
