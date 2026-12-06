@@ -488,8 +488,9 @@ describe('ccrc install: the fixture tree', () => {
     ]) {
       const at = src.indexOf(`  it('${title}`);
       expect(at, `no case titled ${title}`).toBeGreaterThan(-1);
-      // The bound is scaled for a slow environment (D-8277), so the closing line is `}, scaled(60_000));`.
-      const close = /^ {2}\}(?:, (?:scaled\(([0-9_]+)\)|([0-9_]+)))?\);$/m.exec(src.slice(at));
+      // The bound is scaled for a slow environment (D-8277), so the closing line is `}, scaled(60_000));`, or
+      // `}, platformDeadline(60_000));` where the Mac measured the case past it (D-8398), which scales the same way.
+      const close = /^ {2}\}(?:, (?:(?:scaled|platformDeadline)\(([0-9_]+)\)|([0-9_]+)))?\);$/m.exec(src.slice(at));
       expect(close?.[2], `'${title}' sets a bound the trace's clock scale cannot reach`).toBeUndefined();
       expect(close?.[1], `'${title}' runs under the default bound again`).toBe('60_000');
     }

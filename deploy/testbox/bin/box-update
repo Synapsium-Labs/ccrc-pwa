@@ -113,6 +113,7 @@ TBU_FAILED_PAIR=''   # `<tag><TAB><set>` whose gate has just failed: a restore d
 TBU_CHANGED=()    # the system files this run wrote
 TBU_DRY=0         # 1 while the render only compares
 TBU_WATCH=''
+TBU_REQ=''        # the drain request's path once this act has written it: `_tbu_release` withdraws it
 
 # ── the caller's five (deploy/testbox/box-steps' contract) ───────────────────────────────────────────────────────
 say() { printf '%s: %s\n' "$TBU_PROG" "$*" >&2; }
@@ -532,6 +533,22 @@ _tbu_busy_units() {   # -> TBU_BUSY, the run, prepare and install units active n
   out=$(_sys systemctl list-units --plain --no-legend --state=active,activating 'ccrc-testbox-run@*' 'ccrc-testbox-prepare@*' ccrc-testbox-install.service 2>/dev/null) || return 1
   TBU_BUSY=$(awk 'NF { print $1 }' <<<"$out")
 }
+# The exit chain's arm for the box's update lock, added the moment the lock is taken. It withdraws the drain request
+# first and releases the lock second, so a next updater that takes the lock never has its own request removed. The
+# release is `flock -u`, which unlocks the open file itself rather than closing this shell's copy: a call this updater
+# was running when it was ended (the drain's measurement, say) outlives it and holds a copy of the descriptor, and a
+# close would leave the lock held until that call ended. macOS measured it (the mid-drain case's `expected 1 to be +0`
+# on the lock), where such a call is slow enough to be caught; a slow call on Linux shows the same. flock's stdout goes
+# to /dev/null: Homebrew's flock turns a closed stdout into exit 1.
+# Because that unlock frees the lock for every copy, this shell's descendants are ended first (the watcher's own
+# `_tbu_kill_tree`): an updater signalled alone (its pid, not its unit's cgroup) would otherwise leave a writer, a stage
+# copy or a dependency install, running with the lock free, writing into the next act's stage. The TERM is sent, not
+# awaited, so the unlock is still what frees a copy a call that is ending holds.
+_tbu_release() {
+  _tbu_kill_tree TERM "$$" "$BASHPID"
+  [ -z "$TBU_REQ" ] || rm -f -- "$TBU_REQ"
+  [ -z "$UPD_LOCK_FD" ] || flock -u "$UPD_LOCK_FD" >/dev/null 2>&1 || :
+}
 _tbu_drain() {
   local req=$SYSROOT/run/ccrc-testbox-drain/request ans ready asked=0 start=$SECONDS n what
   _upd_phase installing drain
@@ -540,7 +557,7 @@ _tbu_drain() {
   if [ "$asked" = 1 ]; then
     dir 0755 root root "$SYSROOT/run/ccrc-testbox-drain"
     printf 'act\t%s\ndeadline\t%s\n' "$TBU_ACT" "$(($(date +%s) + TBU_DRAIN_S))" > "$WORK/request"
-    _exit_add "rm -f -- $(printf '%q' "$req")"   # the request is a lease: withdrawn however this ends
+    TBU_REQ=$req   # the request is a lease: withdrawn however this ends, by the exit chain's `_tbu_release`
     _sys install -m 0644 -o root -g root "$WORK/request" "$req.tbu-new" && mv -f -- "$req.tbu-new" "$req" || defer "cannot write the drain request"
   fi
   while :; do
@@ -681,7 +698,7 @@ _tbu_main() {
   # is written: the holder's is the live one.
   _ver_lock_try || lrc=$?
   case $lrc in
-    0) ;;
+    0) _exit_add _tbu_release ;;
     1) defer "another update holds the box's update lock ($(_upd_lock_holder))" ;;
     2) refuse "flock is not installed, so the box's update lock cannot be taken" ;;
     *) refuse "the box's update lock could not be opened or measured" ;;
