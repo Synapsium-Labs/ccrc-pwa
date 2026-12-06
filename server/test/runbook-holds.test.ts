@@ -230,7 +230,8 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
     expect(spine, 'ccd/ccrc has no CCRC_INST_SPINE').not.toBeNull();
     expect(spine![1]!.split('\n').map((l) => l.trim())).toContain('_inst_rc');
     const body = cmdInstallBody();
-    const loopIdx = body.search(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn"; done\s*$/m);
+    // #4395: the loop carries one hook after the banner (`_inst_cleanup_arms`); the order it pins is the loop's.
+    const loopIdx = body.search(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn";(?: \[ "\$inst_fn" != _inst_banner \] \|\| _inst_cleanup_arms "\$cleanup";)? done\s*$/m);
     // W6 Task 3: doctor runs inside `_inst_doctor_tail`, which runs it FIRST
     // and returns its rc (ccrc-install-*.test.ts pins both), so the tail's line
     // is where the spine hands over to doctor.
