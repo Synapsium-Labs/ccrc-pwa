@@ -150,6 +150,11 @@ function nodeCallsites(rel: string, text: string): string[] {
         at(h.line, `${word} call (run by ${head})`);
         continue;
       }
+      // A tool list a loop probes one by one (`for t in curl node jq; do command -v "$t"`): the bare word is the probe.
+      if (head === 'for' && h.args[1] === 'in' && h.args.slice(2).some((a) => NODE_WORDS.has(a))) {
+        at(h.line, 'node in a for list');
+        continue;
+      }
       if (head === 'command' && (h.args[0] === '-v' || h.args[0] === '-V') && h.args[1] === 'node') at(h.line, 'probe');
       else if ((head === 'type' || head === 'which' || head === 'hash')
         && h.args.filter((a) => !a.startsWith('-')).includes('node')) at(h.line, 'probe');
@@ -210,6 +215,7 @@ describe('the census reads each shape (fixtures)', () => {
       ['hash node 2>/dev/null', 'probe'],
       ['cmd="exec /usr/bin/env node \'$entry\'"', 'env node'],
       ['m="${5:-{\\}}"; node x', 'node call'],
+      ['for t in curl tar node jq; do command -v "$t" || exit 1; done', 'node in a for list'],
     ];
     for (const [line, what] of cases) {
       expect(bash(line), line).toEqual([`ccd/x:2: ${what}: ${line}`]);
@@ -250,6 +256,7 @@ describe('the census reads each shape (fixtures)', () => {
       'case "$w" in node|npm) : ;; esac', '  node|npm) echo x ;;', 'echo node npm npx',
       'cat <<\'EOF\'\nnode -e 1\nEOF', 'cat <<EOF\nrun node here\nEOF', 'f() { "$CCRC_NODE" "$@"; }',
       'local m="${5:-{\\}}" n=${x:-{a}}\n# a comment that reads `node -e` in backticks',
+      'for t in curl "$CCRC_NODE" jq; do command -v "$t"; done', 'for w in nodes npmrc; do :; done',
     ];
     for (const line of ok) expect(bash(line), line).toEqual([]);
   });
