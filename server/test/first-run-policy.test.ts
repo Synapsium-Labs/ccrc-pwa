@@ -22,7 +22,7 @@ describe('firstRunOf', () => {
   });
 
   it.each([
-    ['signed-in', 'done'], ['already', 'done'], ['skipped', 'open'], ['failed', 'open'], [null, 'open'], ['a-newer-word', 'unmeasured'],
+    ['signed-in', 'done'], ['already', 'done'], ['skipped', 'open'], ['failed', 'open'], [null, 'open'], ['a-newer-word', 'unmeasured'], ['constructor', 'unmeasured'],
   ] as const)('claude record %s reads %s', (word, step) => {
     expect(of({ setup: read(word) }).claude).toBe(step);
   });
@@ -67,13 +67,18 @@ const impure = (text: string): string[] => {
   return bad;
 };
 
+const NO_IMPORT = /^\s*import\b/m;
+
 describe('the purity scan', () => {
   const root = path.resolve(__dirname, '..', '..');
   it('server/src/setup/firstRun.ts imports only shared modules and names no clock or process', () => {
     expect(impure(readFileSync(path.join(root, 'server/src/setup/firstRun.ts'), 'utf8'))).toEqual([]);
   });
   it('shared/firstRun.ts has no import at all', () => {
-    expect(readFileSync(path.join(root, 'shared/firstRun.ts'), 'utf8')).not.toMatch(/^\s*import\b/m);
+    expect(readFileSync(path.join(root, 'shared/firstRun.ts'), 'utf8')).not.toMatch(NO_IMPORT);
+  });
+  it('control: the no-import scan sees a planted import', () => {
+    expect("import type { X } from './api.js';\nexport const y = 1;").toMatch(NO_IMPORT);
   });
   it('control: a planted node:fs import is seen', () => {
     expect(impure("import { readFileSync } from 'node:fs';\nexport const x = 1;")).toHaveLength(1);
