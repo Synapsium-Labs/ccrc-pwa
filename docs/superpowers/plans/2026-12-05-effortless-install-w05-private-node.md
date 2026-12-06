@@ -241,3 +241,16 @@ collision.
   `ccrc-update-private-node.test.ts`, `ccrc-doctor-private-node.test.ts` and `privateNodeFixture.ts`. The cases are the
   plan's. The held files change only where this wave's code changes a line they assert or a fixture they share, each
   with its holder's yes. The task note `docs/superpowers/programs/effortless-install/bootstrap-3.md` lists them.
+- **D-9474** (`private-node-lib-growth`) — the growth check holds every `ccd/lib/*.sh` like `ccd/ccd` (D-6913), so the
+  new `ccd/lib/private-node.sh` is over its limit of 40. The spec put the resolver, the verified fetcher and the target
+  rule in that library to keep `ccd/ccrc` under its +40. Measured at the wave's first fast run: +239 net code lines for
+  the library, and +250 for the `ccd (program)` row. The waiver `server/test/growth-waivers/D-9474-ccd-lib-private-node-sh.json`
+  takes `maxDelta` 239 for that file only, which lifts the program row by the same 239.
+- **D-9475** (`topology-range-version-blobs`) — the topology guard's range row reads every blob the branch introduces.
+  Three early blobs of `server/test/private-node.test.ts` carry a malformed four-part version fixture, which the public
+  IPv4 class reads as an address. The fixture is a version the semver check must refuse, not an address. Those blobs were
+  already on the public pull request, and the tip now writes the fixtures in a private range. The coordinator ruled out
+  a history rewrite (no session force-pushes) and a token exemption (it would spell the strings into `main` for good).
+  So `RANGE_EXEMPT_BLOBS` in `server/test/topology-clean.test.ts` exempts those three git object ids, from the range row
+  only and for the public IPv4 class only. Its cases pin that the same token in any other blob, in a new blob of that
+  same file, or of another class still reds. The tree row is unchanged.

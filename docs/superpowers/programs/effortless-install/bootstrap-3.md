@@ -115,6 +115,31 @@ How it was measured:
   - The two landing cases open through `itInstalls(2)`, which bounds them the same way and asserts their two installs.
   - The wrapper pin in `ccrc-install-tree.test.ts` lists them. It goes red when one becomes a bare `it` again (measured).
 
+## The first fast run was red, and the fix round
+
+The first fast run on `#4469` (head `25c082e9d0`) was red: 13 server test files. Every one came from this wave.
+The checks before the push covered this wave's own suites and the four whole-tree guards, but not the text pins of
+the old `node` call forms, nor the guards that read the whole tree or the branch's range. Fixed in one round:
+
+- **The code was wrong, and the pin caught it:** `ccd/ccrc`'s usage text had lost a space on its `update` line. `deploy/deploy.sh`
+  installed the shim between `ccd` and `ccrc-api`, which must sit within two lines of `ccd`, so the shim now installs after
+  `ccrc-api`.
+- **The new form is the intended one, so the pin changed:** the passphrase hasher's pipe, the models-op lane lock and its
+  stage spelling, the kit package's `.mcp.json` command (the shim's absolute path), the versioned audit's unit and plist
+  rows (the shim), the delegation doctor census (`command -v "$CCRC_NODE"`, `"$CCRC_NODE" -e`), and the macOS auth
+  job-file cases. Two of those cases, and one Linux unit case, had edits that no longer found their text and so proved
+  nothing. Their edits now name the shim, and the macOS loop refuses an edit that changes nothing.
+- **The lint ratchet:** the new library is spliced into ccd's linted program (a `# @ccd-lib:privatenode` marker, and its pointer
+  in `ccd/ccd` above the resolver's call). Each new warning is fixed (a local renamed, a loop variable dropped) or carries a
+  reasoned `disable` directive. `ccd/ccrc-test` and `ccd/testbox-parity` fell below their pins and are lowered.
+- **The audit's row 7** now admits exactly the library's three reads of a tree's `.node`. Any other line of ccd that
+  names the tree still reds.
+- **D-9474:** a growth waiver for the library (+239, which lifts the ccd program row's +250).
+- **D-9475:** the topology range row's blob-id exemption (the wave file says why). A planted token in another blob, or in a
+  new blob of the same file, still reds (measured: widening the exemption to the path reds its case).
+- **Not this wave's:** six `ccrc-models-advance` stall cases fail on this box on `origin/main` as on this branch, and
+  passed in the PR's run. The SIGTERM `shutdown-seal` case passes alone, here and on `origin/main`.
+
 ## Limits
 
 - **The reader.** A bare `{` inside `${…}` is text, as bash reads it; only `${` nests. An array literal's words are data,
