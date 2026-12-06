@@ -16,18 +16,32 @@ this note edits nothing else.
   nodejs.org's `SHASUMS256.txt` lines for `node-v22.23.5-{linux-x64,linux-arm64,darwin-arm64,darwin-x64}.tar.gz`, fetched
   over HTTPS. The file's GPG signature was not checked: no release key is on the fleet box. The local smoke checked the
   linux-x64 digest against the downloaded tarball, and it matched. `node-floor.test.ts` holds the pin at or above the
-  engines floor, with the same major.
+  engines floor, with the same major. No code reads the four digests yet: the bundle job takes Node from
+  `actions/setup-node`, and the first reader is wave 5. A test checks only that each is 64 hex characters.
 - **Bundle mode.** `deploy/build-release.sh --bundle <goos-goarch> [--untagged]`:
   - It refuses another machine, and any Node other than the pin, before anything is built.
   - It stages the platform-free tree.
   - It runs `npm ci --omit=dev` in the staged `server/` and `agent/`, and refuses if node-pty is missing.
+  - It prunes node-pty's `build/` in both packages to the two files node-pty loads at run time: `Release/pty.node`,
+    plus `Release/spawn-helper` where one was built. The compile's leftovers (`config.gypi`, the Makefiles,
+    `obj.target/`) carry paths from the build box (fix round 1).
   - It writes `bundle.json`, extends `MANIFEST` over the modules, and writes `ccrc-<tag>-<goos-goarch>.tar.gz` and its
     `.sha256`, never a `SHA256SUMS`.
+  - `MANIFEST` covers the symlinks under `node_modules/.bin` (fix round 1). Each link to a regular file gets an ordinary
+    digest line, which `sha256sum -c` checks through the link. Every link and its target is listed in
+    `MANIFEST.links`, which is written before `MANIFEST` so `MANIFEST` hashes it. A tree with no link, which is the
+    platform-free tarball's, gets no `MANIFEST.links` and the same `MANIFEST` as before. So every reader works
+    unchanged: the box's `sha256sum -c` and `release-main.sh`'s fingerprint.
   - Without `--bundle`, its output is unchanged.
 - **The hand-over** (`deploy/release-artifact.sh`):
   - `record --platform` checks the bundle job's bundle, its `.sha256`, its `build.json` and its `bundle.json` (against
     the pin), and writes `<bundle>.recorded`.
-  - `verify --bundles` checks the nine handed-over files without opening a bundle, then copies the three bundles.
+  - `verify --bundles` checks the nine handed-over files without opening a bundle, then copies the three bundles. Since
+    fix round 1 each leg's three files arrive in a directory of their own, `<in>/<goos-goarch>/`. The verb refuses
+    any other entry: a fourth directory, a stray file, another leg's file, or a symlink.
+  - `check --tag <tag> --dir <dir>` (fix round 1) is the final check. It requires `SHA256SUMS` to be exactly the five
+    composed lines, and each of the five files to hash to its line, the platform-free tarball's line 1 included. It
+    never opens a tarball.
   - `compose --tag <tag> --dir <dir>` copies the checkout's `install.sh` and writes the five-line `SHA256SUMS`. Line 1 is
     the platform-free tarball's line, byte-identical, then the three bundles sorted by platform, then `install.sh`. The
     plan wrote `compose <dir>`. The verb takes `--tag` as `record` and `verify` do, so it checks the names against the
@@ -38,7 +52,8 @@ this note edits nothing else.
 - **The readers.**
   - `release-main.sh judge` reads line 1 of a base's `SHA256SUMS`. A first line that is anything else is still
     malformed.
-  - `publish` refuses unless `SHA256SUMS` is the five composed lines and every asset hashes to its line. It copies the
+  - `publish` refuses unless `check` passes, so every asset hashes to its line, the tarball included (before fix
+    round 1, publish did not re-hash the tarball). It copies the
     second attestation (`CCRC_ASSETS_BUNDLE_PATH`) to each bundle's and `install.sh`'s `.sigstore.json`, and names all
     eleven assets.
   - The provenance verifier takes `--subject` for one subject of a multi-subject statement, for this tag only.
@@ -46,9 +61,11 @@ this note edits nothing else.
   - The runners are `linux-amd64` on `ubuntu-24.04`, `linux-arm64` on `ubuntu-24.04-arm`, and `darwin-arm64` on
     `macos-latest`, the last with Homebrew bash and GNU tar.
   - The job builds the bundle, records it, smokes it, and only then hands it over as `bundle-<goos-goarch>`.
-  - `publish` needs `[build, bundle]`. It runs `verify --bundles` before `compose`. It attests the platform-free tarball
-    by its exact name (the old glob would now match four tarballs), then the bundles and `install.sh` in a second
-    statement.
+  - `publish` needs `[build, bundle]`. It downloads each bundle artifact by its exact name (fix round 1: a pattern
+    download merged a duplicate artifact before the check could see it), and runs `verify --bundles` before `compose`.
+    It attests the platform-free tarball by its exact name (the old glob would now match four tarballs), then the
+    bundles and `install.sh` in a second statement. In `release.yml`, publish runs `check` again right before the upload.
+    The publish timeout is now 30 minutes.
 - **An old updater still reads the old asset.** A `ccrc-update-fetch.test.ts` case gives today's `_upd_resolve` a
   five-line `SHA256SUMS`, for both the `--to` and the latest arm. It resolves the platform-free tarball and the same
   version. The case was green before this wave and goes red when a bundle line is moved to line 1.
@@ -56,11 +73,19 @@ this note edits nothing else.
 ## What is proved where (plan step 6)
 
 - **At merge time:** the workflow pins (`build-release.test.ts`, `release-job-boundary.test.ts`), the script tests, and
-  the local smoke below. The `bundle` job runs only on a release, so no pull request runs it.
-- **The first release after this wave merges** is the live proof of all three legs. A red leg there fails the release
-  run before `publish` starts, so nothing is published (and release-main pushes no tag), and it is a fix round. Three
-  things run there for the first time: the arm64 Linux runner, the staged `npm ci` that builds node-pty on each of the
-  three platforms, and the smoke on macOS.
+  the local smoke below. The `bundle` job runs only on a release, so no pull request runs it. Since fix round 1 the
+  smoke script's own logic is proved too: `bundle-smoke.test.ts` runs it on a fake bundle, with a row that goes red when
+  each of its checks is removed.
+- **The first release after this wave merges** is the live proof of all three legs. Three things run there for the
+  first time: the arm64 Linux runner, the staged `npm ci` that builds node-pty on each of the three platforms, and the
+  smoke on macOS.
+- **A red bundle leg stops the whole release.** `publish` needs `[build, bundle]`, and the matrix fails fast. So a red
+  or cancelled leg means nothing is published, the platform-free tarball included, and release-main pushes no tag.
+  Installed boxes then get no update until the next release. The remedy is a fix forward. Since fix round 1,
+  `JUDGES` in `deploy/release-main.sh` reads `.github/ci/bundle-smoke.sh` and `deploy/node-pin.conf`, so a merge that
+  fixes either one cuts a release by itself.
+- **A linux-amd64 bundle leg on pull requests** would prove the staged install and the smoke before merge, on the same
+  image as CI. That is not this wave's work: the coordinator carries it to wave 11's brief (calls 3720 and 3721).
 - **The pull request** runs the full suite, because it touches `.github/`.
 
 ## The local smoke (plan step 5)
@@ -72,6 +97,11 @@ this note edits nothing else.
   `{"platform":"linux-amd64","node":"22.23.5","abi":{"nodeMajor":22,"napi":10},"core":null}`.
 - **The smoke:** `.github/ci/bundle-smoke.sh` on that bundle, under a scratch `HOME`, with `env -u CCRC_AGENT_TOKEN`. The
   script also runs the server and agent under `env -i`.
+- **Two departures from the plan's smoke, both allowed by the review:**
+  - The plan removes npm and the compilers from the runner. The script instead shadows them on `PATH` with stubs that
+    log the call and fail, and refuses a run in which any stub was called. That is stronger: a hidden rebuild fails
+    loudly instead of finding a missing tool.
+  - It seeds a random mail token. The server refuses to boot with the committed placeholder.
 - **The first run found a real gap:** the server refused to boot with no account roster (`RosterError: no account roster
   at <scratch>/.ccrc/accounts.json`). The smoke now seeds the bundle's own `deploy/accounts.default.json`, as an install
   does. The second run:
@@ -101,15 +131,38 @@ bundle-smoke: ok linux-amd64
   its content matches the platform-free tarball. A bundle leg compromised through its `npm ci --omit=dev` supply chain
   would pass `record` and the smoke, and then be attested by the release identity. Today's platform-free path has the
   same exposure on the box instead: the box runs that `npm ci` itself.
-- **A merge that changes only bundle machinery cuts no release.** `compare` decides on the platform-free tarball's
-  fingerprint. A merge that changes only `bundle-smoke.sh`, or anything else outside the tarball's set and outside
-  `compare`'s judging files, builds a matching tarball and skips. So its bundles are not rebuilt until the next release.
-  A change to the release workflow or the release script still releases, as before (D-6409).
+- **A merge that changes only bundle machinery outside the judged files cuts no release.** `compare` decides on the
+  platform-free tarball's fingerprint and on its judging files (`JUDGES`). Since fix round 1 those are the release
+  workflow, the release script, `.github/ci/bundle-smoke.sh` and `deploy/node-pin.conf`, so a change to any of them
+  releases (D-6409). A merge that changes only something else outside the tarball's set builds a matching tarball and
+  skips. So its bundles are not rebuilt until the next release.
+
+## What wave 8 inherits
+
+- **A real four-subject statement is first verified in wave 8.** The provenance verifier's `--subject` and the
+  `install.sh` tag rule (D-9452) are tested through the `gh` stub. The sigstore backend is tested only on the
+  single-subject fixture. So wave 8's bootstrap, which verifies `install.sh` and a bundle against the release's second
+  statement, is the first to parse a real multi-subject statement through the real backend. That is wave 8's proof
+  (call 3721).
 
 ## Follow-ups
 
-- **`release-job-boundary.test.ts` pins six known findings on the `bundle` arm** (`BUNDLE_ARM_FINDINGS`). The reason is
-  that `server/test/workflowJobs.ts`'s checker understands neither a matrix runner nor a `pattern`-keyed download. Any
-  other finding, a missing one, or a repeat is red. Teaching `workflowJobs.ts` both shapes would retire the list.
+- **`ccd/ccrc`'s comment on the size of `SHA256SUMS`** says a real one is at most 91 bytes. A five-line file is about
+  477 bytes. The updater code is right and untouched: its reads stop at 4096 bytes and read line 1. Only the comment is
+  stale. `ccd/ccrc` is not this wave's file, so a later wave that touches the updater should correct it.
+- **An orphan attestation after a failed publish (for the record, review F13).** Both attest steps run before
+  `publish` pushes the tag. If `publish` then fails, the tag is deleted but the signed statements stay. The next run
+  re-derives the same version for a different commit. An orphan statement (an older `install.sh` beside `ccrc-vN-*`
+  bundles) would then still verify under vN, because the provenance check binds by name, never by commit. The
+  platform-free tarball's path has the same shape today, so the new subject rule is no weaker. It is the one replay
+  path the review found for D-9452's concern.
+
+- **`release-job-boundary.test.ts` pins five known findings on the `bundle` arm** (`BUNDLE_ARM_FINDINGS`; six before
+  fix round 1, whose downloads by exact name retired the `pattern` ones). `server/test/workflowJobs.ts`'s checker
+  accepts one runner, `ubuntu-24.04`, forbids `strategy` on a build job, and pins every download's path to
+  `release-in`. The bundle job runs a matrix of three runners under a fail-fast `strategy`, and `publish` downloads each
+  bundle by name into `bundles-in/<platform>`. That makes one runner finding, one `strategy` finding and three path
+  findings, each pinned exactly by its own case. Any other finding, a missing one, or a repeat is red. Teaching
+  `workflowJobs.ts` a matrix runner and a second hand-over directory would retire the list.
 - **Wave 6's picker** reads lines 2 to 4 of `SHA256SUMS` by the name grammar `ccrc-<tag>-<goos-goarch>.tar.gz`, and
   `bundle.json`'s `abi`. Nothing in this wave reads them on a box.

@@ -145,7 +145,8 @@ const rootPath = opt.root ?? process.env.CCRC_SIGSTORE_TRUSTED_ROOT ?? DEFAULT_R
 // platform bundles and install.sh in one statement); it is an exact name for
 // THIS tag, never a pattern the caller supplies: another tag's bundle, an
 // unknown platform or any other name is a usage refusal before anything is
-// verified (the same tag binding as the default, design 2026-12-05 §5).
+// verified (the same tag binding as the default, design 2026-09-20 §5
+// refusal 3; the bundles themselves are design 2026-12-05 §2.3).
 const BUNDLE_PLATFORMS = ['linux-amd64', 'linux-arm64', 'darwin-arm64'];
 const SUBJECT = new RegExp(`^(ccrc-${opt.tag.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}(-(${BUNDLE_PLATFORMS.join('|')}))?\\.tar\\.gz|install\\.sh)$`);
 if (opt.subject !== undefined && !SUBJECT.test(opt.subject)) usage(2);
