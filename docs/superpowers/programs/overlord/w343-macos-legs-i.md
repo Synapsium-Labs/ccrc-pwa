@@ -41,6 +41,33 @@ The install fixture and the install-tree pin belong to another run's claims (#44
 that this PR carries the two hunks exactly as sent, and each side resolves its own sync when it lands. The pin was
 measured red on this branch with the floor case's new bound and without its hunk, and green with it.
 
+## The third round: the hung-boot bound (D-9459)
+
+The wave's third Mac run, macos.yml run 47646290434 on `0d0d2f41ec`, was green on 15 of 16 test shards; the heap,
+install and helpers rows above held there. Shard 15 was red on one case, which the coordinator then gave this PR (call
+3780).
+
+| Row | Mac | Linux | Verdict | Change |
+|---|---|---|---|---|
+| boot, "a hung ccd (sleep 600 ...) does not delay listen" | `boot took 8203 ms against a hung ccd, over the 8000 ms bound`; 8084 ms red in the first Mac run, 6988 ms green in the second; its hang check passed all three times | green, 6.5 s | slow, not a hang | the D-8398 Darwin deadline on `HUNG_BOOT_BOUND_MS` (24 s on darwin) and on the wait before it, `HANG_GUARD_MS` (60 s), which must stay past the bound |
+
+The bound alone would have turned a control red on the Mac. The control "the verdict goes red when boot awaits a race
+with a 10s sleep" proves the bound sees a long await, but the race ends at about 10 s, when the caps read's own timeout
+kills that call: under a 24 s bound. Run on Linux with the darwin factor forced, that control failed on the hang check
+alone, with no failure from the bound. The control is now an awaited sleep that kills nothing, 2 s past the bound in force:
+10 s on Linux, as before, and 26 s on darwin.
+
+| Measurement | Result |
+|---|---|
+| the file on Linux | 9 of 9 green; the sleep control 12.2 s |
+| the file's boot rows with the darwin factor forced (one run, then reverted) | 6 of 6 green; the sleep control red as it must be, in 28.1 s |
+| the old race control under the forced darwin bound | red: only the hang check failed, the bound did not |
+| the bound check removed | the sleep control red; the other three controls green, since they judge the hang check |
+
+The hang check is unchanged on every platform. The gap, in plain words: on darwin the bound does not catch an await
+under about 22 s that kills nothing. The hang check still sees any boot that outlasts the caps read's 10 s timeout (the
+bound-removed row above failed on it too), so what darwin misses is such an await that ends before that timeout.
+
 ## The lock (D-9458)
 
 `deploy/testbox/bin/box-update` takes the box's update lock on a descriptor every child it starts inherits. The drain's
