@@ -3,11 +3,11 @@
 // measures the machine and prints or writes the answer.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { SIZED_KEYS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PANE_BUILT_INS, SIZED_KEYS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
 import type { Sizing, SizingMachine } from '../../shared/sizing.mjs';
 
 const GIB = 2 ** 30;
@@ -15,7 +15,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 type Measured = Extract<Sizing, { kind: 'measured' }>;
 const machine = (memGiB: number, cores: number, swapGiB: number, os: 'linux' | 'darwin'): SizingMachine =>
-  ({ memTotalBytes: memGiB * GIB, cores, swapTotalBytes: swapGiB * GIB, os });
+  ({ memTotalBytes: Math.round(memGiB * GIB), cores, swapTotalBytes: Math.round(swapGiB * GIB), os });
 const measured = (m: SizingMachine): Measured => {
   const s = deriveSizing(m);
   if (s.kind !== 'measured') throw new Error('expected a measured sizing');
@@ -24,15 +24,23 @@ const measured = (m: SizingMachine): Measured => {
 const valuesOf = (s: Measured): (string | null)[] => SIZED_KEYS.map((k) => s.values[k].value);
 
 const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)[]][] = [
-  ['4 GiB', 4, 2, 0, 'linux', ['2G', '0', '1G', '2G', '512M', '1', '1', '1', '1']],
-  ['16 GiB', 16, 4, 4, 'linux', ['14G', '3G', '1G', '2G', '512M', '1', '1', '1', '1']],
-  ['64 GiB', 64, 16, 8, 'linux', ['56G', '8G', '5G', '8G', '2G', '2', '4', '4', '5']],
+  // A slice under 3 GiB stays unsized (and its swap with it); a pane key below its built-in stays unsized.
+  ['4 GiB', 4, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
+  ['16 GiB', 16, 4, 4, 'linux', ['14G', '3G', null, null, null, '1', '1', '1', '1']],
+  ['64 GiB', 64, 16, 8, 'linux', ['56G', '8G', null, null, '2G', '2', '4', '4', '5']],
   ['128 GiB', 128, 32, 8, 'linux', ['112G', '8G', '8G', '12G', '2G', '4', '8', '8', '10']],
   ['large box', 125, 16, 8, 'linux', ['109G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
   ['Mac 16 GiB', 16, 8, 0, 'darwin', [null, null, null, null, null, '1', '2', '2', '2']],
   // R1: under 3 GiB there is no room past the reserve, so no memory value is derived and the built-in default stays.
   ['2 GiB (R1)', 2, 2, 1, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['3 GiB (edge of R1)', 3, 2, 0, 'linux', ['1G', '0', '1G', '1G', '256M', '1', '1', '1', '1']],
+  ['3 GiB (edge of R1)', 3, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
+  ['5 GiB (first slice)', 5, 2, 4, 'linux', ['3G', '0', null, null, null, '1', '1', '1', '1']],
+  ['96 GiB (pane at its built-ins)', 96, 16, 8, 'linux', ['84G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
+  // The sizes real machines report, a little under the nominal one; each rounds to the nearest GiB.
+  ['3.82 GiB reported', 3.82, 2, 2, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
+  ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', '1G', null, null, null, '1', '1', '1', '1']],
+  ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['14G', '3G', null, null, null, '1', '2', '2', '2']],
+  ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['27G', '6G', null, null, null, '1', '4', '4', '5']],
 ];
 
 describe('the table', () => {
@@ -51,9 +59,50 @@ describe('the table', () => {
     expect(s.machine).toEqual(machine(mem, cores, swap, os));
   });
 
-  it('floors a fractional GiB of memory and of swap', () => {
+  it('rounds a fractional GiB of memory and of swap to the nearest', () => {
     const s = measured({ memTotalBytes: 125.9 * GIB, cores: 16, swapTotalBytes: 8.9 * GIB, os: 'linux' });
-    expect(valuesOf(s)).toEqual(['109G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']);
+    expect(valuesOf(s)).toEqual(['110G', '9G', '8G', '12G', '2G', '2', '4', '4', '5']);
+    // Just under the half rounds down.
+    const d = measured({ memTotalBytes: 3.49 * GIB, cores: 2, swapTotalBytes: 0.49 * GIB, os: 'linux' });
+    expect(sizedEnvText(d).split('\n')[1]).toBe('# machine mem=3GiB cores=2 swap=0GiB os=linux');
+  });
+
+  it('the machine line of sized.env and the derivation round alike', () => {
+    const s = measured(machine(3.82, 2, 1.6, 'linux'));
+    expect(sizedEnvText(s).split('\n')[1]).toBe('# machine mem=4GiB cores=2 swap=2GiB os=linux');
+  });
+
+  it('the slice swap says "no swap" only for a machine that reports none', () => {
+    const none = measured(machine(16, 4, 0, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX;
+    expect(none.term).toBe('no swap on this machine');
+    const tiny = measured({ ...machine(16, 4, 0, 'linux'), swapTotalBytes: 100 * 2 ** 20 }).values.CCRC_SESSION_SLICE_SWAP_MAX;
+    expect(tiny.value).toBe('0');
+    expect(tiny.term).not.toContain('no swap');
+  });
+
+  it('a pane key below its built-in is unsized and says why; equal to it is sized', () => {
+    const s = measured(machine(16, 4, 4, 'linux'));
+    expect(s.values.CCRC_PANE_SCOPE_MEMORY_MAX.value).toBeNull();
+    expect(s.values.CCRC_PANE_SCOPE_MEMORY_MAX.term).toBe(
+      'the formula gives 2G, below the built-in default of 12G, so the built-in default stays');
+    expect(measured(machine(96, 4, 4, 'linux')).values.CCRC_PANE_SCOPE_MEMORY_MAX.value).toBe('12G');
+  });
+
+  it('an unsized slice leaves its swap unsized with it', () => {
+    const s = measured(machine(4, 4, 4, 'linux'));
+    expect(s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value).toBeNull();
+    expect(s.values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBeNull();
+  });
+
+  // An L0 file cannot read ccd/ccrc's bash table, so the built-ins are a copy; this pin is the reason it is legitimate.
+  it('PANE_BUILT_INS equals the defaults ccd/ccrc declares for the three pane keys', () => {
+    const src = readFileSync(path.join(ROOT, 'ccd', 'ccrc'), 'utf8');
+    expect(Object.isFrozen(PANE_BUILT_INS)).toBe(true);
+    for (const [key, builtIn] of Object.entries(PANE_BUILT_INS)) {
+      const m = new RegExp(`^\\s*_ccrc_knob ${key} (\\S+) file;`, 'm').exec(src);
+      expect(m, `${key} has a default in ccd/ccrc`).not.toBeNull();
+      expect(m![1], key).toBe(builtIn);
+    }
   });
 });
 
@@ -82,10 +131,10 @@ describe('the boundaries', () => {
     const n = Number(v.replace(/[GM]$/, ''));
     return v.endsWith('M') ? n / 1024 : n;
   };
+  // Every whole GiB from 1 to 1024, and a few reported (non-whole) sizes, each with several swap sizes.
   const SWEEP: [number, number][] = [];
-  for (const mem of [1, 2, 3, 4, 5, 8, 9, 16, 24, 31, 32, 48, 64, 96, 125, 128, 256, 512, 1024]) {
-    for (const swap of [0, 1, 4, 16, 64]) SWEEP.push([mem, swap]);
-  }
+  const sizes = [...Array.from({ length: 1024 }, (_, i) => i + 1), 3.82, 7.75, 15.6, 31.3, 62.7, 125.4, 0.5, 2.49, 2.5];
+  for (const mem of sizes) for (const swap of [0, 1, 2, 4, 64]) SWEEP.push([mem, swap]);
 
   it('no derived memory value is ever at or above mem', () => {
     for (const [mem, swap] of SWEEP) {
@@ -97,15 +146,31 @@ describe('the boundaries', () => {
     }
   });
 
-  it('paneMax <= sliceMax and paneHigh <= paneMax on every row', () => {
+  it('a pane key is unsized or at least its built-in, and the slice unsized or at least 3G', () => {
+    const builtIn = (v: string): number => toGiB(v);
     for (const [mem, swap] of SWEEP) {
       const s = measured(machine(mem, 8, swap, 'linux'));
+      for (const [k, b] of Object.entries(PANE_BUILT_INS)) {
+        const v = s.values[k as keyof typeof PANE_BUILT_INS].value;
+        if (v !== null) expect(toGiB(v), `${k} at ${mem} GiB`).toBeGreaterThanOrEqual(builtIn(b));
+      }
       const slice = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
-      const pane = s.values.CCRC_PANE_SCOPE_MEMORY_MAX.value;
-      const high = s.values.CCRC_PANE_SCOPE_MEMORY_HIGH.value;
-      if (slice === null) continue;
-      expect(toGiB(pane as string), `pane at ${mem}`).toBeLessThanOrEqual(toGiB(slice));
-      expect(toGiB(high as string), `high at ${mem}`).toBeLessThanOrEqual(toGiB(pane as string));
+      if (slice !== null) expect(toGiB(slice), `slice at ${mem} GiB`).toBeGreaterThanOrEqual(3);
+      else expect(s.values.CCRC_SESSION_SLICE_SWAP_MAX.value, `slice swap at ${mem} GiB`).toBeNull();
+    }
+  });
+
+  it('the effective pane high is below the effective pane max on every row', () => {
+    const eff = (v: string | null, b: string): number => toGiB(v ?? b);
+    for (const [mem, swap] of SWEEP) {
+      const s = measured(machine(mem, 8, swap, 'linux'));
+      const max = eff(s.values.CCRC_PANE_SCOPE_MEMORY_MAX.value, PANE_BUILT_INS.CCRC_PANE_SCOPE_MEMORY_MAX);
+      const high = eff(s.values.CCRC_PANE_SCOPE_MEMORY_HIGH.value, PANE_BUILT_INS.CCRC_PANE_SCOPE_MEMORY_HIGH);
+      expect(high, `high at ${mem} GiB`).toBeLessThan(max);
+      const slice = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
+      if (slice !== null && s.values.CCRC_PANE_SCOPE_MEMORY_MAX.value !== null) {
+        expect(max, `pane at ${mem} GiB`).toBeLessThanOrEqual(toGiB(slice));
+      }
     }
   });
 
@@ -125,12 +190,12 @@ describe('sizedEnvText', () => {
   const lines = (s: Measured): string[] => sizedEnvText(s).split('\n');
 
   it('writes the header, the machine line, and a term then KEY=value per applicable key', () => {
-    const out = sizedEnvText(measured(machine(64, 16, 8, 'linux')));
+    const out = sizedEnvText(measured(machine(128, 16, 8, 'linux')));
     expect(out.endsWith('\n')).toBe(true);
     const ls = out.slice(0, -1).split('\n');
     expect(ls[0]).toBe("# Generated by Overlord's sizing (deploy/sizing-op.mjs); rewritten on every install and update. "
       + 'Pin a value in ccrc.env instead of editing this file.');
-    expect(ls[1]).toBe('# machine mem=64GiB cores=16 swap=8GiB os=linux');
+    expect(ls[1]).toBe('# machine mem=128GiB cores=16 swap=8GiB os=linux');
     expect(ls).toHaveLength(2 + 9 * 2);
     SIZED_KEYS.forEach((k, i) => {
       expect(ls[2 + i * 2]).toMatch(new RegExp(`^# term ${k} \\S`));
@@ -219,6 +284,34 @@ describe('deploy/sizing-op.mjs', () => {
     expect(m![2]).toMatch(/cpus\.length\s*>\s*0\s*\?\s*cpus\.length\s*:\s*parallelism\(\)/);
     expect(src).toMatch(/cores:\s*coresOf\(cpus\(\),\s*availableParallelism\)/);
     expect(src).not.toMatch(/cores:\s*availableParallelism\(\)/);
+  });
+
+  // The behaviour, with stubs: importing the op runs nothing (no exit code set, nothing written), and the count is the
+  // CPU list's length unless the list is empty.
+  it('coresOf: 16 CPUs and a parallelism of 14 gives 16; an empty list gives 14', async () => {
+    const before = process.exitCode;
+    const op = (await import(pathToFileURL(OP).href)) as { coresOf: (cpus: unknown[], parallelism: () => number) => number };
+    expect(process.exitCode).toBe(before);
+    expect(op.coresOf(new Array(16).fill({}), () => 14)).toBe(16);
+    expect(op.coresOf([], () => 14)).toBe(14);
+  });
+
+  it('write onto a path the rename cannot replace exits 1, names the target and leaves no temp file', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    mkdirSync(target); // the temp file is created, then the rename onto a directory fails
+    const r = run('write', target);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`could not write ${target}`);
+    expect(r.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(readdirSync(dir)).toEqual(['sized.env']);
+  });
+
+  it('the temp name beside the target is unpredictable: pid plus random hex', () => {
+    const src = readFileSync(OP, 'utf8');
+    expect(src).toMatch(/openSync\(tmp, 'wx'/);
+    expect(src).toMatch(/randomBytes\(\d+\)\.toString\('hex'\)/);
+    expect(src).toMatch(/fsyncSync\(fd\)/);
   });
 
   it.each([[[]], [['frobnicate']], [['derive', '--bogus']], [['write']], [['write', 'a', 'b']]] as [string[]][])(

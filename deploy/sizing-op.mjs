@@ -3,14 +3,17 @@
 //
 //   sizing-op.mjs derive [--json]   no flag: exactly `sizedEnvText(...)` on stdout, which bash reads line-wise;
 //                                   --json: `JSON.stringify(sizing)`, one line.
-//   sizing-op.mjs write <path>      `sizedEnvText(...)` to `<path>.tmp.<pid>` beside the target, then a rename; mode 0644.
+//   sizing-op.mjs write <path>      `sizedEnvText(...)` to `<path>.tmp.<pid>.<hex>` beside the target (exclusive create,
+//                                   mode 0644, fsync), then a rename; the temp file is removed on any failure.
 //
 // Exit codes follow ccd/ccrc's table: 0 ok, 2 a usage error, 3 the machine could not be measured (a one-line
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
-import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { deriveSizing, sizedEnvText } from '../shared/sizing.mjs';
 
 const USAGE = 'usage: sizing-op.mjs derive [--json] | sizing-op.mjs write <path>';
@@ -28,7 +31,7 @@ function readSwapBytes(os) {
 /** The machine's logical CPUs. `availableParallelism()` honours the CPU quota of the caller's cgroup, so it would give
  *  the derived counts a value that depends on which slice the op runs in; it is read only when the CPU list is empty
  *  (some containers). */
-function coresOf(cpus, parallelism) {
+export function coresOf(cpus, parallelism) {
   return cpus.length > 0 ? cpus.length : parallelism();
 }
 
@@ -54,13 +57,20 @@ function main(argv) {
     const target = rest[0];
     const s = deriveSizing(measure());
     if (s.kind !== 'measured') return fail(3, 'sizing-op: the machine could not be measured (memory, cores or swap unreadable)');
-    const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}`);
+    // An exclusive create of an unpredictable name beside the target, flushed to disk, then the rename.
+    const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);
+    let fd = -1;
     try {
-      writeFileSync(tmp, sizedEnvText(s), { mode: 0o644 });
-      chmodSync(tmp, 0o644);
+      fd = openSync(tmp, 'wx', 0o644);
+      fchmodSync(fd, 0o644); // the mode no matter the umask
+      writeSync(fd, sizedEnvText(s));
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = -1;
       renameSync(tmp, target);
     } catch (e) {
-      try { unlinkSync(tmp); } catch { /* nothing was written, or it is already gone */ }
+      if (fd >= 0) { try { closeSync(fd); } catch { /* already closed */ } }
+      try { unlinkSync(tmp); } catch { /* nothing was created, or it is already gone */ }
       return fail(1, `sizing-op: could not write ${target}: ${e instanceof Error ? e.message : String(e)}`);
     }
     return 0;
@@ -68,4 +78,7 @@ function main(argv) {
   return fail(2, USAGE);
 }
 
-process.exitCode = main(process.argv.slice(2));
+// Importing this file runs nothing: `main` runs only when the file is the process's entry.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -799,6 +799,8 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     // The line names the op's exit code (3 says the machine could not be measured).
     expect(r.stderr).toMatch(/^install: sizing: could not write .*\(exit (\d+(: .+)?)\)/m);
     expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
+    // The op created its temp file before the rename failed, and removed it: nothing is left beside the target.
+    expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);
   });
 
   it('INST_FRESH is decided once in cmd_install, from the three signs, and never read from the environment', () => {

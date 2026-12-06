@@ -2,22 +2,35 @@
 // swap (effortless install, wave 2). L0: it imports nothing, reads no clock and no process, so a caller measures the
 // machine (`deploy/sizing-op.mjs`) and this file only decides.
 //
-// Work in GiB, with `mem = floor(memTotalBytes / GiB)`. On Linux:
+// Work in GiB, with `mem = round(floor(memTotalBytes / MiB) / 1024)`: memory is measured in MiB and rounded to the
+// nearest GiB, so a VM that reports 3.82 GiB is the 4 GiB row; swap is rounded the same way (a "2 GiB" swap file
+// reports a few kB short). One helper (`wholeGiB`) rounds both, here and in `sizedEnvText`'s `# machine` line. On Linux:
 //   reserve   = max(2, ceil(mem / 8))                 (kept for the host, never emitted)
-//   sliceMax  = mem - reserve                          the session slice's memory ceiling
-//   sliceSwap = min(floor(swap GiB), floor(sliceMax / 4))
+//   sliceMax  = mem - reserve                          the session slice's memory ceiling; unsized (null) under 3 GiB,
+//                                                      one run's budget
+//   sliceSwap = min(swap GiB, floor(sliceMax / 4))     unsized when the slice is
 //   paneMax   = min(clamp(floor(mem / 8), 2, 12), sliceMax)
 //   paneHigh  = max(1, floor(paneMax * 2 / 3))
 //   paneSwap  = min(2048, paneMax * 256) M
-// A machine under 3 GiB has no room past the reserve (sliceMax < 1), so every memory key is null there and the
-// built-in default stays (R1): no derived memory value is ever at or above `mem`. On macOS there are no cgroups, so
-// the five memory keys are null too. The counts (test slots, graph workers and budget, sweep batch) come from cores
-// (and memory, for slots) on both systems.
+// The three pane keys are never sized below the built-in defaults (`PANE_BUILT_INS`: 8G, 12G, 2G): where the formula
+// gives less, the key is null, there is no line in sized.env and the built-in applies. Pane high stays below pane max
+// by the formulas, comparing effective values. A machine under 3 GiB derives no memory key (R1): no derived memory
+// value is ever at or above `mem`. On macOS there are no cgroups, so the five memory keys are null too. The counts
+// (test slots, graph workers and budget, sweep batch) come from cores (and memory, for slots) on both systems.
 //
 // A reading that is not a finite positive memory size, a finite positive integer core count, or a finite
 // non-negative swap size, and any other `os`, is `unmeasured`: the caller writes nothing rather than a guess.
 
-const GIB = 2 ** 30;
+const MIB = 2 ** 20;
+
+/** The built-in defaults of the three pane keys, in MiB. An L0 file cannot read ccd/ccrc's bash table, so this is a
+ *  copy; `server/test/sizing-decider.test.ts` pins it equal to the defaults ccd/ccrc declares. */
+export const PANE_BUILT_INS = Object.freeze({
+  CCRC_PANE_SCOPE_MEMORY_HIGH: '8G', CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G',
+});
+
+/** Bytes as whole GiB: measured in MiB, rounded to the nearest GiB. */
+const wholeGiB = (bytes) => Math.round(Math.floor(bytes / MIB) / 1024);
 
 /** The nine keys the sizing derives, in the order the generated file writes them. */
 export const SIZED_KEYS = Object.freeze([
@@ -41,8 +54,8 @@ export function deriveSizing(m) {
     || (m.os !== 'linux' && m.os !== 'darwin')) {
     return { kind: 'unmeasured', why: 'read-failed' };
   }
-  const mem = Math.floor(m.memTotalBytes / GIB);
-  const swap = Math.floor(m.swapTotalBytes / GIB);
+  const mem = wholeGiB(m.memTotalBytes);
+  const swap = wholeGiB(m.swapTotalBytes);
   const cores = m.cores;
 
   const workers = clamp(Math.floor(cores / 4), 1, 8);
@@ -68,33 +81,35 @@ export function deriveSizing(m) {
   } else {
     const reserve = Math.max(2, Math.ceil(mem / 8));
     const sliceMax = mem - reserve;
-    if (sliceMax < 1) {
-      const why = `${mem} GiB is too small to derive a memory limit (machine under 3 GiB), so the built-in default stays`;
-      memory = {
-        CCRC_SESSION_SLICE_MEMORY_MAX: sized(null, why),
-        CCRC_SESSION_SLICE_SWAP_MAX: sized(null, why),
-        CCRC_PANE_SCOPE_MEMORY_HIGH: sized(null, why),
-        CCRC_PANE_SCOPE_MEMORY_MAX: sized(null, why),
-        CCRC_PANE_SCOPE_SWAP_MAX: sized(null, why),
-      };
-    } else {
-      const sliceSwap = Math.min(swap, Math.floor(sliceMax / 4));
-      const paneMax = Math.min(clamp(Math.floor(mem / 8), 2, 12), sliceMax);
-      const paneHigh = Math.max(1, Math.floor((paneMax * 2) / 3));
-      const paneSwapM = Math.min(2048, paneMax * 256);
-      memory = {
-        CCRC_SESSION_SLICE_MEMORY_MAX: sized(`${sliceMax}G`,
-          `${mem} GiB less a ${reserve} GiB reserve (an eighth of memory, at least 2 GiB)`),
-        CCRC_SESSION_SLICE_SWAP_MAX: sized(sliceSwap === 0 ? '0' : `${sliceSwap}G`,
-          swap === 0 ? 'no swap on this machine'
-            : `the smaller of ${swap} GiB of swap and a quarter of the ${sliceMax} GiB slice`),
-        CCRC_PANE_SCOPE_MEMORY_HIGH: sized(`${paneHigh}G`, `two thirds of the ${paneMax} GiB pane limit, at least 1 GiB`),
-        CCRC_PANE_SCOPE_MEMORY_MAX: sized(`${paneMax}G`,
-          `an eighth of memory, clamped to 2-12 GiB, and never above the ${sliceMax} GiB slice`),
-        CCRC_PANE_SCOPE_SWAP_MAX: sized(paneSwapM === 2048 ? '2G' : `${paneSwapM}M`,
-          `256 MiB per GiB of the ${paneMax} GiB pane limit, at most 2 GiB`),
-      };
-    }
+    const paneMax = Math.min(clamp(Math.floor(mem / 8), 2, 12), sliceMax);
+    const paneHigh = Math.max(1, Math.floor((paneMax * 2) / 3));
+    const paneSwapM = Math.min(2048, paneMax * 256);
+    const small = `${mem} GiB is too small to derive a memory limit (machine under 3 GiB), so the built-in default stays`;
+    const sliceOk = mem >= 3 && sliceMax >= 3;
+    const sliceWhy = mem < 3 ? small
+      : `the formula gives ${sliceMax} GiB, under 3 GiB (one run's budget), so the built-in default stays`;
+    const below = (formula, builtIn) => `the formula gives ${formula}, below the built-in default of ${builtIn}, `
+      + 'so the built-in default stays';
+    const pane = (key, formulaMiB, text, builtInMiB, term) => (mem >= 3 && formulaMiB >= builtInMiB
+      ? sized(text, term)
+      : sized(null, mem < 3 ? small : below(text, PANE_BUILT_INS[key])));
+    const sliceSwap = Math.min(swap, Math.floor(sliceMax / 4));
+    memory = {
+      CCRC_SESSION_SLICE_MEMORY_MAX: sliceOk
+        ? sized(`${sliceMax}G`, `${mem} GiB less a ${reserve} GiB reserve (an eighth of memory, at least 2 GiB)`)
+        : sized(null, sliceWhy),
+      CCRC_SESSION_SLICE_SWAP_MAX: sliceOk
+        ? sized(sliceSwap === 0 ? '0' : `${sliceSwap}G`,
+          m.swapTotalBytes === 0 ? 'no swap on this machine'
+            : `the smaller of ${swap} GiB of swap and a quarter of the ${sliceMax} GiB slice`)
+        : sized(null, mem < 3 ? small : 'the slice is unsized, so its swap is too'),
+      CCRC_PANE_SCOPE_MEMORY_HIGH: pane('CCRC_PANE_SCOPE_MEMORY_HIGH', paneHigh * 1024, `${paneHigh}G`, 8192,
+        `two thirds of the ${paneMax} GiB pane limit, at least 1 GiB`),
+      CCRC_PANE_SCOPE_MEMORY_MAX: pane('CCRC_PANE_SCOPE_MEMORY_MAX', paneMax * 1024, `${paneMax}G`, 12288,
+        `an eighth of memory, clamped to 2-12 GiB, and never above the ${sliceMax} GiB slice`),
+      CCRC_PANE_SCOPE_SWAP_MAX: pane('CCRC_PANE_SCOPE_SWAP_MAX', paneSwapM, paneSwapM === 2048 ? '2G' : `${paneSwapM}M`, 2048,
+        `256 MiB per GiB of the ${paneMax} GiB pane limit, at most 2 GiB`),
+    };
   }
 
   const all = { ...memory, ...counts };
@@ -109,8 +124,8 @@ export function deriveSizing(m) {
 
 /** The sized.env body: a generated header, a `# machine …` line, then per applicable key a term line and `KEY=value`. */
 export function sizedEnvText(s) {
-  const mem = Math.floor(s.machine.memTotalBytes / GIB);
-  const swap = Math.floor(s.machine.swapTotalBytes / GIB);
+  const mem = wholeGiB(s.machine.memTotalBytes);
+  const swap = wholeGiB(s.machine.swapTotalBytes);
   const lines = [
     "# Generated by Overlord's sizing (deploy/sizing-op.mjs); rewritten on every install and update. "
       + 'Pin a value in ccrc.env instead of editing this file.',
