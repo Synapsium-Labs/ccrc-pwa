@@ -65,6 +65,7 @@ import { readHookState } from './hookstate.js';
 import { FLEET_ROWS_MAX_AGE_MS, fleetRowsUsable, listProjects, listProjectsWalked, ProjectWalkCache, type CcdResult } from './lifecycle.js';
 import { localIO } from './io.js';
 import { registerSetupRoutes } from './setup/routes.js';
+import { firstRunServedIn } from './setup/firstRun.js';
 import { anyStartOf, fleetCountOf, projectCountOf } from './setup/firstRunRead.js';
 import { projectReadiness } from './readiness.js';
 import { sessionCommands } from './commands.js';
@@ -2338,8 +2339,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // is read at request time, so a box with no driver answers `no-claim`/`501`.
   registerTokenRoutes(app, deps);
   // The first-run panel's read, `GET /api/setup`: session-gated when armed, no box token (`setup/routes.ts`). The record is
-  // on the box that ran the install, so it is read locally even in remote mode.
-  registerSetupRoutes(app, () => ({
+  // on the box that ran the terminal finish, so the read is served only where `firstRunServedIn` says (local mode); a
+  // remote-mode server has no such route, and the console reads its 404 as absent and draws no panel.
+  if (firstRunServedIn(deps.cfg.fleetMode)) registerSetupRoutes(app, () => ({
     readSetup: () => localIO.readFileMeasured(path.join(deps.cfg.ccrcDir, 'setup.json')),
     projectCount: async () => projectCountOf(await listProjectsWalked(deps.io, deps.cfg,
       fleetRowsUsable(watcher?.currentFleetListing() ?? null, Date.now(), FLEET_ROWS_MAX_AGE_MS) ?? undefined, projectWalk)),

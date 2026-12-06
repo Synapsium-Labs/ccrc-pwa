@@ -57,13 +57,13 @@ describe('readFirstRunFacts', () => {
 const PASS = 'correct horse battery staple';
 const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
 
-async function server(armed: boolean, record?: string): Promise<FastifyInstance> {
+async function server(armed: boolean, record?: string, fleetMode: 'local' | 'remote' = 'local'): Promise<FastifyInstance> {
   const home = mkTmp('ccrc-setup-route-');
   mkdirSync(path.join(home, '.ccrc'), { recursive: true });
   if (record !== undefined) writeFileSync(path.join(home, '.ccrc', 'setup.json'), record);
   if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
   const base = testDeps(home, recorder().run);
-  const a = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed } });
+  const a = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed, fleetMode } });
   await a.ready();
   app = a;
   return a;
@@ -80,6 +80,21 @@ describe('GET /api/setup on the real server', () => {
   it('dark, with no record: claude open', async () => {
     const a = await server(false);
     expect((await a.inject({ method: 'GET', url: '/api/setup' })).json()).toMatchObject({ claude: 'open' });
+  });
+
+  // The coordinator's ruling (call 3822): on the server box of a two-box fleet the terminal finish's record is on the
+  // other box, so the server never answers step 1 as open there. It serves no first-run read at all: the console reads
+  // a 404 as absent and draws its old empty state, never the panel.
+  it('remote fleet mode, with no record here: no first-run read (404), never open', async () => {
+    const a = await server(false, undefined, 'remote');
+    const res = await a.inject({ method: 'GET', url: '/api/setup' });
+    expect(res.statusCode, res.body).toBe(404);
+    expect(res.body).not.toContain('"claude"');
+  });
+
+  it('local mode is served: the control for the remote case', async () => {
+    const a = await server(false, undefined, 'local');
+    expect((await a.inject({ method: 'GET', url: '/api/setup' })).statusCode).toBe(200);
   });
 
   it('armed: 401 with no session, 200 with one', async () => {

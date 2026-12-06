@@ -20,6 +20,12 @@ function claudeOf(setup: FirstRunFacts['setup']): FirstRunStep {
   return Object.hasOwn(CLAUDE_STATE, setup.claude) ? CLAUDE_STATE[setup.claude]! : 'unmeasured';
 }
 
+/** Whether this server serves the first-run read at all. The terminal finish writes its record on the box it runs on,
+ *  so on the server box of a two-box fleet (`remote`) the record is on the other box: that server serves no read,
+ *  rather than answer step 1 `open` with a command for the wrong box (coordinator's ruling, call 3822). Reading the
+ *  record over the agent link is a later wave's. */
+export const firstRunServedIn = (fleetMode: 'local' | 'remote'): boolean => fleetMode === 'local';
+
 export function firstRunOf(f: FirstRunFacts): FirstRunWire {
   const everRan = (typeof f.fleetSessions === 'number' && f.fleetSessions > 0) || f.anyStart === true;
   const project: FirstRunStep = f.projects === 'unmeasured' ? 'unmeasured' : f.projects > 0 ? 'done' : 'open';
