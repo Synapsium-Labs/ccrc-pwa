@@ -23,6 +23,7 @@ import { DOCS_PWA_FETCH_CONCURRENCY, type FetchQueue } from '../fetchQueue';
 import { showBytes } from '../objectUrls';
 import { readRange, type RangeReadFailure } from '../range/readRange';
 import { refsFromTokens, rewriteCss, rewriteCssBytes, scanCss, scanCssBytesRefs } from './css';
+import { MOCKUP_MAX_SRCDOC_CHARS } from './frameCap';
 import { listedFileOf, listedImportOf, type ListedFile } from './libraries';
 import { listedDigest, loadListedFile } from './libraryAssets';
 import { memoryHelperScript } from './memoryHelper';
@@ -33,7 +34,7 @@ import {
 } from './modules';
 import { extendMockupAssetPlan, importMapRefusedBy, planMockupAssets } from './plan';
 import {
-  MOCKUP_CLICK_GUARD, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, mockupCspWithThree, type MockupAssetKind,
+  MOCKUP_CLICK_GUARD, MOCKUP_MAX_CSS_DEPTH, metaFor, mockupCsp, mockupCspWithThree, type MockupAssetKind,
 } from './policy';
 import type {
   HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupAssetResult, MockupAssetRow, MockupBase, MockupContext, MockupListedReader,

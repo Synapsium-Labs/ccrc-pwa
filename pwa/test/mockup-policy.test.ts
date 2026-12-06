@@ -3,12 +3,13 @@
 // 5.6.6; rows M5.10, M5.11, M5.21, M5.EX3). Placeholders only (`a.example`, `cdn.example`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_MAX_DOC_BYTES, type DocPin, type DocsEntry } from '../../shared/docs';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockupOrigin, SCRIPT_TEXT_ORIGIN_MAX, scriptTextOrigins } from '../src/docs/mockup/origins';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, MOCKUP_SANDBOX_SCRIPTED,
+  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_SANDBOX_SCRIPTED,
   MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp, mockupCspWithThree,
 } from '../src/docs/mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext } from '../src/docs/mockup/ports';

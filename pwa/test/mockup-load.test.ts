@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_CLASS_CAP, contentClass, docsApi, type DocPin, type DocsEntry } from '../../shared/docs';
 import { createFetchQueue, DOCS_PWA_FETCH_CONCURRENCY } from '../src/docs/fetchQueue';
 import { loaderUnfit } from '../src/docs/mockup/census';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 import {
   MOCKUP_MODULE_ID_PREFIX, buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, startMockupLoad,
@@ -18,7 +19,7 @@ import { MOCKUP_FETCH_SHIM_MARK } from '../src/docs/mockup/shim';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { extendMockupAssetPlan, planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, mockupCspWithThree,
+  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, metaFor, mockupCsp, mockupCspWithThree,
 } from '../src/docs/mockup/policy';
 import type {
   HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext, MockupListedReader, MockupReadAnswer, MockupRef,

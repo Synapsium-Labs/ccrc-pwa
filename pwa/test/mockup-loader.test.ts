@@ -15,6 +15,7 @@ import { createFetchQueue } from '../src/docs/fetchQueue';
 import type { RangeLoader } from '../src/docs/range/readRange';
 import { DOCS_VIEW_TEXT, MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence, kib, mockupVerdictSentence } from '../src/docs/docsText';
 import { loaderOverBudget, loaderUnfit, originsOf } from '../src/docs/mockup/census';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import {
   buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, type MockupBuild, type MockupExtract,
 } from '../src/docs/mockup/load';
@@ -23,7 +24,7 @@ import { scriptTextOrigins } from '../src/docs/mockup/origins';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_IMPORT_MAP_MAX_ENTRIES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_SRCDOC_CHARS,
+  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_IMPORT_MAP_MAX_ENTRIES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS,
   MOCKUP_MODULE_MAX_DEPTH, MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SCRIPT_MAX_REFS, MOCKUP_SCRIPT_SCAN_BYTES, metaFor,
 } from '../src/docs/mockup/policy';
 import { MOCKUP_FETCH_SHIM_MARK } from '../src/docs/mockup/shim';
