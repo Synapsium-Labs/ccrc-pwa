@@ -2569,6 +2569,10 @@ ROLLOUT_VERSION=""   # cmd_rollout: the ONE version both boxes are moved to
 # steps read it, cmd_install overwrites it — a direct _inst_* call must meet a
 # stated default, never an unbound-variable death.
 INST_ROLE=both
+# Whether THIS run is a box's first install, decided once by `cmd_install` before its spine (`_inst_sizing` reads it).
+# Assigned here, never read from the environment, so an exported INST_FRESH cannot make an update fresh; `0` is the
+# answer of every run that is not a first install, `cmd_update`'s staged install included.
+INST_FRESH=0
 # The NAME of the version THIS run placed the bytes of, or "". `_inst_tree`
 # sets it (only for `how=copy`, only after its rsync); `_inst_installed` hands
 # it to `_ver_keep_state`, which records a fresh digest only when the version
@@ -17960,6 +17964,7 @@ CCRC_INST_SPINE=(
   _inst_roster
   _inst_accounts_sh
   _inst_env
+  _inst_sizing
   _inst_agent_env
   _inst_rc
   _inst_node_id
@@ -18077,6 +18082,15 @@ cmd_install() {
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
   INST_ROLE="$role"
+  # THE FIRST-INSTALL DECISION, once, here and before any step writes (`_inst_sizing` reads it; effortless install wave 2).
+  # Fresh = none of the three signs a placed box carries: the completed-install record, the build stamp and the tree.
+  # `-e || -L` for each, so a dangling link counts as present. A box `deploy.sh` placed has the stamp and the tree but
+  # no record, and an update clears the record before its staged install, so only all three absent reads fresh.
+  INST_FRESH=1
+  local fresh_path
+  for fresh_path in "$BOX_INSTALLED_FILE" "$HOME/.ccrc/build.json" "$HOME/ccrc"; do
+    if [ -e "$fresh_path" ] || [ -L "$fresh_path" ]; then INST_FRESH=0; fi
+  done
 
   # BY NAME, ONCE, AND BEFORE THE FIRST STEP — `cmd_wrappers:1069-1076`'s guard,
   # in the same shape and for a sharper version of the same reason. Every step
@@ -18452,6 +18466,31 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
     printf '%s\n' "CCRC_ROLE=$INST_ROLE"
   } > "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; _ccrc_die "writing $dest failed"; }
   echo "install: ccrc.env: written (localhost, local fleet mode)"
+}
+
+# ── _inst_sizing — the sized layer `~/.ccrc/sized.env` (effortless install wave 2, spec §2.6) ─
+# ccrc-OWNED, derived from the machine by `deploy/sizing-op.mjs write` and read below ccrc.env (`CCRC_SIZED_FILE`'s
+# header). Three arms, and the third is the wave's most important guard: a file that EXISTS is rewritten, so a sized
+# box re-derives on every install and update; a FIRST install (`INST_FRESH`, decided once by `cmd_install`) writes
+# it; any other box was never sized and gains none, because writing one there would move limits the operator never
+# agreed to (`sizing apply` adopts it). It never touches ccrc.env, and a failed write is a degraded step, not a die:
+# the box runs on the defaults it had. The op's exit 3 (the machine could not be measured) writes nothing.
+_inst_sizing() {
+  local dest="$CCRC_SIZED_FILE" why=""
+  if [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
+  elif [ "$INST_FRESH" = 1 ]; then why=written
+  else
+    echo "install: sizing: not sized — this box was never sized, so none was written ($NAME_CCRC sizing apply adopts it)"
+    return 0
+  fi
+  mkdir -p "$HOME/.ccrc" 2>/dev/null || :
+  if "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest"; then
+    echo "install: sizing: $why $dest from this machine"
+    return 0
+  fi
+  echo "install: sizing: could not write $dest — this box keeps the limits it had; re-run: $NAME_CCRC install" >&2
+  INST_DEGRADED+=(sizing)
+  return 0
 }
 
 # ── _inst_agent_env — the fleet role's one credential file (Stage 4, Task 5) ─
