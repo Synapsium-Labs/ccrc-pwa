@@ -434,7 +434,7 @@ _plat_epoch_ms() {   # -> epoch milliseconds, 13 digits
   local t; t=$(date +%s%3N 2>/dev/null)
   if [[ "$t" =~ ^[0-9]{13,}$ ]]; then printf '%s' "$t"; else printf '%s000' "$(date +%s)"; fi
 }
-_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
+_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; h=-; read -r h </etc/machine-id; case $h in *[!0-9a-f]*|"") h=-;; ????????????????????????????????) ;; *) h=-;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" "$h" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
 # `cp --remove-destination` IS GNU. BSD's cp rejects the flag outright, and
 # the difference it names is not cosmetic: without it `cp` OPENS an existing
 # destination and writes through it, so a destination that is a HARDLINK to
@@ -35033,8 +35033,10 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 
 # THE ENTRY FIELD'S ONE READER (path-identity spec §4.3 and §4.4). `$REG/<id>.workdirid` holds one line with no
 # trailing newline, in ONE grammar, whose single definition is the regex below:
-#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical>
-#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical>
+#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical> [TAB <host>]
+#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical> [TAB <host>]
+# <host> (#4394) is the writing box's `/etc/machine-id` (32 hex), or `-` where it has none; a line written before it
+# existed carries no such field, and both read as an unknown host (_WS_WDID_HOST ''), which releases nothing.
 # Every valid line comes from ONE composer, `_plat_workdirid_pane` (the platform block): the pane runs its fragment
 # after its `cd` and before its `exec`, and `start` and `ws-add` run it once to seed the row. <logical> is
 # byte-equal to the `.workdir` the writer was given, and <physical> is `pwd -P` of the directory `cd` reached. A
@@ -35061,15 +35063,15 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 # (`workdirid-fifo-swap-after-type-check`).
 # IT LIVES IN C4, BESIDE THE ROWS RUNG (`_ws_reclaim_workdir_shared`), and mirrors `_reg_read_to`'s refusals
 # rather than calling into the registry's context, so the cross-context count does not move.
-_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
 _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:<btime|->", _WS_WDID_AT, _WS_WDID_PHYS);
   #                         1 `legacy-absent` | `legacy-link` | `legacy-unparseable` | `legacy-stale`; 2 `pending`, or
   #                         `unmeasured` (_WS_WDID_WHY: not a regular file, or could not be read). _WS_WDID_STATE always
   #                         names the answer. Clears every global first. Prints nothing, never dies, calls nothing in C1
   local LC_ALL=C id="${1-}" logical="${2-}" f body='' fd rc=0
   local -a m=()
-  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)$'
-  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)(\t([0-9a-f]{32}|-))?$'
+  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
   f="$REG/$id.workdirid"
   [[ -e "$f" || -L "$f" ]] || { _WS_WDID_STATE=legacy-absent; return 1; }
   [[ ! -L "$f" ]] || { _WS_WDID_STATE=legacy-link; return 1; }
@@ -35091,8 +35093,13 @@ _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:
   [[ "${m[7]}" == "$logical" ]] || { _WS_WDID_STATE=legacy-stale; return 1; }
   [[ "${m[1]}" != pending ]] || { _WS_WDID_STATE=pending; return 2; }
   _WS_WDID_IDENT="${m[2]}:${m[3]}:${m[4]}"; _WS_WDID_AT="${m[5]}"; _WS_WDID_PHYS="${m[6]}"
+  [[ "${m[9]-}" == - ]] || _WS_WDID_HOST="${m[9]-}"
   _WS_WDID_STATE=valid; return 0
 }
+# THIS BOX'S HOST, as the pane's writer records it (#4394): `/etc/machine-id`, minted per install, so a box a fleet
+# migration copied the registry onto answers another one. NOT `~/.ccrc/node-id`: a migration copies that file to the new
+# box on purpose (it is the agent's identity), so it never differs. '' when there is none (Darwin), which releases nothing.
+_ws_this_host() { local h=''; { IFS= read -r h < /etc/machine-id; } 2>/dev/null; [[ "$h" =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$h"; return 0; }   # -> 32 hex, or nothing
 
 # THE HOLDING ROWS, NAMED ONCE (cleanup un-wedge R2, spec 2026-11-04 §4.2). `_ws_reclaim_workdir_shared` keeps one
 # `id<TAB>word<TAB>workspace` line in _WS_HELD_BY for each OTHER row it put in a not-asked bucket (the word is the
@@ -35379,7 +35386,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       gone row: its recorded identity differs from its current one, and its
   #       recorded path does not stand with the recorded identity. Where it
   #       entered can no longer be placed, and that holds — save after a box
-  #       move: a recorded device this host does not mount, with the recorded
+  #       move: a recorded device this host does not mount, or a field another
+  #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
   #       that path (the release's own comment says what it needs).
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
@@ -35463,8 +35471,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # The entry field's state for this ONE call (AND WHERE EACH ROW ENTERED, above); `efst` and `efid` are the
   # CURRENT row's field state and identity, from its field read to the end of that row's pass.
   local efst="" efid="" unpend="" unfield="" unrec="" nlegacy=0 npending=0 efbt0=-1
-  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand
-  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=()
+  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand efme='' efmv
+  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=() efh=()
   local -A efans=() efbt=() efaidx=()
   _WS_LEGACY_ROWS=""; _WS_PENDING_ROWS=""
   names=$(find -P "$REG" -mindepth 1 -maxdepth 1 -name '*.workdir' ! -name '.*' 2>/dev/null) \
@@ -35523,7 +35531,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
     _ws_workdirid_read "$o" "$w"
     efst="$_WS_WDID_STATE"
     case "$efst" in
-      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=("") ;;
+      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=(""); efh+=("$_WS_WDID_HOST") ;;
       pending) npending=$(( npending + 1 )) ;;   # held below, once its spelling is resolved (D-8954)
       legacy-*) nlegacy=$(( nlegacy + 1 )) ;;
       *) unfield+="${unfield:+, }$o"; _ws_held_by_put entry-unmeasured "$o" ;;
@@ -35698,7 +35706,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
         esac
       done <<< "${_WS_IDWALK_OUT-}"
     fi
-    eft0=""; efc0=""
+    eft0=""; efc0=""; efme=$(_ws_this_host)
     if (( efok )) && [[ "${efans[T0]-}" == ok\ * ]]; then
       eft0=ok; efy="${efans[T0]#ok }"; efb="${efbt[$efbt0]-un}"
       [[ "$efb" == un ]] || efc0=$(_ws_ident_compose "${efy%% *}" "$efb") || efc0=""
@@ -35763,11 +35771,18 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
             # rows only. A row that entered elsewhere on a device this host mounts (a tree copied within one
             # file system, or moved and replaced) still holds: a copy and a move are the same answer here.
             # Darwin asks no table, so it holds there.
-            if (( efstand == 0 )) && [[ "${efans[D$eff]-}" == absent && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
+            # OR THE FIELD NAMES ANOTHER HOST (#4394): two boxes can both root on a device of one number (md RAID's
+            # `md3`, 9:3), so the table says `mounted` and the rule above never fires. A field that records a host
+            # (`_WS_WDID_HOST`) other than this box's (`_ws_this_host`) entered on another box, whose device and inode
+            # name nothing here, so the device conjuncts (the table's and the targets') are not asked; every by-path
+            # conjunct still is. An unknown host on either side (an older line, a box with no machine-id) is never
+            # another host, so such a row keeps the rule above.
+            efmv=0; [[ -n "${efh[eff]-}" && -n "$efme" && "${efh[eff]}" != "$efme" ]] && efmv=1
+            if (( efstand == 0 )) && [[ ( "${efans[D$eff]-}" == absent || "$efmv" == 1 ) && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
               efy="${efr#ok }"; efy="${efy%% *}"; efx="${efans[A$efa]#ok }"; efx="${efx%% *}"
               if [[ "$efy" == "$efx" ]]; then
                 efstand=3
-                for efk in T0 T1 T2; do
+                (( efmv )) || for efk in T0 T1 T2; do
                   efn="${efans[$efk]-}"; [[ "$efn" == ok\ * ]] || continue
                   efn="${efn#ok }"; efn="${efn%%:*}"
                   [[ "$efn" != "${efr1%%:*}" ]] || efstand=0
