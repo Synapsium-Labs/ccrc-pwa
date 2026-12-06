@@ -13349,7 +13349,7 @@ _check_sizing() {
   for ((i = 0; i < n; i++)); do [ "${froms[$i]}" = sized ] && nsized=$((nsized + 1)); done
 
   if [ "$bad_sized" -eq 1 ]; then
-    _dr_warn sizing "sized.env unreadable" "run $apply to rewrite $(_upd_redact "${file/#"$HOME"/\~}") from this machine; until then the settings it sizes read their built-in defaults, or fail to read, as the box-settings check says"; rc=$?
+    _dr_warn sizing "sized.env unreadable" "run $apply to rewrite $(_upd_redact "${file/#"$HOME"/\~}") from this machine; until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
   elif [ "$have" -eq 1 ]; then
     _dr_pass sizing "sized ($nsized values from sized.env)"; rc=$?
   else

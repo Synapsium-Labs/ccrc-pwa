@@ -1822,6 +1822,24 @@ describe('ccrc doctor: sizing', () => {
     expect(r.code).toBe(2);
   });
 
+  it('the WARN remedy does not send the reader to box-settings for a sized.env refusal, which that check skips', () => {
+    const home = healthy('ccrc-doctor-sizing-remedy-');
+    mkdirSync(join(home, '.ccrc', 'sized.env'), { recursive: true });
+    const remedy = sizingCheck(home).notes[0]!;
+    expect(remedy).not.toMatch(/box-settings check (says|reports)/);
+    expect(remedy).toContain('this check owns it');
+  });
+
+  it('a refusal that does not name sized.env (a bad ccrc.env line) is the box-settings check\'s: sizing SKIPs with its words, no remedy', () => {
+    const home = healthy('ccrc-doctor-sizing-skip-');
+    appendFileSync(join(home, '.ccrc', 'ccrc.env'), 'export CCRC_SWEEP_BATCH=4\n');
+    const r = sizingCheck(home);
+    expect(r.verdict).toMatch(/^SKIP sizing: a setting could not be read, which the box-settings check reports: CCRC_SWEEP_BATCH cannot be measured/);
+    expect(r.verdict).not.toContain('sized.env');
+    expect(r.notes).toEqual([]);
+    expect(r.code).toBe(3);
+  });
+
   it('macOS lists the four counts only: five memory keys have no cgroup there', () => {
     const home = healthy('ccrc-doctor-sizing-darwin-');
     const counts = SIZING_KEYS.slice(5);
