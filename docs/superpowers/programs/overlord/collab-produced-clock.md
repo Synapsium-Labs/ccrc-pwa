@@ -31,7 +31,7 @@ and a command longer than `tt_max` (8192). The forms the grammar still counts as
   (measured, no work yet). A done with no tools whose turn-end word is `nothing` carries the last value, as does every other
   kind. A plain row's line never carries it. Absence means an older hook, and the reader answers it `unmeasured`
   (`server/src/turnmark.ts`, C12: three conditions, never an overloaded null).
-- **The tip row** `run_tip_seen` in `coord.db` (migration 162, provisional slot) holds a run's last measured branch tip and
+- **The tip row** `run_tip_seen` in `coord.db` (migration 164, provisional slot: it moves to 165 at the land-sync after #4357) holds a run's last measured branch tip and
   when it was first seen. One door, `runTipStore.ts#noteRunTip`, reached by the produced lane alone through `CoordStore`'s
   delegate of the same name; it answers the time it holds, so no reader of its own exists.
 
