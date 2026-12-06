@@ -173,10 +173,15 @@ const ACT_LANES = lanesIn(ACT_SRC);
  *  `requireMailToken(req` check, then attribution and `claimsProgramme`. The reader's doors beside them are no lanes. */
 const DOC_COMMENT_COORD_SRC = read('server/src/coord/docCommentsCoordRoutes.ts');
 const DOC_COMMENT_COORD_LANES = lanesIn(DOC_COMMENT_COORD_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+/** A session's work state (collaboration section 3, Task 4), a routes file of its own, registered from `server.ts`: its POST is a
+ *  box-token lane, and its GET an exempt-but-authenticated read (a session OR the box token), both checking the token in their own
+ *  `onRequest`; both IN EXEMPT, and nothing else is registered there. */
+const WORK_STATE_SRC = read('server/src/continuity/workStateRoutes.ts');
+const WORK_STATE_LANES = lanesIn(WORK_STATE_SRC);
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -450,7 +455,11 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   'one hundred and twenty-six', 'one hundred and twenty-seven',
   // The research ask door (Overlord W2r PR 3): POST /api/overlord/research, a box-token lane in the research routes file: one
   // hundred and twenty-five machine lanes, one hundred and twenty-eight in all.
-  'one hundred and twenty-eight'];
+  'one hundred and twenty-eight',
+  // The work state's two doors (collaboration section 3): POST /api/sessions/:id/work-state, a box-token lane, and GET
+  // /api/sessions/:id/work-state, an exempt-but-authenticated read, both in the work state routes file: one hundred and
+  // twenty-seven machine lanes, one hundred and thirty in all.
+  'one hundred and twenty-nine', 'one hundred and thirty'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -682,7 +691,13 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       .toEqual(['GET /api/programmes/:slug/doc-comments', 'POST /api/doc-comments/:id/read', 'POST /api/doc-comments/:id/answer']);
     expect(registrationsIn(DOC_COMMENT_COORD_SRC).map((r) => r.key), 'coord/docCommentsCoordRoutes.ts registers a route that is not a box-token lane')
       .toEqual(DOC_COMMENT_COORD_LANES);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + OVERLORD_READER_LANES.length + OVERLORD_NAME_POOL_LANES.length + OVERLORD_RESEARCH_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
+    // …and the work state's two (collaboration section 3), the only routes its file registers, each EXEMPT.
+    expect(WORK_STATE_LANES, 'continuity/workStateRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['POST /api/sessions/:id/work-state', 'GET /api/sessions/:id/work-state']);
+    expect(registrationsIn(WORK_STATE_SRC).map((r) => r.key), 'continuity/workStateRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(WORK_STATE_LANES);
+    for (const k of WORK_STATE_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + OVERLORD_READER_LANES.length + OVERLORD_NAME_POOL_LANES.length + OVERLORD_RESEARCH_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length + WORK_STATE_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 

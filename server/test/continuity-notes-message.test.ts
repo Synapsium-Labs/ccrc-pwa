@@ -52,10 +52,10 @@ describe('a message as a note key', () => {
     const id = record(s);
     const mine = noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s);
     const theirs = noteKeyReader(coordWith(() => designated(OVERLORD)), OTHER, s);
-    expect(noteKeyFact(mine({ kind: 'message', id }), OVERLORD)).toBe('live');
-    expect(noteKeyFact(theirs({ kind: 'message', id }), OTHER)).toBe('not-yours');
-    expect(noteKeyFact(mine({ kind: 'message', id: id + 9 }), OVERLORD)).toBe('gone');
-    expect(noteKeyFact(noteKeyReader(coordWith(() => none), OVERLORD, s)({ kind: 'message', id }), OVERLORD)).toBe('not-yours');
+    expect(noteKeyFact(mine({ kind: 'message', id }), OVERLORD, 'miss')).toBe('live');
+    expect(noteKeyFact(theirs({ kind: 'message', id }), OTHER, 'miss')).toBe('not-yours');
+    expect(noteKeyFact(mine({ kind: 'message', id: id + 9 }), OVERLORD, 'miss')).toBe('gone');
+    expect(noteKeyFact(noteKeyReader(coordWith(() => none), OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('not-yours');
   });
   it('a pending body is not the designated session: it reads as roleOf reads it (pending first), never live', () => {
     const { store: s } = store();
@@ -63,7 +63,7 @@ describe('a message as a note key', () => {
     const view = (live: string | null, pending: string | null) => ({ pending: pending === null ? null : { sessionId: pending, kind: 'rebind' as const }, term: 2 }) as never;
     const pendingOnly: DesignationRead = { kind: 'not-designated', row: view(null, OTHER) };
     const bothSame: DesignationRead = { kind: 'designated', sessionId: OTHER, term: 2, row: view(OTHER, OTHER) };
-    const fact = (read: DesignationRead): string => noteKeyFact(noteKeyReader(coordWith(() => read), OTHER, s)({ kind: 'message', id }), OTHER);
+    const fact = (read: DesignationRead): string => noteKeyFact(noteKeyReader(coordWith(() => read), OTHER, s)({ kind: 'message', id }), OTHER, 'miss');
     expect(fact(pendingOnly)).toBe('not-yours');
     expect(fact(bothSame)).toBe('not-yours');
     expect(fact(designated(OTHER))).toBe('live');
@@ -72,25 +72,25 @@ describe('a message as a note key', () => {
     const { store: s, db } = store();
     const id = record(s);
     const throws = coordWith(() => { throw new Error('boom'); });
-    expect(noteKeyFact(noteKeyReader(throws, OVERLORD, s)({ kind: 'message', id }), OVERLORD)).toBe('unmeasured');
-    expect(noteKeyFact(noteKeyReader(coordWith(() => ({ kind: 'unmeasured', why: 'x' })), OVERLORD, s)({ kind: 'message', id }), OVERLORD)).toBe('unmeasured');
-    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD)({ kind: 'message', id }), OVERLORD)).toBe('unmeasured');
+    expect(noteKeyFact(noteKeyReader(throws, OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('unmeasured');
+    expect(noteKeyFact(noteKeyReader(coordWith(() => ({ kind: 'unmeasured', why: 'x' })), OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('unmeasured');
+    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('unmeasured');
     db.close();
-    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD)).toBe('unmeasured');
+    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('unmeasured');
     const boom: NoteKeysMessages = { messageSessionOf: () => { throw new Error('boom'); } };
-    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, boom)({ kind: 'message', id }), OVERLORD)).toBe('unmeasured');
+    expect(noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, boom)({ kind: 'message', id }), OVERLORD, 'miss')).toBe('unmeasured');
   });
   it('a store that cannot be read answers the generic unmeasured, as the door does for any key', () => {
     const { store: s, db } = store();
     const id = record(s);
     db.close();
-    const fact = noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD);
+    const fact = noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss');
     expect(noteVerdict(input({ key: { kind: 'message', id } }), fact, 0, 'not-revising')).toEqual({ ok: false, refusal: 'unmeasured' });
   });
   it('a miss keyed to a message of the designated session is accepted; keyed to a run, or a thread keyed to a message, is bad-request', () => {
     const { store: s } = store();
     const id = record(s);
-    const fact = noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD);
+    const fact = noteKeyFact(noteKeyReader(coordWith(() => designated(OVERLORD)), OVERLORD, s)({ kind: 'message', id }), OVERLORD, 'miss');
     expect(noteVerdict(input({ key: { kind: 'message', id } }), fact, 0, 'not-revising')).toEqual({ ok: true });
     expect(noteVerdict(input({ key: { kind: 'run', id: 4 } }), 'live', 0, 'not-revising')).toEqual({ ok: false, refusal: 'bad-request' });
     expect(noteVerdict(input({ kind: 'thread', next: 'x', key: { kind: 'message', id } }), fact, 0, 'not-revising')).toEqual({ ok: false, refusal: 'bad-request' });
@@ -100,9 +100,9 @@ describe('a message as a note key', () => {
     const { store: s } = store();
     const id = record(s);
     const read = noteKeyReader(coordWith(() => designated(OVERLORD)), OTHER, s);
-    expect(noteVerdict(input({ key: { kind: 'message', id } }), noteKeyFact(read({ kind: 'message', id }), OTHER), 0, 'not-revising'))
+    expect(noteVerdict(input({ key: { kind: 'message', id } }), noteKeyFact(read({ kind: 'message', id }), OTHER, 'miss'), 0, 'not-revising'))
       .toEqual({ ok: false, refusal: 'note-key-unknown' });
-    expect(noteVerdict(input({ key: { kind: 'message', id: 99 } }), noteKeyFact(read({ kind: 'message', id: 99 }), OTHER), 0, 'not-revising'))
+    expect(noteVerdict(input({ key: { kind: 'message', id: 99 } }), noteKeyFact(read({ kind: 'message', id: 99 }), OTHER, 'miss'), 0, 'not-revising'))
       .toEqual({ ok: false, refusal: 'note-key-unknown' });
   });
   it('the card renders a miss note\'s key as message 12', () => {

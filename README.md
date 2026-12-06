@@ -1605,7 +1605,7 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and twenty-eight machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and thirty machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
@@ -1643,13 +1643,15 @@ section comment doors (`GET /api/programmes/:slug/doc-comments`, `POST /api/doc-
 `POST /api/doc-comments/:id/answer`, attributed and owned; a comment's words reach the coordinator only inside the read's fenced
 envelope, and the reader's own doors, Notify among them, are gated, behind a session), the test box's frames read (`GET /api/testbox/frames`, a session or the token, reduced
 frames only; its route is in a file of its own and its box-token check is composed in the coordination routes),
+the work state's doors (`POST` and `GET /api/sessions/:id/work-state`, in a file of their own: a session's own typed state,
+attributed, the token arm reading the caller's own state only, and the GET also read by the console with a session),
 `/api/notify`, which refuses an absent token like every lane,
 `/api/pools/epoch` and `/api/updates/intent/:nodeId` — the callers are `curl` inside a
 Claude Code session, `ccd-pool-sync.timer` and, from update-management W4, `ccd-update-sync.timer`, none with a cookie jar, though the
 exempt-but-authenticated GETs among them (`/api/runs`, `/api/runs/:id/items`,
 `/api/runs/:id`, `/api/runs/:id/record`, `/api/runs/:id/signals`, `/api/feed`, `/api/lifecycle`, `/api/peers`, `/api/claims`,
 `/api/asks`, `/api/pools/epoch`, `/api/updates/intent/:nodeId`, `/api/testbox`, `/api/testbox/frames`, `/api/programmes/:slug/goals`, `/api/programmes/:slug/plan`, `/api/landing`,
-`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, and the
+`/api/programmes/:slug/history`, `/api/sessions/:id/programme`, `/api/acts`, `/api/sessions/:id/work-state`, and the
 one POST of the kind, `/api/testbox/tools-sync`) take a live session
 cookie **or** the token, which is how a coordinator reads its own wave ledger from
 the fleet host), `POST /api/token/claim` (the box token's claim door, which
@@ -4633,7 +4635,7 @@ pre-flight before a programme's first run, cross-repo programmes, and workspace 
 
 **All five skills ship to every rostered account's config dir, and `ccrc-overlord` is staged once per box (below).** The
 coordinator's protocol is now a trio: its worker counterpart is the
-`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty clauses pinned by
+`ccrc-worker` skill (`ccd/worker-skill/SKILL.md`, twenty-one clauses pinned by
 `server/test/worker-skill.test.ts`), and its reviewer counterpart is the
 `ccrc-reviewer` skill (`ccd/reviewer-skill/SKILL.md`, ten clauses pinned by
 `server/test/reviewer-skill.test.ts`), which reads a finished wave in its own
@@ -5338,7 +5340,7 @@ replacement for them, and a lost `coord.db` reconstructs from them.
 the `ccrc-coordinator` skill (`ccd/coordinator-skill/SKILL.md`), and its twenty-four
 clauses are pinned verbatim by `server/test/coordinator-skill.test.ts` — a
 softened clause is a red suite, not a silent drift. **A worker is the same
-shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty clauses,
+shape:** the `ccrc-worker` skill (`ccd/worker-skill/SKILL.md`), twenty-one clauses,
 pinned the same way by `server/test/worker-skill.test.ts`, and it is what a
 dispatched session is told to run by the kickoff sentence dispatch composes
 onto every brief mail. That is why a wave brief is short: the standing
@@ -6857,7 +6859,7 @@ is that the read side lives only where Overlord owns the file it is written in, 
   `server/test/session-hook-sync-advisory.test.ts`, the merge deny by
   `server/test/session-hook-merge-deny.test.ts`, the role-skill deny by
   `server/test/session-hook-role-skill-deny.test.ts`.
-- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20), pinned verbatim: a
+- **Worker clause 12 (R2).** `ccd/worker-skill/SKILL.md` now carries twenty-one clauses (thirteen at R2; routing slice 2 added 14 and 15, landing-order wave 1 added 16, the stall watch added 17, the temp-root clause added 18, the workflow rule added 19, the push-once rule added 20, the work-state rule added 21), pinned verbatim: a
   workspace with a `graphify-out/graph.json` takes a codebase question to `graphify query` before
   `grep`, **weighted by the card's freshness word** — only `fresh` licenses taking an answer as read,
   and every other word makes a query answer a lead to verify by opening the file it names — and never
