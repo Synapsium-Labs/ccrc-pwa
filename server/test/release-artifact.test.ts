@@ -275,7 +275,7 @@ describe('release-artifact.sh: verify, in the publish job', () => {
     const out = join(home, 'release-out');
     const r = verify(root, dir, out, digest);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`release-artifact.sh: verified ${NAME} (sha256 ${digest}): the build's record and its SHA256SUMS agree; the tarball was not opened\n`);
+    expect(r.stdout).toBe(`release-artifact.sh: verified ${NAME} (sha256 ${digest}): the digest the build job recorded and its SHA256SUMS agree; the tarball was not opened\n`);
     expect(readdirSync(out).sort()).toEqual(['SHA256SUMS', NAME]);
     expect(readFileSync(join(out, NAME)).equals(readFileSync(join(dir, NAME)))).toBe(true);
     expect(readFileSync(join(out, 'SHA256SUMS'), 'utf8')).toBe(`${digest}  ${NAME}\n`);
@@ -820,7 +820,11 @@ describe('release-artifact.sh: check, the final look before a publish', () => {
     ['a blank line after line 1', (d: string) => { const l = sumsFor(d).split('\n'); return [l[0], '', ...l.slice(1)].join('\n'); }],
     ['CRLF line ends', (d: string) => sumsFor(d).replace(/\n/g, '\r\n')],
     ['an uppercase digest', (d: string) => { const t = sumsFor(d); return t.slice(0, 64).toUpperCase() + t.slice(64); }],
-    ['one space between digest and name', (d: string) => sumsFor(d).replace('  ', ' ')],
+    ['one space between digest and name', (d: string) => {
+      const l = sumsFor(d).split('\n');
+      const [digest, name] = l[0]!.split('  ');
+      return [`${digest} ${name}`, ...l.slice(1)].join('\n');
+    }],
     ['the bundles in the wrong order', (d: string) => { const l = sumsFor(d).split('\n'); return `${[l[0], l[2], l[1], l[3], l[4]].join('\n')}\n`; }],
     ['install.sh before the bundles', (d: string) => { const l = sumsFor(d).split('\n'); return `${[l[0], l[4], l[1], l[2], l[3]].join('\n')}\n`; }],
     ['a line for another name', (d: string) => sumsFor(d).replace('install.sh', 'install.txt')],
@@ -1001,20 +1005,22 @@ describe('release-artifact.sh: source pins', () => {
     expect(code(body)).toContain(calls[0]);
   });
 
-  /** A call of `name`: it stands where a command does (the start of a line, or after `;`, `&`, `|`, `(`, `{`, `!`, a
-   *  backtick, `$(`, then, do or else, with an optional command/eval/exec/xargs/time before it), so a message that says
-   *  "the build's record" is not a call of `record`, and a `$(read_member …)`, a backtick one or a bare
-   *  `check_build_json …` is. It errs toward red: a quoted string that holds `; tar y` reads as a call (comment lines
-   *  are the only text it sets aside), so such a message in a write-side function fails here and gets reworded. */
-  const calls = (name: string): RegExp =>
-    new RegExp(`(?:^|[;&|({!\`]|\\$\\(|\\b(?:then|do|else)\\b)[ \\t]*(?:(?:command|eval|exec|xargs|time)[ \\t]+)?${name}(?![\\w.-])`, 'm');
+  /** A use of `name`: ANY whole-word occurrence, wherever it stands. It does not try to tell a command position from
+   *  the rest (after `if`, `elif`, `while`, `until`, a `case` arm's `)`, an assignment prefix such as `ok=1 name`, a
+   *  quote, `eval` and so on): every such spelling is a use. It errs toward red: a word in a quoted message reads as a
+   *  call too (comment lines are the only text it sets aside, through `code()`), so a message in a write-side function
+   *  that says `record` or `tar` as a bare word fails here and gets reworded.
+   *  What it still cannot see: a function defined in a sourced file (the file sources nothing today), a name built at
+   *  run time or hidden in `eval` text (`"read_$x"`, `n=read_; $n"member"`), and an unpacker spelled in a way the list
+   *  below does not hold (a language library or program it does not name). */
+  const calls = (name: string): RegExp => word(name);
   /** Every function the file defines, name -> comment-free body: a multi-line one runs to the `}` in column 0, a
    *  one-line one is its own line. A definition in any spelling (`name() {`, `function name {`, `function name() {`)
    *  parses; and the number parsed must equal the number of definition-looking lines (any indentation), so a
    *  definition the parser cannot read (an indented one, an odd spelling) fails here and cannot hide a reader. */
-  const functions = (): Map<string, string> => {
+  const functionsOf = (text: string): Map<string, string> => {
     const defs = new Map<string, string>();
-    const lines = src().split('\n');
+    const lines = text.split('\n');
     let parsed = 0;
     for (let i = 0; i < lines.length; i++) {
       const m = /^(?:function\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\))?|([A-Za-z_][A-Za-z0-9_]*)\s*\(\))\s*\{(.*)$/.exec(lines[i]!);
@@ -1032,8 +1038,15 @@ describe('release-artifact.sh: source pins', () => {
     expect(defs.size, 'a function defined twice').toBe(parsed);
     return defs;
   };
-  /** What no write-side function may run: an unpacker of any name (the reader set stays exact, on `tar` and its callers). */
-  const UNPACKERS = ['tar', 'gtar', 'bsdtar', 'gzip', 'gunzip', 'zcat', 'unzip'];
+  const functions = (): Map<string, string> => functionsOf(src());
+  /** What no write-side function may run: an unpacker of any name (the reader set stays exact, on `tar` and its callers).
+   *  Commands match as whole words. A Python `tarfile` and a Perl `Archive::Tar` match as bare substrings, because
+   *  they stand after `import `, `-M` or a dot (`tarfile.open`), where a whole-word match would miss them. */
+  const UNPACKERS: ReadonlyArray<readonly [string, RegExp]> = [
+    ...['tar', 'gtar', 'bsdtar', 'gzip', 'gunzip', 'zcat', 'unzip', 'pax'].map((w) => [w, word(w)] as const),
+    ['tarfile', /tarfile/],
+    ['Archive::Tar', /Archive::Tar/],
+  ];
   /** The functions `from` reaches, itself included, through calls by name. */
   const reachable = (defs: Map<string, string>, from: string): Set<string> => {
     const seen = new Set<string>([from]);
@@ -1072,16 +1085,60 @@ describe('release-artifact.sh: source pins', () => {
     expect([...readers(defs)].sort()).toEqual(['check_build_json', 'pin_version', 'read_member']);
   });
 
-  it('W26-A6: only the record side reads inside a tarball: no function a write-side verb reaches opens one or calls a helper that does', () => {
-    const defs = functions();
+  /** The pin's check, over any source text: what each write-side verb reaches that opens a tarball or uses a helper
+   *  that does. The real file and the mutants below go through this one function. Empty means clean. */
+  const violationsOf = (text: string): string[] => {
+    const defs = functionsOf(text);
     const bad = readers(defs);
+    const found: string[] = [];
     for (const verb of WRITE_SIDE) {
       for (const f of reachable(defs, verb)) {
-        expect(bad.has(f), `${verb} reaches ${f}, a record-side helper`).toBe(false);
-        for (const u of UNPACKERS) expect(calls(u).test(defs.get(f) ?? ''), `${verb} reaches ${f}, which runs ${u}`).toBe(false);
-        for (const r of bad) expect(calls(r).test(defs.get(f) ?? ''), `${verb} reaches ${f}, which calls ${r}`).toBe(false);
+        const body = defs.get(f) ?? '';
+        if (bad.has(f)) found.push(`${verb} reaches ${f}, a record-side helper`);
+        for (const [u, re] of UNPACKERS) if (re.test(body)) found.push(`${verb} reaches ${f}, which runs ${u}`);
+        for (const r of bad) if (calls(r).test(body)) found.push(`${verb} reaches ${f}, which calls ${r}`);
       }
     }
+    return found;
+  };
+  /** The source with `lines` put right after the line that opens function `name`, so they sit in that function's body. */
+  const withLinesIn = (name: string, lines: string[]): string => {
+    const all = src().split('\n');
+    const at = all.indexOf(`${name}() {`);
+    expect(at, `${name}'s opening line was not found`).toBeGreaterThanOrEqual(0);
+    return [...all.slice(0, at + 1), ...lines, ...all.slice(at + 1)].join('\n');
+  };
+
+  it('W26-A6: only the record side reads inside a tarball: no function a write-side verb reaches opens one or calls a helper that does', () => {
+    expect(violationsOf(src())).toEqual([]);
+  });
+
+  // Each row puts one line in a write-side body (or in a helper one reaches) and the pin must go red on it. The first
+  // two are the review's measured misses: an `if` before the call. The rest are the other spellings a command can take.
+  it.each([
+    ['verify', 'an if before tar', ['  if tar -xzOf "$x" build.json >/dev/null; then :; fi'], 'verify reaches verify, which runs tar'],
+    ['verify', 'an if before check_build_json', ['  if check_build_json "$in/$name" "$name" "$tag" >/dev/null; then :; fi'], 'verify reaches verify, which calls check_build_json'],
+    ['verify', 'an elif before read_member', ['  if false; then :; elif read_member "$in/$name" build.json; then :; fi'], 'which calls read_member'],
+    ['verify', 'a while before read_member', ['  while read_member "$in/$name" build.json; do :; done'], 'which calls read_member'],
+    ['verify', 'an until before read_member', ['  until read_member "$in/$name" build.json; do :; done'], 'which calls read_member'],
+    ['verify', 'an assignment prefix', ['  ok=1 read_member "$in/$name" build.json'], 'which calls read_member'],
+    ['verify', 'a case arm', ['  case "$x" in', '    x) read_member "$in/$name" build.json;;', '  esac'], 'which calls read_member'],
+    ['verify', 'a quoted eval', ['  eval "read_member $in/$name build.json"'], 'which calls read_member'],
+    ['verify', 'pax', ['  pax -rz < "$in/$name"'], 'which runs pax'],
+    ['verify', 'a Python tarfile', ["  python3 -c 'import tarfile'"], 'which runs tarfile'],
+    ['verify', 'a Perl Archive::Tar', ['  perl -MArchive::Tar -e 1'], 'which runs Archive::Tar'],
+    ['digest_of', 'a helper verify reaches', ['  if tar -xzOf "$1" build.json >/dev/null; then :; fi'], 'verify reaches digest_of, which runs tar'],
+  ])('W26-A6 mutant: a line in %s (%s) is refused', (fnName, _label, lines, reason) => {
+    // Only what the mutation adds counts, so a row means the same whatever the real file's own verdict is.
+    const before = new Set(violationsOf(src()));
+    const added = violationsOf(withLinesIn(fnName, lines)).filter((v) => !before.has(v));
+    expect(added.length, 'the pin did not go red on the mutant').toBeGreaterThan(0);
+    expect(added.join('\n')).toContain(reason);
+  });
+
+  it('W26-A6 mutant: the same words in a comment line are not uses', () => {
+    const mutated = violationsOf(withLinesIn('verify', ['  # if tar -xzOf "$x" build.json; then read_member; fi; pax; tarfile; Archive::Tar']));
+    expect(mutated).toEqual(violationsOf(src()));
   });
 
   it('W26-A6: no decoder anywhere in the file but read_member\'s one tar -xzOf line — so no helper the write side calls opens what it received', () => {

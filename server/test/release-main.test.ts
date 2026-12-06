@@ -648,7 +648,10 @@ describe('release-main.sh: publish — the install bundles ride the release (W4)
     ['no trailing newline', (l: string[]) => l.join('\n')],
     ['a blank line between', (l: string[]) => `${l[0]}\n\n${l.slice(1).join('\n')}\n`],
     ['an uppercase digest', (l: string[]) => `${[l[0]!.slice(0, 64).toUpperCase() + l[0]!.slice(64), ...l.slice(1)].join('\n')}\n`],
-    ['two spaces turned into one', (l: string[]) => `${[l[0]!.replace('  ', ' '), ...l.slice(1)].join('\n')}\n`],
+    ['two spaces turned into one', (l: string[]) => {
+      const [digest, name] = l[0]!.split('  ');
+      return `${[`${digest} ${name}`, ...l.slice(1)].join('\n')}\n`;
+    }],
   ])('W4-P9: a SHA256SUMS with %s is not the five composed lines', (_n, spoil) => {
     const { home, root, out } = composed('ccrc-relmain-w4p9-');
     const lines = readFileSync(join(out, 'SHA256SUMS'), 'utf8').split('\n').filter((l) => l !== '');

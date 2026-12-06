@@ -72,7 +72,7 @@ set -euo pipefail
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/release-artifact.sh record --tag <tag> --dir <dir> [--platform <darwin-arm64|linux-amd64|linux-arm64>] | verify --tag <tag> (--digest <hex> | --bundles) --in <dir> --out <dir> | compose --tag <tag> --dir <dir> | check --tag <tag> --dir <dir> — record: in the build job, check ccrc-<tag>.tar.gz, its SHA256SUMS and its build.json, and hand the digest on as a step output; with --platform, check one bundle ccrc-<tag>-<platform>.tar.gz, its .sha256, build.json and bundle.json, and write its .recorded line; verify: in the publish job, check the downloaded artifact against that digest without opening it, then copy it into --out; with --bundles, check that --in holds exactly the three platform directories (darwin-arm64, linux-amd64, linux-arm64), each holding exactly its bundle, .sha256 and .recorded (the transfer and the record's checks, not the build), and copy the three bundles into --out; compose: in the publish job, add install.sh and the three bundles' lines to SHA256SUMS; check: in the publish job, before anything is pushed, check that SHA256SUMS is exactly the five composed lines and that the tarball, the three bundles and install.sh each hash to theirs"; }
+usage() { echo "usage: bash deploy/release-artifact.sh record --tag <tag> --dir <dir> [--platform <darwin-arm64|linux-amd64|linux-arm64>] | verify --tag <tag> (--digest <hex> | --bundles) --in <dir> --out <dir> | compose --tag <tag> --dir <dir> | check --tag <tag> --dir <dir> — record: in the build job, check ccrc-<tag>.tar.gz, its SHA256SUMS and its build.json, and hand the digest on as a step output; with --platform, check one bundle ccrc-<tag>-<platform>.tar.gz, its .sha256, build.json and bundle.json, and write its .recorded line; verify: in the publish job, check the downloaded artifact against that digest without opening it, then copy it into --out; with --bundles, check that --in holds exactly the three platform directories (darwin-arm64, linux-amd64, linux-arm64), each holding exactly its bundle, .sha256 and .recorded (the transfer and the checks made when each was recorded, not the build), and copy the three bundles into --out; compose: in the publish job, add install.sh and the three bundles' lines to SHA256SUMS; check: in the publish job, before anything is pushed, check that SHA256SUMS is exactly the five composed lines and that the tarball, the three bundles and install.sh each hash to theirs"; }
 die() { echo "release-artifact.sh: $*" >&2; exit 1; }
 bad_usage() { echo "release-artifact.sh: $*" >&2; usage >&2; exit 2; }
 
@@ -266,7 +266,7 @@ verify() {
   mkdir -p -- "$out"
   cp -- "$in/$name" "$out/$name"
   printf '%s  %s\n' "$digest" "$name" > "$out/SHA256SUMS"
-  echo "release-artifact.sh: verified $name (sha256 $digest): the build's record and its SHA256SUMS agree; the tarball was not opened"
+  echo "release-artifact.sh: verified $name (sha256 $digest): the digest the build job recorded and its SHA256SUMS agree; the tarball was not opened"
 }
 
 # ── verify --bundles ─────────────────────────────────────────────────────
@@ -317,7 +317,7 @@ verify_bundles() {
   # Every check has passed: the first write into --out.
   mkdir -p -- "$out"
   for p in "${PLATFORMS[@]}"; do cp -- "$in/$p/ccrc-$tag-$p.tar.gz" "$out/ccrc-$tag-$p.tar.gz"; done
-  echo "release-artifact.sh: verified ${#PLATFORMS[@]} bundles at $tag: each hashes to its recorded line and its .sha256 agrees (the transfer and the record's checks, not the build); the bundles were not opened"
+  echo "release-artifact.sh: verified ${#PLATFORMS[@]} bundles at $tag: each hashes to its recorded line and its .sha256 agrees (the transfer and the checks made when each was recorded, not the build); the bundles were not opened"
 }
 
 # ── compose ──────────────────────────────────────────────────────────────
