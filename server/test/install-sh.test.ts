@@ -28,7 +28,7 @@
 // alone — it must answer with the REAL floor, or the test would not be
 // measuring "current < floor" at all.
 import { describe, it, expect } from 'vitest';
-import { spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   mkdirSync, writeFileSync, existsSync, chmodSync, readFileSync, copyFileSync, symlinkSync,
   appendFileSync, readdirSync, rmSync,
@@ -36,6 +36,7 @@ import {
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { itLinux } from './platformFixtures.js';
 import { ccdFunctionDefinition } from '../../shared/hook-helpers.mjs';
 
@@ -54,6 +55,17 @@ const realPath = (name: string): string => {
  *  on it, so a bare `bash` lookup would be ENOENT. */
 const BASH = realPath('bash');
 const REAL_NODE = realPath('node');
+
+/** install.sh's usage, exactly (`usage()`): both modes and the three flags. */
+const USAGE = [
+  "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)",
+  '       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]',
+  '       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]',
+  "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'",
+  '  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)',
+  '  --release [tag]   release mode: the newest stable release, or that tag',
+  "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)",
+].join('\n') + '\n';
 
 /** The floor `install.sh` itself will read, straight off the real
  *  `server/package.json` — never retyped. */
@@ -210,8 +222,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     for (const flag of ['-h', '--help']) {
       const r = runInstallSh(root, [flag], home, emptyBin);
       expect(r.code, `${flag}: exit code`).toBe(0);
-      expect(r.stdout, `${flag}: stdout`).toBe(
-        "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)\n");
+      expect(r.stdout, `${flag}: stdout`).toBe(USAGE);
       expect(r.stderr, `${flag}: stderr`).toBe('');
     }
   });
@@ -233,8 +244,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     const r = runInstallSh(root, ['--dry-run'], home, fixtureBin(home));
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/^install\.sh: unknown argument: --dry-run$/m);
-    expect(r.stderr).toContain(
-      "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)");
+    expect(r.stderr).toContain(USAGE);
     expect(existsSync(join(home, 'npm-argv')), 'npm ran before the refusal').toBe(false);
   });
 
@@ -248,8 +258,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     const root = fixtureRoot(home, REAL_FLOOR_RANGE);
     const r = runInstallSh(root, ['--help'], home, fixtureBin(home), { bareFromRoot: true });
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(
-      "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)\n");
+    expect(r.stdout).toBe(USAGE);
   });
 
   // Fix round 1, Minor 1. Nothing above proves the floor came from THIS
@@ -335,7 +344,7 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
   const REAL_MKDIR = realPath('mkdir');
   const REAL_CP = realPath('cp');
 
-  // D-9453: an explicit --release surveys and asks (wave 7), so the release harness plants a complete machine, consents with --yes and spawns detached.
+  // D-9453: an explicit --release surveys and asks (wave 7), so the release harness plants a complete machine and consents with --yes.
   const BOOTSTRAP_OS_RELEASE = join(here, 'fixtures', 'bootstrap', 'ubuntu-24.04.os-release');
   const bootstrapRoot = (home: string): string => join(home, 'bootstrap-root');
   /** `uname` of the fixture machine: `-s` answers `os`, `-m` a processor install.sh supports. */
@@ -348,6 +357,12 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
    *  platforms (the survey takes the one `uname -s` names, and `bsdUserland` flips that name on any host). A shared
    *  helper, so no case builds a partial machine of its own. */
   function plantMachine(home: string, bin: string): void {
+    // A bash 4.4 or newer whatever the host's PATH bash is (macOS ships 3.2, which the darwin survey would plan to
+    // replace and stop at exit 5): `--version` answers 5.2, anything else runs the real bash. A link left in its place
+    // is removed first, so the write never goes through it.
+    rmSync(join(bin, 'bash'), { force: true });
+    writeFileSync(join(bin, 'bash'), '#!/bin/sh\nif [ "$1" = --version ]; then echo "GNU bash, version 5.2.15(1)-release (fixture)"; exit 0; fi\n'
+      + `exec ${JSON.stringify(BASH)} "$@"\n`, { mode: 0o755 });
     const present = '#!/bin/sh\nexit 0\n';
     for (const t of ['git', 'tmux', 'jq', 'rsync', 'flock', 'python3', 'diff', 'gh', 'timeout', 'apt-get', 'brew']) {
       writeFileSync(join(bin, t), present, { mode: 0o755 });
@@ -374,7 +389,6 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
    *  reaches for one, ENOENT reds the test. */
   function plantReleaseTools(home: string): string {
     const bin = fixtureBin(home);
-    symlinkSync(BASH, join(bin, 'bash'));
     symlinkSync(REAL_TAR, join(bin, 'tar'));
     symlinkSync(REAL_GZIP, join(bin, 'gzip'));
     // The fixture models the HOST's own userland truthfully: a GNU host gets
@@ -468,10 +482,9 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
       TMPDIR: join(home, 'tmp'),
     };
     // A bound: a release run that cannot end (an unbounded fetch of a host that never stops) reds, never hangs.
-    // `--yes` first (consumed anywhere, never passed on); detached (setsid) so no controlling terminal is reachable;
-    // Node honours `detached` for spawnSync though its types omit it, hence the one widening.
-    const opts = { env, encoding: 'utf8', timeout: 30_000, detached: true };
-    const r = spawnSync(BASH, [join(root, 'install.sh'), '--yes', ...args], opts as SpawnSyncOptionsWithStringEncoding);
+    // `--yes` first (consumed anywhere, never passed on), so the consent returns before its `/dev/tty` probe.
+    // Through `spawnSyncGroup` (#896): a timeout kills the whole group, the stub curl and any read it blocks on too.
+    const r = spawnSyncGroup(BASH, [join(root, 'install.sh'), '--yes', ...args], { env, encoding: 'utf8', timeout: 30_000 });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   }
 

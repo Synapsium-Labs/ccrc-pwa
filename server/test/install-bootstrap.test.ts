@@ -7,12 +7,16 @@
 // Two load-bearing choices:
 // - Every spawn outside the pty is `detached: true` (setsid): a test spawned from a tmux pane otherwise inherits a
 //   controlling terminal, and the script's `/dev/tty` probe would reach the pane instead of failing.
-// - TMPDIR, the recorders' directory and the release tree are OUTSIDE the fixture HOME, so "the HOME tree is
-//   identical" is a real claim: only what the script wrote into HOME could change it.
+// - "Nothing changed" compares two trees before and after, the fixture HOME and the TMPDIR the script is given (the
+//   release arm stages its download there, with `mktemp -d`). The recorders' directory and the release tree are
+//   outside both. The claim is real, measured: a copy of install.sh that runs `mktemp -d` before the consent reds
+//   every "nothing changed" row through the TMPDIR tree, and one that writes a file into HOME there reds them through
+//   the HOME tree.
 import { describe, it, expect } from 'vitest';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  symlinkSync, writeFileSync,
 } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +59,10 @@ interface MachineOpts {
   missing?: Tool[];
   linger?: 'yes' | 'no' | 'absent';
   freeKb?: number;
+  /** the whole body of the `df` stub, instead of the one that reports `freeKb` */
+  dfBody?: string;
+  /** what `uname -s` answers, instead of Linux or Darwin */
+  unameS?: string;
   noBrew?: boolean;
   noClt?: boolean;
 }
@@ -117,8 +125,10 @@ function machine(o: MachineOpts = {}): Machine {
   }
 
   // probes
-  stub(bin, 'uname', `case "$1" in -s) echo ${darwin ? 'Darwin' : 'Linux'} ;; -m) echo ${arch} ;; *) echo ${darwin ? 'Darwin' : 'Linux'} ;; esac`);
-  stub(bin, 'df', `echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/fixture 100000000 1000 ${o.freeKb ?? 10485760} 1% /"`);
+  const unameS = o.unameS ?? (darwin ? 'Darwin' : 'Linux');
+  stub(bin, 'uname', `case "$1" in -s) echo ${unameS} ;; -m) echo ${arch} ;; *) echo ${unameS} ;; esac`);
+  stub(bin, 'df', o.dfBody
+    ?? `echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/fixture 100000000 1000 ${o.freeKb ?? 10485760} 1% /"`);
   if (darwin) {
     stub(bin, 'sw_vers', `echo ${o.macVersion ?? '15.1'}`);
     stub(bin, 'sysctl', 'case "$2" in hw.memsize) echo 17179869184 ;; hw.ncpu) echo 8 ;; *) exit 1 ;; esac');
@@ -248,6 +258,26 @@ function snapshot(dir: string, rel = ''): string[] {
   }
   return out;
 }
+/** The two trees a "nothing changed" claim compares: the fixture HOME and the script's TMPDIR. */
+const trees = (m: Machine): { home: string[]; tmp: string[] } => ({ home: snapshot(m.home), tmp: snapshot(m.tmp) });
+
+/** Every command in the fixture bin but `bash` (the interpreter the run itself starts) logs its own name to
+ *  `<rec>/stub-ran` before it does anything else; a symlink becomes a stub that logs, then runs its target. */
+function traceStubs(m: Machine): void {
+  const log = 'printf \'%s\\n\' "${0##*/}" >> "$CCRC_TEST_REC/stub-ran"';
+  for (const name of readdirSync(m.bin)) {
+    if (name === 'bash') continue;
+    const p = join(m.bin, name);
+    if (lstatSync(p).isSymbolicLink()) {
+      const target = readlinkSync(p);
+      rmSync(p);
+      stub(m.bin, name, `${log}\nexec ${q(target)} "$@"`);
+    } else {
+      const body = readFileSync(p, 'utf8').replace(/^#!\/bin\/sh\n/, '');
+      stub(m.bin, name, `${log}\n${body}`);
+    }
+  }
+}
 
 /** What ran of the recorders (every `<name>-argv` but curl's and the hand-off's own). */
 const recorderRan = (m: Machine): string[] =>
@@ -256,21 +286,32 @@ const handedOff = (m: Machine): string[] =>
   readFileSync(join(m.rec, 'ccrc-argv'), 'utf8').split('\n').filter((l) => l !== '');
 
 const SUPPORTED = 'supported: Ubuntu 22.04+, Debian 12+, Fedora 40+, RHEL-family 9+ (dnf), macOS 14+ (Apple silicon or Intel)';
-const FULL_NAMES = 'git tmux jq rsync curl flock python3 python3-venv diff gh';
+/** The package table's tool names: the list for a manager it has no column for (pacman, zypper, apk, none). */
+const FULL_NAMES = 'git tmux jq rsync curl flock python3 venv diff gh';
+const GH_REPO = 'https://cli.github.com/packages/rpm/gh-cli.repo';
+const GH_REPO_PLAN = `install.sh: plan: add the repository gh comes from: install dnf's config-manager plugin, then add ${GH_REPO}`;
 const APT_FULL = 'git tmux jq rsync curl util-linux python3 python3-venv diffutils gh';
 
 describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => {
   it('cat install.sh | bash with no terminal: prints the plan, asks nothing, exits 2, changes nothing', () => {
     const m = machine();
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = runPipe(m);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
     expect(r.stdout).toMatch(/^install\.sh: survey: /m);
     expect(r.stdout).toMatch(/^install\.sh: plan: fetch and verify the release \(latest\), then hand off to ccrc install$/m);
     expect(r.stderr).toMatch(/^install\.sh: no terminal to ask on — run again with --yes to proceed without a terminal$/m);
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
     expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
+  });
+
+  // `:` is a special builtin: in POSIX mode a failed redirection on one ends the shell before the sentence is printed.
+  it('in bash\'s POSIX mode (POSIXLY_CORRECT) with no terminal: still the sentence and exit 2', () => {
+    const m = machine();
+    const r = runShell(m, `${q(REAL.cat)} ${q(m.script)} | bash`, { POSIXLY_CORRECT: 'y' });
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stderr).toMatch(/^install\.sh: no terminal to ask on — run again with --yes to proceed without a terminal$/m);
   });
 
   it('bash -s -- --yes proceeds to the hand-off', () => {
@@ -284,11 +325,11 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
 
   it('stdin closed for the child, no --yes: the same as the pipe (exit 2, nothing changed)', () => {
     const m = machine();
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = runClosedStdin(m);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
     expect(r.stderr).toMatch(/run again with --yes to proceed without a terminal/);
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
   });
 
@@ -312,45 +353,57 @@ describe('install.sh bootstrap: the pipe, closed stdin and the terminal', () => 
   it('on a terminal: n declines, exit 1, nothing changed, no recorder ran', async () => {
     const m = machine();
     fixtureRelease(m);
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = await runPty(m, 'n');
     expect(r.asked, `output: ${r.stdout}`).toBe(true);
     expect(r.code, `output: ${r.stdout}`).toBe(1);
     expect(r.stdout).toContain('declined — nothing on this box was changed');
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
     expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
   }, 45_000);
 
-  it('the checkout, -h: still prints today\'s usage', () => {
+  it('-h describes both modes and lists --yes, --release and --role, in the checkout and piped', () => {
     const m = machine();
-    const r = spawnDetached([INSTALL_SH, '-h'], m.env);
-    expect(r.status).toBe(0);
-    expect(`${r.stdout}${r.stderr}`).toMatch(/^usage: bash install\.sh — build this checkout and run 'ccrc install' \(single box, localhost\)$/m);
+    for (const r of [spawnDetached([INSTALL_SH, '-h'], m.env), spawnDetached(['-c', `${q(REAL.cat)} ${q(m.script)} | bash -s -- --help`], m.env)]) {
+      expect(r.status).toBe(0);
+      const out = `${r.stdout}${r.stderr}`;
+      expect(out).toMatch(/^usage: bash install\.sh \[--role <role>\] — build this checkout and run 'ccrc install' \(checkout mode, single box, localhost\)$/m);
+      expect(out).toMatch(/^ {7}curl -fsSL <install\.sh URL> \| bash -s -- \[--yes\] \[--role <role>\]$/m);
+      expect(out).toMatch(/^ {9}release mode: survey this machine, print the plan, ask once, then fetch and verify a release/m);
+      for (const flag of ['--yes', '--release [tag]', '--role <role>']) expect(out).toMatch(new RegExp(`^  ${flag.replace(/[[\]]/g, '\\$&')} +\\S`, 'm'));
+      expect(out).not.toMatch(/survey:/);
+    }
   });
 });
 
 describe('install.sh bootstrap: the survey and the plan, per machine', () => {
   interface Row {
-    label: string; opts: MachineOpts; survey: RegExp; missing: Tool[]; plan: string | null;
+    label: string; opts: MachineOpts; survey: RegExp; plan: string | null;
+    /** the repository step the plan prints right before its install line (RHEL family, gh missing) */
+    repo?: string;
   }
   const rows: Row[] = [
     { label: 'Ubuntu 24.04 amd64 (apt), flock and venv missing', opts: { os: 'ubuntu-24.04', arch: 'x86_64', missing: ['flock', 'venv'] },
       survey: /^install\.sh: survey: .*24\.04.* \(linux-amd64\), package manager apt, 16000 MiB memory, 4 cores, 10240 MiB free on the home file system, linger yes$/m,
-      missing: [], plan: 'util-linux python3-venv' },
+      plan: 'util-linux python3-venv' },
     { label: 'Ubuntu 24.04 with nothing missing', opts: { os: 'ubuntu-24.04' },
-      survey: /\(linux-amd64\), package manager apt, /, missing: [], plan: null },
+      survey: /\(linux-amd64\), package manager apt, /, plan: null },
     { label: 'Debian 12 arm64 (apt), jq and gh missing', opts: { os: 'debian-12', arch: 'aarch64', missing: ['jq', 'gh'] },
-      survey: /^install\.sh: survey: .*12.* \(linux-arm64\), package manager apt, /m, missing: [], plan: 'jq gh' },
+      survey: /^install\.sh: survey: .*12.* \(linux-arm64\), package manager apt, /m, plan: 'jq gh' },
     { label: 'Fedora 41 (dnf), flock, venv and diff missing', opts: { os: 'fedora-41', missing: ['flock', 'venv', 'diff'] },
-      survey: /^install\.sh: survey: .*41.* \(linux-amd64\), package manager dnf, /m, missing: [], plan: 'util-linux python3 diffutils' },
-    { label: 'Rocky 9 (dnf), git and gh missing', opts: { os: 'rocky-9', missing: ['git', 'gh'] },
-      survey: /^install\.sh: survey: .*9\.4.* \(linux-amd64\), package manager dnf, /m, missing: [], plan: 'git gh' },
+      survey: /^install\.sh: survey: .*41.* \(linux-amd64\), package manager dnf, /m, plan: 'util-linux python3 diffutils' },
+    { label: 'Fedora 41 (dnf), gh missing: Fedora\'s repositories carry gh, so no repository step', opts: { os: 'fedora-41', missing: ['gh'] },
+      survey: /\(linux-amd64\), package manager dnf, /, plan: 'gh' },
+    { label: 'Rocky 9 (dnf), git and gh missing: GitHub\'s rpm repository first, then the dnf line with gh', opts: { os: 'rocky-9', missing: ['git', 'gh'] },
+      survey: /^install\.sh: survey: .*9\.4.* \(linux-amd64\), package manager dnf, /m, plan: 'git gh', repo: GH_REPO_PLAN },
+    { label: 'Rocky 9 (dnf), git missing, gh present: no repository step', opts: { os: 'rocky-9', missing: ['git'] },
+      survey: /\(linux-amd64\), package manager dnf, /, plan: 'git' },
     { label: 'macOS 15 arm64 (brew), old bash and no timeout', opts: { os: 'macos', arch: 'arm64', missing: ['bash', 'timeout'] },
       survey: /^install\.sh: survey: macOS 15\.1 \(darwin-arm64\), package manager brew, 16384 MiB memory, 8 cores, 10240 MiB free on the home file system, linger n\/a$/m,
-      missing: [], plan: 'bash coreutils' },
+      plan: 'bash coreutils' },
     { label: 'macOS 15 x86_64 (brew), tmux and flock missing; rsync is the Command Line Tools\'', opts: { os: 'macos', arch: 'x86_64', missing: ['tmux', 'flock', 'rsync'] },
-      survey: /\(darwin-amd64\), package manager brew, /, missing: [], plan: 'tmux flock' },
+      survey: /\(darwin-amd64\), package manager brew, /, plan: 'tmux flock' },
   ];
   for (const row of rows) {
     it(`${row.label}`, () => {
@@ -358,9 +411,14 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
       const r = runFile(m);
       expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
       expect(r.stdout).toMatch(row.survey);
-      const line = r.stdout.split('\n').find((l) => l.startsWith('install.sh: plan: install with '));
+      const lines = r.stdout.split('\n');
+      const at = lines.findIndex((l) => l.startsWith('install.sh: plan: install with '));
+      const line = at < 0 ? undefined : lines[at];
       if (row.plan === null) expect(line).toBeUndefined();
       else expect(line).toBe(`install.sh: plan: install with ${row.opts.os === 'macos' ? 'brew' : row.opts.os?.match(/^(fedora|rocky)/) ? 'dnf' : 'apt'}: ${row.plan}`);
+      expect(lines.filter((l) => l.startsWith('install.sh: plan: add the repository')), 'repository steps')
+        .toEqual(row.repo === undefined ? [] : [row.repo]);
+      if (row.repo !== undefined) expect(lines[at - 1], 'the repository step comes right before the install line').toBe(row.repo);
       if (row.opts.os === 'macos') expect(r.stdout).not.toMatch(/plan: enable linger/);
       expect(r.stdout).toMatch(/^install\.sh: plan: leave alone: .* and any Node already on this machine$/m);
       expect(recorderRan(m)).toEqual([]);
@@ -377,14 +435,14 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
 
   it('Arch Linux is refused by name with the tool names, no plan and no question', () => {
     const m = machine({ os: 'arch', pm: 'pacman' });
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = runFile(m);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
     expect(r.stderr).toContain(`install.sh: refused: Arch Linux (arch, package manager pacman) is not supported — ${SUPPORTED}`);
     expect(r.stderr).toContain(`install.sh: Overlord needs: ${FULL_NAMES}`);
     expect(r.stdout).not.toMatch(/plan:/);
     expect(`${r.stdout}${r.stderr}`).not.toMatch(/proceed with this plan|no terminal to ask on/);
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
   });
 
@@ -421,6 +479,19 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
     expect(r.stderr).toMatch(/^install\.sh: Overlord needs: /m);
     expect(r.stdout).not.toMatch(/plan:/);
   });
+
+  it('an operating system that is neither Linux nor macOS is refused by name with the tool names', () => {
+    const m = machine({ unameS: 'FreeBSD' });
+    const before = trees(m);
+    const r = runFile(m);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+    expect(r.stdout).toMatch(/^install\.sh: survey: .* \(FreeBSD-amd64\), package manager none, /m);
+    expect(r.stderr).toContain(`install.sh: refused: the operating system FreeBSD is not supported — ${SUPPORTED}`);
+    expect(r.stderr).toContain(`install.sh: Overlord needs: ${FULL_NAMES}`);
+    expect(r.stdout).not.toMatch(/plan:/);
+    expect(trees(m)).toEqual(before);
+    expect(recorderRan(m)).toEqual([]);
+  });
 });
 
 describe('install.sh bootstrap: linger', () => {
@@ -445,24 +516,48 @@ describe('install.sh bootstrap: linger', () => {
     expect(r.stdout).toMatch(/, linger n\/a$/m);
     expect(r.stdout).not.toContain('plan: enable linger');
   });
+
+  // With USER unset the survey asks `id -un`. Its loginctl answers yes for user-b alone, so "linger yes" proves the
+  // name id gave reached loginctl; a second run without id falls back to the literal command in the plan.
+  const withoutUser = (m: Machine): NodeJS.ProcessEnv => {
+    const env = { ...m.env };
+    delete env['USER'];
+    return env;
+  };
+  it('USER unset: the survey asks id -un, and loginctl is asked about that user', () => {
+    const m = machine({ linger: 'absent' });
+    stub(m.bin, 'id', 'if [ "$1" = -un ]; then echo user-b; else exit 1; fi');
+    stub(m.bin, 'loginctl', 'if [ "$2" = user-b ]; then echo Linger=yes; else echo Linger=no; fi');
+    const r = spawnDetached([m.script], withoutUser(m));
+    expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stdout).toMatch(/, linger yes$/m);
+    expect(r.stdout).not.toContain('plan: enable linger');
+  });
+  it('USER unset and no id: linger reads no, and the plan names the user as $(id -un)', () => {
+    const m = machine({ linger: 'yes' });
+    const r = spawnDetached([m.script], withoutUser(m));
+    expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stdout).toMatch(/, linger no$/m);
+    expect(r.stdout.split('\n')).toContain('install.sh: plan: enable linger for $(id -un) (sudo loginctl enable-linger $(id -un))');
+  });
 });
 
 describe('install.sh bootstrap: refusals and a missing package', () => {
   it('2 GiB free on the home file system: refused before any plan, nothing changed', () => {
     const m = machine({ freeKb: 2097152 });
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = runFile(m);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
     expect(r.stderr).toContain('install.sh: refused: 2048 MiB free on the home file system, and the install needs at least 3072 MiB — nothing on this box was changed');
     expect(r.stdout).not.toMatch(/plan:/);
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
     expect(recorderRan(m)).toEqual([]);
   });
 
   it('--yes with jq missing (no wave 8): exit 5, the administrator line, nothing installed, nothing fetched', () => {
     const m = machine({ missing: ['jq'] });
     fixtureRelease(m);
-    const before = snapshot(m.home);
+    const before = trees(m);
     const r = runFile(m, ['--yes']);
     expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
     expect(r.stderr).toContain('install.sh: waiting for an administrator to install the packages — run this, then run the install command again:');
@@ -470,8 +565,63 @@ describe('install.sh bootstrap: refusals and a missing package', () => {
     expect(recorderRan(m)).toEqual([]);
     expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
     expect(existsSync(join(m.rec, 'ccrc-argv'))).toBe(false);
-    expect(snapshot(m.home)).toEqual(before);
+    expect(trees(m)).toEqual(before);
   });
+
+  const adminLines = (stderr: string): string[] => stderr.split('\n').filter((l) => l.startsWith('  '));
+  it('--yes on Rocky 9 with gh missing: exit 5 prints the repository step, then the dnf line with gh', () => {
+    const m = machine({ os: 'rocky-9', missing: ['jq', 'gh'] });
+    fixtureRelease(m);
+    const r = runFile(m, ['--yes']);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+    expect(adminLines(r.stderr)).toEqual([
+      "  sudo dnf install -y 'dnf-command(config-manager)'",
+      `  sudo dnf config-manager --add-repo ${GH_REPO}`,
+      '  sudo dnf install -y jq gh',
+    ]);
+    expect(recorderRan(m)).toEqual([]);
+    expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
+  });
+
+  it('--yes on Fedora 41 with gh missing: exit 5 prints the dnf line alone', () => {
+    const m = machine({ os: 'fedora-41', missing: ['gh'] });
+    fixtureRelease(m);
+    const r = runFile(m, ['--yes']);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(5);
+    expect(adminLines(r.stderr)).toEqual(['  sudo dnf install -y gh']);
+    expect(r.stdout).not.toMatch(/add the repository/);
+  });
+
+  // The refusal is "less than 3 GiB": 3145728 KiB is enough, one KiB less is not.
+  it('exactly 3 GiB free on the home file system is enough: no refusal, the plan is printed', () => {
+    const r = runFile(machine({ freeKb: 3145728 }));
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stdout).toMatch(/, 3072 MiB free on the home file system, /);
+    expect(r.stderr).not.toMatch(/refused/);
+    expect(r.stdout).toMatch(/^install\.sh: plan: fetch and verify the release/m);
+  });
+  it('one KiB under 3 GiB is refused', () => {
+    const r = runFile(machine({ freeKb: 3145727 }));
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+    expect(r.stderr).toContain('install.sh: refused: 3071 MiB free on the home file system, and the install needs at least 3072 MiB');
+    expect(r.stdout).not.toMatch(/plan:/);
+  });
+
+  // `df` output the survey cannot read leaves the free space unmeasured: the survey says so, and the disk refusal,
+  // which needs a number, does not fire.
+  for (const [label, body] of [
+    ['one line only', 'echo "df: cannot read table of mounted file systems"'],
+    ['a word where the number is', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/fixture 100000000 1000 lots 1% /"'],
+    ['no output at all', 'exit 1'],
+  ] as const) {
+    it(`unparsable df output (${label}): free space reads unknown, no disk refusal`, () => {
+      const r = runFile(machine({ dfBody: body }));
+      expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+      expect(r.stdout).toMatch(/, unknown MiB free on the home file system, /);
+      expect(r.stderr).not.toMatch(/refused/);
+      expect(r.stdout).toMatch(/^install\.sh: plan: fetch and verify the release/m);
+    });
+  }
 });
 
 describe('install.sh bootstrap: flags and probes', () => {
@@ -535,6 +685,69 @@ describe('install.sh bootstrap: flags and probes', () => {
   });
 });
 
+describe('install.sh bootstrap: a truncated download runs nothing', () => {
+  // `curl … | bash` runs what arrived. Everything before the release arm only defines functions and sets variables,
+  // and the survey, the consent and every act sit inside the one `if [ "$MODE" = release ]; then … fi`, which bash
+  // parses whole before it runs any of it. So a download cut anywhere before that `fi` runs nothing: no stub, no
+  // fetch, no change to HOME or TMPDIR. `--yes` and a fixture release are given, so a cut that did run the arm would
+  // be seen fetching and handing off. The control traces the whole script: the trace sees its stubs run.
+  const text = readFileSync(INSTALL_SH, 'utf8');
+  const lines = text.split('\n');
+  const armStart = lines.indexOf('if [ "$MODE" = release ]; then');
+  const armEnd = lines.indexOf('fi', armStart);
+  const cutAtLine = (n: number): string => `${lines.slice(0, n).join('\n')}\n`;
+  const midLine = (n: number): string => {
+    const head = lines.slice(0, n).join('\n');
+    const line = lines[n] ?? '';
+    return `${head}\n${line.slice(0, Math.max(1, Math.floor(line.length / 2)))}`;
+  };
+
+  function runCut(body: string): { m: Machine; r: Result; before: { home: string[]; tmp: string[] } } {
+    const m = machine();
+    fixtureRelease(m);
+    traceStubs(m);
+    writeFileSync(m.script, body);
+    const before = trees(m);
+    const r = runPipe(m, ['--yes']);
+    return { m, r, before };
+  }
+
+  it('the arm is where this test expects it', () => {
+    expect(armStart).toBeGreaterThan(100);
+    expect(armEnd).toBeGreaterThan(armStart + 50);
+  });
+
+  it('CONTROL: the whole script, traced, runs its stubs, fetches and hands off', () => {
+    const { m, r } = runCut(text);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect(existsSync(join(m.rec, 'stub-ran'))).toBe(true);
+    expect(existsSync(join(m.rec, 'curl-argv'))).toBe(true);
+    expect(handedOff(m).slice(1)).toEqual(['install']);
+  });
+
+  const cuts: Array<[string, () => string]> = [
+    ['after 10 lines', () => cutAtLine(10)],
+    ['half way to the release arm', () => cutAtLine(Math.floor(armStart / 2))],
+    ['in the middle of a line before the arm', () => midLine(Math.floor(armStart / 2) + 3)],
+    ['just before the release arm', () => cutAtLine(armStart)],
+    ['just inside the release arm', () => cutAtLine(armStart + 1)],
+    ['in the middle of the release arm', () => cutAtLine(Math.floor((armStart + armEnd) / 2))],
+    ['in the middle of a line inside the arm', () => midLine(Math.floor((armStart + armEnd) / 2) + 2)],
+    ['one line before the arm\'s fi', () => cutAtLine(armEnd)],
+  ];
+  for (const [label, body] of cuts) {
+    it(`cut ${label}: no stub ran, nothing fetched, HOME and TMPDIR unchanged`, () => {
+      const { m, r, before } = runCut(body());
+      expect(r.stdout, `stderr: ${r.stderr}`).not.toMatch(/survey:/);
+      expect(existsSync(join(m.rec, 'stub-ran')), `stub-ran: ${existsSync(join(m.rec, 'stub-ran')) ? readFileSync(join(m.rec, 'stub-ran'), 'utf8') : ''}`).toBe(false);
+      expect(recorderRan(m)).toEqual([]);
+      expect(existsSync(join(m.rec, 'curl-argv'))).toBe(false);
+      expect(existsSync(join(m.rec, 'ccrc-argv'))).toBe(false);
+      expect(trees(m)).toEqual(before);
+    });
+  }
+});
+
 describe('install.sh is held to the bash 3.2 subset', () => {
   it('today\'s install.sh has no bash 4.x-only construct', () => {
     expect(bash32Violations(readFileSync(INSTALL_SH, 'utf8'))).toEqual([]);
@@ -552,6 +765,10 @@ describe('install.sh is held to the bash 3.2 subset', () => {
       'v="${!name:-}"', 'printf -v "$name" %s "$default"', '[[ "$v" =~ ^[0-9]+$ ]] && :', 'local a="$1" b',
       'echo "${PASS[@]+"${PASS[@]}"}"', 'cmd >"$f"', 'echo "usage: use mapfile? no"', 'echo "${1}>"',
       'case $x in a) : ;; b) : ;; esac', 'x=${y:-}  # local -A in prose',
+      // A `)` that closes `$(…)`, also after `${x}`, and a closing backtick are no command start, nor is a `!` or a
+      // `time` that is an argument.
+      'echo "$(dirname ${x}) mapfile -t l"', 'echo $(date) mapfile', 'y=$(f ${x}) readarray', 'echo `date` mapfile',
+      'echo "`date` coproc"', 'echo ! mapfile', 'echo time mapfile', "x='a) mapfile' y", 'f() { :; }',
     ];
     for (const line of ok) expect(bash32Violations(line), line).toEqual([]);
   });
@@ -562,5 +779,26 @@ describe('install.sh is held to the bash 3.2 subset', () => {
       expect(bash32Violations(`# ${c.sample}\n    # ${c.sample}`)).toEqual([]);
       expect(bash32Violations(`echo ok # ${c.sample}`)).toEqual([]);
     });
+
+    // Each construct shares its line with what puts it in command position: a one-line case arm (after `in`, after
+    // `;;`, and the arm-per-line shape install.sh writes), a `!`, a `time`, an opening backtick.
+    const positions = [
+      `case $x in a) ${c.sample} ;; esac`,
+      `case $x in a) : ;; b|c) ${c.sample} ;; esac`,
+      `case $x in (a) ${c.sample} ;; esac`,
+      `case $x in "\${x}") ${c.sample} ;; esac`,
+      `    apt:flock|dnf:flock) ${c.sample} ;;`,
+      `! ${c.sample}`,
+      `if ! ${c.sample}; then :; fi`,
+      `time ${c.sample}`,
+      `time -p ${c.sample}`,
+      `x=\`${c.sample}\``,
+      `echo "\`${c.sample}\`"`,
+    ];
+    for (const line of positions) {
+      it(`names ${c.name} in ${JSON.stringify(line)}`, () => {
+        expect(bash32Violations(`echo ok\n${line}`)).toContain(`line 2: ${c.name}`);
+      });
+    }
   }
 });

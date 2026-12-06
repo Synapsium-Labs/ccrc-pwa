@@ -8,8 +8,22 @@
 // The scan reads the code of each line only: a full-line comment, a trailing ` #` comment and the inside of a
 // single-quoted string are blanked first, so prose that mentions `local -A` or `mapfile` is never flagged. Words that
 // are commands (`mapfile`, `readarray`, `coproc`, `declare`, `local`, `typeset`) count only in command position, so a
-// message string that happens to contain one is not a finding either. What bash 3.2 DOES have is deliberately outside
-// the list: `${#s}`, `${s%%"$m"*}`, `${s: -1}`, `${!name:-}`, `${BASH_REMATCH[1]}`, `printf -v`, `[[ =~ ]]`.
+// message string that happens to contain one is not a finding either. Command position is the line's start; after
+// `;`, `&`, `|`, `(`, `{` or an opening backtick; after `then`, `do`, `else`, `elif`, `if`, `while` or `until`; and
+// after a one-line case arm's head (`in a)`, `;; a|b)`, or `a)` at the line's start); each may be followed by `!` and
+// `time [-p]`. What bash 3.2 DOES have is deliberately outside the list: `${#s}`, `${s%%"$m"*}`, `${s: -1}`,
+// `${!name:-}`, `${BASH_REMATCH[1]}`, `printf -v`, `[[ =~ ]]`.
+//
+// What the scan does NOT handle, and what each does:
+// - A single-quoted string that spans lines. Quote state is per line, so the string is blanked on its first line only.
+//   Its middle lines are scanned as code: a listed construct there is a false finding (fails safe). On its closing
+//   line the closing quote reads as an opening one, so the rest of that line is blanked and NOT scanned.
+// - Double-quoted text. It is scanned as code (only `'` and `#` lose their meaning inside it), so a listed construct
+//   inside a message, such as `echo "pipe both: |& cat"`, is a false finding (fails safe).
+// - Heredocs. A heredoc body is scanned line by line as code: a listed construct there is a false finding (fails
+//   safe), and an apostrophe in it opens a single quote that blanks the rest of its line, which is NOT scanned.
+// - A case arm whose pattern holds a parenthesis or a backtick (`"$(f)")`) is not read as an arm head, so a construct
+//   as that arm's first command on the same line is NOT found.
 
 /** One bash 4.x-only construct: its name (what a finding prints), the regex over a line's code, and one
  *  representative line the mutation table plants to prove the scan still sees it. */
@@ -19,8 +33,14 @@ export interface Bash32Construct {
   readonly sample: string;
 }
 
-/** The start of a command: line start, after `; & | ( {`, or after a keyword that introduces one. */
-const CMD = '(?:^|[;&|({]|\\b(?:then|do|else|elif|if|while|until)\\b)\\s*';
+/** One word of a case pattern: double- or single-quoted text, or a run of anything but white space, a paren, `;`,
+ *  `|`, a quote or a backtick. So the `)` that closes `$(…)` or follows `${x}` inside one is never an arm's. */
+const PAT_WORD = '(?:"[^"]*"|\'[^\']*\'|[^\\s()\';|"`])+';
+/** A one-line case arm's head: `in`, `;;`, `;;&`, `;&` or the line's start, then `pat)`, `pat|pat)` or `(pat)`. */
+const ARM = `(?:^|\\bin\\s|;;&?|;&)\\s*\\(?\\s*${PAT_WORD}(?:\\s*\\|\\s*${PAT_WORD})*\\s*\\)`;
+/** The start of a command: line start, after `; & | ( {` or an opening backtick (`codeOf` blanks a closing one), after
+ *  a keyword that introduces one, or after a case arm's head; then any `!` and `time [-p]` prefixes. */
+const CMD = `(?:^|[;&|({\`]|\\b(?:then|do|else|elif|if|while|until)\\b|${ARM})\\s*(?:(?:!|time(?:\\s+-p)?)\\s+)*`;
 /** A `${` parameter head: a name, a positional, or `@`/`*`, with an optional subscript. */
 const PARAM = '\\$\\{(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*])(?:\\[[^\\]]*\\])?';
 
@@ -54,11 +74,13 @@ export const BASH32_FORBIDDEN: readonly Bash32Construct[] = [
   { name: '$BASHPID', re: /\$\{?BASHPID\b/, sample: 'echo "$BASHPID"' },
 ];
 
-/** A line's code: comments cut, single-quoted contents blanked. Quote state is per line. */
+/** A line's code: comments cut, single-quoted contents blanked, a closing backtick blanked (an opening one is kept, as
+ *  a command start). Quote and backtick state are per line. */
 function codeOf(line: string): string {
   let out = '';
   let sq = false;
   let dq = false;
+  let bq = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]!;
     if (sq) {
@@ -66,6 +88,7 @@ function codeOf(line: string): string {
       continue;
     }
     if (ch === '\\') { out += ch + (line[i + 1] ?? ''); i++; continue; }
+    if (ch === '`') { out += bq ? ' ' : ch; bq = !bq; continue; }
     if (dq) {
       if (ch === '"') dq = false;
       out += ch;

@@ -157,7 +157,16 @@ _inst_name_refusal() {
   return 0
 }
 
-usage() { echo "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)"; }
+usage() {
+  printf '%s\n' \
+    "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)" \
+    "       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]" \
+    "       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]" \
+    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'" \
+    "  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)" \
+    "  --release [tag]   release mode: the newest stable release, or that tag" \
+    "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)"
+}
 
 # ── The release-mode survey, plan and consent (effortless install, spec §2.1,
 # §2.2, §2.4). A bare machine has only bash, so everything here is a bash
@@ -182,10 +191,11 @@ _bs_ver_ge() {
   [ "$maj" -gt "$2" ] || { [ "$maj" -eq "$2" ] && [ "$min" -ge "$3" ]; }
 }
 
-# THE PACKAGE TABLE: the one place the three package lists are spelled. A tool's
-# key maps to a package per manager; the tool order per manager is the order of
-# the full list. On macOS, rsync, curl, python3 and diff are the Command Line
-# Tools', not brew's, so brew's list does not name them.
+# THE PACKAGE TABLE: the one place the three package lists are spelled, and the
+# one place a package's repository is named when the manager's default ones lack
+# it. A tool's key maps to a package per manager; the tool order per manager is
+# the order of the full list. On macOS, rsync, curl, python3 and diff are the
+# Command Line Tools', not brew's, so brew's list does not name them.
 # @anchor bootstrap-package-table
 _bs_tools_of() {
   case "$1" in
@@ -203,6 +213,15 @@ _bs_pkg() {
     *) echo "$2" ;;
   esac
 }
+# `_bs_pkg_repo <pm> <package>`: the repository a package comes from when the
+# manager's default repositories lack it on this machine, or nothing. The RHEL
+# family's repositories (dnf, an os-release ID other than fedora) carry no gh, so
+# it comes from GitHub's own rpm repository; Fedora's carry it.
+_bs_pkg_repo() {
+  case "$1:$2" in
+    dnf:gh) if [ "$BS_OS_ID" != fedora ]; then echo "https://cli.github.com/packages/rpm/gh-cli.repo"; fi ;;
+  esac
+}
 # `_bs_pkg_list <pm> <yes|no>`: the manager's packages, in full-list order and
 # without duplicates; with `yes`, only the ones whose tool is missing.
 _bs_pkg_list() {
@@ -213,6 +232,20 @@ _bs_pkg_list() {
     [[ " $out " == *" $p "* ]] || out="${out:+$out }$p"
   done
   printf '%s' "$out"
+}
+# `_bs_repo_steps <plan|cmds>`: for each missing package whose repository
+# `_bs_pkg_repo` names, the step that adds it before the install line, as a plan
+# line or as the administrator's commands. Only dnf has such a row.
+_bs_repo_steps() {
+  local p r
+  for p in $BS_MISSING_PKGS; do
+    r="$(_bs_pkg_repo "$BS_PM" "$p")"
+    if [ -z "$r" ]; then continue; fi
+    case "$BS_PM:$1" in
+      dnf:plan) echo "install.sh: plan: add the repository $p comes from: install dnf's config-manager plugin, then add $r" ;;
+      dnf:cmds) printf '%s\n' "sudo dnf install -y 'dnf-command(config-manager)'" "sudo dnf config-manager --add-repo $r" ;;
+    esac
+  done
 }
 
 # `_bs_survey` sets plain BS_* variables and prints the one survey line.
@@ -373,10 +406,9 @@ _bs_refuse() {
     case "$BS_ARCH" in amd64|arm64) ;; *) what="the processor ${BS_ARCH:-(unknown)}" ;; esac
   fi
   if [ -n "$what" ]; then
-    case "$BS_PM" in
-      apt|dnf|brew) needs="$(_bs_pkg_list "$BS_PM" no)" ;;
-      *) needs="git tmux jq rsync curl flock python3 python3-venv diff gh" ;;
-    esac
+    # The package table's full list for this manager; for one it has no column
+    # (pacman, zypper, apk, none), the table's tool names.
+    needs="$(_bs_pkg_list "$BS_PM" no)"
     echo "install.sh: refused: $what is not supported — $supported" >&2
     echo "install.sh: Overlord needs: $needs" >&2
     exit 1
@@ -394,7 +426,10 @@ _bs_plan() {
     if [ "$BS_HAVE_clt" != yes ]; then echo "install.sh: plan: install the Xcode Command Line Tools (xcode-select --install)"; fi
     if [ "$BS_HAVE_brew" != yes ]; then echo "install.sh: plan: install Homebrew with its official installer"; fi
   fi
-  if [ -n "$BS_MISSING_PKGS" ]; then echo "install.sh: plan: install with $BS_PM: $BS_MISSING_PKGS"; fi
+  if [ -n "$BS_MISSING_PKGS" ]; then
+    _bs_repo_steps plan
+    echo "install.sh: plan: install with $BS_PM: $BS_MISSING_PKGS"
+  fi
   if [ "$BS_LINGER" = no ]; then
     [ -n "$who" ] || who='$(id -un)'
     echo "install.sh: plan: enable linger for $who (sudo loginctl enable-linger $who)"
@@ -418,7 +453,9 @@ _bs_consent() {
     echo "install.sh: --yes: proceeding with this plan"
     return 0
   fi
-  if ! { : < /dev/tty; } 2>/dev/null; then
+  # `true`, not `:`: a failed redirection on a special builtin ends a POSIX-mode
+  # shell before the sentence below is printed.
+  if ! { true < /dev/tty; } 2>/dev/null; then
     echo "install.sh: no terminal to ask on — run again with --yes to proceed without a terminal" >&2
     exit 2
   fi
@@ -442,6 +479,11 @@ _bs_admin_stop() {
     fi
   fi
   if [ -n "$BS_MISSING_PKGS" ]; then
+    local steps line
+    steps="$(_bs_repo_steps cmds)"
+    if [ -n "$steps" ]; then
+      while IFS= read -r line; do cmds+=("$line"); done <<< "$steps"
+    fi
     case "$BS_PM" in
       apt) cmds+=("sudo apt-get update && sudo apt-get install -y $BS_MISSING_PKGS") ;;
       dnf) cmds+=("sudo dnf install -y $BS_MISSING_PKGS") ;;
