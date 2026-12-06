@@ -816,13 +816,15 @@ describe('onProgrammePage: the answer the drawer hands its bar', () => {
     open(LIST, { ...w, pages: w.pages });
     await screen.findByRole('heading', { level: 1 });
     expect(w.pages[0]).toBeNull();
-    expect(w.pages.at(-1)).toEqual({ kind: 'programme', slug: 'slug-a', name: 'Slug a' });
+    // The heading can be drawn before the answer it follows from reaches `pages`: wait for the newest answer, never read it at
+    // once (it was read as null once in CI).
+    await waitFor(() => expect(w.pages.at(-1)).toEqual({ kind: 'programme', slug: 'slug-a', name: 'Slug a' }));
     cleanup();
     history.replaceState(null, '', '/');
     const n = world(NOTES_ONLY, answerOk());
     open(LIST, { ...n, pages: n.pages });
     await waitFor(() => expect(document.querySelector('.docs-listing')).not.toBeNull());
-    expect(n.pages.at(-1)).toEqual({ kind: 'not-programme', why: 'notes-no-ledger' });
+    await waitFor(() => expect(n.pages.at(-1)).toEqual({ kind: 'not-programme', why: 'notes-no-ledger' }));
   });
 
   it('is not repeated for a re-render that changes no answer', async () => {
