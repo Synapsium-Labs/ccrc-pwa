@@ -1,0 +1,107 @@
+# effortless-install, wave 10 (`finish-2`): the first-run screen
+
+What the ledger should learn from wave 10 (run 5186). The coordinator folds it into the ledger on its own ledger branch;
+this note edits nothing else.
+
+- **Plan:** `docs/superpowers/plans/2026-12-05-effortless-install-w10-first-run-screen.md`, with the index's Global
+  constraints and Review focus. Spec: `docs/superpowers/specs/2026-12-05-effortless-install-design.md` §2.4, §2.5 and
+  §2.7.
+- **Built:** the console's first-run steps: "Sign in to Claude", "Add a project" and "Start your first session", each
+  `done`, `open` or `unmeasured`.
+  - `GET /api/setup` answers them. It reads the setup record (`~/.ccrc/setup.json`) on the server's own box, which is
+    the right box for the single-box install this programme builds.
+  - The Fleet screen draws them in place of its empty state until a session has ever run.
+  - `/setup` draws them always.
+  - A Help command in the palette, "Set up this box", opens `/setup`.
+  - Doctor's `gh_auth` and the Linux linger check WARN where they failed, and linger SKIPs on macOS.
+- **The one file move (coordinator's ruling, call 3814):** `FirstRunStep`, `FIRST_RUN_STEPS` and `FirstRunWire` live in
+  a new L0 file, `shared/firstRun.ts`, which imports nothing, not in `shared/api.ts`, which is at its growth cap. This is
+  the plan's one file move, not a deviation.
+  - `FIRST_RUN_STEPS` is a derived list beside the union, because the rings suite's wire-totality census asks every
+    wire union for one.
+  - The same file holds `FIRST_RUN_CLAUDE_COMMAND`, the command step 1 prints while sign-in is dark, so the server and the
+    panel name it once.
+- **Layers:**
+  - L1 policy: `server/src/setup/firstRun.ts` (`firstRunOf`), with a purity scan and planted controls.
+  - L3 reader: `server/src/setup/firstRunRead.ts`, with injected ports.
+  - L4 route: `server/src/setup/routes.ts`, with about ten lines of wiring in `server.ts`.
+  - `setup/**` joins C1 (Fleet Registry & Accounts) in the architecture spec's ring-context map. Its holder agreed to it
+    by peer packet.
+  - `server/test/rings/fastify-l4.data.ts` gains the route file's allowlist row.
+- **Remote fleet mode serves no first-run read (coordinator's ruling, call 3822):** on the server box of a two-box fleet
+  the terminal finish's record is on the fleet box, so an answer from the server's own disk would show step 1 `open`,
+  with a command for the wrong box, to every two-box operator. The ruling offered two forms: a reader word of its own
+  ("not read on this box"), or no panel in remote mode. This wave takes the second.
+  - The wire has no state for "on the other box". Folding it into `unmeasured` would still print "Run in a terminal on
+    this box", and a fourth state would grow the wire and the panel beyond the plan.
+  - `firstRunServedIn(fleetMode)` (L1, `server/src/setup/firstRun.ts`) answers true for `local` only, and `server.ts`
+    registers the route only when it does. A remote-mode server answers 404, which the console reads as absent: the
+    Fleet screen keeps its old empty state, and `/setup` says the server cannot answer the steps.
+  - A red-first case in the route test runs the real server in remote mode with a fixture HOME and no record: 404, never
+    `open`. A local-mode control answers 200.
+  - **Residual, carried by the coordinator to a later wave:** reading the record over the agent link, so a two-box fleet
+    gets the panel too.
+- **Gating:** the route is session-gated when sign-in is armed, like every PWA read. The auth-gate suite's route sweep
+  reads `setup/routes.ts` as a routes file of its own, so its three probes cover `GET /api/setup`. The suite's counts
+  move by one (408 scanned, 405 HTTP, 265 gated, 140 exempt), with `gate.ts`'s docstring count. The first build missed
+  this; the suite's completeness case caught it. It consults no box token, has no
+  EXEMPT row and opens no new box-token lane. The console's account gate is unchanged (D14), and an installed box sees no
+  change until its operator opts in (D8, D12).
+- **The facts carry `unmeasured`, never a folded null:** the plan's `FirstRunFacts` had bare counts. The built one carries
+  `'unmeasured'` on the project count, the fleet session count and "any start recorded", so a read that failed is never
+  read as zero.
+  - A session step whose evidence is unmeasured answers `unmeasured`, unless a measured count already shows a session
+    ran.
+  - `claude: null` in the setup record (the step has not run) answers `open`, never `unmeasured`.
+  - A Claude state word the policy does not know answers `unmeasured`. The table is read with an own-property guard, so
+    `constructor` is unknown too.
+  - An unreadable record answers `unmeasured`; an absent one, `open`.
+- **"Any start recorded"** is a new read on the continuity store, `anyStart(db)`, which answers `{ok, any}` or
+  `{ok: false, detail}`. It has no `CoordStore` delegate, because `store.ts` was held by another wave and the route needs
+  none.
+- **The panel:** `pwa/src/fleet/FirstRunPanel.tsx`, with its words in `firstRunWords.ts` (L1).
+  - Step 1 while sign-in is dark prints the command and offers no button.
+  - Step 1 while armed is the design system's `Button`, which opens Accounts. The first build drew a hand-made anchor,
+    which the control census refuses.
+  - Step 2 opens Add project.
+  - Step 3 opens New session, with the first known project chosen when there is one.
+  - The panel reads again when the number of known projects changes.
+  - `/setup` heads its page with its own h1, "Set up this box", in the loading, ready and unavailable states, because
+    the shell asks every routed page to say where you are.
+  - `pwa/src/lib/api.ts` gains `setup()`; its holder agreed to it by peer packet.
+- **The help door:** the plan left the link from Help open. It is a palette command in the Help group, placed right after
+  Show shortcuts, because the reader-mode suite pins the reader commands last. The file's holder agreed to it by peer
+  packet, then to a one-token correction of the test's route assertion.
+- **Doctor, exactly three rows** (`ccd/ccrc-doctor-checks`):
+  - `gh_auth`: its four FAIL branches are WARNs. `gh` missing, not signed in and no `repo` scope each take the remedy
+    `overlord setup --github`. A `gh auth status` that times out says it could not measure, with the same remedy.
+  - Linger on macOS: the WARN "not a macOS concept" is now
+    `SKIP linger: not applicable on macOS: a LaunchAgent runs in the login session, and launchd has no linger`.
+  - Linger on Linux: "not enabled for uid …" and logind not knowing the uid are WARNs, each with
+    `run: sudo loginctl enable-linger $UID`. No `loginctl` on `PATH` and an unreadable `Linger` value stay FAILs.
+  - Each row has a red-first case in `ccrc-doctor-core.test.ts`: the file had 11 reds before the checks changed.
+- **The linger sweep:** tests that used a refused linger to make doctor fail now use another lever.
+  - `ccrc-install-units`' `failDoctor` uses a world-readable `exposure.env`, measured to fail doctor on Linux.
+  - `ccrc-install-landing`'s "a box doctor fails on" case uses the same file on both platforms. On Linux it keeps the
+    refused linger planted, so its "1 degraded step" line is still asserted. The plan did not name this case; the sweep
+    found it.
+  - The landing block's doctor cases and the fleet doctor test read WARN where they read FAIL, and SKIP on macOS.
+  - `HEALTHY_SKIPS` on darwin moves from 3 to 4. A stale comment in `ccrc-doctor-codex-host.test.ts` is fixed.
+  - Every other `linger` hit under `server/` is the ordinary word or the `loginctl` stub that the ccd harness poisons.
+    None of them is a doctor row.
+  - **Not edited:** `ccd/ccrc` has three stale comments, left for a later edit of that file because the plan does not
+    touch it. Line numbers are at this head.
+    - About line 18231: "FAIL linger", beside the landing block's exit-code reasoning.
+    - About line 21755: "FAIL linger", on doctor's linger remedy.
+    - About lines 20742-20743: macOS linger is "a standing WARN", which is now a SKIP.
+  - `server/test/ccrc-installFixture.ts` (about lines 191-192) records that doctor once answered `FAIL gh_auth` and
+    `FAIL linger` for the old fixture. That is a historical measurement, left as it is.
+  - The darwin-only cases, the SKIP and `HEALTHY_SKIPS`, did not run here, because the build box is Linux. The macOS
+    legs are the arbiter.
+- **Test runs:** `ccrc test` runs on the fleet's test box by default, and that checkout has no `pwa` modules. The PWA
+  suites and `typecheck-tests` ran with `ccrc test --local`. The rings suites' slow files timed out at load 12 and
+  passed alone with a longer test timeout.
+- **Peer packets:** four were answered yes: `pwa/src/lib/api.ts`, the architecture spec's C1 row, the palette's help
+  command (and its correction), and, in the other direction, wave 5's private Node changes to `ccd/ccrc-doctor-checks`
+  and the core doctor suite, which touch no line of this wave's two checks.
+<!-- DEVIATION -->
