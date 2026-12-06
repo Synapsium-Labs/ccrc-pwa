@@ -439,9 +439,11 @@ _check_node() {
   local maj="${BASH_REMATCH[1]}" min="${BASH_REMATCH[2]}" pat="${BASH_REMATCH[3]}"
 
   # THE PRIVATE NODE (effortless install wave 5): the tree this doctor runs from is judged by `_pn_verdict`
-  # (ccd/lib/private-node.sh): its `.node` must name a Node on disk, of its pin's major, at or above the floor.
-  pv=system; ! declare -F _pn_verdict >/dev/null \
-    || pv="$(_pn_verdict "${pkg%/*/package.json}" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
+  # (ccd/lib/private-node.sh): its `.node` must name a Node on disk, of its pin's major, at or above the floor. A tree
+  # with no `.node` runs the system Node, measured below: the verdict is not asked, so no second `--version` runs.
+  local pt="${pkg%/*/package.json}"
+  pv=system; { [ -e "$pt/.node" ] || [ -L "$pt/.node" ]; } && declare -F _pn_verdict >/dev/null \
+    && pv="$(_pn_verdict "$pt" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
   case "$pv" in
     FAIL*) _dr_fail node "${pv#FAIL?}" "place the tree's Node again: $DR_CCRC update --private-node --force"; return 1 ;;
     private\ *) _dr_pass node "$pv satisfies $declared (declared in $pkg), at $p"; return 0 ;;
