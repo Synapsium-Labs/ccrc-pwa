@@ -11,10 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makePaneScopeBox, CAP, SLICE } from './paneScopeFixture.js';
 
-const SET = 'MemoryHigh=8G MemoryMax=12G MemorySwapMax=2G TasksMax=4096';
+// The built-in values (effortless install wave 2): what the cap sets when the settings library is absent or a setting is unusable.
+const DEFAULTS = { high: '8G', max: '12G', swap: '2G' };
+const setOf = (v: { high: string; max: string; swap: string }): string => `MemoryHigh=${v.high} MemoryMax=${v.max} MemorySwapMax=${v.swap} TasksMax=4096`;
+const SET = setOf(DEFAULTS);
 const LIST = '--user list-units --no-legend tmux-spawn-*.scope';
 const show = (u: string): string => `--user show ${u} -p MemoryMax --value`;
-const set = (u: string): string => `--user set-property --runtime ${u} ${SET}`;
+const setWith = (u: string, set_: string): string => `--user set-property --runtime ${u} ${set_}`;
+const set = (u: string): string => setWith(u, SET);
+const REPO = path.resolve(__dirname, '../..');
 const CAPPED_12G = String(12 * 2 ** 30);
 
 describe('K0 the fixture itself: without honourPattern the stub lists every unit whatever the pattern', () => {
@@ -154,5 +159,80 @@ describe('the cap verdict table: ccd-cap-scopes over the pane-scope box (D-7303)
     const r = cap(cwd);
     expect(calls()).toEqual([LIST, show(u), set(u)]);
     expect(r).toEqual({ code: 0, out: 'capped 1 new pane scope(s)\n', err: '' });
+  });
+});
+
+// Effortless install wave 2: the three limits are the pane scope's settings, read through the installed settings library.
+describe('the cap reads its three limits through the installed settings library (effortless install wave 2)', () => {
+  const box = makePaneScopeBox({ honourPattern: true });
+  const { unitName, listLine, calls } = box;
+  const pane = (n: number): string => { const u = unitName(n); listLine(`  ${u} loaded active running tmux child pane`); return u; };
+  const LIB_DEST = (): string => path.join(box.fx.home, '.local', 'libexec', 'ccrc', 'ccrc-settings.sh');
+  const installLibrary = (): void => {
+    fs.mkdirSync(path.dirname(LIB_DEST()), { recursive: true });
+    fs.copyFileSync(path.join(REPO, 'ccd', 'lib', 'ccrc-settings.sh'), LIB_DEST());
+  };
+  const plant = (name: 'sized.env' | 'ccrc.env', text: string): void => {
+    fs.mkdirSync(path.join(box.fx.home, '.ccrc'), { recursive: true });
+    fs.writeFileSync(path.join(box.fx.home, '.ccrc', name), text);
+  };
+  const SIZED = 'CCRC_PANE_SCOPE_MEMORY_HIGH=1G\nCCRC_PANE_SCOPE_MEMORY_MAX=2G\nCCRC_PANE_SCOPE_SWAP_MAX=512M\n';
+  const SIZED_SET = setOf({ high: '1G', max: '2G', swap: '512M' });
+  /** One uncapped pane, one tick; the argv of its set-property and the tick's whole answer. */
+  const tick = (): { set: string | undefined; r: { code: number; out: string; err: string } } => {
+    const u = pane(1);
+    const r = box.runScript(CAP, {});
+    return { set: calls().find((c) => c.startsWith(`--user set-property --runtime ${u} `)), r };
+  };
+  const SILENT_ONE = { code: 0, out: 'capped 1 new pane scope(s)\n', err: '' };
+
+  it('K14 the library is absent from the fixture HOME: the built-in values are set, the tick is silent and ends rc 0 (a planted sized.env is not read without it)', () => {
+    plant('sized.env', SIZED);
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), SET));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K15 the library is there and nothing names the keys: the built-in values', () => {
+    installLibrary();
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), SET));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K16 the library and a planted sized.env: the sized values are set, and the tick is as silent', () => {
+    installLibrary();
+    plant('sized.env', SIZED);
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), SIZED_SET));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K17 a ccrc.env pin beats the sized file, key by key', () => {
+    installLibrary();
+    plant('sized.env', SIZED);
+    plant('ccrc.env', 'CCRC_PANE_SCOPE_MEMORY_MAX=3G\n');
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), setOf({ high: '1G', max: '3G', swap: '512M' })));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K18 a value the slice\'s check refuses (a bare 24, which is bytes) keeps that key\'s built-in, and a line the reader cannot decide keeps its own', () => {
+    installLibrary();
+    plant('sized.env', 'CCRC_PANE_SCOPE_MEMORY_HIGH=1G\nCCRC_PANE_SCOPE_SWAP_MAX=512M\nexport CCRC_PANE_SCOPE_SWAP_MAX=1G\n');
+    plant('ccrc.env', 'CCRC_PANE_SCOPE_MEMORY_MAX=24\n');
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), setOf({ high: '1G', max: '12G', swap: '2G' })));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K19 a library that cannot be read (mode 000) is the absent library: the built-in values, silent, rc 0', () => {
+    if (process.getuid?.() === 0) return;   // root reads a mode 000 file: the case has nothing to show
+    installLibrary();
+    plant('sized.env', SIZED);
+    fs.chmodSync(LIB_DEST(), 0o000);
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), SET));
+    expect(r).toEqual(SILENT_ONE);
   });
 });

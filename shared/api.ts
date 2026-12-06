@@ -10852,6 +10852,10 @@ export const BOX_SETTING_TABLE = {
   CCRC_MODELS_ADVANCE_BUDGET_S: { cls: 'value', family: 'updates', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_SESSION_SLICE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
   CCRC_SESSION_SLICE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
+  // Effortless install wave 2: the per-session pane scope's limits, which `ccd/ccd-cap-scopes` applies on its timer.
+  CCRC_PANE_SCOPE_MEMORY_HIGH: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_MEMORY_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_SWAP_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_CPU_WEIGHT: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },

@@ -405,7 +405,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     expect(hits).toEqual([]);
   });
 
-  it('C4: _ccrc_knob and _keep_knob take a setting by its literal name, every setting is taken somewhere, and only three calls pass a name in a variable', () => {
+  it('C4: _ccrc_knob and _keep_knob take a setting by its literal name, every setting is taken somewhere, and only four calls pass a name in a variable', () => {
     const literal = new Set<string>();
     const variable: string[] = [];
     for (const code of KNOB_CODE()) for (const m of code.matchAll(/\b(?:_ccrc_knob|_keep_knob) (CCRC_[A-Z0-9_]+)/g)) literal.add(m[1]);
@@ -417,7 +417,9 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     expect({ notASetting: diff(literal, SETTINGS), neverTaken: diff(SETTINGS, literal) }).toEqual({ notASetting: [], neverTaken: [] });
     // The third is the reader's own read of the test box overlay (D-8166): `_ccrc_knob` calls itself with the overlay as the file,
     // for a key it was already handed by its literal name and that is one of the sixteen in TB_OVERLAY_KEYS.
-    expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob']);
+    // The fourth is the same read of the sized file (effortless install wave 2): `_ccrc_knob` calls itself with `sized.env` as the file, for a key
+    // it was already handed by its literal name and that is one of the nine in SIZED_KEYS.
+    expect(variable.sort()).toEqual(['_ccrc_knob $1 in _keep_knob', '_ccrc_knob $k in _check_box-settings', '_ccrc_knob $key in _ccrc_knob', '_ccrc_knob $key in _ccrc_knob']);
   });
 
   it('C5: every name read from the environment outside the reader is a reasoned exception, and every exception is still read', () => {
@@ -639,6 +641,19 @@ const LOADER = [
   '. "$_settings_lib" 2>/dev/null && declare -F _ccrc_knob >/dev/null 2>&1 || { echo "${0##*/}: the settings reader is missing or broken (~/.local/libexec/ccrc/ccrc-settings.sh) — this pass did nothing; \'ccrc update --force\' places it" >&2; exit 1; }',
 ] as const;
 
+/** A sweep that reads settings and must NOT exit when the library cannot be loaded, with the one reason: a legitimately
+ *  different loader (effortless install wave 2). The other sweeps do nothing when they cannot read a setting, which is
+ *  their safe direction; the cap is the fleet's OOM guardrail, whose safe direction is to cap anyway with the built-in
+ *  values, so a box whose library is missing or broken is capped exactly as before the settings existed. Its two loader
+ *  lines are pinned here, byte for byte, as the others' are above. */
+const TOLERANT_SWEEPS: Record<string, string> = {
+  'ccd/ccd-cap-scopes': 'The cap is the fleet OOM guardrail, so a library it cannot load leaves the built-in caps in force instead of ending the pass, the opposite safety direction of the sweeps that do nothing without a reader.',
+};
+const TOLERANT_LOADER = [
+  '_settings_lib="$HOME/.local/libexec/ccrc/ccrc-settings.sh"',
+  'if [ -r "$_settings_lib" ] && . "$_settings_lib" 2>/dev/null && declare -F _ccrc_knob >/dev/null 2>&1 && declare -F _slice_limit_ok >/dev/null 2>&1; then',
+] as const;
+
 /** The settings a sibling takes by a literal `_ccrc_knob` call, by file. */
 const siblingTakes = (): Map<string, string[]> => new Map(SIBLING_FILES.map((f) =>
   [f, [...SIBLING_CODE[f]!.matchAll(/\b_ccrc_knob (CCRC_[A-Z0-9_]+)/g)].map((m) => m[1]!)]));
@@ -761,18 +776,29 @@ describe('W29: the ccd-* sweeps read their settings through the shared reader fi
     let readers = 0;
     for (const f of SIBLING_FILES) {
       const lines = SIBLING_CODE[f]!.split('\n');
-      const first = lines.findIndex((l) => /\b_ccrc_knob\b/.test(l) && l !== LOADER[1]);   // the loader's `declare -F` is not a read
+      const loader = f in TOLERANT_SWEEPS ? TOLERANT_LOADER : LOADER;
+      const first = lines.findIndex((l) => /\b_ccrc_knob\b/.test(l) && l !== loader[1]);   // the loader's `declare -F` is not a read
       if (first < 0) {
         if (lines.some((l) => l.includes('_settings_lib'))) faults.push(`${f}: names _settings_lib but reads no setting`);
         continue;
       }
       readers++;
-      const at = lines.findIndex((l) => l === LOADER[0]);
-      if (lines.filter((l) => l === LOADER[0]).length !== 1 || lines.filter((l) => l === LOADER[1]).length !== 1) faults.push(`${f}: the loader's two lines, byte for byte, once each`);
-      else if (lines[at + 1] !== LOADER[1] || at + 1 >= first) faults.push(`${f}: the loader is not two adjacent lines above the first _ccrc_knob`);
+      const at = lines.findIndex((l) => l === loader[0]);
+      if (lines.filter((l) => l === loader[0]).length !== 1 || lines.filter((l) => l === loader[1]).length !== 1) faults.push(`${f}: the loader's two lines, byte for byte, once each`);
+      else if (lines[at + 1] !== loader[1] || at + 1 >= first) faults.push(`${f}: the loader is not two adjacent lines above the first _ccrc_knob`);
     }
-    expect(readers, 'non-vacuity: two sweeps read settings (D-7500: not the graph sweep)').toBe(2);
+    expect(readers, 'non-vacuity: two sweeps read settings (D-7500: not the graph sweep), and the cap, a tolerant one (effortless install wave 2)').toBe(3);
     expect(faults).toEqual([]);
+  });
+
+  it('W29-S5t (effortless install wave 2): a tolerant sweep is a sibling that reads a setting, with one sentence of reason, and never exits for a missing reader', () => {
+    expect(Object.keys(TOLERANT_SWEEPS).length, 'non-vacuity: one tolerant sweep').toBeGreaterThan(0);
+    for (const [f, why] of Object.entries(TOLERANT_SWEEPS)) {
+      expect(SIBLING_FILES, `${f} is a sibling`).toContain(f);
+      expect(siblingTakes().get(f)!.length, `${f} reads at least one setting`).toBeGreaterThan(0);
+      expect(why, `${f}'s reason is one sentence`).toMatch(/^[^\n]+\.$/);
+      expect(SIBLING_CODE[f]!.split('\n').filter((l) => /\bexit [1-9]/.test(l)), `${f} never ends the pass with a failure`).toEqual([]);
+    }
   });
 
   it('W29-S6: a unit that runs a sweep reading a setting gives it no shell, no EnvironmentFile= and no CCRC_ environment', () => {

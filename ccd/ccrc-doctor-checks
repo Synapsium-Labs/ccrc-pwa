@@ -11695,7 +11695,7 @@ _check_snapshot-posture() {
 # settings the sweeps' own `_ccrc_knob` calls take. The graph check still relays `GK_WARN` (`_check_graphify`).
 _check_box-settings() {
   local k v o rc cls shown set="" unset="" why="" fix="" other=0 none="none of ccrc's settings" role=""   # a `'` inside "${set:-…}" would open a quote in bash
-  local sweeps=" CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS "
+  local sweeps=" CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX "
   [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
   _set_libs
   local plain="rewrite each named line in the box's ccrc.env as a plain KEY=value line (deploy/ccrc.env.example shows each), or make the file itself readable when it cannot be read or scanned"
