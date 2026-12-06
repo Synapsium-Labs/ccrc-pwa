@@ -64,11 +64,12 @@ Press 9 costs a median 74 ms against 55 for press 8 at 390 (59 against 55 at 128
 (about 40 ms on a quiet box, about 75 loaded). So the second payment belongs to the scripted press and not to a person.
 
 **Where the listeners come from (measured).** Six window `scroll` listeners with the body `c.current = window.scrollY` are registered
-on this screen, all from `vaul` 1.1.2 (`usePositionFixed`, an effect with no dependency list in `vaul/dist/index.mjs`, so it registers
-on every Drawer root that mounts, open or not). The repository's wrapper over it is the shared Sheet primitive
-(`ui/src/primitives/sheet.tsx`); the command palette (`ui/src/primitives/command-palette.tsx`) imports it too. The programme screen
-mounts six Drawer roots. This is a carry, not a change of this task: the shared primitive serves other screens, and the listeners move
-a layout every press pays anyway.
+on this screen, all from `vaul` 1.1.2 (`usePositionFixed`, an effect with an empty dependency list in `vaul/dist/index.mjs`, so it
+registers once on every Drawer root that mounts, open or not). The repository's wrapper over it is the shared Sheet primitive
+(`ui/src/primitives/sheet.tsx`); the command palette (`ui/src/primitives/command-palette.tsx`) imports it too. The page carries six
+Drawer roots, five of them the app shell's (corrected after this task's review, which counted them; the note first said the
+programme screen mounts all six). This is a carry, not a change of this task: the shared primitive serves
+other screens, and the listeners move a layout every press pays anyway.
 
 ## 4. Before and after, interleaved in the same runs (measured)
 
@@ -125,3 +126,6 @@ scroll, at 390 and 1280).
   the final probe clicks as the case does.
 - The 1280 px screen scrolls inside its own container, not the window (the control's top is about 49,700 px down at scroll position
   zero and the window moves at most 127 px with the control in view): inferred from those readings, the container was not named.
+- A press made with Show more outside the viewport (assistive activation, a restored scroll position) was not measured. The case now
+  presses with the control in view, as a person has it, so the long focus scroll and the listeners' cost on such a press stay
+  unmeasured. That cost lives with the closed-sheet scroll listeners above, which are an open carry in the completion plan.
