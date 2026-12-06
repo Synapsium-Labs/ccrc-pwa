@@ -13,7 +13,9 @@
 # flags. Every wait is a bounded poll.
 #
 # BOOT REQUIREMENTS, measured from the source (server/src/config.ts, server/src/index.ts, agent/src/index.ts):
-#   server: nothing is required in local fleet mode (the default). CCRC_PORT picks the port (default 7788),
+#   server: in local fleet mode (the default) it needs the account roster ~/.ccrc/accounts.json, which an install
+#     seeds from deploy/accounts.default.json (measured: without it the server refuses with RosterError), so this
+#     script seeds the bundle's own. CCRC_PORT picks the port (default 7788),
 #     CCRC_FLEET=local is the default, HOME holds ~/.ccrc (coord.db, mail token, build.json). An ABSENT mail
 #     token file is tolerated, a PLACEHOLDER one refuses to boot, so this script seeds a random one the way a
 #     real install does. Entry: server/dist/server/src/index.js. Health: GET /health.
@@ -119,6 +121,9 @@ mkdir -p "$srv_home/.ccrc" "$scratch/tmp-server"
 # A random token, never the committed placeholder, in the file the server reads (mode 0600 like a real install).
 ( umask 077 && node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex") + "\n")' > "$srv_home/.ccrc/mail.token" ) \
   || fail "cannot seed the mail token"
+# The account roster the server refuses to boot without (RosterError), the one an install seeds: the bundle's own
+# default, copied where the server reads it.
+cp "$tree/deploy/accounts.default.json" "$srv_home/.ccrc/accounts.json" || fail "cannot seed the account roster from the bundle's deploy/accounts.default.json"
 # env -i: no CCRC_* variable (and nothing else) from the caller reaches the server.
 (
   cd "$tree/server" || exit 1
