@@ -355,6 +355,14 @@ counting the time the person spends answering. Measured on each platform above a
 - How the terminal finish seeds the roster's first account, and the re-runnable command's name (§2.5, §2.7).
 - How the plan splits into waves.
 
+## 7. Promise delta
+
+This section is the design's Promise change, in the grammar the review judge parses.
+
+```promise-delta
+none - a design spec that ships no behaviour; the build pull requests of the effortless-install programme carry any Promise change
+```
+
 ## Where things stand
 
 ### Agreed
