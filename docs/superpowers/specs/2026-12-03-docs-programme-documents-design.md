@@ -457,7 +457,9 @@ never fires for a missing one, so the address stays as it is.
   (`shared/api.ts#programmeNameFromSlug`). The bar's name is `drawerTitle`'s (`pwa/src/docs/docsDrawerWords.ts`), which
   decides from the address alone today; wave 3 hands it `programmePageOf`'s answer, so a folder with notes and no
   ledger keeps its directory name. The breadcrumbs are `docsCrumbs`' as today: Docs, the project, "programmes",
-  then the slug as written.
+  then the slug as written. (2026-12-04, build 3, D-9362: the drawer's bar reads the name alone, and the list's own
+  heading reads the name with a small "Programme" above it, on the page and in the drawer, so the drawer says
+  "Programme" once, under its bar.)
 
 ### 4.3 What the read answers, first match from the top
 
@@ -878,7 +880,10 @@ drawn by the tree view's rows, so there is one row renderer.
 - **A row whose `onDefault` is `no`** carries the badge "not on the default branch" in any view, a `list-ref` row
   included, and still opens as its `where` word says. Beside it, a `branch` row carries "on {branch}" and opens at that
   branch's `?ref=`; an `unchecked` row opens the default address, where wave 88's fallback takes over; an `unmeasured`
-  row adds "other branches could not be checked". A switched-off row's note says the same in its own words. A `branch`
+  row adds "other branches could not be checked". A switched-off row's note says the same in its own words. An
+  `unmeasured` row says one of two things, by what failed: its own lookup, under `onDefault` `no`, is that row mark,
+  and the default branch's listing, under `onDefault` `unmeasured`, is no row mark and the one line under the count
+  below (2026-12-04, build 3; `where` word 7's "could not be checked" is the first of the two). A `branch`
   row whose branch is the ref in view carries "on this branch now; Refresh to list it" in place of "on {branch}", as
   `where` word 4 says. A `default-carries` row (`onDefault` `yes`) carries "on the default branch; Refresh to list it"
   in the default view, and "on the default branch" alone under a branch view.
@@ -887,7 +892,8 @@ drawn by the tree view's rows, so there is one row renderer.
 - **A switched-off row** (`nowhere`) is `docs-row docs-row-off` with its note: "Not on any branch of this repository."
   It is not a link and takes no focus. Screen readers read its note.
 - **The count** heads the list: "{count} documents · {k} key", with "Showing {listed} of {count}" when cut, and "at
-  least {count}" when the scan stopped at its cap.
+  least {count}" when the scan stopped at its cap. A count of one says "1 document", by the tree's own plural idiom
+  (2026-12-04, build 3, ruled on its plan).
 
 ### 6.2 Sketches
 
@@ -945,6 +951,7 @@ sits under the bar when there is a step back (D-9236). The list scrolls inside t
 | `keyFrom: 'none'` | No row is marked key, and no sentence is added: the card shows its own empty state |
 | `keyFrom: 'unmeasured'` | No row is marked key, and one line under the count: "The key documents could not be read. Retry to check again." |
 | `pin: 'refused'` | One line under the count: "This programme's pinned spec has a path Docs does not open." |
+| Under `?ref=`, the default branch's listing failed (`onDefault` `unmeasured`) | No row mark, and §6.1's one line under the count: "The default branch could not be read, so rows are not compared with it." |
 | Any failure | `DocsFailureView`, with its Retry where the word's retry class has one, and the words of §4.3 for the new words |
 | `no-programme-route` | The sentence of §5.3, with the ledger's link |
 | A list from a branch | The wave 88 redirect note above the list |
@@ -954,7 +961,8 @@ sits under the bar when there is a step back (D-9236). The list scrolls inside t
 Row order and keys are the tree view's rules, unchanged. Every row that opens is a link in the tab order, a
 switched-off row is not, and Enter on a row follows it. Group headings are headings (`h2`) for screen-reader
 navigation, not tab stops. In the drawer the order is the bar, Previous, the head, then the list (§6.3 of the drawer
-spec).
+spec). *Amended 2026-12-05 by wave 93 (D-9286):* the [drawer design's amended order](2026-11-30-docs-session-drawer-design.md#71-the-heads-row)
+holds: line one from Previous to Close, then line two, then the list.
 
 **Returning to the list is new behaviour (N21).**
 - *In the drawer.* When a row is opened, the list records the row's address in the current history entry's state

@@ -822,11 +822,13 @@ describe('a foreign keep-awake marker', () => {
 // ── the read ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('GET /api/overlord/designation', () => {
-  it('with no row answers { ok: true, designation: null }', async () => {
+  it('with no row answers { ok: true, designation: null } and the consent beside it (auto-start PR 4, D-9424)', async () => {
     const r = await rig();
     const res = await get(r);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, designation: null });
+    const body = res.json() as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['consent', 'designation', 'ok']);
+    expect(body).toMatchObject({ ok: true, designation: null });
   });
 
   it('answers the view, the list and the counted accounts under the row\'s set and class, and unknown-pool warnings', async () => {

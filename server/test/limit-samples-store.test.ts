@@ -72,7 +72,7 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the thirty-two later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the thirty-seven later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
@@ -84,8 +84,16 @@ describe('the migration (the plan\'s F15)', () => {
     // the sign-in table and the kit-gateway-oauth row (153, Kit W5), and the character names' table and the name card's
     // column (154, delegated rulings PR 1), and the start consent's two tables (155, auto-start PR 1), with the start lane's
     // counts (156, auto-start PR 2, gone with the overlord_autostart table), and the name pool's two tables (157, delegated
-    // rulings PR 13), and the ask list's four class columns and the ask-class lane-arm row (158, overlord wave 320).
-    // The reopen replays all thirty-three from the version before limit samples.
+    // rulings PR 13), and the ask list's four class columns and the ask-class lane-arm row (158, overlord wave 320), and
+    // the adaptive cap's table and its cap-adaptive row (159, collaboration section 5), and the item's effect column
+    // (160, delegated rulings PR 2), and the start lane's failed item's column (161, auto-start PR 3, gone with the
+    // overlord_autostart table), page memory's two tables (162, Docs interactive pages M1; the index goes with them),
+    // and the research seed (163, W2r PR 3).
+    // The reopen replays all thirty-eight from the version before limit samples.
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    first.exec("DROP TABLE adaptive_cap_state; DELETE FROM lane_arm_settings WHERE lane = 'cap-adaptive'");
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
@@ -122,7 +130,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 33);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 38);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

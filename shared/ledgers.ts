@@ -17,7 +17,7 @@ import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
 import type { OverlordCallView } from './overlordActs.js';
-import type { ClassMixCount, StoredClass } from './overlord.js';
+import type { ClassMixCount, ItemEffect, StoredClass } from './overlord.js';
 import { LANE_ARM_CONFIRM_MAX, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
@@ -359,12 +359,16 @@ export interface ItemView {
    *  listed. ABSENT means this server cannot mark this row (an older server, or a row with no box), never "never marked"
    *  (plan question 14): a reader goes through the console's one reader, `answerMarkWords.ts#answerMarksOf`. */
   answerMarks?: AnswerMarksView;
-  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated class O1 to O8, `unclassed` for one
-   *  raised in shadow with none (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
+  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated word O1 to O8 or `none`, `unclassed`
+   *  when omitted in shadow (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
    *  column, and from a server before it: the console draws no label then. `classProof` is O7's `notInferable` or O8's
    *  `reservedBy` (D-9314), masked on the way out as the item's other texts are, and absent on every other class. */
   operatorClass?: StoredClass | 'unknown';
   classProof?: string;
+  /** The effect the item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b): one act kind from the catalogue,
+   *  `pick-option` with the stated class `none`, or `unknown` for a word this build cannot read. ABSENT when none was stated,
+   *  for an item raised before the column, and from a server before it. Nothing in the console draws it yet. */
+  effect?: ItemEffect | 'unknown';
   history: { at: number; act: ItemAct | 'raise' | 'block' | 'unblock'; note: string | null; actor?: ItemActor }[];
 }
 

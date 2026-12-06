@@ -17,6 +17,7 @@ import { boardPortsOf } from '../src/coord/overlordBoardRoutes.js';
 import { capNowOf } from '../src/coord/caps.js';
 import { CoordStore } from '../src/coord/store.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { CAP_ADAPTIVE_LANE } from '../../shared/lane-arm.js';
 import type { HostMachineReading } from '../../shared/pressure.js';
 import { SWITCHES, ccrcFileSwitchNames, settingSwitchNames } from '../../shared/switches.js';
 import { BOARD_SETTING_ROW_NAMES } from '../src/coord/overlordBoardRead.js';
@@ -287,11 +288,14 @@ describe('the capacity part reads the cap in force, and the switches part a meas
   const GiB = 1024 ** 3;
   const HOST: HostMachineReading = { kind: 'measured', machine: { memTotalBytes: 64 * GiB, cores: 16, sessionMemLimit: 'none' } };
   const STORED = 3;
+  const NO_ADAPTIVE = { adaptiveCapRead: () => ({ kind: 'absent' as const }), laneArmSetting: () => ({ kind: 'absent' as const }) };
 
   it('boardPortsOf answers capNow over the store and the watcher\'s host reading: an automatic cap is the derived one, never the stored number', async () => {
     const derived = capNowOf({ maxConcurrentWorkers: STORED }, 'automatic', HOST);
     expect(derived.cap).not.toBe(STORED);
-    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic' } as unknown as CoordStore;
+    // capNow also asks the adaptive cap's row and its Shadow lanes row (collaboration spec section 5): both absent, so the
+    // cap in force is the ceiling, as before.
+    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic', ...NO_ADAPTIVE } as unknown as CoordStore;
     const deps = testDeps(mkTmp('ccrc-board-cap-'));
     const ports = boardPortsOf({
       coord, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
@@ -300,7 +304,7 @@ describe('the capacity part reads the cap in force, and the switches part a meas
     expect(ports.capNow?.()).toEqual(derived);
     // An override is the stored number, through the same reader.
     const over = boardPortsOf({
-      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override' } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
+      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override', ...NO_ADAPTIVE } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
       cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never, watcher: { hostMachine: () => HOST } as never,
       ladder: undefined, readiness: undefined, isolation: undefined, now: () => NOW,
     });
@@ -308,6 +312,34 @@ describe('the capacity part reads the cap in force, and the switches part a meas
     // No store: no cap reader, so the part reads no-store.
     expect(boardPortsOf({ coord: undefined, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
       watcher: undefined, ladder: undefined, readiness: undefined, isolation: undefined, now: () => NOW }).capNow).toBeUndefined();
+  });
+
+  it('D-9364: the board\'s cap in force reads the adaptive lane\'s last pass from the watcher: none is the ceiling, a fresh one the cut', () => {
+    // A live cut of 2 under a ceiling of 8, in a real store; the stored number and its mode stay stubbed so the ceiling is 8.
+    const real = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-board-adaptive-'), '.ccrc', 'coord.db')));
+    try {
+      real.setAdaptiveCap({
+        effective: 2, ceiling: 8, movedAt: Date.now() - 60_000, move: 'lower', signals: ['memory', 'oom-end'],
+        lastLowerAt: Date.now() - 60_000, lastRaiseAt: null,
+      });
+      real.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+      const coord = {
+        caps: () => ({ maxConcurrentWorkers: 8 }), capMode: () => 'override',
+        adaptiveCapRead: () => real.adaptiveCapRead(), laneArmSetting: (lane: string) => real.laneArmSetting(lane as never),
+      } as unknown as CoordStore;
+      const deps = testDeps(mkTmp('ccrc-board-adaptive-deps-'));
+      const portsWith = (lanePass: () => number | null) => boardPortsOf({
+        coord, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
+        watcher: { hostMachine: () => HOST, adaptiveLanePass: lanePass } as never, ladder: undefined, readiness: undefined,
+        isolation: undefined, now: () => NOW,
+      });
+      // No pass yet (a lane that is not running): the ceiling.
+      expect(portsWith(() => null).capNow?.().cap).toBe(8);
+      // A pass a moment ago: the stored cut is the cap in force.
+      expect(portsWith(() => Date.now()).capNow?.().cap).toBe(2);
+    } finally {
+      real.db.close();
+    }
   });
 
   it('the gatherer\'s capacity is the cap reader\'s cap with the store\'s running, and asks the stored number nothing', async () => {

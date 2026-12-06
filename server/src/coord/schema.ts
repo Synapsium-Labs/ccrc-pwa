@@ -5347,6 +5347,100 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
   `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
+  // The adaptive cap's one row and its Shadow lanes row (collaboration spec 2026-12-01 §5.3; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-adaptive-cap.md`, Task 5, which plans slot 159 behind the queue).
+  // `adaptive_cap_state` holds the effective cap between 1 and the ceiling it was decided against, its last move and the
+  // signals that moved it, and the last lowering and raise for the cooldown and the raise rate. One writer,
+  // `CoordStore.setAdaptiveCap`, called by the adaptive cap lane alone; one reader, `CoordStore.adaptiveCapRead`. No seed
+  // row: absent reads "at the ceiling, never moved". `move` and `signals` carry NO CHECK, `face_settings.character`'s
+  // reason: a word a newer build writes must not stop an older build opening the file (the reader reads it unreadable,
+  // which answers the ceiling). `cap-adaptive` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE
+  // SEED ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table,
+  // and reads the `cap-adaptive` row as no lane it knows. The slot is POSITIONAL: whoever lands later merges main and
+  // renumbers this entry, its comment and the counts by position (#4222's entry is 158); RE-MEASURE (it must print 158
+  // before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE adaptive_cap_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    effective   INTEGER NOT NULL CHECK (effective >= 1),
+    ceiling     INTEGER NOT NULL CHECK (ceiling >= 1),
+    movedAt     INTEGER NOT NULL,
+    move        TEXT NOT NULL,
+    signals     TEXT NOT NULL,
+    lastLowerAt INTEGER,
+    lastRaiseAt INTEGER
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('cap-adaptive', 'shadow', 0);
+  `,
+
+  // ── 160: user_version 159 -> 160 ──────────────────────────────────────────
+  // The effect an item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b; plan
+  // `docs/superpowers/plans/2026-12-04-dr-stated-none-effect.md`, Task 3): `operator_items.effect`, one act kind from the
+  // catalogue, `pick-option` beside the stated class `none` (one writer: `ledgersStore.ts#raiseItemInTx`). NULL is a row
+  // from before this entry or one raised with no effect stated. No CHECK: a word a newer build writes must not stop an older
+  // build opening the file, and the one reader, `readStoredEffect`, reads a word it does not know as `unknown`. ONE NULLABLE
+  // COLUMN: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots; its reads name their own
+  // columns. Positional slot 160 follows the adaptive cap at 159 (#4244).
+  `
+  ALTER TABLE operator_items ADD COLUMN effect TEXT;
+  `,
+
+  // ── 161: user_version 160 -> 161 ──────────────────────────────────────────
+  // The start lane's one `failed` item (Overlord spec §3.2.1, C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr3.md`, Task 5, D-9344): the id of the Waiting on you item the
+  // lane raised on its stop, or NULL, written in the same transaction as the stop and cleared when the item is settled. One
+  // writer, `overlordAutoStartStore.ts`. ONE ADDED COLUMN, NULL allowed, so a row PR 2 wrote reads "no item open": an older
+  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL and
+  // provisional (#4244's entry is 159 and #4285's is 160): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 160 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
+  `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // Page memory (Docs interactive pages design 2026-12-04 §6.1; plan docs/superpowers/plans/2026-12-05-docs-interactive-pages.md,
+  // M1.2): `docs_page_memory_pages`, one row per page that ever kept a value (its key, a random `handle`, anchor, default ref,
+  // revision, epoch, the last batches' answers, totals), and `docs_page_memory`, one row per kept value. One writer of both,
+  // `coord/pageMemoryStore.ts`. The pages' scope index serves the project limit; the values' table needs none (its totals are
+  // the pages' `bytes`). TWO NEW TABLES: an older build opening a file at this version takes `db.ts` rule 3 and boots, and never
+  // names them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts;
+  // RE-MEASURE (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE docs_page_memory_pages (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL,
+    handle TEXT NOT NULL UNIQUE,
+    anchor TEXT, defaultRef TEXT,
+    revision INTEGER NOT NULL, epoch INTEGER NOT NULL,
+    recentBatches TEXT NOT NULL,
+    bytes INTEGER NOT NULL, keys INTEGER NOT NULL,
+    savedAt INTEGER,
+    PRIMARY KEY (scope, view, section, path)
+  );
+  CREATE INDEX docs_page_memory_pages_scope ON docs_page_memory_pages (scope);
+  CREATE TABLE docs_page_memory (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL,
+    value TEXT NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL, savedAt INTEGER NOT NULL, savedBy TEXT NOT NULL,
+    PRIMARY KEY (scope, view, section, path, key)
+  );
+  `,
+
+  // ── 163: user_version 162 -> 163 ──────────────────────────────────────────
+  // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
+  // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
+  // research ask door records the question with its verdict and answers `research-shadow`, and nothing leaves.
+  // The row is gated (`LANE_ARM_TEXT.rows['overlord-research'].gate`), so Live is refused `lane-gated` until the research lane's
+  // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
+  // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
+  // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
+  // reads the row as a lane it does not know. Positional slot 163 follows page memory at 162 (#4364).
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

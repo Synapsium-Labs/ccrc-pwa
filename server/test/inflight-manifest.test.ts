@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { itLinux } from './platformFixtures.js';
 
 const REPO = path.resolve(__dirname, '../..');
 const PROG = path.join(REPO, 'ccd', 'lib', 'inflight-manifest.py');
@@ -228,7 +229,10 @@ describe('the manifest program: workflow items', () => {
     expect(g0.items.find((i) => i['run'] === RUN)).toMatchObject({ class: 'diverged', longer: `/other/cfg/projects/${PDIR}/${UUID}/subagents/workflows/${RUN}/journal.jsonl` });
   });
 
-  it('the swap log is read from log-from on: a log far larger than the process may map, below log-from, still answers rc 0 and reads the diverged line in the tail', () => {
+  // `ulimit -v` caps the address space on Linux; Darwin refuses to set it (`ulimit: virtual memory: cannot modify limit`), so
+  // this case is Linux's, and the case after it holds the same reader to the same verdict on every host by the program's own
+  // allocations (overlord wave 330).
+  itLinux('the swap log is read from log-from on: a log far larger than the process may map, below log-from, still answers rc 0 and reads the diverged line in the tail', () => {
     plantRecord([wfRow()]);
     mkRun(RUN);
     const log = path.join(reg, 'swap.log');
@@ -240,6 +244,41 @@ describe('the manifest program: workflow items', () => {
     // A 1 GiB address-space limit: a reader that takes the head into memory dies of it.
     const args = [reg, SID, cfg, UUID, 'swap', String(NOW), String(2 ** 20), '16384', '65536', '3600', String(7 * DAY), '-', JQ_LIB, log, String(HEAD), String(1048576 + 4096)];
     const r = spawnSyncGroup('bash', ['-c', 'ulimit -v 1048576; exec python3 -I "$@"', 'x', PROG, ...args], { encoding: 'utf8', timeout: 60_000 });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^item class=diverged kind=workflow run=wf_0123abcd-0ab /m);
+  });
+
+  it('the swap log is read from log-from on, on every host (Darwin included): a head below log-from far larger than the program\'s allocation bound is never taken into memory, and the run answers rc 0 and reads the diverged line in the tail', () => {
+    plantRecord([wfRow()]);
+    mkRun(RUN);
+    const log = path.join(reg, 'swap.log');
+    const HEAD = 256 * 2 ** 20;                     // a sparse head, never written: 256 MiB of nothing
+    const BOUND = 32 * 2 ** 20;                     // the program's peak of traced allocations may not pass 32 MiB
+    const fd = fs.openSync(log, 'w');
+    fs.ftruncateSync(fd, HEAD);
+    fs.writeSync(fd, `2026-11-12 10:05:00 sidecar ${UUID} diverged ${side()}/subagents/workflows/${RUN}/journal.jsonl longer /x/y\n`, HEAD);
+    fs.closeSync(fd);
+    // The program runs as `python3 -I` does, under tracemalloc, which counts every Python allocation (each `bytes` a read
+    // returns among them) on any platform: a reader that takes the head into memory peaks above the bound, and the driver
+    // then says so on stderr and exits 97, after the program's own exit.
+    const driver = [
+      'import runpy, sys, tracemalloc',
+      'tracemalloc.start()',
+      'sys.argv = sys.argv[1:]',
+      'rc = 0',
+      'try:',
+      "    runpy.run_path(sys.argv[0], run_name='__main__')",
+      'except SystemExit as e:',
+      '    rc = e.code',
+      'peak = tracemalloc.get_traced_memory()[1]',
+      `if peak > ${BOUND}:`,
+      "    sys.stderr.write('allocation peak %d over %d\\n' % (peak, " + String(BOUND) + '))',
+      '    sys.exit(97)',
+      'sys.exit(rc)',
+    ].join('\n');
+    const args = [reg, SID, cfg, UUID, 'swap', String(NOW), String(2 ** 20), '16384', '65536', '3600', String(7 * DAY), '-', JQ_LIB, log, String(HEAD), String(1048576 + 4096)];
+    const r = spawnSyncGroup('python3', ['-I', '-c', driver, PROG, ...args], { encoding: 'utf8', timeout: 60_000 });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^item class=diverged kind=workflow run=wf_0123abcd-0ab /m);

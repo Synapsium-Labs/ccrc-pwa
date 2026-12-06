@@ -33,8 +33,8 @@ const { useOverlordStore } = await import('../src/stores/overlord');
 /** No Overlord: the places every bar draws before `overlord-v1` (Overlord W1 home). */
 const NONE = { kind: 'none' } as const;
 const HOME_NONE = { place: 'fleet', why: 'none' } as const;
-const PLACES = placesFor(false, NONE);
-const DESK_PLACES = deskPlacesFor(false, NONE, HOME_NONE);
+const PLACES = placesFor(false, NONE, 'not-served');
+const DESK_PLACES = deskPlacesFor(false, NONE, HOME_NONE, 'not-served');
 const DESK_DOORS = deskDoorsFor(DESK_PLACES);
 const { setSkin } = await import('../src/lib/skin');
 const { useFleetStore } = await import('../src/stores/fleet');
@@ -81,7 +81,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   act(() => { navigate('/fleet'); });
   act(() => useFleetStore.setState({ sessions: [], conn: 'connecting', notices: [], feed: [], runs: [], runsFrameSeen: false, fleetFrameSeen: false, waiting: null }));
-  act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' } }));
+  act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' }, consent: undefined }));
 });
 
 /** A server advertising `overlord-v1` with a bound Overlord on the `chat` rung (`over` changes the caps); the shell's own reads
@@ -176,6 +176,30 @@ for (const skin of [REFINED, INSTRUMENT] as const) {
         withOverlord();
         mount('/fleet');
         expect(doorsOf(phoneBar()!), `${skin} ${width}`).toEqual(doors);
+        cleanup();
+      }
+    });
+
+    // Auto-start PR 4 (spec §4, "Its door"): the door is drawn with nothing bound while the start consent is on.
+    it('with the start consent on and nothing bound the Overlord door is first; with it off, or not served, it is not', () => {
+      const at = 1_700_000_000_000;
+      const values = { model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] } as const;
+      const consents = [
+        [{ read: { word: 'on', values, tryAgainPending: false }, proposal: null, startsWith: null }, true],
+        [{ read: { word: 'unconfirmed', why: 'never' }, proposal: null, startsWith: null }, true],
+        [{ read: { word: 'off', values }, proposal: null, startsWith: null }, false],
+        [{ read: { word: 'unmeasured', detail: 'x' }, proposal: null, startsWith: null }, false],
+        [undefined, false],
+      ] as const;
+      for (const [consent, door] of consents) {
+        atWidth(412);
+        vi.stubGlobal('innerWidth', 412);
+        act(() => useOverlordStore.setState({
+          caps: { state: 'answered', value: ['overlord-v1'], at }, designation: { state: 'answered', value: null, at },
+          ladder: { state: 'answered', value: { operatorRung: 'chat' } as never, at }, consent,
+        }));
+        mount('/fleet');
+        expect(doorsOf(phoneBar()!), `${skin} ${consent?.read.word}`).toEqual(door ? ['go-overlord', ...PHONE_DOORS] : PHONE_DOORS);
         cleanup();
       }
     });

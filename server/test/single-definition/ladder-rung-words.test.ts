@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { SERVER_CAPS } from '../../../shared/api.js';
 import { RUNGS, RUNG_WORDS_NOT_YET_SHIPPED, rungNeeds } from '../../../shared/overlord-ladder.js';
-import { NOT_AN_ASK_CODES, OVERLORD_ACT_KIND_LIST, STATED_CLASSES, notAnAskText, overlordClassText } from '../../../shared/overlord.js';
+import { NOT_AN_ASK_CODES, OVERLORD_ACT_KIND_LIST, STATED_CLASSES, notAnAskText, overlordClassText, statedClassText } from '../../../shared/overlord.js';
 import { ALL, ccrcRoot, rel } from './helpers.js';
 
 const SPEC = path.join(ccrcRoot, 'docs/superpowers/specs/2026-11-09-overlord-design.md');
@@ -171,7 +171,7 @@ describe('one home for the act catalogue (W2 act catalogue A3)', () => {
 const ASK_LIST_ROOTS = ['ccd', 'server/src', 'pwa/src', 'shared', 'docs'];
 const ASK_LIST_SOURCE = 'docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md';
 const fold = (t: string): string => t.replace(/\s+/g, ' ');
-const ASK_LIST_TEXTS: readonly string[] = [...NOT_AN_ASK_CODES.map(notAnAskText), ...STATED_CLASSES.map(overlordClassText)].map(fold);
+const ASK_LIST_TEXTS: readonly string[] = [...NOT_AN_ASK_CODES.map(notAnAskText), ...STATED_CLASSES.map(statedClassText)].map(fold);
 const askListFiles = (): string[] => {
   const r = spawnSync('git', ['ls-files', '-z', '--', ...ASK_LIST_ROOTS], { cwd: ccrcRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ls-files failed: ${r.stderr}`);
@@ -197,12 +197,14 @@ const ASK_LIST_KNOWN_COPIES: Readonly<Record<string, readonly string[]>> = {
   'docs/superpowers/specs/2026-12-02-overlord-delegated-rulings-design.md': ['N8', 'O6'],
 };
 const knownCopyText = (code: string): string =>
-  fold(NOT_AN_ASK_CODES.includes(code as never) ? notAnAskText(code as never) : overlordClassText(code as never));
+  fold(NOT_AN_ASK_CODES.includes(code as never) ? notAnAskText(code as never) : statedClassText(code as never));
 
 describe('one home for the ask list (collaboration spec §4.2, red case 8)', () => {
   it('CONTROL: the texts were read, the scan sees the skill file, and a copy in a skill-shaped string is found', () => {
     expect(ASK_LIST_TEXTS).toHaveLength(NOT_AN_ASK_CODES.length + STATED_CLASSES.length);
-    expect(STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8']);
+    // The stated none (D-9355) has its text in the list too, so no file may copy it either: one home.
+    expect(STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'none']);
+    expect(ASK_LIST_TEXTS).toContain(fold(statedClassText('none')));
     for (const t of ASK_LIST_TEXTS) expect(t.length).toBeGreaterThan(10);
     const files = askListFiles();
     expect(files).toContain('ccd/coordinator-skill/SKILL.md');

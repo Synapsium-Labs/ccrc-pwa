@@ -157,7 +157,27 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'kit-gateway-oauth', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'ask-class', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'cap-adaptive', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      // collaboration section 2: the turn-report row is unseeded, so the card lists it by its vocabulary while the table has no row
+      lane: 'turn-report', stored: 'absent', detail: null, live: false, updatedAt: null, imported: null, marker: null,
+    }, {
+      lane: 'overlord-research', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
+  });
+
+  it('the turn-report row is unseeded: no stored row, listed by its vocabulary and read not live; Live is refused while sign-in is dark and writes nothing (D-9422)', async () => {
+    for (const o of [{ auth: true, session: NO_SESSION }, { auth: false }]) {
+      const { app, coord } = await setup(o);
+      expect(coord.db.prepare("SELECT count(*) AS n FROM lane_arm_settings WHERE lane = 'turn-report'").get()).toEqual({ n: 0 });
+      expect(coord.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+      const row = (await get(app)).json().lanes.find((l: { lane: string }) => l.lane === 'turn-report');
+      expect(row).toMatchObject({ stored: 'absent', live: false });
+      const res = await post(app, { lane: 'turn-report', choice: 'live', confirm: 'turn-report:absent:0' });
+      expect([res.statusCode, res.json().error]).toEqual([403, 'sign-in-unarmed']);
+      expect(coord.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+    }
   });
 
   it('Live without a key answers 409 confirm-required with the facts and the key; with the key it is written', async () => {
@@ -236,6 +256,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
     for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
+    // Overlord W2r PR 3: the research row is gated until the research lane's last pull request (spec §3.9 C95).
+    expect(laneArmGate('overlord-research')).not.toBeNull();
     // The ask list's row (Task 9): no gate, so Live takes the confirm alone, and Shadow takes it back.
     const askClass = await post(app, { lane: 'ask-class', choice: 'live' });
     expect(askClass.statusCode).toBe(409);

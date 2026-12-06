@@ -16,6 +16,7 @@ import { testDeps } from './helpers.js';
 import { clientRoutes } from './ccrcApiTable.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { RECOMMEND_WHY_MAX } from '../../shared/ledgers.js';
+import { classMembersOf } from '../../shared/overlord.js';
 
 const HEADERS = { 'x-ccrc-mail-token': ID_GATE_TOKEN };
 const as = (who = 'lane-a'): { byId: string; byUuid: string } => ({ byId: who, byUuid: `u-${who}` });
@@ -1087,5 +1088,83 @@ describe('the class a raise states (the ask list, Task 4)', () => {
     const r = await rig();
     const id = await raise(r);
     expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+  });
+
+  // The stated none and the effect (plan 2026-12-04-dr-stated-none-effect.md Task 4; D-9355, D-9356, D-9357): `effect` is read
+  // by `readStatedEffect` after the class, before any write, in shadow as in live; the view carries it beside `operatorClass`.
+  describe('the stated none and the effect (Task 4)', () => {
+    const viewOf = async (r: Rig, id: number): Promise<Record<string, unknown>> => {
+      const res = await get(r, '/api/programmes/prog-a/items?byId=lane-a&byUuid=u-lane-a');
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { items: Record<string, unknown>[] }).items.find((i) => i['id'] === id)!;
+    };
+
+    it('a decide item stated none with pick-option stores both, and the view carries both', async () => {
+      const r = await rig();
+      const id = await raise(r, { ...DECIDE, operatorClass: 'none', effect: 'pick-option' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'none', classProof: null, effect: 'pick-option' });
+      expect(await viewOf(r, id)).toMatchObject({ operatorClass: 'none', effect: 'pick-option' });
+    });
+
+    it('the same raise with ask-class live stores the same', async () => {
+      const r = await rig();
+      r.coord.setLaneArm('ask-class', 'live', 1);
+      const id = await raise(r, { ...DECIDE, operatorClass: 'none', effect: 'pick-option' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'none', effect: 'pick-option' });
+    });
+
+    it('none with no effect is refused effect-mismatch, and so is none with another effect, with no row written', async () => {
+      const r = await rig();
+      const { detail } = await refused(r, { ...DECIDE, operatorClass: 'none' }, 'effect-mismatch');
+      expect(detail).toMatch(/pick-option/);
+      await refused(r, { ...DECIDE, operatorClass: 'none', effect: null }, 'effect-mismatch');
+      await refused(r, { ...DECIDE, operatorClass: 'none', effect: 'approve-spec' }, 'effect-mismatch');
+    });
+
+    it('pick-option with O3, and with no class, is refused effect-mismatch', async () => {
+      const r = await rig();
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'pick-option' }, 'effect-mismatch');
+      await refused(r, { ...DECIDE, effect: 'pick-option' }, 'effect-mismatch');
+      r.coord.setLaneArm('ask-class', 'live', 1);
+      await refused(r, { ...DECIDE, effect: 'pick-option' }, 'effect-mismatch');
+    });
+
+    it('none with pick-option on a value item and on a do item is refused effect-mismatch (only a decide item has options)', async () => {
+      const r = await rig();
+      const { detail } = await refused(r, { kind: 'value', operatorClass: 'none', effect: 'pick-option' }, 'effect-mismatch');
+      expect(detail).toMatch(/decide/);
+      await refused(r, { kind: 'do', operatorClass: 'none', effect: 'pick-option' }, 'effect-mismatch');
+    });
+
+    it('an effect that is a carrier, or no act kind, is refused bad-effect', async () => {
+      const r = await rig();
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'answer-item' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'answer-ask' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 'nonsense' }, 'bad-effect');
+      await refused(r, { ...DECIDE, operatorClass: 'O3', effect: 7 }, 'bad-effect');
+    });
+
+    it('an effect on O3 is stored (optional on O1 to O8), and the view carries it', async () => {
+      const r = await rig();
+      const id = await raise(r, { ...DECIDE, operatorClass: 'O3', effect: 'approve-spec' });
+      expect(r.coord.itemById(id)).toMatchObject({ operatorClass: 'O3', effect: 'approve-spec' });
+      expect(await viewOf(r, id)).toMatchObject({ operatorClass: 'O3', effect: 'approve-spec' });
+    });
+
+    it('a raise with no class in shadow is stored unclassed, with no effect on the view, and reads as unknown to the members', async () => {
+      const r = await rig();
+      const id = await raise(r, DECIDE);
+      expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+      expect(r.coord.itemById(id)!.effect).toBeNull();
+      const view = await viewOf(r, id);
+      expect(view['operatorClass']).toBe('unclassed');
+      expect('effect' in view).toBe(false);
+      expect(classMembersOf(r.coord.itemById(id)!.operatorClass)).toEqual(['unknown']);
+    });
+
+    it('a secret item stated none is still bad-class (O4 by its kind)', async () => {
+      const r = await rig();
+      await refused(r, { kind: 'secret', secretSlot: 'npm-token-c', operatorClass: 'none', effect: 'pick-option' }, 'bad-class');
+    });
   });
 });

@@ -215,7 +215,7 @@ export function partForFragment(ids: readonly (ReadonlySet<string> | null)[], fr
   return { part: 0, note: ids.some((s) => s === null) };
 }
 
-/** Whether a part's ids hold `fragment`, as written or percent-decoded once: `DocLink.tsx#fragmentTarget`'s rule, so a
+/** Whether a part's ids hold `fragment`, as written or percent-decoded once: `fragmentMark.ts#fragmentTarget`'s rule, so a
  *  fragment that finds its heading on the page finds its part. */
 export function partHolds(ids: ReadonlySet<string> | null, fragment: string): boolean {
   if (ids === null || fragment === '') return false;

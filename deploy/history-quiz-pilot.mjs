@@ -212,6 +212,26 @@ export function pluginsOffSettingsOf(map) {
 export function pluginsCheckWithMapOf(base, map) {
   return { ...base, state: map.refused.length > 0 ? 'fail' : base.state, map_passed: pluginsOffSettingsOf(map) !== undefined, map_refused: map.refused };
 }
+/** Run 4937: the sources a step 0b result's map switched off (set to false) that a run made with the map still reported loaded
+ *  (among its `checks.plugins.loaded[].refused[].source`), sorted, each once: a lane whose own settings outrank the map. `[]` when
+ *  none (a passed result is none); null when the result is not this shape (one written before stage B has no map), so an
+ *  unreadable result is unmeasured, never "none". A run with no init event (null in `loaded`) is passed over. Pure.
+ *  @param {unknown} r  a step 0b result as read from disk  @returns {string[] | null} */
+export function forcedPluginsOf(r) {
+  if (!plainObject(r) || !plainObject(r.plugins_off) || !plainObject(r.plugins_off.off) || !plainObject(r.checks)
+    || !plainObject(r.checks.plugins) || !Array.isArray(r.checks.plugins.loaded)) return null;
+  const off = new Set(Object.entries(r.plugins_off.off).filter(([, v]) => v === false).map(([k]) => k));
+  const forced = new Set();
+  for (const run of r.checks.plugins.loaded) {
+    if (run === null) continue;
+    if (!plainObject(run) || !Array.isArray(run.refused)) return null;
+    for (const e of run.refused) {
+      if (!plainObject(e)) return null;
+      if (typeof e.source === 'string' && off.has(e.source)) forced.add(e.source);
+    }
+  }
+  return [...forced].sort();
+}
 
 // ── B4: the persistence proof ────────────────────────────────────────────────────────────────────────────────────────
 /** The sweep's own known ids (knownUuids over the store's read handle and the registry under `home`), or null when the store's

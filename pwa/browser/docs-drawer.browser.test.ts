@@ -29,10 +29,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Frame, type Locator, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
-import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
-import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
+import { docsDrawFor, oneBarTools, READER_E17_MERMAID } from '../src/docs/reader/policy';
+import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
+import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
+import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
+import { COMMIT_A, COMMIT_B, draftOf, entry, holder, treeOk, treeResponse } from '../test/docsFixtures';
+import type { DocsTreeOk } from '../../shared/docs';
 import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { DRAWER_FRAME_TOP_MAX, DRAWER_FRAME_TOP_WORDY_MAX, TAP } from './docsHeadBudgets';
 import { resolveChrome } from './harness';
+
+/** The drawer bar's names (wave 93): the words file's. */
+const DRAWER_CLOSE = DRAWER_WORDS.close;
+const DRAWER_EXPAND = DRAWER_WORDS.expand;
+const DRAWER_PREVIOUS = DRAWER_WORDS.previous;
 
 const NOW = Date.now();
 const TS = new Date(NOW - 10 * 60_000).toISOString();
@@ -82,8 +92,9 @@ const FIXTURE: AppFixture = {
  *  in a user's message), a root-relative one, and another origin's. The origin is the served build's, known only once the server is
  *  up, so the fixture is made per session, never at import. */
 const OUTSIDE = 'https://other.example/x';
-function withOriginLinks(f: AppFixture): AppFixture {
+function withOriginLinks(f: AppFixture, extra: readonly Link[] = []): AppFixture {
   const more = [
+    ...extra.map((l, i) => ({ kind: 'assistant', uuid: `a-extra-${i}`, ts: TS, text: `A link: [${l.text}](${l.href}) is here.` })),
     { kind: 'assistant', uuid: 'a-abs', ts: TS, text: `An absolute link: [the absolute link](${server.origin}${OTHER_AT}) is here.` },
     { kind: 'user', uuid: 'u-abs', ts: TS, text: `Bare: ${server.origin}${OTHER_AT}` },
     { kind: 'assistant', uuid: 'a-rel', ts: TS, text: `A root-relative link: [the relative link](${OTHER_AT}) is here.` },
@@ -134,13 +145,26 @@ const POPS = `(() => {
   });
 })();`;
 
-async function openSession(view: AppView, o: { height?: number } = {}): Promise<Rig> {
-  const app = await openApp(browser, view, withOriginLinks(FIXTURE));
+/** A link the transcript carries for one case (wave 93's states): its words and its address. */
+interface Link { readonly text: string; readonly href: string }
+/** The listing the rig answers by default: the documents in `TEXTS`. */
+const BASE_TREE = treeOk({
+  entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
+});
+
+/** `BASE_TREE` read fresh, two minutes before it was listed: the plain committed state (`BASE_TREE` was never fetched, a state with
+ *  more to say on line two). */
+const FRESH_TREE: DocsTreeOk = {
+  ...BASE_TREE,
+  freshness: { ...BASE_TREE.freshness, stamp: { okAgeMs: 2 * 60_000, attemptAgeMs: 2 * 60_000, lastOutcome: 'ok', okCommit: COMMIT_A } },
+};
+
+/** `tree`: the listing `/api/docs` answers instead of `BASE_TREE`; `links`: links the transcript carries before build wave 3's. */
+async function openSession(view: AppView, o: { height?: number; tree?: DocsTreeOk; links?: readonly Link[] } = {}): Promise<Rig> {
+  const app = await openApp(browser, view, withOriginLinks(FIXTURE, o.links));
   const { ctx, page } = app;
   if (o.height !== undefined) await page.setViewportSize({ width: view.width, height: o.height });
-  const tree = treeOk({
-    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
-  });
+  const tree = o.tree ?? BASE_TREE;
   await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
     if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
     const url = new URL(route.request().url());
@@ -173,7 +197,7 @@ async function openSession(view: AppView, o: { height?: number } = {}): Promise<
   return rig;
 }
 
-async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: { height?: number } = {}): Promise<void> {
+async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: Parameters<typeof openSession>[1] = {}): Promise<void> {
   const rig = await openSession(view, o);
   try {
     await body(rig);
@@ -935,37 +959,39 @@ for (const view of MAIN) {
 
     it('a drag on the bar or the head moves nothing', async () => {
       // Mouse drags up (over the session) and touch drags down (a touch stays with the document it began in; a mouse drag out of
-      // the head over the frame would lose its release to the frame's own document).
+      // the head over the frame would lose its release to the frame's own document). Test both rendered rows: the first is the
+      // pinned bar, and the truth line scrolls below it. The outer head has no box, and the Sheet title is visually hidden.
+      const rows = [['pinned line one', FIRST_LINE], ['truth line below the bar', `${PANEL} .docs-head > [data-line-two]`]] as const;
       const rig = await openSession({ ...view, touch: true });
       try {
         const { page } = rig;
         await prepare(page);
         await openDrawer(page, refLink(page));
         const cdp = await rig.ctx.newCDPSession(page);
-        const spots = async (): Promise<{ name: string; at: { x: number; y: number } }[]> => {
-          const out: { name: string; at: { x: number; y: number } }[] = [];
-          for (const [name, sel] of [['the bar', `${PANEL} .sheet-title`], ['the head', `${PANEL} .docs-head`]] as const) {
-            const b = await page.locator(sel).first().boundingBox();
-            if (b === null) throw new Error(`${name} has no box`);
-            out.push({ name, at: { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 } });
-          }
-          return out;
+        const spot = async (name: string, sel: string): Promise<{ x: number; y: number }> => {
+          const { at, hitsRow } = await page.locator(sel).evaluate((row) => {
+            const box = row.getBoundingClientRect();
+            const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            return { at, hitsRow: box.width > 0 && box.height > 0 && row.contains(document.elementFromPoint(at.x, at.y)) };
+          });
+          expect(hitsRow, `${name}: the drag starts on the visible row`).toBe(true);
+          return at;
         };
         const clearSelection = (): Promise<void> => page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
-        for (const { name, at } of await spots()) {
-          await mouseDrag(page, at, -200, 8);
+        for (const [name, sel] of rows) {
+          await mouseDrag(page, await spot(name, sel), -200, 8);
           await clearSelection();
           await page.waitForTimeout(400);
           expect(await stopOf(page), `${name}: a mouse drag up from rest`).toBe('rest');
-          await touchDrag(cdp, at, 260, 10);
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: a touch drag down from rest never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor moves a stop`).toBe('rest');
         }
         await control(page, 'Expand').click();
         await waitStop(page, 'expanded');
-        for (const { name, at } of await spots()) {
-          await touchDrag(cdp, at, 260, 10);
+        for (const [name, sel] of rows) {
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: expanded, a touch drag down never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor collapses`).toBe('expanded');
@@ -1436,20 +1462,32 @@ for (const view of MAIN) {
     interface Band {
       readonly head: { readonly top: number; readonly height: number; readonly width: number };
       readonly drawerTop: number;
-      readonly prev: { readonly top: number; readonly bottom: number } | null;
+      readonly prev: { readonly top: number; readonly bottom: number; readonly right: number } | null;
+      /** The head's first row (line one, wave 93) and back's left edge in it. */
+      readonly row: { readonly top: number; readonly bottom: number; readonly backLeft: number };
     }
     const readBand = (page: Page): Promise<Band> => page.evaluate(() => {
       const d = document.querySelector('.docs-drawer')!.getBoundingClientRect();
-      const h = document.querySelector('.docs-drawer .docs-head')!.getBoundingClientRect();
+      const head = document.querySelector('.docs-drawer .docs-head')!;
+      const r = head.firstElementChild!.getBoundingClientRect();
+      const rows = [...head.children].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
+      if (r.width === 0 || r.height === 0) throw new Error('the head has no rendered first row');
+      // The head is boxless: compare the span of its rendered rows, not a constant zero-size outer rectangle.
+      const top = Math.min(...rows.map((box) => box.top));
+      const bottom = Math.max(...rows.map((box) => box.bottom));
+      const left = Math.min(...rows.map((box) => box.left));
+      const right = Math.max(...rows.map((box) => box.right));
+      const back = head.querySelector('.docs-back')!.getBoundingClientRect();
       const p = document.querySelector('.docs-drawer .docs-drawer-previous')?.getBoundingClientRect();
       return {
-        head: { top: h.top, height: h.height, width: h.width }, drawerTop: d.top,
-        prev: p === undefined ? null : { top: p.top, bottom: p.bottom },
+        head: { top, height: bottom - top, width: right - left }, drawerTop: d.top,
+        prev: p === undefined ? null : { top: p.top, bottom: p.bottom, right: p.right },
+        row: { top: r.top, bottom: r.bottom, backLeft: back.left },
       };
     });
     /** The band once three reads 300 ms apart agree: the head draws its one-bar form late on a phone. */
     async function settledBand(page: Page): Promise<Band> {
-      await page.locator('.docs-drawer .docs-head').first().waitFor({ timeout: 60_000 });
+      await page.locator(FIRST_LINE).waitFor({ timeout: 60_000 });
       let last = JSON.stringify(await readBand(page));
       let same = 0;
       const end = Date.now() + 15_000;
@@ -1471,19 +1509,23 @@ for (const view of MAIN) {
     /** The gap between the drawer's body content's top and the head's: the Docs screen's own padding, and a Previous row's band if one stood. */
     const gap = (b: Band): number => b.head.top - b.drawerTop;
 
-    it('shows after a link followed inside; the Docs head keeps its row, wholly below the Previous row', async () => {
+    // Wave 93 (D-9286; spec 7.1 as amended) moved Previous from a row of its own into the head's first row, before back: the case
+    // that pinned the row above the head now pins it on line one, with the head's top and height as before.
+    it('shows after a link followed inside, on the head\'s first row before back; the head keeps its top and height', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
         await openDrawer(page, refLink(page));
         const first = await settledBand(page);
-        expect(first.prev, 'no Previous row on open').toBeNull();
+        expect(first.prev, 'no Previous on open').toBeNull();
         await follow(page);
         const second = await settledBand(page);
-        expect(second.prev, 'the Previous row is drawn').not.toBeNull();
+        expect(second.prev, 'Previous is drawn').not.toBeNull();
         expect(second.head.width, 'the head\'s width is as before').toBeCloseTo(first.head.width, 0);
         expect(second.head.height, 'the head\'s height is as before (spec 7.1)').toBeCloseTo(first.head.height, 0);
-        expect(second.head.top, 'the head sits wholly below the Previous row').toBeGreaterThanOrEqual(second.prev!.bottom - 0.5);
-        expect(second.prev!.top, 'the row is the body\'s first thing').toBeCloseTo(second.drawerTop, 0);
+        expect(second.head.top, 'the head\'s top is as before').toBeCloseTo(first.head.top, 0);
+        expect(second.prev!.top, 'Previous is on the head\'s first row').toBeGreaterThanOrEqual(second.row.top - 0.5);
+        expect(second.prev!.bottom, 'Previous is on the head\'s first row').toBeLessThanOrEqual(second.row.bottom + 0.5);
+        expect(second.prev!.right, 'Previous comes before back').toBeLessThanOrEqual(second.row.backLeft + 0.5);
       });
     }, T);
 
@@ -1929,6 +1971,646 @@ for (const view of MAIN) {
         expect(downHeights.at(-1)).toBeCloseTo(rest, 0);
       });
     }, T);
+  });
+}
+
+// ---- the chrome above the document (wave 93) -------------------------------------------------------------------------------
+/** Line one and line two, as the browser lays them out (wave 93): the rows above the frame (each visible part of the head, or of
+ *  the drawer's own bar row, grouped by its top), the visible copies of the file name, and the bar's controls with their boxes. A
+ *  copy is visible when it has a box over 1 px both ways (the dialog's hidden name is 1 px and clipped). */
+interface LineOne {
+  readonly frameTop: number;
+  readonly rows: number;
+  /** Each part above the frame, its class, its top from the panel's and its height: a row that wraps inside itself is one part,
+   *  so its height, not the count of rows, is what shows it. */
+  readonly parts: readonly { readonly cls: string; readonly top: number; readonly height: number }[];
+  readonly names: readonly string[];
+  readonly panelRight: number;
+  /** The phone's title or label (the one bar's title, the row's label), its width; `null` at a desk. */
+  readonly titleWidth: number | null;
+  /** The phone row's own icons left on it, and those moved to the top of Page details (D-9288), each by name, in DOM order. */
+  readonly rowIcons: readonly string[];
+  readonly movedIcons: readonly string[];
+  readonly controls: readonly {
+    readonly name: string; readonly text: string; readonly left: number; readonly right: number; readonly top: number;
+    readonly width: number; readonly height: number;
+  }[];
+}
+const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((name) => {
+  const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
+  const pr = p.getBoundingClientRect();
+  const frame = p.querySelector('.docs-reader iframe');
+  const frameTop = frame === null ? Number.POSITIVE_INFINITY : frame.getBoundingClientRect().top - pr.top;
+  const parts = [...p.querySelectorAll('.docs-head > *, .docs-drawer > .docs-drawer-bar')]
+    .map((el) => ({ cls: el.className, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.height > 1 && r.width > 1 && r.bottom - pr.top <= frameTop + 0.5);
+  const tops: number[] = [];
+  for (const { r } of parts) if (!tops.some((t) => Math.abs(t - r.top) < 4)) tops.push(r.top);
+  const names: string[] = [];
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+    if (!(n.textContent ?? '').includes(name)) continue;
+    const el = n.parentElement!;
+    const r = el.getBoundingClientRect();
+    if (r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden') names.push(el.className || el.tagName.toLowerCase());
+  }
+  const controls = [...p.querySelectorAll<HTMLElement>('button, a')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom - pr.top <= frameTop + 0.5;
+  }).map((b) => {
+    const r = b.getBoundingClientRect();
+    const text = (b.textContent ?? '').trim();
+    return { name: b.getAttribute('aria-label') ?? text, text, left: r.left, right: r.right, top: r.top - pr.top, width: r.width, height: r.height };
+  });
+  const title = p.querySelector('.docs-compact-bar > .docs-title, .docs-compact-bar > .docs-compact-label');
+  const iconNames = (sel: string): string[] => [...p.querySelectorAll<HTMLElement>(sel)].map((b) => b.getAttribute('aria-label') ?? '');
+  return {
+    frameTop, rows: tops.length, names, panelRight: pr.right, controls,
+    parts: parts.map(({ cls, r }) => ({ cls, top: r.top - pr.top, height: r.height })),
+    titleWidth: title === null ? null : title.getBoundingClientRect().width,
+    rowIcons: iconNames('.docs-compact-bar > .docs-tool, .docs-compact-bar > .docs-share, .docs-compact-bar > .docs-export, .docs-compact-bar > .docs-reader-mode'),
+    movedIcons: iconNames('.docs-moved-icons > button'),
+  };
+}, file);
+
+/** The one bar's own tools for a spec, in the bar's order (`oneBarTools`), by name: the icons the drawer's give-way may move. The
+ *  drawer's documents are specs, and the drawer offers no Reader mode, so these are the bar's whole set there. */
+const ONE_BAR_ICONS: readonly string[] = oneBarTools('specs').map((t) => DOCS_TOOL_TEXT[t]);
+const LINE_VIEWS: readonly AppView[] = [
+  { width: 320, skin: REFINED, theme: 'light' }, { width: 360, skin: REFINED, theme: 'light' }, { width: 390, skin: REFINED, theme: 'light' },
+  { width: 900, skin: INSTRUMENT, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' },
+];
+for (const view of LINE_VIEWS) {
+  describe(`the drawer's chrome on one or two lines (wave 93), ${named(view)}`, () => {
+    // The plain committed state, read fresh: the state the frame-top budget is for (review 4866, the ruling on F2). Below 600 px its
+    // chip on line two is the refresh icon, so line two is one row with the branch readable; the states with more to say are below.
+    it('the frame sits under the budget, with at most two rows above it, the file name drawn once, and the bar on line one', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        for (const withPrevious of [false, true]) {
+          if (withPrevious) {
+            await clickInFrame(page, 'the other doc');
+            await drawerReady(page);
+            await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+            await page.waitForTimeout(SETTLE_MS);
+          }
+          const file = withPrevious ? 'other.md' : SPEC;
+          const at = `${withPrevious ? 'with' : 'without'} Previous`;
+          const m = await lineOne(page, file);
+          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, parts: m.parts, names: m.names, titleWidth: m.titleWidth, rowIcons: m.rowIcons, movedIcons: m.movedIcons, controls: m.controls.map((c) => `${c.name}@${Math.round(c.left)}+${Math.round(c.width)}/${Math.round(c.top)}`) })}`);
+          expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX[compact(view) ? 'phone' : 'desk']);
+          expect(m.rows, `${at}: rows above the frame`).toBeLessThanOrEqual(2);
+          for (const part of m.parts) expect(part.height, `${at}: ${part.cls} is one line, not wrapped`).toBeLessThanOrEqual(TAP + 4);
+          if (compact(view)) {
+            expect(m.names.length, `${at}: the file name at most once`).toBeLessThanOrEqual(1);
+            await expectBranchFloor(page, at);
+          } else expect(m.names, `${at}: the file name once, as the last crumb`).toEqual(['docs-crumb-here']);
+          const one = (name: string) => m.controls.filter((c) => c.name === name);
+          expect(one(DRAWER_CLOSE), `${at}: one Close`).toHaveLength(1);
+          expect(one(DRAWER_EXPAND), `${at}: one Expand`).toHaveLength(1);
+          expect(one(DRAWER_PREVIOUS), `${at}: Previous`).toHaveLength(withPrevious ? 1 : 0);
+          const close = one(DRAWER_CLOSE)[0]!;
+          const expand = one(DRAWER_EXPAND)[0]!;
+          const back = one(DOCS_HEAD_TEXT.back)[0];
+          // The three never fold: on line one, inside the panel, each a whole tap; Close the last control on that line.
+          for (const c of [close, expand, ...one(DRAWER_PREVIOUS)]) {
+            expect(Math.abs(c.top - close.top), `${at}: ${c.name} on Close's line`).toBeLessThan(2);
+            expect(c.right, `${at}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+            expect(c.height, `${at}: ${c.name}'s height`).toBeGreaterThanOrEqual(TAP);
+            expect(c.width, `${at}: ${c.name}'s width`).toBeGreaterThanOrEqual(TAP);
+          }
+          // Nothing else on the two lines gives way below a control either: every control above the frame is inside the panel, and on
+          // a phone, where every one is a tap, none is narrower or shorter than one (the one bar's title is a control: it opens Page
+          // details).
+          for (const c of m.controls) {
+            expect(c.right, `${at}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+            if (compact(view)) {
+              expect(c.width, `${at}: ${c.name}'s width`).toBeGreaterThanOrEqual(TAP);
+              expect(c.height, `${at}: ${c.name}'s height`).toBeGreaterThanOrEqual(TAP);
+            }
+          }
+          const onLine = m.controls.filter((c) => Math.abs(c.top - close.top) < 2);
+          expect(Math.max(...onLine.map((c) => c.right)), `${at}: Close is last on line one`).toBe(close.right);
+          if (withPrevious) {
+            const previous = one(DRAWER_PREVIOUS)[0]!;
+            expect(Math.min(...onLine.map((c) => c.left)), `${at}: Previous is first on line one`).toBe(previous.left);
+            if (back !== undefined) expect(previous.right, `${at}: Previous before back`).toBeLessThanOrEqual(back.left + 0.5);
+          }
+          // Copy (D-9288, the 320 px ruling): its icon below 600 px, named and titled by its word; its word at 600 and wider.
+          const copy = one(DOCS_HEAD_TEXT.copyCommit);
+          expect(copy, `${at}: one copy on line two`).toHaveLength(1);
+          expect(copy[0]!.text, `${at}: copy's face`).toBe(compact(view) ? '' : DOCS_HEAD_TEXT.copyCommit);
+          if (compact(view)) {
+            // The phone's give-way (D-9288): the row's own icons, those left on it then those moved, are the bar's whole set in its
+            // order; each moved one is at the top of Page details, one tap away.
+            expect([...m.rowIcons, ...m.movedIcons], `${at}: the row's icons, kept then moved, in the row's order`).toEqual(ONE_BAR_ICONS);
+            if (m.movedIcons.length > 0) {
+              const title = page.locator(`${PANEL} .docs-compact-bar > .docs-title`);
+              await title.click();
+              const top = await page.evaluate(() => {
+                const panelEl = document.querySelector('.docs-drawer .docs-more-panel:not([hidden])');
+                const first = panelEl?.firstElementChild;
+                return first?.classList.contains('docs-moved-icons') === true
+                  ? [...first.querySelectorAll('button')].map((b) => ({ name: b.getAttribute('aria-label') ?? '', h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }))
+                  : null;
+              });
+              expect(top?.map((b) => b.name), `${at}: the moved icons open Page details, in the row's order`).toEqual(m.movedIcons);
+              for (const b of top ?? []) expect(Math.min(b.h, b.w), `${at}: ${b.name} in Page details is a whole tap`).toBeGreaterThanOrEqual(TAP);
+              await title.click();
+            }
+          }
+        }
+        // At 320 Previous takes the title's room: something must have moved, so the case above read Page details.
+        if (view.width === 320) expect((await lineOne(page, 'other.md')).movedIcons.length, 'at 320 with Previous an icon moved').toBeGreaterThan(0);
+      }, { tree: FRESH_TREE });
+    }, T);
+
+    if (compact(view)) {
+      it('the Docs page outside the drawer: the phone head is the one main draws (no give-way, copy in its word)', async () => {
+        await withDocsPage(view, async ({ page }) => {
+          // The reader frame is ready before the head's one bar has its tools (review 4866 F3): wait for the bar's tools, then read once.
+          await page.waitForFunction((want) => {
+            const have = [...document.querySelectorAll<HTMLElement>('.docs-compact-bar > .docs-tool')].map((b) => b.getAttribute('aria-label') ?? '');
+            return want.every((w) => have.includes(w));
+          }, [...ONE_BAR_ICONS], { timeout: 30_000 });
+          const seen = await page.evaluate((readerEnter) => ({
+            moved: document.querySelectorAll('.docs-moved-icons').length,
+            drawer: document.querySelectorAll('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]').length,
+            // The bar's tools only: the page may also offer Reader mode, its last control, which the drawer does not.
+            icons: [...document.querySelectorAll<HTMLElement>('.docs-compact-bar > .docs-tool')].map((b) => b.getAttribute('aria-label') ?? '')
+              .filter((n) => n !== readerEnter),
+            copy: (document.querySelector('.docs-more-panel .docs-copy')?.textContent ?? '').trim(),
+          }), READER_MODE_TEXT.enter);
+          expect(seen.moved, 'no icon moves on the page').toBe(0);
+          expect(seen.drawer, 'nothing of the drawer').toBe(0);
+          expect(seen.icons, 'every tool on the bar').toEqual(ONE_BAR_ICONS);
+          expect(seen.copy, 'copy in its word').toBe(DOCS_HEAD_TEXT.copyCommit);
+        });
+      }, T);
+    }
+  });
+}
+
+// ---- line one stays on screen; line two wraps on a phone (wave 93, review 4866 F1, F2) ----------------------------------------
+/** A listing long enough to scroll the drawer's body: `TEXTS`' documents and sixty notes. */
+const LONG_LISTING = treeOk({
+  entries: [
+    ...Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
+    ...Array.from({ length: 60 }, (_, i) => entry('specs', `note-${String(i).padStart(2, '0')}.md`, { committed: { kind: 'file', blob: BLOB, size: 100 } })),
+  ],
+});
+
+/** The bar's controls drawn in the panel (Previous, Expand or Collapse, Close), each with whether its box is inside the body's
+ *  visible box and whether it is what is painted at its own middle (nothing scrolled over it), and how far the body scrolled. */
+interface BarInView {
+  readonly scrolled: number;
+  readonly controls: readonly { readonly name: string; readonly inside: boolean; readonly onTop: boolean }[];
+}
+const barInView = (page: Page, names: readonly string[]): Promise<BarInView> => page.evaluate((want) => {
+  const p = document.querySelector('[data-sheet-stops]')!;
+  const body = p.querySelector('.sheet-body') as HTMLElement;
+  const b = body.getBoundingClientRect();
+  const controls = want.flatMap((name) => [...p.querySelectorAll<HTMLElement>('button')]
+    .filter((x) => (x.getAttribute('aria-label') ?? (x.textContent ?? '').trim()) === name)
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        name,
+        inside: r.width > 0 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5,
+        onTop: hit !== null && el.contains(hit),
+      };
+    }));
+  return { scrolled: body.scrollTop, controls };
+}, names);
+
+/** Scrolls the drawer's body to its end and lets it settle. */
+async function scrollBodyToEnd(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const body = document.querySelector('[data-sheet-stops] .sheet-body') as HTMLElement;
+    body.scrollTop = body.scrollHeight;
+  });
+  await page.waitForTimeout(400);
+}
+
+/** The three are on screen, unscrolled-over, after the body scrolled to its end: never vacuous (the body did scroll, and each control
+ *  is found once). */
+function expectBarInView(seen: BarInView, at: string): void {
+  expect(seen.scrolled, `${at}: the body scrolled`).toBeGreaterThan(100);
+  for (const name of [DRAWER_PREVIOUS, DRAWER_CLOSE]) expect(seen.controls.filter((c) => c.name === name), `${at}: one ${name}`).toHaveLength(1);
+  expect(seen.controls.filter((c) => c.name === DRAWER_EXPAND || c.name === DRAWER_WORDS.collapse), `${at}: one Expand or Collapse`).toHaveLength(1);
+  for (const c of seen.controls) {
+    expect(c.inside, `${at}: ${c.name} inside the body's visible box`).toBe(true);
+    expect(c.onTop, `${at}: ${c.name} not scrolled over`).toBe(true);
+  }
+}
+
+const STICKY_VIEWS = LINE_VIEWS.filter((v) => v.width !== 360);
+const FIRST_LINE = `${PANEL} .docs-screen > .docs-head > :first-child`;
+
+async function expectScrolledBehind(part: Locator, line: Locator): Promise<void> {
+  const box = await part.boundingBox();
+  const pinned = await line.boundingBox();
+  expect(box, 'scrolling chrome is drawn').not.toBeNull();
+  expect(pinned, 'line one is drawn').not.toBeNull();
+  expect(box!.y + box!.height, 'the extra chrome scrolled behind line one').toBeLessThanOrEqual(pinned!.y + pinned!.height + 0.5);
+}
+
+async function openLongListing(page: Page): Promise<void> {
+  await openDrawer(page, refLink(page));
+  const up = page.locator(PANEL).getByRole('button', { name: 'Up one level', exact: true });
+  await up.waitFor({ timeout: 30_000 });
+  await up.click();
+  await page.locator(PANEL).getByText('note 59', { exact: true }).waitFor({ timeout: 30_000 });
+  await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+}
+
+async function showPlainView(page: Page, view: AppView): Promise<void> {
+  if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+  await page.locator(PANEL).getByRole('button', { name: /^Export \(plain view\)/ }).click();
+  await page.locator(`${PANEL} article a[href$="#part-30"]`).first().waitFor({ timeout: 30_000 });
+}
+
+async function expectBelowLine(page: Page, target: Locator): Promise<void> {
+  const line = await page.locator(FIRST_LINE).boundingBox();
+  const box = await target.boundingBox();
+  expect(line, 'the pinned line is drawn').not.toBeNull();
+  expect(box, 'the target is drawn').not.toBeNull();
+  expect(box!.y, 'the target starts below the pinned line').toBeGreaterThanOrEqual(line!.y + line!.height - 0.5);
+  expect(box!.y, 'the target is onscreen').toBeLessThan((await geo(page)).bottom);
+}
+
+/** Start at Close without resetting the body's scroll. Check every forward Tab in the scrolling head, not just the first stop. */
+async function expectHeadTabsInView(page: Page): Promise<void> {
+  await scrollBodyToEnd(page);
+  expect(await page.locator(`${PANEL} .sheet-body`).evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await control(page, DRAWER_CLOSE).evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
+  const visited = new Set<number>();
+  while (true) {
+    await page.keyboard.press('Tab');
+    const step = await page.locator(`${PANEL} .docs-head`).evaluate((head) => {
+      const target = document.activeElement;
+      if (!(target instanceof HTMLElement) || !head.contains(target) || head.firstElementChild?.contains(target)) return null;
+      const i = Array.from(head.querySelectorAll('*')).indexOf(target);
+      const r = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const b = head.closest('.sheet-body')!.getBoundingClientRect();
+      const lineBottom = head.firstElementChild!.getBoundingClientRect().bottom;
+      return { i, name: target.getAttribute('aria-label') ?? target.textContent?.trim(),
+        visible: r.height > 0 && r.top >= Math.max(b.top, lineBottom) - 0.5 && r.bottom <= b.bottom + 0.5,
+        hit: hit !== null && target.contains(hit) };
+    });
+    if (step === null) break;
+    expect(visited.has(step.i), `${step.name}: Tab advances`).toBe(false);
+    visited.add(step.i);
+    expect(step.visible, `${step.name}: focused control is visible below the pin`).toBe(true);
+    expect(step.hit, `${step.name}: focused control is hittable at its own point`).toBe(true);
+  }
+  expect(visited.size, 'Tab reached the scrolling head controls').toBeGreaterThan(0);
+}
+
+for (const view of STICKY_VIEWS) {
+  describe(`line one stays on screen while the body scrolls (wave 93), ${named(view)}`, () => {
+    for (const form of ['listing', 'plain view with Page details open'] as const) {
+      it(`forward Tab reveals every control below Close on a ${form}, at both stops`, async () => {
+        await withSession(view, async ({ page }) => {
+          if (form === 'listing') await openLongListing(page);
+          else {
+            await openDrawer(page, refLink(page));
+            await showPlainView(page, view);
+            const details = page.locator(`${PANEL} .docs-head [aria-controls][aria-expanded]`).first();
+            if (await details.getAttribute('aria-expanded') === 'false') await details.click();
+            await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+          }
+          await expectHeadTabsInView(page);
+          await control(page, DRAWER_EXPAND).click();
+          await waitStop(page, 'expanded');
+          await expectHeadTabsInView(page);
+        }, { tree: form === 'listing' ? LONG_LISTING : FRESH_TREE });
+      }, T);
+    }
+
+    it('keyboard focus on a listing row moves it below the pinned line', async () => {
+      await withSession(view, async ({ page }) => {
+        await openLongListing(page);
+        const rows = page.locator(`${PANEL} .docs-rows .docs-row`);
+        const target = rows.nth(22);
+        const after = rows.nth(23);
+        await after.focus();
+        expect(await after.evaluate((el) => el === document.activeElement), 'the next row holds focus before Shift+Tab').toBe(true);
+        await target.evaluate((el) => {
+          const body = el.closest<HTMLElement>('.sheet-body')!;
+          body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 2;
+        });
+        await page.keyboard.press('Shift+Tab');
+        expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+        await expectBelowLine(page, target);
+      }, { tree: LONG_LISTING });
+    }, T);
+
+    it('a plain view fragment back-reference lands below the pinned line', async () => {
+      await withSession(view, async ({ page }) => {
+        await openDrawer(page, refLink(page));
+        await showPlainView(page, view);
+        const article = page.locator(`${PANEL} article`);
+        await article.locator('a[href$="fn-1"]').first().click();
+        const back = article.locator('a[href*="fnref"]').first();
+        const id = (await back.getAttribute('href'))!.split('#').at(-1)!;
+        await back.click();
+        await expectBelowLine(page, article.locator(`[id="${id}"]`));
+      });
+    }, T);
+    it('a listing: Previous, Expand and Close stay inside the panel\'s visible box at the end of a long listing', async () => {
+      await withSession(view, async ({ page }) => {
+        await openLongListing(page);
+        const expanded = view.width === 320 || view.width === 900;
+        if (expanded) {
+          await control(page, DRAWER_EXPAND).click();
+          await waitStop(page, 'expanded');
+        }
+        const body = page.locator(`${PANEL} .sheet-body`);
+        const head = body.locator('.docs-head');
+        const line = page.locator(FIRST_LINE);
+        // Both belong to the head, not its pin: a long listing must be able to scroll them away.
+        const scrolling = head.locator('.docs-crumbs, .docs-truth, .docs-actions');
+        expect(await scrolling.count(), 'crumbs, status and actions were drawn').toBeGreaterThanOrEqual(3);
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, expanded ? DRAWER_WORDS.collapse : DRAWER_EXPAND, DRAWER_CLOSE]), 'a listing');
+        for (const part of await scrolling.all()) await expectScrolledBehind(part, line);
+        console.log(`DRAWER-PIN ${named(view)}: ${(await line.boundingBox())!.height}px`);
+      }, { tree: LONG_LISTING });
+    }, T);
+
+    it('the plain view: Previous, Expand and Close stay inside the panel\'s visible box at the document\'s end, Page details shut and open', async () => {
+      await withSession(view, async ({ page }) => {
+        await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+        await clickInFrame(page, 'back to the first');
+        await drawerReady(page);
+        await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+        await showPlainView(page, view);
+        const details = page.locator(`${PANEL} .docs-head`).getByRole('button', { name: new RegExp(`^${DOCS_HEAD_TEXT.more}`) });
+        const open = async (): Promise<boolean> => page.locator(`${PANEL} .docs-more-panel:not([hidden])`).count().then((n) => n > 0);
+        const line = page.locator(FIRST_LINE);
+        const two = page.locator(`${PANEL} .docs-head > [data-line-two]`);
+        if (await open()) await details.click();
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details shut');
+        await expectScrolledBehind(two, line);
+        await details.click();
+        await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details open');
+        await expectScrolledBehind(two, line);
+      });
+    }, T);
+  });
+}
+
+async function expectReaderAndBarAtEnd(page: Page, at: string): Promise<void> {
+  await scrollBodyToEnd(page);
+  const line = page.locator(FIRST_LINE);
+  const frame = page.locator(`${PANEL} .docs-reader iframe`);
+  const boxes = await line.evaluate((el) => {
+    const body = el.closest<HTMLElement>('.sheet-body')!;
+    return { top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom,
+      bodyTop: body.getBoundingClientRect().top, scroll: body.scrollTop };
+  });
+  expect(boxes.scroll, `${at}: the body did scroll`).toBeGreaterThan(0);
+  expect(boxes.top, `${at}: line one is at the top of the body`).toBeCloseTo(boxes.bodyTop, 0);
+  const points = await line.locator('button:not(:disabled), a[href]').evaluateAll((controls) => controls.map((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { name: el.getAttribute('aria-label') ?? el.textContent?.trim(), hit: hit !== null && el.contains(hit) };
+  }));
+  expect(points.map((p) => p.name)).toContain(DRAWER_CLOSE);
+  for (const p of points) expect(p.hit, `${at}: ${p.name} can be pressed at its own point`).toBe(true);
+  const box = (await frame.boundingBox())!;
+  expect(boxes.bottom, `${at}: line one clears the frame`).toBeLessThanOrEqual(box.y + 0.5);
+  expect(await frame.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return document.elementFromPoint(box.left + box.width / 2, box.top + 2) === el;
+  }), `${at}: the reader's top is hittable`).toBe(true);
+  console.log(`DRAWER-READER-PIN ${at}: scroll ${boxes.scroll}px, pin bottom ${boxes.bottom - boxes.bodyTop}px, frame top ${box.y - boxes.bodyTop}px`);
+}
+
+for (const view of STICKY_VIEWS.filter(compact)) {
+  it(`${named(view)}: the reader and the pinned controls are hittable at the end in a 480 px tall phone window`, async () => {
+    await withSession(view, async ({ page }) => {
+      await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+      await clickInFrame(page, 'back to the first');
+      await drawerReady(page);
+      await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+      await expectReaderAndBarAtEnd(page, `${view.width}×480`);
+    }, { height: 480 });
+  }, T);
+}
+
+const SHORT_READER_VIEWS = [
+  { width: 320, height: 568, skin: REFINED, stop: 'rest' },
+  { width: 1280, height: 600, skin: INSTRUMENT, stop: 'rest' },
+  { width: 844, height: 390, skin: INSTRUMENT, stop: 'expanded' },
+] as const;
+for (const { width, height, skin, stop } of SHORT_READER_VIEWS) {
+  it(`the short reader clears the pin at the end at ${width}×${height} ${stop}`, async () => {
+    await withSession({ width, skin, theme: 'light' }, async ({ page }) => {
+      await openDrawer(page, refLink(page));
+      await waitStop(page, stop);
+      await expectReaderAndBarAtEnd(page, `${width}×${height} ${stop}`);
+    }, { height });
+  }, T);
+}
+
+it('the reader clears the pin after Collapse from expanded to a short rest stop', async () => {
+  await withSession({ width: 844, skin: INSTRUMENT, theme: 'light' }, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'expanded');
+    // The short opening has no rest stop. Make Collapse available without reopening the drawer.
+    await page.setViewportSize({ width: 844, height: 520 });
+    await waitStop(page, 'expanded');
+    await control(page, DRAWER_WORDS.collapse).click();
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '844×520 after Collapse');
+  }, { height: 390 });
+}, T);
+
+it('the reader clears the pin after a height-only resize while at rest', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'rest');
+    await page.setViewportSize({ width: 320, height: 520 });
+    await waitStop(page, 'rest');
+    await expectReaderAndBarAtEnd(page, '320×520 after height-only resize');
+  }, { height: 568 });
+}, T);
+
+it('forward Tab into the short reader reveals its top row under the pin at 320×568 rest', async () => {
+  await withSession(LINE_VIEWS[0]!, async ({ page }) => {
+    await openDrawer(page, refLink(page));
+    await waitStop(page, 'rest');
+    const frame = await frameOf(page);
+    // On a phone the console owns the bar, so the first row inside the reader is the document heading.
+    const topRow = frame.getByRole('heading', { level: 1, name: 'X design', exact: true });
+    await topRow.waitFor({ timeout: 30_000 });
+    const close = control(page, DRAWER_CLOSE);
+    await close.focus();
+    for (let tabs = 0; tabs < 30 && !(await drawerFrameActive(page)); tabs++) {
+      await page.keyboard.press('Tab');
+      expect(await close.evaluate((el) => el === document.activeElement), 'Tab does not wrap to Close before reaching the frame').toBe(false);
+    }
+    expect(await drawerFrameActive(page), 'native forward Tab entered the reader').toBe(true);
+    await expectBelowLine(page, topRow);
+    // Chromium can scroll back up on entry when it focuses Reading settings. Also check the end position with this same
+    // keyboard focus held, so the case catches occlusion there regardless of where native scrolling chooses to stop.
+    await scrollBodyToEnd(page);
+    expect(await drawerFrameActive(page), 'keyboard focus is still in the reader at the end').toBe(true);
+    const reader = page.locator(`${PANEL} .docs-reader iframe`);
+    await expectBelowLine(page, topRow);
+    const row = (await topRow.boundingBox())!;
+    const point = { x: row.x + row.width / 2, y: row.y + 2 };
+    expect(await reader.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, point),
+      'the reader top row can be hit through the drawer').toBe(true);
+    expect(await topRow.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 2));
+    }), 'the hit inside the frame reaches the reader top row').toBe(true);
+  }, { height: 568 });
+}, T);
+
+it('an address the drawer refuses still has exactly one visible stop control and Close', async () => {
+  const link = { text: 'the refused Docs address', href: '/docs/project-a/nowhere/a.md' };
+  await withSession(STICKY_VIEWS[1]!, async ({ page }) => {
+    await page.locator('.msg-assist a', { hasText: link.text }).click();
+    const fallback = page.locator(`${PANEL} .docs-drawer-bar`);
+    await fallback.getByRole('button', { name: DRAWER_CLOSE }).waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await page.locator(`${PANEL} .docs-head`).count()).toBe(0);
+    const seen = await barInView(page, [DRAWER_EXPAND, DRAWER_CLOSE]);
+    expect(seen.controls).toEqual([
+      { name: DRAWER_EXPAND, inside: true, onTop: true }, { name: DRAWER_CLOSE, inside: true, onTop: true },
+    ]);
+  }, { links: [link] });
+}, T);
+
+/** A branch must have at least twelve zero widths of room in the actual typeface used to display it. */
+async function expectBranchFloor(page: Page, at: string): Promise<void> {
+  const ref = page.locator(`${PANEL} .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref`);
+  const { actual, floor } = await ref.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position: absolute; visibility: hidden; inline-size: 12ch;';
+    el.append(probe);
+    const floor = probe.getBoundingClientRect().width;
+    probe.remove();
+    return { floor, actual: el.getBoundingClientRect().width };
+  });
+  expect(floor, '12ch can be measured').toBeGreaterThan(0);
+  expect(actual, `${at}: the served branch keeps its 12ch floor`).toBeGreaterThanOrEqual(floor - 0.5);
+}
+
+/** The states with more to say on line two: each a listing the rig answers and the link that opens it. */
+const WORDY_DRAFT = ((): DocsTreeOk => {
+  const base = treeOk({
+    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, {
+      committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) }, ...(n === SPEC ? { draft: draftOf('modified') } : {}),
+    })),
+    drafts: { ...holder(), branch: 'ws/one' },
+  });
+  return {
+    ...base, freshness: FRESH_TREE.freshness,
+    ref: { ...base.ref, requested: 'ws/one', served: 'refs/heads/ws/one', name: 'ws/one', side: 'local', via: 'local' },
+  };
+})();
+const OLD_FETCH_MS = 30 * 24 * 60 * 60_000;
+const WORDY_OLD: DocsTreeOk = {
+  ...FRESH_TREE,
+  freshness: { ...FRESH_TREE.freshness, stamp: { okAgeMs: OLD_FETCH_MS, attemptAgeMs: OLD_FETCH_MS, lastOutcome: 'ok', okCommit: COMMIT_A } },
+};
+const WORDY_FAILED: DocsTreeOk = {
+  ...BASE_TREE,
+  freshness: { ...BASE_TREE.freshness, stamp: { okAgeMs: 179 * 60_000, attemptAgeMs: 4 * 60_000, lastOutcome: 'fetch-transport', okCommit: COMMIT_A } },
+};
+const WORDY_DISAGREES: DocsTreeOk = {
+  ...FRESH_TREE,
+  ref: {
+    ...FRESH_TREE.ref, requested: 'ws/one', served: 'refs/heads/ws/one', name: 'ws/one', side: 'local', via: 'local', relation: 'diverged',
+    counterpart: { ref: 'refs/remotes/origin/ws/one', commit: COMMIT_B, ahead: 2, behind: 3, count: 'measured' },
+  },
+};
+const VERSION_LINK: Link = { text: 'the version link', href: `/docs/project-a/specs/${SPEC}?ref=ws/one&at=${COMMIT_B}` };
+it('the version reader and pinned controls are hittable at the end at 360×844, with Page details shut and open', async () => {
+  const view = LINE_VIEWS.find((v) => v.width === 360)!;
+  await withSession(view, async ({ page }) => {
+    await openDrawer(page, page.locator('.msg-assist a', { hasText: VERSION_LINK.text }));
+    const title = page.locator(`${FIRST_LINE} .docs-title`);
+    const details = page.locator(`${PANEL} .docs-more-panel:not([hidden])`);
+    await title.click();
+    await details.waitFor({ timeout: 15_000 });
+    const frame = page.locator(`${PANEL} .docs-reader iframe`);
+    expect((await frame.boundingBox())?.height, 'the tall drawer keeps a 320 px reader with Page details open').toBeCloseTo(320, 0);
+    await expectReaderAndBarAtEnd(page, '360×844 version, Page details open');
+    await title.click();
+    await details.waitFor({ state: 'hidden', timeout: 15_000 });
+    await expectReaderAndBarAtEnd(page, '360×844 version, Page details shut');
+  }, { height: 844, tree: FRESH_TREE, links: [VERSION_LINK] });
+}, T);
+
+interface Wordy { readonly name: string; readonly tree: DocsTreeOk; readonly link?: Link; readonly fact: string }
+const WORDY: readonly Wordy[] = [
+  { name: 'a draft', tree: WORDY_DRAFT, fact: '.docs-truth-source' },
+  { name: 'a version page', tree: FRESH_TREE, link: VERSION_LINK, fact: '.docs-hint-link' },
+  { name: 'never fetched', tree: BASE_TREE, fact: '.docs-fresh[data-state="never"]' },
+  { name: 'a failed fetch', tree: WORDY_FAILED, fact: '.docs-fresh[data-state="failed"]' },
+  { name: 'an old successful fetch', tree: WORDY_OLD, fact: '.docs-fresh[data-state="ok"]:not(:has(svg))' },
+  { name: 'an asked ref that disagrees with origin', tree: WORDY_DISAGREES, fact: '.docs-truth-relation' },
+];
+
+/** Line two on a phone, as laid out: its box, whether anything in it is cut or scrolls, the served ref's width, and whether the body
+ *  can be panned sideways. */
+const lineTwoOf = (page: Page, fact: string): Promise<{
+  height: number; scroll: number; client: number; refWidth: number; bodyPan: number; fact: boolean;
+  parts: readonly { cls: string; left: number; right: number }[]; panelLeft: number; panelRight: number;
+}> => page.evaluate((factSel) => {
+  const p = document.querySelector('[data-sheet-stops]')!;
+  const pr = p.getBoundingClientRect();
+  const line = p.querySelector('.docs-compact > .docs-truth[data-line-two]') as HTMLElement;
+  const body = p.querySelector('.sheet-body') as HTMLElement;
+  const ref = line.querySelector('.docs-truth-ref') as HTMLElement | null;
+  return {
+    height: line.getBoundingClientRect().height, scroll: line.scrollWidth, client: line.clientWidth,
+    refWidth: ref === null ? 0 : ref.getBoundingClientRect().width, bodyPan: body.scrollWidth - body.clientWidth,
+    fact: line.querySelector(factSel) !== null,
+    parts: [...line.children].map((e) => ({ cls: e.className, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right })),
+    panelLeft: pr.left, panelRight: pr.right,
+  };
+}, fact);
+
+for (const view of LINE_VIEWS.filter(compact)) {
+  describe(`line two on a phone in the wordy states (wave 93, review 4866 F2), ${named(view)}`, () => {
+    for (const s of WORDY) {
+      it(`${s.name}: line two wraps rather than clip, every control inside the panel, the branch readable, nothing panned`, async () => {
+        await withSession(view, async ({ page }) => {
+          await openDrawer(page, s.link === undefined ? refLink(page) : page.locator('.msg-assist a', { hasText: s.link.text }));
+          await page.waitForFunction(() => document.querySelector('[data-sheet-stops] .docs-compact > .docs-truth[data-line-two]') !== null, undefined, { timeout: 30_000 });
+          await page.evaluate(async () => { await document.fonts.ready; });
+          const two = await lineTwoOf(page, s.fact);
+          const m = await lineOne(page, SPEC);
+          console.log(`DRAWER-WORDY ${JSON.stringify({ view: named(view), state: s.name, frameTop: m.frameTop, lineTwoH: Math.round(two.height), refWidth: Math.round(two.refWidth), pan: two.bodyPan, scroll: two.scroll - two.client, parts: two.parts.map((x) => `${x.cls}:${Math.round(x.right - x.left)}`) })}`);
+          expect(two.fact, `${s.name}: its fact is on line two`).toBe(true);
+          expect(two.scroll, `${s.name}: line two does not scroll`).toBeLessThanOrEqual(two.client + 0.5);
+          expect(two.bodyPan, `${s.name}: the body is not panned sideways`).toBeLessThanOrEqual(0.5);
+          await expectBranchFloor(page, s.name);
+          if (s.tree === WORDY_OLD) expect(await page.locator(`${PANEL} [data-line-two] .docs-fresh`).textContent()).toMatch(/^fetched 30d ago/);
+          for (const part of two.parts) {
+            expect(part.left, `${s.name}: ${part.cls} inside the panel`).toBeGreaterThanOrEqual(two.panelLeft - 0.5);
+            expect(part.right, `${s.name}: ${part.cls} inside the panel`).toBeLessThanOrEqual(two.panelRight + 0.5);
+          }
+          const copy = two.parts.find((x) => x.cls.split(' ').includes('docs-copy'));
+          expect(copy === undefined ? 0 : copy.right - copy.left, `${s.name}: copy on line two, a whole tap wide`).toBeGreaterThanOrEqual(TAP - 0.5);
+          for (const c of m.controls) expect(c.right, `${s.name}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+          expect(m.frameTop, `${s.name}: the frame's top, the wordy states' ceiling`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_WORDY_MAX);
+        }, { tree: s.tree, ...(s.link === undefined ? {} : { links: [s.link] }) });
+      }, T);
+    }
   });
 }
 

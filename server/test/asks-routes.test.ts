@@ -589,6 +589,18 @@ describe('POST /api/questions/ask-<n>/release (the parent\'s decline)', () => {
       expect(classOf(b)).toEqual({ state: 'declined', releaseClass: 'O7', releaseClassProof: 'read the plan; both fit' });
     });
 
+    it('a release stating none is stored as none, live or shadow (D-9355); the effect is the item door\'s, not the release\'s', async () => {
+      const a = await setup(Date.now());
+      expect((await release(a.id, { ...P, class: 'none' })).statusCode).toBe(200);
+      expect(classOf(a)).toEqual({ state: 'declined', releaseClass: 'none', releaseClassProof: null });
+      await app!.close();
+      app = undefined;
+      const b = await setup(Date.now());
+      b.coord.setLaneArm('ask-class', 'live', 1);
+      expect((await release(b.id, { ...P, class: 'none' })).statusCode).toBe(200);
+      expect(classOf(b)).toEqual({ state: 'declined', releaseClass: 'none', releaseClassProof: null });
+    });
+
     it('a class off the list is bad-class, and a proof on the wrong class bad-request; the ask stays held', async () => {
       const s = await setup(Date.now());
       const off = await release(s.id, { ...P, class: 'O9' });
