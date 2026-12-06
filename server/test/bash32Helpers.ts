@@ -329,6 +329,20 @@ export function commandHeads(cmdView: string): CommandHead[] {
       k++;
       continue;
     }
+    // An array literal (`a=(x y)`, `local -a a=(…)`, `a+=(…)`): its words are data, not commands, so the reader skips to
+    // its `)` and the assignment stays a word of the command it is in. Its limit: a `$(…)` inside the literal is skipped
+    // with it, so a command substitution there is not read.
+    if (ch === '(' && cmdView[k - 1] === '=' && words.length > 0 && ASSIGNMENT.test(words[words.length - 1]!.text)
+      && words[words.length - 1]!.at + words[words.length - 1]!.text.length === k) {
+      let d = 1;
+      let j = k + 1;
+      for (; j < cmdView.length && d > 0; j++) {
+        if (cmdView[j] === '(' && cmdView[j - 1] !== '$') d++;
+        else if (cmdView[j] === ')') d--;
+      }
+      k = j;
+      continue;
+    }
     if (SEPARATORS.has(ch)) {
       const before = out.length;
       flush();

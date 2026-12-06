@@ -216,6 +216,8 @@ describe('the census reads each shape (fixtures)', () => {
       ['cmd="exec /usr/bin/env node \'$entry\'"', 'env node'],
       ['m="${5:-{\\}}"; node x', 'node call'],
       ['for t in curl tar node jq; do command -v "$t" || exit 1; done', 'node in a for list'],
+      ['a=(x y); node z', 'node call'],
+      ['( node z )', 'node call'],
     ];
     for (const [line, what] of cases) {
       expect(bash(line), line).toEqual([`ccd/x:2: ${what}: ${line}`]);
@@ -257,6 +259,7 @@ describe('the census reads each shape (fixtures)', () => {
       'cat <<\'EOF\'\nnode -e 1\nEOF', 'cat <<EOF\nrun node here\nEOF', 'f() { "$CCRC_NODE" "$@"; }',
       'local m="${5:-{\\}}" n=${x:-{a}}\n# a comment that reads `node -e` in backticks',
       'for t in curl "$CCRC_NODE" jq; do command -v "$t"; done', 'for w in nodes npmrc; do :; done',
+      'CHECKS=(\n  node\n  tmux\n)', 'local -a a=(node npm) b=1; a+=(npx)',
     ];
     for (const line of ok) expect(bash(line), line).toEqual([]);
   });
