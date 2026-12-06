@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { FleetStore } from '../src/stores/fleet';
 import { createFleetStore } from '../src/stores/fleet';
 import type { FirstRunWire } from '../../shared/firstRun';
@@ -10,6 +10,7 @@ import { FirstRunPanel, SetupRoute } from '../src/fleet/FirstRunPanel';
 import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from '../src/fleet/firstRunWords';
 import { PROJECT_ADD_TEXT } from '../src/fleet/projectAddWords';
 import { navigate } from '../src/lib/router';
+import { TEST_ROSTER } from './rosterFixture';
 
 const makeStore = (): FleetStore =>
   createFleetStore({
@@ -64,6 +65,10 @@ describe('FirstRunPanel', () => {
     expect(screen.getByText('overlord setup --claude').tagName).toBe('CODE');
     expect(screen.queryByRole('link', { name: FIRST_RUN_TEXT.armedLink })).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_TEXT.armedLink })).toBeNull();
+    // Step 1's own row holds neither a button nor a link, whatever its name.
+    const row = screen.getByText(FIRST_RUN_TEXT.claudeTitle, { selector: 'h3' }).closest('li') as HTMLElement;
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).queryByRole('link')).toBeNull();
   });
 
   it('armed: step 1 links to /accounts and the command is not shown', () => {
@@ -87,6 +92,18 @@ describe('FirstRunPanel', () => {
     mount(<FirstRunPanel wire={wire({ project: 'done' })} />);
     fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.startSession }));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+  });
+
+  it('Start your first session opens the new-session flow on the first known project', async () => {
+    vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [{ name: 'project-a', workdir: '<projects-root>/project-a' } as never] });
+    const store = mount(<FirstRunPanel wire={wire({ project: 'done' })} />);
+    // The projects plane reads when the fleet's pools arrive (`useProjectRows`); that is how `knownProjects` fills.
+    act(() => { store.setState({ roster: TEST_ROSTER, pools: { listed: true, byProject: {}, enforcement: 'enforced' } }); });
+    await waitFor(() => expect(api.projects).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.startSession }));
+    fireEvent.click(await screen.findByRole('button', { name: /team·max/ }));
+    expect(await screen.findByRole('button', { name: /^Start project-a on / })).toBeInTheDocument();
   });
 });
 

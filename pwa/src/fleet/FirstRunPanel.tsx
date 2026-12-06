@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@overlord/ui';
-import type { FirstRunWire } from '../../../shared/firstRun';
+import type { FirstRunStep, FirstRunWire } from '../../../shared/firstRun';
 import { api } from '../lib/api';
 import { navigate } from '../lib/router';
 import { useFleetChrome } from './FleetChrome';
@@ -33,7 +33,7 @@ export function useFirstRun(): FirstRunRead {
   return read;
 }
 
-function StepState({ state }: { state: FirstRunWire['claude'] }): ReactNode {
+function StepState({ state }: { state: FirstRunStep }): ReactNode {
   return <span className="first-run-state" data-state={state}>{FIRST_RUN_STATE_LABEL[state]}</span>;
 }
 
@@ -61,8 +61,7 @@ export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
           </a>
         ) : (
           <p className="first-run-copy">
-            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>
-          </p>
+            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>          </p>
         ))}
         {item('project', FIRST_RUN_TEXT.projectTitle,
           <Button variant="ghost" onClick={flows.openAddProject}>{FIRST_RUN_TEXT.addProject}</Button>)}
