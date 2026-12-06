@@ -287,6 +287,15 @@ describe('the programme page with its Work map tab, per width, skin and theme (w
           try {
             // As the operator sees it first (the folds as the tree's rule draws them), then with every fold open.
             await picture(page, root, width, `programme-${skin}-${theme}-${width}.png`);
+            // The documents slot as it arrives, before any fold is opened: the key documents panel folded to its one head.
+            const folded = await root.evaluate((r) => {
+              const slot = r.querySelector('[data-slot="programme-documents"]');
+              const fold = slot?.querySelector('.pw-fold') ?? null;
+              return { expanded: fold?.getAttribute('aria-expanded') ?? null, height: slot === null ? null : slot.getBoundingClientRect().height };
+            });
+            expect(folded.expanded, `${at}: the documents panel arrives folded`).toBe('false');
+            expect(folded.height, `${at}: the folded documents panel is at least one tap-floor head tall`).toBeGreaterThanOrEqual(44);
+            expect(folded.height, `${at}: the folded documents panel is one head, shorter than two`).toBeLessThan(2 * 44);
             await openAll(root);
             await picture(page, root, width, `programme-open-${skin}-${theme}-${width}.png`);
             const m = await root.evaluate(measure);
@@ -302,8 +311,8 @@ describe('the programme page with its Work map tab, per width, skin and theme (w
             expect(m.headings.phases, `${at}: three phase headings`).toBe(3);
             expect(m.headings.foldInEach, `${at}: each phase heading holds its fold`).toBe(true);
 
-            // The page's order: the header, the tabs, the panel; in the Work map tab the goals panel, the documents slot holding the
-            // key documents panel folded (wave 239: one fold head, the tap floor tall), the tree.
+            // The page's order, with every fold open: the header, the tabs, the panel; in the Work map tab the goals panel, the
+            // documents slot holding the key documents panel (wave 239; its folded height is measured above), the tree.
             expect(m.tabs.top, `${at}: the tabs are not under the header`).toBeGreaterThanOrEqual(m.head.bottom - 0.5);
             expect(m.panel.top, `${at}: the panel is not under the tabs`).toBeGreaterThanOrEqual(m.tabs.bottom - 0.5);
             expect(m.tree.top, `${at}: the tree is not under the goals panel`).toBeGreaterThanOrEqual(m.goals.bottom - 0.5);
@@ -311,8 +320,6 @@ describe('the programme page with its Work map tab, per width, skin and theme (w
             expect(m.slot, `${at}: the documents slot`).not.toBeNull();
             expect(m.slot!.top, `${at}: the documents slot is under the goals panel`).toBeGreaterThanOrEqual(m.goals.bottom - 0.5);
             expect(m.slot!.bottom, `${at}: the documents slot is above the tree`).toBeLessThanOrEqual(m.tree.top + 0.5);
-            expect(m.slot!.height, `${at}: the folded panel is one head`).toBeGreaterThanOrEqual(44);
-            expect(m.slot!.height, `${at}: the folded panel is one head`).toBeLessThan(2 * 44);
             assertRowLayout(m, at, width);
             // The head: the programme icon before the title on the title's own line, sized to its text, and no kicker word.
             expect(m.icon.kicker, `${at}: the head still draws its kicker`).toBe(false);

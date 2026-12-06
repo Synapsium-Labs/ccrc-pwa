@@ -51,15 +51,16 @@ export function askAgainIn(failure: { readonly failure: string; readonly project
   return typeof failure.project === 'string' && failure.project !== '' ? failure.project : null;
 }
 
-/** One sentence per failure word the panel says something particular about; any other word says the general one. */
-const FAILED_SENTENCE: Readonly<Record<string, string>> = {
+/** One sentence per failure word the panel says something particular about; any other word says the general one. A Map, so a
+ *  word the server sends that is also a built-in property name (`constructor`, `__proto__`) is just another unknown word. */
+const FAILED_SENTENCE: ReadonlyMap<string, string> = new Map(Object.entries({
   'unauthenticated': 'Sign in to read this programme\'s documents.',
   'link-failed': 'The server could not be reached, so the documents are not shown.',
   'no-programme-route': 'This server cannot list a programme\'s documents yet.',
   'programme-elsewhere': 'This programme\'s documents are in another project, which could not be read.',
   'no-such-programme': 'The Docs reader has no record of this programme.',
   'no-ledger': 'This programme has no ledger to list its documents from.',
-};
+}));
 const FAILED_GENERAL = 'The programme\'s documents could not be read just now.';
 
 export const DOCS_PANEL_TEXT = {
@@ -110,7 +111,7 @@ export function docsPanelView(read: KeyDocsRead): DocsPanelView {
     case 'failed':
       return {
         ...base, count: DOCS_PANEL_TEXT.notRead, seeAll: null,
-        body: { kind: 'note', state: 'failed', sentence: FAILED_SENTENCE[read.word] ?? FAILED_GENERAL, word: read.word },
+        body: { kind: 'note', state: 'failed', sentence: FAILED_SENTENCE.get(read.word) ?? FAILED_GENERAL, word: read.word },
       };
     case 'shown': {
       const v = read.view;

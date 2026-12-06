@@ -1174,8 +1174,69 @@ describe('the programme page: the Work card (WM4)', () => {
     await mapDrawn();
     const head = within(card()).getByRole('button', { name: /^Documents/ });
     fireEvent.click(head);
-    expect(screen.getByText('No run names this programme\'s project yet, so its documents cannot be listed.')).toBeTruthy();
+    expect(await screen.findByText('No run names this programme\'s project yet, so its documents cannot be listed.')).toBeTruthy();
     expect(nobody).not.toHaveBeenCalled();
+  });
+
+  // Fix round 1 (review 5169 F1, F2): an idle programme, with no home project and no run that names a coordinator, so the
+  // project choice falls back on the programmes row's claimant. Its one run is closed and names nobody.
+  const idleRuns = [runRow({ id: 1, program: 'prog-a', state: 'done', wave: 2, waveOf: 5, programTitle: 'Programme A', claimedBy: null, closedAt: NOW - MIN } as never)];
+  const idleRow = { slug: 'prog-a', title: 'Programme A', currentWave: null, waveOf: null, claimedBy: 'lane-a-coord',
+    waves: { working: 0, waiting: 0, queued: 0, done: 2, failed: 0 }, lastMoveAt: Date.now() - 60_000, ending: null } as ProgrammeRow;
+  const listOf = (rows: ProgrammeRow[]) => ({ ok: true as const, programmes: rows, closedToday: { operator: 0, sweep: 0, coordinator: 0 } });
+  const noFind = (async () => ({ ok: true as const, exact: null, runs: [], reviewsOf: [], next: null })) as never;
+  const NO_PROJECT_SENTENCE = 'No run names this programme\'s project yet, so its documents cannot be listed.';
+
+  it('with no home project and no run naming a coordinator, the key documents are asked in the programmes row\'s claimant\'s project (wave 239 fix round 1)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+      readers={{ programmes: async () => listOf([idleRow]), find: noFind }} />);
+    await mapDrawn();
+    await waitFor(() => expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]));
+  });
+
+  it('until the programmes row is heard the open panel says it is reading, never that no run names the project; then it reads once, in the row\'s project (wave 239 fix round 1)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    let release: (a: ReturnType<typeof listOf>) => void = () => {};
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+      readers={{ programmes: () => new Promise((r) => { release = r; }), find: noFind }} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    fireEvent.click(head);
+    // The runs and the sessions are heard; the row is not.
+    await flush();
+    expect(screen.getByText('Reading the programme\'s documents.')).toBeTruthy();
+    expect(screen.queryByText(NO_PROJECT_SENTENCE)).toBeNull();
+    expect(keyDocs).not.toHaveBeenCalled();
+    await act(async () => { release(listOf([idleRow])); });
+    await waitFor(() => expect(head.textContent).toContain('3 documents'));
+    expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]);
+    expect(screen.queryByText(NO_PROJECT_SENTENCE)).toBeNull();
+  });
+
+  it('once the programmes read has answered without a row (a failure, or an older server), the panel says no run names the project, and does not read for good (wave 239 fix round 1)', async () => {
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    const arms: readonly (readonly [string, () => Promise<never>])[] = [
+      ['a failed read', async () => { throw new TypeError('offline'); }],
+      ['an older server', (async () => ({})) as () => Promise<never>],
+    ];
+    for (const [arm, programmes] of arms) {
+      answers(workView());
+      const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+      render(<ProgrammeScreen slug="prog-a" store={heard({ runs: idleRuns, sessions } as never)} keyDocs={keyDocs}
+        readers={{ programmes, find: noFind }} />);
+      await mapDrawn();
+      fireEvent.click(within(card()).getByRole('button', { name: /^Documents/ }));
+      expect(await screen.findByText(NO_PROJECT_SENTENCE), arm).toBeTruthy();
+      expect(screen.queryByText('Reading the programme\'s documents.'), arm).toBeNull();
+      expect(keyDocs, arm).not.toHaveBeenCalled();
+      cleanup();
+      localStorage.clear();
+    }
   });
 
   it('a key document opens through the screen\'s Docs drawer, as the goals\' Spec link does (wave 239)', async () => {

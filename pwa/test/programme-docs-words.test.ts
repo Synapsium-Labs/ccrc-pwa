@@ -15,6 +15,8 @@
 //   P10 `documentsWords` says "1 documents": "the count words, singular included"
 //   P11 `keyDocsCoordinator` takes the first run, not the newest: "is the claimant of the programme's newest run"
 //   P12 `docRowFact` says nothing for `nowhere`: "says where only a branch has it, and that no branch has it"
+//   P13 the failure sentence looked up by plain index, not own entry (fix round 1, A1): "a failure word that is also a built-in
+//       property name"
 import { describe, expect, it } from 'vitest';
 import type { ProgrammeKeyDoc, ProgrammeKeyDocs } from '../../shared/docs';
 import {
@@ -140,6 +142,13 @@ describe('what the panel draws', () => {
       expect(v.count, word).toBe('not read');
       expect(v.body, word).toEqual({ kind: 'note', state: 'failed', sentence, word });
       expect(v.seeAll, word).toBeNull();
+    }
+  });
+
+  it('a failure word that is also a built-in property name says the general sentence, and never throws', () => {
+    for (const word of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+      const v = docsPanelView({ s: 'failed', word });
+      expect(v.body, word).toEqual({ kind: 'note', state: 'failed', sentence: 'The programme\'s documents could not be read just now.', word });
     }
   });
 

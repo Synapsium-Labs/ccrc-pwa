@@ -14,6 +14,11 @@
 //   Q9 the links bypass the screen's Docs navigation: "a plain click opens through the drawer opener"
 //   Q10 the hook draws an answer held for another programme: "an answer for another programme is never drawn under this one"
 //   Q11 the hook reads with no project: "asks nothing until the runs are heard, then nothing with no project to ask in"
+//   Fix round 1 (review 5169):
+//   Q12 the held answer keyed by the programme alone, not its project (F3): "an answer held for one project is never drawn
+//       under another"
+//   Q13 the helper's shaping outside the guarded path (A2): "an ok answer the helper cannot shape reads as failed"
+//   Q14 the ask-again sent without the live check (A3): "no ask-again after cleanup"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import {
@@ -147,6 +152,44 @@ describe('the read hook', () => {
     expect(result.current.s).toBe('shown');
     rerender({ project: 'project-a', ready: true, epoch: 0, slug: 'prog-c' });
     expect(result.current.s).toBe('reading');
+  });
+
+  it('an answer held for one project is never drawn under another: a change of project reads, and says reading meanwhile', async () => {
+    const releases: ((a: DocsProgrammeAnswer) => void)[] = [];
+    const reader = vi.fn<KeyDocsReader>(() => new Promise((r) => { releases.push(r); }));
+    const { result, rerender } = hook(reader, { project: 'project-a' });
+    await act(async () => { releases[0]!(ok([SPEC])); });
+    expect(result.current.s).toBe('shown');
+    // The home project is heard after the coordinator's: the same programme, another project.
+    rerender({ project: 'project-b', ready: true, epoch: 0, slug: 'prog-a' });
+    expect(reader.mock.calls).toEqual([['project-a', 'prog-a'], ['project-b', 'prog-a']]);
+    expect(result.current.s).toBe('reading');
+    await act(async () => { releases[1]!(failed({ failure: 'no-ledger' })); });
+    expect(result.current).toEqual({ s: 'failed', word: 'no-ledger' });
+  });
+
+  it('an ok answer the helper cannot shape reads as failed, never as reading for good', async () => {
+    const malformed = { s: 'ok', value: { ok: true, programme: null, cacheAgeMs: null } } as unknown as DocsProgrammeAnswer;
+    const { result } = hook(async () => malformed, { project: 'project-a' });
+    await waitFor(() => expect(result.current).toEqual({ s: 'failed', word: 'malformed-answer' }));
+  });
+
+  it('no ask-again after cleanup: an unmounted panel, or one moved to another programme, sends no second request', async () => {
+    const elsewhere = failed({ failure: 'programme-elsewhere', project: 'project-b' });
+    // Unmounted while the first answer is in flight.
+    let release: (a: DocsProgrammeAnswer) => void = () => {};
+    const gone = vi.fn<KeyDocsReader>(() => new Promise((r) => { release = r; }));
+    const first = hook(gone, { project: 'project-a' });
+    first.unmount();
+    await act(async () => { release(elsewhere); });
+    expect(gone.mock.calls).toEqual([['project-a', 'prog-a']]);
+    // Moved to another programme while the first answer is in flight: that programme's read only.
+    const releases: ((a: DocsProgrammeAnswer) => void)[] = [];
+    const moved = vi.fn<KeyDocsReader>(() => new Promise((r) => { releases.push(r); }));
+    const { rerender } = hook(moved, { project: 'project-a' });
+    rerender({ project: 'project-a', ready: true, epoch: 0, slug: 'prog-b' });
+    await act(async () => { releases[0]!(elsewhere); });
+    expect(moved.mock.calls).toEqual([['project-a', 'prog-a'], ['project-a', 'prog-b']]);
   });
 });
 

@@ -36,6 +36,7 @@ const readKeyDocs: KeyDocsReader = (project, slug) => api.docs.programme(project
 
 const READING: KeyDocsRead = { s: 'reading' };
 const NO_PROJECT: KeyDocsRead = { s: 'no-project' };
+const MALFORMED: KeyDocsRead = { s: 'failed', word: programmeWordOf({ s: 'unexpected-response', status: 200, contentType: 'application/json' }) };
 
 /** An answer as the panel holds it: the helper's shape for an ok answer, or the word of a not-ok one. */
 function readOf(answer: DocsProgrammeAnswer): KeyDocsRead {
@@ -44,8 +45,9 @@ function readOf(answer: DocsProgrammeAnswer): KeyDocsRead {
   return view.ok ? { s: 'shown', view } : { s: 'failed', word: view.failure.failure };
 }
 
-/** The programme's key documents. `ready` is false until the screen has heard the runs (so the project is known or known to be
- *  missing); `epoch` is the screen's Refresh count. A Refresh keeps the last answer drawn until the new one arrives; an answer
+/** The programme's key documents. `ready` is false until the screen has heard everything the project choice reads: the runs,
+ *  and with no home project the sessions and the programmes row (answered in any way), so the project is known or known to be
+ *  missing, and the panel says reading until then; `epoch` is the screen's Refresh count. A Refresh keeps the last answer drawn until the new one arrives; an answer
  *  read for another programme or project is never drawn. */
 export function useProgrammeKeyDocs({ slug, project, ready, epoch, reader = readKeyDocs }: {
   slug: string; project: string | null; ready: boolean; epoch: number; reader?: KeyDocsReader;
@@ -60,12 +62,25 @@ export function useProgrammeKeyDocs({ slug, project, ready, epoch, reader = read
       try {
         answer = await reader(project, slug);
         const again = answer.s === 'failed' ? askAgainIn(answer.body, 1) : null;
-        if (again !== null) answer = await reader(again, slug);
+        // Asked again only while this read is still the panel's: an unmounted panel, or one moved to another programme,
+        // project or Refresh, sends nothing more.
+        if (again !== null) {
+          if (!live) return;
+          answer = await reader(again, slug);
+        }
       } catch {
         // The client never throws for a failure; a throw is the link's, and reads as one.
         answer = { s: 'unreachable' };
       }
-      if (live) setHeld({ at, read: readOf(answer) });
+      let read: KeyDocsRead;
+      try {
+        read = readOf(answer);
+      } catch {
+        // An ok answer the helper cannot shape (a malformed programme) is a failed read with the client's word for an answer
+        // it cannot read, never a panel left reading for good.
+        read = MALFORMED;
+      }
+      if (live) setHeld({ at, read });
     })();
     return () => { live = false; };
   }, [at, slug, project, ready, epoch, reader]);

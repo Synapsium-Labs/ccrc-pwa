@@ -310,11 +310,12 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   const row = runsView.row;
   const subWave = row !== null && row.currentWave !== null ? waveOfWords({ wave: row.currentWave, waveOf: row.waveOf }) : wave !== null ? waveOfWords(wave) : null;
   const lifecycle = lifecycleOf(row);
-  // The key documents: asked once the runs are heard (and, with no home project, the sessions), in the home project or else the
-  // coordinator session's; again on Refresh (`epoch`).
+  // The key documents: asked once the runs are heard (and, with no home project, the sessions and the programmes row whose
+  // claimant the project choice falls back on, answered in any way), in the home project or else the coordinator session's;
+  // again on Refresh (`epoch`). Until then the panel says it is reading, never that no run names the project.
   const docsProject = keyDocsProject(home, keyDocsCoordinator(slug, heard, row?.claimedBy ?? null), fleetSessions);
   const keyDocsRead = useProgrammeKeyDocs({
-    slug, project: docsProject, ready: runs !== null && (home !== null || sessions !== null), epoch,
+    slug, project: docsProject, ready: runs !== null && (home !== null || (sessions !== null && runsView.programmesAnswered)), epoch,
     ...(keyDocs === undefined ? {} : { reader: keyDocs }),
   });
   const waitingCount = programmeWaitingCount(view, sessions, runs, slug);
