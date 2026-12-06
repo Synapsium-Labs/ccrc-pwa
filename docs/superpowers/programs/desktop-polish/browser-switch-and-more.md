@@ -237,5 +237,5 @@ numbers.
 
 **The Docs drawer opener.** The browser case that opened the session's Docs from the old menu now opens the card first
 (the header's Overview door at a desk, the handle on a phone, only while the card is closed) and waits for the Docs row.
-That opener hunk is wider than the one its file's holder approved for wave 232. The file is unheld now, and the
-coordinator ruled that it needs no approval; it is named here so the review reads it.
+That opener hunk is wider than the one its file's holder approved for wave 232. The file was unheld at the time of the
+ruling, and the coordinator ruled that it needs no approval; it is named here so the review reads it.
