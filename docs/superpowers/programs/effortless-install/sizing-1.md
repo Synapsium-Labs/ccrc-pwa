@@ -3,7 +3,8 @@
 Plan: `docs/superpowers/plans/2026-12-05-effortless-install-w02-sizing-decider.md` (index
 `docs/superpowers/plans/2026-12-05-effortless-install.md`). Spec: `docs/superpowers/specs/2026-12-05-effortless-install-design.md`
 §2.6. This note records what was built, where the build departs from the plan and why, and the measurements behind each new
-guard. It defines one deviation, D-9451.
+guard. It defines one deviation, D-9451. A second, D-9455 (the growth waiver for `ccd/ccrc-doctor-checks`), is defined in
+the wave plan's `## Deviations found` section, where the growth check reads its D-numbers; both go to the index.
 
 ## What was built
 

@@ -197,3 +197,13 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - `install-census`;
   - `single-definition`;
   - `anchors`.
+
+## Deviations found
+
+- **D-9455** (`doctor-checks-growth-waiver`) — `ccd/ccrc-doctor-checks` grows by 105 net code lines against the merge-base,
+  above the growth check's limit of 40 per change. What grows is step 8's `sizing` check: `_check_sizing` and its three
+  helpers (`_dr_sizing_got`, `_dr_sizing_reads`, `_dr_sizing_line`), which print the verdict, one `value:` line per key and
+  one `would change:` line per key that sizing would move, on Linux and darwin. Step 8 places the check in doctor's checks
+  file, and its verdicts and listed lines cannot be written in 40 lines without dropping one of them. The waiver
+  (`server/test/growth-waivers/D-9455-ccd-ccrc-doctor-checks.json`) names that file only, with its measured delta as the
+  limit; no other file is waived.

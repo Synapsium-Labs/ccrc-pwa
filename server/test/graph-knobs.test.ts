@@ -342,7 +342,10 @@ describe('graph settings: _graph_knobs reads them through _ccrc_knob, _gr_knobs 
     writeFileSync(path.join(b2.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
     const dest = path.join(b2.home, 'unit.out');
     const template = path.join(REPO, 'deploy', 'systemd', 'ccd-graph-sweep.service');
-    const r = spawnSyncGroup('bash', ['-c', '. "$1" || exit 97\n_inst_graph_service "$2" "$3"', 'unit-driver', CCRC, template, dest],
+    // The driver is a script file run with its paths as arguments, so no command string carries a path.
+    const driver = path.join(b2.home, 'unit-driver.sh');
+    writeFileSync(driver, '. "$1" || exit 97\n_inst_graph_service "$2" "$3"\n');
+    const r = spawnSyncGroup('bash', [driver, CCRC, template, dest],
       { env: { ...b2.env, LC_ALL: 'C' }, encoding: 'utf8', cwd: b2.home, timeout: 60000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).not.toMatch(/WARN/);

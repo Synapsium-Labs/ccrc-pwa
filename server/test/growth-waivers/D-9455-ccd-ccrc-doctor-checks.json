@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccrc-doctor-checks",
+  "maxDelta": 105,
+  "d": "D-9455",
+  "reason": "effortless install wave 2, plan step 8: doctor's sizing check (_check_sizing and its helpers _dr_sizing_got, _dr_sizing_reads and _dr_sizing_line), which prints the verdict, one value line per key and one would-change line per key sizing would move, on Linux and darwin; measured +105 net code lines against the merge-base; step 8 places the check in doctor's checks file, and no other file is waived",
+  "added": "2026-12-06",
+  "createdAt": "2026-12-06"
+}
