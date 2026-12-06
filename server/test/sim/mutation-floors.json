@@ -537,6 +537,7 @@
   "shared/research.ts#storageSpelling": 1,
   "shared/research.ts#registeredSpelling": 1,
   "server/src/accounts/mask.ts#fingerprintRow": 1,
+  "server/src/coord/researchFetchHop.ts#fetchHopVerdict": 1,
   "server/src/coord/researchQuestion.ts#researchQuestionVerdict": 1,
   "server/src/coord/researchRecord.ts#researchRecordVerdict": 1,
   "shared/fleetRoles.ts#RESEARCHER_SURFACE": 1,

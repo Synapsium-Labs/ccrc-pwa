@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
   HISTORY_REQUEST_CASES, MASK_ROW_CASES, REGISTERED_SPELLING_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES,
-  STORAGE_SPELLING_CASES, SUFFIX_CASES, type MaskRowModule, type RegisteredSpellingModule,
+  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, type HopModule, type MaskRowModule, type RegisteredSpellingModule,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
@@ -208,7 +208,13 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
 ]);
 
 export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
-  { id: 'RA-FT-23 own addresses unmeasured read as none', old: "  if (f.own === 'unmeasured') return refuse('own-unmeasured');", new: "  if (f.own === 'unmeasured') return { verdict: 'ok', url: u.url, host: u.host, addresses: [...addresses] };" },
+  { id: 'RA-FT-23 own addresses unmeasured read as none', old: "  if (f.own === 'unmeasured') return refuse('own-unmeasured');", new: "  if (f.own === 'unmeasured') return { verdict: 'ok', url: u.url, host: u.host, own: { addresses: [], names: [] } };" },
+  // W2r PR 4: the console's sign-in, read first at every fetch.
+  { id: 'RA-FETCH-1 sign-in dark checked after the URL',
+    old: "  if (!f.signedIn) return refuse('sign-in-dark');\n  const u = fetchUrlVerdict(raw, f);\n  if (u.verdict !== 'ok') return u;\n",
+    new: "  const u = fetchUrlVerdict(raw, f);\n  if (u.verdict !== 'ok') return u;\n  if (!f.signedIn) return refuse('sign-in-dark');\n" },
+  { id: 'RA-FETCH-1b sign-in dark passes', ...drop("  if (!f.signedIn) return refuse('sign-in-dark');") },
+  { id: 'RA-FETCH-1c the host half\'s refusal skipped', old: "  if (h.verdict !== 'ok') return h;", new: "  if (h.verdict !== 'ok' && raw === '') return h;" },
   { id: 'RA-FT-24 no own names', ...drop("  if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');") },
   { id: 'RA-FT-25 no address passes', ...drop("  if (addresses.length === 0) return refuse('no-address');") },
   { id: 'RA-FT-26 an unparsed address left to the class rule', ...drop("  if (classes.some((c) => c === 'unparsed')) return refuse('unparsed-address');") },
@@ -216,7 +222,7 @@ export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
   { id: 'RA-FT-28 no global rule', ...drop("  if (!classes.every((c) => c === 'global')) return refuse('not-global');") },
   { id: 'RA-FT-29 no own addresses', ...drop("  if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');") },
   { id: 'RA-FT-30 own addresses by spelling', old: '  if (addresses.some((a) => own.has(addressKeyOf(a)!)))', new: '  if (addresses.some((a) => f.own.addresses.includes(a)))' },
-  { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok') return { verdict: 'ok', url: raw, host: '', addresses: [...addresses] };" },
+  { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok' && raw === '') return u;" },
   // Fix round 1, A2: an own address no key can be made of.
   { id: 'RA-FT-42 an own address without a key dropped', ...drop("  if (f.own.addresses.some((a) => addressKeyOf(a) === null)) return refuse('own-unmeasured');") },
 ]);
@@ -397,6 +403,22 @@ export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
   { id: 'RA-THR-5 an unmeasured count passes', old: "  if (rows === 'unmeasured') return { throttled: true, why: 'unmeasured' };", new: "  if (rows === 'unmeasured') return { throttled: false };" },
 ]);
 
+// ── W2r PR 4, Task 4: the hop decider (RA-FETCH) ────────────────────────────────────────────────────────────────────────
+
+const HOP = 'server/src/coord/researchFetchHop.ts';
+const HOP_SET = setOver<HopModule>(HOP, HOP_CASES, [
+  { id: 'RA-FETCH-2 a sixth redirect allowed', old: 'state.redirects >= RESEARCH_BOUNDS.redirects', new: 'state.redirects > RESEARCH_BOUNDS.redirects' },
+  { id: 'RA-FETCH-3 a redirect kept as a page, never checked again', old: '  if (REDIRECT_STATUSES.has(answer.status)) {', new: '  if (false) {' },
+  { id: 'RA-FETCH-4 an unlisted type accepted', ...drop("    if (!readable(mediaTypeOf(answer.contentType))) return failed('content-type');") },
+  { id: 'RA-FETCH-5 a relative Location taken as absolute', old: 'next = new URL(answer.location, state.url);', new: 'next = new URL(answer.location);' },
+  { id: 'RA-FETCH-6 a non-2xx keeps its text', old: "  return { step: 'page', status: answer.status, text: null, sha256: null, cut: false };",
+    new: "  return { step: 'page', status: answer.status, text: answer.text, sha256: answer.sha256, cut: answer.cut };" },
+  { id: 'RA-FETCH-7 no `+json` suffix', old: "\n  || RESEARCH_PAGE_TYPE_SUFFIXES.some((s) => type.endsWith(s) && !type.endsWith(`/${s}`));", new: ';' },
+  { id: 'RA-FETCH-8 an empty Location followed', old: "    if (answer.location === null || answer.location === '') return failed('bad-redirect');",
+    new: "    if (answer.location === null) return failed('bad-redirect');" },
+  { id: 'RA-FETCH-9 a child failure read as a page', old: '  if (answer.kind === \'failed\') return failed(answer.reason);\n', new: '' },
+]);
+
 // ── W2r PR 4, the storage edges (RS-F1, RS-F2; call 3615) ───────────────────────────────────────────────────────────────
 
 const JOINERS = String.raw`.replace(/[+_-]/g, ' ')`;
@@ -420,6 +442,7 @@ const MASK_ROW_SET = setOver<MaskRowModule>(MASK, MASK_ROW_CASES, [
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'shared/research.ts#registeredSpelling': REGISTERED_SPELLING_SET as MutantSet<never>,
+  [`${HOP}#fetchHopVerdict`]: HOP_SET as MutantSet<never>,
   [`${MASK}#fingerprintRow`]: MASK_ROW_SET as MutantSet<never>,
   'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,

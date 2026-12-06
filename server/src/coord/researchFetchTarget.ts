@@ -5,9 +5,11 @@
 //     not well formed, a local name, the refused suffixes, the console's own names and the operator's blocklist;
 //   - `fetchTargetVerdict` reads the URL and the addresses its name resolved to, at every hop: every address global unicast
 //     (`decisionModel.ts#isGlobalUnicast`'s allowlist), none the server's own, and the server's own measured, failing closed.
+//     Its first part, `fetchHostVerdict` (W2r PR 4), is what a fetch checks before it resolves anything: the console's sign-in,
+//     then the URL half, then the server's own names; the fetcher (`researchFetcher.ts`) asks it before its one lookup a hop.
 // Every fact arrives as an argument: the lists, the names, the mask and the server's own addresses. PR 4's fetcher asks this at
-// every hop and connects only to an address it passed; it makes no decision of its own. Nothing calls this at this tip
-// (`single-definition/research-callers.test.ts`).
+// every hop and connects only to an address it passed; it makes no decision of its own. The shadow ask door calls the URL half
+// alone; the fetcher, built in PR 4 and composed by PR 5's fetch door, calls the other two (`single-definition/research-callers.test.ts`).
 //
 // FIRST REFUSAL, TOP TO BOTTOM. Each refusal answers one closed reason for the research log (PR 3); the body hears
 // `fetch-refused` alone (C93), because a detailed refusal is an oracle.
@@ -47,8 +49,18 @@ export interface FetchUrlFacts {
 /** A URL's facts, and what the server measures of itself: every address it measures for itself and for each connected agent
  *  and its exposure's public addresses, and its exposure's names; or `unmeasured`, which refuses every fetch. */
 export interface FetchTargetFacts extends FetchUrlFacts {
-  readonly own: { readonly addresses: readonly string[]; readonly names: readonly string[] } | 'unmeasured';
+  readonly own: ResearchOwn | 'unmeasured';
+  /** Whether the console's sign-in is armed, read at every fetch (C93): false refuses `sign-in-dark` first (W2r PR 4). */
+  readonly signedIn: boolean;
 }
+
+/** The server's own addresses and names, measured (`researchOwnFacts.ts#researchOwnOf`). */
+export interface ResearchOwn { readonly addresses: readonly string[]; readonly names: readonly string[] }
+
+/** The host half's answer: the URL and its host, and the own facts it measured, or one closed reason. */
+export type FetchHostVerdict =
+  | { readonly verdict: 'ok'; readonly url: string; readonly host: string; readonly own: ResearchOwn }
+  | { readonly verdict: 'fetch-refused'; readonly reason: FetchRefusalReason };
 
 export type FetchUrlVerdict =
   | { readonly verdict: 'ok'; readonly url: string; readonly host: string }
@@ -281,19 +293,29 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   return { verdict: 'ok', url: url.href, host };
 }
 
-/** The address half: the URL and every address its name resolved to, at every hop. */
-export function fetchTargetVerdict(raw: string, addresses: readonly string[], f: FetchTargetFacts): FetchTargetVerdict {
+/** The host half (W2r PR 4): everything a fetch checks before its name is resolved, so a refusal here asks no resolver. The
+ *  console's sign-in first, read at every fetch (C93): a fetch while it is dark refuses before its URL is read. Then the URL
+ *  half, then the server's own names and whether its own addresses are measured. */
+export function fetchHostVerdict(raw: string, f: FetchTargetFacts): FetchHostVerdict {
+  if (!f.signedIn) return refuse('sign-in-dark');
   const u = fetchUrlVerdict(raw, f);
   if (u.verdict !== 'ok') return u;
   if (f.own === 'unmeasured') return refuse('own-unmeasured');
   // An own address no key can be made of is an own address unmeasured, never one dropped from the set (fix round 1, A2).
   if (f.own.addresses.some((a) => addressKeyOf(a) === null)) return refuse('own-unmeasured');
   if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');
+  return { ...u, own: f.own };
+}
+
+/** The address half: the URL and every address its name resolved to, at every hop. */
+export function fetchTargetVerdict(raw: string, addresses: readonly string[], f: FetchTargetFacts): FetchTargetVerdict {
+  const h = fetchHostVerdict(raw, f);
+  if (h.verdict !== 'ok') return h;
   if (addresses.length === 0) return refuse('no-address');
   const classes = addresses.map((a) => addressClassOf(a));
   if (classes.some((c) => c === 'unparsed')) return refuse('unparsed-address');
   if (!classes.every((c) => c === 'global')) return refuse('not-global');
-  const own = new Set(f.own.addresses.map((a) => addressKeyOf(a)).filter((k): k is string => k !== null));
+  const own = new Set(h.own.addresses.map((a) => addressKeyOf(a)).filter((k): k is string => k !== null));
   if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');
-  return { verdict: 'ok', url: u.url, host: u.host, addresses: [...addresses] };
+  return { verdict: 'ok', url: h.url, host: h.host, addresses: [...addresses] };
 }

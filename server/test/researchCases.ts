@@ -12,6 +12,7 @@ import type * as RegistrableDomain from '../src/coord/registrableDomain.js';
 import type * as ResearchNames from '../src/coord/researchNames.js';
 import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
+import type * as ResearchFetchHop from '../src/coord/researchFetchHop.js';
 import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
 import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
@@ -378,7 +379,7 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
 
 // ── Task 6: fetchUrlVerdict and fetchTargetVerdict ──────────────────────────────────────────────────────────────────────
 
-export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict'>;
+export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict' | 'fetchHostVerdict'>;
 
 /** A fixture private-name list under a fixture key, the canary first, with one SYNTHETIC name; the key is no secret. */
 export const RESEARCH_KEY = 'fixture-research-key-a-0001';
@@ -402,7 +403,7 @@ export const OWN = ip(93, 184, 216, 40);
 export const GLOBAL = ip(93, 184, 216, 34);
 export const OWN_V6 = six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 0x200e);
 export const TARGET_FACTS: FetchTargetFacts = {
-  ...URL_FACTS, own: { addresses: [OWN, OWN_V6], names: ['exposed-a.example.org'] },
+  ...URL_FACTS, own: { addresses: [OWN, OWN_V6], names: ['exposed-a.example.org'] }, signedIn: true,
 };
 /** A name under a suffix the publishing scan reads as a host, built from its labels. */
 const under = (...labels: string[]): string => labels.join('.');
@@ -571,6 +572,26 @@ export const FETCH_URL_CASES: { name: string; run: (m: FetchModule) => void }[] 
 ];
 
 export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }[] = [
+  { name: 'fetchTargetVerdict: sign-in dark refuses before every other reason (W2r PR 4)', run: (m) => {
+    const dark = { ...TARGET_FACTS, signedIn: false };
+    for (const [u, a, facts] of [
+      ['https://docs.example.org/', [GLOBAL], dark], ['ftp://docs.example.org/', [GLOBAL], dark],
+      ['https://docs.example.org/?token=a', [ip(10, 0, 0, 1)], dark], ['https://docs.example.org/', [GLOBAL], { ...dark, own: 'unmeasured' }],
+    ] as const) {
+      expect(m.fetchTargetVerdict(u, a, facts), u).toEqual({ verdict: 'fetch-refused', reason: 'sign-in-dark' });
+      expect(m.fetchHostVerdict(u, facts), u).toEqual({ verdict: 'fetch-refused', reason: 'sign-in-dark' });
+    }
+    expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL], TARGET_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchHostVerdict: the URL, then the own facts, before any address (W2r PR 4)', run: (m) => {
+    expect(m.fetchHostVerdict('https://docs.example.org/a?b=c', TARGET_FACTS)).toEqual({
+      verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', own: TARGET_FACTS.own,
+    });
+    expect(m.fetchHostVerdict('ftp://docs.example.org/', TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'scheme' });
+    expect(m.fetchHostVerdict('https://docs.example.org/', { ...TARGET_FACTS, own: 'unmeasured' }))
+      .toEqual({ verdict: 'fetch-refused', reason: 'own-unmeasured' });
+    expect(m.fetchHostVerdict('https://www.exposed-a.example.org/', TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'own-name' });
+  } },
   { name: 'fetchTargetVerdict: the accept path, one global address and two', run: (m) => {
     expect(m.fetchTargetVerdict('https://docs.example.org/a?b=c', [GLOBAL], TARGET_FACTS))
       .toEqual({ verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', addresses: [GLOBAL] });
@@ -620,6 +641,60 @@ export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }
     for (const bad of [`[${OWN_V6}]`, 'fe80::1%eth0', 'exposed-a.example.org', '']) {
       const facts = { ...TARGET_FACTS, own: { addresses: [OWN, bad], names: [] } };
       expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL], facts), bad).toEqual({ verdict: 'fetch-refused', reason: 'own-unmeasured' });
+    }
+  } },
+];
+
+// ── W2r PR 4, Task 4: fetchHopVerdict (RA-FETCH) ─────────────────────────────────────────────────────────────────────────
+
+export type HopModule = Pick<typeof ResearchFetchHop, 'fetchHopVerdict'>;
+const HOP_URL = 'https://docs.example.org/a/b?c=d';
+const response = (status: number, over: Partial<{ contentType: string | null; location: string | null; text: string | null; sha256: string | null; cut: boolean }> = {}) => ({
+  kind: 'response' as const, status, contentType: 'text/html; charset=utf-8', location: null, text: 'Page text', sha256: 'f'.repeat(64), cut: false, ...over,
+});
+export const HOP_CASES: { name: string; run: (m: HopModule) => void }[] = [
+  { name: 'fetchHopVerdict: a 2xx of a type the lane reads is the page, its text, sha256 and cut kept', run: (m) => {
+    for (const type of ['text/html', 'TEXT/HTML; charset=utf-8', 'text/plain', 'text/markdown', 'text/x-markdown', 'application/json',
+      'application/ld+json', 'application/vnd.example+json; charset=utf-8']) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(200, { contentType: type, cut: true })), type)
+        .toEqual({ step: 'page', status: 200, text: 'Page text', sha256: 'f'.repeat(64), cut: true });
+    }
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 5 }, response(203))).toMatchObject({ step: 'page', status: 203 });
+  } },
+  { name: 'fetchHopVerdict: a 2xx of any other type, or none, fails content-type', run: (m) => {
+    for (const type of ['application/octet-stream', 'image/png', 'text/javascript', 'application/+json', 'json', '', null]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(200, { contentType: type })), String(type))
+        .toEqual({ step: 'failed', reason: 'content-type' });
+    }
+  } },
+  { name: 'fetchHopVerdict: each redirect status with a Location is followed, resolved against the URL it came from', run: (m) => {
+    for (const status of [301, 302, 303, 307, 308]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(status, { location: '../x?y=1', text: null })), String(status))
+        .toEqual({ step: 'follow', url: 'https://docs.example.org/x?y=1' });
+    }
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 4 }, response(302, { location: 'https://other.example.org/p' })))
+      .toEqual({ step: 'follow', url: 'https://other.example.org/p' });
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(301, { location: '//cdn.example.net/z' })))
+      .toEqual({ step: 'follow', url: 'https://cdn.example.net/z' });
+  } },
+  { name: 'fetchHopVerdict: the sixth redirect fails redirects', run: (m) => {
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 5 }, response(302, { location: '/next' }))).toEqual({ step: 'failed', reason: 'redirects' });
+  } },
+  { name: 'fetchHopVerdict: a redirect with no Location, or one that does not parse, fails bad-redirect', run: (m) => {
+    for (const location of [null, '', 'http://[bad']) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(302, { location })), String(location))
+        .toEqual({ step: 'failed', reason: 'bad-redirect' });
+    }
+  } },
+  { name: 'fetchHopVerdict: any other status is a page with that status and no text', run: (m) => {
+    for (const status of [100, 199, 300, 304, 404, 410, 500, 503]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(status, { location: '/elsewhere', cut: true })), String(status))
+        .toEqual({ step: 'page', status, text: null, sha256: null, cut: false });
+    }
+  } },
+  { name: 'fetchHopVerdict: a child failure answers its own reason', run: (m) => {
+    for (const reason of ['connect-failed', 'tls-failed', 'timeout', 'child-failed'] as const) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, { kind: 'failed', reason })).toEqual({ step: 'failed', reason });
     }
   } },
 ];
