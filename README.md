@@ -690,10 +690,12 @@ This is the **single-box** shape only: local fleet mode, localhost, no TLS, no
 agent (`ccrc-agent.service` is deliberately not installed — local mode never
 touches it). The two-box shape — a fleet box installed with `--role fleet`,
 the server box flipped to `CCRC_FLEET=remote` — is "Releases" below plus
-"Remote fleet mode"; runbook step 12 is its worked, boxed proof. Checkout mode takes no arguments
-and always installs the default role, `both` — `bash install.sh --role fleet` is refused; `--role`
-rides only the release lane (`bash install.sh --release [vX.Y.Z] --role fleet`) or, from an already
-built checkout, `bash ccd/ccrc install --role fleet` directly.
+"Remote fleet mode"; runbook step 12 is its worked, boxed proof. Checkout mode takes `--role`
+(`bash install.sh --role fleet`) and installs the default role, `both`, without it; it asks no
+question, so `--yes` changes nothing there. Release mode (piped, or `bash install.sh --release
+[vX.Y.Z]`) takes `--role` and `--yes`: it asks once on the terminal before it changes anything, and
+`--yes` answers for a run with no terminal (`… | bash -s -- --yes --role fleet`). From an already
+built checkout, `bash ccd/ccrc install --role fleet` works directly.
 
 The steps above are proven hermetically (fixture `$HOME`s, every suite in "Develop" below); the
 real-VM proof — an actual fresh box, a stopwatch, RC verifiably off — is the operator's stage gate

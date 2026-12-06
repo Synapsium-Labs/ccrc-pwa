@@ -56,6 +56,8 @@ export const TREE_FILES = [
   // D-7298: the `ccrc test` wrapper, which doctor's closing `test-slice` check asks for the slice and
   // the queue (`$CCRC_HERE/ccrc-test --status`). A real tree has it: `_inst_tree` rsyncs `ccd/` whole.
   'ccd/ccrc-test',
+  // `ccrc setup`'s body (wave 9): `ccrc` execs it from beside itself. A real tree has it: `ccd/` is rsynced whole.
+  'ccd/ccrc-setup',
   // D-7354, D-7360: the graph resolver, which `ccrc install`/`update` (the sweep units' renderers and the store's
   // creation) and `ccrc uninstall` (the marked store) source from beside ccrc. A real tree has it: `ccd/` is rsynced whole.
   'ccd/graph-resolve',

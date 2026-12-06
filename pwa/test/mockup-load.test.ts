@@ -2,14 +2,24 @@
 // (`load.ts`; base spec 2026-10-01 5.6.3's element table, Budgets and Loader bullets, as amended for D-8659 and D-8660;
 // rows M5.12 and the plan's NDR-C1-T7-N1..N5). Every nested-discovery row goes through the REAL `extractCssRefs`,
 // `loadMockupAssets` and `extendMockupAssetPlan`, never a hand-fed discovery list. Placeholders only.
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_CLASS_CAP, contentClass, docsApi, type DocPin, type DocsEntry } from '../../shared/docs';
 import { createFetchQueue, DOCS_PWA_FETCH_CONCURRENCY } from '../src/docs/fetchQueue';
-import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, startMockupLoad } from '../src/docs/mockup/load';
+import { loaderUnfit } from '../src/docs/mockup/census';
+import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
+import {
+  MOCKUP_MODULE_ID_PREFIX, buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, startMockupLoad,
+} from '../src/docs/mockup/load';
+import { MOCKUP_MERMAID_BUILD_KEY, MOCKUP_MERMAID_FRONT, MOCKUP_MERMAID_FRONT_CHARS } from '../src/docs/mockup/modules';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { extendMockupAssetPlan, planMockupAssets } from '../src/docs/mockup/plan';
-import { MOCKUP_MAX_ASSET_BYTES } from '../src/docs/mockup/policy';
-import type { MockupAssetPlan, MockupAssetReader, MockupContext, MockupReadAnswer, MockupRef } from '../src/docs/mockup/ports';
+import {
+  MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_SRCDOC_CHARS, metaFor, mockupCsp, mockupCspWithThree,
+} from '../src/docs/mockup/policy';
+import type {
+  HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext, MockupListedReader, MockupReadAnswer, MockupRef,
+} from '../src/docs/mockup/ports';
 import { COMMIT_A, COMMIT_B, FP_1, SERVED, draftOf, entry, fakeLoaders, failedAnswer, holder, treeOk } from './docsFixtures';
 
 afterEach(() => {
@@ -693,5 +703,321 @@ describe('a rewritten plan keeps its basis, admitted pins and row indexes (fix r
       expect(next.admitted.size).toBe(2);
       expect(next.rows.at(-1)).toMatchObject({ verdict: { v: 'inline' }, size: { kind: 'listed', bytes: 5 } });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Interactive pages plan, LIB.2 (design 2026-12-04 §3.2): a listed address is written in from the console's own copy, checked
+// against its digest first. Small stand-in texts, with their digests computed here, play the listed files: the reader is the
+// load's port (`MockupListedReader`), so the real chunks are not needed to prove what the build does with a text.
+describe('LIB.2: a listed library written in', () => {
+  const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
+  const file = (f: string): ListedFile => LISTED_FILES.find((x) => x.file === f)!;
+  const JS = 'data:text/javascript;base64,';
+  const decodeJs = (url: string | undefined): string => {
+    expect(url?.startsWith(JS)).toBe(true);
+    return new TextDecoder().decode(Uint8Array.from(atob(url!.slice(JS.length)), (c) => c.charCodeAt(0)));
+  };
+  const CDN = 'https://cdn.jsdelivr.net/npm';
+  const THREE = `${CDN}/three@0.185.1/build/three.module.js`;
+  const CHART = `${CDN}/chart.js@4.6.1/dist/chart.umd.min.js`;
+  const MERMAID_UNPKG = 'https://unpkg.com/mermaid@12.1.0/dist/mermaid.esm.mjs';
+  const MERMAID_NAME = file('mermaid/mermaid.mjs').mapName!;
+  const TEXTS: Record<string, string> = {
+    'build/three.core.min.js': "export const REVISION = '185';\nexport class Scene {}\n",
+    'build/three.module.min.js': "import { REVISION, Scene } from './three.core.min.js';\nexport { REVISION, Scene };\n",
+    'examples/jsm/controls/OrbitControls.js': "import { Scene } from 'three';\nexport class OrbitControls {}\n",
+    'dist/chart.umd.min.js': 'window.Chart = function Chart() {};\n',
+    'mermaid/mermaid.mjs': 'const m = { initialize() {}, run() {}, startOnLoad: false };\nexport { m as default };\n',
+  };
+
+  /** A listed reader over `texts`: `wrong` files answer a digest their text does not have; `down` files' chunks do not load. */
+  function listedReader(texts: Record<string, string>, o: { wrong?: readonly string[]; down?: readonly string[] } = {}) {
+    const asked: string[] = [];
+    const reader: MockupListedReader = {
+      text: async (f) => {
+        asked.push(f.file);
+        if (o.down?.includes(f.file)) throw new Error('the chunk did not load');
+        const t = texts[f.file];
+        if (t === undefined) throw new Error(`no text for ${f.file}`);
+        return t;
+      },
+      digest: async (f) => sha256(`${texts[f.file] ?? ''}${o.wrong?.includes(f.file) === true ? 'x' : ''}`),
+    };
+    return { reader, asked };
+  }
+
+  /** The page through the real pipeline, as the viewer runs it, with `files` as its siblings and `texts` as the listed files. */
+  async function listedRun(
+    html: string,
+    o: { texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; files?: Record<string, string>; extra?: readonly HttpsOrigin[] } = {},
+  ) {
+    const parsed = parseMockup(html);
+    if (!parsed.ok) throw new Error('refused by the pre-scan');
+    const files = o.files ?? {};
+    const ctx = ctxOf(Object.entries(files).map(([p, t]) => sized(p, enc(t).byteLength)));
+    const { extract, plan } = planMockupPage(parsed.doc, PAGE_BASE, ctx);
+    const lr = listedReader(o.texts ?? TEXTS, o);
+    const result = await loadMockupAssets(plan, fakeReader(files).reader, signal(), lr.reader);
+    const build = buildMockupSrcdoc(parsed.doc, result, o.extra ?? [], true);
+    const out = new DOMParser().parseFromString(build.ok ? build.page : '', 'text/html');
+    const mapEl = out.querySelector('script[type=importmap]');
+    const map = (mapEl === null ? null : JSON.parse(mapEl.textContent ?? '')) as { imports: Record<string, string>; integrity?: Record<string, string> } | null;
+    return { extract, plan, result, build, out, map, asked: lr.asked };
+  }
+  const builtRow = (r: Awaited<ReturnType<typeof listedRun>>, raw: string) => {
+    if (!r.build.ok) throw new Error('the build was refused');
+    return r.build.plan.rows.find((x) => x.ref.raw === raw)!;
+  };
+
+  it('a classic script is written inline: its element keeps no src and no integrity, and holds the checked text', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script src="${CHART}" integrity="sha384-abc" crossorigin="anonymous"></script></head><body></body></html>`);
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed', file: file('dist/chart.umd.min.js') });
+    const scripts = [...r.out.querySelectorAll('script')].filter((s) => s.textContent === TEXTS['dist/chart.umd.min.js']);
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]!.hasAttribute('src')).toBe(false);
+    expect(scripts[0]!.hasAttribute('integrity')).toBe(false);
+    expect(r.asked).toEqual(['dist/chart.umd.min.js']);
+  });
+
+  it('wrong digest: a text whose digest differs answers listed-failed and writes nothing', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script src="${CHART}" integrity="sha384-abc"></script></head><body></body></html>`, {
+      wrong: ['dist/chart.umd.min.js'],
+    });
+    expect(r.result.plan.rows[0]!.verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+    const page = r.build.ok ? r.build.page : '';
+    expect(page).not.toContain('window.Chart');
+    const el = [...r.out.querySelectorAll('script[src]')].find((s) => s.getAttribute('src') === CHART);
+    expect(el?.getAttribute('integrity')).toBe('sha384-abc');
+  });
+
+  it('a chunk that does not load answers listed-failed load and writes nothing', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { down: ['dist/chart.umd.min.js'] });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'load' });
+    expect(r.build.ok && r.build.page).not.toContain('window.Chart');
+  });
+
+  it('integrity removed: no integrity on a substituted reference, none in the map for a replaced address, one for another stays', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"},`
+      + `"integrity":{"${THREE}":"sha384-a","https://cdn.example/x.js":"sha384-b"}}</script>`
+      + `<script type="module" src="${THREE}" integrity="sha384-c"></script>`
+      + '<script src="https://cdn.example/y.js" integrity="sha384-d"></script></head><body></body></html>');
+    expect(builtRow(r, THREE).verdict).toMatchObject({ v: 'listed' });
+    const scripts = [...r.out.querySelectorAll('script[src]')];
+    const three = scripts.find((s) => (s.getAttribute('src') ?? '').startsWith(JS));
+    expect(three).toBeDefined();
+    expect(three!.hasAttribute('integrity')).toBe(false);
+    expect(scripts.find((s) => s.getAttribute('src') === 'https://cdn.example/y.js')?.getAttribute('integrity')).toBe('sha384-d');
+    expect(r.map?.integrity).toEqual({ 'https://cdn.example/x.js': 'sha384-b' });
+  });
+
+  it('relative imports: three.module\'s ./three.core.min.js resolves through the frame\'s import map', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head>`
+      + '<body><script type="module">import * as THREE from \'three\';</script></body></html>');
+    const module = decodeJs(r.map?.imports.three);
+    expect(module).toContain("from 'three/build/three.core.min.js'");
+    expect(module).not.toContain('./three.core.min.js');
+    expect(decodeJs(r.map?.imports['three/build/three.core.min.js'])).toBe(TEXTS['build/three.core.min.js']);
+    // The core build is read because the module imports it, though the page never names it.
+    expect(new Set(r.asked)).toEqual(new Set(['build/three.module.min.js', 'build/three.core.min.js']));
+  });
+
+  it('an addon imported through the prefix gets its bare three from the page\'s own entry, which is the listed module', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}",`
+      + `"three/addons/":"${CDN}/three@0.185.1/examples/jsm/"}}</script></head><body><script type="module">`
+      + "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';</script></body></html>");
+    expect(Object.keys(r.map!.imports)).toEqual(['three', 'three/addons/', 'three/build/three.core.min.js', 'three/addons/controls/OrbitControls.js']);
+    expect(r.map!.imports['three/addons/']).toBe(`${CDN}/three@0.185.1/examples/jsm/`);
+    expect(decodeJs(r.map!.imports['three/addons/controls/OrbitControls.js'])).toBe(TEXTS['examples/jsm/controls/OrbitControls.js']);
+  });
+
+  it('a module whose import did not check is not written, and says the import\'s word', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`, {
+      wrong: ['build/three.core.min.js'],
+    });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'listed-failed', file: file('build/three.module.min.js'), why: 'digest' });
+    expect(r.map?.imports).toEqual({});
+  });
+
+  it('listed text is charged: a page that fits alone, with too little room left for Chart.js, keeps it out, and loaderUnfit says page', async () => {
+    const html = `<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`;
+    const fits = await listedRun(html);
+    expect(builtRow(fits, CHART).verdict).toMatchObject({ v: 'listed' });
+    expect(loaderUnfit(fits.result.plan.rows, fits.build.plan.rows)).toBeNull();
+    const big = 'x'.repeat(MOCKUP_MAX_SRCDOC_CHARS);
+    const over = await listedRun(html, { texts: { ...TEXTS, 'dist/chart.umd.min.js': big } });
+    expect(over.build.ok).toBe(true);
+    expect(builtRow(over, CHART).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(over.result.plan.rows, over.build.plan.rows)).toBe('page');
+    expect(over.build.ok && over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+    expect([...over.out.querySelectorAll('script[src]')].map((s) => s.getAttribute('src'))).toContain(CHART);
+  });
+
+  it('a listed module both a page src and imported is charged for each write', async () => {
+    // A module whose data: URL is about 0.8 of the cap: one write fits, a second does not.
+    const text = `export const X = 1;\n/*${'a'.repeat(Math.floor(MOCKUP_MAX_SRCDOC_CHARS * 0.6))}*/\n`;
+    const r = await listedRun(`<!doctype html><html><head><script type="module" src="${THREE}"></script></head><body>`
+      + `<script type="module">import * as T from '${THREE}';</script></body></html>`, { texts: { ...TEXTS, 'build/three.module.min.js': text } });
+    if (!r.build.ok) throw new Error('the build was refused');
+    expect(r.build.plan.rows.map((x) => x.verdict.v)).toEqual(['listed', 'skipped']);
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+    expect(r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  });
+
+  // LIB-1 fix round 1 (F1): a classic sibling script (a relative src, no module type) that takes a listed module by a literal
+  // dynamic import. The sibling is written as its bytes, as before; the frame's import map names the address.
+  const SIBLING = { 'app.js': `window.go = () => import('${THREE}');\n` };
+  const SIBLING_PAGE = '<!doctype html><html><head><script src="./app.js"></script></head><body></body></html>';
+
+  it('a classic sibling\'s import() of a listed module: the planner and the build both say listed, and the map names the address', async () => {
+    const r = await listedRun(SIBLING_PAGE, { files: SIBLING });
+    const three = file('build/three.module.min.js');
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toEqual({ v: 'listed', file: three });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'listed', file: three });
+    // The entry is the checked module, its own import rewritten to the core build's entry, which is written too.
+    expect(decodeJs(r.map?.imports[THREE])).toContain("from 'three/build/three.core.min.js'");
+    expect(decodeJs(r.map?.imports['three/build/three.core.min.js'])).toBe(TEXTS['build/three.core.min.js']);
+    // The sibling itself is unchanged: inline, its bytes as written, the argument still the address.
+    expect(builtRow(r, './app.js').verdict).toMatchObject({ v: 'inline' });
+    const src = r.out.querySelector('script[src]')?.getAttribute('src') ?? undefined;
+    expect(decodeJs(src)).toBe(SIBLING['app.js']);
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBeNull();
+  });
+
+  it('a classic sibling\'s listed import the cap cannot hold is the cap\'s cut: skipped over-budget, never module-depth', async () => {
+    const big = `export const X = 1;\n/*${'a'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const r = await listedRun(SIBLING_PAGE, { files: SIBLING, texts: { ...TEXTS, 'build/three.module.min.js': big } });
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(builtRow(r, './app.js').verdict).toMatchObject({ v: 'inline' });
+    expect(r.map).toBeNull();
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+    expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  });
+
+  it('a classic sibling refused because the cut came before it: its listed import still reads the cap\'s word, never module-depth', async () => {
+    // LIB-1 fix round 2: Chart.js's text alone fills the cap, so the cut is set before the sibling is reached and the
+    // sibling itself is refused. The cut must come from a listed text: a sibling over the asset budget is cut at plan time.
+    const html = `<!doctype html><html><head><script src="${CHART}"></script><script src="./app.js"></script></head><body></body></html>`;
+    const r = await listedRun(html, { files: SIBLING, texts: { ...TEXTS, 'dist/chart.umd.min.js': 'x'.repeat(MOCKUP_MAX_SRCDOC_CHARS) } });
+    expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
+  });
+
+  it('a listed module named by the page\'s own map entry is charged: with too little room left it is cut, and the page fits', async () => {
+    // LIB-1 fix round 1 (F2): the entry's rewrite is the only place that module's data: URL joins the running total.
+    const html = `<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`;
+    const fits = await listedRun(html);
+    expect(builtRow(fits, THREE).verdict).toMatchObject({ v: 'listed' });
+    const big = `export const X = 1;\n/*${'a'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const over = await listedRun(html, { texts: { ...TEXTS, 'build/three.module.min.js': big } });
+    if (!over.build.ok) throw new Error('the build was refused');
+    expect(builtRow(over, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(loaderUnfit(over.result.plan.rows, over.build.plan.rows)).toBe('page');
+    expect(over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+    expect(over.map?.imports.three).toBeUndefined();
+  });
+
+  // The Mermaid front module (the coordinator's ruling of 2026-12-05 on Mermaid's defaults).
+  it('Mermaid: the page\'s address names the front module and the checked build sits under the second key: both entries', async () => {
+    const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`);
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toMatchObject({ v: 'listed' });
+    expect(Object.keys(r.map!.imports).sort()).toEqual([MOCKUP_MERMAID_BUILD_KEY, MERMAID_NAME].sort());
+    expect(decodeJs(r.map!.imports[MERMAID_NAME])).toBe(MOCKUP_MERMAID_FRONT);
+    expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+    // The page's import is rewritten to the module's name; its spelling of the address is gone from the script.
+    const script = [...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n');
+    expect(script).toContain(`import mermaid from '${MERMAID_NAME}'`);
+  });
+
+  it('Mermaid: when the build\'s digest does not check, neither entry is written and the reference is listed-failed', async () => {
+    const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`, {
+      wrong: ['mermaid/mermaid.mjs'],
+    });
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toEqual({ v: 'listed-failed', file: file('mermaid/mermaid.mjs'), why: 'digest' });
+    expect(r.map).toBeNull();
+    expect(r.build.ok && r.build.page).not.toContain(MOCKUP_MERMAID_BUILD_KEY);
+    expect([...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n')).toContain(MERMAID_UNPKG);
+  });
+
+  it('Mermaid: a build too large for the frame writes neither entry, so the front module never stands without its build', async () => {
+    const big = `const m = {};\nexport { m as default };\n/*${'b'.repeat(MOCKUP_MAX_SRCDOC_CHARS)}*/\n`;
+    const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">import mermaid from '${MERMAID_UNPKG}';</script></body></html>`, {
+      texts: { ...TEXTS, 'mermaid/mermaid.mjs': big },
+    });
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    expect(r.map).toBeNull();
+    expect(r.build.ok && r.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
+  });
+
+  it('Mermaid: a page map entry and a dynamic import of its address both name the front module', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"mermaid":"${MERMAID_NAME}"}}</script></head>`
+      + `<body><script type="module">import mermaid from 'mermaid'; const m2 = () => import('${MERMAID_UNPKG}');</script></body></html>`);
+    expect(decodeJs(r.map!.imports.mermaid)).toBe(MOCKUP_MERMAID_FRONT);
+    expect(decodeJs(r.map!.imports[MERMAID_UNPKG])).toBe(MOCKUP_MERMAID_FRONT);
+    expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+    // The build is written once, whatever the number of names the front module has.
+    // (The front module is base64 in its data: URL, so the key's one plain spelling is the map's own entry.)
+    expect((r.build.ok ? r.build.page : '').split(MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(2);
+  });
+
+  it('Mermaid: the second key is equalled by no listed address, and no page asset can take it', async () => {
+    for (const f of LISTED_FILES) {
+      expect(f.mapName).not.toBe(MOCKUP_MERMAID_BUILD_KEY);
+      for (const s of f.spellings) expect(`${CDN}/${f.library}@${f.version}/${s}`).not.toBe(MOCKUP_MERMAID_BUILD_KEY);
+    }
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 12; i += 1) files[`m${i}.js`] = `export default ${i};\n`;
+    const imports = Object.keys(files).map((p, i) => `import v${i} from './${p}';`).join('\n');
+    const r = await listedRun(`<!doctype html><html><head></head><body><script type="module">${imports}\nimport mermaid from '${MERMAID_UNPKG}';</script></body></html>`, { files });
+    const keys = Object.keys(r.map!.imports);
+    expect(keys.filter((k) => k.startsWith(MOCKUP_MODULE_ID_PREFIX) && k !== MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(12);
+    expect(keys.filter((k) => k === MOCKUP_MERMAID_BUILD_KEY)).toHaveLength(1);
+    expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+  });
+
+  it('Mermaid: a page whose own map names the second key does not take it: the build\'s entry wins', async () => {
+    // LIB-1 fix round 1 (F6).
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"${MOCKUP_MERMAID_BUILD_KEY}":`
+      + '"https://cdn.example/other.js"}}</script></head><body><script type="module">'
+      + `import mermaid from '${MERMAID_UNPKG}';</script></body></html>`);
+    expect(builtRow(r, MERMAID_UNPKG).verdict).toMatchObject({ v: 'listed' });
+    expect(decodeJs(r.map!.imports[MOCKUP_MERMAID_BUILD_KEY])).toBe(TEXTS['mermaid/mermaid.mjs']);
+    expect(decodeJs(r.map!.imports[MERMAID_NAME])).toBe(MOCKUP_MERMAID_FRONT);
+    expect(Object.values(r.map!.imports)).not.toContain('https://cdn.example/other.js');
+  });
+
+  // Task LIB.3: the three.js builder is chosen by the plan.
+  it('chosen by the plan: the three.js policy only when a listed three.js row is in the plan', async () => {
+    const pageOf = (r: Awaited<ReturnType<typeof listedRun>>): string => (r.build.ok ? r.build.page : '');
+    const extra = ['https://cdn.example' as HttpsOrigin];
+    const three = `<!doctype html><html><head><script type="importmap">{"imports":{"three":"${THREE}"}}</script></head><body></body></html>`;
+    for (const x of [[], extra]) {
+      const r = await listedRun(three, { extra: x });
+      expect(pageOf(r).startsWith(metaFor(mockupCspWithThree(x)) + MOCKUP_CLICK_GUARD)).toBe(true);
+    }
+    const chart = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { extra });
+    expect(pageOf(chart).startsWith(metaFor(mockupCsp(extra)) + MOCKUP_CLICK_GUARD)).toBe(true);
+    // An unlisted three.js version is an external row, not listed: the page keeps the base policy.
+    const other = await listedRun(three.replace('three@0.185.1', 'three@0.184.0'));
+    expect(other.plan.rows.map((r) => r.verdict.v)).toEqual(['external']);
+    expect(pageOf(other).startsWith(metaFor(MOCKUP_CSP) + MOCKUP_CLICK_GUARD)).toBe(true);
+    expect(pageOf(other)).not.toContain('connect-src');
+  });
+
+  it('Mermaid: the front module\'s text is pinned, and its length is the derived constant', () => {
+    expect(MOCKUP_MERMAID_FRONT).toBe(
+      "import m from '#mockup/mermaid-build';\n"
+      + "const fill = (o) => { const c = o ?? {}; return { ...c, layout: c.layout ?? 'dagre', state: { ...(c.state ?? {}), layout: c.state?.layout ?? 'dagre' } }; };\n"
+      + 'm.initialize(fill({}));\n'
+      + 'm.startOnLoad = true;\n'
+      + 'const initialize = (o) => m.initialize(fill(o));\n'
+      + "export default new Proxy(m, { get: (t, k) => (k === 'initialize' ? initialize : Reflect.get(t, k)) });\n",
+    );
+    expect(MOCKUP_MERMAID_FRONT_CHARS).toBe(MOCKUP_MERMAID_FRONT.length);
+    expect(MOCKUP_MERMAID_FRONT).not.toMatch(/</);
   });
 });

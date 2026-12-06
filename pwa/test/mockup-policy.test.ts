@@ -9,7 +9,7 @@ import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
   MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, MOCKUP_SANDBOX_SCRIPTED,
-  MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp,
+  MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp, mockupCspWithThree,
 } from '../src/docs/mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext } from '../src/docs/mockup/ports';
 import { COMMIT_A, SERVED, entry, holder, treeOk } from './docsFixtures';
@@ -202,6 +202,27 @@ describe('mockupCsp: the four directives and no other (M5.21, base 5.6.4)', () =
   it('a value that is not an exact origin cannot be put in the policy, even by a cast', () => {
     expect(() => mockupCsp(["https://a.example; connect-src *" as HttpsOrigin])).toThrow();
     expect(() => mockupCsp(["https://a.example 'unsafe-eval'" as HttpsOrigin])).toThrow();
+  });
+});
+
+// Interactive pages plan, Task LIB.3 (design 2026-12-04 §3.2, Q3): the three.js builder.
+describe('mockupCspWithThree: one directive', () => {
+  it('is mockupCsp with "; connect-src data: blob:" appended, exactly, with no origin and with two', () => {
+    expect(mockupCspWithThree([])).toBe(`${MOCKUP_CSP}; connect-src data: blob:`);
+    const two = [origin('https://a.example'), origin('https://cdn.example:8443')];
+    expect(mockupCspWithThree(two)).toBe(`${mockupCsp(two)}; connect-src data: blob:`);
+    const d = directives(mockupCspWithThree(two));
+    expect(d.get('connect-src')).toEqual(['data:', 'blob:']);
+    expect([...d.keys()].at(-1)).toBe('connect-src');
+    expect(d.get('default-src')).toEqual(["'none'"]);
+  });
+
+  it('leaves MOCKUP_CSP byte for byte as on main, and refuses what mockupCsp refuses', () => {
+    expect(MOCKUP_CSP).toBe(
+      "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'",
+    );
+    expect(mockupCsp([])).toBe(MOCKUP_CSP);
+    expect(() => mockupCspWithThree(["https://a.example; connect-src *" as HttpsOrigin])).toThrow();
   });
 });
 

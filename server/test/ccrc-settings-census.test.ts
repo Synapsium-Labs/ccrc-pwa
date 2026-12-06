@@ -75,11 +75,12 @@ const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8')
 const codeOf = (text: string): string =>
   text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 
-const FILES = ['ccd/ccrc', 'ccd/ccrc-doctor-checks'] as const;
+const FILES = ['ccd/ccrc', 'ccd/ccrc-doctor-checks', 'ccd/ccrc-setup'] as const;
 type CodeFile = (typeof FILES)[number];
 const CODE: Record<CodeFile, string> = {
   'ccd/ccrc': codeOf(read('ccd/ccrc')),
   'ccd/ccrc-doctor-checks': codeOf(read('ccd/ccrc-doctor-checks')),
+  'ccd/ccrc-setup': codeOf(read('ccd/ccrc-setup')),   // `ccrc setup`'s script (wave 9): exec'd from beside ccrc, so no `_inst_bins` row names it
 };
 /** The bash executables `_inst_bins` places (each `_inst_atomic "$tree/ccd/<name>"` source whose first line is a bash
  *  shebang), plus `ccd/ccrc-models-probe`, which ccrc runs from its tree and never places (wave 29, D-6982). */
@@ -120,6 +121,9 @@ type EnvOnlyClass = 'call-bound' | 'fixture-path' | 'per-run' | 'rollout' | 'han
  *  box's setting. */
 const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   // call bound: a time, size or concurrency bound on one call or wait, overridable so a suite need not wait it out.
+  CCRC_SETUP_SESSION_WAIT_S: { cls: 'call-bound', why: '`_setup_session` in ccd/ccrc-setup bounds its one wait for the first session\'s row to read running, 30 s unless a suite names a shorter one so it need not wait it out.' },
+  CCRC_SETUP_GIT_NAME: { cls: 'per-run', why: '`_setup_identity` in ccd/ccrc-setup takes it with CCRC_SETUP_GIT_EMAIL as the git identity for this one run when both are set, the unattended path\'s seam that nothing keeps as a setting.' },
+  CCRC_SETUP_GIT_EMAIL: { cls: 'per-run', why: '`_setup_identity` in ccd/ccrc-setup takes it with CCRC_SETUP_GIT_NAME as the git identity for this one run when both are set, the unattended path\'s seam that nothing keeps as a setting.' },
   CCRC_HEALTH_TIMEOUT: { cls: 'call-bound', why: 'The header above its `:=` default in ccd/ccrc bounds one call to this box\'s server and says the default is what an operator gets, the override existing so a test need not wait out a production timeout.' },
   CCRC_RELEASE_CONNECT_TIMEOUT: { cls: 'call-bound', why: 'The release host\'s own time bounds header in ccd/ccrc makes it the connect bound of each curl call to the release host, overridable for CCRC_HEALTH_TIMEOUT\'s reason.' },
   CCRC_RELEASE_PROBE_MAX_TIME: { cls: 'call-bound', why: 'The release host\'s own time bounds header makes it the total bound of the small probes (`_upd_asset_listed` and the provenance bundle fetch), overridable for CCRC_HEALTH_TIMEOUT\'s reason.' },
@@ -168,7 +172,7 @@ const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_UPDATE_LOCK_HELD: { cls: 'handshake', why: '`_upd_lock` and `cmd_update`\'s restore arm read it as the marker a parent holding the update lock passes its child.' },
   CCRC_UPDATE_VERIFIED: { cls: 'handshake', why: '`_inst_installed` reads it as the mark a `ccrc … update` parent passes its install spine.' },
   CCRC_UPDATE_SPINE: { cls: 'handshake', why: '`_inst_installed` reads it as the pid of the `ccrc … update` parent that set CCRC_UPDATE_VERIFIED.' },
-  CCRC_NODE: { cls: 'handshake', why: 'the interpreter an installer or a parent script hands to the scripts it runs; unset, node from PATH.' },
+  CCRC_NODE: { cls: 'handshake', why: 'The interpreter an installer or a parent script hands to the scripts it runs, read by ccd/ccrc-setup for its record writer and its `gh api user` reader, and by `_inst_sizing` and doctor\'s `_check_sizing` for the sizing op; unset, node from PATH.' },
   CCRC_WATCHDOG_CALLER: { cls: 'handshake', why: '`cmd_rollback` reads it as the pid `cmd_watchdog` passes its `rollback --from watchdog` child, refusing that word when it is not the run\'s parent.' },
   // constant: set in the file and read with a guard default, or overridden for one call.
   CCRC_EXPOSURE_FILE: { cls: 'constant', why: 'ccd/ccrc sets it once at the top, and `_box_unit_env` and the doctor\'s checks read it with a guard default or as one call\'s prefix assignment.' },
@@ -213,6 +217,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   CCRC_ARTIFACT_ORIGIN: 'the exposure file\'s artifact origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_CONTENT_ORIGIN: 'the exposure file\'s artifact content origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_PORT: 'the exposure file\'s artifact listener port, written by `ccrc expose artifacts`',
+  CCRC_PROJECTS_ROOT: 'the server\'s projects root, from ccrc.env: `_inst_dirs` creates it and `ccrc setup` lists projects under it (effortless install wave 9)',
 };
 
 /** The bodies that may hand `_box_env_value`, `_box_unit_env` or `_box_unit_env_shell` a key in a variable. */
@@ -516,7 +521,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
     const FILE_VALUE = /^["']?(?:\$\{?BOX_ENV_FILE\}?|[^\s;&|]*\/ccrc\.env)["']?$/;
     const global = new Set<string>(['BOX_ENV_FILE']);
     const scoped = new Map<string, Set<string>>(); // `<file> <start>` of a body -> its local names bound to the file
-    const SPANS = { 'ccd/ccrc': spansOf(CODE['ccd/ccrc']), 'ccd/ccrc-doctor-checks': spansOf(CODE['ccd/ccrc-doctor-checks']) };
+    const SPANS = { 'ccd/ccrc': spansOf(CODE['ccd/ccrc']), 'ccd/ccrc-doctor-checks': spansOf(CODE['ccd/ccrc-doctor-checks']), 'ccd/ccrc-setup': spansOf(CODE['ccd/ccrc-setup']) };
     for (const f of FILES)
       for (const m of CODE[f].matchAll(/(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(\S+)/gm)) {
         if (!FILE_VALUE.test(m[2].replace(/(?:;|&&|\|\||\))+$/, ''))) continue;

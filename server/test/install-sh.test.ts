@@ -36,6 +36,7 @@ import {
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { itLinux } from './platformFixtures.js';
 import { ccdFunctionDefinition } from '../../shared/hook-helpers.mjs';
 
@@ -54,6 +55,17 @@ const realPath = (name: string): string => {
  *  on it, so a bare `bash` lookup would be ENOENT. */
 const BASH = realPath('bash');
 const REAL_NODE = realPath('node');
+
+/** install.sh's usage, exactly (`usage()`): both modes and the three flags. */
+const USAGE = [
+  "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)",
+  '       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]',
+  '       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]',
+  "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'",
+  '  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)',
+  '  --release [tag]   release mode: the newest stable release, or that tag',
+  "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)",
+].join('\n') + '\n';
 
 /** The floor `install.sh` itself will read, straight off the real
  *  `server/package.json` — never retyped. */
@@ -182,8 +194,8 @@ describe('install.sh: the node floor, before anything is built', () => {
     plantLowNode(home, '1.0.0');
     const r = runInstallSh(root, [], home, fixtureBin(home));
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(
-      new RegExp(`^install\\.sh: node 1\\.0\\.0 is below the required ${REAL_FLOOR.replace(/\./g, '\\.')}$`, 'm'));
+    // A whole line, matched as plain text, so the floor needs no escaping; the split is on the line ends a multiline ^ uses.
+    expect(r.stderr.split(/[\n\r\p{Zl}\p{Zp}]/u)).toContain(`install.sh: node 1.0.0 is below the required ${REAL_FLOOR}`);
     expect(existsSync(join(home, 'npm-argv')), 'npm ran before the refusal').toBe(false);
   });
 
@@ -210,8 +222,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     for (const flag of ['-h', '--help']) {
       const r = runInstallSh(root, [flag], home, emptyBin);
       expect(r.code, `${flag}: exit code`).toBe(0);
-      expect(r.stdout, `${flag}: stdout`).toBe(
-        "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)\n");
+      expect(r.stdout, `${flag}: stdout`).toBe(USAGE);
       expect(r.stderr, `${flag}: stderr`).toBe('');
     }
   });
@@ -233,8 +244,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     const r = runInstallSh(root, ['--dry-run'], home, fixtureBin(home));
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/^install\.sh: unknown argument: --dry-run$/m);
-    expect(r.stderr).toContain(
-      "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)");
+    expect(r.stderr).toContain(USAGE);
     expect(existsSync(join(home, 'npm-argv')), 'npm ran before the refusal').toBe(false);
   });
 
@@ -248,8 +258,7 @@ describe('install.sh: the node floor, before anything is built', () => {
     const root = fixtureRoot(home, REAL_FLOOR_RANGE);
     const r = runInstallSh(root, ['--help'], home, fixtureBin(home), { bareFromRoot: true });
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(
-      "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)\n");
+    expect(r.stdout).toBe(USAGE);
   });
 
   // Fix round 1, Minor 1. Nothing above proves the floor came from THIS
@@ -335,23 +344,60 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
   const REAL_MKDIR = realPath('mkdir');
   const REAL_CP = realPath('cp');
 
+  // D-9453: an explicit --release surveys and asks (wave 7), so the release harness plants a complete machine and consents with --yes.
+  const BOOTSTRAP_OS_RELEASE = join(here, 'fixtures', 'bootstrap', 'ubuntu-24.04.os-release');
+  const bootstrapRoot = (home: string): string => join(home, 'bootstrap-root');
+  /** `uname` of the fixture machine: `-s` answers `os`, `-m` a processor install.sh supports. */
+  function plantUname(bin: string, os: 'Linux' | 'Darwin'): void {
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+    writeFileSync(join(bin, 'uname'),
+      `#!/bin/sh\ncase "$1" in -s) echo ${os} ;; -m) echo ${arch} ;; *) echo ${os} ;; esac\n`, { mode: 0o755 });
+  }
+  /** The complete machine the survey finds: every tool present, plenty of disk, linger on, and the probes of BOTH
+   *  platforms (the survey takes the one `uname -s` names, and `bsdUserland` flips that name on any host). A shared
+   *  helper, so no case builds a partial machine of its own. */
+  function plantMachine(home: string, bin: string): void {
+    // A bash 4.4 or newer whatever the host's PATH bash is (macOS ships 3.2, which the darwin survey would plan to
+    // replace and stop at exit 5): `--version` answers 5.2, anything else runs the real bash. A link left in its place
+    // is removed first, so the write never goes through it.
+    rmSync(join(bin, 'bash'), { force: true });
+    writeFileSync(join(bin, 'bash'), '#!/bin/sh\nif [ "$1" = --version ]; then echo "GNU bash, version 5.2.15(1)-release (fixture)"; exit 0; fi\n'
+      + `exec ${JSON.stringify(BASH)} "$@"\n`, { mode: 0o755 });
+    const present = '#!/bin/sh\nexit 0\n';
+    for (const t of ['git', 'tmux', 'jq', 'rsync', 'flock', 'python3', 'diff', 'gh', 'timeout', 'apt-get', 'brew']) {
+      writeFileSync(join(bin, t), present, { mode: 0o755 });
+    }
+    writeFileSync(join(bin, 'loginctl'), '#!/bin/sh\necho Linger=yes\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'df'),
+      '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
+      + 'echo "/dev/fixture 100000000 1000 10485760 1% /"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'sw_vers'), '#!/bin/sh\necho 15.1\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'sysctl'),
+      '#!/bin/sh\ncase "$2" in hw.memsize) echo 17179869184 ;; hw.ncpu) echo 8 ;; *) exit 1 ;; esac\n', { mode: 0o755 });
+    plantUname(bin, IS_DARWIN_HOST ? 'Darwin' : 'Linux');
+    const root = bootstrapRoot(home);
+    mkdirSync(join(root, 'proc'), { recursive: true });
+    writeFileSync(join(root, 'proc', 'meminfo'), 'MemTotal:       16384000 kB\n');
+    writeFileSync(join(root, 'proc', 'cpuinfo'), 'processor\t: 0\n\nprocessor\t: 1\n');
+    mkdirSync(join(root, 'Library', 'Developer', 'CommandLineTools'), { recursive: true });
+  }
+
   /** Fixture bin for release runs: the real extract/verify chain, a stub
    *  curl that serves `local://` URLs from disk (and records every URL it
-   *  was asked for), and NO node/npm at all — release mode must never need
-   *  a compiler or the floor probe; if it reaches for one, ENOENT reds the
-   *  test. */
+   *  was asked for), a complete machine for the survey, and NO node/npm at
+   *  all — release mode must never need a compiler or the floor probe; if it
+   *  reaches for one, ENOENT reds the test. */
   function plantReleaseTools(home: string): string {
     const bin = fixtureBin(home);
-    symlinkSync(BASH, join(bin, 'bash'));
     symlinkSync(REAL_TAR, join(bin, 'tar'));
     symlinkSync(REAL_GZIP, join(bin, 'gzip'));
     // The fixture models the HOST's own userland truthfully: a GNU host gets
-    // `sha256sum` (and no `uname`, so install.sh's chooser takes the GNU
-    // arm); a Darwin host gets `uname` + the real `shasum`, so install.sh's
-    // Darwin arm runs natively — never a sha256sum symlink whose target the
-    // box does not have.
+    // `sha256sum` and a `uname -s` that answers Linux (so install.sh's chooser
+    // takes the GNU arm); a Darwin host gets a `uname -s` that answers Darwin
+    // and the real `shasum`, so install.sh's Darwin arm runs natively — never
+    // a sha256sum symlink whose target the box does not have.
+    plantMachine(home, bin);
     if (IS_DARWIN_HOST) {
-      writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 });
       writeFileSync(join(bin, 'shasum'), `#!/bin/sh\nexec ${REAL_DIGEST} "$@"\n`, { mode: 0o755 });
     } else {
       symlinkSync(REAL_DIGEST, join(bin, 'sha256sum'));
@@ -428,13 +474,17 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
     mkdirSync(join(home, 'tmp'), { recursive: true });
     const env = {
       CCRC_RELEASE_BASE_URL: `local://${home}/releases`,
+      CCRC_BOOTSTRAP_OS_RELEASE: BOOTSTRAP_OS_RELEASE,
+      CCRC_BOOTSTRAP_ROOT: bootstrapRoot(home),
       ...extraEnv,
       HOME: home,
       PATH: fixtureBin(home),
       TMPDIR: join(home, 'tmp'),
     };
     // A bound: a release run that cannot end (an unbounded fetch of a host that never stops) reds, never hangs.
-    const r = spawnSync(BASH, [join(root, 'install.sh'), ...args], { env, encoding: 'utf8', timeout: 30_000 });
+    // `--yes` first (consumed anywhere, never passed on), so the consent returns before its `/dev/tty` probe.
+    // Through `spawnSyncGroup` (#896): a timeout kills the whole group, the stub curl and any read it blocks on too.
+    const r = spawnSyncGroup(BASH, [join(root, 'install.sh'), '--yes', ...args], { env, encoding: 'utf8', timeout: 30_000 });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   }
 
@@ -565,7 +615,7 @@ describe('install.sh --release: fetch, verify, hand off to the staged ccrc', () 
     // Present only when plantReleaseTools ran on a GNU host; a Darwin host
     // never planted one (force tolerates both).
     rmSync(join(bin, 'sha256sum'), { force: true });
-    writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 });
+    plantUname(bin, 'Darwin');
     // Validates the exact `-a 256` spelling install.sh must use, then
     // delegates the digest math to the host's real tool — GNU sha256sum
     // (argv minus the two shasum flags) or Darwin's real shasum (argv

@@ -2652,7 +2652,7 @@ MODELS_SUBAGENT_CLASSES="haiku sonnet"
 usage() {
   _ccrc_ask_names   # the models and codex paragraphs name the proved command; a verb that asked first keeps its answer
   cat <<EOF
-usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run}
+usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run|setup}
 
 The lifecycle CLI for a Claude Code fleet box — installs, updates and
 diagnoses a box, as a sibling to ccd (which drives sessions once one is
@@ -2908,6 +2908,8 @@ already running).
             box's ccrc.env. Rotating invalidates every logged-in SESSION —
             enrolled passkeys keep working, by design, so a lost device is
             "revoke its passkey in the PWA, THEN run this"
+  setup     the terminal finish after install: sign in Claude and GitHub, set the git
+            identity, add a first project and start its session. [--claude|--github|--project|--session] [--yes]
   run       [--project <p>] [--wrapper <lane>]: start Claude Code here, in
             your own terminal, with the plain role's kit (Kit W3): the
             server's kit for this project, the lane's env, and none of the
@@ -6412,6 +6414,21 @@ cmd_passwd() {
   echo "$PROG: every logged-in session is now expired. ENROLLED PASSKEYS ARE NOT — they keep working across a rotation, by design. For a lost device: revoke its passkey in the PWA first, THEN run this"
 }
 
+# `_ccrc_session_refuse` is the two session tests alone (1 and 3 below), for a verb that needs no stdin terminal
+# (`ccrc setup` reads /dev/tty itself); `_ccrc_operator_only` is those plus the stdin test.
+_ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
+  local what="$1" pane=""
+  [ -z "${CLAUDECODE:-}" ] \
+    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+  if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
+    pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
+    case "$pane" in
+      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
+    esac
+  fi
+  return 0
+}
+
 # ── _ccrc_operator_only — the speed bumps an operator-only verb runs first (desktop polish wave 181) ──
 # The irreversible history verbs' three refusals (`decideOpGate`, ccd/history/lib.mjs), here in shell as ONE function,
 # so the next verb that is the operator's alone calls this rather than a copy:
@@ -6424,18 +6441,9 @@ cmd_passwd() {
 # past the second, an unset TMUX_PANE past the third (wave 190 A12). They stop a session doing this by accident, never
 # one that sets out to.
 _ccrc_operator_only() {   # <the verb's words, e.g. "auth on">
-  local what="$1" pane=""
-  [ -z "${CLAUDECODE:-}" ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+  _ccrc_session_refuse "$1"
   [ -t 0 ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
-  if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
-    pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
-    case "$pane" in
-      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
-    esac
-  fi
-  return 0
+    || _ccrc_die "'ccrc $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
 }
 
 # ── cmd_auth — the console's sign-in, on or off, for a box used at localhost (desktop polish wave 181) ──
@@ -21813,6 +21821,17 @@ _inst_dirs() {
     printf '%s' "$made"
   )" || _ccrc_die "could not create the account config directories named by $sh — the session hooks would have nowhere to be installed"
   echo "install: dirs: config directory in place for $n account(s) named by \$HOME/.ccrc/accounts.sh"
+  # The projects root `ccrc setup` adds the first project under: ccrc.env names it, and a fresh box has none yet. A
+  # path that is not absolute (relative, or a `~` nothing expands) would be made under the installer's directory, and
+  # a dangling link (a volume not mounted) answers false to `-e`: each gets one WARN and nothing is created. Nothing
+  # later in the spine needs the directory, so a failure warns rather than stopping the install.
+  local pr
+  pr="$(_box_env_value "$BOX_ENV_FILE" CCRC_PROJECTS_ROOT)" || pr=""
+  if [ -z "$pr" ]; then :
+  elif [[ "$pr" != /* ]]; then echo "install: dirs: WARN — the projects root $pr named by $BOX_ENV_FILE is not an absolute path; nothing created" >&2
+  elif [ -e "$pr" ]; then :
+  elif [ -L "$pr" ]; then echo "install: dirs: WARN — the projects root $pr is a link that points nowhere; nothing created" >&2
+  else mkdir -p -- "$pr" || echo "install: dirs: WARN — could not create the projects root $pr named by $BOX_ENV_FILE; ccrc setup needs it" >&2; fi
 }
 
 # Engine into a ccrc-owned venv (spec §A): PEP-668-immune, one rm -rf to remove,
@@ -32206,6 +32225,7 @@ case "$VERB" in
   history) exec node --no-warnings "$CCRC_HERE/history/cli.mjs" "$@" ;;
   test)    exec bash "$CCRC_HERE/ccrc-test" "$@" ;;
   testbox-admin) exec bash "$CCRC_HERE/ccrc-testbox-admin" "$@" ;;
+  setup)   exec bash "$CCRC_HERE/ccrc-setup" "$@" ;;
   quiz-record) exec bash "$CCRC_HERE/ccrc-quiz-record" "$@" ;;
   *) _ccrc_usage_die "$VERB" ;;
 esac

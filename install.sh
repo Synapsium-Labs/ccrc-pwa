@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
 # install.sh — the bootstrap, two modes, one script (stage 4, spec §3):
-#   - CHECKOUT mode (default, stage 2's, unchanged): build from this
-#     checkout, then hand off to `ccrc install` (ccd/ccrc), which owns every
-#     converge decision.
-#   - RELEASE mode (`--release [vX.Y.Z]`): download the CI-built tarball +
-#     SHA256SUMS from GitHub Releases (latest, or the named tag), verify
-#     the tarball against its own SHA256SUMS line, extract to a staging
-#     dir, and hand off to the STAGED `ccrc install` — no build step on
-#     the box, prebuilt dists ship in the tarball. Everything after
-#     `--release [tag]` passes through to the staged verb verbatim
-#     (`--role …` rides here).
+#   - CHECKOUT mode: this file is run as a file from a checkout (a
+#     `server/package.json` beside it) and `--release` was not given. Build from
+#     the checkout, then hand off to `ccrc install` (ccd/ccrc), which owns every
+#     converge decision. No survey, no question: the person already has the
+#     source and a toolchain.
+#   - RELEASE mode: piped (`curl … | bash`), `bash -s`, a file with no
+#     `server/package.json` beside it, or an explicit `--release [vX.Y.Z]`.
+#     First it SURVEYS the machine (operating system, processor, package
+#     manager, memory, cores, free disk, linger and the tools Overlord needs),
+#     REFUSES one it does not support (by name, changing nothing), prints the
+#     PLAN, and asks once (`/dev/tty`, or `--yes`). Packages it would install
+#     need an administrator: it prints the commands and exits 5. Only then does
+#     the release arm download the CI-built tarball + SHA256SUMS from GitHub
+#     Releases (latest, or the named tag), verify the tarball against its own
+#     SHA256SUMS line, extract to a staging dir, and hand off to the STAGED
+#     `ccrc install` — no build step on the box, prebuilt dists ship in the
+#     tarball.
+# Flags: `-h|--help`; `--yes` (consent, consumed anywhere, never passed on);
+# `--role <r>` (passed on, both modes); `--release [tag]`, after which every
+# other argument passes through to the staged verb verbatim. Exit codes: 0 done,
+# 1 declined, refused or a step failed, 2 usage error or no terminal without
+# `--yes`, 5 waiting for an administrator.
 # Neither mode touches ~/.ccrc, ~/.local/bin or systemd — bootstrap
 # builds/fetches, the verb installs. Re-running is safe: npm ci and the
 # builds are idempotent and the verb converges.
+# This file is held to the bash 3.2 subset (macOS /bin/bash runs it before any
+# newer bash exists): server/test/bash32Helpers.ts scans it.
 set -euo pipefail
-HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
-ROOT="$(cd "${HERE%/*}" && pwd)"
 
 # ── The release identity — ONE owner/repo pair, spelled nowhere else.
 # Stage 5 de-brands it. `CCRC_RELEASE_BASE_URL` overrides the derived
@@ -145,29 +157,397 @@ _inst_name_refusal() {
   return 0
 }
 
-usage() { echo "usage: bash install.sh — build this checkout and run 'ccrc install' (single box, localhost)"; }
+usage() {
+  printf '%s\n' \
+    "usage: bash install.sh [--role <role>] — build this checkout and run 'ccrc install' (checkout mode, single box, localhost)" \
+    "       curl -fsSL <install.sh URL> | bash -s -- [--yes] [--role <role>]" \
+    "       bash install.sh --release [vX.Y.Z] [--yes] [--role <role>] [<ccrc install argument>...]" \
+    "         release mode: survey this machine, print the plan, ask once, then fetch and verify a release and run 'ccrc install'" \
+    "  --yes             proceed with the plan without asking (release mode asks once, on the terminal; checkout mode never asks)" \
+    "  --release [tag]   release mode: the newest stable release, or that tag" \
+    "  --role <role>     the role 'ccrc install' installs (both, server or fleet; default both)"
+}
 
-# `cmd_install`'s own loop (ccd/ccrc:1730-1735), one layer up: an install that
+# ── The release-mode survey, plan and consent (effortless install, spec §2.1,
+# §2.2, §2.4). A bare machine has only bash, so everything here is a bash
+# builtin plus the commands it probes through PATH; nothing is sourced (an
+# os-release file is read line by line, never executed). Two seams for tests:
+# CCRC_BOOTSTRAP_OS_RELEASE (default /etc/os-release) and CCRC_BOOTSTRAP_ROOT, a
+# prefix for the absolute-path probes (proc, Homebrew, Command Line Tools).
+
+_bs_have() { command -v "$1" >/dev/null 2>&1; }
+# `yes` for BS_HAVE_<tool>; an unset or any other word is "not present".
+_bs_yes() { local v="BS_HAVE_$1"; [ "${!v:-no}" = yes ]; }
+# A quoted os-release value, quotes stripped.
+_bs_unq() { local v="$1"; v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"; printf '%s' "$v"; }
+# `_bs_ver_ge <have> <major> <minor>`: have (22.04, 9.4, 41) is at least major.minor.
+_bs_ver_ge() {
+  local v="$1" maj min
+  maj="${v%%.*}"; min=0
+  if [[ "$v" == *.* ]]; then min="${v#*.}"; min="${min%%.*}"; fi
+  [[ "$maj" =~ ^[0-9]+$ ]] || return 1
+  [[ "$min" =~ ^[0-9]+$ ]] || min=0
+  maj=$((10#$maj)); min=$((10#$min))
+  [ "$maj" -gt "$2" ] || { [ "$maj" -eq "$2" ] && [ "$min" -ge "$3" ]; }
+}
+
+# THE PACKAGE TABLE: the one place the three package lists are spelled, and the
+# one place a package's repository is named when the manager's default ones lack
+# it. A tool's key maps to a package per manager; the tool order per manager is
+# the order of the full list. On macOS, rsync, curl, python3 and diff are the
+# Command Line Tools', not brew's, so brew's list does not name them.
+# @anchor bootstrap-package-table
+_bs_tools_of() {
+  case "$1" in
+    brew) echo "git bash tmux flock jq timeout gh" ;;
+    *) echo "git tmux jq rsync curl flock python3 venv diff gh" ;;
+  esac
+}
+_bs_pkg() {
+  case "$1:$2" in
+    apt:flock|dnf:flock) echo util-linux ;;
+    apt:venv) echo python3-venv ;;
+    dnf:venv) echo python3 ;;
+    apt:diff|dnf:diff) echo diffutils ;;
+    brew:timeout) echo coreutils ;;
+    *) echo "$2" ;;
+  esac
+}
+# `_bs_pkg_repo <pm> <package>`: the repository a package comes from when the
+# manager's default repositories lack it on this machine, or nothing. The RHEL
+# family's repositories (dnf, an os-release ID other than fedora) carry no gh, so
+# it comes from GitHub's own rpm repository; Fedora's carry it.
+_bs_pkg_repo() {
+  case "$1:$2" in
+    dnf:gh) if [ "$BS_OS_ID" != fedora ]; then echo "https://cli.github.com/packages/rpm/gh-cli.repo"; fi ;;
+  esac
+}
+# `_bs_pkg_list <pm> <yes|no>`: the manager's packages, in full-list order and
+# without duplicates; with `yes`, only the ones whose tool is missing.
+_bs_pkg_list() {
+  local pm="$1" only_missing="$2" t p out=""
+  for t in $(_bs_tools_of "$pm"); do
+    if [ "$only_missing" = yes ] && _bs_yes "$t"; then continue; fi
+    p="$(_bs_pkg "$pm" "$t")"
+    [[ " $out " == *" $p "* ]] || out="${out:+$out }$p"
+  done
+  printf '%s' "$out"
+}
+# `_bs_repo_steps <plan|cmds>`: for each missing package whose repository
+# `_bs_pkg_repo` names, the step that adds it before the install line, as a plan
+# line or as the administrator's commands. Only dnf has such a row.
+_bs_repo_steps() {
+  local p r
+  for p in $BS_MISSING_PKGS; do
+    r="$(_bs_pkg_repo "$BS_PM" "$p")"
+    if [ -z "$r" ]; then continue; fi
+    case "$BS_PM:$1" in
+      dnf:plan) echo "install.sh: plan: add the repository $p comes from: install dnf's config-manager plugin, then add $r" ;;
+      dnf:cmds) printf '%s\n' "sudo dnf install -y 'dnf-command(config-manager)'" "sudo dnf config-manager --add-repo $r" ;;
+    esac
+  done
+}
+
+# `_bs_survey` sets plain BS_* variables and prints the one survey line.
+# shellcheck disable=SC2034  # BS_HAVE_<tool> are read through indirection by _bs_yes
+_bs_survey() {
+  local R="${CCRC_BOOTSTRAP_ROOT:-}" f line k v t b out l re i
+  local id="" idlike="" name="" ver="" raw_os="" raw_arch=""
+  BS_OS=""; BS_OS_ID=""; BS_OS_VERSION=""; BS_OS_NAME=""; BS_OS_IDLIKE=""; BS_ARCH=""; BS_PM="none"
+  BS_MEM_KB=0; BS_CORES=0; BS_FREE_KB=""; BS_LINGER="no"
+  # A probe that could read stdin reads /dev/null instead. Piped (`curl … |
+  # bash`), stdin IS the rest of this script. Today the release arm is one
+  # `if … fi` that bash has parsed whole before the survey runs, so a probe
+  # reading stdin would eat only the checkout arm, which release mode never
+  # reaches; the redirect keeps that true for a probe called from anywhere else
+  # (measured: a stub that drains stdin changes no output today, so no test can
+  # hold it). `uname` reads no stdin, and shellcheck refuses the redirect there.
+  raw_os="$(uname -s 2>/dev/null)" || raw_os=""
+  raw_arch="$(uname -m 2>/dev/null)" || raw_arch=""
+  case "$raw_os" in
+    Linux) BS_OS=linux ;;
+    Darwin) BS_OS=darwin ;;
+    *) BS_OS="$raw_os" ;;
+  esac
+  case "$raw_arch" in
+    x86_64|amd64) BS_ARCH=amd64 ;;
+    aarch64|arm64) BS_ARCH=arm64 ;;
+    *) BS_ARCH="$raw_arch" ;;
+  esac
+
+  if [ "$BS_OS" = linux ]; then
+    f="${CCRC_BOOTSTRAP_OS_RELEASE:-/etc/os-release}"
+    if [ -r "$f" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          ID=*) id="$(_bs_unq "${line#ID=}")" ;;
+          ID_LIKE=*) idlike="$(_bs_unq "${line#ID_LIKE=}")" ;;
+          NAME=*) name="$(_bs_unq "${line#NAME=}")" ;;
+          PRETTY_NAME=*) [ -n "$name" ] || name="$(_bs_unq "${line#PRETTY_NAME=}")" ;;
+          VERSION_ID=*) ver="$(_bs_unq "${line#VERSION_ID=}")" ;;
+        esac
+      done < "$f"
+    fi
+    BS_OS_ID="$id"; BS_OS_IDLIKE="$idlike"; BS_OS_VERSION="$ver"; BS_OS_NAME="${name:-${id:-Linux}}"
+    for t in apt-get dnf pacman zypper apk; do
+      if _bs_have "$t"; then
+        if [ "$t" = apt-get ]; then BS_PM=apt; else BS_PM="$t"; fi
+        break
+      fi
+    done
+    if [ -r "$R/proc/meminfo" ]; then
+      while read -r k v _; do
+        if [ "$k" = "MemTotal:" ]; then
+          if [[ "$v" =~ ^[0-9]+$ ]]; then BS_MEM_KB="$v"; fi
+          break
+        fi
+      done < "$R/proc/meminfo" || true
+    fi
+    if [ -r "$R/proc/cpuinfo" ]; then
+      BS_CORES=0
+      while IFS= read -r l || [ -n "$l" ]; do
+        case "$l" in processor*) BS_CORES=$((BS_CORES + 1)) ;; esac
+      done < "$R/proc/cpuinfo"
+    fi
+    local u="${USER:-}"
+    if [ -z "$u" ] && _bs_have id; then u="$(id -un </dev/null 2>/dev/null)" || u=""; fi
+    BS_USER="$u"
+    if [ -n "$u" ] && _bs_have loginctl; then
+      out="$(loginctl show-user "$u" -p Linger </dev/null 2>/dev/null)" || out=""
+      if [ "$out" = "Linger=yes" ]; then BS_LINGER=yes; fi
+    fi
+  elif [ "$BS_OS" = darwin ]; then
+    BS_OS_ID=macos; BS_OS_NAME=macOS; BS_PM=brew; BS_LINGER="n/a"; BS_USER="${USER:-}"
+    out="$(sw_vers -productVersion </dev/null 2>/dev/null)" || out=""
+    BS_OS_VERSION="$out"
+    out="$(sysctl -n hw.memsize </dev/null 2>/dev/null)" || out=""
+    if [[ "$out" =~ ^[0-9]+$ ]]; then BS_MEM_KB=$((out / 1024)); fi
+    out="$(sysctl -n hw.ncpu </dev/null 2>/dev/null)" || out=""
+    if [[ "$out" =~ ^[0-9]+$ ]]; then BS_CORES="$out"; fi
+    BS_HAVE_brew=no
+    if _bs_have brew || [ -x "$R/opt/homebrew/bin/brew" ] || [ -x "$R/usr/local/bin/brew" ]; then BS_HAVE_brew=yes; fi
+    # A bash 4.4 or newer: Homebrew's, by its two prefixes, then the one on PATH.
+    BS_HAVE_bash=no
+    re='version ([0-9]+)\.([0-9]+)'
+    for b in "$R/opt/homebrew/bin/bash" "$R/usr/local/bin/bash" "$(command -v bash 2>/dev/null || true)"; do
+      if [ -z "$b" ] || [ ! -x "$b" ]; then continue; fi
+      out="$("$b" --version </dev/null 2>/dev/null)" || out=""
+      l="${out%%$'\n'*}"
+      if [[ "$l" =~ $re ]]; then
+        if [ "${BASH_REMATCH[1]}" -gt 4 ] || { [ "${BASH_REMATCH[1]}" -eq 4 ] && [ "${BASH_REMATCH[2]}" -ge 4 ]; }; then
+          BS_HAVE_bash=yes; break
+        fi
+        BS_HAVE_bash=old
+      fi
+    done
+    BS_HAVE_timeout=no
+    if _bs_have timeout || _bs_have gtimeout; then BS_HAVE_timeout=yes; fi
+    BS_HAVE_clt=no
+    if [ -d "$R/Library/Developer/CommandLineTools" ]; then BS_HAVE_clt=yes; fi
+  fi
+
+  # The second line of `df -Pk $HOME`, its fourth field.
+  out="$(df -Pk "${HOME:-/}" </dev/null 2>/dev/null)" || out=""
+  if [ -n "$out" ]; then
+    i=0
+    while IFS= read -r l || [ -n "$l" ]; do
+      i=$((i + 1))
+      if [ "$i" -eq 2 ]; then
+        read -r _ _ _ k _ <<< "$l" || true
+        if [[ "$k" =~ ^[0-9]+$ ]]; then BS_FREE_KB="$k"; fi
+        break
+      fi
+    done <<< "$out"
+  fi
+
+  for t in git tmux jq rsync curl flock python3 diff gh; do
+    if _bs_have "$t"; then printf -v "BS_HAVE_$t" '%s' yes; else printf -v "BS_HAVE_$t" '%s' no; fi
+  done
+  # The venv probe RUNS python3, so it runs on Linux only: on a Mac without the
+  # Command Line Tools, /usr/bin/python3 is Apple's shim, and running it opens
+  # the "install developer tools" dialog before anyone consented. brew's list
+  # has no venv row, so nothing on darwin reads the answer.
+  BS_HAVE_venv=no
+  if [ "$BS_OS" = linux ] && _bs_have python3 \
+    && python3 -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
+
+  BS_MISSING_PKGS=""
+  case "$BS_PM" in apt|dnf|brew) BS_MISSING_PKGS="$(_bs_pkg_list "$BS_PM" yes)" ;; esac
+
+  local free_txt=unknown
+  if [ -n "$BS_FREE_KB" ]; then free_txt="$((BS_FREE_KB / 1024))"; fi
+  echo "install.sh: survey: ${BS_OS_NAME}${BS_OS_VERSION:+ $BS_OS_VERSION} ($BS_OS-$BS_ARCH), package manager $BS_PM, $((BS_MEM_KB / 1024)) MiB memory, $BS_CORES cores, $free_txt MiB free on the home file system, linger $BS_LINGER"
+}
+
+# Refuse a machine this installer does not support, by name, changing nothing.
+_bs_refuse() {
+  local what="" needs="" supported
+  supported="supported: Ubuntu 22.04+, Debian 12+, Fedora 40+, RHEL-family 9+ (dnf), macOS 14+ (Apple silicon or Intel)"
+  case "$BS_OS" in
+    darwin)
+      _bs_ver_ge "$BS_OS_VERSION" 14 0 || what="macOS $BS_OS_VERSION" ;;
+    linux)
+      local want_pm="" min_maj=0 min_min=0 fam=""
+      case "$BS_OS_ID" in
+        ubuntu) fam=ok; want_pm=apt; min_maj=22; min_min=4 ;;
+        debian) fam=ok; want_pm=apt; min_maj=12 ;;
+        fedora) fam=ok; want_pm=dnf; min_maj=40 ;;
+        rhel|rocky|almalinux|centos) fam=ok; want_pm=dnf; min_maj=9 ;;
+        *) if [[ " $BS_OS_IDLIKE " == *" rhel "* ]]; then fam=ok; want_pm=dnf; min_maj=9; fi ;;
+      esac
+      if [ "$fam" != ok ] || [ "$BS_PM" != "$want_pm" ]; then
+        what="$BS_OS_NAME ($BS_OS_ID, package manager $BS_PM)"
+      elif ! _bs_ver_ge "$BS_OS_VERSION" "$min_maj" "$min_min"; then
+        what="$BS_OS_NAME $BS_OS_VERSION"
+      fi ;;
+    *) what="the operating system ${BS_OS:-(unknown)}" ;;
+  esac
+  if [ -z "$what" ]; then
+    case "$BS_ARCH" in amd64|arm64) ;; *) what="the processor ${BS_ARCH:-(unknown)}" ;; esac
+  fi
+  if [ -n "$what" ]; then
+    # The package table's full list for this manager; for one it has no column
+    # (pacman, zypper, apk, none), the table's tool names.
+    needs="$(_bs_pkg_list "$BS_PM" no)"
+    echo "install.sh: refused: $what is not supported — $supported" >&2
+    echo "install.sh: Overlord needs: $needs" >&2
+    exit 1
+  fi
+  if [ -n "$BS_FREE_KB" ] && [ "$BS_FREE_KB" -lt 3145728 ]; then
+    echo "install.sh: refused: $((BS_FREE_KB / 1024)) MiB free on the home file system, and the install needs at least 3072 MiB — nothing on this box was changed" >&2
+    exit 1
+  fi
+}
+
+# The plan: everything that would happen, before any of it does.
+_bs_plan() {
+  local t present="" who="${BS_USER:-}" ver="${RELEASE_TAG:-latest}"
+  if [ "$BS_OS" = darwin ]; then
+    if [ "$BS_HAVE_clt" != yes ]; then echo "install.sh: plan: install the Xcode Command Line Tools (xcode-select --install)"; fi
+    if [ "$BS_HAVE_brew" != yes ]; then echo "install.sh: plan: install Homebrew with its official installer"; fi
+  fi
+  if [ -n "$BS_MISSING_PKGS" ]; then
+    _bs_repo_steps plan
+    echo "install.sh: plan: install with $BS_PM: $BS_MISSING_PKGS"
+  fi
+  if [ "$BS_LINGER" = no ]; then
+    [ -n "$who" ] || who='$(id -un)'
+    echo "install.sh: plan: enable linger for $who (sudo loginctl enable-linger $who)"
+  fi
+  echo "install.sh: plan: fetch and verify the release ($ver), then hand off to ccrc install"
+  for t in git tmux jq rsync curl flock python3 diff gh; do
+    if _bs_yes "$t"; then present="${present:+$present }$t"; fi
+  done
+  if [ -n "$present" ]; then
+    echo "install.sh: plan: leave alone: $present and any Node already on this machine"
+  else
+    echo "install.sh: plan: leave alone: any Node already on this machine"
+  fi
+}
+
+# One question, on the terminal, or `--yes`. A piped run with no terminal and no
+# `--yes` stops here, changing nothing.
+_bs_consent() {
+  local ans=""
+  if [ "$YES" = true ]; then
+    echo "install.sh: --yes: proceeding with this plan"
+    return 0
+  fi
+  # `true`, not `:`: a failed redirection on a special builtin ends a POSIX-mode
+  # shell before the sentence below is printed.
+  if ! { true < /dev/tty; } 2>/dev/null; then
+    echo "install.sh: no terminal to ask on — run again with --yes to proceed without a terminal" >&2
+    exit 2
+  fi
+  printf 'install.sh: proceed with this plan? [y/N] ' > /dev/tty
+  read -r ans < /dev/tty || ans=""
+  case "$ans" in
+    y|Y|yes|Yes|YES) return 0 ;;
+  esac
+  echo "install.sh: declined — nothing on this box was changed" >&2
+  exit 1
+}
+
+# Packages need an administrator: print the commands and stop (exit 5), nothing
+# changed. The person runs them, then runs the install command again.
+_bs_admin_stop() {
+  local cmds=()
+  if [ "$BS_OS" = darwin ]; then
+    if [ "$BS_HAVE_clt" != yes ]; then cmds+=("xcode-select --install"); fi
+    if [ "$BS_HAVE_brew" != yes ]; then
+      cmds+=('/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"')
+    fi
+  fi
+  if [ -n "$BS_MISSING_PKGS" ]; then
+    local steps line
+    steps="$(_bs_repo_steps cmds)"
+    if [ -n "$steps" ]; then
+      while IFS= read -r line; do cmds+=("$line"); done <<< "$steps"
+    fi
+    case "$BS_PM" in
+      apt) cmds+=("sudo apt-get update && sudo apt-get install -y $BS_MISSING_PKGS") ;;
+      dnf) cmds+=("sudo dnf install -y $BS_MISSING_PKGS") ;;
+      brew) cmds+=("brew install $BS_MISSING_PKGS") ;;
+    esac
+  fi
+  if [ "${#cmds[@]}" -eq 0 ]; then return 0; fi
+  echo "install.sh: waiting for an administrator to install the packages — run this, then run the install command again:" >&2
+  local c
+  for c in "${cmds[@]}"; do echo "  $c" >&2; done
+  exit 5
+}
+
+# `cmd_install`'s argument loop (ccd/ccrc), one layer up: an install that
 # half-ran because argument 2 was a typo is worse than one that did not
 # start, and install.sh is now the OUTERMOST entry point a new operator
 # types — so it must refuse an argument it does not understand rather than
 # silently discard it and run a full install anyway. `--release` breaks out:
 # every later argument belongs to the staged `ccrc install`, whose own loop
-# applies the same discipline one layer down.
+# applies the same discipline one layer down. `--yes` is this file's own word
+# and is consumed wherever it stands; PASS is what the verb receives, in order.
+# Empty arrays are fatal under `set -u` before bash 4.4, so PASS is only ever
+# expanded as ${PASS[@]+"${PASS[@]}"}.
 RELEASE_MODE=false
 RELEASE_TAG=""
+YES=false
+PASS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
+    --yes) YES=true; shift ;;
+    --role)
+      if [ $# -lt 2 ]; then echo "install.sh: --role needs a value" >&2; usage >&2; exit 2; fi
+      PASS+=(--role "$2"); shift 2 ;;
     --release)
       RELEASE_MODE=true; shift
       if [ $# -gt 0 ] && [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then RELEASE_TAG="$1"; shift; fi
-      break ;;
+      while [ $# -gt 0 ]; do
+        if [ "$1" = --yes ]; then YES=true; else PASS+=("$1"); fi
+        shift
+      done ;;
     *) echo "install.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-if [ "$RELEASE_MODE" = true ]; then
+# THE MODE. Checkout only when this is a real file whose directory holds
+# `server/package.json` and `--release` was not asked for; a pipe has no
+# BASH_SOURCE, and the directory is never entered then.
+MODE=release
+BS_SRC="${BASH_SOURCE[0]:-}"
+if [ "$RELEASE_MODE" != true ] && [ -n "$BS_SRC" ] && [ -f "$BS_SRC" ]; then
+  HERE="$BS_SRC"; [[ "$HERE" == */* ]] || HERE="./$HERE"
+  ROOT="$(cd "${HERE%/*}" 2>/dev/null && pwd)" || ROOT=""
+  if [ -n "$ROOT" ] && [ -f "$ROOT/server/package.json" ]; then MODE=checkout; fi
+fi
+
+if [ "$MODE" = release ]; then
+  # Survey, refuse, plan, consent: all before a byte is fetched or written.
+  _bs_survey
+  _bs_refuse
+  _bs_plan
+  _bs_consent
+  _bs_admin_stop
+
   command -v curl >/dev/null 2>&1 \
     || { echo "install.sh: curl is not installed — install curl, then re-run" >&2; exit 1; }
   BASE="${CCRC_RELEASE_BASE_URL:-https://github.com/$CCRC_RELEASE_OWNER/$CCRC_RELEASE_REPO/releases}"
@@ -293,7 +673,7 @@ if [ "$RELEASE_MODE" = true ]; then
   # caller's shell must never reach the verb. A builtin, not `env -u`: this
   # script runs on a bare box and names no tool it does not need.
   unset CCRC_UPDATE_VERIFIED
-  exec bash "$STAGING/tree/ccd/ccrc" install "$@"
+  exec bash "$STAGING/tree/ccd/ccrc" install ${PASS[@]+"${PASS[@]}"}
 fi
 
 # ── macOS PREFLIGHT, BEFORE THE BUILD ────────────────────────────────────
@@ -362,4 +742,4 @@ echo "install.sh: building (server deps, PWA bundle, server dist)…"
 # M6: a checkout install verified nothing either — the release arm's rule,
 # said there.
 unset CCRC_UPDATE_VERIFIED
-exec bash "$ROOT/ccd/ccrc" install
+exec bash "$ROOT/ccd/ccrc" install ${PASS[@]+"${PASS[@]}"}

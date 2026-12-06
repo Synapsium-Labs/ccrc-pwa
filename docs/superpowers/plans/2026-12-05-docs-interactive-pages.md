@@ -1736,6 +1736,22 @@ review's carries (wave 108) D-9456 and D-9457.
   lands alone in a rules-only change after M1 merges, copied from the fenced block in M1's task note
   (`docs/superpowers/programs/native-docs-reader/m1-store.md`), and the census case rides a later server wave. The rest
   of M1.5's census stays in M1. The comment doors went the same way.
+- **D-9382** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.4's Files: `pwa/vite.config.ts` gains the listed chunks' `globIgnores` entry and their cache-first rule in LIB-1's
+  own pull request, beside the code. Instead: that file also holds the hermetic test settings, so the review judge reads
+  it as a rules file, and a pull request that changes one may change nothing else. The config's three rows (the
+  `listed-lib-` prefix constant, the one `globIgnores` pattern and the one cache-first rule, each inert while no such
+  chunk is built) landed alone first, in a config-only pull request. Each listed file's chunk takes that prefix from the
+  name of the small module that reads the file (`pwa/src/docs/mockup/listed/listed-lib-*.ts`), as the PDF assets' chunk
+  takes its name from `pdfAssets.ts`, so the config reads nothing from the listed-files table and names no chunk by
+  function.
+- **D-9383** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.1's Files: `chart.js` `4.6.2`, exact, as design §1.3's measurements, §3.1's list and §3.2's example name it.
+  Instead: Chart.js 4.6.2's registry entry declares a provenance record that the registry does not serve, so the build's
+  `npm audit signatures` step refuses the install. The build ships Chart.js 4.6.1, exact, whose record is served and
+  passes that check. Its `dist/chart.umd.min.js` is 210 082 bytes, and its licence file is byte-identical to 4.6.2's. The
+  listed-files table, the notices and every listed address the tests spell say 4.6.1; the design's own rows are amended
+  by a later wave.
 - **D-9433** (M1's carries, wave 107; found by review 5086's I1 and N6, the coordinator's ruling of 2026-12-05) — M1.3's
   "retried batch": "an id in `recentBatches` is answered with its stored answer", the stored answer being the whole
   answer, and a batch with no bound on its changes. Instead: a batch holds at most `PAGE_MEMORY_MAX_CHANGES` (2 000,

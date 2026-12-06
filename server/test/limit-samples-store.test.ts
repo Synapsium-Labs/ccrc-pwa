@@ -88,8 +88,10 @@ describe('the migration (the plan\'s F15)', () => {
     // the adaptive cap's table and its cap-adaptive row (159, collaboration section 5), and the item's effect column
     // (160, delegated rulings PR 2), and the start lane's failed item's column (161, auto-start PR 3, gone with the
     // overlord_autostart table), page memory's two tables (162, Docs interactive pages M1; the index goes with them),
-    // and the research seed (163, W2r PR 3).
-    // The reopen replays all thirty-eight from the version before limit samples.
+    // and the research seed (163, W2r PR 3), and the stale arm's four activity indexes (164, #4434).
+    // The reopen replays all thirty-nine from the version before limit samples.
+    first.exec('DROP INDEX mail_activity_from; DROP INDEX mail_activity_to; '
+      + 'DROP INDEX mail_deliveries_activity_delivered; DROP INDEX mail_deliveries_activity_acked;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
     first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
@@ -130,7 +132,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 38);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 39);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);
