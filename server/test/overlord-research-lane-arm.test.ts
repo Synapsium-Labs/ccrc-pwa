@@ -13,7 +13,7 @@ import { CoordStore } from '../src/coord/store.js';
 import { Bus } from '../src/bus.js';
 import { NO_SESSION, type GateDecision } from '../src/auth/gate.js';
 import { decideLaneArmPost, laneArmRowViewOf } from '../src/coord/laneArm.js';
-import { LANE_ARM_LANES, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, OVERLORD_RESEARCH_LANE, laneArmGate, laneArmLive } from '../../shared/lane-arm.js';
+import { LANE_ARM_LANES, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, OVERLORD_RESEARCH_LANE, TURN_REPORT_LANE, laneArmGate, laneArmLive } from '../../shared/lane-arm.js';
 import { RESEARCH_PROJECT } from '../../shared/research.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { testDeps } from './helpers.js';
@@ -39,9 +39,9 @@ const LANE = OVERLORD_RESEARCH_LANE;
 const NO_BASELINE = { ok: true, exists: false, at: null } as const;
 
 describe('the overlord-research row (C95)', () => {
-  it('is the research project\'s name, the card\'s last row, gated with its static text, and never live while gated', () => {
+  it('is the research project\'s name, the row after turn-report, gated with its static text, and never live while gated', () => {
     expect(LANE).toBe(RESEARCH_PROJECT);
-    expect(LANE_ARM_LANES.at(-1)).toBe(LANE);
+    expect(LANE_ARM_LANES.indexOf(LANE)).toBe(LANE_ARM_LANES.indexOf(TURN_REPORT_LANE) + 1);
     expect(LANE_ARM_SHADOW_LOGS[LANE]).toBeNull();
     const gate = laneArmGate(LANE);
     expect(gate).not.toBeNull();

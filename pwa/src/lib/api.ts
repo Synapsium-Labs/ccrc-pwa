@@ -1454,6 +1454,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `GET /api/sessions/:id/timers` (Overlord W1a, timers Task 13): the session's pending timers, notes masked and marked
      *  untrusted. `unknown`: `timersWords.ts`' `readTimers` is the one reader. Session-gated when armed. */
     sessionTimers: (id: string) => getJson<unknown>(`${sid(id)}/timers`),
+    /** `GET /api/sessions/:id/work-state` (collaboration section 3, Task 10): the session's folded work state, the run and
+     *  the thread note. `unknown`: `workStateWords.ts`' `readWorkState` is the one reader. Session-gated when armed. */
+    workState: (id: string) => getJson<unknown>(`${sid(id)}/work-state`),
     /** `POST /api/sessions/:id/timers/:timerId/cancel`: the operator cancels one; a refusal rejects with its `ApiError`. */
     cancelSessionTimer: (id: string, timerId: number) => postJson<unknown>(`${sid(id)}/timers/${timerId}/cancel`),
     /** `GET /api/overlord/restore` (authority journal C): the authority guard's state; `RestoreBanner`'s `readAuthority` reads it. */

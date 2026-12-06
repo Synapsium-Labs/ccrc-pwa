@@ -268,6 +268,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
     // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
+    // The work state's table (165, collaboration section 3) goes first; its `work-state` row may stay (INSERT OR IGNORE).
+    db.exec('DROP TABLE work_state_entries;');
     // Undo the research seed (163, W2r PR 3) so its shadow row is restored by the reopen. The stale arm's activity
     // indexes (164, #4434) stay: their `IF NOT EXISTS` replays over them.
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
