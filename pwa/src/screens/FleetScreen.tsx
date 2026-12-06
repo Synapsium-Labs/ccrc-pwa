@@ -339,7 +339,7 @@ export function FleetScreen({
           landing, and beside the strip rather than in the runs line for the strip's own reason. */}
       <ConflictChip sessions={sessions} />
 
-      {sessions.length === 0 && (conn !== 'open' || firstRun.kind === 'loading') ? (
+      {sessions.length === 0 && conn !== 'open' ? (
         <div className="fleet-list" data-loading="true">
           {[0, 1, 2].map((i) => (
             <div key={i} className="card">
@@ -348,9 +348,8 @@ export function FleetScreen({
           ))}
         </div>
       ) : sessions.length === 0 && firstRun.kind === 'ready' && !firstRun.wire.everRan ? (
-        // Nothing has ever run on this box: the three first-run steps (effortless install wave 10). The read's loading
-        // draws the skeleton above, so the plain block never flashes before the panel; every other answer (absent,
-        // failed, a session has run) keeps the plain block below.
+        // Nothing has ever run on this box: the three first-run steps (effortless install wave 10). Every other answer
+        // (loading, absent, failed, a session has run) keeps the plain block below.
         <FirstRunPanel wire={firstRun.wire} />
       ) : sessions.length === 0 ? (
         <section className="first-run">
