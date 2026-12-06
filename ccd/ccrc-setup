@@ -18,8 +18,10 @@
 # from this process's stdin.
 #
 # THE RECORD. ~/.ccrc/setup.json is written only by `_setup_record`, whole, by a temp file and a rename:
-#   {"version":1,"claude":{"state":"signed-in|already|skipped|failed","at":<ms>},"github":{...},
+#   {"version":1,"claude":{"state":"signed-in|already|skipped|failed","at":<ms>}|null,"github":{...}|null,
 #    "project":{"name":"…","at":<ms>}|null,"session":{"id":"…","at":<ms>}|null}
+# A null `claude` or `github` means "this step has not run" (a step flag on a fresh box wrote the record first); it is not
+# `skipped`, which is a step that ran and was passed over.
 set -uo pipefail
 
 SETUP_HERE="${BASH_SOURCE[0]}"

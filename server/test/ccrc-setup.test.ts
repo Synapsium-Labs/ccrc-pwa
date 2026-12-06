@@ -372,6 +372,9 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
 
   /** A second install over a copy of the installed box, with ccrc.env naming `root`, run from the box's own directory
    *  (so a relative root, wrongly made, lands inside the throwaway home). ccrc.env is kept as it stands by the install. */
+  /** The line a step AFTER `_inst_dirs` prints (graphify's, on this box): an arm that warned and then stopped the
+   *  install would never print it. The second install's exit 1 comes from that same step, so it is not asserted. */
+  const WENT_ON = 'install: graphify:';
   const reinstallWithRoot = (home: string, root: string): { code: number; err: string } => {
     const env = join(home, '.ccrc', 'ccrc.env');
     writeFileSync(env, readFileSync(env, 'utf8').replace(/^CCRC_PROJECTS_ROOT=.*$/m, `CCRC_PROJECTS_ROOT=${root}`));
@@ -379,7 +382,7 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
     rmSync(join(home, 'ccrc'), { force: true });
     rmSync(join(home, 'ccrc-versions'), { recursive: true, force: true });
     const r = spawnSync(BASH, [ccrcIn(treeRoot(home)), 'install'], { env: envOf(home), cwd: home, encoding: 'utf8', timeout: scaled(120_000) });
-    return { code: r.status ?? -1, err: r.stderr ?? '' };
+    return { code: r.status ?? -1, err: `${r.stdout ?? ''}${r.stderr ?? ''}` };
   };
 
   it('a projects root that is a dangling link is left alone with one warning naming it, and nothing is created at or behind it', () => {
@@ -389,6 +392,7 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
     symlinkSync(target, link);
     const r = reinstallWithRoot(home, link);   // its exit code is the second install's graphify step's business, not this case's
     expect(r.err).toContain(`install: dirs: WARN — the projects root ${link} is a link that points nowhere; nothing created`);
+    expect(r.err).toContain(WENT_ON);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(existsSync(target)).toBe(false);
     expect(existsSync(join(home, 'unmounted'))).toBe(false);
@@ -398,7 +402,16 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
     const home = box('ccrc-setup-root-relative-');
     const r = reinstallWithRoot(home, root);
     expect(r.err).toContain(`install: dirs: WARN — the projects root ${root} named by ${join(home, '.ccrc', 'ccrc.env')} is not an absolute path; nothing created`);
+    expect(r.err).toContain(WENT_ON);
     expect(existsSync(join(home, root))).toBe(false);
+  }, scaled(120_000));
+
+  it('a relative projects root that already EXISTS under the installer\'s directory still gets the not-absolute warning', () => {
+    const home = box('ccrc-setup-root-relative-exists-');
+    mkdirSync(join(home, 'rel-existing'));
+    const r = reinstallWithRoot(home, 'rel-existing');
+    expect(r.err).toContain(`install: dirs: WARN — the projects root rel-existing named by ${join(home, '.ccrc', 'ccrc.env')} is not an absolute path; nothing created`);
+    expect(r.err).toContain(WENT_ON);
   }, scaled(120_000));
 });
 
