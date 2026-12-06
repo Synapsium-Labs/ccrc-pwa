@@ -8,7 +8,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_DROP_LIMIT, PAGE_MEMORY_MAX_BODY_BYTES, PAGE_MEMORY_MAX_CHANGES,
-  PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX,
+  PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX,
   PAGE_MEMORY_RATE_WINDOW_MS, PAGE_MEMORY_RETRY_CEILING_MS, PAGE_MEMORY_RETRY_FIRST_MS, PAGE_MEMORY_WHY, pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryPlace, type PageMemoryWhy,
 } from '../../shared/pageMemory';
@@ -1018,6 +1018,116 @@ describe('one tick, one batch', () => {
   it('waits with nothing to send', () => {
     expect(tickStep(state())).toEqual({ kind: 'wait' });
   });
+});
+
+describe('a page that only changes the values of the keys it holds, stepped as the port owner steps the pure functions', () => {
+  it('within the page limit, its whole set is one part: the cut never queues a part for it, so it holds at most one page', () => {
+    // A content byte is at most two bytes of the body: a quote mark or a backslash in a key, or in a value's JSON text, is
+    // written escaped. With 1 000 keys and each change's own fields (`key`, `value`, `seenRev`, at most ten digits), one page
+    // of content is at most about 570 000 bytes of body, under the body limit, and 1 000 changes are under the change cap.
+    // The worst shapes, each filling the page to its limit or just under it, and seen at the largest revision a number keeps:
+    const keys = PAGE_MEMORY_MAX_KEYS;
+    const fill = (keyOf: (k: number) => string, mark: string): PendingSave[] => {
+      const keyBytes = pageMemoryUtf8Bytes(keyOf(0));
+      const marks = Math.floor((PAGE_MEMORY_MAX_PAGE_BYTES / keys - keyBytes - 2) / 2);
+      const value = JSON.stringify(mark.repeat(marks));
+      return Array.from({ length: keys }, (_, k) => pend(keyOf(k), value, k));
+    };
+    const short = (k: number): string => `k${String(k).padStart(3, '0')}`;
+    const quoted = (k: number): string => `${'"'.repeat(60)}${String(k).padStart(3, '0')}`;
+    for (const set of [fill(short, '"'), fill(short, '\\'), fill(quoted, '"'), fill(quoted, '\\')]) {
+      const content = set.reduce((a, p) => a + p.contentBytes, 0);
+      expect(content).toBeLessThanOrEqual(PAGE_MEMORY_MAX_PAGE_BYTES);
+      expect(content).toBeGreaterThan(PAGE_MEMORY_MAX_PAGE_BYTES - 2 * keys);
+      const seen = new Map(set.map((p) => [p.key, 2 ** 31 - 1]));
+      expect(cutAtBodyLimit(set, seen, FRAME).length).toBe(1);
+    }
+  });
+
+  // The page below holds about twice the page limit in content, past what the helper lets a page hold (the server would
+  // answer it `page-full`, which this case does not play), because only such a page makes one cut of its set pass the body
+  // limit and leave a queued part: 1 000 keys, every value changed on each flush (two texts of one size, so the page never
+  // grows), 60 flushes, and two slow writes, the first answered just before flush 20's tick and the second just before flush
+  // 50's, every later write at once. It stays at or under half of each bound even so.
+  const KEYS = PAGE_MEMORY_MAX_KEYS;
+  const FLUSHES = 60;
+  const FIRST_ANSWERS_AT = 20;
+  const SECOND_ANSWERS_AT = 50;
+  const keyOf = (k: number): string => `k${String(k).padStart(3, '0')}`;
+  const entriesOf = (value: string): PendingSave[] => Array.from({ length: KEYS }, (_, k) => pend(keyOf(k), value, k));
+  const textOf = (quotes: number, mark: string): string => JSON.stringify(mark.repeat(quotes));
+
+  it('takes every save and holds, at every step, what the recount counts, at or under half of the entries and content bounds', () => {
+    let quotes = 1;
+    while (cutAtBodyLimit(entriesOf(textOf(quotes, '"')), NO_SEEN, FRAME).length < 2) quotes += 1;
+    const valueA = textOf(quotes, '"');
+    const valueB = textOf(quotes, '\\');
+    expect(pageMemoryUtf8Bytes(valueA)).toBe(pageMemoryUtf8Bytes(valueB));
+    const cut = cutAtBodyLimit(entriesOf(valueA), NO_SEEN, FRAME);
+    expect(cut.length).toBe(2);
+    expect(KEYS * (pageMemoryUtf8Bytes(keyOf(0)) + pageMemoryUtf8Bytes(valueA))).toBeGreaterThan(PAGE_MEMORY_MAX_PAGE_BYTES);
+    // The state the port owner keeps, and a write in flight from the first save before flush 0.
+    let pending = new Map<string, PendingSave>();
+    let parts: readonly (readonly PendingSave[])[] = [];
+    let hold: HoldTally = { changes: 0, bytes: 0, numbers: 0 };
+    let inFlight = true;
+    let n = 0;
+    let refused = 0;
+    let mismatches = 0;
+    let maxChanges = 0;
+    let maxBytes = 0;
+    let queuedAtSomeStep = false;
+    const sentParts: number[] = [];
+    // The recount walks the whole hold: it is made after every save and after every tick.
+    const recount = (): void => {
+      const counted = holdOf(pending, parts);
+      if (counted.changes !== hold.changes || counted.bytes !== hold.bytes || counted.numbers !== hold.numbers) mismatches += 1;
+      maxChanges = Math.max(maxChanges, counted.changes);
+      maxBytes = Math.max(maxBytes, counted.bytes);
+      if (parts.length > 0) queuedAtSomeStep = true;
+    };
+    for (let f = 0; f < FLUSHES; f += 1) {
+      const value = f % 2 === 0 ? valueA : valueB;
+      for (let k = 0; k < KEYS; k += 1) {
+        const key = keyOf(k);
+        const next = { n, key, value };
+        const verdict = holdVerdict(hold, pending.get(key), next);
+        n += 1;
+        if (!verdict.take) {
+          refused += 1;
+          continue;
+        }
+        pending.set(key, coalesceEntry(pending.get(key), next));
+        hold = verdict.hold;
+        recount();
+      }
+      if (f === FIRST_ANSWERS_AT || f === SECOND_ANSWERS_AT) inFlight = false;
+      const step = tickStep({ inFlight, parts, pending, seen: NO_SEEN, frame: FRAME });
+      if (step.kind === 'send') {
+        parts = step.parts;
+        pending = step.pending;
+        hold = holdAfterSend(hold, step.part);
+        sentParts.push(step.part.length);
+        // The second write, sent at flush 20, stays out until flush 50; every write sent from then on is answered at once.
+        inFlight = f < SECOND_ANSWERS_AT;
+      }
+      recount();
+    }
+    expect(refused, 'every verdict was take').toBe(0);
+    expect(mismatches, 'the running tally equals the recount at every step').toBe(0);
+    expect(queuedAtSomeStep, 'a queued part stood at some step').toBe(true);
+    // The first cut at flush 20 is the cut's two parts, the second sent at flush 50.
+    expect(sentParts.slice(0, 2)).toEqual([cut[0]!.length, cut[1]!.length]);
+    // `MEMORY_HOLD_MAX_CHANGES / 2` and `MEMORY_HOLD_MAX_BYTES / 2` are half of each bound: a page that only changes the values
+    // of the keys it holds keeps its keys in the pending map and, behind one cut, the rest of that cut in the queue, so it
+    // stays at or under half of the entries bound and of the content bound.
+    expect(maxChanges).toBeLessThanOrEqual(MEMORY_HOLD_MAX_CHANGES / 2);
+    expect(maxBytes).toBeLessThanOrEqual(MEMORY_HOLD_MAX_BYTES / 2);
+    // What it did hold at most: the page's 1 000 entries in the pending map and the part queued behind the cut, no more.
+    const perEntry = pageMemoryUtf8Bytes(keyOf(0)) + pageMemoryUtf8Bytes(valueA);
+    expect(maxChanges).toBe(KEYS + cut[1]!.length);
+    expect(maxBytes).toBe((KEYS + cut[1]!.length) * perEntry);
+  }, 120_000);
 });
 
 describe('pure', () => {

@@ -6,8 +6,8 @@
 // has now seen of each key, the word the bar shows, whether anything is unsaved on leave, how long a retry waits, the id's
 // spelling); this file feeds each the facts it measured and acts on the answer. The hold (the pending map and the queued
 // parts, outside the one batch in flight) is bounded by that verdict over three running tallies (entries, content bytes, and
-// the bytes of the save numbers held): a save it refuses is answered `too-fast` by its own number, the bar hears it once a
-// mount, and the saves already held still land. A save costs the console's thread the same however many numbers are held: it
+// the bytes of the save numbers held): a save it refuses is answered `too-fast` by its own number, the bar hears `too-fast`
+// once a mount, and the saves already held still land. A save costs the console's thread the same however many numbers are held: it
 // sets one entry in a map this file keeps, and the entry's numbers are a list that shares its tail. A settle is one message
 // to the worker, which tells each number on its own thread. The page's
 // messages never come here: the worker (`memoryPortWorker.ts`) stands on the port's far side and tells this thread only the
@@ -184,15 +184,16 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
         hold = verdict.hold;
         return;
       }
-      // The hold is full: answer this save by its own number. The bar hears the word once a mount, whichever side refuses first.
+      // The hold is full: answer this save by its own number. The bar hears `too-fast` once a mount, whichever side refuses first.
       tell([{ ns: [msg.n], answer: { ok: false, why: 'too-fast' } }]);
       if (firstNote(noted, 'too-fast')) {
         noted.add('too-fast');
         bar({ kind: 'refused', why: 'too-fast' });
       }
     } else if (msg.t === 'note') {
-      // The bar hears each word once a mount, whichever side refuses first: the worker's note and the hold's refusal ask the same
-      // first-note check, so a word the hold has said is not said again here.
+      // A word the worker refused a save with itself reaches the bar once a mount: the worker's note and the hold's refusal ask
+      // the same first-note set, so `too-fast` is heard once whichever side refuses first. Words outside this set, `not-accepted`
+      // for a refused batch and the server's words after an answer, reach the bar each time.
       if (firstNote(noted, msg.why)) {
         noted.add(msg.why);
         bar({ kind: 'refused', why: msg.why });

@@ -241,18 +241,26 @@ export function numbersOf(ns: SaveNumbers): number[] {
 
 // ===== The hold the port owner keeps (design §4.2 "Rate"; deviation D-9466) =====
 
-/** The most changes the port owner holds outside the one batch in flight, in its pending map and its queued parts together:
- *  held ENTRIES, one for each held key, so a key saved again, or removed, adds none. The figure is twice the batch cap. A page
- *  that changes keys it already holds, under the same names, never meets it however long a write is out. A page that makes
- *  newly named keys while a write is out is taken until this many keys are held; then each save that would add a key is
- *  refused `too-fast` by its own number until the hold drains, while a save or a removal onto a held key is still taken. The
- *  heaviest page the helper allows (each flush removes its 1 000 keys and sets 1 000 new names) meets it within a few flushes
- *  of one slow write; any fixed figure refuses such a page at some moment (D-9466). */
+/** The most ENTRIES the port owner holds outside the one batch in flight, in its pending map and its queued parts together. The
+ *  figure is twice the batch cap. What the hold counts: one entry, with its key's bytes, for each name saved or removed since
+ *  the pending map was last cut, and one more for each name standing in a queued part; a set adds its value's JSON text. A key
+ *  the pending map holds, saved again or removed, adds no entry; a key standing in a queued part that is saved or removed again
+ *  is two entries (the verdict sees the pending map's entry only). A page that only changes the values of keys it holds stays
+ *  at or under half of this bound and of the content bound however long a write is out: the pending map holds at most its
+ *  1 000 keys and one page limit, and the queued parts, the rest of one cut (`tickStep` sends them before it cuts again), at
+ *  most the same. Within the page limit no part is queued for it at all (one page of content is at most about 570 000 bytes
+ *  of body, each content byte at most two), so it holds at most a quarter of each. A page that removes keys and makes others, with fresh names or names that come round again from a pool,
+ *  adds an entry and the key text of every name it passes through until those land: it is taken until this many entries or
+ *  the content bound is held, whichever comes first (with long names the content bound), then each save that would add an
+ *  entry is refused `too-fast` by its own number until the hold drains. The heaviest such page the helper allows with short
+ *  names (each flush removes its 1 000 keys and sets 1 000 new names) meets this bound within a few flushes of one slow
+ *  write; any fixed figure refuses rotation at some moment (D-9466). */
 export const MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES;
 
 /** The most content bytes the port owner holds there, counting each held entry's key and, for a set, its value's JSON text, both
- *  in UTF-8. The figure is four page limits. It has the keys bound's edge: a removal of a newly named key keeps its key's bytes
- *  in the hold. */
+ *  in UTF-8. The figure is four page limits. Its edge is a removal of any key the pending map does not hold, an old name
+ *  standing in a queued part included: the removal keeps that key's bytes in the hold. A page that swaps the keys it holds
+ *  through long names meets this bound before the entries bound (D-9466). */
 export const MEMORY_HOLD_MAX_BYTES = 4 * PAGE_MEMORY_MAX_PAGE_BYTES;
 
 /** The most bytes of save numbers the port owner holds there, each number counted as the bytes of its own decimal text. It is
@@ -483,8 +491,9 @@ export function refusalRows(part: readonly PendingSave[], why: PageMemoryWhy): r
 }
 
 /** The revision the console has seen of each key after an answer: a landed set takes its row's revision, a landed removal
- *  forgets its key (the key is now absent, and `changesOf` reads an absent key as 0, so the map holds only keys the server
- *  holds), and a refused key keeps its old value. A results array of another length leaves it unchanged. Answers a new map. */
+ *  forgets its key (the key is now absent, and `changesOf` reads an absent key as 0), and a refused key keeps its old value.
+ *  So the map holds the keys this visit saw land and has not itself removed: for a console that is the page's only writer,
+ *  no more than the keys the server holds; a key another writer removed stays in it (D-9466). A results array of another length leaves it unchanged. Answers a new map. */
 export function seenAfter(seen: ReadonlyMap<string, number>, part: readonly PendingSave[], answer: PageMemoryAnswer): Map<string, number> {
   const next = new Map(seen);
   if (answer.results.length !== part.length) return next;
