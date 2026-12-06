@@ -749,9 +749,12 @@ const BUILD_JOB_KEYS = ['outputs', 'permissions', 'runs-on', 'steps', 'timeout-m
  *  the pins name the majors #364 moved to). */
 const PUBLISH_USES_PINNED = [
   'actions/checkout@v7',
-  'actions/download-artifact@v8', 'actions/download-artifact@v8',
+  'actions/download-artifact@v8', 'actions/download-artifact@v8', 'actions/download-artifact@v8', 'actions/download-artifact@v8',
   'actions/attest-build-provenance@v4', 'actions/attest-build-provenance@v4',
 ];
+/** The bundle legs' platforms, in the order publish downloads them: one
+ *  download by exact name `bundle-<platform>` into `bundles-in/<platform>`. */
+const BUNDLE_PLATFORMS = ['darwin-arm64', 'linux-amd64', 'linux-arm64'];
 /** The two values the publish steps are handed (D-6729). */
 const GH_TOKEN_VALUE = '${{ github.token }}';
 const BUNDLE_PATH_VALUE = '${{ steps.attest.outputs.bundle-path }}';
@@ -761,13 +764,13 @@ function splitRows(file: string, shape: SplitShape): void {
   const src = (): string => readFileSync(join(REPO, '.github', 'workflows', file), 'utf8');
   const jobs = (): WorkflowJob[] => workflowJobs(src());
 
-  it(`W26-Y1: ${file}: the build job holds contents: read and nothing else; build has 30 minutes, publish 10`, () => {
+  it(`W26-Y1: ${file}: the build job holds contents: read and nothing else; build has 30 minutes, publish 30 (three bundle downloads, two attests, the upload of about 200 MB)`, () => {
     expect(src(), 'the four-space build permission block, nothing after it')
       .toMatch(/^    permissions:\n      contents: read(?!\n      [a-z-]+:)$/m);
     expect(jobNamed(jobs(), 'build').permissions).toEqual({ contents: 'read' });
     const raw = parse(src()) as { jobs: Record<string, Record<string, unknown>> };
     expect(raw.jobs.build?.['timeout-minutes']).toBe(30);
-    expect(raw.jobs.publish?.['timeout-minutes']).toBe(10);
+    expect(raw.jobs.publish?.['timeout-minutes']).toBe(30);
   });
 
   it(`W26-Y2: ${file}: each job's one checkout takes exactly its with: keys`, () => {
@@ -787,12 +790,15 @@ function splitRows(file: string, shape: SplitShape): void {
       'retention-days': 7,
       'compression-level': 0,
     });
-    // Two downloads in publish since the bundles: the tarball's hand-over
-    // first, then every bundle leg's artifact into a directory of its own.
+    // Four downloads in publish since the bundles: the tarball's hand-over
+    // first, then one download by exact name for each bundle leg, each into a
+    // directory of its own. Never a `pattern` with `merge-multiple` (F6): that
+    // merges a duplicate artifact onto the first before `verify --bundles`
+    // sees it.
     const downloads = stepUsing(jobNamed(js, 'publish'), 'actions/download-artifact');
     expect(downloads.map((d) => d.with)).toEqual([
       { name: shape.downloadName, path: '${{ runner.temp }}/release-in' },
-      { pattern: 'bundle-*', 'merge-multiple': true, path: '${{ runner.temp }}/bundles-in' },
+      ...BUNDLE_PLATFORMS.map((p) => ({ name: `bundle-${p}`, path: `\${{ runner.temp }}/bundles-in/${p}` })),
     ]);
   });
 
@@ -824,7 +830,7 @@ function splitRows(file: string, shape: SplitShape): void {
 
   // D-6729 (F13): each publish action at its version, read from the parsed
   // step, so a SHA, a minor pin or a moved major is a red here.
-  it(`W26-Y8: ${file}: the publish job uses exactly checkout@v7, download-artifact@v8 twice and attest-build-provenance@v4 twice, in that order`, () => {
+  it(`W26-Y8: ${file}: the publish job uses exactly checkout@v7, download-artifact@v8 four times and attest-build-provenance@v4 twice, in that order`, () => {
     expect(jobNamed(jobs(), 'publish').steps.flatMap((s) => (s.uses === null ? [] : [s.uses]))).toEqual(PUBLISH_USES_PINNED);
   });
 
@@ -836,7 +842,7 @@ function splitRows(file: string, shape: SplitShape): void {
   });
 }
 
-// ── the bundle job and the publish job's bundle arm (effortless install, wave 4, design §6) ──
+// ── the bundle job and the publish job's bundle arm (effortless install, wave 4; design 2026-12-05 §2.3, Platform bundles, and the wave-4 plan) ──
 /** The three bundle legs, in the design's order: Go names, and the runner each
  *  is built on (a bundle is built on the platform it runs on: node-pty is a
  *  native module). */
@@ -966,9 +972,23 @@ function bundleRows(file: string, shape: BundleShape): void {
     expect(JSON.stringify(rawJobs().bundle)).not.toMatch(/secrets|github\.token|GH_TOKEN|id-token|attestations/);
   });
 
-  it(`W4-B5: ${file}: publish takes every bundle artifact, verifies the bundles before compose, and attests the tarball and then the assets, both after compose`, () => {
+  it(`W4-B5: ${file}: publish takes each bundle artifact by exact name, verifies the bundles before compose, and attests the tarball and then the assets, both after compose`, () => {
     const p = jobNamed(jobs(), 'publish');
-    const dl = stepWhere(p, (s) => s.uses === 'actions/download-artifact@v8' && s.with.pattern !== undefined, 'bundles download');
+    // One download per matrix platform, by the exact name the bundle job's
+    // upload gives it (`bundle-<platform>`, W4-B3), into bundles-in/<platform>.
+    expect(BUNDLE_PLATFORMS, 'the downloads cover exactly the matrix platforms').toEqual(BUNDLE_MATRIX.map((m) => m.platform).sort());
+    const dls = BUNDLE_PLATFORMS.map((plat) => stepWhere(
+      p,
+      (s) => s.uses === 'actions/download-artifact@v8' && s.with.name === `bundle-${plat}` && s.with.path === `\${{ runner.temp }}/bundles-in/${plat}`,
+      `bundle-${plat} download`,
+    ));
+    for (const s of p.steps) {
+      if (s.uses !== null && s.uses.startsWith('actions/download-artifact')) {
+        expect(Object.keys(s.with).sort(), 'a download carries a name and a path, never a pattern or merge-multiple').toEqual(['name', 'path']);
+      }
+    }
+    const dl = dls[dls.length - 1]!;
+    expect(dls, 'the three downloads run in platform order, together').toEqual([dl - 2, dl - 1, dl]);
     const check = stepWhere(p, (s) => s.run?.trim() === VERIFY_BUNDLES, 'verify --bundles');
     const compose = stepWhere(p, (s) => s.run?.trim() === COMPOSE, 'compose');
     const attest = stepWhere(p, (s) => s.id === 'attest', 'attest');
@@ -1020,7 +1040,7 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
     expect(src, 'the YAML must not invoke a compiler').not.toMatch(/\btsc\b|\bvite\b/);
   });
 
-  it('attests the tarball after the build and before the publish, names the bundle, publishes a PRERELEASE with all three (design 2026-09-20 §4; D-3118)', () => {
+  it('attests the tarball after the build and before the publish, names the bundle, publishes a PRERELEASE with the eleven assets (design 2026-09-20 §4; D-3118)', () => {
     const src = wf();
     expectAttestingWorkflow(src, 'release.yml', '${{ github.ref_name }}');
     // The attest step here carries no `if:` — release.yml's HEAD is always
@@ -1056,6 +1076,7 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
       at(/^      - uses: actions\/attest-build-provenance@v4$/m),
       at(/^      - name: Name the provenance bundles$/m),
       at(/^        run: \|\n          node deploy\/release-notes\.mjs /m),
+      at(/^        run: bash deploy\/release-artifact\.sh check /m),
       at(/^        run: gh release create /m),
     ];
     expect(order.every((i) => i > -1), `every step is present: ${order.join(',')}`).toBe(true);
@@ -1112,6 +1133,24 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
     expect(assets, 'the assets\' copy').toBeGreaterThan(tarball);
     expect(run).toContain('for asset in "ccrc-$GITHUB_REF_NAME-darwin-arm64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-amd64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-arm64.tar.gz" install.sh; do');
     expect(run, 'each asset is present before its bundle copy').toContain('[ -f "release-out/$asset" ]');
+  });
+
+  // F10 (review 5136): the hand-cut workflow has no `release-main.sh publish`
+  // to re-check the five assets against SHA256SUMS, so its publish job runs the
+  // same verb itself. It sits after the provenance bundles are named (the last
+  // step that writes into release-out/) and immediately before the upload.
+  it('W4-F1: the final SHA256SUMS check is one step, exactly its line, after naming and immediately before the publish', () => {
+    const p = jobNamed(workflowJobs(wf()), 'publish');
+    const CHECK_LINE = 'bash deploy/release-artifact.sh check --tag "$GITHUB_REF_NAME" --dir release-out';
+    const checks = p.steps.map((s, i) => [s, i] as const).filter(([s]) => (s.run ?? '').trim() === CHECK_LINE);
+    expect(checks.map(([, i]) => i), 'exactly one step runs the final check').toHaveLength(1);
+    const at = checks[0]![1];
+    expect(asWritten(p.steps[at]!)).toEqual({ name: 'Check the release assets against SHA256SUMS', run: CHECK_LINE });
+    const named = p.steps.findIndex((s) => s.name === 'Name the provenance bundles');
+    const publish = p.steps.findIndex((s) => s.name === 'Publish the GitHub Release');
+    expect(named, 'the naming step').toBeGreaterThan(-1);
+    expect(at, 'after the bundles are named').toBeGreaterThan(named);
+    expect(publish, 'immediately before the publish: no step between them').toBe(at + 1);
   });
 
   // D-6729 (review 871's F16): the trigger, parsed, exactly; the text row

@@ -46,6 +46,11 @@ const VERIFY_BUNDLES_MAIN = 'bash deploy/release-artifact.sh verify --bundles --
 const COMPOSE_MAIN = 'bash deploy/release-artifact.sh compose --tag "$CCRC_BUILD_TAG" --dir release-out';
 const VERIFY_BUNDLES = 'bash deploy/release-artifact.sh verify --bundles --tag "$GITHUB_REF_NAME" --in "$RUNNER_TEMP/bundles-in" --out release-out';
 const COMPOSE = 'bash deploy/release-artifact.sh compose --tag "$GITHUB_REF_NAME" --dir release-out';
+/** release.yml's last look before the upload: SHA256SUMS is the five composed
+ *  lines and each of the five assets hashes to its line, after the attests and
+ *  the naming. It names a file and a tag and opens no tarball. release-main's
+ *  publish arm makes the same check inside `release-main.sh publish`. */
+const CHECK_FINAL = 'bash deploy/release-artifact.sh check --tag "$GITHUB_REF_NAME" --dir release-out';
 /** release.yml's three moved step bodies (D-3127, D-5548), byte for byte; the
  *  naming step now also names the second attest's bundle for each asset. */
 const NAME_BUNDLE = [
@@ -82,10 +87,10 @@ const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> 
       uses: PUBLISH_USES,
       // "Name the provenance bundle" (D-3127), "Write the release notes"
       // (D-5548) and "Publish the GitHub Release", moved unchanged.
-      runs: [VERIFY, VERIFY_BUNDLES, COMPOSE, NAME_BUNDLE, WRITE_NOTES, GH_PUBLISH],
+      runs: [VERIFY, VERIFY_BUNDLES, COMPOSE, NAME_BUNDLE, WRITE_NOTES, CHECK_FINAL, GH_PUBLISH],
       needsIn: ['env.CCRC_BUILD_DIGEST'],
       env: {
-        [VERIFY]: ['CCRC_BUILD_DIGEST'], [VERIFY_BUNDLES]: [], [COMPOSE]: [],
+        [VERIFY]: ['CCRC_BUILD_DIGEST'], [VERIFY_BUNDLES]: [], [COMPOSE]: [], [CHECK_FINAL]: [],
         [NAME_BUNDLE]: ['CCRC_BUNDLE_PATH', 'CCRC_ASSETS_BUNDLE_PATH'], [WRITE_NOTES]: [], [GH_PUBLISH]: ['GH_TOKEN'],
       },
       if: {},
@@ -106,22 +111,27 @@ const FILES = Object.keys(ALLOW);
 
 /** What the shared checker says of the bundle arm, exactly, because it has no
  *  row for it yet (workflowJobs.ts is a shared file; extending it is its own
- *  change): the bundle job's matrix runner and strategy, and the second
- *  download's `pattern`, `merge-multiple` and `bundles-in`. Nothing else may
- *  appear: a `github-token` on that download, a ref on a checkout or a second
+ *  change): the bundle job's matrix runner and strategy (it knows one runner,
+ *  ubuntu-24.04, and forbids `strategy` on a build job), and the three bundle
+ *  downloads' directories (it pins every download to `release-in`, and each
+ *  bundle download is by exact name into its own directory under `bundles-in`).
+ *  The downloads' keys are in its set: since they are by exact `name:`, none
+ *  carries a `pattern` or `merge-multiple` finding any more. Nothing else may
+ *  appear: a `github-token` on a download, a ref on a checkout or a second
  *  strategy key is a new finding and so a red. */
 const BUNDLE_ARM_FINDINGS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(['release-main.yml', 'release.yml'].map((f) => [f, [
   'job bundle runs on ${{ matrix.runner }}, not ubuntu-24.04',
   'job bundle runs the install or the build and carries the job key strategy',
-  'job publish gives actions/download-artifact the with: key pattern, outside its set',
-  'job publish gives actions/download-artifact the with: key merge-multiple, outside its set',
-  'job publish gives actions/download-artifact no with: key name, which its set requires',
-  "job publish downloads the build's artifact into ${{ runner.temp }}/bundles-in, not exactly ${{ runner.temp }}/release-in",
+  "job publish downloads the build's artifact into ${{ runner.temp }}/bundles-in/darwin-arm64, not exactly ${{ runner.temp }}/release-in",
+  "job publish downloads the build's artifact into ${{ runner.temp }}/bundles-in/linux-amd64, not exactly ${{ runner.temp }}/release-in",
+  "job publish downloads the build's artifact into ${{ runner.temp }}/bundles-in/linux-arm64, not exactly ${{ runner.temp }}/release-in",
 ]]));
 
 /** Tools that open an archive, and tools that read bytes: neither may run in
  *  the publish job against a bundle. Its scripts see file names and digests
- *  only; the bundles are opaque there (design §3). */
+ *  only; the bundles are opaque there (design §2.3, Platform bundles: each is
+ *  checksummed and attested like the tarball, and nothing on the release side
+ *  needs to open one; the wave-4 plan, Step 3, names the guard). */
 const OPENERS = /(?<![\w./-])(tar|bsdtar|gtar|gzip|gunzip|zcat|unzip|7z|xz|unxz|cpio)(?![\w-])/;
 const READERS = /(?<![\w./-])(cat|head|tail|less|more|strings|xxd|od|hexdump|file|grep|zgrep|sed|awk)(?![\w-])[^\n]*(ccrc-|bundles-in)/;
 
@@ -171,9 +181,9 @@ describe('the release workflows hold the job boundary (D-6647, D-6648, D-6655)',
     const findings = boundaryFindings(read(name), ALLOW[name]!, readCalled);
     // The two release workflows carry the bundle arm, whose shape the shared
     // checker (workflowJobs.ts) does not yet know: a matrix runner and
-    // `strategy` on the bundle job, and the bundles' download keyed by
-    // `pattern` into a directory of its own. Those are named here, exactly: any
-    // other finding, one fewer, or a repeat, is a red.
+    // `strategy` on the bundle job, and the three bundle downloads, each by
+    // exact name into a directory of its own under bundles-in. Those are named
+    // here, exactly: any other finding, one fewer, or a repeat, is a red.
     expect([...findings].sort()).toEqual([...(BUNDLE_ARM_FINDINGS[name] ?? [])].sort());
   });
 
@@ -572,8 +582,8 @@ describe('W26-G4: the guard sees each planted breach', () => {
 
   // D-6729 (F17): the review's two plants, in the landed files themselves.
   it.each([
-    ['release.yml', '      - name: Name the provenance bundles\n', 9],
-    ['release-main.yml', '      - name: Push the tag and publish the prerelease\n', 9],
+    ['release.yml', '      - name: Name the provenance bundles\n', 11],
+    ['release-main.yml', '      - name: Push the tag and publish the prerelease\n', 11],
   ] as const)('%s: if: always() on a publish step is refused', (file, at, n) => {
     const src = read(file);
     expect(src.split(at).length - 1, `${file}: the anchor is there once`).toBe(1);

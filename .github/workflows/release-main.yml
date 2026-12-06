@@ -302,8 +302,11 @@ jobs:
     needs: [build, bundle]
     if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    # 10: it downloads, checks, attests and publishes; it builds nothing.
-    timeout-minutes: 10
+    # 30: it compiles nothing, but it downloads three bundles of about 64 MB
+    # and the tarball, hashes all of them, makes two attestations and uploads
+    # about 200 MB to the release. 10 minutes could cut a slow upload off
+    # part-way, which leaves a tag with a half-made release.
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -346,17 +349,32 @@ jobs:
           CCRC_BUILD_DIGEST: ${{ needs.build.outputs.digest }}
         run: bash deploy/release-main.sh receive --in "$RUNNER_TEMP/release-in" --tag "$CCRC_BUILD_TAG" --digest "$CCRC_BUILD_DIGEST" --out release-out
 
-      # The three bundles, one artifact a bundle leg, into a directory of their
-      # own beside release-in (same extractor reasoning as above). `verify
-      # --bundles` then requires exactly the nine expected names, checks each
-      # bundle against the digest its leg recorded and that the .sha256 agrees,
-      # and only then copies the three bundles into release-out/. It never
-      # opens a bundle: names and digests only.
+      # The three bundles, one download a platform, each by its exact artifact
+      # name into a directory of its own under bundles-in (same extractor
+      # reasoning as above: the zip is confined under its path, a raw blob
+      # lands as one file there, and the digest check proves the transfer, not
+      # the build). Never `pattern: bundle-*` with `merge-multiple`: that
+      # collapses a second artifact carrying the same names onto the first
+      # before `verify --bundles` looks, so an extra or duplicate artifact
+      # could not fail it. With one directory a platform, `verify --bundles`
+      # requires exactly that leg's three files in each and nothing else,
+      # checks each bundle against the digest its leg recorded and that the
+      # .sha256 agrees, and only then copies the three bundles into
+      # release-out/. It never opens a bundle: names and digests only.
       - uses: actions/download-artifact@v8
         with:
-          pattern: bundle-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/bundles-in
+          name: bundle-darwin-arm64
+          path: ${{ runner.temp }}/bundles-in/darwin-arm64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-amd64
+          path: ${{ runner.temp }}/bundles-in/linux-amd64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-arm64
+          path: ${{ runner.temp }}/bundles-in/linux-arm64
 
       - name: Check the bundles against their recorded digests
         env:
@@ -399,6 +417,8 @@ jobs:
 
       # Arm 4: copies both bundles to their release names, pushes the tag,
       # publishes every asset as a prerelease, deletes the tag on failure.
+      # It runs the final SHA256SUMS check itself (`release-artifact.sh
+      # check`) before the upload, so this workflow has no step for it.
       - name: Push the tag and publish the prerelease
         env:
           GH_TOKEN: ${{ github.token }}

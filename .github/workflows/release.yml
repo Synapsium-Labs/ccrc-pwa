@@ -204,8 +204,11 @@ jobs:
   publish:
     needs: [build, bundle]
     runs-on: ubuntu-24.04
-    # 10: it downloads, checks, attests and publishes; it builds nothing.
-    timeout-minutes: 10
+    # 30: it compiles nothing, but it downloads three bundles of about 64 MB
+    # and the tarball, hashes all of them, makes two attestations and uploads
+    # about 200 MB to the release. 10 minutes could cut a slow upload off
+    # part-way, which leaves a tag with a half-made release.
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -244,17 +247,32 @@ jobs:
           CCRC_BUILD_DIGEST: ${{ needs.build.outputs.digest }}
         run: bash deploy/release-artifact.sh verify --tag "$GITHUB_REF_NAME" --digest "$CCRC_BUILD_DIGEST" --in "$RUNNER_TEMP/release-in" --out release-out
 
-      # The three bundles, one artifact a bundle leg, into a directory of their
-      # own beside release-in (same extractor reasoning as above). `verify
-      # --bundles` then requires exactly the nine expected names, checks each
-      # bundle against the digest its leg recorded and that the .sha256 agrees,
-      # and only then copies the three bundles into release-out/. It never
-      # opens a bundle: names and digests only.
+      # The three bundles, one download a platform, each by its exact artifact
+      # name into a directory of its own under bundles-in (same extractor
+      # reasoning as above: the zip is confined under its path, a raw blob
+      # lands as one file there, and the digest check proves the transfer, not
+      # the build). Never `pattern: bundle-*` with `merge-multiple`: that
+      # collapses a second artifact carrying the same names onto the first
+      # before `verify --bundles` looks, so an extra or duplicate artifact
+      # could not fail it. With one directory a platform, `verify --bundles`
+      # requires exactly that leg's three files in each and nothing else,
+      # checks each bundle against the digest its leg recorded and that the
+      # .sha256 agrees, and only then copies the three bundles into
+      # release-out/. It never opens a bundle: names and digests only.
       - uses: actions/download-artifact@v8
         with:
-          pattern: bundle-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/bundles-in
+          name: bundle-darwin-arm64
+          path: ${{ runner.temp }}/bundles-in/darwin-arm64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-amd64
+          path: ${{ runner.temp }}/bundles-in/linux-amd64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle-linux-arm64
+          path: ${{ runner.temp }}/bundles-in/linux-arm64
 
       - name: Check the bundles against their recorded digests
         run: bash deploy/release-artifact.sh verify --bundles --tag "$GITHUB_REF_NAME" --in "$RUNNER_TEMP/bundles-in" --out release-out
@@ -326,8 +344,20 @@ jobs:
         run: |
           node deploy/release-notes.mjs --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-notes.txt" || { echo "::warning::release.yml: could not write the release notes for $GITHUB_REF_NAME; publishing with an empty body"; : > "$RUNNER_TEMP/release-notes.txt"; }
 
-      # All three artifacts ride the glob. --verify-tag: the release is cut
-      # only for a tag that exists on the remote. --prerelease: born on dev.
+      # The last look before the upload, which `compose` alone does not give:
+      # SHA256SUMS is the five composed lines and each of the five assets,
+      # the tarball included, hashes to its line, after both attests and the
+      # naming. release-main.sh's publish makes the same check itself. It
+      # never opens a tarball.
+      - name: Check the release assets against SHA256SUMS
+        run: bash deploy/release-artifact.sh check --tag "$GITHUB_REF_NAME" --dir release-out
+
+      # The eleven assets ride the glob: the platform-free tarball, SHA256SUMS,
+      # the three platform bundles and install.sh, and the five provenance
+      # bundles named for the tarball, the three bundles and install.sh
+      # (design 2026-12-05 §2.3, Platform bundles). --verify-tag: the release
+      # is cut only for a tag that exists on the remote. --prerelease: born on
+      # dev.
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
