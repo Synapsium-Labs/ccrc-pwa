@@ -359,6 +359,12 @@ const runsWorktreePrune = (t: string): boolean => {
 const ACCOUNT_OP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
 const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
+ *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's account arm refuses the same way
+ *  (`SETUPRUN`). A read of the script is not a run. */
+const SETUP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
+  + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:bash|sh|dash|zsh|ksh)\s+(?:-\S*\s+){0,8})?(?:\S*/)?ccrc-setup(?![\w.-])`);
+const runsSetupScript = (t: string): boolean => /ccrc-setup/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => SETUP_RUN.test(s));
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
@@ -376,6 +382,7 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
   }),
   { why: 'git worktree prune', test: runsWorktreePrune },
   { why: 'a direct run of the account verb script', test: runsAccountOp },
+  { why: 'a direct run of the setup script', test: runsSetupScript },
   ...[
     { why: 'tmux', re: new RegExp(`${WB}tmux(?=$|[\\s;&|)'"])`) },
     { why: 'a registry path', re: /\/\.(?:cc-sessions|cc-limits|ccrc)(?![\w.-])/ },
@@ -388,6 +395,9 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
     ...ACCOUNT_DENY_SUBS.map((v) => ({
       why: `ccrc account ${v}`, re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*account\\s+(?:-\\S+\\s+)*${reEsc(v)}(?![\\w-])`),
     })),
+    // Effortless install wave 9: the terminal finish signs Claude and GitHub in and sets the git identity, so it is the
+    // operator's, forbidden on every session's prompt like the account verbs; the hook's `fmatch` and `xmatch` hold the twin.
+    { why: 'ccrc setup', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*setup(?![\\w-])`) },
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
     { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },

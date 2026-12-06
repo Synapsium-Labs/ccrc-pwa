@@ -212,6 +212,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   CCRC_ARTIFACT_ORIGIN: 'the exposure file\'s artifact origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_CONTENT_ORIGIN: 'the exposure file\'s artifact content origin, written by `ccrc expose artifacts`',
   CCRC_ARTIFACT_PORT: 'the exposure file\'s artifact listener port, written by `ccrc expose artifacts`',
+  CCRC_PROJECTS_ROOT: 'the server\'s projects root, from ccrc.env: `_inst_dirs` creates it and `ccrc setup` lists projects under it (effortless install wave 9)',
 };
 
 /** The bodies that may hand `_box_env_value`, `_box_unit_env` or `_box_unit_env_shell` a key in a variable. */

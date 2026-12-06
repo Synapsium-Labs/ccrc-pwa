@@ -99,7 +99,7 @@ describe('the deny files name every command by both its names', () => {
       const ccdTwins = twin(rules, CCD, OVD);
       const ccrcTwins = twin(rules, CCRC, OVERLORD);
       expect(ccdTwins.length).toBe(FORBIDDEN_CCD_VERBS.length + 2);   // the SAFETY verbs, ws-add and kit-run (Kit W3 PR B)
-      expect(ccrcTwins).toEqual([`Bash(${OVERLORD} update:*)`, `Bash(${OVERLORD} rollback:*)`, `Bash(${OVERLORD} rollout:*)`]);
+      expect(ccrcTwins).toEqual([`Bash(${OVERLORD} update:*)`, `Bash(${OVERLORD} rollback:*)`, `Bash(${OVERLORD} rollout:*)`, `Bash(${OVERLORD} setup:*)`]);
       for (const r of [...ccdTwins, ...ccrcTwins]) expect(rules, r).toContain(r);
     }
   });

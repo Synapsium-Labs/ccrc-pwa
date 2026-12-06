@@ -5900,7 +5900,7 @@ fi
 # `ccrc doctor`'s `jq_regex` check names that box.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
-# (`ccrc account <ACCTV>` in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
+# (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
 # `ccd-account-auth` program, never a file merely named like it), read as written and as bash runs it (`norm`), and
 # `apmatch`: a Bash call naming a secret or scratch path (`~/.cc-secrets`, `~/.ccrc/auth-scratch`,
 # `~/.ccrc/codex/<x>/runtime.env`, `~/.ccrc/agent.env`, D-7675's Linear slot store `~/.ccrc/linear/` and legacy key
@@ -5999,7 +5999,8 @@ fi
 # a command word followed by a space, so jq's `split(` is no writer). Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
-# segment's program, bare or after a runtime, by any path; a read of it passes), and a
+# segment's program, bare or after a runtime, by any path; a read of it passes), a direct run of `ccd/ccrc-setup`
+# (`SETUPRUN`, the same shape after a shell, effortless install wave 9, D-9454), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
 # `printenv TMUX` pass); and `acctpath` for Read, Grep, Glob and the edit tools. A child's `deny` mode answers the same
 # category beside its own. `class` mode gains only the verb rows (the classifier's `FORBIDDEN_PATTERNS` hold the same).
@@ -6086,6 +6087,7 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "setup" + NW)) | "account\tccrc setup"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
@@ -6189,6 +6191,7 @@ def xmatch:
   (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (select(test(EXPV + "approvals" + NW)) | "surface\tthe approval surface"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "setup" + NW)) | "account\tccrc setup"),
   (select(test(WB + "(?:ccd|ovd)" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
 def QZV: "record", "confirm", "status";
 def QZP: "(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
@@ -6316,6 +6319,7 @@ def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if (
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
+def SETUPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
@@ -6402,6 +6406,7 @@ def apmatch:
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
+  (select(test("ccrc-setup") and any(split(SEG; null)[]; test(SETUPRUN))) | "account\ta direct run of the setup script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
 def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
@@ -6483,7 +6488,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     # symbolic-link rows.
     [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
        || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" == *grep* || "$apf" == *rg* || "${tool:-}" == Grep || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
-    [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
+    [[ -n "$apf_cs" || "$apf" == *account* || ( "$apf" == *setup* && ( "$apf" == *ccrc* || "$apf" == *overlord* ) ) || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
        || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "${apf,,}" == *launchcred* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" == *gateway[[:space:]tn\\]* || "$apf" =~ $APF_ENV_RE ]] || apf=""

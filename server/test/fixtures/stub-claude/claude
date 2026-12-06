@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# A stub `claude` for the `ccrc setup` tests (effortless install wave 9). It never talks to a network.
+#   --version                 prints the upstream's version line.
+#   auth status --json        prints {"loggedIn":true|false} from the marker $CLAUDE_CONFIG_DIR/stub-logged-in.
+#   auth login ...            prints a stub URL, reads ONE line from /dev/tty, and writes the marker unless the line is
+#                             "fail" (a sign-in that did not take). Without a terminal it exits 1, as the real one does.
+#   anything else             prints a banner and sleeps, so a pane running it stays alive.
+# Every call is appended to $HOME/claude-calls as one line: the argv, then `oauth=set|unset`, then `dir=<CLAUDE_CONFIG_DIR>`.
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+oauth=unset; [ -n "${CLAUDE_CODE_OAUTH_TOKEN+x}" ] && oauth=set
+printf '%s | oauth=%s | dir=%s\n' "$*" "$oauth" "$cfg" >> "$HOME/claude-calls"
+case "$1 $2" in
+  "--version "*) echo "2.0.0 (Claude Code)"; exit 0 ;;
+  "auth status")
+    if [ -f "$cfg/stub-logged-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+    exit 0 ;;
+  "auth login")
+    echo "Open this URL to sign in: https://claude.example.invalid/stub-login"
+    line=""
+    { IFS= read -r line < /dev/tty; } 2>/dev/null || { echo "stub claude: no terminal to read the code from" >&2; exit 1; }
+    if [ "$line" = fail ]; then echo "stub claude: sign-in failed" >&2; exit 1; fi
+    mkdir -p "$cfg" && : > "$cfg/stub-logged-in"
+    echo "Signed in."
+    exit 0 ;;
+esac
+[ "$1" = "--version" ] && { echo "2.0.0 (Claude Code)"; exit 0; }
+echo "stub claude 2.0.0: a session banner"
+exec sleep 3600
