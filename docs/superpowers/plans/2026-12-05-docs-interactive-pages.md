@@ -1684,7 +1684,8 @@ Each row is measured red and restored from a saved copy, with the failing count 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
 defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
-review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-9464.
+review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-9464 and, in its first review round,
+D-9466.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1802,7 +1803,10 @@ review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-94
   takes the count of ports a message carried; and the wire gains `saveVerdict` (the console's own per-key answer to a
   key the key rule refuses, a value that is not JSON or is too deep, `not-accepted`, and one over the value limit,
   `value-too-large`, never batched; the coordinator's ruling of 2026-12-06), `seenAfter`, `tickStep`, `firstNote`,
-  `batchIdOf`, `KeepOpening` and `ConsoleOp`. Every limit is read from `shared/pageMemory.ts`.
+  `batchIdOf`, `KeepOpening` and `ConsoleOp`. Every limit of the design is read from `shared/pageMemory.ts`; the wire
+  defines bounds of its own, which no design limit names: `SAVE_NUMBER_LIMIT`, the parse's bound on a save's number
+  (2^31, so a number stays a small integer), and the hold's three bounds of D-9466, each derived from the shared
+  constants.
 - **D-9463** (M2a, wave 109) — Task M2a.2's `MemoryPortDeps`, `{write: typeof writePageMemory, now, random, spawn: () =>
   Worker}`. Instead: `{write, random, spawn: () => MemoryPortWorker}`, with no `now`: nothing on the main thread reads a
   clock (the worker keeps its own for the rate span, and the timers are the platform's), and `MemoryPortWorker` is the
@@ -1819,3 +1823,30 @@ review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-94
   own scripts can read it. The browser row is replaced by T9's rows: the reload, a self-built document with a wrong nonce
   (nothing lands), one carrying the page's own nonce (whatever lands names the mounted page only), an outside address
   (no outside document holds the port) and `about:blank` (nothing lands).
+- **D-9466** (M2a, wave 109, its first review round; review run 5141's F1, the coordinator's ruling of 2026-12-06) — the
+  plan and the design name no bound on what the console holds of the saves its worker admitted: the worker's rate limit
+  bounds messages per window, not what the port owner keeps, so a page posting on the port itself, with fresh keys and
+  large values, while a batch keeps retrying (the server down, the sign-in expired) grew the pending set without limit.
+  Instead: what the port owner holds outside the one batch in flight, the pending set and the queued parts together, is
+  bounded by three running tallies, each defined once in `memoryWire.ts` and derived from `shared/pageMemory.ts`:
+  - held entries (one per held key; a key saved again or removed adds none), at most `MEMORY_HOLD_MAX_CHANGES = 2 *
+    PAGE_MEMORY_MAX_CHANGES` (4 000): a page inside the helper sends one message per changed key per flush, at most
+    `PAGE_MEMORY_MAX_CHANGES` a flush (the removals of what it holds plus what it sets), and the hold is two flushes;
+  - content bytes (each held entry's key and, for a set, its value's JSON text, in UTF-8), at most `MEMORY_HOLD_MAX_BYTES
+    = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB): one flush is at most two page limits (the removals' keys and the sets), and
+    the hold is two flushes;
+  - save-number bytes (each held save number counted as the bytes of its decimal text), at most
+    `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as the content bound and kept apart, so two whole flushes of content
+    still fit to the byte. The reason for the third: a page posting on the port itself can save one held key again at the
+    rate the worker admits while the write stalls; its entry and its content stay flat, and only the numbers it piles up
+    (each answered when the key settles) say how much the hold stands for. Counting the numbers against the entries bound
+    was refused (the coordinator's ruling of 2026-12-06): a page inside its limits that changes 1 000 keys a flush, with a
+    write slow for a few ticks, would meet `too-fast`.
+  The verdict is the wire's `holdVerdict`, pure, over the three tallies: a save onto a held key replaces its value and adds
+  its number, taken when its content and its number fit; a save onto a new key also needs its entry to fit; a refused save
+  changes no tally and is answered `too-fast` by its own number, the saves already held untouched and still landing, and a
+  part that goes into flight takes its entries, content and numbers out of the hold. A save costs the console's thread the
+  same however many numbers are held: the owner keeps one map and sets one entry a save, an entry's numbers are a list that
+  shares its tail, and the tallies run (each entry carries its own counts), so nothing is copied or walked per save; a
+  settle is one message to the worker, which tells each number on its own thread. The port owner acts on the verdict and
+  decides nothing; the bar hears `too-fast` once a mount, as it hears the worker's own.

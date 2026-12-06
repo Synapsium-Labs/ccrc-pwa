@@ -27,7 +27,7 @@ The carry `x6-n2-fu-programme-list-page-answer-race` is in too: both programme-l
 
 - `MEMORY_HELPER_CHARS` measured **4 016** characters (the `keep` and `read-only` texts with an empty seed at the largest
   numbers; the `none` text is shorter). **Ceiling: 5 000**, pinned by the case "the helper's ceiling". LIB-2 reads it.
-- `MEMORY_SEED_MAX_CHARS` is **1 597 864**: 1 000 keys times one entry's 26 characters, plus six characters for each of
+- `MEMORY_SEED_MAX_CHARS` is **1 597 864**: 1 000 keys times one entry's 25 characters, plus six characters for each of
   the page limit's 262 144 bytes. The case "the frame term holds" builds the worst seed and stays within the two.
 
 ## Where the build departs from the plan
@@ -41,7 +41,7 @@ The carry `x6-n2-fu-programme-list-page-answer-race` is in too: both programme-l
    confirmed value (the seed's, or the last `saved`). A refusal of an earlier save does not revert a key whose later save
    still waits or is in flight.
 3. **Correction 3 (the batch cap).** A part never holds more than `PAGE_MEMORY_MAX_CHANGES` changes, read from
-   `shared/pageMemory.ts`, as every limit is: cases at the cap and one past it, in the wire and through the port.
+   `shared/pageMemory.ts`: cases at the cap and one past it, in the wire and through the port.
 4. **Correction 4 (one bad save never sinks a batch).** The console answers a save itself, key by key, before anything is
    batched: a key the shared key rule refuses, a value that is not JSON and a value nested past the depth limit are
    answered **`not-accepted`**, and a value past the value limit `value-too-large`, from the shared key rule and value check
@@ -49,7 +49,9 @@ The carry `x6-n2-fu-programme-list-page-answer-race` is in too: both programme-l
    coordinator's ruling of 2026-12-06** (delivery 52802). Three port cases, one per refusal, each prove the other saves of
    the same flush land in one batch.
 5. **Interfaces.** The wire's signatures differ from M2a.1's block (the cut, the answer sort, `answersByN`'s mismatch, the
-   parse's port count, and the added deciders). D-9462.
+   parse's port count, and the added deciders). Every limit of the design is read from `shared/pageMemory.ts`; the wire
+   defines bounds of its own, which no design limit names: `SAVE_NUMBER_LIMIT` (the parse's bound on a save's number) and
+   the hold's three bounds, derived from the shared constants (D-9466, below). D-9462.
 6. **No `now` on the main thread.** `MemoryPortDeps` is `{write, random, spawn}`; the worker reads its own clock for the
    rate span. D-9463.
 7. **Every message carries `v: 1`**, both ways (`hello`, `ready`, `save`, `saved`, `refused`); a message with another
@@ -157,6 +159,110 @@ Unit and jsdom files at the tip: wire 73, port 27, helper 36, load 72, frame 14,
 view 92, all green. Under load, `mockup-policy.test.ts` failed 2 of 155 once while the browser file ran beside it, and was
 155 of 155 alone (its change here is a comment).
 
+## Fix round 1 (review run 5141, the coordinator's rulings of 2026-12-06)
+
+The review found the walls sound and asked for two things before landing, both done here, and a list of smaller ones.
+
+### The console's hold, bounded (F1, D-9466)
+
+What the port owner holds outside the one batch in flight, the pending set and the queued parts together, was unbounded: a
+page posting on the port itself could send up to the rate limit of saves each window, each with a fresh key and a large
+value, and while a batch kept retrying the hold grew. It is now bounded by three running tallies, each defined once in
+`memoryWire.ts` and derived from `shared/pageMemory.ts` (the wire's no-literal case lets a derived expression stand, so
+the shared file did not change):
+
+| Tally | Counts | Bound | Derivation |
+|---|---|---|---|
+| entries | one per held key; a key saved again or removed adds none | `MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES` (4 000) | a page inside the helper sends one message per changed key per flush, at most `PAGE_MEMORY_MAX_CHANGES` a flush; the hold is two flushes |
+| content bytes | each held entry's key and, for a set, its value's JSON text, in UTF-8 | `MEMORY_HOLD_MAX_BYTES = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB) | one flush is at most the removals of what the page holds plus what it sets, each at most one page limit; two flushes |
+| save-number bytes | each held save number as the bytes of its decimal text | `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as content, kept apart | so two whole flushes of content still fit to the byte |
+
+Why the third tally: my first build counted entries and content only, and a save onto a held key was taken whenever the
+bytes fit. A page posting on the port itself could then save ONE held key again at the admitted rate while the write
+stalled: one entry, flat content, every save taken, and each save adding its number to the key's list, which the merge
+copied whole on every save, so the console's memory and its thread cost grew without limit. I stopped and mailed the
+coordinator; counting the numbers against the entries bound was refused, because a page inside its limits that changes
+1 000 keys a flush, with a write slow for a few ticks, would meet `too-fast`. The ruling is the third tally above.
+
+The verdict is one pure decider, `memoryWire.ts#holdVerdict`, over the three tallies: a save onto a held key is taken when
+its content and its number fit, a save onto a new key when its entry, content and number fit; a refused save changes no
+tally and is answered `too-fast` by its own number; the saves already held still land; a part that goes into flight takes
+its entries, content and numbers out of the hold (`holdAfterSend`). The bar hears `too-fast` once a mount, as it hears the
+worker's own. The port owner decides nothing.
+
+**What one save costs.** The ruling made it a requirement that taking one save costs the console's thread no more as the
+numbers held grow. The shape: the port owner keeps ONE mutable map and sets one entry a save (`coalesceEntry` answers the
+entry), an entry's numbers are a list that shares its tail (`SaveNumbers`, newest first, so a save adds one cell and copies
+nothing), and each entry carries its own running counts, so the tallies run and nothing walks the hold per save. The settle
+is ONE message to the worker carrying a part's answers (`AnswerRow`s), and the worker tells each number on its own thread.
+Measured at the bound, in the full Chromium (the parent's 20 ms timer, longest gap):
+
+| Row | During the stall | During the settle | Also measured |
+|---|---|---|---|
+| large values, fresh keys, write stalled | 21 ms (171 samples) | 31 ms | 1 600 posted, 34 taken, 1 566 refused `too-fast`; 1 020 161 of 1 048 576 content bytes held at the first refusal |
+| 4 000 held entries, then replaces on held keys | 20 ms (165 samples) | 22 ms | 18 000 replaces all taken; a fresh key past the entries bound refused; 22 001 numbers told in 966 ms |
+| one held key saved again | 26 ms (1 158 samples) | 20 ms | 104 857 taken, 9 143 refused `too-fast` by number; 1 048 570 of 1 048 576 number bytes held; 104 858 numbers told in 857 ms, each once |
+| the same, with the pending map copied per save (the old merge put back) | **494 ms** | | the copy matters at the bound, so it is gone |
+| the same, with one worker message per number at the settle | | **374 ms** (one key), 91 ms (entries) | so the settle is one message |
+
+The numbers bound stays at the content figure: the settle holds the gap at it, so the ruling's fallback (one page byte
+limit) was not taken. No page inside the helper and its limits, with the server answering, met any of the three bounds:
+the many-key port case (1 000 keys changed on each of 20 flushes, the write unanswered throughout) meets no `too-fast`, and
+all 20 001 saves are told when it answers.
+
+### The sent order (F2)
+
+The cut sends every removal ahead of every set, so a flush that sets `a` then removes `b` goes out as `b, a`. A port case
+answers the removal refused and the set saved and asserts each save's own verdict; a wire case runs the same part through
+`answersByEntry` with its numbers descending. The reviewer's mutant (the part sorted by save number before matching) is red
+in both.
+
+### The smaller items
+
+- `saveVerdict`'s second size check, before the parse, is **deleted**: it was stricter than the server for a value padded
+  with white space, and what is parsed is already bounded by `parseFrameMessage`'s cap on a message's string fields. A case
+  admits a padded value whose canonical text fits; the check put back reds it.
+- The guard that answers no part for an empty set stays, with a case (removing it answers one empty part).
+- The value-too-large port case now asserts the other saves of the flush land.
+- A helper case: a save through the storage face refused late reads back, through `getItem`, the last confirmed value.
+- The two decisions the port owner made itself are the wire's now: the bar's word after an answer (`barAfter`) and whether
+  anything is unsaved on leave (`unsavedOnLeave`), each with a case.
+- The batch id's length is pinned: a stand-in random that fills exactly what it is asked for, and the id sent matches the
+  shared pattern and the hex of those 16 bytes.
+- The two self-built `blob:` rows assert the document received the `hello` 0 times (measured 0 in both); the first row's
+  title and comment say the shell's policy refuses that document before any nonce is compared.
+- The docs scan of who may post or listen gains five arms, each allowed only in the two port files by exact path: an
+  `onmessageerror` member, a `messageerror` listener, `BroadcastChannel`, `MessagePort`, and `new Worker` or `new
+  SharedWorker`. No existing file hits them (`docs/pdf/pdfBoot.ts`'s `new Worker` is inside its frame-side script text, a
+  string, which the syntax-tree arm does not read as code).
+
+### Mutation rows of fix round 1
+
+Measured by editing the guard, running the named file, and restoring it. Baselines at the end of the round: wire 95, port
+34, helper 37, scans 203, browser 17.
+
+| Mutation | Failing |
+|---|---|
+| the entries bound removed | wire 2, port 1, browser 1 (the fresh key past the bound taken) |
+| the entries bound off by one | wire 1, port 1 (measured on the two-tally build) |
+| the content bound removed for a new key | wire 3, port 1, browser 1 (48 010 093 bytes held) |
+| the content bound off by one | wire 3 (port 0: the exact-byte case is the wire's; measured on the two-tally build) |
+| the numbers bound removed | wire 2, port 1, browser 1 (no refusal where 12 143 were expected) |
+| the numbers bound off by one | wire 1, port 1 (the browser row's 10-digit numbers never land exactly on the bound) |
+| the numbers counted against the entries bound (the refused first way) | wire 7, port 2, the many-key case among them |
+| the per-save copy of a key's number list put back | wire 1 (the sharing case), port 1, browser 1 (7 852 refused where 12 143 were expected) |
+| the per-save copy of the pending map put back | browser 1 (stall gap 494 ms) |
+| one worker message per number at the settle | browser 1 (settle gap 374 ms) |
+| the part sorted by save number before matching (F2) | wire 1, port 1 |
+| the batch id drawn from 15 bytes, and from 17 | port 1 each |
+| the pre-parse size check put back | wire 1 |
+| the empty-set guard removed | wire 1 |
+| `barAfter` always `saved` | wire 1, port 1 |
+| `unsavedOnLeave` ignoring the pending set | wire 1, port 1 |
+| the revert line removed (the storage-face case) | helper 4 of 37 |
+| each new scan arm turned off (`onmessageerror`, the `messageerror` listener, `BroadcastChannel`, `MessagePort`, `Worker`, `SharedWorker`) | scans 2, 2, 1, 1, 2, 2 of the clause's 45 |
+
 ## Deviation numbers
 
-Issued for this wave: D-9462, D-9463 and D-9464, each defined once in the plan's "Deviations found". None is unused.
+Issued for this wave: D-9462, D-9463 and D-9464, each defined once in the plan's "Deviations found", and D-9466 for its
+first review round, defined there too. None is unused.
