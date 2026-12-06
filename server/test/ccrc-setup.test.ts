@@ -23,8 +23,8 @@
 // Tests run through the fleet test slice (`ccrc test -- ./node_modules/.bin/vitest run … test/ccrc-setup.test.ts`).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import * as pty from 'node-pty';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
@@ -77,7 +77,33 @@ beforeAll(() => {
 interface BoxOpts {
   claude?: 'in' | 'out'; gh?: 'in' | 'out'; gitconfig?: 'present' | 'empty'; user?: object;
   record?: object; port?: number; liveRow?: string; enableHang?: true; cloneFail?: true;
+  /** `ccd enable` and `ccd ls` are the REAL verbs, over a systemctl and tmux that model the unit (see `planUnit`). */
+  realCcd?: true;
 }
+
+/** The unit, modelled by one file as the supervised-start suite does: `systemctl --user enable --now` makes the pane
+ *  (`pane-up`) and, as the supervisor's first beat, the heartbeat stamp ccd reads. Every call is recorded in
+ *  `systemctl-calls`. It carries the spine front's mark, which the containment check reads. */
+const UNIT_MARK = '# ccrc-spine-front (Plan 2b-2 Task 10)';
+const UNIT_SYSTEMCTL = [
+  '#!/bin/sh', UNIT_MARK,
+  'printf \'%s\\n\' "$*" >> "$HOME/systemctl-calls"',
+  'case "$*" in',
+  '  "--user enable --now claude-session@"*) : > "$HOME/pane-up"; printf \'%s\' "$(date +%s)" > "$HOME/.cc-sessions/${4#claude-session@}.supervised" ;;',
+  'esac',
+  'exit 0',
+].join('\n') + '\n';
+const UNIT_TMUX = [
+  '#!/bin/sh',
+  'case "$*" in',
+  '  *pane_active*) [ -e "$HOME/pane-up" ] || exit 1; echo "1 200"; exit 0 ;;',
+  'esac',
+  'case "$1" in',
+  '  has-session) [ -e "$HOME/pane-up" ] || exit 1 ;;',
+  "  capture-pane) printf '%s' '? for shortcuts' ;;",
+  'esac',
+  'exit 0',
+].join('\n') + '\n';
 
 const CCD_FRONT = [
   '#!/bin/bash',
@@ -91,10 +117,13 @@ const CCD_FRONT = [
   '    [ -f "$HOME/fixture-clone-fail" ] && { echo "ccd: git clone failed for $3: fixture: repository not found" >&2; exit 1; }',
   '    mkdir -p "$HOME/projects/$3"; echo "added $3"; exit 0 ;;',
   '  enable)',
+  '    [ -f "$HOME/fixture-real-ccd" ] && exec "$real" "$@"',
+  '    [ -t 0 ] || cat >/dev/null',   // a leaked pipe is drained here, so a case sees a verb that was handed one
   '    : > "$HOME/enable-started"',
   '    [ -f "$HOME/fixture-enable-hang" ] && sleep 30',
   '    echo "enabled boot-persistence for $2-$3"; exit 0 ;;',
   '  ls)',
+  '    [ -f "$HOME/fixture-real-ccd" ] && exec "$real" "$@"',
   '    printf \'%-28s %-12s %-13s %s\\n\' ID WRAPPER STATE WORKDIR',
   '    if [ -f "$HOME/fixture-ls-state" ]; then IFS= read -r st < "$HOME/fixture-ls-state"',
   '      printf \'%-28s %-12s %-13s %s\\n\' claude-first-project claude "$st" "$HOME/projects/first-project"',
@@ -111,7 +140,10 @@ const GH_STUB = [
   '  "auth status")',
   '    if [ -f "$HOME/gh-logged-in" ]; then echo "github.com" >&2; echo "  - Logged in to github.com account octo-a (keyring)" >&2; exit 0; fi',
   '    echo "You are not logged into any GitHub hosts." >&2; exit 1 ;;',
-  '  "auth login") [ -f "$HOME/gh-login-fail" ] && exit 1; : > "$HOME/gh-logged-in"; exit 0 ;;',
+  '  "auth login")',
+  // As the real one does with a prompt to answer, it needs a terminal on stdin; a pipe is drained so a leak is seen.
+  '    [ -t 0 ] || { cat >/dev/null; echo "fixture gh: stdin is not a terminal" >&2; exit 1; }',
+  '    [ -f "$HOME/gh-login-fail" ] && exit 1; : > "$HOME/gh-logged-in"; exit 0 ;;',
   '  "auth setup-git") exit 0 ;;',
   '  "api user") cat "$HOME/gh-user.json"; exit 0 ;;',
   'esac',
@@ -141,6 +173,7 @@ function box(prefix: string, o: BoxOpts = {}): string {
   if (o.liveRow !== undefined) writeFileSync(join(home, 'fixture-ls-state'), o.liveRow);
   if (o.enableHang) writeFileSync(join(home, 'fixture-enable-hang'), '');
   if (o.cloneFail) writeFileSync(join(home, 'fixture-clone-fail'), '');
+  if (o.realCcd) writeFileSync(join(home, 'fixture-real-ccd'), '');
   return home;
 }
 
@@ -156,7 +189,12 @@ function envOf(home: string, extra: Extra = {}, tmuxPane?: string): Record<strin
   exec755(join(bin, 'xdg-open'), RECORDER('open'));
   exec755(join(bin, 'open'), RECORDER('open'));
   if (tmuxPane !== undefined) {
-    exec755(join(bin, 'tmux'), `#!/bin/sh\ncase "$*" in *display-message*) echo ${tmuxPane}; exit 0 ;; esac\nexit 90\n`);
+    // It drains a stdin that is not a terminal, so a run that leaked its pipe to the pane lookup is seen.
+    exec755(join(bin, 'tmux'), `#!/bin/sh\n[ -t 0 ] || cat >/dev/null\ncase "$*" in *display-message*) echo ${tmuxPane}; exit 0 ;; esac\nexit 90\n`);
+  }
+  if (existsSync(join(home, 'fixture-real-ccd'))) {
+    exec755(join(bin, 'systemctl'), UNIT_SYSTEMCTL);
+    exec755(join(bin, 'tmux'), UNIT_TMUX);
   }
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) if (v !== undefined) env[k] = v;
@@ -267,19 +305,23 @@ describeLinux('ccrc setup: the fixture itself (cases that need no verb)', () => 
     expect(lines(home, 'claude-calls').some((l) => l.startsWith('auth login | oauth=unset'))).toBe(true);
   }, scaled(60_000));
 
-  it('the gh stub answers from markers, records its argv, and refuses any other shape loudly', () => {
+  it('the gh stub answers from markers, records its argv, needs a terminal for `auth login`, and refuses any other shape loudly', async () => {
     const home = box('ccrc-setup-fx-gh-', { gh: 'out' });
     const env = envOf(home);
-    const gh = (...a: string[]): { status: number | null; stdout: string } => spawnSync(join(home, '.local', 'bin', 'gh'), a, { env, encoding: 'utf8' });
+    const ghBin = join(home, '.local', 'bin', 'gh');
+    const gh = (...a: string[]): { status: number | null; stdout: string } => spawnSync(ghBin, a, { env, encoding: 'utf8' });
     expect(gh('auth', 'status', '--hostname', 'github.com').status).toBe(1);
-    expect(gh('auth', 'login', '--web').status).toBe(0);
+    expect(gh('auth', 'login', '--web').status).toBe(1);   // a pipe, not a terminal: refused
+    expect(existsSync(join(home, 'gh-logged-in'))).toBe(false);
+    const r = await runPty(home, BASH, ['-c', `${ghBin} auth login --web; echo "rc=$?"`], [{ expect: /rc=0/ }]);
+    expect(r.unmatched, r.out).toEqual([]);
     expect(gh('auth', 'status', '--hostname', 'github.com').status).toBe(0);
     expect(JSON.parse(gh('api', 'user').stdout)).toEqual(GH_USER);
     expect(gh('repo', 'list').status).toBe(90);
-    // The last five are this case's own; anything before them is a containment probe's.
-    expect(lines(home, 'gh-calls').slice(-5)).toEqual([
-      'auth status --hostname github.com', 'auth login --web', 'auth status --hostname github.com', 'api user', 'repo list']);
-  });
+    // The last six are this case's own; anything before them is a containment probe's.
+    expect(lines(home, 'gh-calls').slice(-6)).toEqual([
+      'auth status --hostname github.com', 'auth login --web', 'auth login --web', 'auth status --hostname github.com', 'api user', 'repo list']);
+  }, scaled(60_000));
 
   it('the ccd front records every call, passes --empty to the real ccd, and answers urls, enable and ls itself', () => {
     const home = box('ccrc-setup-fx-ccd-');
@@ -327,6 +369,37 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
     expect(existsSync(join(template, 'projects'))).toBe(true);
     expect(readdirSync(join(template, 'projects'))).toEqual([]);
   });
+
+  /** A second install over a copy of the installed box, with ccrc.env naming `root`, run from the box's own directory
+   *  (so a relative root, wrongly made, lands inside the throwaway home). ccrc.env is kept as it stands by the install. */
+  const reinstallWithRoot = (home: string, root: string): { code: number; err: string } => {
+    const env = join(home, '.ccrc', 'ccrc.env');
+    writeFileSync(env, readFileSync(env, 'utf8').replace(/^CCRC_PROJECTS_ROOT=.*$/m, `CCRC_PROJECTS_ROOT=${root}`));
+    // The copied `~/ccrc` link still names the template's version directory, which the installer refuses to flip over.
+    rmSync(join(home, 'ccrc'), { force: true });
+    rmSync(join(home, 'ccrc-versions'), { recursive: true, force: true });
+    const r = spawnSync(BASH, [ccrcIn(treeRoot(home)), 'install'], { env: envOf(home), cwd: home, encoding: 'utf8', timeout: scaled(120_000) });
+    return { code: r.status ?? -1, err: r.stderr ?? '' };
+  };
+
+  it('a projects root that is a dangling link is left alone with one warning naming it, and nothing is created at or behind it', () => {
+    const home = box('ccrc-setup-root-dangling-');
+    const link = join(home, 'projects-link');
+    const target = join(home, 'unmounted', 'projects');
+    symlinkSync(target, link);
+    const r = reinstallWithRoot(home, link);   // its exit code is the second install's graphify step's business, not this case's
+    expect(r.err).toContain(`install: dirs: WARN — the projects root ${link} is a link that points nowhere; nothing created`);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(join(home, 'unmounted'))).toBe(false);
+  }, scaled(120_000));
+
+  it.each(['rel-projects', '~/code'])('a projects root of %s (not an absolute path) is refused with one warning, and nothing is created under the installer\'s directory', (root) => {
+    const home = box('ccrc-setup-root-relative-');
+    const r = reinstallWithRoot(home, root);
+    expect(r.err).toContain(`install: dirs: WARN — the projects root ${root} named by ${join(home, '.ccrc', 'ccrc.env')} is not an absolute path; nothing created`);
+    expect(existsSync(join(home, root))).toBe(false);
+  }, scaled(120_000));
 });
 
 describeLinux('ccrc setup: Claude', () => {
@@ -409,6 +482,18 @@ describeLinux('ccrc setup: GitHub', () => {
     expect(r.unmatched, r.out).toEqual([]);
     expect(stateOf(home, 'github')).toBe('skipped');
     expect(lines(home, 'gh-calls').some((c) => c.startsWith('auth login'))).toBe(false);
+  }, scaled(90_000));
+
+  it('a login that fails is recorded failed, runs no setup-git, and setup goes on', async () => {
+    const home = box('ccrc-setup-gh-failed-', { claude: 'in', gh: 'out' });
+    writeFileSync(join(home, 'gh-login-fail'), '');
+    const r = await setupPty(home, [], [{ expect: /Sign in to GitHub now\? \[Y\/n\]/, send: '' }, ...EMPTY_PROJECT]);
+    expect(r.unmatched, r.out).toEqual([]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('setup: github: failed');
+    expect(stateOf(home, 'github')).toBe('failed');
+    expect(lines(home, 'gh-calls').some((c) => c === 'auth setup-git')).toBe(false);
+    expect((record(home)['project'] as { name: string }).name).toBe('first-project');
   }, scaled(90_000));
 
   it('a private repo with GitHub skipped: the clone fails, GitHub is offered again, then the question comes again', async () => {
@@ -652,6 +737,21 @@ describeLinux('ccrc setup: the session', () => {
     expect(s.at).toBeGreaterThan(1_700_000_000_000);
   }, scaled(60_000));
 
+  it('through the REAL ccd enable and ccd ls (the unit modelled by a systemctl recorder): the row reads running and the session id is recorded', async () => {
+    const home = box('ccrc-setup-session-real-', { record: SEEDED, realCcd: true });
+    const env = envOf(home);
+    const added = spawnSync(join(home, '.local', 'bin', 'ccd'), ['project-add', '--name', 'first-project', '--empty'], { env, cwd: home, encoding: 'utf8' });
+    expect(added.status, `${added.stdout}${added.stderr}`).toBe(0);
+    const r = await setupPty(home, ['--session'], [], { CCRC_SETUP_SESSION_WAIT_S: '20' });
+    expect(r.code, r.out).toBe(0);
+    expect(lines(home, 'systemctl-calls')).toContain('--user enable --now claude-session@claude-first-project');
+    expect(r.out).toContain('setup: session: claude-first-project');
+    expect((record(home)['session'] as { id: string }).id).toBe('claude-first-project');
+    // The row setup parsed is the real ccd's own table: the id first, the state third.
+    const ls = spawnSync(join(home, '.local', 'bin', 'ccd'), ['ls'], { env, cwd: home, encoding: 'utf8' }).stdout;
+    expect(ls).toMatch(/^claude-first-project\s+\S+\s+running\s/m);
+  }, scaled(90_000));
+
   it('with no live pane the wait ends at the seam\'s bound and the step is recorded with no session', async () => {
     const home = box('ccrc-setup-session-none-', { record: SEEDED, liveRow: 'orphan' });
     const r = await setupPty(home, ['--session'], []);
@@ -704,6 +804,10 @@ describeLinux('ccrc setup: no terminal, a pipe on stdin, refusal, interruption',
     const r = setupNoTty(home);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain('overlord setup');
+    // The address is printed with no terminal too (an unattended run ends with it), but nothing is opened and no tunnel is advised.
+    expect(r.out).toContain('Console: http://127.0.0.1:7788/');
+    expect(r.out).not.toContain('ssh -L');
+    expect(existsSync(join(home, 'open-calls'))).toBe(false);
     const rec = record(home);
     expect(rec['version']).toBe(1);
     expect(stateOf(home, 'claude')).toBe('skipped');
@@ -730,6 +834,32 @@ describeLinux('ccrc setup: no terminal, a pipe on stdin, refusal, interruption',
     expect(lines(home, 'ccd-calls')).toEqual([]);
   }, scaled(90_000));
 
+  it.each(['--claude', '--github', '--project', '--session'])('%s with no terminal records skipped where it applies, exits 0 and prints the full-run remedy', (flag) => {
+    const home = box('ccrc-setup-notty-flag-', { claude: 'out', gh: 'out', record: flag === '--session' ? SEEDED : undefined });
+    expect(ttyOpensWithoutPty(home)).toBe(false);
+    const r = setupNoTty(home, [flag]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("No terminal here, so nothing was asked. Run 'overlord setup'");
+    expect(lines(home, 'claude-calls').some((c) => c.startsWith('auth login'))).toBe(false);
+    expect(lines(home, 'gh-calls').some((c) => c.startsWith('auth login'))).toBe(false);
+  }, scaled(90_000));
+
+  it('--project alone on a fresh box leaves claude and github null (this step has not run, which is not skipped), and a full run then asks both', async () => {
+    const home = box('ccrc-setup-null-', { claude: 'out', gh: 'out' });
+    const first = await setupPty(home, ['--project'], [...EMPTY_PROJECT]);
+    expect(first.unmatched, first.out).toEqual([]);
+    expect(first.code, first.out).toBe(0);
+    const rec = record(home);
+    expect(rec['claude']).toBeNull();
+    expect(rec['github']).toBeNull();
+    expect((rec['project'] as { name: string }).name).toBe('first-project');
+    const again = await setupPty(home, [], [{ expect: /stub-login/, send: 'code' }, SKIP_GH]);
+    expect(again.unmatched, again.out).toEqual([]);
+    expect(again.code, again.out).toBe(0);
+    expect(stateOf(home, 'claude')).toBe('signed-in');
+    expect(stateOf(home, 'github')).toBe('skipped');
+  }, scaled(120_000));
+
   it('a pipe on stdin and the pty as its terminal: the questions are asked, and the piped line is still there after', async () => {
     const home = box('ccrc-setup-pipe-', { claude: 'in', gh: 'out', liveRow: 'running' });
     const script = `printf 'echo leftover\\n' | { ${BASH} ${ccrcIn(treeRoot(home))} setup; echo "setup-rc=$?"; cat; }`;
@@ -748,6 +878,20 @@ describeLinux('ccrc setup: no terminal, a pipe on stdin, refusal, interruption',
       ...EMPTY_PROJECT, { expect: /setup-rc=0/ }]);
     expect(r.unmatched, r.out).toEqual([]);
     expect(lines(home, 'gh-calls').some((c) => c.startsWith('auth login'))).toBe(true);
+    // Both stubs need a terminal on their own stdin, so each sign-in only takes with its `</dev/tty`.
+    expect(stateOf(home, 'claude')).toBe('signed-in');
+    expect(stateOf(home, 'github')).toBe('signed-in');
+    expect(r.out.indexOf('echo leftover')).toBeGreaterThan(r.out.indexOf('setup-rc=0'));
+  }, scaled(90_000));
+
+  it('a pipe on stdin reaches neither the name decider nor the pane lookup: both run after stdin is closed', async () => {
+    const home = box('ccrc-setup-pipe-early-', { claude: 'in', gh: 'out', liveRow: 'running' });
+    // The decider drains a stdin that is not a terminal, and so does the planted tmux (envOf), as a real child could.
+    exec755(join(dirname(ccrcIn(treeRoot(home))), 'ccrc-second-names'), '#!/bin/sh\n[ -t 0 ] || cat >/dev/null\nprintf %s "$2"\n');
+    const script = `printf 'echo leftover\\n' | { ${BASH} ${ccrcIn(treeRoot(home))} setup; echo "setup-rc=$?"; cat; }`;
+    const r = await runPty(home, BASH, ['-c', script], [SKIP_GH, ...EMPTY_PROJECT, { expect: /setup-rc=0/ }],
+      { TMUX_PANE: '%5' }, 'other-pane');
+    expect(r.unmatched, r.out).toEqual([]);
     expect(r.out.indexOf('echo leftover')).toBeGreaterThan(r.out.indexOf('setup-rc=0'));
   }, scaled(90_000));
 

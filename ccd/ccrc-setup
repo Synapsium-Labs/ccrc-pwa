@@ -294,12 +294,17 @@ _setup_session() {
   else echo "setup: session: not running yet; check 'ccd ls' in a minute"; fi
 }
 
+_setup_notty_remedy() { echo "No terminal here, so nothing was asked. Run 'overlord setup' (or 'ccrc setup') in your own terminal to finish."; }
+
+# _setup_address <full|plain>: the console's address; `full` (a terminal) adds the tunnel advice or opens a browser,
+# `plain` (no terminal) prints the address alone and opens nothing.
 _setup_address() {
   local port host user url
   port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)" || port=""
   [[ "$port" =~ ^[0-9]+$ ]] || port=7788
   url="http://127.0.0.1:$port/"
   echo "Console: $url"
+  [ "${1:-full}" = full ] || return 0
   if [ -n "${SSH_CONNECTION:-}" ] || { [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
     user="${USER:-$(id -un)}"; host="$(hostname 2>/dev/null || uname -n)"
     echo "From your own computer, reach it with: ssh -L $port:127.0.0.1:$port $user@$host"
@@ -319,6 +324,10 @@ _setup_detach() {
 }
 
 cmd_setup() {
+  # Nothing here reads stdin: every question reads /dev/tty and both sign-ins take it as theirs. Closing it first of all
+  # (before the name decider and the pane lookup run) means no child (a login helper, git, gh, tmux) can ever consume
+  # what the caller piped in.
+  exec </dev/null
   _ccrc_ask_names
   _ccrc_session_refuse setup
   local only="" a
@@ -334,9 +343,6 @@ cmd_setup() {
   done
   command -v "${CCRC_NODE:-node}" >/dev/null 2>&1 || _ccrc_die "setup needs node to write its record, and none is on PATH. Nothing was changed."
   if _setup_has_tty; then SETUP_TTY=1; fi
-  # Nothing here reads stdin: every question reads /dev/tty and both sign-ins take it as theirs. Closing it now means no
-  # child (a login helper, git, gh) can ever consume what the caller piped in.
-  exec </dev/null
   # A step flag alone still needs the Claude account for the session step, and the state a skipped step recorded.
   SETUP_CLAUDE="$(_setup_get claude state)"; SETUP_GH="$(_setup_get github state)"
   case "$only" in
@@ -350,9 +356,11 @@ cmd_setup() {
       _setup_identity
       _setup_project
       _setup_session
-      if [ "$SETUP_TTY" = 1 ]; then _setup_address
-      else echo "No terminal here, so nothing was asked. Run 'overlord setup' (or 'ccrc setup') in your own terminal to finish."; fi ;;
+      if [ "$SETUP_TTY" = 1 ]; then _setup_address full
+      else _setup_address plain; fi ;;
   esac
+  # With no terminal nothing was asked, whichever step ran: say how to finish.
+  [ "$SETUP_TTY" = 1 ] || _setup_notty_remedy
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
