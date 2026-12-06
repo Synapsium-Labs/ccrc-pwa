@@ -8,7 +8,8 @@
 //   reserve   = max(2, ceil(mem / 8))                 (kept for the host, never emitted)
 //   sliceMax  = mem - reserve                          the session slice's memory ceiling; unsized (null) under 3 GiB,
 //                                                      one run's budget
-//   sliceSwap = min(swap GiB, floor(sliceMax / 4))     unsized when the slice is
+//   sliceSwap = min(swap GiB, floor(sliceMax / 4))     unsized when the slice is, and when it gives under the
+//                                                      built-in 6G (`SLICE_BUILT_INS`), as for the pane keys
 //   paneMax   = min(clamp(floor(mem / 8), 2, 12), sliceMax)
 //   paneHigh  = max(1, floor(paneMax * 2 / 3))
 //   paneSwap  = min(2048, paneMax * 256) M
@@ -28,6 +29,10 @@ const MIB = 2 ** 20;
 export const PANE_BUILT_INS = Object.freeze({
   CCRC_PANE_SCOPE_MEMORY_HIGH: '8G', CCRC_PANE_SCOPE_MEMORY_MAX: '12G', CCRC_PANE_SCOPE_SWAP_MAX: '2G',
 });
+
+/** The built-in default of the slice's swap key (a pinned copy of ccd/ccrc's, as above); it is never sized below it. */
+export const SLICE_BUILT_INS = Object.freeze({ CCRC_SESSION_SLICE_SWAP_MAX: '6G' });
+const SLICE_SWAP_BUILT_IN_GIB = 6;
 
 /** Bytes as whole GiB: measured in MiB, rounded to the nearest GiB. */
 const wholeGiB = (bytes) => Math.round(Math.floor(bytes / MIB) / 1024);
@@ -98,11 +103,15 @@ export function deriveSizing(m) {
       CCRC_SESSION_SLICE_MEMORY_MAX: sliceOk
         ? sized(`${sliceMax}G`, `${mem} GiB less a ${reserve} GiB reserve (an eighth of memory, at least 2 GiB)`)
         : sized(null, sliceWhy),
-      CCRC_SESSION_SLICE_SWAP_MAX: sliceOk
-        ? sized(sliceSwap === 0 ? '0' : `${sliceSwap}G`,
-          m.swapTotalBytes === 0 ? 'no swap on this machine'
-            : `the smaller of ${swap} GiB of swap and a quarter of the ${sliceMax} GiB slice`)
-        : sized(null, mem < 3 ? small : 'the slice is unsized, so its swap is too'),
+      CCRC_SESSION_SLICE_SWAP_MAX: !sliceOk
+        ? sized(null, mem < 3 ? small : 'the slice is unsized, so its swap is too')
+        : sliceSwap >= SLICE_SWAP_BUILT_IN_GIB
+          ? sized(`${sliceSwap}G`, `the smaller of ${swap} GiB of swap and a quarter of the ${sliceMax} GiB slice`)
+          : sized(null, m.swapTotalBytes === 0
+            ? `no swap on this machine, below the built-in default of ${SLICE_BUILT_INS.CCRC_SESSION_SLICE_SWAP_MAX}, `
+              + 'so the built-in default stays'
+            : below(`${sliceSwap}G (the smaller of ${swap} GiB of swap and a quarter of the ${sliceMax} GiB slice)`,
+              SLICE_BUILT_INS.CCRC_SESSION_SLICE_SWAP_MAX)),
       CCRC_PANE_SCOPE_MEMORY_HIGH: pane('CCRC_PANE_SCOPE_MEMORY_HIGH', paneHigh * 1024, `${paneHigh}G`, 8192,
         `two thirds of the ${paneMax} GiB pane limit, at least 1 GiB`),
       CCRC_PANE_SCOPE_MEMORY_MAX: pane('CCRC_PANE_SCOPE_MEMORY_MAX', paneMax * 1024, `${paneMax}G`, 12288,

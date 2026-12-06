@@ -3,11 +3,11 @@
 // measures the machine and prints or writes the answer.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PANE_BUILT_INS, SIZED_KEYS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
+import { PANE_BUILT_INS, SIZED_KEYS, SLICE_BUILT_INS, deriveSizing, sizedEnvText } from '../../shared/sizing.mjs';
 import type { Sizing, SizingMachine } from '../../shared/sizing.mjs';
 
 const GIB = 2 ** 30;
@@ -26,7 +26,7 @@ const valuesOf = (s: Measured): (string | null)[] => SIZED_KEYS.map((k) => s.val
 const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)[]][] = [
   // A slice under 3 GiB stays unsized (and its swap with it); a pane key below its built-in stays unsized.
   ['4 GiB', 4, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['16 GiB', 16, 4, 4, 'linux', ['14G', '3G', null, null, null, '1', '1', '1', '1']],
+  ['16 GiB', 16, 4, 4, 'linux', ['14G', null, null, null, null, '1', '1', '1', '1']],
   ['64 GiB', 64, 16, 8, 'linux', ['56G', '8G', null, null, '2G', '2', '4', '4', '5']],
   ['128 GiB', 128, 32, 8, 'linux', ['112G', '8G', '8G', '12G', '2G', '4', '8', '8', '10']],
   ['large box', 125, 16, 8, 'linux', ['109G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
@@ -34,12 +34,12 @@ const ROWS: [string, number, number, number, 'linux' | 'darwin', (string | null)
   // R1: under 3 GiB there is no room past the reserve, so no memory value is derived and the built-in default stays.
   ['2 GiB (R1)', 2, 2, 1, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
   ['3 GiB (edge of R1)', 3, 2, 0, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['5 GiB (first slice)', 5, 2, 4, 'linux', ['3G', '0', null, null, null, '1', '1', '1', '1']],
+  ['5 GiB (first slice)', 5, 2, 4, 'linux', ['3G', null, null, null, null, '1', '1', '1', '1']],
   ['96 GiB (pane at its built-ins)', 96, 16, 8, 'linux', ['84G', '8G', '8G', '12G', '2G', '2', '4', '4', '5']],
   // The sizes real machines report, a little under the nominal one; each rounds to the nearest GiB.
   ['3.82 GiB reported', 3.82, 2, 2, 'linux', [null, null, null, null, null, '1', '1', '1', '1']],
-  ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', '1G', null, null, null, '1', '1', '1', '1']],
-  ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['14G', '3G', null, null, null, '1', '2', '2', '2']],
+  ['7.75 GiB reported', 7.75, 4, 2, 'linux', ['6G', null, null, null, null, '1', '1', '1', '1']],
+  ['15.6 GiB reported', 15.6, 8, 4, 'linux', ['14G', null, null, null, null, '1', '2', '2', '2']],
   ['31.3 GiB reported', 31.3, 16, 8, 'linux', ['27G', '6G', null, null, null, '1', '4', '4', '5']],
 ];
 
@@ -72,12 +72,26 @@ describe('the table', () => {
     expect(sizedEnvText(s).split('\n')[1]).toBe('# machine mem=4GiB cores=2 swap=2GiB os=linux');
   });
 
-  it('the slice swap says "no swap" only for a machine that reports none', () => {
+  it('the slice swap says "no swap" only for a machine that reports none, and neither is written', () => {
     const none = measured(machine(16, 4, 0, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX;
-    expect(none.term).toBe('no swap on this machine');
+    expect(none.value).toBeNull();
+    expect(none.term).toBe('no swap on this machine, below the built-in default of 6G, so the built-in default stays');
     const tiny = measured({ ...machine(16, 4, 0, 'linux'), swapTotalBytes: 100 * 2 ** 20 }).values.CCRC_SESSION_SLICE_SWAP_MAX;
-    expect(tiny.value).toBe('0');
+    expect(tiny.value).toBeNull();
     expect(tiny.term).not.toContain('no swap');
+    expect(tiny.term).toContain('below the built-in default of 6G');
+  });
+
+  it('the slice swap is never sized below its 6G built-in: 5 GiB stays unsized, 6 GiB is written', () => {
+    // 64 GiB: a quarter of the 56 GiB slice is 14, so the swap decides.
+    const five = measured(machine(64, 4, 5, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX;
+    expect(five.value).toBeNull();
+    expect(five.term).toBe('the formula gives 5G (the smaller of 5 GiB of swap and a quarter of the 56 GiB slice), '
+      + 'below the built-in default of 6G, so the built-in default stays');
+    expect(measured(machine(64, 4, 6, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBe('6G');
+    // The slice's quarter decides: 27 GiB memory gives a 23 GiB slice, a quarter is 5.
+    expect(measured(machine(27, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBeNull();
+    expect(measured(machine(31, 4, 64, 'linux')).values.CCRC_SESSION_SLICE_SWAP_MAX.value).toBe('6G');
   });
 
   it('a pane key below its built-in is unsized and says why; equal to it is sized', () => {
@@ -95,10 +109,11 @@ describe('the table', () => {
   });
 
   // An L0 file cannot read ccd/ccrc's bash table, so the built-ins are a copy; this pin is the reason it is legitimate.
-  it('PANE_BUILT_INS equals the defaults ccd/ccrc declares for the three pane keys', () => {
+  it('PANE_BUILT_INS and SLICE_BUILT_INS equal the defaults ccd/ccrc declares for the pane keys and the slice swap', () => {
     const src = readFileSync(path.join(ROOT, 'ccd', 'ccrc'), 'utf8');
     expect(Object.isFrozen(PANE_BUILT_INS)).toBe(true);
-    for (const [key, builtIn] of Object.entries(PANE_BUILT_INS)) {
+    expect(Object.isFrozen(SLICE_BUILT_INS)).toBe(true);
+    for (const [key, builtIn] of [...Object.entries(PANE_BUILT_INS), ...Object.entries(SLICE_BUILT_INS)]) {
       const m = new RegExp(`^\\s*_ccrc_knob ${key} (\\S+) file;`, 'm').exec(src);
       expect(m, `${key} has a default in ccd/ccrc`).not.toBeNull();
       expect(m![1], key).toBe(builtIn);
@@ -157,6 +172,11 @@ describe('the boundaries', () => {
       const slice = s.values.CCRC_SESSION_SLICE_MEMORY_MAX.value;
       if (slice !== null) expect(toGiB(slice), `slice at ${mem} GiB`).toBeGreaterThanOrEqual(3);
       else expect(s.values.CCRC_SESSION_SLICE_SWAP_MAX.value, `slice swap at ${mem} GiB`).toBeNull();
+      const sw = s.values.CCRC_SESSION_SLICE_SWAP_MAX.value;
+      if (sw !== null) {
+        expect(toGiB(sw), `slice swap at ${mem} GiB`)
+          .toBeGreaterThanOrEqual(toGiB(SLICE_BUILT_INS.CCRC_SESSION_SLICE_SWAP_MAX));
+      }
     }
   });
 
@@ -304,6 +324,60 @@ describe('deploy/sizing-op.mjs', () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(`could not write ${target}`);
     expect(r.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(readdirSync(dir)).toEqual(['sized.env']);
+  });
+
+  // Node resolves symlinks for the main module, argv[1] keeps the typed path: a release box reaches the op through a
+  // symlinked tree. The temp helpers realpath their dirs, so the link path is built here and never resolved.
+  it('derive through a symlinked repository root prints what the real path prints', () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'sizing-op-link-')));
+    const link = path.join(dir, 'tree');
+    symlinkSync(ROOT, link);
+    const viaLink = spawnSync(process.execPath, [path.join(link, 'deploy', 'sizing-op.mjs'), 'derive'], { encoding: 'utf8' });
+    expect(viaLink.status).toBe(0);
+    expect(viaLink.stdout.startsWith("# Generated by Overlord's sizing")).toBe(true);
+    expect(viaLink.stdout).toBe(run('derive').stdout);
+  });
+
+  // A short write is made by a preloaded stub of fs.writeSync, not by a file-size limit: the derived text is under
+  // 1024 bytes on a big machine (unsized keys write no line), so `ulimit -f 1` could not cut it and the case would pass
+  // vacuously there. The stub takes at most 10 bytes a call ('trickle'), or 10 bytes once and then 0 ('stall').
+  const stubbed = (mode: 'trickle' | 'stall', target: string) => {
+    const stub = path.join(mkdtempSync(path.join(tmpdir(), 'sizing-op-stub-')), 'short-write.mjs');
+    writeFileSync(stub, [
+      "import fs from 'node:fs';",
+      "import { syncBuiltinESMExports } from 'node:module';",
+      'const real = fs.writeSync;',
+      'let calls = 0;',
+      'fs.writeSync = (fd, buf, off, len) => {',
+      `  calls += 1;`,
+      `  if ('${mode}' === 'stall' && calls > 1) return 0;`,
+      '  return real(fd, buf, off, Math.min(len, 10));',
+      '};',
+      'syncBuiltinESMExports();',
+      '',
+    ].join('\n'));
+    return spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, OP, 'write', target], { encoding: 'utf8' });
+  };
+
+  it('a write that stalls part way exits 1, leaves the target as it was and leaves no temp file', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    writeFileSync(target, 'KEEP=me\n');
+    expect(Buffer.byteLength(run('derive').stdout)).toBeGreaterThan(10); // the stub cuts at 10 bytes
+    const r = stubbed('stall', target);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`could not write ${target}`);
+    expect(readFileSync(target, 'utf8')).toBe('KEEP=me\n');
+    expect(readdirSync(dir)).toEqual(['sized.env']);
+  });
+
+  it('a write that returns short each time is repeated until the whole text is written', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sizing-op-test-'));
+    const target = path.join(dir, 'sized.env');
+    const r = stubbed('trickle', target);
+    expect(r.status).toBe(0);
+    expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
     expect(readdirSync(dir)).toEqual(['sized.env']);
   });
 

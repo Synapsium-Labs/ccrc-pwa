@@ -10,7 +10,7 @@
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -63,7 +63,14 @@ function main(argv) {
     try {
       fd = openSync(tmp, 'wx', 0o644);
       fchmodSync(fd, 0o644); // the mode no matter the umask
-      writeSync(fd, sizedEnvText(s));
+      // The whole buffer: a short write (a file-size limit, a full disk) throws here and never reaches the rename.
+      const body = Buffer.from(sizedEnvText(s), 'utf8');
+      let done = 0;
+      while (done < body.length) {
+        const n = writeSync(fd, body, done, body.length - done);
+        if (n <= 0) throw new Error('short write');
+        done += n;
+      }
       fsyncSync(fd);
       closeSync(fd);
       fd = -1;
@@ -78,7 +85,12 @@ function main(argv) {
   return fail(2, USAGE);
 }
 
-// Importing this file runs nothing: `main` runs only when the file is the process's entry.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Importing this file runs nothing: `main` runs only when the file is the process's entry. Node resolves symlinks for
+// the main module but `process.argv[1]` keeps the path as typed (a release box's tree is reached through a symlinked
+// directory), so the entry is compared by the REAL path of argv[1]; any error reading it answers false.
+const isEntry = () => {
+  try { return process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href; } catch { return false; }
+};
+if (isEntry()) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -4,6 +4,8 @@ export const SIZED_KEYS: readonly ['CCRC_SESSION_SLICE_MEMORY_MAX', 'CCRC_SESSIO
 /** The built-in defaults of the three pane keys (a pinned copy of ccd/ccrc's); a pane key is never sized below them. */
 export const PANE_BUILT_INS: Readonly<{ CCRC_PANE_SCOPE_MEMORY_HIGH: '8G'; CCRC_PANE_SCOPE_MEMORY_MAX: '12G';
   CCRC_PANE_SCOPE_SWAP_MAX: '2G' }>;
+/** The built-in default of the slice's swap key (a pinned copy of ccd/ccrc's); it is never sized below it. */
+export const SLICE_BUILT_INS: Readonly<{ CCRC_SESSION_SLICE_SWAP_MAX: '6G' }>;
 export type SizedKey = (typeof SIZED_KEYS)[number];
 export interface SizingMachine { memTotalBytes: number; cores: number; swapTotalBytes: number; os: 'linux' | 'darwin' }
 /** value is a systemd size ("14G", "512M", "0") or a count ("2"); null = not written, so the built-in default stays
