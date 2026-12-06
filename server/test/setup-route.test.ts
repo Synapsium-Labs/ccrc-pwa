@@ -11,6 +11,10 @@ import { testDeps } from './helpers.js';
 import { recorder } from './idGateFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import type { MeasuredRead } from '../src/io.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { CoordStore } from '../src/coord/store.js';
+import { anyStart } from '../src/continuity/continuityStore.js';
+import type { FleetWatcher } from '../src/watch.js';
 
 let app: FastifyInstance | undefined;
 afterEach(async () => {
@@ -108,6 +112,61 @@ describe('GET /api/setup on the real server', () => {
     const res = await a.inject({ method: 'GET', url: '/api/setup', headers: { cookie: line.slice(0, line.indexOf(';')) } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ signInArmed: true });
+  });
+});
+
+const startRow = { sessionId: 'lane-a-project-a', reportId: 'r-1', uuid: '11111111-2222-3333-4444-555555555555', source: 'startup',
+  model: 'claude-opus-5-5', rowIncarnation: null, reportedAt: 1_800_000_000_000, receivedAt: 1_800_000_000_000 };
+const coordStore = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-setup-coord-'), '.ccrc', 'coord.db')));
+
+describe('anyStart on a real coord database', () => {
+  it('an empty start table answers any: false', () => {
+    const s = coordStore();
+    expect(anyStart(s.db)).toEqual({ ok: true, any: false });
+    s.db.close();
+  });
+
+  it('after one start is written it answers any: true', () => {
+    const s = coordStore();
+    expect(s.insertStart(startRow).ok).toBe(true);
+    expect(anyStart(s.db)).toEqual({ ok: true, any: true });
+    s.db.close();
+  });
+
+  it('a closed database answers ok: false, never any: false', () => {
+    const s = coordStore();
+    s.db.close();
+    expect(anyStart(s.db)).toMatchObject({ ok: false });
+  });
+});
+
+describe('GET /api/setup reads the start table through the coord store the server holds', () => {
+  // A watcher that has listed a fleet of no sessions: the one thing the route reads of it. Every other method answers
+  // nothing, as a watcher that has not swept yet does.
+  const emptyFleetWatcher = (): FleetWatcher => new Proxy({}, {
+    get: (_t, name) => (name === 'currentFleetListing' ? () => ({ sessions: [], listedAt: Date.now() }) : () => undefined),
+  }) as unknown as FleetWatcher;
+
+  async function withCoord(seed: boolean): Promise<FastifyInstance> {
+    const home = mkTmp('ccrc-setup-route-');
+    mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    const coord = coordStore();
+    if (seed) expect(coord.insertStart(startRow).ok).toBe(true);
+    const base = testDeps(home, recorder().run);
+    const a = await buildServer({ ...base, coord, cfg: { ...base.cfg, authEnabled: false, fleetMode: 'local' } }, undefined, emptyFleetWatcher());
+    await a.ready();
+    app = a;
+    return a;
+  }
+
+  it('one start recorded: everRan true, session done', async () => {
+    const a = await withCoord(true);
+    expect((await a.inject({ method: 'GET', url: '/api/setup' })).json()).toMatchObject({ everRan: true, session: 'done' });
+  });
+
+  it('no start recorded, no session listed: everRan false, session open (a measured false, not unmeasured)', async () => {
+    const a = await withCoord(false);
+    expect((await a.inject({ method: 'GET', url: '/api/setup' })).json()).toMatchObject({ everRan: false, session: 'open' });
   });
 });
 

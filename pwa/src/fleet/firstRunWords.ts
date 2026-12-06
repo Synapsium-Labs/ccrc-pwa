@@ -4,7 +4,6 @@ import type { FirstRunStep, FirstRunWire } from '../../../shared/firstRun';
 
 export const FIRST_RUN_TEXT = {
   heading: 'Overlord is installed.',
-  setupTitle: 'Set up',
   pageTitle: 'Set up this box',
   claudeTitle: 'Sign in to Claude',
   projectTitle: 'Add a project',
@@ -13,7 +12,7 @@ export const FIRST_RUN_TEXT = {
   armedLink: 'Sign in on the Accounts page',
   addProject: 'Add a project',
   startSession: 'Start your first session',
-  unavailable: 'The server cannot answer the first-run steps yet.',
+  unavailable: 'This server does not answer the first-run steps.',
   loading: 'Loading…',
 } as const;
 

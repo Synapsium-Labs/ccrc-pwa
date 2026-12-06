@@ -397,12 +397,14 @@ describe('FleetScreen', () => {
     });
   });
 
-  it('renders the first-run block when the fleet is empty and connected', () => {
+  it('renders the first-run block when the fleet is empty and connected', async () => {
+    // A server that answers no first-run read (absent) keeps the plain block; while the read loads the skeleton shows.
+    vi.spyOn(api, 'setup').mockResolvedValue({ absent: true });
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [] });
 
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start a session' })).toBeInTheDocument();
   });
 
@@ -427,11 +429,12 @@ describe('FleetScreen', () => {
       });
     });
     onTestFinished(() => { useFleetStore.setState({ usage: null }); });
+    vi.spyOn(api, 'setup').mockResolvedValue({ absent: true });
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [] });
 
-    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
     // With a lane to show, the strip is a group of lane doors (T2c, D-6329): found by its lane card. jsdom is a phone here,
     // where the bottom bar holds the Accounts place and the strip draws no All accounts (desktop-polish PL10, review 1466 F3).
     await waitFor(() => expect(document.querySelector('.accounts-strip .account-gauge')).not.toBeNull());
@@ -3610,6 +3613,14 @@ describe('the empty fleet and the first-run panel (effortless install wave 10)',
     mountEmpty();
     expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
     expect(screen.queryByText('No sessions yet')).toBeNull();
+  });
+  it('draws no "No sessions yet" while the first-run read is still loading (the list\'s skeleton instead)', async () => {
+    stubSetup(() => new Promise<Response>(() => {}) as unknown as Response);
+    mountEmpty();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(document.querySelector('.fleet-list[data-loading="true"]')).not.toBeNull();
   });
   it('keeps "No sessions yet" once a session has run', async () => {
     stubSetup(() => json(setupWire(true)));

@@ -10,6 +10,7 @@ import { FirstRunPanel, SetupRoute } from '../src/fleet/FirstRunPanel';
 import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from '../src/fleet/firstRunWords';
 import { PROJECT_ADD_TEXT } from '../src/fleet/projectAddWords';
 import { navigate } from '../src/lib/router';
+import { ROUTES } from '../src/lib/routes';
 import { TEST_ROSTER } from './rosterFixture';
 
 const makeStore = (): FleetStore =>
@@ -71,10 +72,11 @@ describe('FirstRunPanel', () => {
     expect(within(row).queryByRole('link')).toBeNull();
   });
 
-  it('armed: step 1 has a door to /accounts and the command is not shown', () => {
+  it('armed: step 1 has a door to /accounts and still shows the command that finishes it (D-9471)', () => {
     navigate('/fleet');
     mount(<FirstRunPanel wire={wire({ claude: 'open', signInArmed: true })} />);
-    expect(screen.queryByText('overlord setup --claude')).toBeNull();
+    expect(screen.getByText(FIRST_RUN_TEXT.darkLine)).toBeInTheDocument();
+    expect(screen.getByText('overlord setup --claude').tagName).toBe('CODE');
     const door = screen.getByRole('button', { name: FIRST_RUN_TEXT.armedLink });
     fireEvent.click(door);
     expect(window.location.pathname).toBe('/accounts');
@@ -103,6 +105,15 @@ describe('FirstRunPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.startSession }));
     fireEvent.click(await screen.findByRole('button', { name: /team·max/ }));
     expect(await screen.findByRole('button', { name: /^Start project-a on / })).toBeInTheDocument();
+  });
+});
+
+describe('one name for the page', () => {
+  it('the panel is labelled with the page title, and the unavailable line says a server that never answers', () => {
+    mount(<FirstRunPanel wire={wire()} />);
+    expect(screen.getByRole('region', { name: 'Set up this box' })).toBeInTheDocument();
+    expect(ROUTES.find((r) => r.id === 'setup')?.title).toBe(FIRST_RUN_TEXT.pageTitle);
+    expect(FIRST_RUN_TEXT.unavailable).toBe('This server does not answer the first-run steps.');
   });
 });
 

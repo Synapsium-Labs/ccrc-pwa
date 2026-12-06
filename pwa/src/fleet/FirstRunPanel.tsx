@@ -51,16 +51,21 @@ export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
     </li>
   );
   return (
-    <section className="first-run" aria-label={FIRST_RUN_TEXT.setupTitle}>
+    <section className="first-run" aria-label={FIRST_RUN_TEXT.pageTitle}>
       <p className="first-run-mark" aria-hidden="true">❯</p>
       <h2 className="first-run-title">{FIRST_RUN_TEXT.heading}</h2>
       <ol className="first-run-steps">
-        {item('claude', FIRST_RUN_TEXT.claudeTitle, wire.signInArmed ? (
-          <Button variant="ghost" onClick={() => navigate('/accounts')}>{FIRST_RUN_TEXT.armedLink}</Button>
-        ) : (
-          <p className="first-run-copy">
-            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>
-          </p>
+        {/* The command that finishes step 1 shows in both states (D-9471): the Accounts flow refuses the default first
+            account and refuses on macOS, so its door alone could be a dead end. Armed adds that door beside it. */}
+        {item('claude', FIRST_RUN_TEXT.claudeTitle, (
+          <>
+            <p className="first-run-copy">
+              {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>
+            </p>
+            {wire.signInArmed && (
+              <Button variant="ghost" onClick={() => navigate('/accounts')}>{FIRST_RUN_TEXT.armedLink}</Button>
+            )}
+          </>
         ))}
         {item('project', FIRST_RUN_TEXT.projectTitle,
           <Button variant="ghost" onClick={flows.openAddProject}>{FIRST_RUN_TEXT.addProject}</Button>)}
