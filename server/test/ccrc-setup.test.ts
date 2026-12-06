@@ -381,7 +381,7 @@ describeLinux('ccrc setup: the install creates the projects root', () => {
     // The copied `~/ccrc` link still names the template's version directory, which the installer refuses to flip over.
     rmSync(join(home, 'ccrc'), { force: true });
     rmSync(join(home, 'ccrc-versions'), { recursive: true, force: true });
-    const r = spawnSync(BASH, [ccrcIn(treeRoot(home)), 'install'], { env: envOf(home), cwd: home, encoding: 'utf8', timeout: scaled(120_000) });
+    const r = spawnSyncGroup(BASH, [ccrcIn(treeRoot(home)), 'install'], { env: envOf(home), cwd: home, encoding: 'utf8', timeout: scaled(120_000) });
     return { code: r.status ?? -1, err: `${r.stdout ?? ''}${r.stderr ?? ''}` };
   };
 
