@@ -7,6 +7,7 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
 import { appendWorkStateEntry, phaseOf, workStateEntriesOf, type WorkStateEntryRow } from '../src/continuity/workStateStore.js';
+import { workStateOf } from '../src/continuity/workState.js';
 import { mkTmp } from './tmpHelpers.js';
 import { ALL, rel } from './single-definition/helpers.js';
 import { sqlWrites } from './single-definition/sqlStatements.js';
@@ -99,6 +100,17 @@ describe('phaseOf', () => {
     appendWorkStateEntry(db, row({ phase: 'building', reason: 'r' }));
     db.exec("INSERT INTO work_state_entries (sessionId, incarnation, runId, at, phase) VALUES ('sess-a', 'inc-1', 7, 2, 'napping')");
     expect(phaseOf(db, 'sess-a', 7)).toEqual({ ok: true, phase: 'building' });
+  });
+
+  it('agrees with the fold after a backward clock step: both take the newest entry by id (fix round 1, F5)', () => {
+    const { db } = store();
+    appendWorkStateEntry(db, row({ at: 2_000, phase: 'building', reason: 'first' }));
+    appendWorkStateEntry(db, row({ at: 1_000, phase: 'checking', reason: 'second, after the clock stepped back' }));
+    const read = workStateEntriesOf(db, 'sess-a', 'inc-1', 7);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(phaseOf(db, 'sess-a', 7)).toEqual({ ok: true, phase: 'checking' });
+    expect(workStateOf(read.entries, read.unreadable)).toMatchObject({ phase: 'checking', reason: 'second, after the clock stepped back' });
   });
 
   it('answers { ok: false } when the read fails, never "no phase"', () => {

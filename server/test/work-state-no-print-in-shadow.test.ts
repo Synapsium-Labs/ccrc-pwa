@@ -120,13 +120,12 @@ describe.each(['child', 'plain'] as const)('shadow prints nothing: on a %s regis
     });
   }
 
-  it('the control: the same harness prints the state once the row is live (compact on a plain row is a coordinator, which the card carries)', async () => {
+  it('the control: the same harness prints the state once the row is live, on compact too (no anchor is served here; fix round 1, F1)', async () => {
     await store();
     coord.setLaneArm('work-state', 'live', 1);
     for (const source of ['compact', 'resume', 'clear']) {
       const out = await hook(source);
-      const expectPrint = !(source === 'compact' && v === 'plain');
-      expect(out.includes(PREFIX) && out.includes(GOAL), `${source} on a ${v} row`).toBe(expectPrint);
+      expect(out.includes(PREFIX) && out.includes(GOAL), `${source} on a ${v} row`).toBe(true);
     }
   });
 

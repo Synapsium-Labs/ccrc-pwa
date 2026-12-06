@@ -188,13 +188,15 @@ _hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both
   # one character between the anchor and the next slot is a newline, so the anchor's own lines stay lines (fix round 1, F9).
   # THE WORK STATE'S SLOT (collaboration section 3, F1): after the anchor, before the rest, in the room left under the spill
   # (HOOK_CONTEXT_MAX_CHARS) once everything else is counted, never over WORK_STATE_CARD_MAX_CHARS; under WORK_STATE_MIN_CHARS
-  # of room it prints nothing, and a longer text is cut and ends with WORK_STATE_CUT_LINE.
+  # of room it prints nothing, and a longer text prints WORK_STATE_CUT_LINE alone. The door's text is fenced, so it is never
+  # cut here: a cut would drop its closing fence and leave every slot after it inside an open untrusted block (fix round 1,
+  # F2). The door fits its own text under WORK_STATE_CARD_MAX_CHARS, so only a narrower room reaches this arm.
   if [ -n "${5:-}" ]; then
     local pre="" take ws="$5"
     [ -z "${4:-}" ] || pre="${4:0:$ANCHOR_CARD_MAX_CHARS}"$'\n'
     take=$(( HOOK_CONTEXT_MAX_CHARS - 1 - ${#pre} - ${#text} - 1 )); (( take <= WORK_STATE_CARD_MAX_CHARS )) || take=$WORK_STATE_CARD_MAX_CHARS
     if (( take >= WORK_STATE_MIN_CHARS )); then
-      (( ${#ws} <= take )) || ws="${ws:0:$(( take - ${#WORK_STATE_CUT_LINE} - 1 ))}"$'\n'"$WORK_STATE_CUT_LINE"
+      (( ${#ws} <= take )) || ws="$WORK_STATE_CUT_LINE"
       text="$ws${text:+$'\n'$text}"
     fi
   fi
@@ -3387,8 +3389,8 @@ _hook_anchor_fetch() {   # <form: start|prompt|fork> -> ANCHOR_WORD (text, dark,
 # THE WORK STATE'S SLOT (collaboration section 3): the door renders, this file only proves the answer's shape and prints it.
 HOOK_CONTEXT_MAX_CHARS=10000 WORK_STATE_CARD_MAX_CHARS=2048 WORK_STATE_MIN_CHARS=256   # the spill, the slot's ceiling, its floor
 WORK_STATE_CUT_LINE="ccrc-work-state: cut to fit; the whole state is on the console's Work state card and in ccrc-api work-state show."   # = shared/work-state.ts
-_hook_work_state_role_ok() {   # 0 unless a coordinator (no `.child`, existence or link) on compact: its card carries the state there (F5)
-  ! [[ "$src" == compact && ! -e "$REG/$id.child" && ! -L "$REG/$id.child" ]]
+_hook_work_state_uncarded() {   # 0 unless this start served the anchor: the card the anchor names carries the state (fix round 1, F1)
+  [ -z "${CARD_ANCHOR:-}" ]
 }
 _hook_work_state_fetch() {   # -> CARD_WORK_STATE, only from an answer that is ok, names part work-state and starts with the prefix; 0 always
   local out=""
@@ -3775,10 +3777,12 @@ case "$event" in
     _hook_hold_card  || true
     [ -n "$CARD_ANCHOR" ] || _hook_role_card  || true
     _hook_ccrc_card  || true; case "$src" in compact|resume|clear) _hook_roster_card "$src" || true ;; esac
-    # THE WORK STATE'S SLOT (collaboration G, D-9332; section 3): eligible main thread (children included), the role rule (a
-    # coordinator's compact card carries the state), then `work-state-v1`, then the one bounded read, made AFTER the roster read
-    # so a slow door loses only its own slot. The word is advertised only once the row is Live; dark prints nothing.
-    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_role_ok && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac
+    # THE WORK STATE'S SLOT (collaboration G, D-9332; section 3): eligible main thread (children included), then no anchor
+    # served this start (the card an anchor names carries the state, so no role gets it twice and none goes without it on
+    # compact: fix round 1, F1), then `work-state-v1`, then the one bounded read, made AFTER the roster read so a slow door
+    # loses only its own slot. The word is advertised from landing, so the read runs in shadow too; the door answers dark
+    # until the row is Live, and dark prints nothing.
+    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac
     # THE FOURTH SUBJECT, compact only (compaction-card spec §3.3): a card
     # describes the compacted context and nothing else, so startup, resume
     # and clear never read the file. It is passed to the emitter SEPARATELY —

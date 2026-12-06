@@ -1536,6 +1536,13 @@ describe('push once per round (operator ruling 2026-11-12, D-8397)', () => {
     expect(flat(procedure('wave-steps.md'))).toContain(`its partner sentence: ${BRIEF_SENTENCE.slice(0, -1)} (D-8397, worker clause 20;`);
   });
 
+  it('the work-state rule lives in wave-steps.md, and step 1 points to it (D-9432; fix round 1, F8)', () => {
+    const steps = flat(procedure('wave-steps.md'));
+    expect(steps).toContain('## Keeping your own work state Keep your own work state with `ccrc-api work-state set`: the goal at the start of a programme\'s wave, the phase with its reason whenever it changes, and each approach you set aside with why.');
+    expect(steps).toContain('Keep each run\'s next step in its thread note (`ccrc-api note add`, kind `thread`, keyed to the run).');
+    expect(steps).toContain('Set your own work state\'s goal for the wave now, and keep the run\'s next step in its thread note (see "Keeping your own work state" below).');
+  });
+
   it('every fix-round mail asks for the round in one push', () => {
     const steps = flat(procedure('wave-steps.md'));
     expect(steps).toContain('The idle-gated delivery lane wakes the worker; it pushes the round once, its fixes, tests and notes together (worker clause 20), and its fix round ends in a new wave-done');

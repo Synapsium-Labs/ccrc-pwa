@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import { QUOTE as NOTE, QUOTE_FACTS as FACT, QUOTE_LABEL as LABEL } from './sectionClasses';
 import {
-  WORK_STATE_WORDS as W, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty, type WorkStateRead,
+  WORK_STATE_WORDS as W, otherRunLine, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty, type WorkStateRead,
 } from './workStateWords';
 
 const LIST = 'm-0 grid list-none gap-2 p-0';
@@ -31,10 +31,13 @@ function QuotedList({ label, lines }: { label: string; lines: readonly string[] 
 
 type Read = WorkStateRead | { readonly kind: 'loading' };
 
-export function WorkStateSection({ sessionId, mode, className }: {
+export function WorkStateSection({ sessionId, mode, runId, className }: {
   sessionId: string;
   /** `quiet`: the session page, nothing while empty or loading. `always`: the run page, with the empty line. */
   mode: 'quiet' | 'always';
+  /** The run page's run: the state is shown only when the session's state is that run's; otherwise one line says which run
+   *  the session works now (fix round 1, F3). Absent on the session page, which shows whatever the session keeps. */
+  runId?: number;
   className?: string;
 }): ReactNode {
   const [read, setRead] = useState<Read>({ kind: 'loading' });
@@ -61,6 +64,10 @@ export function WorkStateSection({ sessionId, mode, className }: {
     return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.failed}</p></Section>;
   }
   const { state, thread } = read.view;
+  const other = runId === undefined ? null : otherRunLine(read.view.run, runId);
+  if (other !== null) {
+    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{other}</p></Section>;
+  }
   const empty = workStateIsEmpty(state);
   if (empty && mode === 'quiet') return null;
   const phase = phaseLine(state);
@@ -75,6 +82,12 @@ export function WorkStateSection({ sessionId, mode, className }: {
         </div>
       )}
       {phase !== null && state.phase !== null && <p className={FACT} title={phaseMeaning(state.phase)}>{phase}</p>}
+      {state.phase !== null && state.reason !== null && state.reason !== '' && (
+        <div className={GROUP}>
+          <p className={LABEL}>{W.reasonLabel}</p>
+          <blockquote className={NOTE} data-work-reason>{state.reason}</blockquote>
+        </div>
+      )}
       {state.tried.length > 0 && <QuotedList label={W.triedLabel} lines={state.tried.map((t) => `${t.what} — ${t.why}`)} />}
       {state.artifacts.length > 0 && <QuotedList label={W.artifactsLabel} lines={state.artifacts.map((a) => `${a.label}: ${a.ref}`)} />}
       {thread.kind === 'note' && (

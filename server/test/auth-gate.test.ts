@@ -998,9 +998,6 @@ describe('the scanner is looking at something', () => {
     // `POST /api/overlord/name-pool` in `coord/overlordNamePoolRoutes.ts`, a routes file of its own: two box-token machine lanes
     // IN EXEMPT. The HTTP half 392 -> 394, the gated count stays 255 (394 - 139), the exempt-HTTP count 137 -> 139.
     // 398 with both: the HTTP half 395, the gated count 256 (395 - 139), the exempt-HTTP count 139.
-    // 400 with the work state's doors (collaboration section 3): `POST` and `GET /api/sessions/:id/work-state` in
-    // `continuity/workStateRoutes.ts`, a routes file of its own: a box-token lane and an exempt-but-authenticated read, both IN
-    // EXEMPT. The HTTP half 395 -> 397, the gated count stays 256 (397 - 141), the exempt-HTTP count 139 -> 141.
     expect(scanRoutes('coord/overlordNamePoolRoutes.ts').length).toBe(2);
     // 406 with page memory's eight doors (Docs interactive pages M1.4): `GET` and `PUT /api/docs-page-memory`, their folder
     // twins, the two revision reads, the list and the clear, in `coord/pageMemoryRoutes.ts`, a routes file of its own,
@@ -1011,8 +1008,9 @@ describe('the scanner is looking at something', () => {
     // 407 with the research ask door (Overlord W2r PR 3), one box-token lane IN EXEMPT. The HTTP half 403 -> 404,
     // the gated count stays 264 (404 - 140), the exempt-HTTP count 139 -> 140.
     expect(scanRoutes('coord/overlordResearchRoutes.ts').length).toBe(1);
-    // 409 with the work state's two doors too: the HTTP half 404 -> 406, the gated count stays 264 (406 - 142), the
-    // exempt-HTTP count 140 -> 142.
+    // 409 with the work state's two doors (collaboration section 3): `POST` and `GET /api/sessions/:id/work-state` in
+    // `continuity/workStateRoutes.ts`, a routes file of its own: a box-token lane and an exempt-but-authenticated read, both IN
+    // EXEMPT. The HTTP half 404 -> 406, the gated count stays 264 (406 - 142), the exempt-HTTP count 140 -> 142.
     expect(scanRoutes('continuity/workStateRoutes.ts').length).toBe(2);
     expect(ROUTES.length).toBe(409);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);

@@ -23,7 +23,16 @@ export const WORK_STATE_WORDS = {
   threadLabel: 'Next step',
   threadNone: 'No thread note.',
   threadUnmeasured: 'The thread notes could not be read.',
+  reasonLabel: 'Why, in its own words',
 } as const;
+
+/** The run page's line when the session's state is not this run's (fix round 1, F3): a new wave is a new run and starts
+ *  empty, so wave N's page never shows wave N+1's state as its own. `null` when the state is this run's. */
+export function otherRunLine(run: WorkStateView['run'], pageRunId: number): string | null {
+  if (run !== null && run.id === pageRunId) return null;
+  const now = run === null ? 'This session works no run now' : `This session now works run ${run.id} (${run.program}, wave ${run.wave})`;
+  return `${now}, so its work state is not shown for run ${pageRunId}.`;
+}
 
 /** The card's read: the answer narrowed, or why it did not. */
 export type WorkStateRead =
@@ -36,7 +45,8 @@ const numOrNull = (v: unknown): number | null | undefined => (v === null ? null 
 
 /** The one reader of the GET's answer. */
 export function readWorkState(json: unknown): WorkStateRead {
-  if (!isRecord(json)) return failed('the answer is not an object');  const { sessionId, run, state, thread, printable } = json;
+  if (!isRecord(json)) return failed('the answer is not an object');
+  const { sessionId, run, state, thread, printable } = json;
   if (typeof sessionId !== 'string') return failed('no session id');
   if (typeof printable !== 'boolean') return failed('no printable flag');
   let runOut: WorkStateView['run'];
@@ -85,11 +95,12 @@ export function workStateIsEmpty(s: WorkState): boolean {
   return s.goal === null && s.phase === null && s.tried.length === 0 && s.artifacts.length === 0 && s.unreadable === 0;
 }
 
-/** `Phase: building, since 14:02 — tests first`; the phase's own meaning is `phaseMeaning`. */
+/** `Phase: building, since 14:02`: the server's facts only. The reason is the session's own words, so the card draws it in a
+ *  quoted block under `reasonLabel`, never on this line (fix round 1, F14); the phase's own meaning is `phaseMeaning`. */
 export function phaseLine(s: WorkState, now: Date = new Date()): string | null {
   if (s.phase === null) return null;
   const at = s.phaseAt === null ? null : resetClock(s.phaseAt / 1000, now);
-  return `Phase: ${s.phase}${at === null ? '' : `, since ${at}`}${s.reason === null || s.reason === '' ? '' : ` — ${s.reason}`}`;
+  return `Phase: ${s.phase}${at === null ? '' : `, since ${at}`}`;
 }
 
 /** The one plain line of what a phase means. */

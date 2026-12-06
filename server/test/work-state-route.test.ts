@@ -12,7 +12,8 @@ import { buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { testDeps } from './helpers.js';
 import { CARD_REGISTRY_UNREAD } from '../src/continuity/card.js';
 import type { ChildMark } from '../../shared/api.js';
-import { WORK_STATE_HOOK_MAX_BYTES } from '../../shared/work-state.js';
+import { WORK_STATE_ARTIFACT_LABEL_MAX, WORK_STATE_HOOK_MAX_BYTES } from '../../shared/work-state.js';
+import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { storedRun } from './idGateFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { fakeTime } from './fakeTime.js';
@@ -24,6 +25,8 @@ const COORD = 'lane-c-project-a';
 const UUIDS: Record<string, string> = { [ID]: 'uuid-a', [OTHER]: 'uuid-b', [COORD]: 'uuid-c' };
 // Assembled, so the file itself holds no token shape.
 const SECRET = ['sk', 'or', 'v1', '0f1e2d3c4b5a6978'.repeat(4)].join('-');
+/** A token shape short enough for an artifact label (at most 60 bytes), assembled the same way. */
+const LABEL_SECRET = ['sk', 'or', 'v1', '0f1e2d3c4b5a6978'.repeat(3)].join('-');
 
 type Env = {
   authEnabled: boolean;
@@ -172,7 +175,7 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       expect(rows()).toEqual([]);
     });
 
-    it('a phase move with its reason is 202 and stores one entry; the same phase again needs no reason', async () => {
+    it('a phase move with its reason is 202 and stores one entry; the same phase again needs no reason and stores no phase (F6)', async () => {
       const a = await open();
       const run = bind(); markFor(variant, ID, run);
       const first = await post(a, { phase: 'building', reason: 'plan agreed', goal: 'ship it' });
@@ -180,7 +183,7 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       const same = await post(a, { phase: 'building' });
       expect(same.statusCode).toBe(202);
       expect(rows().map((r) => [r.sessionId, r.incarnation, r.runId, r.phase, r.reason])).toEqual([
-        [ID, 'inc-1', run, 'building', 'plan agreed'], [ID, 'inc-1', run, 'building', null],
+        [ID, 'inc-1', run, 'building', 'plan agreed'], [ID, 'inc-1', run, null, null],
       ]);
     });
   });
@@ -197,6 +200,15 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       const stored = JSON.stringify(rows());
       expect(stored).not.toContain(SECRET);
       expect(rows()).toHaveLength(1);
+    });
+    it('stores a token-shaped artifact label masked: a label within its 60-byte limit (fix round 1, F10)', async () => {
+      expect(Buffer.byteLength(LABEL_SECRET, 'utf8')).toBeLessThanOrEqual(WORK_STATE_ARTIFACT_LABEL_MAX);
+      expect(SHAPE_ONLY_MASKER.maskText(LABEL_SECRET), 'the label is one the masker catches').not.toContain(LABEL_SECRET);
+      const a = await open();
+      const run = bind(); markFor(variant, ID, run);
+      const r = await post(a, { artifacts: [{ label: LABEL_SECRET, ref: 'the plan' }] });
+      expect(r.statusCode, r.body).toBe(202);
+      expect(JSON.stringify(rows())).not.toContain(LABEL_SECRET);
     });
   });
 

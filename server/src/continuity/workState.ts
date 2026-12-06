@@ -13,6 +13,8 @@ import {
   type WorkState, type WorkStatePhase, type WorkStateView,
 } from '../../../shared/work-state.js';
 import type { WorkStateRefusal } from '../../../shared/refusal.js';
+import { utf8Bytes } from '../../../shared/utf8.js';
+import { capUtf8 } from '../coord/redact.js';
 import { UNTRUSTED_PREFACE, untrustedBlock } from '../coord/untrusted.js';
 
 /** What one stored entry holds. Each entry sets only its own fields; `phase` is the stored word, which a newer build
@@ -33,12 +35,13 @@ export type WorkStateRun = { kind: 'open'; id: number } | { kind: 'closed' } | {
 export type WorkStateFacts = { program: string; wave: number } | null;
 
 /**
- * The fold of a key's entries, oldest first. `phase`, `reason` and `phaseAt` come together from the newest entry whose
- * phase reads (F12). `unreadable` is the larger of the store's count and the entries whose stored phase does not read
- * here, so a damaged row is never folded into "nothing there" and never counted twice.
+ * The fold of a key's entries, in the order given: the store's id order, oldest first (`workStateEntriesOf`). It never
+ * sorts by `at`, the wall clock, so after a backward clock step the fold and `phaseOf` still agree on the newest entry
+ * (fix round 1, F5). `phase`, `reason` and `phaseAt` come together from the newest entry whose phase reads (F12).
+ * `unreadable` is the larger of the store's count and the entries whose stored phase does not read here, so a damaged row
+ * is never folded into "nothing there" and never counted twice.
  */
 export function workStateOf(entries: readonly WorkStateEntry[], unreadable: number): WorkState {
-  const sorted = entries.map((e, i) => ({ e, i })).sort((a, b) => a.e.at - b.e.at || a.i - b.i).map((x) => x.e);
   let goal: string | null = null;
   let phase: WorkStatePhase | null = null;
   let reason: string | null = null;
@@ -47,7 +50,7 @@ export function workStateOf(entries: readonly WorkStateEntry[], unreadable: numb
   const artifacts = new Map<string, { label: string; ref: string; at: number }>();
   let updatedAt: number | null = null;
   let unread = 0;
-  for (const e of sorted) {
+  for (const e of entries) {
     if (e.goal !== null) goal = e.goal;
     if (e.phase !== null) {
       if (isWorkStatePhase(e.phase)) {
@@ -77,7 +80,8 @@ export type WorkStateVerdict =
   | { ok: true; entry: Omit<WorkStateEntry, 'at'> }
   | { ok: false; refusal: WorkStateVerdictRefusal; detail: string };
 
-const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
+/** The shared UTF-8 counter (`shared/utf8.ts`) and the shared cut (`coord/redact.ts`'s `capUtf8`): no private copy here (F12). */
+const bytes = utf8Bytes;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 const bad = (detail: string): WorkStateVerdict => ({ ok: false, refusal: 'bad-request', detail });
@@ -124,12 +128,15 @@ export function workStateVerdict(write: unknown, current: Pick<WorkState, 'phase
     return { ok: false, refusal: 'phase-needs-reason', detail: 'a phase change comes with a non-blank reason' };
   }
   if (run.kind === 'closed') return { ok: false, refusal: 'run-closed', detail: "the session's run is closed" };
+  // The current phase sent again with no reason stores no phase: the fold takes phase, reason and phase time together from
+  // one entry, so storing it would wipe the reason the phase was set with (fix round 1, F6). With a reason it is a new pair.
+  const storedPhase = phase !== undefined && (phase !== current.phase || reasonText !== null) ? (phase as string) : null;
   return {
     ok: true,
     entry: {
       goal: (goal as string | undefined) ?? null,
-      phase: (phase as string | undefined) ?? null,
-      reason: phase !== undefined ? reasonText : null,
+      phase: storedPhase,
+      reason: storedPhase !== null ? reasonText : null,
       tried: (tried as { what: string; why: string }[] | undefined)?.map((t) => ({ what: t.what, why: t.why })) ?? null,
       artifacts: (artifacts as { label: string; ref: string }[] | undefined)?.map((a) => ({ label: a.label, ref: a.ref })) ?? null,
     },
@@ -141,24 +148,6 @@ export function workStatePrintable(state: WorkState, run: WorkStateRun): boolean
   if (state.phase === 'done') return false;
   if (run.kind === 'closed') return false;
   return !(state.goal === null && state.phase === null && state.tried.length === 0 && state.artifacts.length === 0);
-}
-
-/** The longest prefix of `text` of at most `capBytes` UTF-8 bytes, never splitting a code point. */
-function capUtf8(text: string, capBytes: number): string {
-  if (capBytes <= 0) return '';
-  let used = 0;
-  let out = '';
-  for (const ch of text) {
-    const n = Buffer.byteLength(ch, 'utf8');
-    if (used + n > capBytes) break;
-    used += n;
-    out += ch;
-  }
-  return out;
-}
-
-function fenceLen(text: string): number {
-  return Math.max(3, 1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length)));
 }
 
 function bodyOf(state: WorkState, thread: WorkStateView['thread']): string {

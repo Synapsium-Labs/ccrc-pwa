@@ -16,7 +16,8 @@ import { mkTmp } from './tmpHelpers.js';
 import { HOOK_DENY_ARMS } from '../../shared/hook-deny-arms.js';
 import { LOOP_THIRD, TOOL_NAME_MAX, TURN_END_TEXT_MAX_BYTES } from '../../shared/continuity-reports.js';
 import { RUNS_ROSTER_CARD_FIELD } from '../../shared/lane-arm.js';
-import { WORK_STATE_CUT_LINE } from '../../shared/work-state.js';
+import { WORK_STATE_CUT_LINE, WORK_STATE_HOOK_MAX_BYTES, type WorkState } from '../../shared/work-state.js';
+import { renderWorkState } from '../src/continuity/workState.js';
 import { readTurnMarkMeasured } from '../src/turnmark.js';
 import { localIO } from '../src/io.js';
 
@@ -652,8 +653,8 @@ describe('the work-state slot (it only asks)', () => {
     expect(eligible({ generation: false })).toBe(false);
   });
 
-  it('the slot asks only on compact, resume and clear: eligibility, the role rule, the word, then the one read', () => {
-    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_work_state_role_ok && _hook_server_cap ([a-z0-9-]+) && _hook_work_state_fetch; \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
+  it('the slot asks only on compact, resume and clear: eligibility, no anchor served, the word, then the one read', () => {
+    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap ([a-z0-9-]+) && _hook_work_state_fetch; \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
     expect(slot?.[1]).toBe('compact|resume|clear');
     expect(slot?.[2]).toBe('work-state-v1');
   });
@@ -704,13 +705,14 @@ describe('the work-state slot prints the state', () => {
     describe(`on a ${kind} row`, () => {
       beforeEach(() => { row(kind); });
 
-      it('resume and clear print the state after the anchor and before the rest, inside the SessionStart envelope', () => {
+      it('resume and clear, with an anchor to serve: a child prints the state; a row the anchor served prints the anchor alone', () => {
         caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', text: ANCHOR }));
         for (const source of ['resume', 'clear']) {
           const out = run(start(source));
           expect(JSON.parse(out).hookSpecificOutput.hookEventName).toBe('SessionStart');
-          // A child is no anchor's reader (the roster card's rule), so its context is the state alone.
-          expect(ctx(out), source).toBe(kind === 'plain' ? `${ANCHOR}\n${WS}` : WS);
+          // A child is no anchor's reader (the roster card's rule), so its context is the state alone. A row the anchor was
+          // served to reads its state on the card the anchor names, so the slot does not print it a second time (F1).
+          expect(ctx(out), source).toBe(kind === 'plain' ? ANCHOR : WS);
         }
       });
 
@@ -775,13 +777,20 @@ describe('the work-state slot prints the state', () => {
     });
   }
 
-  describe('the role rule (F5)', () => {
-    it('a coordinator (no `.child`) is not asked on compact, and is asked and prints on resume and on clear', () => {
-      caps(); put('ws-body', LIVE());
-      expect(ctx(run(start('compact')))).not.toContain(WS);
+  describe('the card or the slot, never both and never neither (F5; fix round 1, F1)', () => {
+    it('a row with no `.child` and no anchor served (the anchor row shadow) is asked and prints on compact, resume and clear', () => {
+      caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', dark: true }));
+      for (const source of ['compact', 'resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
+      expect(calls().filter((c) => c.startsWith('work-state show'))).toHaveLength(3);
+    });
+    it('a row the anchor was served to is not asked on compact, resume or clear: the card the anchor names carries the state', () => {
+      caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', text: ANCHOR }));
+      for (const source of ['compact', 'resume', 'clear']) {
+        const c = ctx(run(start(source)));
+        expect(c, source).toContain(ANCHOR);
+        expect(c, source).not.toContain(WS);
+      }
       expect(asked()).toBe(false);
-      for (const source of ['resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
-      expect(calls().filter((c) => c.startsWith('work-state show'))).toHaveLength(2);
     });
     it('a worker (`.child`) is asked and prints on compact, resume and clear', () => {
       fs.writeFileSync(reg(`${ID}.child`), '11\n'); caps(); put('ws-body', LIVE());
@@ -826,11 +835,11 @@ describe('the work-state slot prints the state', () => {
     const CONST = (name: string): string => new RegExp(`^ *${name}=.*$`, 'm').exec(HOOK_TEXT)?.[0] ?? '';
     const EMIT = /^_hook_emit_context\(\) \{[\s\S]*?^\}/m.exec(HOOK_TEXT)?.[0] ?? '';
     /** The emitter alone, with the hook's own constants and five slots of the given lengths (standing, compact, roster, anchor, state). */
-    const emit = (n: [number, number, number, number, number]): { all: string; ws: string } => {
+    const emit = (n: [number, number, number, number, number], text?: string): { all: string; ws: string } => {
       const names = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'ANCHOR_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS', 'WORK_STATE_CUT_LINE'];
       const decl = names.map((x) => CONST(x)).join('\n');
       const r = spawnSync('bash', ['-c', `${decl}\n${EMIT}\n_hook_emit_context "$S" "$C" "$R" "$A" "$W"`], {
-        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(n[0]), C: 'c'.repeat(n[1]), R: 'r'.repeat(n[2]), A: 'a'.repeat(n[3]), W: `ccrc-work-state: ${'w'.repeat(Math.max(0, n[4] - 17))}` },
+        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(n[0]), C: 'c'.repeat(n[1]), R: 'r'.repeat(n[2]), A: 'a'.repeat(n[3]), W: text ?? `ccrc-work-state: ${'w'.repeat(Math.max(0, n[4] - 17))}` },
       });
       expect(r.status, r.stderr).toBe(0);
       const all = ctx(r.stdout.trim());
@@ -841,10 +850,31 @@ describe('the work-state slot prints the state', () => {
       expect(ws).toBe('');
       expect(all.length).toBe(9951);
     });
-    it('small slots, a 5000-character text: exactly 2048 characters, ending with the cut line', () => {
+    it('small slots, a 5000-character text: the cut line alone, never a cut of the text (fix round 1, F2)', () => {
       const { all, ws } = emit([100, 0, 0, 0, 5000]);
+      expect(ws).toBe(WORK_STATE_CUT_LINE);
+      expect(all).not.toContain('w'.repeat(10));
+      expect(all.length).toBeLessThan(10_000);
+    });
+    it('a real fenced text longer than the room prints the cut line alone, so no fence is left open over the cards after it (F2)', () => {
+      const state: WorkState = {
+        goal: 'g'.repeat(250), phase: 'building', reason: 'r'.repeat(150), phaseAt: 1,
+        tried: Array.from({ length: 12 }, (_, i) => ({ what: `approach ${i} ${'w'.repeat(100)}`, why: `why ${'y'.repeat(100)}`, at: i })),
+        artifacts: [], updatedAt: 1, unreadable: 0,
+      };
+      const text = renderWorkState(state, { program: 'prog-a', wave: 3 }, { kind: 'note', next: 'push', waitsOn: '' }, WORK_STATE_HOOK_MAX_BYTES);
+      expect(text).toContain('```');
+      expect(text.length).toBeGreaterThan(1500);
+      // Room for 1095 characters: a standing card of 2400, a compact card of 4000, a roster card of 1000 and an anchor of 1500.
+      const { all, ws } = emit([2400, 4000, 1000, 1500, 0], text);
+      expect(ws).toBe(WORK_STATE_CUT_LINE);
+      expect(all).not.toContain('```');
+      expect(all).toContain('c'.repeat(4000));
+    });
+    it('the worst room the door can meet still holds its whole text: standing, compact and anchor at their ceilings leave 2096 (F2)', () => {
+      const { all, ws } = emit([2400, 4000, 0, 1500, 2048]);
       expect(ws.length).toBe(2048);
-      expect(ws.endsWith(WORK_STATE_CUT_LINE)).toBe(true);
+      expect(ws).not.toContain('cut to fit');
       expect(all.length).toBeLessThan(10_000);
     });
     it('a text that fits prints whole with no cut line', () => {
@@ -853,11 +883,12 @@ describe('the work-state slot prints the state', () => {
       expect(ws).not.toContain('cut to fit');
       expect(all.startsWith('a'.repeat(100) + '\nccrc-work-state: ')).toBe(true);
     });
-    it('the minimum: 255 characters of room prints nothing, 256 prints a slot of exactly 256', () => {
+    it('the minimum: 255 characters of room prints nothing, 256 prints a text of 256 whole and a longer one as the cut line', () => {
       expect(emit([5000, 5000, 2048, 1292, 3000]).ws).toBe('');
-      const { all, ws } = emit([5000, 5000, 2048, 1291, 3000]);
+      expect(emit([5000, 5000, 2048, 1291, 3000]).ws).toBe(WORK_STATE_CUT_LINE);
+      const { all, ws } = emit([5000, 5000, 2048, 1291, 256]);
       expect(ws.length).toBe(256);
-      expect(ws.endsWith(WORK_STATE_CUT_LINE)).toBe(true);
+      expect(ws).not.toContain('cut to fit');
       expect(all.length).toBeLessThan(10_000);
     });
   });

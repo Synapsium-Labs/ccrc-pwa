@@ -109,8 +109,40 @@ describe('workStateOf', () => {
     const r = workStateOf([entry(1, { artifacts: [{ label: 'pr', ref: 'old' }] }), entry(2, { artifacts: [{ label: 'pr', ref: 'new' }] })], 0);
     expect(r.artifacts).toEqual([{ label: 'pr', ref: 'new', at: 2 }]);
   });
-  it('folds by time, not by the order given', () => {
-    expect(workStateOf([entry(2, { goal: 'new' }), entry(1, { goal: 'old' })], 0).goal).toBe('new');
+  it('a rewritten label moves to the newest place, so the seventeenth label drops the oldest, not the one just written (F15)', () => {
+    const labels = Array.from({ length: WORK_STATE_ARTIFACTS_KEEP }, (_, i) => entry(i + 1, { artifacts: [{ label: `l${i}`, ref: `r${i}` }] }));
+    const s = workStateOf([
+      ...labels,
+      entry(100, { artifacts: [{ label: 'l0', ref: 'rewritten' }] }),
+      entry(101, { artifacts: [{ label: `l${WORK_STATE_ARTIFACTS_KEEP}`, ref: 'new' }] }),
+    ], 0);
+    const names = s.artifacts.map((a) => a.label);
+    expect(names).toHaveLength(WORK_STATE_ARTIFACTS_KEEP);
+    expect(names).not.toContain('l1');
+    expect(names.at(-2)).toBe('l0');
+    expect(s.artifacts.at(-2)).toEqual({ label: 'l0', ref: 'rewritten', at: 100 });
+    expect(names.at(-1)).toBe(`l${WORK_STATE_ARTIFACTS_KEEP}`);
+  });
+  it('folds in the order given, the store\'s id order, never by the clock: after a backward step the newer entry wins (F5)', () => {
+    expect(workStateOf([entry(2, { goal: 'old' }), entry(1, { goal: 'new' })], 0).goal).toBe('new');
+    const s = workStateOf([entry(2, { phase: 'building', reason: 'first' }), entry(1, { phase: 'checking', reason: 'second' })], 0);
+    expect(s).toMatchObject({ phase: 'checking', reason: 'second', phaseAt: 1, updatedAt: 1 });
+  });
+});
+
+describe('a same-phase write with no reason keeps the reason it was set with (F6)', () => {
+  it('the verdict stores no phase for it, so the fold keeps the pair', () => {
+    const v = workStateVerdict({ phase: 'blocked', goal: 'g' }, { phase: 'blocked' }, none);
+    expect(v).toEqual({ ok: true, entry: { goal: 'g', phase: null, reason: null, tried: null, artifacts: null } });
+    const blank = workStateVerdict({ phase: 'blocked', reason: '  ' }, { phase: 'blocked' }, none);
+    expect(blank).toMatchObject({ ok: true, entry: { phase: null, reason: null } });
+    if (!v.ok) return;
+    const s = workStateOf([entry(1, { phase: 'blocked', reason: 'waiting on the ruling' }), { at: 2, ...v.entry }], 0);
+    expect(s).toMatchObject({ phase: 'blocked', reason: 'waiting on the ruling', phaseAt: 1, goal: 'g', updatedAt: 2 });
+  });
+  it('a same-phase write with a reason still stores the pair, and moves the phase time', () => {
+    const v = workStateVerdict({ phase: 'blocked', reason: 'now the review' }, { phase: 'blocked' }, none);
+    expect(v).toMatchObject({ ok: true, entry: { phase: 'blocked', reason: 'now the review' } });
   });
 });
 

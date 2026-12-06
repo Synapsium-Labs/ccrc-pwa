@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_STATE_PHASES } from '../../shared/work-state';
 import {
-  WORK_STATE_WORDS as W, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty,
+  WORK_STATE_WORDS as W, otherRunLine, phaseLine, phaseMeaning, readWorkState, unreadableLine, workStateIsEmpty,
 } from '../src/session/workStateWords';
 
 const state = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -30,6 +30,13 @@ describe('readWorkState', () => {
       null, undefined, 'x', [], {}, body({ state: null }), body({ state: state({ phase: 'dancing' }) }), body({ state: state({ tried: 'none' }) }),
       body({ state: state({ tried: [{ what: 1 }] }) }), body({ state: state({ unreadable: -1 }) }), body({ thread: { kind: 'other' } }),
       body({ printable: 'yes' }), body({ run: { id: 'x' } }), body({ state: state({ goal: 5 }) }),
+      // Fix round 1, F9: each check of a row, the thread note, the times and the run has a body that only it refuses.
+      body({ state: state({ artifacts: [{ label: 'l', ref: 'r' }] }) }), body({ state: state({ artifacts: [{ label: 1, ref: 'r', at: 1 }] }) }),
+      body({ state: state({ artifacts: [{ label: 'l', ref: 2, at: 1 }] }) }), body({ state: state({ tried: [{ what: 'w', why: 'y' }] }) }),
+      body({ thread: { kind: 'note', next: 'push' } }), body({ thread: { kind: 'note', waitsOn: '' } }),
+      body({ state: state({ reason: 5 }) }), body({ state: state({ phaseAt: 'noon' }) }), body({ state: state({ updatedAt: 'x' }) }),
+      body({ run: { id: 7, wave: 2 } }), body({ run: { id: 7, program: 'p' } }), body({ run: { id: 7, program: 'p', wave: -1 } }),
+      body({ sessionId: 7 }),
     ];
     for (const b of bad) {
       const r = readWorkState(b);
@@ -47,13 +54,19 @@ describe('readWorkState', () => {
 });
 
 describe('the lines', () => {
-  it('gives every phase its line and meaning', () => {
+  it('gives every phase its line and meaning; the line holds the server\'s facts only, never the session\'s reason (F14)', () => {
     for (const p of WORK_STATE_PHASES) {
       const line = phaseLine(state({ phase: p, reason: 'why' }) as never, new Date(Date.UTC(2026, 11, 5, 15)));
       expect(line).toContain(`Phase: ${p}`);
-      expect(line).toContain('— why');
+      expect(line).not.toContain('why');
       expect(phaseMeaning(p).length).toBeGreaterThan(0);
     }
+  });
+
+  it('says when the session\'s state is another run\'s, and nothing when it is this run\'s (F3)', () => {
+    expect(otherRunLine({ id: 7, program: 'p', wave: 2 }, 7)).toBeNull();
+    expect(otherRunLine({ id: 8, program: 'p', wave: 3 }, 7)).toBe('This session now works run 8 (p, wave 3), so its work state is not shown for run 7.');
+    expect(otherRunLine(null, 7)).toBe('This session works no run now, so its work state is not shown for run 7.');
   });
 
   it('says nothing without a phase and counts unreadable entries', () => {

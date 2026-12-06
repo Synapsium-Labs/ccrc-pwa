@@ -68,6 +68,45 @@ describe('the work-state card', () => {
     await screen.findByText(W.failed);
   });
 
+  it('draws the phase reason in a quoted block under its own label, not on the facts line (fix round 1, F14)', async () => {
+    spy(body({ reason: 'tests <i>first</i>' }));
+    const { container } = render(<WorkStateSection sessionId="s1" mode="always" />);
+    await screen.findByText('tests <i>first</i>');
+    expect(screen.getByText('tests <i>first</i>').tagName).toBe('BLOCKQUOTE');
+    expect(screen.getByText(W.reasonLabel)).toBeTruthy();
+    expect(screen.getByText(/Phase: building/).textContent).not.toContain('tests');
+    expect(container.querySelector('i')).toBeNull();
+  });
+
+  it('draws the thread note under "Next step", with what it waits on (F9)', async () => {
+    spy({ ...(body() as object), thread: { kind: 'note', next: 'push the round', waitsOn: 'the ruling' } });
+    render(<WorkStateSection sessionId="s1" mode="always" />);
+    await screen.findByText(W.threadLabel);
+    expect(screen.getByText('push the round (waits on the ruling)').tagName).toBe('BLOCKQUOTE');
+  });
+
+  describe('on the run page, only that run\'s state (fix round 1, F3)', () => {
+    const onRun = (id: number | null): unknown => ({ ...(body() as object), run: id === null ? null : { id, program: 'prog-a', wave: id - 400 } });
+    it('the state of the page\'s own run is shown', async () => {
+      spy(onRun(410));
+      render(<WorkStateSection sessionId="s1" mode="always" runId={410} />);
+      await screen.findByText('ship the card');
+    });
+    it('a later run\'s state is not shown as this run\'s: one line names the run the session works now', async () => {
+      spy(onRun(411));
+      render(<WorkStateSection sessionId="s1" mode="always" runId={410} />);
+      await screen.findByText('This session now works run 411 (prog-a, wave 11), so its work state is not shown for run 410.');
+      expect(screen.queryByText('ship the card')).toBeNull();
+      expect(screen.queryByText(/Phase:/)).toBeNull();
+    });
+    it('a session with no run now says so, and shows no state', async () => {
+      spy(onRun(null));
+      render(<WorkStateSection sessionId="s1" mode="always" runId={410} />);
+      await screen.findByText('This session works no run now, so its work state is not shown for run 410.');
+      expect(screen.queryByText('ship the card')).toBeNull();
+    });
+  });
+
   it('counts unreadable entries, even with an otherwise empty state', async () => {
     spy(body({ ...emptyState, unreadable: 2 }));
     render(<WorkStateSection sessionId="s1" mode="quiet" />);
