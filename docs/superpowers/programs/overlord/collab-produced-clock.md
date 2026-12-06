@@ -15,12 +15,16 @@ else: the timer hold, r2, r3 and the delegate holds keep today's inputs (C6).
 ## X2, settled as a table
 
 The plumbing grammar (`turn_tools` in `ccd/lib/transcript.jq`) is pinned by `server/test/fixtures/plumbing-grammar/cases.json`,
-119 rows, each plumbing form beside a work twin, run against every jq the machine has (`ccd-plumbing-grammar.test.ts`).
+165 rows (118 before fix round 1, which added 47 and changed none), each plumbing form beside a work twin, run against
+every jq the machine has (`ccd-plumbing-grammar.test.ts`). The test box has one, jq 1.8.1; the grammar uses no builtin
+newer than jq 1.6, but 1.6 itself is unmeasured here.
 Settled as plumbing: a heredoc or here-string body to a client call (quoted, unquoted, `<<-`), a `printf` or `echo` piped
 into the client, one level of `NAME=$(<client call>)`, and the redirections `>&1`, `>&2` and `>/dev/null`. Settled as work:
 a single `&`, an unquoted `#`, every other substitution, a backtick, `$'…'`, a parameter expansion that can run code, a
 backslash-newline in a heredoc delimiter or an unquoted body, a client variable reassigned, a quoted name before `=`, a prefix
-assignment of `BASH_ENV`, `ENV`, `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `SHELLOPTS`, `PS4` or `IFS`, any other redirection,
+or assign-only assignment of `BASH_ENV`, `ENV`, `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `GCONV_PATH`, `HOME`,
+`SHELLOPTS`, `PS4` or `IFS`, and from fix round 1 a `$` in a heredoc delimiter or a CR right after it, `printf -v` as a
+feeder, and a client variable assigned again before a substitution in the same segment; any other redirection,
 and a command longer than `tt_max` (8192). The forms the grammar still counts as work keep their cases in
 `ccd-transcript-turn-reply.test.ts`. An adversarial review found eight holes in the first round; the fix round closed all eight.
 
@@ -40,7 +44,22 @@ and a command longer than `tt_max` (8192). The forms the grammar still counts as
 D-9384 `unmeasured-turn-restarts-the-clock`, D-9385 `interrupted-turn-restarts-the-clock`, D-9386
 `first-tip-sighting-counts`, D-9387 `tip-seen-is-its-own-table`, D-9388 `produced-at-carries-across-sessions`, D-9389
 `failed-turn-restarts-the-clock`, D-9390 `plumbing-grammar-jq-only`, D-9391 `produced-clock-moves-r1-only`, D-9392
-`x2-forms-settled-as-table`. Each is defined in the plan's `## Deviations found`.
+`x2-forms-settled-as-table`. Each is defined in the plan's `## Deviations found`. Fix round 1 (call 3705) adds D-9461
+`spec-9-test-means-departed`: hand-made mutants, `mkTmp` fixture HOMEs instead of `makeCcdHarness`, and the plan's own
+perf case instead of the hook cost suite.
+
+## Fix round 1 (review 5125, call 3705)
+
+- **F1:** the false-ring line is found by the episode it rang in (`producedRingKeys`), so a worker that resumes by a mail
+  that is not a stall-check reply gets its line; before, the mail moved the key and the line was looked for under the new
+  one, so the shadow feed undercounted false rings.
+- **F2:** the newest quiet r1 floors the produced start (`producedLastCheckAt`), so in live a check answered only by a
+  plumbing `working` reply draws its next r1 one back-off later, not on the next sweep. This floor is a rule the spec does
+  not name; it is the coordinator's ruling (call 3705), with no departure number of its own.
+- **F3:** an interrupted turn's restart survives the next turn (the hook sets `producedAt` at the next prompt's start), so
+  the produced start never moves backward.
+- **F9:** the false-ring line names no lead. **F11:** a lane case pins the tip read's catch. **F15:** `none` is written only
+  over an absent marker file.
 
 ## Cost (§6.4)
 
@@ -77,8 +96,16 @@ D-9384 `unmeasured-turn-restarts-the-clock`, D-9385 `interrupted-turn-restarts-t
 - **Task 1, first round** (13): unquoted body inert, `<<-` strip ignored, body opened early, second heredoc accepted, lines
   after the delimiter unread, unquoted `#` as text, feeder with a redirection, feeder with `|&`, only the first assignment
   judged, inner call blind to client variables, substitution naming a client variable, single `&` as a separator: killed.
-  **Assignment rule recursing past one level: survived.** Two guards (the open's nest check and the marker check) each stop
-  nesting, so no single edit reaches it; removing both is two edits.
+  **Assignment rule recursing past one level: equivalent, so no row can kill it (fix round 1, F12 and F16, measured).** The
+  scanner refuses every nesting before the rule runs, by two guards, each enough alone: the nest check in `tt_open` (a
+  `$(` while a substitution is open) and the `)` rule in `tt_segs` (a `)` with `.nest` false). The marker check inside the
+  inner call is no guard: the scanner never puts a marker inside a substitution, and if one appeared the inner call would
+  fail open (`null | tt_call([]; []; …)` answers true). With the mutant alone, and with it plus either guard removed, no
+  row of the 165 and no nested form flips. The nested twins pin the nesting refusal.
+- **Fix round 1** (7, each seen red, reverted): the env check removed in the assign-only arm (11 rows red), in the client's
+  prefix (11) and in the feeder (the piped row); the backslash-delimiter branch removed (its row); the `tword` argument
+  removed from the hook (the repeated-Stop case); the `.child` symlink test removed (the symlink case); the tip read's catch
+  removed (both F11 lane cases). F5, F6, F8, F1, F2, F3, F9 and F15 were red against 36db65fe57 before their fixes.
 - **Task 1, fix round** (8): backslash-newline test removed, dash past the first character, `tt_pe` always false, `$'` test
   removed, reassignment keeping the name, write flag ignored, quoted-name flag off, prefix check removed: killed.
 - **Task 2** (9): set on zero tools, carry only for the same session, write on a non-child, drop on clear, `none` over an

@@ -177,7 +177,10 @@ the holes were new with this grammar, the rest stood on `main`, and one of those
 | ANSI-C quoting `$'…'` | never | always (its `\'` escape puts the quote count out of step) |
 | A redirection on the client's segment | `2>&1`, `>&2`, `>/dev/null` and `2>/dev/null` | any other unquoted `>` or `>>` (a write) |
 | A client variable | assigned a client path by an earlier segment, and not assigned again since | after any later assignment of the same name to anything else |
-| A prefix assignment | `NAME=value` before the head, as today | `BASH_ENV=…` or `ENV=…` (the client is a bash script and sources it), or a word whose name part is quoted (`"x"=1` is a command, not an assignment) |
+| A prefix assignment | `NAME=value` before the head, as today | one of eleven names, as a prefix or in a segment that only assigns: `BASH_ENV`, `ENV`, `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `GCONV_PATH`, `HOME`, `SHELLOPTS`, `PS4`, `IFS` (the client is a bash script, and each changes what it sources, loads or runs; the last three joined in fix round 1, F8); or a word whose name part is quoted (`"x"=1` is a command, not an assignment) |
+| A heredoc delimiter (fix round 1) | a plain, quoted or `-` word | a `$` in it (`<<$'EOF'`: bash reads `EOF`, F6), a backslash, or a CR right after it (bash keeps it in the word, F8) |
+| A feeder's words (fix round 1) | `printf` or `echo` with no `-v` word | `printf -v …`, whose subscript can run a substitution (F8) |
+| A client variable in an assign-only segment (fix round 1) | not assigned again before the substitution | assigned again before a substitution in the same segment (bash assigns left to right, F5) |
 
 Three rules complete the substitution row (C4, C5):
 - **The inner call's variables.** The substitution's text is judged with the client variables assigned by earlier
@@ -243,7 +246,7 @@ its test run red, then reverted, because `mutation-run.py` runs Python modules o
 | an unquoted `#` is read as text | the two comment twins |
 | the feeder accepts a redirection | the `printf … > f` twin |
 | the feeder accepts `\|&` | the `\|&` twin |
-| the assignment rule recurses past one level | the nested `x=$(ccrc-api mail fetch "$(ccrc-api whoami)")` twin |
+| the assignment rule recurses past one level | none: equivalent (fix round 1, F16). The scanner refuses every nesting before the rule runs (the nest check in `tt_open` and the `)` rule in `tt_segs`, each alone), so the inner call never holds a marker; the nested twins pin the nesting refusal |
 | only the first assignment word is judged | the `a=$(ccrc-api whoami) b=$(make all)` twin |
 | the inner call sees no client variable | the skill's send form row (plumbing goes red) |
 | a substitution-valued assignment names a client variable | the `X=$(ccrc-api whoami)` then `"$X" mail inbox` twin |
@@ -261,11 +264,16 @@ its test run red, then reverted, because `mutation-run.py` runs Python modules o
      `tools > 0`, and a `failed`: `producedAt = $at`. The one exception is the seam with the turn-end wave (its review 5076
      F4): that wave sets the shell word `tet_word` before the done line, and a done with no counts whose word is `nothing`
      (its X5b: a repeated or early Stop with nothing after the key, no turn ran) **carries**. The hook passes the word as
-     `--arg tword "${tet_word:-}"`; nothing on this branch sets it, so the test runs the marker program by itself.
+     `--arg tword "${tet_word:-}"`; the turn-end read (`_hook_turn_end_read`) sets it, and a hook-driven repeated child
+     Stop pins the wiring (review 5125 F7). An **interrupted turn** sets too (F3): a prompt's `working` line written over a
+     same-session `working` line (an interrupt fires no Stop, so that turn never set the field) sets `producedAt = $at`,
+     the new turn's start, the earliest time the hook can measure after the interrupt, so the produced start never moves
+     backward. Only a prompt submit writes such a line; a tool event leaves a `working` line alone.
   2. **Carry**: otherwise, when the previous line parses, is `v:1` and carries `producedAt` (a time or `none`), copy it,
      **for any session id**: the fact belongs to the registry row, not to one Claude Code session (D-9388). A measured
      `tools == 0` (a turn of plumbing or text only) carries. Every other kind, `clear` included, carries.
-  3. **State none**: otherwise, when there is no previous line at all (a fresh child), `producedAt = "none"`: measured,
+  3. **State none**: otherwise, when the marker file is absent (a fresh child; `$mabs`, one builtin test, so a file that
+     exists but reads empty or cannot be read is no measurement: review 5125 F15), `producedAt = "none"`: measured,
      no work yet. This is spec 6.1's motivating case: a worker that acked its brief and did nothing then runs on its
      dispatch time (C12 ruling).
   4. **Absent**: otherwise (a previous line that does not parse, is not `v:1`, or carries no `producedAt` because an
@@ -336,7 +344,15 @@ L0 only; `stall.ts` imports nothing of it, so there is no cycle (C7). Test `serv
   number | 'unmeasured'`. It is `unmeasured` when the tip is unmeasured, the marker has no `producedAt` (an older hook),
   or `dispatchedAt` is null. Otherwise it is
   `max(dispatchedAt, stallReactivatedAt(input), tip.at, producedAt === 'none' ? 0 : producedAt, producedMail?.at ?? 0,
-  view.interrupted ? view.stopAt : 0)`.
+  view.interrupted ? view.stopAt : 0, producedLastCheckAt(input))`. The last term is fix round 1's (review 5125 F2, call
+  3705): the newest quiet r1 the watch recorded, live or shadow, any key. It is a floor, not a production. A reply moves the
+  episode key but is no production, so without it a worker that answers every check with a plumbing `working` reply would
+  draw r1 on every sweep once its last production is older than the back-off; with it each first check waits one back-off
+  from the one before.
+- `producedRingKeys(input: StallInput): number[]` (fix round 1, review 5125 F1): the episode keys a would-ring line may
+  stand on, newest first: the current key, then the key before each of the worker's own mails, distinct, at most
+  `PRODUCED_RING_KEYS_MAX` (8). Any worker mail moves the key, so the false-ring check finds the line by the episode it
+  rang in.
 - `producedFalseRing(f: { readonly ringed: boolean; readonly r1Sent: boolean; readonly producedFrom: number;
   readonly quietMs: number; readonly now: number }): boolean`: `ringed && !r1Sent && now - producedFrom < quietMs`.
   `ringed` is the would-ring line's presence on this episode key (`hasNotice`); `r1Sent` is
@@ -432,9 +448,10 @@ rewind fixture without its drop (that fixture's replay).
   3. **Live:** `p = { ...input, producedFrom: start }`; answer `{ input: p, verdict: stallVerdict(p, now) }`.
   4. **Shadow (C8):** `v0 = stallVerdict(input, now)` is the answer, with `input` unchanged. `vP = stallVerdict(p, now)`.
      When `vP` is a quiet r1 and `v0` is not, and the would-ring key has no line, one record-only feed line through
-     `notify` (the adaptive cap's call), lead `stallR1QuietFrom(input, facts) - start`. When the would-ring key has a line,
-     the false-ring key has none, and `producedFalseRing` holds, one false-ring line. Both ask `hasNotice` first, so a
-     restart writes neither twice.
+     `notify` (the adaptive cap's call), lead `stallR1QuietFrom(input, facts) - start`. Otherwise the newest key of
+     `producedRingKeys` that holds a would-ring line is the episode it rang in; when its false-ring key has no line, r1 was
+     not sent on it and `producedFalseRing` holds, one false-ring line on that key, naming no lead (its pass cannot measure
+     one: review 5125 F1 and F9). Both ask `hasNotice` first, so a restart writes neither twice.
 
 - [ ] Red first, through the lane:
   - shadow: a worker nudged at 1 h 50 min, plumbing only, quiet at 2 h by the produced clock: today's verdict is `none`,
@@ -515,7 +532,8 @@ Issued by the allocator on 2026-12-05 for this plan's departures; each is define
   counts, except the turn-end wave's `nothing` Stop, where no turn ran) sets `producedAt`; only a measured plumbing-only
   or text-only turn, or that `nothing` Stop, leaves it. The safe direction.
 - **D-9385** — `interrupted-turn-restarts-the-clock` (Q9, M1): an interrupted turn restarts the produced clock at the
-  view's `stopAt`, a term no spec section names.
+  view's `stopAt`, a term no spec section names. From fix round 1 (review 5125 F3) the restart survives the next turn: the
+  hook sets `producedAt` to the next prompt's start when its `working` line replaces a same-session `working` line.
 - **D-9386** — `first-tip-sighting-counts` (Q2): the first read of a run's branch tip counts as produced at that read, once
   per run.
 - **D-9387** — `tip-seen-is-its-own-table` (Q3): the tip's last-moved time is `run_tip_seen`, a table with one writer and
@@ -531,3 +549,10 @@ Issued by the allocator on 2026-12-05 for this plan's departures; each is define
   call, its body after the opener's line) and a here-string by their body, a `printf`/`echo` feeder, one level of an
   assignment's whole-value substitution judged with the command's client variables; a single `&`, an unquoted `#` and
   every other substitution stay work.
+- **D-9461** — `spec-9-test-means-departed` (review 5125 F16, issued with fix round 1, call 3705): three of §9's test
+  means are replaced. The mutation rows are made by hand (each mutant applied with the Edit tool, seen red, reverted),
+  because `mutation-run.py` mutates Python only; the hook tests run in fixture HOMEs made by `mkTmp`, as
+  `session-hook-collab-g.test.ts` does, not by `makeCcdHarness`, because they drive the hook script and no `ccd` verb; and
+  the cost is measured by this plan's own perf case (the hook and the grammar, base against branch), not by the hook cost
+  suite. The one surviving grammar mutant (the assignment rule recursing past one level) is equivalent: no row can kill it
+  (Task 1's mutation table).
