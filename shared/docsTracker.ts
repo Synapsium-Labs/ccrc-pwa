@@ -223,13 +223,18 @@ export function parseDocsSettingsPut(body: unknown): DocsSettingsPutParse {
   return { ok: true, settings: parsed.settings };
 }
 
+/** Does `text` hold one of the masker's two notices (`SECRET_MASK`, `SECRET_MASK_TOO_LARGE`)? The one check of the pair: a
+ *  stored notice matches no secret shape, so the mask passes it, and only this check keeps a notice that came back from an
+ *  earlier masked read from being stored over the value it replaced. The Docs settings door and page memory's write probe
+ *  both ask it (review 5086's N4). */
+export function hasSecretMaskNotice(text: string): boolean {
+  return text.includes(SECRET_MASK) || text.includes(SECRET_MASK_TOO_LARGE);
+}
+
 /** Refuse to store settings that would read differently through egress. Also refuse the masker's own notice if
  *  it comes back from a row whose text became recognized after it was stored. Neither reply echoes the text. */
 export function docsSettingsMaskRefusal(settings: DocsSettings, changedByMask: boolean): DocsFailureBody | null {
-  if (!changedByMask) {
-    const text = JSON.stringify(settings);
-    if (!text.includes(SECRET_MASK) && !text.includes(SECRET_MASK_TOO_LARGE)) return null;
-  }
+  if (!changedByMask && !hasSecretMaskNotice(JSON.stringify(settings))) return null;
   return badSettings('settings-masked', 'settings');
 }
 

@@ -2,7 +2,8 @@
 // shadow lane from, instead of touching a `$REG/<name>` marker at a terminal on the fleet box. This file is its L0 half:
 // the lanes the card has a row for, the two choices, the marker each row imports once and then retires, the wire view
 // of `GET`/`POST /api/coord/lane-arm`, and the card's words. L0: the PWA bundles `shared/`, so this file takes no `node:`
-// module; its one value import is the marker's name from the switchboard, which is L0 too. It sits outside `shared/api.ts`
+// module; its value imports are the marker's name from the switchboard and the research project's name (the research row's
+// lane), both L0 too. It sits outside `shared/api.ts`
 // for `dispatch-abandon.ts`'s reason: other programmes append at that file's foot.
 //
 // ONE ROW PER SWITCH, ONE STORE, ONE ROUTE (R-6). A lane is live when, and only when, its row's stored choice is exactly
@@ -12,6 +13,7 @@
 // and from then on the marker is not read. A later lane joins by adding its name here and its seed row in a migration.
 import type { ReadFailure } from './agent-protocol.js';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from './switches.js';
+import { RESEARCH_PROJECT } from './research.js';
 
 /** The roster card's row (durability D4, #757): the first lane on the card. */
 export const ROSTER_CARD_LANE = 'roster-card';
@@ -68,6 +70,17 @@ export const KIT_GATEWAY_OAUTH_LANE = 'kit-gateway-oauth';
  *  `unclassed` and still reaches the operator; live, the raise is refused `class-required`, and so is the release, which
  *  leaves the ask held until its window ends. A wrong class is refused in both. */
 export const ASK_CLASS_LANE = 'ask-class';
+/** The adaptive cap's row (collaboration spec 2026-12-01 §5.3): in shadow the lane records each move of the effective cap
+ *  it would make and the cap in force stays the ceiling (the operator's setting or the derived cap); live, the effective
+ *  cap is the cap in force, lowered on two or more congestion signals and raised one step per clean window. */
+export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
+/** The turn-end report's row (collaboration section 2): a worker's turn-end report to its coordinator. Unseeded, so it reads
+ *  shadow until the operator sets it: shadow records what would have been reported and mails nothing; live mails. */
+export const TURN_REPORT_LANE = 'turn-report';
+/** The research lane's row (Overlord W2r PR 3, spec §3.9 C95): in shadow the Overlord's research ask door runs every check,
+ *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
+ *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
+export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
 /** The Flows engine's row (Kit wave 15, plan `2026-12-03-kit-flows-engine-live.md` Decision 4): in shadow a reported outcome
  *  records the step it leads to and what entering it would send; live, an instruction or skill step's prompt is mailed to
  *  the session its role names, once. Its shadow record is the Flows page, so it has no log file and no marker. */
@@ -76,7 +89,7 @@ export const FLOWS_ENGINE_LANE = 'flows-engine';
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, FLOWS_ENGINE_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE, FLOWS_ENGINE_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -116,7 +129,10 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [FLOWS_ENGINE_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
+  [TURN_REPORT_LANE]: null,
+  [OVERLORD_RESEARCH_LANE]: null,
+  [FLOWS_ENGINE_LANE]: null,
 };
 /** The least a row's shadow record must hold before Live is taken, where a row has such a floor (Kit wave 15, Decision 4):
  *  the server counts it at the door (`flowsStore.ts#countShadowSends` for `flows-engine`, the shadow rows whose recorded
@@ -145,6 +161,8 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
     + 'session\'s call to the remote service with your sign-in to it, so the session acts as you there: what it reads and '
     + 'writes is yours. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. Sign in on '
     + 'the Kit page first; a service you are not signed in to answers that it is signed out.',
+  [CAP_ADAPTIVE_LANE]: 'Live puts in force the effective cap the caps control shows now, including a cut made while in shadow; '
+    + 'it never stops a running worker, it only holds back new starts.',
   [FLOWS_ENGINE_LANE]: 'Its shadow record is the Flows page; read each programme\'s last outcome first. A copy of the ccrc '
     + 'template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt '
     + 'names a value the engine does not have is held, not sent.',
@@ -189,6 +207,12 @@ export const QUIZ_BOOTSTRAP = Object.freeze({ ci: 95, method: 'percentile', B: 1
 
 /** How many hex characters of a pending run's report sha the card shows, and `ccrc quiz-record` prints (review 2442 F1). */
 export const QUIZ_SHA_PREFIX = 12;
+
+/** The weekly unattended run's slots (`deploy/systemd/ccd-quiz-weekly.timer`, `OnCalendar=*-*-* 00/6:17:00 UTC`): four a day,
+ *  at these UTC hours and this minute. The console says the next one while the start lane waits for the first baseline
+ *  (Overlord spec C85; auto-start PR 4, D-9431). `census-w8/cadence.test.ts` holds them equal to the timer's line. */
+export const QUIZ_SLOT_HOURS_UTC: readonly number[] = Object.freeze([0, 6, 12, 18]);
+export const QUIZ_SLOT_MINUTE = 17;
 /** One pending replay quiz run, as the card shows it (plan §6): which run (its id, when it was recorded, the start of its
  *  report's sha and the verb's trace), when the arms ran, the score and its interval, the questions, families and counts. The
  *  operator matches the sha prefix with what `report` and `ccrc quiz-record` printed, then confirms or discards it there. */
@@ -454,6 +478,33 @@ export const LANE_ARM_TEXT = {
         + 'waits out its window and reaches you marked unchecked. Setting this back to Shadow lets the next one through '
         + 'unclassed.',
       gate: null,
+    },
+    [CAP_ADAPTIVE_LANE]: {
+      legend: 'Adaptive run cap',
+      shadowNote: 'Once a minute the cap reads five signs of a crowded box: memory pressure, a session ended out of memory, '
+        + 'several stalled workers, provider failures on two accounts, and a test run waiting ten minutes for a slot. When two '
+        + 'agree it records the lower cap it would set, and it records each step back up; the feed shows each move. The cap '
+        + 'in force stays your setting, or the automatic cap when you set none.',
+      liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
+        + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
+        + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [TURN_REPORT_LANE]: {
+      legend: 'Turn reports to coordinators',
+      shadowNote: 'Records when a worker\'s turn would have been reported; no mail',
+      liveNote: 'Mails a worker\'s coordinator once per turn that ends without naming its wake',
+      gate: null,
+    },
+    [OVERLORD_RESEARCH_LANE]: {
+      legend: 'Overlord research',
+      shadowNote: 'Each research question the Overlord asks is checked and recorded with every verdict, and answered that it is '
+        + 'in shadow; no page is fetched and no research body starts.',
+      liveNote: 'A question that passes every check is answered by a research body, which reads the public web through the '
+        + 'server\'s fetcher and returns a record whose every value is checked against the pages it read.',
+      gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
+        + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
+        + 'shadow and nothing leaves.',
     },
     [FLOWS_ENGINE_LANE]: {
       legend: 'Flows engine',

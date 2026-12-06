@@ -6,6 +6,7 @@
 // set of a const map with a runtime list beside it, so a new member is a compile error, never a silent wire change.
 import type { DeadCause } from './api.js';
 import type { GenerationOutcome } from './continuity.js';
+import type { AutoStartCause, AutoStartGate, AutoStartStop } from './overlord-autostart.js';
 
 /** Table 6.4a, in its order: the decider's rows are these, first match (Review Focus 1). A new word is a new row here, and an
  *  older build ignores the table that stores it (Table 11.5). */
@@ -119,7 +120,25 @@ export interface ReadinessWire {
    *  Only `dead` can be true. */
   readonly restartable: boolean;
   readonly strandCause: StrandCause | null;
+  /** The start lane's cause beside the word (auto-start PR 3, Task 10, D-9345), read from the lane's own row when the wire is
+   *  served, on every word: null before the lane has a row. Additive: an older server omits it, and a reader treats absence as
+   *  "not served", never as a cause. */
+  readonly start?: ReadinessStart | null;
 }
+
+/** The start lane's cause as the readiness wire carries it: the cause the lane last recorded, with the gate of a `waiting`, the
+ *  wait of a `backing-off` and the stop of a `failed`; or `unmeasured` with the reader's detail for a row that cannot be read,
+ *  which is never folded into a wait. */
+export type ReadinessStart =
+  | {
+    readonly cause: Exclude<AutoStartCause, 'unmeasured'>; readonly gate: AutoStartGate | null; readonly until: number | null;
+    readonly stop: AutoStartStop | null;
+    /** On `recovering` only: the restarts and rebinds the lane counts now (`autoStartCounts`: the last 24 hours, after the last
+     *  consumed Try again, and 0 while one waits), for the line "Bringing the Overlord back" (auto-start PR 4, D-9430).
+     *  Additive: absent on every other cause and from an older server, and a reader then draws no count. */
+    readonly recoveries?: number;
+  }
+  | { readonly cause: 'unmeasured'; readonly detail: string };
 
 /** The `why` a `dead` row carries (Table 6.4a row 4, the decider `overlordReadiness`): a third restart in the hour, a body down
  *  past its restart bound, an asleep body, or the dead cause of a gone one. The console reads it through a full table

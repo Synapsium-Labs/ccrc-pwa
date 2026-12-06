@@ -434,7 +434,7 @@ _plat_epoch_ms() {   # -> epoch milliseconds, 13 digits
   local t; t=$(date +%s%3N 2>/dev/null)
   if [[ "$t" =~ ^[0-9]{13,}$ ]]; then printf '%s' "$t"; else printf '%s000' "$(date +%s)"; fi
 }
-_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
+_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; h=-; read -r h </etc/machine-id; case $h in *[!0-9a-f]*|"") h=-;; ????????????????????????????????) ;; *) h=-;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" "$h" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
 # `cp --remove-destination` IS GNU. BSD's cp rejects the flag outright, and
 # the difference it names is not cosmetic: without it `cp` OPENS an existing
 # destination and writes through it, so a destination that is a HARDLINK to
@@ -808,16 +808,21 @@ unset CCD_TIMEOUT_CAPABILITY _CCD_TIMEOUT_PROVED_PATH
 # THE UNIT NAME IS THE INTERFACE. Every function below takes the systemd
 # spelling (`claude-session@<id>.service`, `ccrc.service`) because that is what
 # ~90 call sites across ccd and ccrc already say, and translating at this
-# boundary keeps the port out of all of them. `_svc_label` is the ONE place a
-# unit name becomes a launchd label.
-_svc_label() {   # <unit> -> the launchd label for it
-  local u="${1%.service}"
-  case "$u" in
-    claude-session@*) printf 'app.ccrc.session.%s' "${u#claude-session@}" ;;
-    *)                printf 'app.ccrc.%s' "$u" ;;
+# boundary keeps the port out of all of them. `_svc_label_to` is the ONE place a
+# unit name becomes a launchd label; `_svc_label` and both plist forms derive from it.
+# The two out-var forms fill a variable with builtins and fork nothing, so a supervise tick
+# can ask for a plist path at no cost (the darwin arm of `_pool_sync_installed` forked
+# two subshells per call, measured on the tick's fork budget).
+_svc_label_to() {   # <var> <unit> -> sets var to the launchd label for the unit, no fork
+  local __u="${2%.service}"
+  case "$__u" in
+    claude-session@*) printf -v "$1" 'app.ccrc.session.%s' "${__u#claude-session@}" ;;
+    *)                printf -v "$1" 'app.ccrc.%s' "$__u" ;;
   esac
 }
-_svc_plist() { printf '%s/Library/LaunchAgents/%s.plist' "$HOME" "$(_svc_label "$1")"; }
+_svc_label() { local __l; _svc_label_to __l "$1"; printf '%s' "$__l"; }   # <unit> -> the launchd label for it
+_svc_plist_to() { local __l; _svc_label_to __l "$2"; printf -v "$1" '%s/Library/LaunchAgents/%s.plist' "$HOME" "$__l"; }   # <var> <unit> -> sets var to its plist path, no fork
+_svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <unit> -> its plist path
 # `$UID`, NOT `id -u`. It is a bash variable, so this costs no fork and — the
 # part that bit — needs nothing on PATH. The forking version wrote
 # `id: command not found` to stderr on every contained-PATH run, which is both
@@ -2617,13 +2622,16 @@ _org_rel() { local a b r; [[ "$1" == "$2" ]] && { echo same; return 0; }; a=$(_a
 # ARTIFACT that decision left on disk instead — the identical filesystem
 # fact `ccrc-doctor-checks`' `_check_services` reads to build its own
 # `installed` census (`CCRC_UNIT_DIR`/`_dr_unit_file`, doctor item 4's own
-# fix, same round). The darwin arm reuses `_svc_plist`/`_svc_label` (above)
-# rather than restating their translation; the linux arm matches
+# fix, same round). The darwin arm reuses `_svc_plist_to` (above) rather
+# than restating its translation, and fills a variable so the supervise tick
+# forks nothing here on either platform (a `$(_svc_plist …)` cost two forks a
+# call, two calls a tick on a set-side session: `ccd-tick-budget.test.ts`);
+# the linux arm matches
 # `_check_services`' own path because there is no `_svc_*` helper for a
 # plain systemd unit FILE's location (only for its ACTIVE state).
 _pool_sync_installed() {
   if [ "${CCD_OS:-linux}" = darwin ]; then
-    [ -f "$(_svc_plist ccd-pool-sync.timer)" ]
+    local p; _svc_plist_to p ccd-pool-sync.timer; [ -f "$p" ]
   else
     [ -f "$HOME/.config/systemd/user/ccd-pool-sync.timer" ]
   fi
@@ -3667,6 +3675,15 @@ _compact_lock_vanished() {   # <id> -> 0 iff an ABSENT canonical is a LATER disa
   return 0
 }
 
+_compact_lock_flock() {   # <wait-seconds> <fd> -> flock's rc: a wait of 0 is a try (`-n`), any other `-w <wait>`
+  # THE ONE FLOCK CALL OF THE COMPACTION LOCK (macOS legs H, wave 342). Homebrew's flock, the one a macOS box has, refuses
+  # `-w 0` as a usage error (EX_USAGE) without trying the lock, so a zero wait spelled `-w 0` refused the free lock every
+  # time there (the restart manifest's generation read, ccd-inflight on the Mac); util-linux takes either spelling as a
+  # try. And Homebrew's flock exits 1 at exit when its stdout is closed, after taking the lock, so flock's stdout goes to
+  # /dev/null here and a caller whose stdout is closed is not told its free lock is contended. Stderr stays the caller's.
+  if [[ "$1" == 0 ]]; then flock -n "$2" >/dev/null; else flock -w "$1" "$2" >/dev/null; fi
+}
+
 _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 mechanism absent
   local id="$1" wait="$2" lock="$REG/.$1.compactions.lock" al="" fd="" tries=0 src=""
   COMPACT_LOCK_FD=""
@@ -3787,7 +3804,7 @@ _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 m
   { exec {fd}<>"$al"; } 2>/dev/null || { rm -f "$al" 2>/dev/null; return 1; }
   rm -f "$al" 2>/dev/null || true
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  _compact_lock_flock "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   COMPACT_LOCK_FD="$fd"
   return 0
@@ -4159,7 +4176,7 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
   # to neither. 34 + 2 = 36, re-measured on the merged file rather than added
   # up — the same discipline this paragraph is about. The drawer wave then added
   # `stalenarrownote` and `swapnarrownote` (`_pane_narrow_note`'s per-site log
-  # floors): 38; #166's `child` made 39, D-3526's `carriednote` and `tdate` 41, the stall watch's `turn` 42, continuity's `rescuewait` 43, `typed` 44, `choicekept` 45, the route read-back's `readbackseen` 46, the background-job wait's `bgwait` 47 (#189), D-6180's stand-down lines `standdown`, `standdownaff` and `standdownprobe` 50, D-5941's `prbranch` 51, and D-8271's typing-check log floor `typerefuse` 52, the launch record's `deleg` 53 (D-8367), the fresh start's `fresh` 54 (overlord W1a), the manifest's `inflight` 55 (D-8374), the Overlord's compaction events `compactevents` and `compacteventsprev` 57, the start report's spool `startpending` 58 (overlord W1a), the anchor's owed mark `anchor-owed` 59 (overlord W1a), the loads report's `loadpending` and `loadlast` 61 (Overlord W1 sandbox), and the sleep markers `no-hibernate` and `no-roll` 63 (Overlord W1 ccd arms: `ccd keep-awake` is their one writer in the tree, and the glob takes them with the row), and the reply report's spool `replyspool` 64 (Overlord W1 chat PR B: the hook writes it without a lock under the loads report's rule, and the post-lock `rm` below takes it), and the reply report's last reported key `replykey` 65 (the same PR's fix round 1, review 4173 F1: written and taken the same way) — by addition, NOT a fresh census of
+  # floors): 38; #166's `child` made 39, D-3526's `carriednote` and `tdate` 41, the stall watch's `turn` 42, continuity's `rescuewait` 43, `typed` 44, `choicekept` 45, the route read-back's `readbackseen` 46, the background-job wait's `bgwait` 47 (#189), D-6180's stand-down lines `standdown`, `standdownaff` and `standdownprobe` 50, D-5941's `prbranch` 51, and D-8271's typing-check log floor `typerefuse` 52, the launch record's `deleg` 53 (D-8367), the fresh start's `fresh` 54 (overlord W1a), the manifest's `inflight` 55 (D-8374), the Overlord's compaction events `compactevents` and `compacteventsprev` 57, the start report's spool `startpending` 58 (overlord W1a), the anchor's owed mark `anchor-owed` 59 (overlord W1a), the loads report's `loadpending` and `loadlast` 61 (Overlord W1 sandbox), and the sleep markers `no-hibernate` and `no-roll` 63 (Overlord W1 ccd arms: `ccd keep-awake` is their one writer in the tree, and the glob takes them with the row), and the reply report's spool `replyspool` 64 (Overlord W1 chat PR B: the hook writes it without a lock under the loads report's rule, and the post-lock `rm` below takes it), and the reply report's last reported key `replykey` 65 (the same PR's fix round 1, review 4173 F1: written and taken the same way), and the turn-end report's last reported key `turnendkey` 66 (collaboration G: a child's main-thread Stop writes it as `replykey` is written, and it is taken the same way) — by addition, NOT a fresh census of
   # every per-session field, which this list still is not. `ROUTE_FIELDS` (`class`,
   # `effort`, `subagent`, `workflow`, `compact`, `degraded`, `inert`) and
   # `$REG/<id>.stalepress`/`.tscan` are all real per-session fields this list
@@ -4360,10 +4377,10 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
     rm -f "$pf" || _reg_purge_unremoved "$pf"
   done
   # GENERATION LAST, after the archived/reaping tail and every private family, and OUTSIDE the loop above, which skips it: the row's authorization, so while it stands a hook holding it can still take the lock.
-  # `joined`, `joinedprev` and `deleg` (the launch record, D-8367: the hook appends it without a lock under the same two-sided rule), `startpending` (the start report's spool, Overlord W1a: the hook rewrites it without a lock under the same rule), `anchor-owed` (the anchor's owed mark, Overlord W1a: the owed prompt rewrites its try count without a lock under the same rule; review 2073 N2), and `loadpending` and `loadlast` (the loads report's spool and its last reported start, Overlord W1 sandbox: the hook writes both without a lock under the same rule), and `replyspool` and `replykey` (the reply report's spool and its last reported key, Overlord W1 chat PR B: the hook rewrites each whole, through a temp file and `mv`, without a lock under the same rule), ONCE MORE, AFTER IT, in ONE `rm` call on the same line, and the order is the point: session-hook.sh appends `$REG/$id.joined` on a SubagentStart WITHOUT this lock (and renames it whole to `joinedprev` past 128 lines), only while `generation` stands (it checks before the append and again after it, and removes both names if the row is gone), and the glob loop above passed the names tens of milliseconds before this line.
+  # `joined`, `joinedprev` and `deleg` (the launch record, D-8367: the hook appends it without a lock under the same two-sided rule), `startpending` (the start report's spool, Overlord W1a: the hook rewrites it without a lock under the same rule), `anchor-owed` (the anchor's owed mark, Overlord W1a: the owed prompt rewrites its try count without a lock under the same rule; review 2073 N2), and `loadpending` and `loadlast` (the loads report's spool and its last reported start, Overlord W1 sandbox: the hook writes both without a lock under the same rule), and `replyspool` and `replykey` (the reply report's spool and its last reported key, Overlord W1 chat PR B: the hook rewrites each whole, through a temp file and `mv`, without a lock under the same rule), and `turnendkey` (the turn-end report's last reported key, collaboration G: written the same way), ONCE MORE, AFTER IT, in ONE `rm` call on the same line, and the order is the point: session-hook.sh appends `$REG/$id.joined` on a SubagentStart WITHOUT this lock (and renames it whole to `joinedprev` past 128 lines), only while `generation` stands (it checks before the append and again after it, and removes both names if the row is gone), and the glob loop above passed the names tens of milliseconds before this line.
   # An append that lands before this line is taken by it; one that lands after `generation` has gone sees no row on its re-check and removes itself (every one of those writers' paths ends at that re-check, the loads report's wait path included: review 2135 F3). Placed earlier, it would leave a hook that still sees the row free to write behind it, and an orphaned dot-free field holds the slug for ever (`_ws_slug_free`'s any-field check; `ws-gc`, keyed on `.uuid`/`.workspace`, never clears it).
   # Its own literal paths and never the loop's `f` (the note beside the `hf` loop: a second unlink through that variable is a second canonical write on the compaction card's allow-list; neither name is on it). ONE call, so the purge's unlink count stays what `ccd-workspaces.test.ts` pins; a refusal names each path still standing. Line-neutral by construction, so no cited anchor below moves.
-  rm -f "$REG/$id.generation" || _reg_purge_unremoved "$REG/$id.generation"; rm -f "$REG/$id.joined" "$REG/$id.joinedprev" "$REG/$id.deleg" "$REG/$id.startpending" "$REG/$id.anchor-owed" "$REG/$id.loadpending" "$REG/$id.loadlast" "$REG/$id.replyspool" "$REG/$id.replykey" || { [[ -e "$REG/$id.joined" ]] && _reg_purge_unremoved "$REG/$id.joined"; [[ -e "$REG/$id.joinedprev" ]] && _reg_purge_unremoved "$REG/$id.joinedprev"; [[ -e "$REG/$id.deleg" ]] && _reg_purge_unremoved "$REG/$id.deleg"; [[ -e "$REG/$id.startpending" ]] && _reg_purge_unremoved "$REG/$id.startpending"; [[ -e "$REG/$id.anchor-owed" ]] && _reg_purge_unremoved "$REG/$id.anchor-owed"; [[ -e "$REG/$id.loadpending" ]] && _reg_purge_unremoved "$REG/$id.loadpending"; [[ -e "$REG/$id.loadlast" ]] && _reg_purge_unremoved "$REG/$id.loadlast"; [[ -e "$REG/$id.replyspool" ]] && _reg_purge_unremoved "$REG/$id.replyspool"; [[ -e "$REG/$id.replykey" ]] && _reg_purge_unremoved "$REG/$id.replykey"; }
+  rm -f "$REG/$id.generation" || _reg_purge_unremoved "$REG/$id.generation"; rm -f "$REG/$id.joined" "$REG/$id.joinedprev" "$REG/$id.deleg" "$REG/$id.startpending" "$REG/$id.anchor-owed" "$REG/$id.loadpending" "$REG/$id.loadlast" "$REG/$id.replyspool" "$REG/$id.replykey" "$REG/$id.turnendkey" || { [[ -e "$REG/$id.joined" ]] && _reg_purge_unremoved "$REG/$id.joined"; [[ -e "$REG/$id.joinedprev" ]] && _reg_purge_unremoved "$REG/$id.joinedprev"; [[ -e "$REG/$id.deleg" ]] && _reg_purge_unremoved "$REG/$id.deleg"; [[ -e "$REG/$id.startpending" ]] && _reg_purge_unremoved "$REG/$id.startpending"; [[ -e "$REG/$id.anchor-owed" ]] && _reg_purge_unremoved "$REG/$id.anchor-owed"; [[ -e "$REG/$id.loadpending" ]] && _reg_purge_unremoved "$REG/$id.loadpending"; [[ -e "$REG/$id.loadlast" ]] && _reg_purge_unremoved "$REG/$id.loadlast"; [[ -e "$REG/$id.replyspool" ]] && _reg_purge_unremoved "$REG/$id.replyspool"; [[ -e "$REG/$id.replykey" ]] && _reg_purge_unremoved "$REG/$id.replykey"; [[ -e "$REG/$id.turnendkey" ]] && _reg_purge_unremoved "$REG/$id.turnendkey"; }
   _compact_lock_release "$_pg_fd"
   return "$_pg_urc"
 }
@@ -9592,6 +9609,7 @@ EOF
   echo delegation-adopt   # D-8112: the delegation lane's adoption switch's writer, behind POST /api/coord/delegation-adopt
   echo keep-awake; echo keep-awake-v1   # the Overlord's sleep markers' writer (W1 ccd arms) and its token, one inode; the server reads the token with `capSupported`, never `verbSupported`
   echo docs-index
+  echo reg-lock-prune   # #4407: the registry's orphan lock files, dropped by ccd-tmp-sweep's pass
   echo path-users-v1; echo path-users   # `ccd path-users [--json] <path>…` (DR-7, D-6619): the read-only entry to the one holder probe; sent only behind this word
   echo lease-mark-v1; echo ws-lease-mark; echo lease-audit-v1; echo ws-lease-audit; echo lease-mark-lock-v1   # delegation broker wave 5: the lease carrier's one writer (PR1), its read-only audit (PR2), and the mark's orphan lock (PR6, D-8037), ccd/lib/delegation-lease.sh
   echo alias-launch-v1   # the model-class Anthropic arm's launch marker (`$REG/<id>.aliaslaunch`, D-8744): a spawn marks a fresh alias launch and the tick fills it, ccd/lib/model-aliases.sh
@@ -16279,6 +16297,54 @@ for line in children:
 ' "$f" 2>/dev/null
 }
 
+# ── PER-ID LOCK FILES WHOSE ROW IS GONE (#4407) ──────────────────────────
+# `$REG/.reap-<id>.lock`, `.prstate-<id>.lock`, `.shed-<id>.lock` and `.<id>.compactions.lock` are never unlinked by the
+# code that takes them (`_ws_reap_lock_run` argues why: unlinking a lock someone holds splits it over two inodes), so a
+# busy box kept one per id it ever saw: 12,224 of 13,710 on one box named no row, and the directory listing every tick
+# makes outran its budget. These remove such a file, and only when ALL of this holds, asked again at the unlink:
+#   - no registry file of the id stands (`_ws_slug_free`'s any-field rule, a private family included), so no session
+#     owns it — and a reused id makes its own lock again on its first open;
+#   - this process holds it (`flock -n` on a READ-ONLY descriptor, which creates nothing), so nobody else does;
+#   - the descriptor is still the inode at the name (`_compact_lock_same`), so nothing else is unlinked.
+# The residue, disclosed: a process that OPENED the file before the unlink and asks `flock` after our close locks the
+# unlinked inode while a later opener makes a new one. Every reap-lock and shed-lock taker asks `flock -n` and re-reads
+# the row under the lock, which is gone, and every compaction-lock taker re-checks the inode after its `flock` and
+# refuses; the PR sweep's `.prstate` lock (a blocking `flock`) is the one that can proceed, for an id with no row.
+_reg_lock_drop() {   # path id [dry] -> 0 removed (or, dry, would be); 1 kept. Prints nothing, never dies
+  local f="${1-}" id="${2-}" fd="" rc=1
+  [[ "$id" == ?*-?* && "$id" =~ ^[A-Za-z0-9._-]+$ && -f "$f" && ! -L "$f" ]] || return 1
+  _ws_slug_free "${id%%-*}" "${id#*-}" || return 1
+  command -v flock >/dev/null 2>&1 || return 1
+  { exec {fd}<"$f"; } 2>/dev/null || return 1
+  if flock -n "$fd" >/dev/null 2>&1 && _compact_lock_same "$fd" "$f" && _ws_slug_free "${id%%-*}" "${id#*-}"; then
+    if [[ -n "${3-}" ]]; then rc=0; else rm -f -- "$f" 2>/dev/null && rc=0; fi
+  fi
+  { exec {fd}<&-; } 2>/dev/null || :
+  return "$rc"
+}
+cmd_reg_lock_prune() {   # ccd reg-lock-prune [--dry-run] — drop per-id lock files whose id has no row, 7 days old or more
+  # The sweep's half (#4407): the ids a purge left before a reap dropped its own, and the ids `ws-rm`, `forget` and
+  # `ws-gc --prune` purge. Run by `ccd-tmp-sweep` once a pass. The age is the file's mtime, which an open never moves,
+  # so it says the lock is old, never that it is idle: idleness is `_reg_lock_drop`'s own `flock -n`.
+  local dry="" f n id removed=0 kept=0 said=removed
+  case "${1-}" in --dry-run) dry=1 ;; '') ;; *) die "usage: ccd reg-lock-prune [--dry-run]" ;; esac
+  (( $# <= 1 )) || die "usage: ccd reg-lock-prune [--dry-run]"
+  [[ -d "$REG" && ! -L "$REG" ]] || { echo "reg-lock-prune: no registry at $REG; nothing to do"; return 0; }
+  while IFS= read -r -d '' f; do
+    n="${f##*/}"
+    case "$n" in
+      .*.compactions.lock) id="${n#.}"; id="${id%.compactions.lock}" ;;
+      .reap-*.lock) id="${n#.reap-}"; id="${id%.lock}" ;;
+      .prstate-*.lock) id="${n#.prstate-}"; id="${id%.lock}" ;;
+      .shed-*.lock) id="${n#.shed-}"; id="${id%.lock}" ;;
+      *) continue ;;
+    esac
+    if _reg_lock_drop "$f" "$id" "$dry"; then removed=$(( removed + 1 )); else kept=$(( kept + 1 )); fi
+  done < <(find -P "$REG" -mindepth 1 -maxdepth 1 -type f -name '.*.lock' -mmin +10080 -print0 2>/dev/null)
+  [[ -z "$dry" ]] || said="dry run: would remove"
+  echo "reg-lock-prune: $said $removed lock file(s) of ids with no row; kept $kept (a row stands, held, or changed)"
+}
+
 _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run holding the shared reap lock (D-7076)
   # THE ONE REAP-LOCK RUNNER (D-7076; ARCH-45). `$REG/.reap-<id>.lock` serialises ws-reap, ws-reclaim, ws-expire and
   # ws-collect, and each of the four calls this function with its act and verb as literal words and its own in-progress
@@ -16328,7 +16394,7 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # and the price of a lock whose identity is an inode rather than a promise.
   # The BREADCRUMB remains the recovery record; this only serialises runs.
   local act="$1" verb="$2" id="$3" busy="$4"; shift 4
-  local lock="$REG/.reap-$id.lock" lfd rc=0
+  local lock="$REG/.reap-$id.lock" lfd rc=0 f
   # NOT a degraded mode. Without `flock` the serialisation is absent, not
   # weaker, so the destructive verb does not run — the same shape as the
   # `_json_str` probe above, and the same `die`. Pinned by `refuses to run the
@@ -16376,6 +16442,9 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # went back".
   "$@"; rc=$?
   exec {lfd}>&-
+  # A reap, reclaim or expiry that ends with no row: the id's lock files go now (#4407), each by `_reg_lock_drop`'s
+  # rule. Never a collection's: its id has no row by definition, and its next pass would only make the lock again.
+  [[ "$act" == collect ]] || for f in "$lock" "$REG/.prstate-$id.lock" "$REG/.shed-$id.lock" "$REG/.$id.compactions.lock"; do _reg_lock_drop "$f" "$id" || :; done
   return "$rc"
 }
 
@@ -34277,9 +34346,14 @@ cmd_ls() {
   # STATE, not ALIVE: `no` was one word for three different facts — a session
   # somebody deliberately stopped, one that died with nothing watching it, and
   # a row that never had a session at all (§4.4). The column is 13 wide because
-  # `never-started` is 13 characters. Nothing parses this output — no server,
-  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list —
-  # so the rename costs no parser. The Codex trailer below is a different
+  # `never-started` is 13 characters. One caller parses this table: `ccrc setup`'s
+  # session step (ccd/ccrc-setup, `_setup_session`) reads the row whose first field is
+  # the session id and takes its THIRD field, STATE, as live when it is `running`;
+  # ccd offers no machine-readable read of one session's state. ccd-session-state.test.ts
+  # pins that column and word ("ccd ls: the table `ccrc setup` parses"), so a change to
+  # either is a red suite, not a session setup reports as not running. No server,
+  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list. The
+  # Codex trailer below is a different
   # matter: its exact strings are pinned by ccd-limits.test.ts and
   # ccd-session-state.test.ts, which move with it when it changes.
   printf '%-28s %-12s %-13s %s\n' "ID" "WRAPPER" "STATE" "WORKDIR"
@@ -35016,8 +35090,10 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 
 # THE ENTRY FIELD'S ONE READER (path-identity spec §4.3 and §4.4). `$REG/<id>.workdirid` holds one line with no
 # trailing newline, in ONE grammar, whose single definition is the regex below:
-#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical>
-#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical>
+#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical> [TAB <host>]
+#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical> [TAB <host>]
+# <host> (#4394) is the writing box's `/etc/machine-id` (32 hex), or `-` where it has none; a line written before it
+# existed carries no such field, and both read as an unknown host (_WS_WDID_HOST ''), which releases nothing.
 # Every valid line comes from ONE composer, `_plat_workdirid_pane` (the platform block): the pane runs its fragment
 # after its `cd` and before its `exec`, and `start` and `ws-add` run it once to seed the row. <logical> is
 # byte-equal to the `.workdir` the writer was given, and <physical> is `pwd -P` of the directory `cd` reached. A
@@ -35044,15 +35120,15 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 # (`workdirid-fifo-swap-after-type-check`).
 # IT LIVES IN C4, BESIDE THE ROWS RUNG (`_ws_reclaim_workdir_shared`), and mirrors `_reg_read_to`'s refusals
 # rather than calling into the registry's context, so the cross-context count does not move.
-_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
 _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:<btime|->", _WS_WDID_AT, _WS_WDID_PHYS);
   #                         1 `legacy-absent` | `legacy-link` | `legacy-unparseable` | `legacy-stale`; 2 `pending`, or
   #                         `unmeasured` (_WS_WDID_WHY: not a regular file, or could not be read). _WS_WDID_STATE always
   #                         names the answer. Clears every global first. Prints nothing, never dies, calls nothing in C1
   local LC_ALL=C id="${1-}" logical="${2-}" f body='' fd rc=0
   local -a m=()
-  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)$'
-  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)(\t([0-9a-f]{32}|-))?$'
+  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
   f="$REG/$id.workdirid"
   [[ -e "$f" || -L "$f" ]] || { _WS_WDID_STATE=legacy-absent; return 1; }
   [[ ! -L "$f" ]] || { _WS_WDID_STATE=legacy-link; return 1; }
@@ -35074,8 +35150,13 @@ _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:
   [[ "${m[7]}" == "$logical" ]] || { _WS_WDID_STATE=legacy-stale; return 1; }
   [[ "${m[1]}" != pending ]] || { _WS_WDID_STATE=pending; return 2; }
   _WS_WDID_IDENT="${m[2]}:${m[3]}:${m[4]}"; _WS_WDID_AT="${m[5]}"; _WS_WDID_PHYS="${m[6]}"
+  [[ "${m[9]-}" == - ]] || _WS_WDID_HOST="${m[9]-}"
   _WS_WDID_STATE=valid; return 0
 }
+# THIS BOX'S HOST, as the pane's writer records it (#4394): `/etc/machine-id`, minted per install, so a box a fleet
+# migration copied the registry onto answers another one. NOT `~/.ccrc/node-id`: a migration copies that file to the new
+# box on purpose (it is the agent's identity), so it never differs. '' when there is none (Darwin), which releases nothing.
+_ws_this_host() { local h=''; { IFS= read -r h < /etc/machine-id; } 2>/dev/null; [[ "$h" =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$h"; return 0; }   # -> 32 hex, or nothing
 
 # THE HOLDING ROWS, NAMED ONCE (cleanup un-wedge R2, spec 2026-11-04 §4.2). `_ws_reclaim_workdir_shared` keeps one
 # `id<TAB>word<TAB>workspace` line in _WS_HELD_BY for each OTHER row it put in a not-asked bucket (the word is the
@@ -35362,7 +35443,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       gone row: its recorded identity differs from its current one, and its
   #       recorded path does not stand with the recorded identity. Where it
   #       entered can no longer be placed, and that holds — save after a box
-  #       move: a recorded device this host does not mount, with the recorded
+  #       move: a recorded device this host does not mount, or a field another
+  #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
   #       that path (the release's own comment says what it needs).
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
@@ -35446,8 +35528,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # The entry field's state for this ONE call (AND WHERE EACH ROW ENTERED, above); `efst` and `efid` are the
   # CURRENT row's field state and identity, from its field read to the end of that row's pass.
   local efst="" efid="" unpend="" unfield="" unrec="" nlegacy=0 npending=0 efbt0=-1
-  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand
-  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=()
+  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand efme='' efmv
+  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=() efh=()
   local -A efans=() efbt=() efaidx=()
   _WS_LEGACY_ROWS=""; _WS_PENDING_ROWS=""
   names=$(find -P "$REG" -mindepth 1 -maxdepth 1 -name '*.workdir' ! -name '.*' 2>/dev/null) \
@@ -35506,7 +35588,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
     _ws_workdirid_read "$o" "$w"
     efst="$_WS_WDID_STATE"
     case "$efst" in
-      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=("") ;;
+      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=(""); efh+=("$_WS_WDID_HOST") ;;
       pending) npending=$(( npending + 1 )) ;;   # held below, once its spelling is resolved (D-8954)
       legacy-*) nlegacy=$(( nlegacy + 1 )) ;;
       *) unfield+="${unfield:+, }$o"; _ws_held_by_put entry-unmeasured "$o" ;;
@@ -35681,7 +35763,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
         esac
       done <<< "${_WS_IDWALK_OUT-}"
     fi
-    eft0=""; efc0=""
+    eft0=""; efc0=""; efme=$(_ws_this_host)
     if (( efok )) && [[ "${efans[T0]-}" == ok\ * ]]; then
       eft0=ok; efy="${efans[T0]#ok }"; efb="${efbt[$efbt0]-un}"
       [[ "$efb" == un ]] || efc0=$(_ws_ident_compose "${efy%% *}" "$efb") || efc0=""
@@ -35746,11 +35828,18 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
             # rows only. A row that entered elsewhere on a device this host mounts (a tree copied within one
             # file system, or moved and replaced) still holds: a copy and a move are the same answer here.
             # Darwin asks no table, so it holds there.
-            if (( efstand == 0 )) && [[ "${efans[D$eff]-}" == absent && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
+            # OR THE FIELD NAMES ANOTHER HOST (#4394): two boxes can both root on a device of one number (md RAID's
+            # `md3`, 9:3), so the table says `mounted` and the rule above never fires. A field that records a host
+            # (`_WS_WDID_HOST`) other than this box's (`_ws_this_host`) entered on another box, whose device and inode
+            # name nothing here, so the device conjuncts (the table's and the targets') are not asked; every by-path
+            # conjunct still is. An unknown host on either side (an older line, a box with no machine-id) is never
+            # another host, so such a row keeps the rule above.
+            efmv=0; [[ -n "${efh[eff]-}" && -n "$efme" && "${efh[eff]}" != "$efme" ]] && efmv=1
+            if (( efstand == 0 )) && [[ ( "${efans[D$eff]-}" == absent || "$efmv" == 1 ) && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
               efy="${efr#ok }"; efy="${efy%% *}"; efx="${efans[A$efa]#ok }"; efx="${efx%% *}"
               if [[ "$efy" == "$efx" ]]; then
                 efstand=3
-                for efk in T0 T1 T2; do
+                (( efmv )) || for efk in T0 T1 T2; do
                   efn="${efans[$efk]-}"; [[ "$efn" == ok\ * ]] || continue
                   efn="${efn#ok }"; efn="${efn%%:*}"
                   [[ "$efn" != "${efr1%%:*}" ]] || efstand=0
@@ -52320,6 +52409,7 @@ case "${1:-}" in
   ws-attic)   shift; cmd_ws_attic "$@" ;;
   ws-audit)   shift; cmd_ws_audit "$@" ;;
   path-users) shift; cmd_path_users "$@" ;;
+  reg-lock-prune) shift; cmd_reg_lock_prune "$@" ;;
   ws-reap)   shift; cmd_ws_reap "$@" ;;
   ws-reclaim) shift; cmd_ws_reclaim "$@" ;;
   ws-expire) shift; cmd_ws_expire "$@" ;;
@@ -52368,6 +52458,6 @@ case "${1:-}" in
   kit-launches) shift; cmd_kit_launches "$@" ;;
   kit-run) shift; cmd_kit_run "$@" ;;
   version)   shift; cmd_version "$@" ;;
-  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
+  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|reg-lock-prune|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
 esac
 fi

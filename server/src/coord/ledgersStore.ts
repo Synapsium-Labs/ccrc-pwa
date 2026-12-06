@@ -10,14 +10,15 @@
 // `shared/ledgers.ts` and by nothing in this file: `moveItemInTx` is THE ONLY WRITER of `operator_items.state`.
 import type { DatabaseSync } from 'node:sqlite';
 import { TERMINAL_RUN_STATES, type MailDeliveryState, type StuckReason } from '../../../shared/api.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import {
   CLEARED_WINDOW_MS, ITEM_KINDS, actionAdmits, NEEDED_BY_LEVELS, OPEN_ITEM_STATES, doneWhenOf, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isReleaseReviewAction,
   RELEASE_REVIEW_VERB, goalRatification, modificationSource, nextItemState, operatorShownAt, parseItemAction, parseRatifiedBy, pinSource, ratifiedByText, recommendationOf,
   type GoalsView, type ItemAct, type ItemAction, type ItemActor, type ItemEventAct, type ItemKind, type ItemMoveRefusal, type ItemState,
   type GoalsVersion, type NeededBy, type Ratification, type RatifiedBy, type WrittenSource,
 } from '../../../shared/ledgers.js';
-import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
-import { serverItemClass } from './askClass.js';
+import { isStatedClass, readStoredClass, readStoredEffect, type ItemEffect, type StoredClass } from '../../../shared/overlord.js';
+import { readStatedEffect, serverItemClass } from './askClass.js';
 import { tx } from './tx.js';
 
 /** An operator item as the store holds it (migration 37). `how` and `options` are parsed from their JSON columns. */
@@ -34,10 +35,14 @@ export interface ItemRow {
   /** The row's revision (Overlord W2): raised by each move, 0 at the raise; bookkeeping writes leave it. */
   revision: number;
   /** The class it was raised with (the ask list, collaboration spec 2026-12-01 §4.3), read through `readStoredClass`: O1 to O8,
-   *  `unclassed`, `unknown` for a word this build cannot read, NULL for an item raised before the column. Its proof is O7's
+   *  the stated `none`, `unclassed`, `unknown` for a word this build cannot read, or NULL for a row from before the column. Its proof is O7's
    *  `notInferable` or O8's `reservedBy` (D-9314). Written by the raise alone. */
   operatorClass: StoredClass | 'unknown' | null;
   classProof: string | null;
+  /** The effect it was raised with (delegated rulings spec 2026-12-02 §2.2; plan `2026-12-04-dr-stated-none-effect.md` Task 3),
+   *  read through `readStoredEffect`: a catalogue effect, `unknown` for a word this build cannot read as an effect, or NULL when
+   *  no effect was stated (including rows from before the column). Written by the raise alone. */
+  effect: ItemEffect | 'unknown' | null;
 }
 /** One move of one item. `act` is an `ItemAct` or `raise`, `block`, `unblock`. */
 export interface ItemEventRow {
@@ -62,15 +67,18 @@ export interface RaiseItemInput {
    *  action leaves it out and takes its verb's row (`SERVER_ITEM_CLASS`, D-9315); one with no action names it here. A server
    *  raise with neither throws (`checkRaise`). `classProof` is O7's or O8's proof, NULL on every other class. */
   operatorClass?: StoredClass | null; classProof?: string | null;
+  /** The effect to store: an item effect word, or NULL when omitted. `checkRaise` uses the item door's decider to check the
+   *  effect and its pairing with the class and item kind, regardless of the caller. */
+  effect?: ItemEffect | null;
 }
 /** The table's row before the JSON columns are parsed. */
-type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action' | 'operatorClass'> & {
-  how: string; options: string | null; action: string | null; operatorClass: string | null;
+type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action' | 'operatorClass' | 'effect'> & {
+  how: string; options: string | null; action: string | null; operatorClass: string | null; effect: string | null;
 };
 
 const ITEM_COLS =
   'id, program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, secretSlot, state, answer, note, ' +
-  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision, operatorClass, classProof';
+  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision, operatorClass, classProof, effect';
 
 /** The row's JSON `string[]` columns are written by `raiseItem` alone, from a typed array, so a value that does not
  *  parse as one is a corrupt file, not a distinction to fold: it throws, naming the item, rather than reading as an
@@ -88,7 +96,7 @@ function itemRowOf(r: ItemRowRaw): ItemRow {
     answer: r.answer, note: r.note, raisedAt: r.raisedAt, tickedAt: r.tickedAt, closedAt: r.closedAt,
     recommended: r.recommended, recommendedWhy: r.recommendedWhy,
     action: r.action === null ? null : actionOf(r.id, r.action), heldUntil: r.heldUntil, revision: r.revision,
-    operatorClass: readStoredClass(r.operatorClass), classProof: r.classProof,
+    operatorClass: readStoredClass(r.operatorClass), classProof: r.classProof, effect: readStoredEffect(r.effect),
   };
 }
 
@@ -153,7 +161,11 @@ function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void 
   if (given !== undefined && given !== null && readStoredClass(given) === 'unknown') {
     throw new RangeError(`raiseItem: operatorClass ${String(given)} is not a stored class word`);
   }
-  if (actor === 'ccrc' && classOfRaise(input) === null) {
+  const cls = classOfRaise(input);
+  const stated = isStatedClass(cls) ? { cls, proof: input.classProof ?? null } : null;
+  const effect = readStatedEffect(input, input.kind, stated);
+  if (!effect.ok) throw new RangeError(`raiseItem: ${effect.why}: ${effect.detail}`);
+  if (actor === 'ccrc' && cls === null) {
     throw new RangeError(`raiseItem: a server item names its class (${input.title}): give it an action verb with a row, or an operatorClass`);
   }
 }
@@ -162,12 +174,12 @@ function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void 
 function raiseItemInTx(db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', reach?: ItemReach): number {
   const res = db.prepare(
     'INSERT INTO operator_items (program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, ' +
-    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil, operatorClass, classProof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)",
+    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil, operatorClass, classProof, effect) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(input.program, input.runId, input.raisedBy, input.kind, input.title, input.why, JSON.stringify(input.how),
     input.options === null ? null : JSON.stringify(input.options), input.neededBy, input.soonLabel, input.secretSlot, now,
     input.recommended ?? null, input.recommendedWhy ?? null,
     input.action === undefined || input.action === null ? null : JSON.stringify(input.action), input.heldUntil ?? null,
-    classOfRaise(input), input.classProof ?? null);
+    classOfRaise(input), input.classProof ?? null, input.effect ?? null);
   const id = Number(res.lastInsertRowid);
   writeItemEvent(db, id, now, 'raise', actor, null);
   if (reach !== undefined && operatorWasShown({ heldUntil: input.heldUntil ?? null, closedAt: null, raisedAt: now }, now)) reach(id);
@@ -571,6 +583,20 @@ export function goalsFor(db: DatabaseSync, program: string): GoalsView {
     })),
     pinRatification, doneWhenRatification, doneWhenVersion,
   };
+}
+
+/** The Docs reader's programme facts (its port `DocsProgrammeFacts`, `server/src/docs/ports.ts`): the home project and the
+ *  pinned spec as stored, for one slug. Unlike `goalsFor`, no row is its own answer, `unrecorded`, never null fields, so
+ *  the reader can tell "no row" from "a row with no home". A throw (a closed or broken database) is `unreadable`. */
+export function programmeDocFacts(db: DatabaseSync, slug: string): DocsProgrammeFactsAnswer {
+  let row: { homeProject: string | null; specPath: string | null } | undefined;
+  try {
+    row = db.prepare('SELECT homeProject, specPath FROM programs WHERE slug = ?').get(slug) as typeof row;
+  } catch {
+    return { state: 'unreadable' };
+  }
+  if (row === undefined) return { state: 'unrecorded' };
+  return { state: 'recorded', homeProject: row.homeProject ?? null, specPath: row.specPath ?? null };
 }
 
 /** `unknown`: no pin, or no such modification of this programme (the door's `not-found`); `stale`: the pin's stamp moved

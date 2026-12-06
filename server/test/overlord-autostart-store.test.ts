@@ -74,11 +74,18 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo the newest first, so the reopen replays 156 through 159: migration 159 (Kit wave 15: the flow entry columns,
-    // their index and the flows-engine row), 158 (the ask list's four class columns and its ask-class lane-arm row,
-    // overlord wave 320), 157 (the name pool's two tables, delegated rulings PR 13), then 156's columns.
+    // Undo newest first, so the reopen replays 156 through 165. Undo 165's entry columns, index and Flows seed;
+    // 164's activity indexes stay (`IF NOT EXISTS`). Then undo the research seed (163), page memory (162), and the
+    // start lane's failed item (161, auto-start PR 3).
     first.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    first.exec('ALTER TABLE overlord_autostart DROP COLUMN failedItemId;');
+    // Undo 160 (operator_items.effect) before 159 (the adaptive cap's table; its row is an INSERT OR IGNORE).
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    first.exec('DROP TABLE adaptive_cap_state');
+    // Undo 158 (the ask list), 157 (the name pool) and 156 (the start lane's counts).
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");

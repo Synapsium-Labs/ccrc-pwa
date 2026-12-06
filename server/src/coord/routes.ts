@@ -358,7 +358,10 @@ function sendDispatchOutcome(reply: FastifyReply, r: DispatchOutcome) {
       // not narrow a distinction it received, and this field distinguishes by
       // PRESENCE. Its own spread rather than a member of `extra`, whose value
       // type is `number` and must stay so: `by` is the project's NAME.
+      // Collaboration spec section 5.3: `cap-concurrency`'s adaptive fields, PRESENT together exactly when a live effective
+      // cap set the limit. Spread for the same reason as `by`: they distinguish by presence, and neither is a number.
       return reply.code(409).send({ ok: false, refused: r.code, ...extra,
+        ...(r.source === undefined ? {} : { source: r.source }), ...(r.signals === undefined ? {} : { signals: r.signals }),
         ...(r.by === undefined ? {} : { by: r.by }),
         ...(r.detail === undefined ? {} : { detail: r.detail }),
         ...(r.key === undefined ? {} : { key: r.key }), ...(r.holder === undefined ? {} : { holder: r.holder }) });
@@ -728,6 +731,8 @@ export function registerCoordRoutes(
     workerFacts: (sessionId: string) => workerFactsFor(turnReads, sessionId),
     ...(watcher?.admitFreedSlot === undefined ? {} : { admitFreedSlot: () => watcher.admitFreedSlot() }),
     ...(watcher?.hostMachine === undefined ? {} : { hostMachine: () => watcher.hostMachine() }),
+    // D-9364: when the adaptive cap's lane last finished a pass; its stored row is the cap in force only while the lane lives.
+    ...(watcher?.adaptiveLanePass === undefined ? {} : { adaptiveLanePass: () => watcher.adaptiveLanePass() }),
   };
 
   /** `closeRun`'s abandon arm exactly as `POST /api/runs/:id/abandon` runs it — `{intent:'abandon'}` built here and
@@ -2695,7 +2700,7 @@ export function registerCoordRoutes(
    *  asks (`dispatch.ts#capNow`), over the doors' own host port. `caps` stays the STORED number, as an older console
    *  reads it. */
   const capsView = (store: NonNullable<Deps['coord']>): CoordCapsView & { capNow: CoordCapNow } =>
-    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine) });
+    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine, capPorts.adaptiveLanePass) });
   /** D-8792: `view` (by default `capsView`) with the cap reader's two additive fields, `usage.waiting` (how many of
    *  `running`'s runs have a worker measured waiting or gone, over the same worker port the two doors use) and
    *  `usage.workingOnly` (whether the armed `cap-counts-working` row leaves them out). The readings are bounded by
@@ -2704,7 +2709,7 @@ export function registerCoordRoutes(
   const capsViewMeasured = async (store: NonNullable<Deps['coord']>, view = capsView(store)): Promise<CoordCapsView> => {
     const readings = await workerReadings(store, capPorts.workerFacts);
     if (readings === null) return view;
-    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store)).usage;
+    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store), capPorts.adaptiveLanePass).usage;
     return waiting === undefined ? view : { ...view, usage: { ...view.usage, waiting, workingOnly: workingOnly === true } };
   };
 
@@ -2798,7 +2803,7 @@ export function registerCoordRoutes(
       // timestamp belongs to the write that actually won the lock.
       // D-8920: the cap in force before the write, read under the lock for `before`'s reason, and the
       // mode the body asked for written in the same statement as the number (`setCaps`, the one writer of both).
-      const was = capNow(coord, capPorts.hostMachine);
+      const was = capNow(coord, capPorts.hostMachine, capPorts.adaptiveLanePass);
       coord.setCaps(merged.next, Date.now(), merged.mode);
       return { before: was, view: capsView(coord) };
     });

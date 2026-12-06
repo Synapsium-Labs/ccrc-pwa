@@ -710,6 +710,71 @@ describe.runIf(LINUX)('a box move: a recorded device this host does not mount', 
   }, 90_000);
 });
 
+// A BOX MOVE THE TABLE CANNOT SEE (#4394). Two boxes that both root on a device of one number (md RAID's `md3`, 9:3)
+// leave every copied field naming a device this host DOES mount, so the table's release above never fires, the row
+// holds and every child's reclaim measures nothing. The field now records its writer's host (`/etc/machine-id`), and a
+// field another host wrote is placed by its path whatever its device says. Every by-path conjunct still holds, and an
+// unknown host on either side changes nothing. Runs everywhere: the host arm asks no mount table.
+describe('a box move the mount table cannot see: the field names another host (#4394)', () => {
+  const HERE = 'a'.repeat(32);
+  const THERE = 'b'.repeat(32);
+  const ON = (host: string): string => `_ws_this_host() { printf '%s' '${host}'; }; ${BTIME('1111')}`;
+  /** The #4394 shape: a standing row outside the child, its field recording `host`, the device `cur` is on (mounted
+   *  here) and the inode of ANOTHER directory, so its recorded identity is not its current one. */
+  const sameDevRow = (host: string | null, phys?: (cur: string) => string): { cur: string; c: Child; body: string } => {
+    const c = makeChild(h);
+    const cur = fs.realpathSync(mk('cur'));
+    otherRow('demo-moved', cur);
+    const [dev = '', ino = ''] = h.sh(`_plat_devino '${fs.realpathSync(mk('the-original'))}'`).split(':');
+    expect(`${dev}:${ino}`, 'the CONTROL: a device and inode').toMatch(/^[0-9]+:[0-9]+$/);
+    const body = field(`${dev}:${ino}:1111`, phys ? phys(cur) : cur, cur) + (host === null ? '' : `\t${host}`);
+    writeField(h, 'demo-moved', body);
+    expect(fieldState('demo-moved', cur), 'the CONTROL: the field reads valid').toBe('valid');
+    return { cur, c, body };
+  };
+
+  it('recorded on another host, on a device this host mounts too — placed by its path: reclaimable, nothing rewritten', () => {
+    const { c, body } = sameDevRow(THERE);
+    placed(evalOf(h, { pre: ON(HERE) }), 'the audit');
+    expect(h.sh(`${ON(HERE)} _ws_reclaim_owned ${CHILD_ID} "${c.wt}" "${c.main}"; printf '%s' "$?"`), 'the tail’s ownership check')
+      .toBe('0');
+    expect(fs.readFileSync(path.join(REG(), 'demo-moved.workdirid'), 'utf8'), 'nothing was written').toBe(body);
+  }, 90_000);
+
+  const HOLDS: Array<[string, string | null, string]> = [
+    ['recorded on THIS host', HERE, HERE],
+    ['a line from before the host field', null, HERE],
+    ['a field that recorded no host (-)', '-', HERE],
+    ['this box has no machine-id', THERE, ''],
+  ];
+  it.each(HOLDS)('CONTROL: %s — still holds, unmeasured', (_l, host, here) => {
+    sameDevRow(host);
+    answers(evalOf(h, { pre: ON(here) }), 'unmeasured', `registry row(s) demo-moved ${UNREC}`);
+  }, 90_000);
+
+  it.each(ELSEWHERE_PATHS())('another host, but its workdir no longer leads where it entered: still holds — %s', (_l, phys) => {
+    sameDevRow(THERE, phys);
+    answers(evalOf(h, { pre: ON(HERE) }), 'unmeasured', `registry row(s) demo-moved ${UNREC}`);
+  }, 90_000);
+
+  it('another host, placed by path, still refuses: a copied row inside the child is NESTED', () => {
+    const c = makeChild(h);
+    const x = fs.realpathSync(path.join(c.wt)) + '/x';
+    fs.mkdirSync(x);
+    otherRow('demo-moved', x);
+    const [dev = '', ino = ''] = h.sh(`_plat_devino '${fs.realpathSync(mk('the-original'))}'`).split(':');
+    writeField(h, 'demo-moved', `${field(`${dev}:${ino}:1111`, x, x)}\t${THERE}`);
+    answers(evalOf(h, { pre: ON(HERE) }), 'containment-unproven', NESTED_BY('demo-moved'));
+  }, 90_000);
+});
+/** The by-path conjunct's two failures: the field records another path that stands, or one that is gone. */
+function ELSEWHERE_PATHS(): Array<[string, (cur: string) => string]> {
+  return [
+    ['it records another path that stands', () => fs.realpathSync(mk('elsewhere'))],
+    ['it records a path that is gone', () => gone()],
+  ];
+}
+
 describe('the legacy count (path-identity spec §4.4)', () => {
   /** Three other rows, each outside the child: a valid field, none (legacy), and a pending one. */
   const threeRows = (): void => {

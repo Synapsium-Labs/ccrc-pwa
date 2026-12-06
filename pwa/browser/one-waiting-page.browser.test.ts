@@ -243,6 +243,8 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
         expect(await page.textContent('.pv .pv-title')).toBe('Programme A');
         // The Goals page draws no list of its own; its link opens the filtered list.
         expect(await page.locator('.pv .wl-item').count()).toBe(0);
+        // The programme page opens on its Work map; the Waiting card is the Waiting on you tab's.
+        await page.locator('.ph-tab[data-tab="waiting"]').click();
         await page.click('.pv a.pv-waiting');
         await page.waitForSelector('.wl-groups .wl-item');
         expect(await here(page)).toBe('/waiting?programme=prog-a');

@@ -63,11 +63,11 @@ Each row was measured red in a verification tree, then restored from a saved cop
 
 | Row | Red (failing cases) |
 |---|---|
-| W95-M1 `listed_sections` lists `programs` always | tree 2, index 1, folder read 1 |
+| W95-M1 `listed_sections` lists `programs` always | tree 10 (2 new), index 5 (1 new), folder read 2 (1 new); re-measured at build 2's base (2026-12-04): the older cases go red too, because build 1 made them pass `listed_sections(False)` |
 | W95-M2 `listed_sections` never lists it | tree 3, index 1, folder read 1 |
 | W95-M3 the tree front admits any `--sections` value | tree 2 |
 | W95-M4 the caps echo removed | archive 1, index 1. The plan also named the parity suite: it reads the doctor's list, not the echo, and stayed green |
-| W95-M5 the doctor's list drops the word | parity 1, doctor caps reader 5 |
+| W95-M5 the doctor's list drops the word | parity 1, doctor caps reader 5, doctor exposure 1 (re-measured at build 2's base, 2026-12-04) |
 | W95-M6 the argv sends `--sections v3` for `base` too | pairing test 8 |
 | W95-M7 the argv never sends it | pairing test 9 |
 | W95-M8 `programs` gated by nothing | pairing test 7, policy 1, parity 1 |
@@ -76,7 +76,7 @@ Each row was measured red in a verification tree, then restored from a saved cop
 | W95-M11 the index key drops the word | policy 2 |
 | W95-M12 the folder tree key drops the word | policy 2 |
 | W95-M13 the index cache keyed by node alone | cache 3, routes 2 |
-| W95-M14 the reader handed `base` while the key carries the word | routes 6, pairing test 3 |
+| W95-M14 the reader handed `base` while the key carries the word | routes 3, pairing test 2, re-measured at build 2's base (2026-12-04) with the mutation in `readTree` alone (the tree read). Build 1's figure (routes 6, pairing 3) and the review's (routes 6, pairing 4) differ, and build 2's review 4904 explained it, measured at the base `3cdbe0cf6d`: the count depends on which call sites hand the reader `base`. Tree only: routes 3, pairing 2. Tree and index: 6 and 3 (build 1's). Tree, index and folder tree: 6 and 4 (build 1's review). Index alone: 5 and 2. Folder tree alone: 0 and 1. All three recorded figures are true, each of its own mutant |
 | W95-M15 the destination read stops asking the predicate | destination 3 (the send stays green) |
 | W95-M16 the send stops asking | send 1 (the destination stays green) |
 | W95-M17 `commentOffer` ignores the flag | comment words 1, reader page 4 |
@@ -133,8 +133,8 @@ build 1 made false are corrected in place, each marked "corrected in build 1":
 2. "Source, 18 files": now 17, without `DocsHead.tsx` (D-9300), and `ports.ts` is no longer "comments only" (its reader
    signatures take the sections word).
 3. "Tests, wave 1": now the measured list of 31.
-4. Option A's count, "18 source files and about 30 test files across waves 1 and 2": now 17 and 31 in wave 1, beside
-   wave 2's files.
+4. Option A's count, "18 source files and about 30 test files across waves 1 and 2": now 17 source files and 34
+   test files (31 suites and three helpers) in wave 1, beside wave 2's files.
 
 ## Findings
 

@@ -42,10 +42,13 @@ import {
   renewalSetOf, retireVerdict, routeOf, type AccountFacts, type OldBodyState,
   type OverlordBodyState,
 } from './overlordDesignation.js';
-import { consentDoorVerdict, parseConsentBody, retireConsentVerdict } from './overlordConsent.js';
+import {
+  consentDoorVerdict, consentProposalOf, consentStartsWithOf, consentWireOf, parseConsentBody, retireConsentVerdict, type ConsentRead,
+} from './overlordConsent.js';
+import type { ConsentAnswer, StartNowConsent } from '../../../shared/overlord-consent.js';
 import { ANCHOR_SLOT_LANE } from '../../../shared/lane-arm.js';
 import {
-  PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, raiseForeignMarker, readAccountFacts, startFactsOf,
+  PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, readAccountFacts, restartBody, startFactsOf,
 } from './overlordStartSteps.js';
 import { startPassOf, type StartPassDeps } from './overlordStartPass.js';
 import type { ActorRefused, AuthorityAppender, AuthorityRefused, RowUnreadable } from './overlordDesignationStore.js';
@@ -121,6 +124,8 @@ export type OverlordCoord = Pick<CoordStore,
   | 'setModelClass' | 'setAccountSet'
   // The start consent (auto-start PR 1): its one reader and its two door writers (`overlordConsentStore.ts`).
   | 'consentRead' | 'setConsent' | 'requestTryAgain'
+  // C86's lift on Retire when it wrote no consent row (auto-start PR 3, Task 7; `overlordAutoStartStore.ts#liftStopsInTx`).
+  | 'liftStops'
   // The store's one reader of a lane-arm row (overlord-v1's guard): the lanes a start needs, read by Start and Rebind, and the
   // anchor slot, read by Restart (call 1941).
   | 'laneArmSetting'>;
@@ -226,6 +231,8 @@ export const NO_OVERLORD_STORE: { readonly coord: OverlordCoord; readonly journa
     consentRead: () => ({ word: 'unmeasured', detail: 'this server has no coordination store' }),
     setConsent: () => ({ ok: false, authority: 'authority-unmeasured', detail: 'this server has no authority journal' }),
     requestTryAgain: unreachable,
+    // Retire's own lift runs after a refused consent write too, before the designation read refuses: no lane row, nothing lifted.
+    liftStops: () => ({ lifted: false, repaired: false }),
   },
   journal: { appendInTx: () => ({ ok: false, error: 'authority-unmeasured', detail: 'this server has no authority journal' }) },
 };
@@ -344,15 +351,23 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     const read = coord.designationRead();
     if (read.kind === 'unmeasured') return refuseRoute(reply, 'unavailable', { detail: UNREADABLE });
     const row = read.row;
-    if (row === null) return { ok: true, designation: null };
-    try {
-      const f = await accountFactsOf();
-      const accounts = overlordAccounts(row.accountPools, row.model, f);
-      const warnings = row.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
-      return { ok: true, designation: row, accounts, warnings };
-    } catch (err) {
-      return refuseRoute(reply, 'unavailable', { detail: err instanceof Error ? err.message : String(err) });
-    }
+    // The consent beside the designation, on both arms (auto-start PR 4, Task 3, D-9424). The account facts are read once, for the
+    // counts and the proposal. A read that throws leaves the proposal null and the no-row answer standing (it never read the facts
+    // before, so it never newly refuses); with a row it refuses `unavailable` as the counts always did, never an empty list
+    // (C16's residual). A consent row that cannot be read is `unmeasured`, never a refusal.
+    let f: Awaited<ReturnType<typeof accountFactsOf>> | null = null;
+    let factsError: string | null = null;
+    try { f = await accountFactsOf(); } catch (err) { factsError = err instanceof Error ? err.message : String(err); }
+    const consentRead = ((): ConsentRead => {
+      try { return coord.consentRead(); } catch (err) { return { word: 'unmeasured', detail: err instanceof Error ? err.message : String(err) }; }
+    })();
+    const proposal = consentProposalOf(f);
+    const consent: ConsentAnswer = { read: consentWireOf(consentRead), proposal, startsWith: consentStartsWithOf(row, consentRead, proposal) };
+    if (row === null) return { ok: true, designation: null, consent };
+    if (f === null) return refuseRoute(reply, 'unavailable', { detail: factsError ?? 'the account facts could not be read' });
+    const accounts = overlordAccounts(row.accountPools, row.model, f);
+    const warnings = row.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
+    return { ok: true, designation: row, accounts, warnings, consent };
   });
 
   // POST: Start the Overlord.
@@ -409,9 +424,39 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     if (!pending.ok) return writerRefusal(reply, pending);
     const made = await createBody(deps, { id, slug, verdict, model: parsed.model, dec });
     if (!made.ok) return refuseRoute(reply, 'fleetFailed', { detail: made.detail, sessionId: made.sessionId });
+    // Start now records the start consent (D-9292, D-9429, review 5078 F10): only here, once the body is made, in the act that
+    // answers. The `fleetFailed` arm above and every refusal before it record none. A body with no `lanes` records nothing.
+    const consent = parsed.lanes === undefined ? undefined : startNowConsentOf(parsed, parsed.lanes, actor);
     const f = await accountFactsOf().catch(() => null);
     const warnings = f === null ? [] : parsed.accountPools.pools.filter((p) => !poolRostered(f.roster, p)).map((pool) => ({ warning: 'unknown-pool' as const, pool }));
-    return { ok: true, state: 'pending', sessionId: id, deadlineAt, warnings, awake: true, prompted: made.prompted };
+    return { ok: true, state: 'pending', sessionId: id, deadlineAt, warnings, awake: true, prompted: made.prompted, ...(consent === undefined ? {} : { consent }) };
+  }
+
+  /** The consent Start now records, built by the consent door's own verdict over a read made here and written through the consent
+   *  store's one writer, as `POST /api/overlord/auto-start` writes an `on` (no second builder of the record). A refused write
+   *  leaves the start standing and says why: the writer's own word, or the journal's. Never throws. */
+  function startNowConsentOf(parsed: DesignateBody, lanes: NonNullable<DesignateBody['lanes']>, actor: RecordedActor): StartNowConsent {
+    try {
+      const v = consentDoorVerdict({ state: 'on', model: parsed.model, accountPools: parsed.accountPools, lanes }, coord.consentRead(), opKeyOf('consent'));
+      if (v.act === 'refuse') return { recorded: false, word: v.word, detail: v.detail };
+      if (v.act !== 'write') return { recorded: false, word: 'internal', detail: 'the consent door asked for no write of an on' };
+      const r = coord.setConsent(deps.journal, { write: v, actor, at: deps.clock.wall() });
+      if (!r.ok) {
+        const word = 'authority' in r ? AUTHORITY_REFUSAL[r.authority] : 'internal';
+        const detail = 'authority' in r ? r.detail : 'the door handed the writer an actor the identity port did not mint';
+        console.warn(`ccrc-server: Start now could not record the start consent: ${'authority' in r ? `${r.authority}: ${r.detail}` : r.reason}`);
+        return { recorded: false, word, detail };
+      }
+      // A guard, not a path today: `changed: false` is the writer's answer to a row-only append with no consent row (review 4869
+      // A1's arm), and an `on` record always widens, which the journal refuses rather than lands row-only, so an `on` never
+      // reaches it. Kept so a future writer answer is said as "not recorded", never as recorded.
+      if (!r.changed) return { recorded: false, word: 'journal-unreadable', detail: 'the authority journal could not record the consent' };
+      return { recorded: true };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.warn(`ccrc-server: Start now could not record the start consent: ${detail}`);
+      return { recorded: false, word: 'unavailable', detail };
+    }
   }
 
   // POST: Rebind the Overlord (designation B, plan Task 6): a replacement for a lost body, pending beside the live binding.
@@ -519,37 +564,11 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
         }
         return refuseRoute(reply, 'overlord-body-alive', { detail: v.detail });
       }
+      // The steps after the verdict live in `overlordStartSteps.ts#restartBody` (auto-start PR 3, Task 2), which the start lane runs too.
       const id = binding!.sessionId;
-      if (v.endAttempt !== null) {
-        // An attempt past its deadline is over (`restart-ends-an-overdue-attempt`): failed through its one writer, in this hold,
-        // its body's stop owed. A writer that throws answers a refusal word, as the create path's calls do (review 3754 F4).
-        let ended: ReturnType<typeof coord.failPending>;
-        try { ended = coord.failPending(v.endAttempt, 'deadline-passed', now, true); } catch (err) {
-          return refuseRoute(reply, 'unavailable', { detail: `the overdue attempt of ${v.endAttempt} could not be ended: ${err instanceof Error ? err.message : String(err)}` });
-        }
-        if (!ended.ok) return refuseRoute(reply, 'unavailable', { detail: `the overdue attempt of ${v.endAttempt} could not be ended` });
-        console.warn(`ccrc-server: Restart the Overlord: the attempt of ${v.endAttempt} was past its deadline and is failed (deadline-passed)`);
-      }
-      // Restart never starts the bound body while a stop is owed on the slot (review 3754 F1): every owed stop is drained first,
-      // the ended attempt's included, and the result read. One still owed refuses as a failed forced stop does; the attempt stays
-      // ended and the id stays owed, so the next Restart drains it again (`restart-starts-nothing-while-a-stop-is-owed`).
-      const standing = coord.designationRead();
-      if (standing.kind === 'unmeasured') return refuseRoute(reply, 'unavailable', { detail: UNREADABLE });
-      const owedIds = standing.row?.stopsOwed ?? [];
-      if (owedIds.length > 0) {
-        const drained = await drainOwedStops({ body, coord }, owedIds);
-        if (drained.owed.length > 0) {
-          return refuseRoute(reply, 'overlord-body-alive', { detail: `a stop the Overlord owes failed: ${drained.owed.join(', ')}; nothing was started` });
-        }
-      }
-      console.warn(`ccrc-server: Restart the Overlord: ensuring ${id}, asked by ${actor.subject}`);
-      const ensured = await body.ensure(id);
-      if (!ensured.ok) return refuseRoute(reply, 'fleetFailed', { detail: ensured.detail, sessionId: id });
-      // The markers are guards, never the fact (C4): a failed keep-awake or first prompt is said in the answer, not refused.
-      const awake = await body.keepAwake(id, 'on');
-      if (awake.ok && awake.foreign.length > 0) raiseForeignMarker(deps, id, awake.foreign);
-      const sent = await deps.host.deliver(id, 'overlord-first-prompt');
-      return { ok: true, sessionId: id, awake: awake.ok, prompted: sent.kind === 'sent' };
+      const done = await restartBody(deps, { id, endAttempt: v.endAttempt, now, by: actor.subject });
+      if (!done.ok) return refuseRoute(reply, done.word, { detail: done.detail, ...('sessionId' in done ? { sessionId: done.sessionId } : {}) });
+      return { ok: true, sessionId: id, awake: done.awake, prompted: done.prompted };
     });
   });
 
@@ -570,6 +589,9 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
         consent = c.ok ? (c.changed ? 'off' : 'kept') : { refused: 'authority' in c ? c.authority : c.reason };
         if (!c.ok) console.warn(`ccrc-server: Retire could not turn the start consent off: ${'authority' in c ? `${c.authority}: ${c.detail}` : c.reason}`);
       }
+      // C86: Retire lifts the start lane's stops. An `off` it wrote lifted them in its own transaction; otherwise (the consent
+      // already off, or the write refused or row-only with no row) the lift runs here, in a transaction of its own (D-9343).
+      if (consent !== 'off') coord.liftStops(deps.clock.wall());
       const answered = await retireDesignation();
       return typeof answered === 'object' && answered !== null && 'ok' in answered && consent !== 'kept' ? { ...answered, consent } : answered;
     });

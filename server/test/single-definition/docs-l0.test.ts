@@ -111,6 +111,12 @@ describe('docs L0 single definitions (docs reader W1a, row 48)', () => {
       // never hand-written; `frames-reduce.test.ts` holds that file to exactly one copy, inside the table.
       ['selector ranges', /0xe0100\s*,\s*0xe01ef/i, ['shared/docs.ts', 'shared/framesReduce.ts'],
         'const V = [[0xFE00, 0xFE0F], [0xE0100, 0xE01EF]];', 'const V = 0xe0100;'],
+      // The seventh section's folder (programme documents, spec 2026-12-03 section 3.1; review 4834, F4). The path is quoted
+      // in the section table once. The near misses are a comment, and `ledgerPath`'s template in `shared/api.ts`, whose
+      // path runs on into `/${slug}.md`: the same folder as a coordination fact, held by the program-ledger guard in
+      // `roster-bash.test.ts`, which this row does not replace.
+      ['programmes folder', /(['"`])docs\/superpowers\/programs\1/, ['shared/docs.ts'],
+        "  programs: 'docs/superpowers/programs',", '// docs/superpowers/programs is a folder; `docs/superpowers/programs/${slug}.md`'],
     ];
 
     it('CONTROL: each fingerprint sees its planted copy and not its near miss', () => {

@@ -1,7 +1,7 @@
 import type {
   DocSectionSlug, DocsFailure, DocsFolderLocation, DocsPageLocation, DocsWhereOk,
 } from '../../../shared/docs';
-import { DOCS_WHERE_MAX_LISTED, docsPageUrl, isDocsFolderLocation, parseDocsRef } from '../../../shared/docs';
+import { DOCS_WHERE_MAX_LISTED, docsBranchAddressable, docsPageUrl, isDocsFolderLocation } from '../../../shared/docs';
 import { defaultBranchOf, type DocsSettings } from '../../../shared/docsTracker';
 import { docsLocation } from './docLinkTarget';
 
@@ -91,9 +91,8 @@ const NONE: FallbackAnswer = { answer: 'none' };
 
 /** A branch name's address on `page`'s project, only through the bare-ref rule; null when it fails it. */
 function branchHref(page: PathPage, name: string): string | null {
-  const ref = parseDocsRef(name);
-  if (ref === null || ref.kind !== 'bare') return null;
-  return docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref }));
+  if (!docsBranchAddressable(name)) return null;
+  return docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: { kind: 'bare', name } }));
 }
 
 type PathPage = DocsPageLocation & { kind: 'path' };

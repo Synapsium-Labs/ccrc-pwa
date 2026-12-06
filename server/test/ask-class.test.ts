@@ -4,10 +4,13 @@
 import { describe, expect, it } from 'vitest';
 import * as askClass from '../src/coord/askClass.js';
 import { runMutants } from './sim/mutate.js';
-import { ASK_CLASS_MUTANT_SETS, mixCases, readCases, shownCases, storeCases } from './sim/askClassSets.js';
+import { ASK_CLASS_MUTANT_SETS, effectCases, mixCases, readCases, shownCases, storeCases } from './sim/askClassSets.js';
 
 describe('readStatedClass (§4.3, §4.5)', () => {
   for (const [name, fn] of Object.entries(readCases(askClass))) it(name, fn);
+});
+describe('readStatedEffect (delegated rulings spec §2.3, D-9355, D-9356)', () => {
+  for (const [name, fn] of Object.entries(effectCases(askClass))) it(name, fn);
 });
 describe('classToStore (§4.5)', () => {
   for (const [name, fn] of Object.entries(storeCases(askClass))) it(name, fn);

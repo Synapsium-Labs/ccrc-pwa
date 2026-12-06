@@ -14,9 +14,10 @@
 import { domainToUnicode } from 'node:url';
 import {
   RESEARCH_BOUNDS, RESEARCH_CREDENTIAL_PARAM_PREFIXES, RESEARCH_CREDENTIAL_PARAMS, RESEARCH_LOCAL_SUFFIXES,
-  type FetchRefusalReason, type FetchUrlReason, type FleetName,
+  storageSpelling, stripMaskIgnorables, type FetchRefusalReason, type FetchUrlReason, type FleetName,
 } from '../../../shared/research.js';
 import { FETCH_REFUSED_SUFFIXES } from '../../../shared/suffixTraps.js';
+import { EGRESS_MASK } from '../../../shared/redact.js';
 import type { NameList } from '../../../shared/private-names.mjs';
 import { addressClassOf, addressKeyOf, decisionEgressOf } from './decisionModel.js';
 import { fleetNameHits } from './researchNames.js';
@@ -84,12 +85,20 @@ const credentialShaped = (key: string): boolean => {
 const foldText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 /** The URL parser's own first step: leading and trailing controls and spaces stripped, every tab and newline removed. */
-const strippedOf = (raw: string): string => raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+const strippedOf = (raw: string): string => {
+  let first = 0;
+  let end = raw.length;
+  while (first < end && raw.charCodeAt(first) <= 0x20) first += 1;
+  while (end > first && raw.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return raw.slice(first, end).replace(/[\t\n\r]/g, '');
+};
 
-/** The raw URL decoded, as the name checks read it (fix round 2, A1): stripped as the parser strips it, every well-formed
- *  escape decoded and any other left as written, so it never throws and a URL keeps every answer it had. */
-export const decodedRawOf = (raw: string): string =>
-  strippedOf(raw).replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+/** Decode the seed name check's raw spelling without form semantics. URL validity is decided separately. */
+const decodePercentRuns = (text: string): string =>
+  text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => new URLSearchParams(`v=${run}`).get('v')!);
+
+/** The raw URL decoded, as the name checks read it (fix round 2, A1). URL validity still uses the strict parser and decoder. */
+export const decodedRawOf = (raw: string): string => decodePercentRuns(strippedOf(raw));
 
 /** The host as `raw` spells it (fix round 2, F1): the authority less its user part and port, percent-decoded, NFKC and every
  *  default-ignorable code point removed (a soft hyphen goes), and its case KEPT. The parser lower-cases the host, and the
@@ -103,7 +112,7 @@ const spelledHostOf = (raw: string): string => {
   if (!special && m[2] !== '//') return '';
   const authority = m[3]!;
   const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d*$/, '');
-  return decodeURIComponent(host).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'));
 };
 
 /** The host in every spelling it parses to (fix rounds 1 and 2, F1 and A1): as parsed, percent-decoded (a scheme that is not
@@ -115,25 +124,125 @@ export const hostSpellingsOf = (raw: string, hostname: string): string[] => {
   return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)].filter((h) => h !== '');
 };
 
+const urlPartsOf = (raw: string) => {
+  const url = new URL(raw);
+  const hosts = hostSpellingsOf(raw, url.hostname);
+  // Decode the original as well: the parser can discard a path segment before we inspect its contents.
+  const decodedRaw = decodeURIComponent(strippedOf(raw));
+  const decoded = [decodeURIComponent(url.pathname), decodeURIComponent(url.search), decodeURIComponent(url.hash)] as const;
+  const formQuery = decodeURIComponent(url.search.replace(/\+/g, ' '));
+  return { url, hosts, decodedRaw, decoded, formQuery };
+};
+
+const withMaskIgnorablesStripped = (text: string, maskChanges: FetchUrlFacts['maskChanges']): boolean => {
+  const stripped = stripMaskIgnorables(text);
+  return text !== stripped && maskChanges(stripped);
+};
+
+const urlPartsMaskChanges = ({ hosts, decodedRaw, decoded, formQuery }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean => {
+  const matches = (text: string): boolean => maskChanges(text) || withMaskIgnorablesStripped(text, maskChanges);
+  return hosts.some(maskChanges) || decoded.some(matches) || matches(decodedRaw) || matches(formQuery);
+};
+
+const hasUserPart = (url: URL): boolean => url.username !== '' || url.password !== '';
+const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].some(credentialShaped);
+const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
+
+const STORAGE_DELIMITERS = /([\p{White_Space}"'`“”‘’()[\]{}<>,;|]+)/u;
+const CONTROL_JOINED_RUN = /(?:[^\p{White_Space}]|\p{Cc})+/gu;
+const SEED_WHITE_OR_CONTROL = /[﻿\p{White_Space}\p{Cc}]/u;
+const OPAQUE_STORAGE_RUN = /[^\x21-\x7e]|%[0-9A-Fa-f]{2}/;
+const hasOpaquePercent = (text: string): boolean => text.includes('%') && !/^\d+(?:\.\d+)?%$/.test(text);
+
+/** Exact registered matches in the supplied spelling as UTF-16 offsets, in start order; null if inspection was bounded out. */
+export type RegisteredStorageSpans = (text: string) => readonly (readonly [start: number, end: number])[] | null;
+
+/** An opaque run cannot be kept in the original spelling, even if punctuation would split its printable pieces. */
+const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges']): string => {
+  const text = raw.normalize('NFKC');
+  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;
+  const tokens = text.split(STORAGE_DELIMITERS);
+  let earlierColon = false;
+  for (let i = 0; i < tokens.length; i += 2) {
+    const token = tokens[i]!;
+    const firstColon = token.indexOf(':');
+    const lastAt = token.lastIndexOf('@');
+    const opaque = hasOpaquePercent(token);
+    // Punctuation can be inside userinfo. A marker on each side makes the whole run unsafe.
+    if (earlierColon && (opaque || lastAt !== -1)) return EGRESS_MASK;
+    earlierColon ||= opaque || firstColon !== -1;
+    if (opaque || (firstColon !== -1 && firstColon < lastAt)) tokens[i] = EGRESS_MASK;
+  }
+  const masked = tokens.join('');
+  if (text !== raw) {
+    // Normalization can move boundaries. Never store normalized text or reuse its offsets here.
+    return masked !== text || maskChanges(text) ? EGRESS_MASK : raw;
+  }
+  return masked;
+};
+
+/** Locate matches in original token boundaries. A match crossing a boundary, or one we cannot map, masks the field. */
+const maskRegisteredTokens = (raw: string, normalized: string, registered: RegisteredStorageSpans): string => {
+  const direct = registered(raw);
+  const folded = normalized === raw ? [] : registered(normalized);
+  if (direct === null || folded === null) return EGRESS_MASK;
+  if (direct.length === 0 && folded.length === 0) return raw;
+  const parts = raw.split(STORAGE_DELIMITERS);
+  const marked = new Set<number>();
+  const mark = (pieces: readonly string[], spans: NonNullable<ReturnType<RegisteredStorageSpans>>, leftTrim = 0): boolean => {
+    let i = 0;
+    let offset = -leftTrim;
+    for (const [from, to] of spans) {
+      while (i < pieces.length && offset + pieces[i]!.length <= from) offset += pieces[i++]!.length;
+      if (i === pieces.length || i % 2 !== 0 || to > offset + pieces[i]!.length) return false;
+      marked.add(i);
+    }
+    return true;
+  };
+  if (!mark(parts, direct)) return EGRESS_MASK;
+  if (folded.length !== 0) {
+    const spellings = parts.map((part) => storageSpelling(part, false));
+    const joined = spellings.join('');
+    if (joined.trim() !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))
+      || !mark(spellings, folded, joined.length - joined.trimStart().length)) return EGRESS_MASK;
+  }
+  return parts.map((part, i) => marked.has(i) ? EGRESS_MASK : part).join('');
+};
+
+/** Mask a stored text's unsafe tokens without depending on a URL's scheme, host, or parser. */
+export function maskStorageTokens(raw: string, maskChanges: FetchUrlFacts['maskChanges'], registered?: RegisteredStorageSpans): string {
+  const normalized = storageSpelling(raw);
+  const normalizedHit = normalized !== raw && maskChanges(normalized);
+  // Controls are part of the run, not separators that could split a stored secret into readable pieces.
+  const masked = raw.replace(CONTROL_JOINED_RUN, (run) => maskStorageRun(run, maskChanges));
+  // A shared-mask match across runs (for example a header) has no reliable whole-token span in the original.
+  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;
+  if (registered === undefined || masked === EGRESS_MASK) return masked;
+  const exact = maskRegisteredTokens(raw, normalized, registered);
+  if (exact === raw || exact === masked) return masked;
+  return masked === raw ? exact : EGRESS_MASK;
+}
+
+/** Seeds also reject literal whitespace and controls, unparseable spellings, and URL-specific credential forms. */
+export function seedNeedsMask(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
+  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;
+  let parts: ReturnType<typeof urlPartsOf>;
+  try { parts = urlPartsOf(raw); } catch { return true; }
+  // A non-HTTP parser can put apparent userinfo in the path instead of username/password.
+  return hasUserPart(parts.url) || (!isHttp(parts.url) && parts.decoded[0].includes('@'))
+    || hasCredentialParam(parts.url) || urlPartsMaskChanges(parts, maskChanges);
+}
+
 /** The URL half: a URL alone, before anything resolves. */
 export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict {
   if (typeof raw !== 'string' || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');
-  let url: URL;
-  let hosts: string[];
-  let decoded: string[];
-  let decodedRaw: string;
-  try {
-    url = new URL(raw);
-    hosts = hostSpellingsOf(raw, url.hostname);
-    decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
-    decodedRaw = decodedRawOf(raw);
-  } catch {
-    return refuse('bad-url');
-  }
-  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
+  let parts: ReturnType<typeof urlPartsOf>;
+  try { parts = urlPartsOf(raw); } catch { return refuse('bad-url'); }
+  const { url, hosts, decodedRaw, decoded } = parts;
+  if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');
+  if (!isHttp(url)) return refuse('scheme');
   if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
-  if (url.username !== '' || url.password !== '') return refuse('user-part');
+  if (hasUserPart(url)) return refuse('user-part');
   const host = fold(url.hostname);
   if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');
   if (!wellFormedName(host)) return refuse('bad-host');
@@ -154,7 +263,7 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   if (f.fleetNames === 'unmeasured') return refuse('fleet-names-unmeasured');
   const fleetNames = f.fleetNames;
   if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');
-  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');
+  if (hasCredentialParam(url)) return refuse('credential-param');
   return { verdict: 'ok', url: url.href, host };
 }
 

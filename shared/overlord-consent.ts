@@ -6,6 +6,8 @@
 // `on` and `off`; its read adds `unconfirmed` (never confirmed, or an `on` record held after a roll forward over a build that
 // did not record its boots) and `unmeasured` (a read that failed, never folded into a wait).
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE } from './lane-arm.js';
+import type { OverlordModelClass } from './overlord-designation.js';
+import type { PoolSet } from './poolset.js';
 
 /** The two stored states, and the record's `state`. `on` widens, `off` narrows. */
 export const CONSENT_STATE_MAP = { on: true, off: true } as const;
@@ -42,9 +44,56 @@ export function isConsentLaneList(v: unknown): v is readonly ConsentLane[] {
 /** The consent door's three bodies (`POST /api/overlord/auto-start`), exactly one of them. `on` asks the step-up. */
 export type ConsentDoorBody =
   | {
-    readonly state: 'on'; readonly model: 'opus' | 'fable';
-    readonly accountPools: { readonly pools: readonly string[]; readonly untagged: boolean };
+    readonly state: 'on'; readonly model: OverlordModelClass;
+    readonly accountPools: PoolSet;
     readonly lanes: readonly ConsentLane[];
   }
   | { readonly state: 'off' }
   | { readonly tryAgain: true };
+
+/** An account set as the consent's wire spells it: `PoolSet` itself (review 5093 F8), named here for the wire's readers. */
+export type ConsentPoolsWire = PoolSet;
+
+/** One confirmed record's values as the console reads them: the server's `ConsentValues` without its `opKey`, which stays on
+ *  the server (auto-start PR 4, D-9424). */
+export interface ConsentValuesWire {
+  readonly model: OverlordModelClass;
+  readonly accountPools: ConsentPoolsWire;
+  readonly lanes: readonly ConsentLane[];
+}
+
+/** The consent's read on the wire, one arm per read word. `tryAgainPending` is true while the operator's Try again waits for the
+ *  lane to consume it. `unmeasured` carries the reader's detail and is never folded into a wait or into `off`. */
+export type ConsentWire =
+  | { readonly word: 'on'; readonly values: ConsentValuesWire; readonly tryAgainPending: boolean }
+  | { readonly word: 'off'; readonly values: ConsentValuesWire }
+  | { readonly word: 'unconfirmed'; readonly why: 'never' }
+  | { readonly word: 'unconfirmed'; readonly why: 'held'; readonly values: ConsentValuesWire }
+  | { readonly word: 'unmeasured'; readonly detail: string };
+
+/** What the product proposes on the confirm (C84): `opus`, and every pool that holds a counted account, with untagged accounts
+ *  only where no pool is tagged (D-9428). */
+export interface ConsentProposal { readonly model: 'opus'; readonly accountPools: ConsentPoolsWire }
+
+/** The class and set a start will use (review 4869 R1, C83): the row's once a designate has gone live (`row`), else the
+ *  consent's while it reads `on` or `held` (`consent`), else the proposal (`proposal`). */
+export interface ConsentStartsWith {
+  readonly model: OverlordModelClass;
+  readonly accountPools: ConsentPoolsWire;
+  readonly from: 'row' | 'consent' | 'proposal';
+}
+
+/** The designation read's `consent` field (`GET /api/overlord/designation`, both arms; D-9424). Additive: an older server sends
+ *  none, and a reader treats that as "not served". `proposal` is null when the account facts could not be read; `startsWith`
+ *  is null when nothing is known. */
+export interface ConsentAnswer {
+  readonly read: ConsentWire;
+  readonly proposal: ConsentProposal | null;
+  readonly startsWith: ConsentStartsWith | null;
+}
+
+/** What Start now's answer says of the consent it records (D-9292, D-9429): recorded, or refused with the writer's word and
+ *  detail while the start stands. Absent when the body carried no `lanes`. */
+export type StartNowConsent =
+  | { readonly recorded: true }
+  | { readonly recorded: false; readonly word: string; readonly detail: string };

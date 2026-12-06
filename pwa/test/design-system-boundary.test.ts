@@ -92,7 +92,7 @@ export const OWNED = [
   'meter', 'meter-fill',                                         // Meter (D-5098)
   'limit-fill--ok', 'limit-fill--warn', 'limit-fill--crit', 'limit-fill--off',
   'skel',                                                        // Skeleton
-  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', // Sheet
+  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', 'sheet-body', // Sheet; docsDrawer.css sets scroll clearance below the pinned first row (native Docs reader wave 93).
   'toast', 'toast--error', 'toast-action',                       // ToastHost / toast()
   'opt', 'opt--selected', 'opt-glyph', 'opt-idx',                // OptionRow
   'opt-body', 'opt-label', 'opt-desc', 'opt-enter',

@@ -14,6 +14,7 @@ import {
 import type { LandingIntentHold } from '../../../shared/landingIntents.js';
 import { tx } from './tx.js'; // D-5896: the primitive, not the db adapter
 import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from '../../../shared/ledgers.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
 import { quizBaselineRead, type QuizBaselineRead } from '../continuity/quizStore.js';
@@ -101,7 +102,8 @@ import type { Invitation } from './peerBound.js';
 import type { KeyedMail } from './mailKey.js';
 import { urgentSenderVerdict, type UrgentFacts, type UrgentRole, type UrgentRunIds, type UrgentVerdict } from './urgentMail.js';
 import type { ChildMark } from '../../../shared/api.js';
-import type { CapMode } from '../../../shared/runCap.js';
+import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '../../../shared/runCap.js';
+import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
@@ -1648,6 +1650,10 @@ export const MAIL_CHILD_RECLAIMED_ERROR = 'child workspace reclaimed';
  *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`; the park keeps its own reason beside it. No apostrophe. */
 export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not re-sent';
 
+/** D-9423: a newer turn report on the run rejects a still-`queued` older one (`supersedeTurnReports`). A decision, not
+ *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`. No apostrophe. */
+export const MAIL_TURN_REPORT_SUPERSEDED_ERROR = 'turn report superseded';
+
 /** The five parks that are DECISIONS rather than abandonment — a run closing
  *  (`closeRun`), a chair changing hands (`reclaimProgram`), an occupant
  *  changing (`bindSession`), a child workspace reclaimed
@@ -1660,7 +1666,7 @@ export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not r
  *  must never be added, because those are exactly the rows that predicate
  *  exists to keep visible. */
 const DELIBERATE_CANCEL_ERRORS_SQL =
-  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}')`;
+  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}','${MAIL_TURN_REPORT_SUPERSEDED_ERROR}')`;
 
 /** D-5914 (spec 2026-10-20 §3.2, #125): THE ONE "this park has an heir" fragment. A delivery some later delivery
  *  names as its parent (`revivedFrom`, migration 40) is not abandoned: its heir carries the attention now, and counts
@@ -4086,6 +4092,31 @@ export class CoordStore {
       [runId, ...held]) };
   }
 
+  /** D-9423: every still-`queued` turn report on `runId` but `keepMailId`, rejected `MAIL_TURN_REPORT_SUPERSEDED_ERROR`.
+   *  Keyed on the run, not the worker; a `delivered` report is never touched (`state = 'queued'`). */
+  supersedeTurnReports(runId: number, keepMailId: number): DeliveryBulkWrite {
+    return { changed: this.writeDeliveries(
+      "state = 'rejected', rejectCode = 'undeliverable', lastError = ?", [MAIL_TURN_REPORT_SUPERSEDED_ERROR], 'outstanding',
+      "state = 'queued' AND mailId IN (SELECT id FROM mail WHERE runId = ? AND fromId = 'operator' AND subject = 'turn-report' AND id <> ?)",
+      [runId, keepMailId]) };
+  }
+
+  /** How many of the run's turn reports still wait `queued`: what the next send supersedes. */
+  queuedTurnReports(runId: number): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE m.runId = ? AND m.fromId = 'operator' " +
+      "AND m.subject = 'turn-report' AND d.state = 'queued'").get(runId) as { n: number }).n);
+  }
+
+  /** The run's turn reports superseded since the newest one that reached the coordinator or parked for another reason. */
+  turnReportsSupersededSince(runId: number): number {
+    const mine = "m.runId = ? AND m.fromId = 'operator' AND m.subject = 'turn-report'";
+    return Number((this.db.prepare(
+      `SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.lastError = ? AND d.state = 'rejected' ` +
+      `AND m.id > COALESCE((SELECT MAX(m.id) FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.state <> 'queued' ` +
+      "AND COALESCE(d.lastError, '') <> ?), 0)",
+    ).get(runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR, runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR) as { n: number }).n);
+  }
+
   /** The ids of this run's outstanding deliveries that the fixed-line table holds until acked (`heldDeliveryIdsOf`). */
   private heldDeliveryIdsOfRun(runId: number): number[] {
     const rows = this.db.prepare(
@@ -4820,9 +4851,13 @@ export class CoordStore {
       };
       const runAt = t('SELECT MAX(at) AS t FROM run_events WHERE runId = ? OR runId IN (SELECT id FROM runs WHERE sessionId = ?)',
         mintingRunId, sessionId);
+      // One MAX per column, each with its `> 0`: that term is what lets the read use migration 164's partial indexes, which
+      // no other statement can (`child-reclaim-stale.test.ts` pins the plans). A time at or below zero is no real time.
       const mails = [
-        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? OR toId = ?', sessionId, sessionId),
-        t('SELECT MAX(deliveredAt) AS d, MAX(ackedAt) AS a FROM mail_deliveries WHERE toId = ?', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE fromId = ? AND at > 0', sessionId),
+        t('SELECT MAX(at) AS t FROM mail WHERE toId = ? AND at > 0', sessionId),
+        t('SELECT MAX(deliveredAt) AS t FROM mail_deliveries WHERE toId = ? AND deliveredAt > 0', sessionId),
+        t('SELECT MAX(ackedAt) AS t FROM mail_deliveries WHERE toId = ? AND ackedAt > 0', sessionId),
       ].filter((x): x is number => x !== null);
       return { ok: true, runAt, mailAt: mails.length === 0 ? null : Math.max(...mails) };
     } catch (err) {
@@ -5908,8 +5943,33 @@ export class CoordStore {
   consentRead(): ConsentRead { return consent.consentRead(this.db); }
   /** PR 2: the start lane's row, and one pass's record of it (one transaction; refuses over a consent that changed since the pass read it). */
   autoStartRow(): AutoStartRowSeen { return consent.autoStartRowRead(this.db); }
-  recordStartPass(i: autostart.RecordStartPassInput): autostart.RecordStartPassResult { return tx(this.db, () => autostart.recordStartPassInTx(this.db, i)); }
-  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
+  /** PR 3 (D-9340, D-9341, D-9344): one pass's record, its second decision, its act's intent and the lane's one item, in one
+   *  transaction; a restart's answer and the item after the act (review 4992 F1); and Try again consumed only under the consent key
+   *  the pass read. `reach` is the watcher's item reach: the item a stop raises pushes once (review 4992 F3). */
+  recordActIntent(i: autostart.RecordActIntentInput, reach?: outbox.ItemReachOf): autostart.RecordActIntentResult {
+    return tx(this.db, () => autostart.recordActIntentInTx(this.db, i, this.laneItemPorts(reach)));
+  }
+  recordRestartOutcome(i: autostart.RecordRestartOutcomeInput, reach?: outbox.ItemReachOf): autostart.RecordRestartOutcomeResult {
+    return tx(this.db, () => autostart.recordRestartOutcomeInTx(this.db, i, this.laneItemPorts(reach)));
+  }
+  consumeTryAgainUnderKey(i: { readonly consentSeen: string; readonly at: number }): ReturnType<typeof autostart.consumeTryAgainUnderKeyInTx> {
+    return tx(this.db, () => autostart.consumeTryAgainUnderKeyInTx(this.db, i));
+  }
+  /** The lane's item writes, inside the lane's own transaction (`ledgersStore.ts#raiseItemCheckedInTx`, `#settleItemCheckedInTx`);
+   *  a raise writes its reach in the same transaction when one is given. */
+  private laneItemPorts(reach?: outbox.ItemReachOf): autostart.LaneItemPorts {
+    return {
+      raise: (input, at) => ledgers.raiseItemCheckedInTx(this.db, input, at, 'ccrc',
+        reach && ((id) => { outbox.reachInTx(this.db, 'item', id, reach({ title: input.title, neededBy: input.neededBy })(id), at); })),
+      settle: (id, note, at) => { ledgers.settleItemCheckedInTx(this.db, id, note, at); },
+    };
+  }
+  /** An `off` lifts the start lane's stops in the consent write's own transaction (auto-start PR 3, Task 7; D-9343). */
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult {
+    return consent.setConsent(this.db, j, i, (db, at) => { autostart.liftStopsInTx(db, this.laneItemPorts(), at); });
+  }
+  /** Retire's own lift, in a transaction of its own, when Retire wrote no consent row (the consent already off; D-9343). */
+  liftStops(at: number): { readonly lifted: boolean; readonly repaired: boolean } { return tx(this.db, () => autostart.liftStopsInTx(this.db, this.laneItemPorts(), at)); }
   requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
   recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
   armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
@@ -6716,6 +6776,58 @@ export class CoordStore {
        ORDER BY admissionWaitSince, id`,
     ).all() as { runId: number; program: string; claimedBy: string; since: number; lastRefusedAt: number; state: string }[];
     return rows.map((r) => ({ runId: r.runId, program: r.program, claimedBy: r.claimedBy, since: r.since, lastRefusedAt: r.lastRefusedAt, sendBack: r.state !== 'planned' }));
+  }
+
+  /** The adaptive cap's demand (collaboration spec 2026-12-01 §5.2): whether any run still waits on the cap, stamped and
+   *  parked in an idle state, woken or not (a woken coordinator that has not dispatched yet still waits). Wider than
+   *  `admissionWaiters`, which leaves out a run already woken. Read by `adaptiveCapLane.ts` alone. */
+  admissionDemand(): boolean {
+    return this.db.prepare(
+      `SELECT 1 AS one FROM runs WHERE admissionWaitSince IS NOT NULL AND state IN ${IDLE_RUN_STATES_SQL} LIMIT 1`,
+    ).get() !== undefined;
+  }
+
+  // ── the adaptive cap's row (collaboration spec 2026-12-01 §5.3) ───────────
+
+  /** `adaptive_cap_state`, read: the one row, `absent` (the cap has never moved: it is at the ceiling), or `unreadable`
+   *  with a detail, never a throw. A row holding a value its writer never writes (a count below 1, a move or signal word
+   *  this build does not know) is `unreadable`, and its reader (`adaptiveCap.ts#adaptiveInForce`) answers the ceiling. */
+  adaptiveCapRead(): AdaptiveCapRead {
+    try {
+      const r = this.db.prepare(
+        'SELECT effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt FROM adaptive_cap_state WHERE id = 1',
+      ).get() as Record<string, unknown> | undefined;
+      if (r === undefined) return { kind: 'absent' };
+      const int = (v: unknown, min: number): number | null => {
+        const n = typeof v === 'number' || typeof v === 'bigint' ? Number(v) : NaN;
+        return Number.isSafeInteger(n) && n >= min ? n : null;
+      };
+      const stamp = (v: unknown): number | null | undefined => (v === null ? null : int(v, 0) ?? undefined);
+      const effective = int(r['effective'], 1), ceiling = int(r['ceiling'], 1), movedAt = int(r['movedAt'], 0);
+      const lastLowerAt = stamp(r['lastLowerAt']), lastRaiseAt = stamp(r['lastRaiseAt']);
+      const move = r['move'], text = r['signals'];
+      const words: unknown[] | null = typeof text === 'string' ? (text === '' ? [] : text.split(',')) : null;
+      if (effective === null || ceiling === null || movedAt === null || lastLowerAt === undefined || lastRaiseAt === undefined
+        || !isCapAdaptiveMove(move) || words === null || !words.every(isCapSignal)) {
+        return { kind: 'unreadable', detail: 'adaptive_cap_state holds a value its writer never writes' };
+      }
+      return { kind: 'row', row: { effective, ceiling, movedAt, move, signals: words as CapSignal[], lastLowerAt, lastRaiseAt } };
+    } catch (err) {
+      return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** THE ONE WRITER of `adaptive_cap_state`: an upsert of the one row, in one statement. Its one caller is the adaptive
+   *  cap lane (`adaptiveCapLane.ts`), whenever a step changed the row (a move, a hold that brought the ceiling up to date,
+   *  or a hold that re-stamped a row stamped in the future to now); `adaptive-cap-store` pins the one SQL writer and
+   *  `adaptive-cap-lane` the one caller. */
+  setAdaptiveCap(row: AdaptiveState): void {
+    this.db.prepare(
+      'INSERT INTO adaptive_cap_state (id, effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt) '
+      + 'VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET effective = excluded.effective, '
+      + 'ceiling = excluded.ceiling, movedAt = excluded.movedAt, move = excluded.move, signals = excluded.signals, '
+      + 'lastLowerAt = excluded.lastLowerAt, lastRaiseAt = excluded.lastRaiseAt',
+    ).run(row.effective, row.ceiling, row.movedAt, row.move, row.signals.join(','), row.lastLowerAt, row.lastRaiseAt);
   }
 
   // ── the automatic roll's setting (D-7453) ─────────────────────────────────
@@ -12246,6 +12358,8 @@ export class CoordStore {
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }
+  /** The Docs reader's programme facts for one slug (`ledgers.programmeDocFacts`): no row is `unrecorded`, a throw `unreadable`. */
+  programmeDocFacts(slug: string): DocsProgrammeFactsAnswer { return ledgers.programmeDocFacts(this.db, slug); }
   /** The newest tick mail of an item by its subject, whoever it went to, or null (the duplicate guard's and the stale label's one reader, plan PL4). */
   newestTickMail(subject: string): { state: MailDeliveryState; toId: string } | null { return ledgers.newestTickMail(this.db, subject); }
   pinnedProgrammes(): string[] { return ledgers.pinnedProgrammes(this.db); }

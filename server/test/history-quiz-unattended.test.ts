@@ -19,15 +19,13 @@ import * as qpMod from '../../deploy/history-quiz-pilot.mjs';
 import { utcIsoWeek } from '../src/time/rules.js';
 import { QUIZ_BLOCKED_WORDS, QUIZ_SETUP_ACTS, quizLaneVerdict } from '../src/continuity/quiz.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { IS_DARWIN } from './platformFixtures.js';
+import { withoutMacRuntimeEnv } from './platformFixtures.js';
 
-/** The ONE key the Mac's runtime adds to a child's environment: CoreFoundation sets it as a process starts when it is absent,
- *  so a node child handed HOME, LANG and PATH alone still records it there (measured on the macOS legs, issue #3607). The
- *  runner builds the children's environment by name, so the pins below read the key set less this key on a Mac only, and
- *  any other extra key is still red there; Linux adds none and is pinned exactly. */
-const MAC_RUNTIME_ENV_KEY = '__CF_USER_TEXT_ENCODING';
-const childEnvKeys = (env: Record<string, unknown>): string[] =>
-  Object.keys(env).filter((k) => !(IS_DARWIN && k === MAC_RUNTIME_ENV_KEY)).sort();
+/** A node child handed HOME, LANG and PATH alone still records the keys the Mac's runtime adds after exec
+ *  (`MAC_RUNTIME_ENV_KEYS`, platformFixtures.ts). The runner builds the children's environment by name, so the pins below
+ *  read the key set less those keys on a Mac only, and any other extra key is still red there; Linux adds none and is
+ *  pinned exactly. */
+const childEnvKeys = (env: Record<string, unknown>): string[] => withoutMacRuntimeEnv(Object.keys(env)).sort();
 
 type R = Record<string, any>;
 const U = unMod as unknown as R;
@@ -109,6 +107,28 @@ if (sub === 'arms' && flag('account') !== null && step.noRecord !== true) {
 // files the step writes as the real driver would (its release pin), then a stand-in for a hard kill after the driver's write:
 // the quiz root turns read-only, so the runner's save after the act fails
 for (const [f, text] of step.writes ?? []) fs.writeFileSync(f, text);
+// run 4937: a step 0b result the step writes into its --out, as the real driver writes one whatever it shows (a string is
+// written as it is; an object gets this act's setup sha and account unless it names its own), and an arm batch it planned
+for (const [mode, r] of Object.entries(step.step0b ?? {})) {
+  made();
+  const d = path.join(out, 'quiz', 'step0b');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, mode + '.json'), typeof r === 'string' ? r : JSON.stringify({ setup_sha256: flag('setup-sha256'), account: flag('account'), ...r }));
+}
+// armBatch true writes bytes the manifest reader refuses; 'valid' writes one manifest it accepts (fix round 1, F1)
+if (step.armBatch === true || step.armBatch === 'valid') {
+  made();
+  const d = path.join(out, 'quiz', 'arms', 'batches');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, '0001.json'), step.armBatch === true ? '{}'
+    : JSON.stringify({ kind: 'ccrc-history-w2-arm-batch', v: 1, section: 'quiz', batch: 1, claude_code_version: 'fixture (Claude Code)', runs: [{ name: 'fixture-run' }] }));
+}
+// the release pin the real arms writes before its pilot, its text given whole (fix round 1, F3)
+if (typeof step.pin === 'string') {
+  made();
+  fs.mkdirSync(path.join(out, 'quiz'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'quiz', 'arms-release.json'), step.pin);
+}
 if (step.chmodRoot === true) fs.chmodSync(path.join(home, '.ccrc', 'quiz'), 0o500);
 if (step.exit !== undefined && step.exit !== 0) { process.stderr.write(step.stderr ?? ''); process.exitCode = step.exit; }
 else {
@@ -2447,5 +2467,392 @@ describe('reachability: each word of the lane\'s blocked list is posted by a run
     expect(why).toMatch(/The run opens at most one fresh attempt a week on its own/);
     expect(why).toMatch(/Once that is spent, this week stays closed\. The next week starts by itself once the store reads again/);
     expect(why).not.toMatch(/tries once more|resumes by itself|retries every six hours/);
+  });
+});
+
+// ── run 4937 (overlord wave 324; the note docs/superpowers/programs/overlord/quiz-forced-plugin.md): a lane whose plugins step 0b
+// cannot switch off is set aside, learned from step 0b's own result, and the week re-places in the same week ────────────────
+const PLUG = 'plugin-a@market-a';
+const F_BUILD = '2.0.0 (Claude Code)';
+/** A step 0b result as the driver writes it, reduced to the fields the runner reads: the plugins-off map switched PLUG off, and
+ *  every run made with the map still loaded it (`forced`), or loaded nothing but the build's own. */
+const step0bResult = (o: { forced?: boolean; passed?: boolean; build?: string; extra?: R } = {}): R => {
+  const forced = o.forced ?? true;
+  const run = { build: 6, other: forced ? 1 : 0, refused: forced ? [{ name: 'plugin-a', source: PLUG }] : [] };
+  return {
+    kind: QS.STEP0B_KIND, v: 1, round: 0, settings_mode: 'restricted', passed: o.passed ?? false,
+    failed: o.passed === true ? [] : forced ? ['plugins', 'skill'] : ['skill'], unmeasured: [],
+    batches: [{ claude_code_version: o.build ?? F_BUILD, runs: [] }],
+    plugins_off: { observed: true, off: { [PLUG]: false }, refused: [] },
+    checks: { plugins: { state: forced ? 'fail' : 'pass', loaded: [run, run], map_passed: true, map_refused: [] } },
+    ...o.extra,
+  };
+};
+const FORCED_FAIL = (extra: R = {}): R => ({ ...REFUSE('pilot-failed', 'step0b restricted: failed plugins skill; unmeasured -'), step0b: { restricted: step0bResult() }, ...extra });
+
+describe('forcedPluginsOf: what a step 0b result says the lane would not switch off (pure)', () => {
+  it('a source the map switched off and a run still loaded is forced', () => {
+    expect(QP.forcedPluginsOf(step0bResult())).toEqual([PLUG]);
+  });
+  it('switched off and loaded by no run is not forced; a passed result is none', () => {
+    expect(QP.forcedPluginsOf(step0bResult({ forced: false }))).toEqual([]);
+    expect(QP.forcedPluginsOf(step0bResult({ forced: false, passed: true }))).toEqual([]);
+  });
+  it('a loaded source the map never switched off (B3\'s refused case) is not forced', () => {
+    const r = step0bResult();
+    r.plugins_off = { observed: true, off: {}, refused: [{ name: 'plugin-a', source: PLUG }] };
+    expect(QP.forcedPluginsOf(r)).toEqual([]);
+  });
+  it('a map entry not set to false switched nothing off, so its source is not forced', () => {
+    const r = step0bResult();
+    r.plugins_off.off = { [PLUG]: true };
+    expect(QP.forcedPluginsOf(r)).toEqual([]);
+  });
+  it('sorted, each source once; a run with no init (null) is passed over', () => {
+    const r = step0bResult();
+    r.plugins_off.off = { [PLUG]: false, 'plugin-b@market-a': false };
+    const run = { build: 6, other: 2, refused: [{ name: 'b', source: 'plugin-b@market-a' }, { name: 'a', source: PLUG }] };
+    r.checks.plugins.loaded = [run, null, run];
+    expect(QP.forcedPluginsOf(r)).toEqual([PLUG, 'plugin-b@market-a']);
+  });
+  for (const [name, damage] of [
+    ['not an object', () => null],
+    ['no map (a result from before stage B)', (r: R) => { delete r.plugins_off; }],
+    ['a map with no off', (r: R) => { r.plugins_off = { observed: true }; }],
+    ['no plugins check', (r: R) => { delete r.checks.plugins; }],
+    ['loaded not a list', (r: R) => { r.checks.plugins.loaded = 'x'; }],
+    ['a run with no refused list', (r: R) => { r.checks.plugins.loaded = [{ build: 6 }]; }],
+    ['a refused entry not an object', (r: R) => { r.checks.plugins.loaded = [{ build: 6, other: 1, refused: ['x'] }]; }],
+  ] as Array<[string, (r: R) => unknown]>) {
+    it(`a damaged result (${name}) is unmeasured, null, never none`, () => {
+      const r = step0bResult();
+      const out = damage(r);
+      expect(QP.forcedPluginsOf(out === null ? null : r)).toBeNull();
+    });
+  }
+});
+
+describe('replaceOf, unfitStandsOf and the placement directories (pure)', () => {
+  const plainCase = (v: unknown): v is R => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const closed = { state: 'failed', word: 'pilot-failed', out: '/fixture/weeks/2026-W49' };
+  const reading = { sources: [PLUG], account: 'lane-a', recorded: 'lane-a', build: F_BUILD, armsPlanned: false };
+  it('a forced reading of the week\'s own lane with no arm planned records the lane and re-places as placement 2', () => {
+    expect(U.replaceOf({ week: closed, reading })).toEqual({ record: true, replace: true, placement: 2 });
+    expect(U.replaceOf({ week: { ...closed, placements: [{}, {}] }, reading })).toEqual({ record: true, replace: true, placement: 4 });
+  });
+  for (const [why, week, r, record] of [
+    ['no-week', null, reading, false],
+    ['not-pilot-failed', { ...closed, state: 'running' }, reading, false],
+    ['not-pilot-failed', { ...closed, word: 'budget-exhausted' }, reading, false],
+    ['reading-unmeasured', closed, null, false],
+    ['reading-unmeasured', closed, { ...reading, sources: null }, false],
+    ['reading-unmeasured', closed, { ...reading, build: null }, false],
+    ['not-forced', closed, { ...reading, sources: [] }, false],
+    ['account-mismatch', closed, { ...reading, recorded: 'lane-b' }, false],
+    ['account-mismatch', closed, { ...reading, recorded: null }, false],
+    ['arms-planned', closed, { ...reading, armsPlanned: true }, true],
+    ['arms-planned', closed, { ...reading, armsPlanned: null }, true],
+    ['placements-unreadable', { ...closed, placements: 'x' }, reading, true],
+    ['placements-spent', { ...closed, placements: [{}, {}, {}] }, reading, true],
+  ] as Array<[string, unknown, unknown, boolean]>) {
+    const differs = (a: unknown, b: R): string => (plainCase(a) ? Object.entries(a).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(b[k])).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(', ') : JSON.stringify(a));
+    it(`${why}: no re-placement${record ? ', the lane still recorded' : ', nothing recorded'} (week: ${differs(week, closed) || 'closed'}; reading: ${differs(r, reading) || 'forced'})`, () => {
+      expect(U.replaceOf({ week, reading: r })).toEqual({ record, replace: false, why });
+    });
+  }
+  it('the bound is PLACEMENTS_MAX placements beyond the first directory', () => {
+    expect(U.PLACEMENTS_MAX).toBe(3);
+  });
+
+  const rec = { build: F_BUILD, sources: [PLUG], week: WEEK, out: '/fixture/weeks/x', at_ms: NOW };
+  it('a record stands while it is young and the build is the same or unmeasured', () => {
+    expect(U.unfitStandsOf(rec, NOW + DAY, { state: 'value', build: F_BUILD })).toBe('stands');
+    expect(U.unfitStandsOf(rec, NOW + DAY, { state: 'unmeasured', why: 'x' })).toBe('stands');
+    expect(U.unfitStandsOf(rec, NOW + DAY, null), 'not measured yet reads as unmeasured').toBe('stands');
+  });
+  it('it lapses on a new build, and UNFIT_TTL_MS (7 days) after it was recorded', () => {
+    expect(U.UNFIT_TTL_MS).toBe(7 * DAY);
+    expect(U.unfitStandsOf(rec, NOW + DAY, { state: 'value', build: '2.0.1 (Claude Code)' })).toBe('lapsed-build');
+    expect(U.unfitStandsOf(rec, NOW + 7 * DAY, { state: 'value', build: F_BUILD })).toBe('lapsed-age');
+    expect(U.unfitStandsOf(rec, NOW + 7 * DAY - 1, { state: 'value', build: F_BUILD })).toBe('stands');
+  });
+  it('a damaged record is dropped, so the lane gets one more step 0b, which records it again if it is still forced', () => {
+    for (const bad of [null, { ...rec, at_ms: 'x' }, { ...rec, build: '' }, { ...rec, at_ms: NOW + DAY }]) {
+      expect(U.unfitStandsOf(bad, NOW, null), JSON.stringify(bad)).toBe('damaged');
+    }
+  });
+  it('a placement directory is its attempt\'s name with .p<n>, and it belongs to its week', () => {
+    expect(U.placementDirOf('2026-W49', 2)).toBe('2026-W49.p2');
+    expect(U.placementDirOf('2026-W49.a2', 2)).toBe('2026-W49.a2.p2');
+    expect(U.placementDirOf('2026-W49.a2.p2', 3)).toBe('2026-W49.a2.p3');
+    expect(() => U.placementDirOf('2026-W49', 1)).toThrow(TypeError);
+    expect(() => U.placementDirOf('2026-W49', U.PLACEMENTS_MAX + 2)).toThrow(TypeError);
+    expect(() => U.placementDirOf('elsewhere', 2)).toThrow(TypeError);
+    expect(U.weekOfDirName('2026-W49.p2')).toBe('2026-W49');
+    expect(U.weekOfDirName('2026-W49.a2.p4')).toBe('2026-W49');
+    expect(U.weekOfDirName('2026-W49.p2.a2')).toBeNull();
+  });
+});
+
+describe('the runner sets aside a lane whose plugins step 0b cannot switch off, and re-places the week (run 4937)', () => {
+  const W = (b: Box, name = WEEK): string => join(b.root, 'weeks', name);
+  const armsOn = (b: Box): Array<[string, string]> => b.calls('driver').filter((c) => c.argv[0] === 'arms')
+    .map((c) => [c.argv[c.argv.indexOf('--account') + 1] as string, c.argv[c.argv.indexOf('--out') + 1] as string]);
+  const posted = (b: Box): R => JSON.parse(b.calls('client').at(-1)!.stdin as string) as R;
+  /** Two lanes, lane-a with the lower weekly figure, so the setup and the first week take lane-a. */
+  const lanes = (n = 2): Box => {
+    const ids = ['lane-a', 'lane-b', 'lane-c', 'lane-d'].slice(0, n);
+    return mkBox({ accounts: ids.map((id) => acct(id)), limits: Object.fromEntries(ids.map((id, i) => [id, { five: 10, seven: 1 + 10 * i }])) });
+  };
+  /** A tick whose build measure answers `build` for every lane (null: unmeasured), counting the lanes it was asked for. */
+  const tickB = async (b: Box, now = NOW, build: string | null = F_BUILD, asked: string[] = []): Promise<{ code: number; err: string }> =>
+    b.tick({ now, deps: { laneBuild: async (_ctx: unknown, id: string) => { asked.push(id); return build === null ? { state: 'unmeasured', why: 'fixture' } : { state: 'value', build }; } } });
+  const editState = (b: Box, f: (s: R) => void): void => {
+    const s = b.state() as R;
+    f(s);
+    writeFileSync(join(b.root, 'unattended.json'), `${JSON.stringify(s, null, 2)}\n`);
+  };
+  const HOUR = 3600_000;
+  const SOON = NOW + 2 * DAY;   // the next ISO week, two days after the record
+
+  it('T2 + T3 + T9: a forced plugin records the lane, re-places the week as placement 2 and ends the tick with the notice', async () => {
+    const b = lanes();
+    b.plan({ 'arms@lane-a': [FORCED_FAIL()] });
+    expect((await tickB(b)).code).toBe(0);
+    const st = b.state() as R;
+    expect(st.lanes_unfit).toEqual({ 'lane-a': { build: F_BUILD, sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } });
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'running', out: W(b, `${WEEK}.p2`), arms_sha256: null, word: null,
+      placements: [{ out: W(b), account: 'lane-a', word: 'pilot-failed', sources: [PLUG], build: F_BUILD }] });
+    expect(st.weeks[WEEK].attempts, 'a placement is not an attempt').toBeUndefined();
+    // F7: the closed directory's pilot stays counted exactly as it stood when the week closed, and nothing is added for the move
+    expect(st.weeks[WEEK].pilots).toEqual([{ release: null, pin: 'absent', at_ms: NOW }]);
+    expect(armsOn(b), 'the tick ends: the new placement waits for the next tick').toEqual([['lane-a', W(b)]]);
+    expect(st.last).toMatchObject({ week: WEEK, act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
+    const p = posted(b);
+    expect(p).toMatchObject({ week: WEEK, act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
+    expect((p.detail as string).length).toBeLessThanOrEqual(U.STATUS_DETAIL_MAX as number);
+    expect(p.detail).toBe('lane-a keeps plugin-a@market-a on though the quiz switches it off (a lane setting outranks it): lane set aside, week moved to another lane; nothing to do');
+    expect(U.OWN_WORDS).toContain('lane-plugins-forced');
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/week \S+ re-placed: placement 2 of 4 in \S+\.p2, after lane-a kept plugin-a@market-a on \(build 2\.0\.0 \(Claude Code\)\); lane-a set aside/);
+    // T9: an ok tick with this word raises no operator item: the operator has nothing to act on
+    const week = utcIsoWeek(NOW);
+    const verdict = quizLaneVerdict({ recordReady: true, now: week.start + 7 * DAY - 1, week: { key: week.key, start: week.start },
+      recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false }, baseline: { ok: true, exists: false },
+      itemRaised: { ok: true, value: false }, status: { ok: true, value: { week: p.week, act: p.act, outcome: p.outcome, word: p.word, detail: p.detail, account: p.account, at: p.at } as never } }) as R;
+    expect(verdict.kind).not.toBe('raise');
+    // T3: the next tick runs the placement on lane-b, and the week goes on to confirmed
+    await tickB(b, NOW + HOUR);
+    expect(armsOn(b)).toEqual([['lane-a', W(b)], ['lane-b', W(b, `${WEEK}.p2`)]]);
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'confirmed', out: W(b, `${WEEK}.p2`) });
+    expect((b.state() as R).weeks[WEEK].pilots, 'F7: a placement that passes adds no pilot').toEqual([{ release: null, pin: 'absent', at_ms: NOW }]);
+  });
+
+  it('T4: a set-aside lane is never chosen, though it is last week\'s account with the lowest weekly figure', async () => {
+    const b = lanes();
+    await tickB(b);   // week one confirmed on lane-a
+    expect(armsOn(b)).toEqual([['lane-a', W(b)]]);
+    editState(b, (s) => { s.lanes_unfit = { 'lane-a': { build: F_BUILD, sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } }; });
+    const asked: string[] = [];
+    await tickB(b, SOON, F_BUILD, asked);
+    const next = U.weekKeyOf(SOON) as string;
+    expect(armsOn(b).at(-1)).toEqual(['lane-b', W(b, next)]);
+    expect(asked, 'the build is measured only for a lane with a record').toEqual(['lane-a']);
+  });
+
+  it('T4: with every lane set aside or without room, the tick waits no-room and names plugins-forced in its position', async () => {
+    const b = lanes();
+    await tickB(b);
+    editState(b, (s) => { s.lanes_unfit = { 'lane-a': { build: F_BUILD, sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } }; });
+    b.setLimits('lane-b', null);
+    await tickB(b, SOON);
+    expect(armsOn(b).length).toBe(1);
+    expect((b.state() as R).last).toMatchObject({ act: 'arms', outcome: 'waiting', word: 'no-room' });
+    expect((b.state() as R).last.detail).toMatch(/^1: plugins-forced, 2: limits-/);
+  });
+
+  for (const [name, step, recorded] of [
+    ['an unreadable result', { ...REFUSE('pilot-failed'), step0b: { restricted: 'not json' } }, false],
+    ['a result of another kind', FORCED_FAIL({ step0b: { restricted: step0bResult({ extra: { kind: 'another-kind' } }) } }), false],
+    ['another setup\'s result', FORCED_FAIL({ step0b: { restricted: step0bResult({ extra: { setup_sha256: 'e'.repeat(64) } }) } }), false],
+    ['a result on another lane than the week\'s record', FORCED_FAIL({ step0b: { restricted: step0bResult({ extra: { account: 'lane-b' } }) } }), false],
+    ['a result with no build line', FORCED_FAIL({ step0b: { restricted: step0bResult({ extra: { batches: [{ runs: [] }] } }) } }), false],
+    ['no result at all', REFUSE('pilot-failed'), false],
+    ['a planned arm batch (its reader refusing counts as planned)', FORCED_FAIL({ armBatch: true }), true],
+    ['a planned arm batch its reader accepts (a week whose arms spent)', FORCED_FAIL({ armBatch: 'valid' }), true],
+    ['a damaged map in one of two failed results', FORCED_FAIL({ step0b: { restricted: step0bResult(), fallback: step0bResult({ extra: { plugins_off: { observed: true } } }) } }), false],
+    ['two failed results on two lanes (F8)', FORCED_FAIL({ step0b: { restricted: step0bResult(), fallback: step0bResult({ extra: { account: 'lane-b' } }) } }), false],
+    ['a passed result that lists a forced source (F6: only a failed result is evidence)', { ...REFUSE('pilot-failed'), step0b: { restricted: step0bResult({ passed: true }) } }, false],
+  ] as Array<[string, R, boolean]>) {
+    it(`T5: ${name} re-places nothing${recorded ? ' (the lane is still recorded)' : ' and records nothing'}; the week stays closed`, async () => {
+      const b = lanes();
+      b.plan({ 'arms@lane-a': [step] });
+      await tickB(b);
+      const st = b.state() as R;
+      expect(st.weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b) });
+      expect(st.weeks[WEEK].placements).toBeUndefined();
+      expect(Object.keys(st.lanes_unfit ?? {})).toEqual(recorded ? ['lane-a'] : []);
+      expect(st.last).toMatchObject({ act: 'arms', outcome: 'refused', word: 'pilot-failed' });
+      await tickB(b, NOW + HOUR);
+      expect(armsOn(b).length, 'nothing spawns on a later tick of the closed week').toBe(1);
+      expect(Object.keys((b.state() as R).lanes_unfit ?? {}), 'a later tick records nothing again').toEqual(recorded ? ['lane-a'] : []);
+      if (recorded) expect((b.state() as R).lanes_unfit['lane-a'].at_ms, 'the record keeps its time').toBe(NOW);
+    });
+  }
+
+  // F6 (review 4948): a passed result is pinned in T5's table (only a failed result is evidence); the lane's next week here
+  // is what the skill-alone failure leaves it: admitted
+  it('T6: a step 0b that failed on the skill alone records nothing, and the lane stays admitted for the next week', async () => {
+    const b = lanes();
+    b.plan({ 'arms@lane-a': [{ ...REFUSE('pilot-failed'), step0b: { restricted: step0bResult({ forced: false }) } }] });
+    await tickB(b);
+    expect((b.state() as R).lanes_unfit ?? {}).toEqual({});
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b) });
+    await tickB(b, SOON);
+    expect(armsOn(b).map(([a]) => a)).toEqual(['lane-a', 'lane-a']);
+  });
+
+  for (const [name, now, build, chosen, kept] of [
+    ['a new build', SOON, '2.0.1 (Claude Code)', 'lane-a', false],
+    ['7 days on', NOW + 8 * DAY, F_BUILD, 'lane-a', false],
+    ['an unmeasured build (it stays set aside)', SOON, null, 'lane-b', true],
+  ] as Array<[string, number, string | null, string, boolean]>) {
+    it(`T7: ${name}: the next week runs on ${chosen}`, async () => {
+      const b = lanes();
+      await tickB(b);
+      editState(b, (s) => { s.lanes_unfit = { 'lane-a': { build: F_BUILD, sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } }; });
+      await tickB(b, now, build);
+      expect(armsOn(b).at(-1)?.[0]).toBe(chosen);
+      expect(Object.hasOwn((b.state() as R).lanes_unfit, 'lane-a'), 'a lapsed record is dropped').toBe(kept);
+      if (!kept) expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/lane-a is admitted again: its plugins record lapsed \((build|age)\)/);
+    });
+  }
+
+  it('T8: after PLACEMENTS_MAX placements the week stays closed, its last lane still recorded', async () => {
+    const b = lanes(4);
+    b.plan({ arms: [FORCED_FAIL(), FORCED_FAIL(), FORCED_FAIL(), FORCED_FAIL()] });
+    for (let i = 0; i < 4; i += 1) await tickB(b, NOW + i * HOUR);
+    expect(armsOn(b)).toEqual([['lane-a', W(b)], ['lane-b', W(b, `${WEEK}.p2`)], ['lane-c', W(b, `${WEEK}.p3`)], ['lane-d', W(b, `${WEEK}.p4`)]]);
+    const st = b.state() as R;
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b, `${WEEK}.p4`) });
+    expect(st.weeks[WEEK].placements.length).toBe(3);
+    expect(Object.keys(st.lanes_unfit).sort()).toEqual(['lane-a', 'lane-b', 'lane-c', 'lane-d']);
+    expect(st.last).toMatchObject({ act: 'arms', outcome: 'refused', word: 'pilot-failed' });
+  });
+
+  it('T10: a week an older runner closed this way, its attempts spent, is re-placed by the next tick\'s opening pass', async () => {
+    const b = lanes();
+    b.plan({ 'arms@lane-a': [REFUSE('pilot-failed')] });   // closed with no result: nothing to learn yet
+    await tickB(b);
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed' });
+    // the result as the older runner left it on disk, and the row's first attempt already spent
+    mkdirSync(join(W(b), 'quiz', 'step0b'), { recursive: true });
+    const setupSha = (b.state() as R).setup.setup_sha256 as string;
+    writeFileSync(join(W(b), 'quiz', 'step0b', 'restricted.json'), JSON.stringify({ ...step0bResult(), setup_sha256: setupSha, account: 'lane-a' }));
+    editState(b, (s) => {
+      s.weeks[WEEK].attempts = [{ out: join(b.root, 'weeks', 'older'), word: 'budget-exhausted', arms_sha256: null, settings_mode: null }];
+      s.weeks[WEEK].start_mode = 'fallback';   // F7: the attempt started under fallback, and its placement keeps that start
+    });
+    await tickB(b, NOW + HOUR);
+    const st = b.state() as R;
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'running', out: W(b, `${WEEK}.p2`), start_mode: 'fallback' });
+    expect(st.weeks[WEEK].attempts.length, 'the attempts are kept as they were').toBe(1);
+    expect(st.last).toMatchObject({ act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
+    expect(armsOn(b).length, 'the re-placing tick ends before any spawn').toBe(1);
+    await tickB(b, NOW + 2 * HOUR);
+    expect(armsOn(b).at(-1)).toEqual(['lane-b', W(b, `${WEEK}.p2`)]);
+    const last = b.calls('driver').filter((c) => c.argv[0] === 'arms').at(-1)!.argv as string[];
+    expect(last.slice(last.indexOf('--start-mode'), last.indexOf('--start-mode') + 2), 'F7: the placement starts under the attempt\'s mode').toEqual(['--start-mode', 'fallback']);
+  });
+
+  it('F8: a week whose folder has only an older build\'s pin and no account record is never read as forced', async () => {
+    const b = lanes();
+    b.plan({ 'arms@lane-a': [{ ...REFUSE('pilot-failed'), noRecord: true }] });
+    await tickB(b);
+    mkdirSync(join(W(b), 'quiz', 'step0b'), { recursive: true });
+    const setupSha = (b.state() as R).setup.setup_sha256 as string;
+    writeFileSync(join(W(b), 'quiz', 'arms-release.json'), QS.releasePinText('f'.repeat(64), 'v1.0.1', 0, KEY(F_BUILD)) as string);
+    writeFileSync(join(W(b), 'quiz', 'step0b', 'restricted.json'), JSON.stringify({ ...step0bResult(), setup_sha256: setupSha, account: 'lane-a' }));
+    expect(QS.weekAccountOf(W(b), setupSha, 'lane-a'), 'CONTROL: the folder reads as an older build\'s week').toMatchObject({ state: 'recorded', older: true });
+    await tickB(b, NOW + HOUR);
+    const st = b.state() as R;
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b) });
+    expect(st.lanes_unfit ?? {}).toEqual({});
+  });
+
+  it('F8: a damaged record is dropped at the runner too, said as damaged, and the lane is admitted', async () => {
+    const b = lanes();
+    await tickB(b);
+    editState(b, (s) => { s.lanes_unfit = { 'lane-a': { build: '', sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } }; });
+    const asked: string[] = [];
+    await tickB(b, SOON, F_BUILD, asked);
+    expect(armsOn(b).at(-1)?.[0]).toBe('lane-a');
+    expect(asked, 'a damaged record measures no build').toEqual([]);
+    expect(Object.hasOwn((b.state() as R).lanes_unfit, 'lane-a')).toBe(false);
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/lane-a is admitted again: its plugins record lapsed \(damaged\)/);
+  });
+
+  it('F8: the state shape takes lanes_unfit absent or an object, and refuses any other value', () => {
+    const s = U.freshState() as R;
+    expect(U.stateShapeOk(s)).toBe(true);
+    expect(U.stateShapeOk({ ...s, lanes_unfit: {} })).toBe(true);
+    for (const bad of [null, 'x', [], 3]) expect(U.stateShapeOk({ ...s, lanes_unfit: bad }), JSON.stringify(bad)).toBe(false);
+  });
+
+  // F3, ruled (call 3392): a placement closing on another pilot key than the directory it replaced counts toward `pilots`
+  for (const [name, placementKey, counted] of [
+    ['another key counts', KEY('3.0.0 (Claude Code)'), true],
+    ['the same key stays uncounted', KEY(F_BUILD), false],
+  ] as Array<[string, R, boolean]>) {
+    it(`F3: a placement that closes for another cause, its pin on ${name}`, async () => {
+      const b = lanes();
+      const pinOf = (k: R): string => QS.releasePinText('f'.repeat(64), 'v1.0.1', 0, k) as string;
+      b.plan({ 'arms@lane-a': [FORCED_FAIL({ pin: pinOf(KEY(F_BUILD)) })], 'arms@lane-b': [{ ...REFUSE('pilot-failed'), pin: pinOf(placementKey) }] });
+      await tickB(b);
+      const before = (b.state() as R).weeks[WEEK];
+      expect(before.placements[0].key, 'the replaced directory\'s key rides its placement entry').toEqual(KEY(F_BUILD));
+      expect(before.pilots).toEqual([{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }]);
+      await tickB(b, NOW + HOUR);
+      const w = (b.state() as R).weeks[WEEK];
+      expect(w).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b, `${WEEK}.p2`) });
+      expect(w.pilots).toEqual(counted
+        ? [{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }, { release: 'v1.0.1', key: placementKey, at_ms: NOW + HOUR, out: W(b, `${WEEK}.p2`) }]
+        : [{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }]);
+    });
+  }
+
+  it('F3: placementCountsOf counts unless both keys are whole and the same (pure)', () => {
+    expect(U.placementCountsOf(KEY('a'), KEY('a'))).toBe(false);
+    expect(U.placementCountsOf(KEY('a'), KEY('b'))).toBe(true);
+    expect(U.placementCountsOf(null, KEY('a')), 'an unreadable replaced key counts').toBe(true);
+    expect(U.placementCountsOf(KEY('a'), undefined), 'a placement with no pin counts').toBe(true);
+    expect(U.placementCountsOf({ claude_code: 'a' }, { claude_code: 'a' }), 'a partial key is no key').toBe(true);
+  });
+
+  it('F4: the notice fits the post\'s 200 characters with a long lane id and a long source, the cut marked, the close kept', () => {
+    const long = `plugin-${'x'.repeat(150)}@market-a`;
+    for (const [lane, sources] of [['lane-a', [long]], [`lane-${'y'.repeat(90)}`, [PLUG]], [`lane-${'y'.repeat(90)}`, [long, PLUG]]] as Array<[string, string[]]>) {
+      const t = U.forcedNoticeOf(lane, sources) as string;
+      expect(t.length, t).toBeLessThanOrEqual(U.STATUS_DETAIL_MAX as number);
+      expect(t).toMatch(/\.\.\./);
+      expect(t).toMatch(/: lane set aside, week moved to another lane; nothing to do$/);
+    }
+    expect(U.forcedNoticeOf('lane-a', [PLUG, 'plugin-b@market-a'])).toMatch(/^lane-a keeps plugin-a@market-a and 1 more on /);
+  });
+
+  it('F2: the real build measure reads the lane\'s launcher --version line beside the record\'s directory, else unmeasured', async () => {
+    const { home, out } = keyHome({ version: '3.1.0 (Claude Code)' });
+    const ctx = { home, env: { LANG: undefined } };
+    expect(await U.laneBuild(ctx, 'up-a', out)).toEqual({ state: 'value', build: '3.1.0 (Claude Code)' });
+    expect(await U.laneBuild(ctx, 'up-a', join(home, 'gone')), 'a directory that is gone').toMatchObject({ state: 'unmeasured' });
+    expect(await U.laneBuild(ctx, 'nobody', out), 'an account the roster does not admit').toMatchObject({ state: 'unmeasured' });
+    const f = keyHome({ code: 3 });
+    expect(await U.laneBuild({ home: f.home, env: {} }, 'up-a', f.out), 'a launcher that fails').toMatchObject({ state: 'unmeasured', why: expect.stringMatching(/^version failed/) });
+  });
+
+  it('prune keeps a placement directory with its week and removes it with its week', () => {
+    expect(U.pruneSplitOf([`${WEEK}.p2`, `${WEEK}.a2.p3`], WEEK)).toEqual({ keep: [WEEK], drop: [] });
+    // F5 (review 4948): the removal half, read from placement names alone, so a split that does not know `.p<n>` misses both weeks
+    expect(U.pruneSplitOf(['2026-W40.p2', '2026-W41', '2026-W42', '2026-W43', '2026-W44.a2.p3'], '2026-W45'))
+      .toEqual({ keep: ['2026-W42', '2026-W43', '2026-W44', '2026-W45'], drop: ['2026-W40', '2026-W41'] });
   });
 });

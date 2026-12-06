@@ -68,6 +68,10 @@ case "$1 $2" in
     n=$(( $(cat "$d/ruling.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/ruling.n"
     cat "$d/ruling.out"
     printf 'http 200\\n' >&2 ;;
+  "sessions report")
+    cat >> "$d/reports.log"
+    printf '{"ok":true}\\n'
+    printf 'http 200\\n' >&2 ;;
 esac
 exit 0
 `;
@@ -172,6 +176,27 @@ describe('the park: printed at the window\'s end on an exact live, or at once on
     expect(decision(r)).toEqual(ALLOW);
     expect(r.rulings).toBe(1);
     expect(r.ms).toBeLessThan(EARLY_MS);
+  });
+});
+
+// Collaboration G (review 4958 M3): the park is the one deny arm with its own send line, so the recording client pins that it
+// reaches the client: one deny report, arm `approval-park`, no rule. A ruled deny relays a ruling, so it sends none.
+describe('the park sends its own deny report (collaboration G)', () => {
+  const reports = (): Array<Record<string, unknown>> => {
+    const f = path.join(stub, 'reports.log');
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>) : [];
+  };
+  it('a parked answer prints the park deny and sends exactly one deny report naming the park\'s arm', () => {
+    put('stub/ruling.out', '{"state":"parked"}');
+    expect(decision(fire(longWindow()))).toEqual(parkDeny(41));
+    expect(reports().map(({ kind, arm, rule }) => ({ kind, arm, rule }))).toEqual([{ kind: 'deny', arm: 'approval-park', rule: null }]);
+  });
+  it('a ruled deny and an allow send no deny report', () => {
+    verdict('deny:operator not here');
+    fire(longWindow());
+    verdict('allow ok');
+    fire(longWindow());
+    expect(reports().filter((r) => r['kind'] === 'deny')).toEqual([]);
   });
 });
 

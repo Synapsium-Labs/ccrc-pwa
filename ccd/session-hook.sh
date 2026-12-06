@@ -1500,7 +1500,8 @@ _hook_lock_acquire() {   # <wait-seconds> -> 0 acquired (HOOK_LOCK_FD set); 1 re
   # zero owned artifacts and a crash leaves at most one aged, exact-family name.
   rm -f "$al" 2>/dev/null || true
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$1" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  # Flock's stdout goes to /dev/null: Homebrew's flock (macOS) exits 1 when its stdout is closed, after taking the lock.
+  flock -w "$1" "$fd" >/dev/null 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   HOOK_LOCK_FD="$fd"
   return 0
@@ -3318,6 +3319,37 @@ _hook_roster_eligible() {   # -> 0 iff this event may carry a roster card: main 
   [ -e "$CCRC_CARD_OFF" ] || [ -e "$REG/$id.child" ] || [ -L "$REG/$id.child" ] && return 1
   return 0
 }
+# THE WORK STATE'S ELIGIBILITY (collaboration G; design 2026-12-01 §3.2 and §8; plan 2026-12-04 Task 6): the main thread
+# (`$paid` empty), no card kill switch, and a row ccd created (`generation`). It does NOT test `.child`, unlike the roster
+# card's rule above: a child keeps a work state too (§3.2). The SessionStart slot below asks it, then `work-state-v1`.
+_hook_work_state_eligible() {   # -> 0 iff this event may carry the work-state slot
+  [[ -z "$paid" && ! -e "$CCRC_CARD_OFF" && -e "$REG/$id.generation" ]]
+}
+# `_hook_server_cap <word>` (D-5232's gate, plan 2026-10-16 Task 9b; spec §6.1): 0 iff the server this box talks to
+# advertises <word>, measured. `~/.ccrc/server-caps` is written every minute by `ccd-update-sync` on a `fleet` node and
+# by the server itself on a `server` or `both` node. It counts only when it is EXACTLY three `\n`-terminated lines
+# (`at <1–11 digits>`, `caps` then zero or more words of `[a-z0-9-]{1,64}` each after one space, `end`, nothing after),
+# its `at` is not in the future and at most 180 s old by this hook's clock, and <word> is listed whole (never a prefix).
+# Anything else (absent, torn, malformed, stale, future, unlisted) reads as NOT advertised, and the gated arm writes
+# exactly what it writes today: the fail-safe direction. Builtins only, no fork: one grouped `read` of the file, and the
+# clock is `EPOCHREALTIME`'s seconds, the source `_hook_epoch_ms` reads first (bash 5.0+), else `printf '%(%s)T'`, the
+# same realtime clock as a 4.4 builtin. The file name `server-caps` and the lease `180` are the bash copies of
+# `SERVER_CAPS_FILE` and `SERVER_CAPS_LEASE_S` (shared/api.ts); `session-hook-compact-carry.test.ts` holds them equal
+# and iterates the grammar against `parseServerCaps`. Task 2's carry reuses this gate with its own word.
+# Defined HERE, above the SessionStart block, since collaboration G moved it unchanged from beside its first reader (`hms`,
+# far below): the work-state slot in that block asks it, and a function is defined only when the line that defines it has run.
+_hook_server_cap() {   # <word> -> 0 advertised and current; 1 otherwise
+  local want="$1" l1="" l2="" l3="" l4="" at now
+  { { IFS= read -r l1 && IFS= read -r l2 && IFS= read -r l3 && ! IFS= read -r l4; } < "$HOME/.ccrc/server-caps"; } 2>/dev/null || return 1
+  [[ -z "$l4" && "$l3" == end && "$l1" =~ ^at\ ([0123456789]{1,11})$ ]] || return 1
+  at=$(( 10#${BASH_REMATCH[1]} ))
+  # The word class is spelled out, never a range: under a UTF-8 locale `a-z` may collate non-ASCII letters into it.
+  [[ "$l2" =~ ^caps(\ [abcdefghijklmnopqrstuvwxyz0123456789-]{1,64})*$ ]] || return 1
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then now="${EPOCHREALTIME%%[.,]*}"; else printf -v now '%(%s)T' -1; fi
+  [[ "$now" =~ ^[0123456789]+$ ]] || return 1
+  (( at <= now && now - at <= 180 )) || return 1
+  [[ " ${l2#caps} " == *" $want "* ]]
+}
 # THE ANCHOR (Overlord W1a, the anchor piece; spec §3.3.3 C38, plan `w1a-anchor.md`): the card's short part, which the
 # server renders (`server/src/continuity/anchor.ts#renderAnchor`) and serves from the card door's `part=anchor`. This file
 # decides nothing about its text: it asks, with one `_hook_timeout 4` read, and prints what came back in the emitter's
@@ -3376,6 +3408,110 @@ REPLY_READ_MAX_BYTES=4194304
 REPLY_REPORT_MAX_BYTES=65536
 REPLY_SPOOL_MAX=8
 _hook_door_report() { _hook_net_bound "$(( REPORT_TIMEOUT_S * 1000 ))" || return 0; printf '%s\n' "$1" | _hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" sessions report "$id" --json - >/dev/null 2>&1 || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }; }   # <body JSON> -> one send; any failure is silent
+# ── THE DENY REPORT AND THE LOOP STATE (collaboration G; design 2026-12-01 §6.2, §6.3, §8; plan 2026-12-04 Task 4) ──────────
+# Defined here, beside the door's one sender, so the approval park's own print reaches it; CALLED once, after the one print of
+# `pre_json` (`_hook_deny_tail`), on a PreToolUse whose envelope is a deny that names its arm (`deny_arm`, set beside every
+# `_hook_deny_json` call from `shared/hook-deny-arms.ts`'s list), and by `_apr_park_print` with the arm `approval-park`.
+# THE REPORT: one `deny` body, `{kind, arm, tool, rule, fromId, fromUuid, at}`, from every session (children too) and every
+# thread, through `_hook_door_report`: the arm's id, the tool's name (cut to 128) and the arm's rule word where it holds one
+# (the classifier's category, the test verdict, the fan-out case), NEVER the command or the reason text. One send, silent on
+# failure, spooling nothing; an older server's `400` changes nothing either. An allowed call sends nothing and forks nothing.
+# THE LOOP (§6.2), the main thread only (no joined subagent, a row ccd created): the marker's `loop` folds the deny through
+# `_hook_turn_mark loop`. Its fingerprint is the first 16 hex of `_apr_sha256` over `loop_fp_text` (`LOOP_FP_JQ`: source,
+# tool, then `arm:rule`, one per line, cut to 120 characters; no command, no reason, D-9330); the vectors file
+# `server/test/fixtures/loop-fp/vectors.json` holds it. The same fingerprint counts up, another starts again at 1, and at
+# exactly the third (`LOOP_THIRD`) one `loop` body is sent; the fourth and later send none (6.2 dedupes server-side). A
+# main-thread PostToolUse of the loop's own tool drops it (`loop-reset`, at the marker write). G folds denies only (D-9329).
+# The approval park folds nothing: it is a wait for a ruling, and running the command again is what the park asks for.
+LOOP_FP_JQ='def loop_fp_text($source; $tool; $arm; $rule): ($source + "\n" + $tool + "\n" + $arm + ":" + $rule) | .[0:120]; '
+_hook_deny_report() {   # <arm> <rule> -> one deny report; DENY_FP_TEXT the loop fingerprint's text. 0 always
+  local body="" rule="$2"
+  DENY_FP_TEXT=""
+  [[ "$rule" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}$ ]] || rule=""   # spelled out, never a range (the caps reader's rule)
+  { IFS= read -r body; IFS= read -r -d '' DENY_FP_TEXT; } < <(jq -j --arg id "$id" --arg arm "$1" --arg rule "$rule" --argjson at "$(_hook_epoch_ms)" \
+    "$LOOP_FP_JQ"'(.tool_name // "" | tostring | .[0:128]) as $t
+    | ({kind: "deny", arm: $arm, tool: $t, rule: (if $rule == "" then null else $rule end), fromId: $id, fromUuid: (.session_id // "" | tostring), at: $at} | tojson)
+      + "\n" + loop_fp_text("deny"; $t; $arm; $rule)' <<<"$payload" 2>/dev/null)
+  [[ "$body" == '{"kind":"deny",'* ]] && _hook_door_report "$body"
+  return 0
+}
+_hook_loop_mark() {   # <loop|loop-reset> -> the marker's loop fold, stamped with this run's time; the run's `hts` is left as it was
+  local hts="${hts:-${hcat:-$(_hook_epoch_ms)}}"
+  _hook_turn_mark "$1"
+}
+_hook_loop_reset() {   # -> drops the marker's loop when this PostToolUse's tool is the loop's (PostToolUse parses no tool name above, so a local one)
+  local tool
+  tool=$(jq -r '.tool_name // empty | strings' <<<"$payload" 2>/dev/null) && [[ -n "$tool" ]] && _hook_loop_mark loop-reset
+}
+_hook_deny_tail() {   # -> the deny report; on the main thread the loop fold and, at its third repeat, one loop report. 0 always
+  local fp="" lp=""
+  _hook_deny_report "$deny_arm" "$deny_rule"
+  [[ -z "$tmsub" && -e "$REG/$id.generation" && -n "$DENY_FP_TEXT" ]] || return 0
+  fp=$(printf '%s' "$DENY_FP_TEXT" | _apr_sha256) && fp=${fp:0:16} && [[ "$fp" =~ ^[0-9a-f]{16}$ ]] || return 0
+  loop_fp=$fp tmout=""
+  _hook_loop_mark loop || return 0
+  # The third repeat's body is the loop object jq just wrote (its fields as the marker keeps them, already JSON), then the
+  # sender's three: no fork. `id` and `psid` are the payload parse's plain words.
+  lp="\"loop\":{\"fp\":\"$fp\",\"n\":3,"
+  [[ "$tmout" == *"$lp"* ]] || return 0
+  lp="${tmout#*\"loop\":\{}" && lp="${lp%%\}*}"
+  [[ "$id" =~ ^[A-Za-z0-9_-]+$ && "$psid" =~ ^[A-Za-z0-9-]*$ ]] || return 0
+  _hook_door_report "{$lp,\"kind\":\"loop\",\"fromId\":\"$id\",\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
+  return 0
+}
+# ── THE TURN-END REPORT AND THE TURN'S TOOL COUNTS (collaboration G; design 2026-12-01 §2.2, §6.1, §8; plan 2026-12-04 Task 5) ──
+# At a CHILD's main-thread `Stop` (a `.child` row, no joined subagent, a row ccd created: the main-thread block's own test), ONE read,
+# BEFORE the done marker is written: `tail -c REPLY_READ_MAX_BYTES` of `transcript_path` (an absolute regular file) through
+# `turn_end_report` (ccd/lib/transcript.jq), handed the arm's own last key, `$REG/<id>.turnendkey` (Q1: the X5 constraint, its own
+# file, never the reply's). It answers the turn's word (`text`, `no-text`, `start-not-in-tail`), its text cut to
+# TURN_END_TEXT_MAX_BYTES, and its counts: `tet_tools` and `tet_plumb` join the `done` line (`_hook_turn_mark`), and are absent,
+# never 0, when the start was not in the window. AFTER the marker, beside the reply arm, `_hook_turn_end_report` writes the new key
+# (owner-only, through a temp file and `mv`, as `replykey` is written, taken by `_reg_purge` and by the generation re-check) and
+# sends ONE `turn-end` body through the door's one sender, with `stopAt` the marker's time (`hts`) and the event's own session id.
+# It SPOOLS NOTHING (Q7): a lost turn-end is never sent again, and the next one reports only its own turn; the server stores no
+# row and acts on none yet (§8's groundwork). A non-child row, a SubagentStop and a subagent's event pay nothing: no read, no
+# counts, no send. One deadline, REPORT_TIMEOUT_S, bounds the read and the jq; the send has the door's own bound. THE READ IS
+# BOUNDED IN WORK TOO (review 4958 F1): the counts read at most `tt_budget` characters of commands a turn, and past it they are cut
+# (`toolsCut` on the body and the done line). A read that fails or passes its deadline sends nothing and writes no counts, and it
+# records the span as SKIPPED: a second read, of the last 256 KiB under a 1 s bound, keeps that tail's last assistant row as the key
+# (`turn_end_skip_key`), so the next Stop reads only what follows and one long turn costs at most one bounded read, not one a Stop.
+# When the skip read itself fails or answers no key, the old key stands and the next turn-end covers the skipped span too.
+# X5 (D-9411 to D-9413): the read also takes the PREVIOUS Stop's `stopAt` from this session's marker line (a builtin read, no fork) and
+# hands it to the jq as `$since`, so a fallback prompt that does not postdate it is `start-not-in-tail`; the body carries it as
+# `sinceAt`. A key with nothing after it answers no report (`tet_word=nothing`: no body, no counts, the key stands). `tet_word` keeps
+# the read's outcome (`text`, `no-text`, `start-not-in-tail`, `nothing`; empty when the read failed or did not run) for the marker.
+TURN_END_TEXT_MAX_BYTES=16384   # shared/continuity-reports.ts's TURN_END_TEXT_MAX_BYTES, held equal by session-hook-collab-g.test.ts
+TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""
+_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut, tet_word on a child's main-thread Stop; 0 always
+  local kf="$REG/$id.turnendkey" mf="$REG/$id.turn.json" k="" tp="" out="" l1="" ml="" since=null re='"stopAt":([1-9][0-9]{0,15})[,}]'
+  [[ "$event" == Stop && -z "$paid" && "$id" =~ ^[A-Za-z0-9_-]+$ && -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] || return 0
+  [[ -f "$kf" && ! -L "$kf" ]] && { IFS= read -r k < "$kf"; } 2>/dev/null
+  # The PREVIOUS Stop's stamp (this Stop's done line is not written yet): the marker line's `stopAt`, this session's own line only.
+  [[ -f "$mf" && ! -L "$mf" ]] && { IFS= read -r ml < "$mf"; } 2>/dev/null
+  [[ "$ml" == *"\"sessionId\":\"$msid\","* && "$ml" =~ $re ]] && since=${BASH_REMATCH[1]}
+  tp=$(jq -r '.transcript_path | strings' <<<"$payload" 2>/dev/null)
+  [[ "$tp" == /* && -f "$tp" ]] || return 0
+  # The tail and the jq run side by side in one pipeline, so each bound by REPORT_TIMEOUT_S is the read's one deadline
+  # (`_hook_left`, the reply arm's, is defined below the marker block that calls this).
+  out=$(_hook_timeout "$REPORT_TIMEOUT_S" tail -c "$REPLY_READ_MAX_BYTES" -- "$tp" 2>/dev/null | _hook_timeout "$REPORT_TIMEOUT_S" jq -Rsr -L "$ROSTER_CARD_LIB" \
+    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" --argjson since "$since" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)' 2>/dev/null) \
+    || { l1=$(_hook_timeout 1 tail -c 262144 -- "$tp" 2>/dev/null | _hook_timeout 1 jq -Rsr -L "$ROSTER_CARD_LIB" 'include "transcript"; turn_end_skip_key(.)' 2>/dev/null); [[ "$l1" =~ ^[0123456789abcdef-]{36}$ ]] && TET_KEY=$l1; return 0; }
+  l1=${out%%$'\n'*} out=${out#*$'\n'}
+  [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
+  [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
+  TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
+  # shellcheck disable=SC2034  # tet_word is a seam for the produced clock (#4355 reads it); nothing in this file does
+  k=${out#*\"word\":\"} tet_word=${k%%\"*}
+  return 0
+}
+_hook_turn_end_report() {   # 0 on every path
+  local kf="$REG/$id.turnendkey"
+  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing (no skip key read: the old key stands, and the next turn-end covers the span)
+  [[ -n "$TET_KEY" ]] && { ( umask 077; printf '%s\n' "$TET_KEY" > "$kf$$" ) && mv -f -- "$kf$$" "$kf"; } 2>/dev/null
+  [[ -n "$TET_BODY" && "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
+  [[ -e "$REG/$id.generation" ]] || rm -f -- "$kf" "$kf$$" 2>/dev/null   # a purge during the arm, as the reply arm's side (a)
+  return 0
+}
 # ── THE REPLY REPORT (Overlord W1 chat, PR B; plan w1-chat.md Task 5, slugs a-reply-is-a-turns-text and reply-report-spools) ──
 # Defined here, beside the door's one sender, and CALLED after the loads arm (`_hook_reply_report || true`): defined above the child deny arm for the reason
 # `_hook_mail_hold` is (slug growth-counter-false-heredoc), so the growth check counts its comment lines as comments.
@@ -3610,6 +3746,10 @@ case "$event" in
     # `dark` answer or none leaves the slot empty, and the role card below prints as it did before the anchor.
     case "$src" in startup|resume|clear|compact) _hook_anchor_fetch start; [[ "$ANCHOR_WORD" == text ]] && CARD_ANCHOR="$ANCHOR_TEXT" ;;
       fork) _hook_anchor_fetch fork; [[ "$ANCHOR_WORD" == live ]] && CARD_ANCHOR='ccrc-anchor: a forked copy is not this session; it has no card.' ;; esac
+    # THE WORK STATE'S SLOT (collaboration G, D-9332): on compact, resume and clear of an eligible main thread, children
+    # included, it asks `work-state-v1` with builtins, and in G does nothing else. Section 3 adds the fetch and the print
+    # behind the same word, which no server advertises yet, so the slot stays dark and the stdout is main's.
+    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_server_cap work-state-v1; } || true ;; esac
     _hook_graph_card || true
     _hook_hold_card  || true
     [ -n "$CARD_ANCHOR" ] || _hook_role_card  || true
@@ -3751,14 +3891,20 @@ fi
 # provider's appends its own stamp; another token leaves the list; done and clear empty it; working and restart carry it
 # (a restart relabels a failed line done, so the list is what still says a retry is owed). The tokens are
 # `server/src/coord/stopFailure.ts#PROVIDER_FAILURE_ERRORS`; session-hook-turnmark.test.ts holds the two equal.
+# `loop` (collaboration G, §6.2; D-9328 adds its `tool`): `{fp, n, source, tool, firstAt, lastAt}`, present only while a
+# main-thread deny repeats; carried on every kind for the same session, dropped by clear and by a foreign line. Kind `loop`
+# folds one deny into the previous line and keeps every other field, and writes nothing for a tool name longer than a report's
+# (`TOOL_NAME_MAX`, 128), so the line stays inside the reader's 4096 bytes; `loop-reset` drops it when `$ltool` is its tool, else
+# writes nothing. `tools` and `plumb` (G, §6.1): a child's done line only, and only when measured (absent, never 0).
 TURN_MARK_PROGRAM='
 def csv: split(",") | map(select(length > 0));
 def fitk: reduce .[] as $k (""; if (length + (if length > 0 then 1 else 0 end) + ($k|length)) <= 200 then (if length > 0 then . + "," + $k else $k end) else . end);
 def fiti: .[0:8] | join(",");
-($prev | try fromjson catch null) as $raw
+($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb | ($ARGS.named.cut // "") as $cut
+| ($prev | try fromjson catch null) as $raw
 | (if ($raw | type) == "object" and $raw.v == 1 then $raw else null end) as $p
 | ($p != null and $p.sessionId == $sid) as $same
-| {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at,
+| ({v: 1, sessionId: $sid, state: "done", event: $ev, at: $at,
    turnAt: (if $same then $p.turnAt else null end),
    stopAt: (if $same then $p.stopAt else null end),
    bg: (if $same then ($p.bg // -1) else -1 end),
@@ -3770,9 +3916,15 @@ def fiti: .[0:8] | join(",");
    lostKinds: (if $same then ($p.lostKinds // "") else "" end),
    lostIds: (if $same then ($p.lostIds // "") else "" end),
    crons: (if $same then ($p.crons // -1) else -1 end),
-   failAts: (if $same and ($p.failAts | type) == "array" then ($p.failAts | map(numbers) | .[-8:]) else [] end)} as $b
+   failAts: (if $same and ($p.failAts | type) == "array" then ($p.failAts | map(numbers) | .[-8:]) else [] end)}
+   + (if $same and ($p.loop | type) == "object" then {loop: $p.loop} else {} end)) as $b
 | if $kind == "working" then $b + {state: "working", turnAt: $at, lostBg: 0, lostKinds: "", lostIds: ""}
   elif $kind == "done" then $b + {stopAt: $at, bg: $bg, bgKinds: ($bgk | csv | unique | fitk), bgIds: ($bgi | csv | fiti), crons: $crons, failAts: []}
+    + (if $tools == "" then {} else {tools: ($tools | tonumber), plumb: ($plumb | tonumber)} + (if $cut == "1" then {toolsCut: true} else {} end) end)
+  elif $kind == "loop" then (if $same and ($ltool | length) <= 128 then $p + {loop: (if ($p.loop | type) == "object" and $p.loop.fp == $lfp
+      then $p.loop + {n: ((if ($p.loop.n | type) == "number" then $p.loop.n else 0 end) + 1), lastAt: $at}
+      else {fp: $lfp, n: 1, source: "deny", tool: $ltool, firstAt: $at, lastAt: $at} end)} else empty end)
+  elif $kind == "loop-reset" then (if $same and ($p.loop | type) == "object" and $p.loop.tool == $ltool then $p | del(.loop) else empty end)
   elif $kind == "failed" then $b + {state: "failed", stopAt: $at, err: $err}
     + (if $err == "server_error" or $err == "overloaded" then {failAts: (($b.failAts + [$at]) | .[-8:])} else {} end)
   elif $kind == "restart" then $b
@@ -3780,14 +3932,17 @@ def fiti: .[0:8] | join(",");
     + {restartAt: $at, bg: 0, bgKinds: "", bgIds: ""}
   elif $kind == "clear" then {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at, turnAt: null, stopAt: null, bg: -1, bgKinds: "", bgIds: "", err: null, restartAt: null, lostBg: 0, lostKinds: "", lostIds: "", crons: -1, failAts: []}
   else empty end'
-_hook_turn_mark() {   # <kind: working|done|failed|restart|clear> -> 0 written; 1 not written (never fatal)
+_hook_turn_mark() {   # <kind: working|done|failed|restart|clear|loop|loop-reset> -> 0 written (the line in tmout); 1 not written (never fatal)
   local kind="$1" mf="$REG/$id.turn.json" prev="" out
   [[ "$bg" =~ ^-?[0-9]+$ ]] || bg=-1
   [[ "$crons" =~ ^-?[0-9]+$ ]] || crons=-1
+  [[ "${tet_tools:-}" =~ ^[0-9]{1,9}$ && "${tet_plumb:-}" =~ ^[0-9]{1,9}$ ]] || tet_tools="" tet_plumb="" tet_cut=""
   { IFS= read -r prev < "$mf"; } 2>/dev/null   # braces: a missing file's redirection error stays silent (D-1691)
   out=$(jq -cn --arg prev "$prev" --arg kind "$kind" --arg sid "$msid" --arg ev "$event" --argjson at "$hts" \
-    --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
+    --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" \
+    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" --arg cut "${tet_cut:-}" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
   [[ -n "$out" ]] || return 1
+  tmout=$out
   _hook_write_atomic "$mf" "turn-$hts" "$out"
 }
 msid="${CLAUDE_CODE_SESSION_ID:-$psid}"
@@ -3847,7 +4002,7 @@ _hook_join_record() {   # $aid -> 0 appended; 1 refused (never fatal: the caller
     # is never true there and the rotation never ran (measured, D-5435). Both sides through `/dev/fd` carry the same device on either
     # platform, so the inode decides. A failed open (the path was renamed away) skips; fd2 is closed on every path.
     same=0
-    if flock -n "$fd" 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
+    if flock -n "$fd" >/dev/null 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
       [[ "/dev/fd/$fd2" -ef "/dev/fd/$fd" ]] && same=1
       { exec {fd2}<&-; } 2>/dev/null
     fi
@@ -3895,7 +4050,10 @@ if [[ -z "$tmsub" && -e "$REG/$id.generation" ]]; then
     StopFailure) tmkind=failed ;;
     SessionStart) if [[ "$src" == compact ]]; then :; elif [[ "$src" == clear ]]; then tmkind=clear; else tmkind=restart; fi ;;   # compact is inert (D-306: PreCompact/PostCompact own that transition); absent or unknown is a restart (D-1248)
   esac
-  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; _hook_turn_mark "$tmkind" || true; fi
+  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; [[ "$tmkind" == "done" ]] && _hook_turn_end_read; _hook_turn_mark "$tmkind" || true; fi
+  # THE LOOP'S RESET (collaboration G, §6.2): the same tool succeeding drops the loop state. A line read with no loop decides it
+  # with builtins; only a line holding one forks, and the program writes only when the loop's tool is this one.
+  if [[ "$event" == PostToolUse && "$tmline" == *'"loop":{'* ]]; then _hook_loop_reset || true; fi
 fi
 # THE GATE AND THE APPEND, AS ONE TAIL FUNCTION (W3-1 Task 1C). It sits right above the spool block, not in it: the
 # block's S1 pins scan the block as straight-line code and each function it calls as a body of its own. It appends
@@ -4479,7 +4637,7 @@ _hook_mail_hold() {   # PreToolUse or Stop -> pre_json (A's deny or E's nudge) a
       s="${seen}module-missing"$'\n' l="$now"$'\t'"$id"$'\t-\tmodule-missing\t'"$dl"$'\t-\n'
     fi
   fi
-  if [[ "$o" == deny ]] && j=$(_hook_deny_json "$t"); then pre_json=$j
+  if [[ "$o" == deny ]] && j=$(_hook_deny_json "$t"); then pre_json=$j deny_arm=mail-hold deny_rule=
   elif [[ "$o" == notice ]] && j=$(_hook_nudge_json "$t"); then pre_json=$j; fi
   [[ -n "$l" ]] && mkdir -p "$d" 2>/dev/null || return 0
   if [[ -n "$s" ]]; then { printf '%s' "$s" > "$d/.$id.$$" && mv -f "$d/.$id.$$" "$d/$id"; } 2>/dev/null || rm -f "$d/.$id.$$"; fi
@@ -4630,8 +4788,10 @@ _hook_compact_pre_line() {   # [phase] -> one line on $REG/<id>.compactevents; r
 # ONE LINE PER EVENT: `Read` is never gated and `Grep`/`Glob`/`Bash` is never
 # nudged, so the two branches below are mutually exclusive by the tool name,
 # and `pre_json` (the deny's `deny_json`, generalised) holds whichever one was
-# built.
-pre_json=""
+# built. `deny_arm` and `deny_rule` (collaboration G): every deny the hook itself decides sets them beside its envelope, on the
+# same line, from `shared/hook-deny-arms.ts`'s list; the deny report after the print reads them (`_hook_deny_tail`). The approval
+# wait's ruled deny is deliberately unreported: it relays a ruling a coordinator, the operator or the Overlord made, not the hook's.
+pre_json="" deny_arm="" deny_rule=""
 if [[ "$event" == PreToolUse && "$hs_unreadable" -eq 0 && "$gq" -eq 0 ]] \
    && [ ! -e "$GRAPH_GATE_OFF" ]; then
   gated=0 nudged=0 fpath=""
@@ -4703,7 +4863,7 @@ if [[ "$event" == PreToolUse && "$hs_unreadable" -eq 0 && "$gq" -eq 0 ]] \
     # measured on the branch before the fix, with the registry unwritable every
     # search read "Denial 1 of 3" forever, and the one graphify query that
     # would have opened the gate was lost by the same failed write.
-    if pre_json=$(_hook_deny_json "$greason"); then gd=$((gd + 1)); else pre_json=""; fi
+    if pre_json=$(_hook_deny_json "$greason"); then gd=$((gd + 1)) deny_arm=graph-gate deny_rule=; else pre_json=""; fi
   elif [[ "$nudged" -eq 1 ]] && _hook_graph_measure && _hook_gate_tree; then
     # The card's own vocabulary again, measured by the card's own function, and
     # the act — but no bound and no count: the nudge is advice, it spends
@@ -5508,7 +5668,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       fi
     fi
     if [[ -n "$mreason" ]]; then
-      pre_json=$(_hook_deny_json "$mreason") || pre_json=""
+      pre_json=$(_hook_deny_json "$mreason") && deny_arm=merge-bypass deny_rule= || pre_json=""
     fi
   fi
   # THE CHILD'S WORKSPACE DENY (D-8978), asked after the merge questions and only when they set no deny.
@@ -5516,12 +5676,12 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
     _hook_names
     wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`$HN_CCD ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
     wreason+=" If your task needs another worktree or a second session, ask your coordinator; for scratch files use \`\$TMPDIR\`."
-    pre_json=$(_hook_deny_json "$wreason") || pre_json=""
+    pre_json=$(_hook_deny_json "$wreason") && deny_arm=workspace-add deny_rule= || pre_json=""
   fi
   # THE CHILD'S HAND-RUN DENY (Kit W3 PR B), on the same terms as the workspace deny above.
   if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_KITRUN_RE ]]; then
     _hook_names
-    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`$HN_CCD kit-run\` is the person's own hand run with the plain kit (\`$HN_CCRC run\`), never a session's. Ask your coordinator if your task needs another session.") || pre_json=""
+    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`$HN_CCD kit-run\` is the person's own hand run with the plain kit (\`$HN_CCRC run\`), never a session's. Ask your coordinator if your task needs another session.") && deny_arm=kit-run deny_rule= || pre_json=""
   fi
   # THE WORKER READY DENY (D-8998), asked last and only when nothing above set a deny.
   if [[ -n "$wready" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
@@ -5535,7 +5695,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       rreason="ccrc: $rwhy, and a worker opens its PR as a draft: a \`gh pr create\` without \`--draft\` opens a PR that an unattended lander lands once its checks pass, before its review has run (D-8997)."
       rreason+=" Open it with \`gh pr create --draft …\`; your coordinator marks it ready once its review passes. A PR you already opened ready goes back to a draft with \`gh pr ready <n> --undo\`."
     fi
-    if [[ -n "$rreason" ]]; then pre_json=$(_hook_deny_json "$rreason") || pre_json=""; fi
+    if [[ -n "$rreason" ]]; then pre_json=$(_hook_deny_json "$rreason") && deny_arm=worker-ready deny_rule= || pre_json=""; fi
   fi
 fi
 
@@ -5607,7 +5767,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Skill && -n "$paid" \
     if [[ "$rsk" == "$rname" || "$rbare" == "$rname" ]]; then
       rreason="ccrc: this call loads the \`$rname\` skill from a subagent (a session started by another session's Agent tool or a workflow agent() call), and that skill makes whoever loads it act as the session."
       rreason+=" A subagent never acks, claims or sends ccrc mail and never opens or dispatches a run: do the task you were given and return your report to your parent."
-      if rjson=$(_hook_deny_json "$rreason"); then pre_json=$rjson; fi
+      if rjson=$(_hook_deny_json "$rreason"); then pre_json=$rjson deny_arm=role-skill deny_rule=; fi
       break
     fi
   done
@@ -5649,7 +5809,7 @@ if [[ "$event" == PreToolUse && -n "${CCRC_LAUNCH_PROFILE:-}" && "$pre_json" != 
   if [[ -z "$sok" ]]; then sreason="ccrc: this session runs under a launch profile (\`${CCRC_LAUNCH_PROFILE%%:*}\`) whose row could not be read, so every tool call is refused until it can be (W1 sandbox, the surface arm)."
   elif [[ -n "$sout" ]]; then sreason="ccrc: this session runs under the \`$srole\` launch profile, which does not list $sout, so the call is refused (W1 sandbox, the surface arm). Use the tools, reader type and skill the profile gives you."
   else sreason=""; fi
-  if [[ -n "$sreason" ]] && sjson=$(_hook_deny_json "$sreason"); then pre_json=$sjson; fi
+  if [[ -n "$sreason" ]] && sjson=$(_hook_deny_json "$sreason"); then pre_json=$sjson deny_arm=launch-profile deny_rule=; fi
 fi
 
 # ── THE CHILD'S APPROVAL-SURFACE AND FORBIDDEN-VERB DENY (plan Task 14, spec §6.6, D-5297, D-5299) ──────
@@ -5740,7 +5900,7 @@ fi
 # `ccrc doctor`'s `jq_regex` check names that box.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
-# (`ccrc account <ACCTV>` in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
+# (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
 # `ccd-account-auth` program, never a file merely named like it), read as written and as bash runs it (`norm`), and
 # `apmatch`: a Bash call naming a secret or scratch path (`~/.cc-secrets`, `~/.ccrc/auth-scratch`,
 # `~/.ccrc/codex/<x>/runtime.env`, `~/.ccrc/agent.env`, D-7675's Linear slot store `~/.ccrc/linear/` and legacy key
@@ -5839,7 +5999,8 @@ fi
 # a command word followed by a space, so jq's `split(` is no writer). Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
-# segment's program, bare or after a runtime, by any path; a read of it passes), and a
+# segment's program, bare or after a runtime, by any path; a read of it passes), a direct run of `ccd/ccrc-setup`
+# (`SETUPRUN`, the same shape after a shell, effortless install wave 9, D-9454), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
 # `printenv TMUX` pass); and `acctpath` for Read, Grep, Glob and the edit tools. A child's `deny` mode answers the same
 # category beside its own. `class` mode gains only the verb rows (the classifier's `FORBIDDEN_PATTERNS` hold the same).
@@ -5926,6 +6087,7 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "setup" + NW)) | "account\tccrc setup"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
@@ -6029,6 +6191,7 @@ def xmatch:
   (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (select(test(EXPV + "approvals" + NW)) | "surface\tthe approval surface"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "setup" + NW)) | "account\tccrc setup"),
   (select(test(WB + "(?:ccd|ovd)" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
 def QZV: "record", "confirm", "status";
 def QZP: "(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
@@ -6156,6 +6319,7 @@ def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if (
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
+def SETUPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
@@ -6242,6 +6406,7 @@ def apmatch:
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
+  (select(test("ccrc-setup") and any(split(SEG; null)[]; test(SETUPRUN))) | "account\ta direct run of the setup script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
 def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
@@ -6323,7 +6488,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     # symbolic-link rows.
     [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
        || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" == *grep* || "$apf" == *rg* || "${tool:-}" == Grep || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
-    [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
+    [[ -n "$apf_cs" || "$apf" == *account* || ( "$apf" == *setup* && ( "$apf" == *ccrc* || "$apf" == *overlord* ) ) || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
        || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "${apf,,}" == *launchcred* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" == *gateway[[:space:]tn\\]* || "$apf" =~ $APF_ENV_RE ]] || apf=""
@@ -6381,7 +6546,7 @@ if [[ -n "$apf" ]]; then
           areason="ccrc: this call is ${afw#*$'\t'}, which a dispatched child never does: rolling, installing and selecting a Claude Code build are the operator's acts and ccrc's own (CLAUDE.md's SAFETY section; spec 2026-10-18 §7.6; D-5696)."
           areason+=" Report what you need to your coordinator instead." ;;
       esac
-      if [[ -n "$areason" ]] && ajson=$(_hook_deny_json "$areason"); then pre_json=$ajson; fi ;;
+      if [[ -n "$areason" ]] && ajson=$(_hook_deny_json "$areason"); then pre_json=$ajson deny_arm=forbidden-call deny_rule=${afw%%$'\t'*}; fi ;;
   esac
 fi
 
@@ -6403,7 +6568,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* \
       else "" end' <<<"$payload" 2>/dev/null) || fbl=""
   if [[ "$fbl" == y ]]; then
     freason="ccrc: this ${tool} call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator."
-    if fjson=$(_hook_deny_json "$freason"); then pre_json=$fjson; fi
+    if fjson=$(_hook_deny_json "$freason"); then pre_json=$fjson deny_arm=fable-model deny_rule=; fi
   fi
 fi
 
@@ -6445,7 +6610,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* &
     elif [[ "$tverdict" == heavy && "$tfleet" == 1 ]]; then
       treason="ccrc: this command starts a heavy test or typecheck outside \`$HN_CCRC test\`, so it would run in this session's own scope, past the fleet's test slice and its queue. Run it as \`$HN_CCRC test -- <command>\` (for example \`$HN_CCRC test -- npx tsc --noEmit -p test/tsconfig.tests.json\`): heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) queue fleet-wide inside the slice, whose caps keep sessions ahead of tests (D-7298)."
     fi
-    if [[ -n "$treason" ]] && tjson=$(_hook_deny_json "$treason"); then pre_json=$tjson; fi
+    if [[ -n "$treason" ]] && tjson=$(_hook_deny_json "$treason"); then pre_json=$tjson deny_arm=test-slice deny_rule=$tverdict; fi
   fi
 fi
 
@@ -6464,7 +6629,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
       [[ -z "$rd" && "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" == 1 && -n "${CLAUDE_CODE_SUBAGENT_MODEL:-}" ]] && rmod=$(jq -r '.tool_input.model | strings' <<<"$payload" 2>/dev/null) \
         && [[ -n "$rmod" && "$rmod" != "$CLAUDE_CODE_SUBAGENT_MODEL" ]] && rd="ccrc: a subagent here runs on the pinned model, $CLAUDE_CODE_SUBAGENT_MODEL; this call names $rmod. Leave the model out, or name the pinned one." ;;
   esac
-  [[ -n "$rd" ]] && rj=$(_hook_deny_json "$rd") && pre_json=$rj
+  [[ -n "$rd" ]] && rj=$(_hook_deny_json "$rd") && pre_json=$rj deny_arm=reader-guard deny_rule=
 fi
 
 # A FAN-OUT NAMES ITS MODEL, AND A WORKFLOW AGENT ITS EFFORT TOO (D-6798; operator ruling 2026-10-24): on every session, an
@@ -6569,7 +6734,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* \
   if [[ "$fo" == agent || "$fo" == workflow ]]; then
     if [[ "$fo" == agent ]]; then foname="names no model"; else foname="has an agent() call that names no model or no effort (a haiku call needs no effort)"; fi
     foreason="ccrc: this ${tool} call ${foname}, so it would run at the lane default (operator ruling 2026-10-24; D-6798). Name them from the routing matrix: pass model (opus, sonnet or haiku) on an Agent or Task call, and model on every agent() call in a Workflow script, and effort too unless the model is haiku (haiku takes no effort level). Take the row for the work: a mechanical task is haiku or sonnet, judgement is opus."
-    if fojson=$(_hook_deny_json "$foreason"); then pre_json=$fojson; fi
+    if fojson=$(_hook_deny_json "$foreason"); then pre_json=$fojson deny_arm=fan-out-model deny_rule=$fo; fi
   fi
 fi
 
@@ -6582,29 +6747,8 @@ if [[ ( "$event" == PreToolUse || "$event" == Stop ) && "$pre_json" != *'"permis
 waitby=""
 [[ "$state" == waiting && -n "$paid" ]] && waitby="subagent"
 
-# `_hook_server_cap <word>` (D-5232's gate, plan 2026-10-16 Task 9b; spec §6.1): 0 iff the server this box talks to
-# advertises <word>, measured. `~/.ccrc/server-caps` is written every minute by `ccd-update-sync` on a `fleet` node and
-# by the server itself on a `server` or `both` node. It counts only when it is EXACTLY three `\n`-terminated lines
-# (`at <1–11 digits>`, `caps` then zero or more words of `[a-z0-9-]{1,64}` each after one space, `end`, nothing after),
-# its `at` is not in the future and at most 180 s old by this hook's clock, and <word> is listed whole (never a prefix).
-# Anything else (absent, torn, malformed, stale, future, unlisted) reads as NOT advertised, and the gated arm writes
-# exactly what it writes today: the fail-safe direction. Builtins only, no fork: one grouped `read` of the file, and the
-# clock is `EPOCHREALTIME`'s seconds, the source `_hook_epoch_ms` reads first (bash 5.0+), else `printf '%(%s)T'`, the
-# same realtime clock as a 4.4 builtin. The file name `server-caps` and the lease `180` are the bash copies of
-# `SERVER_CAPS_FILE` and `SERVER_CAPS_LEASE_S` (shared/api.ts); `session-hook-compact-carry.test.ts` holds them equal
-# and iterates the grammar against `parseServerCaps`. Task 2's carry reuses this gate with its own word.
-_hook_server_cap() {   # <word> -> 0 advertised and current; 1 otherwise
-  local want="$1" l1="" l2="" l3="" l4="" at now
-  { { IFS= read -r l1 && IFS= read -r l2 && IFS= read -r l3 && ! IFS= read -r l4; } < "$HOME/.ccrc/server-caps"; } 2>/dev/null || return 1
-  [[ -z "$l4" && "$l3" == end && "$l1" =~ ^at\ ([0123456789]{1,11})$ ]] || return 1
-  at=$(( 10#${BASH_REMATCH[1]} ))
-  # The word class is spelled out, never a range: under a UTF-8 locale `a-z` may collate non-ASCII letters into it.
-  [[ "$l2" =~ ^caps(\ [abcdefghijklmnopqrstuvwxyz0123456789-]{1,64})*$ ]] || return 1
-  if [[ -n "${EPOCHREALTIME:-}" ]]; then now="${EPOCHREALTIME%%[.,]*}"; else printf -v now '%(%s)T' -1; fi
-  [[ "$now" =~ ^[0123456789]+$ ]] || return 1
-  (( at <= now && now - at <= 180 )) || return 1
-  [[ " ${l2#caps} " == *" $want "* ]]
-}
+# `_hook_server_cap <word>` (D-5232's gate) is defined above the SessionStart block, beside `_hook_work_state_eligible`:
+# collaboration G moved it there unchanged, so the work-state slot in that block can ask it.
 # `hook-main-state-v1` (D-5232): read once, and only for an agent event (`$paid`); a main event never pays for it.
 hms=""
 [[ -n "$paid" ]] && _hook_server_cap hook-main-state-v1 && hms=1
@@ -6970,6 +7114,9 @@ fi   # hs_skip
 # will see it (D-1689). The nudge counts nothing, but it shares this site so
 # that neither branch can ever print from inside the arm.
 [ -z "$pre_json" ] || printf '%s\n' "$pre_json"
+# The deny report and the loop state (collaboration G, `_hook_deny_tail`, defined beside the door's sender): after the print,
+# so the envelope is out first; an allowed call never enters.
+if [[ "$event" == PreToolUse && -n "$deny_arm" && "$pre_json" == *'"permissionDecision":"deny"'* ]]; then _hook_deny_tail || true; fi
 # ── THE DOOR PROCESS'S DELTA (Overlord W1 door process A2, Task 6; spec §3.3.3 C38 "A delta on every prompt") ─────────
 # A session with a door (its spawn put `CCRC_DOOR_NONCE_SHA256` in the environment: a fact, never a role's name) gets one
 # short line on every prompt, which the door process keeps fresh in `$REG/.door/<id>/delta` (first line `v=1 at=<ms>
@@ -7121,7 +7268,9 @@ APPROVAL_PARK_DENY_TAIL="is parked for a ruling. Do not run this command again n
 _apr_park_print() {   # <row id> -> prints the park deny
   local t
   t=$(jq -cn --arg m "approval $1 $APPROVAL_PARK_DENY_TAIL" \
-    '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}' 2>/dev/null) && printf '%s\n' "$t"
+    '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}' 2>/dev/null) && printf '%s\n' "$t" \
+    && deny_arm=approval-park deny_rule= && _hook_deny_report "$deny_arm" "$deny_rule"   # collaboration G: its own deny report, no loop fold
+  return 0
 }
 # `APPROVAL_REQUEST_MAX_BYTES`, `APPROVAL_DIGEST_JQ` and `_apr_sha256` are defined with THE APPROVAL GATE, above the
 # hookstate write, because the gate reads them before this block runs (approvals plan Task 1.2).
@@ -7275,6 +7424,7 @@ _hook_approval_wait() {
 if [[ "$event" == PermissionRequest && -n "$apr" ]]; then _hook_approval_wait || true; fi
 _hook_start_loads || true
 _hook_reply_report || true   # the reply report (Overlord W1 chat, PR B), defined beside the door's sender above
+_hook_turn_end_report || true   # the turn-end report (collaboration G), read before the done marker above; a child's only, as the reply is a non-child's
 # The two compaction arms run LAST, after the `working`/`done` stamp is on
 # disk: each calls the helper under one locally resolved deadline, and the
 # state write must never wait on either. Nothing below prints except one PreCompact payload: the refusal arm's block decision (`_hook_compact_refuse`, dark until the route says refuse; Overlord C39),

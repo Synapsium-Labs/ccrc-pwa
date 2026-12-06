@@ -263,13 +263,17 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
 describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
   it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
     const { dir, db } = openDb();
-    // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
-    // dropping them and the version puts the file where a build of the face-names wave left it. The later entries come
-    // after them and go too, newest first: the flow entry columns, their index and the flows-engine row (159, Kit wave 15),
-    // the ask list's four class columns and its ask-class lane-arm row (158, overlord wave 320), and the name pool's two
-    // tables (157, delegated rulings PR 13).
+    // Rewind to the face-names version, newest first. Undo the flow entry columns, their index and the flows-engine
+    // row (165, Kit wave 15). The stale arm's indexes (164, #4434) stay: their `IF NOT EXISTS` replays over them.
     db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo the research seed (163) before page memory (162). The failed item (161) goes with overlord_autostart below.
+    db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    // Undo the item's effect (160) before the adaptive cap's table (159); its seed can stay (INSERT OR IGNORE).
+    db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    db.exec('DROP TABLE adaptive_cap_state;');
+    // Then undo the ask list (158), the name pool (157) and the two consent tables (155, including 156's columns).
     db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
@@ -287,8 +291,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     expect(columns).toEqual(expect.arrayContaining([
       'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
       'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId',
     ]));
-    expect(columns).toHaveLength(21);
+    expect(columns).toHaveLength(22);
   });
 });

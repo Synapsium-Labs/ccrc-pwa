@@ -1332,6 +1332,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/docs/:project/file': 'repository content, not session text',
     '/api/docs/:project/history': 'repository content (commit subjects and author names), not session text',
     '/api/docs/:project/where': 'repository content (branch names and commit ids that carry one path), not session text',
+    '/api/docs/:project/programme': "repository content (a ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate), not session text",
     '/api/docs/:project/range': 'repository content (one file in frames, base64), not session text',
     // The artifact tier's two reads (X5 A2.3): never a token or a URL, which only the mint (a POST, masked) answers, once.
     '/api/docs/artifacts': "the tier's availability word and the live capabilities' rows: random ids, project, section, path, a short commit or a branch, times, and the origins the operator confirmed; repository content, not session text",
@@ -1695,7 +1696,7 @@ describe('the round-2 review: the drawer, the cost and every write answer (D-599
 
   it('every write route is masked by the one write-answer hook, or exempt with a reason; the exemption names only auth and token routes and the upload', () => {
     const read = (f: string[]): string => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', ...f), 'utf8');
-    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*done\(null, req\.routeOptions\.url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
+    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*const url = req\.routeOptions\.url \?\? '';\s*done\(null, url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : ITEM_MASKED_GET_ROUTES\.has\(url\) \? maskEachItem\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
     const seen: string[] = [];
     for (const f of routeFiles()) {
       for (const m of read(f).matchAll(/app\.(?:post|put|patch|delete)\('(\/[^']*)'/g)) {

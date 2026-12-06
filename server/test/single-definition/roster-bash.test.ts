@@ -7,6 +7,9 @@ import { DEFAULT_TEST_ROSTER } from '../helpers.js';
 import { ALL, BASH, ROOTS, ccrcRoot, codeLines, here, holdersOf, prose, rel, sources } from './helpers.js';
 import { accountMarkerWriters, disabledProjectionWriters } from '../census-w5/accountMarkers.js';
 import { gateDefinitions, inlineGates, loopbackSets, verdictTypeDecls } from '../census-kernel/baseUrl.js';
+import { stripTs } from '../growthCheck.js';
+import { assignContexts, readContextTable } from '../rings/ringContextMap.js';
+import { walkSrc } from '../rings/walkSrc.js';
 
 
 // Increment 1a (docs/superpowers/specs/2026-08-10-architecture-ddd-clean-solid.md):
@@ -262,32 +265,46 @@ describe('the account roster — config dir is data, joined in one place', () =>
 });
 
 
-describe('the program ledger is parsed by nothing', () => {
-  // Spec §7 says the ledger is "for humans and parsed by nothing," and D-4
-  // records the historical server-only claim, "no file under server/src
-  // mentions docs/superpowers/programs." The live guard scans all four source
-  // roots, narrowed only as far as the shipped tree forces: ten mentions exist
-  // today, and every one but three (four since the Docs reader's programs section, spec 2026-12-03) is a comment
-  // explaining the convention (coord/db.ts's own migration-rule docstring,
-  // coord/fingerprint.ts, coord/store.ts, coord/routes.ts's docstrings,
-  // shared/api.ts, watch.ts's own build4-dogfood citation). The three
-  // non-comment mentions are STRING VALUES the
-  // running system emits or throws — never a value it reads back off disk —
-  // and are named below, exactly, rather than pattern-matched: a
-  // `readFile(Sync)?(` check on the same line catches only the single-line
-  // literal form and waves through the ordinary two-line one
+describe('the program ledger is read for no coordination state', () => {
+  // THE RULE. A programme ledger is never read for coordination state: no run, gate, claim, mail or landing line is
+  // decided from one. The Docs reader may show a ledger as a document, and may read its links to build a reading list
+  // for a person (the coordinator's ruling of 2026-12-03, on the report of the native Docs reader's programme-documents
+  // build 1; the narrowing is spec 2026-12-03-docs-programme-documents-design.md section 5.5). The list decides nothing,
+  // and a wrong ledger misleads it no more than it misleads a reader. The second guard below keeps that list out of the
+  // coordination context.
+  //
+  // THE HISTORY THIS KEEPS. Spec §7 said the ledger is "for humans and parsed by nothing," and D-4 records the
+  // historical server-only claim, "no file under server/src mentions docs/superpowers/programs." That claim was true
+  // while nothing but a person opened a ledger. It stopped being true when the Docs reader began to list a programme's
+  // documents from its ledger's links, a read this text scan cannot see: the scanner reaches the file through the
+  // section table, never through the path text. So this guard now says what is still true, and says it of
+  // coordination only.
+  //
+  // THE COUNT, measured when the rule was narrowed (2026-12-04): 36 lines under the four source roots mention
+  // `docs/superpowers/programs` (`shared`, `server/src`, `pwa/src`, `agent/src`), 32 of them comments that explain the
+  // convention (coord/db.ts's migration-rule docstring, coord/fingerprint.ts, coord/store.ts, coord/routes.ts, shared/api.ts,
+  // watch.ts's build4-dogfood citation, and others) and four of them not. The live guard scans all four roots and
+  // allows comment lines plus the four entries below, each matched only in its own file; any OTHER non-comment mention,
+  // on any number of lines, is a violation. That is the actual signal, and not one a split read can dodge: a
+  // `readFile(Sync)?(` check on the same line catches only the single-line literal form and waves through the ordinary
+  // two-line one
   //   const p = path.join(root, 'docs/superpowers/programs', slug + '.md');
   //   return readFileSync(p, 'utf8');
-  // which is how a real ledger parser gets written. This guard instead
-  // allows comment lines plus this exact allowlist and fails on any
-  // OTHER non-comment mention, on any number of lines — the actual signal,
-  // and not one a split read can dodge.
-  const ALLOWED_NON_COMMENT = [
+  // which is how a real ledger parser gets written.
+  //
+  // THE FOUR ENTRIES. The first three are STRING VALUES the running system emits or throws, never a value it reads back
+  // off disk. The fourth, `shared/docs.ts`'s section row, is not that: it names a folder the Docs reader serves as
+  // documents for a person to read.
+  //
+  // EACH ENTRY IS A `[file, line]` PAIR (review 4834, F4), the file repository-relative and the line trimmed, matched
+  // only in its own file. A bare line text would admit the same line in any other file, and a copy of the Docs reader's
+  // section row in a coordination file is the shape this guard exists to refuse.
+  const ALLOWED_NON_COMMENT: readonly (readonly [file: string, line: string])[] = [
     // coord/db.ts — the 0-byte-file refusal and the migration-failure
     // refusal, the same sentence told to the operator twice. Each throws a
     // message; neither reads a byte off either path.
-    "'(docs/superpowers/programs/<slug>.md) plus the registry and .prhistory (spec:82-85), or ' +",
-    "'from the markdown ledger (docs/superpowers/programs/<slug>.md) plus the registry and ' +",
+    ['server/src/coord/db.ts', "'(docs/superpowers/programs/<slug>.md) plus the registry and .prhistory (spec:82-85), or ' +"],
+    ['server/src/coord/db.ts', "'from the markdown ledger (docs/superpowers/programs/<slug>.md) plus the registry and ' +"],
     // shared/api.ts's `ledgerPath` — the same category as the entry above,
     // one ring down: it NAMES the path the operator is expected to have
     // committed, before `POST /api/runs` is ever composed, and never opens it.
@@ -298,11 +315,11 @@ describe('the program ledger is parsed by nothing', () => {
     // kickoff BODY from it and likewise never opens it; the `export` keyword
     // below is the whole diff, and this entry matches on line TEXT, so the move
     // cost nothing and the rename cost exactly this line.
-    'export const ledgerPath = (slug: string): string => `docs/superpowers/programs/${slug}.md`;',
+    ['shared/api.ts', 'export const ledgerPath = (slug: string): string => `docs/superpowers/programs/${slug}.md`;'],
     // shared/docs.ts's `DOC_SECTIONS` row for the Docs reader's seventh section (spec 2026-12-03 section 3.1): it NAMES
     // the folder the Docs reader serves as documents for a person to read, through the fleet side's listing and show
     // reads. Nothing in the coordination code reads a ledger, and no run, gate or state is decided from one.
-    "programs: 'docs/superpowers/programs',",
+    ['shared/docs.ts', "programs: 'docs/superpowers/programs',"],
   ];
 
   const isCommentLine = (line: string): boolean => {
@@ -310,19 +327,384 @@ describe('the program ledger is parsed by nothing', () => {
     return t.startsWith('//') || t.startsWith('*') || t.startsWith('/*');
   };
 
+  /** The violations in one file's text: every non-comment line that names the ledger folder and is not an entry of
+   *  `ALLOWED_NON_COMMENT` FOR THIS FILE. The live scan and the planted case below both call it, so the case tests the
+   *  rule the scan applies. `file` is repository-relative. */
+  const ledgerMentionViolations = (file: string, text: string): string[] => {
+    const out: string[] = [];
+    text.split('\n').forEach((line, i) => {
+      if (!line.includes('docs/superpowers/programs')) return;
+      if (isCommentLine(line)) return;
+      if (ALLOWED_NON_COMMENT.some(([f, allowed]) => f === file && line.trim() === allowed)) return;
+      out.push(`${file}:${i + 1}: ${line.trim()}`);
+    });
+    return out;
+  };
+
   it('no shipped source reads the program ledger off disk', () => {
     const violations: string[] = [];
     for (const f of ALL) {
       if (rel(f).startsWith('server/test/')) continue;
-      const lines = readFileSync(f, 'utf8').split('\n');
-      lines.forEach((line, i) => {
-        if (!line.includes('docs/superpowers/programs')) return;
-        if (isCommentLine(line)) return;
-        if (ALLOWED_NON_COMMENT.some((allowed) => line.trim() === allowed)) return;
-        violations.push(`${rel(f)}:${i + 1}: ${line.trim()}`);
-      });
+      violations.push(...ledgerMentionViolations(rel(f), readFileSync(f, 'utf8')));
     }
     expect(violations).toEqual([]);
+  });
+
+  it('the four entries are live: each names a line its own file still holds, so a stale entry is deleted', () => {
+    for (const [file, line] of ALLOWED_NON_COMMENT) {
+      const lines = readFileSync(path.join(ccrcRoot, file), 'utf8').split('\n').map((l) => l.trim());
+      expect(lines, `${file} no longer holds the allowed line: ${line}`).toContain(line);
+    }
+    expect(ALLOWED_NON_COMMENT).toHaveLength(4);
+  });
+
+  it('CONTROL: an entry is matched only in its own file (F4): the Docs reader\'s section row planted elsewhere is a violation', () => {
+    const docsRow = ALLOWED_NON_COMMENT.find(([f]) => f === 'shared/docs.ts')!;
+    // In its own file the row is allowed; in any other file, the same line is not.
+    expect(ledgerMentionViolations('shared/docs.ts', `  ${docsRow[1]}\n`)).toEqual([]);
+    // The violation names the file and the line number; the expected text is built from the two, so no line here reads as a
+    // numeric line citation (`citations.test.ts`).
+    const elsewhere = 'server/src/coord/routes.ts';
+    expect(ledgerMentionViolations(elsewhere, `  ${docsRow[1]}\n`)).toEqual([`${elsewhere}:${1}: ${docsRow[1]}`]);
+    // The same holds for each of the other three entries moved to a file that does not hold them.
+    for (const [file, line] of ALLOWED_NON_COMMENT.filter(([f]) => f !== 'shared/docs.ts')) {
+      expect(ledgerMentionViolations(file, `${line}\n`), `${file}, in its own file`).toEqual([]);
+      expect(ledgerMentionViolations('server/src/coord/store.ts', `${line}\n`), `${file}'s line in store.ts`)
+        .toHaveLength(1);
+    }
+  });
+
+  it('CONTROL: a comment line is allowed, and a split two-line read of the ledger is a violation', () => {
+    expect(ledgerMentionViolations('server/src/a.ts', '// see docs/superpowers/programs for the ledger\n')).toEqual([]);
+    expect(ledgerMentionViolations('server/src/a.ts',
+      "const p = path.join(root, 'docs/superpowers/programs', slug + '.md');\nreturn readFileSync(p, 'utf8');\n"))
+      .toHaveLength(1);
+  });
+});
+
+
+describe("no coordination file reads the Docs reader's ledger list", () => {
+  // THE RULE, the other half of the narrowing above. The Docs reader reads a ledger's links to build a reading list for
+  // a person (`server/src/docs/ledgerScan.ts`, `programmeSet.ts` and the reader's `programmeList.ts`), and that list
+  // decides nothing. So no file of the coordination context (C5, the architecture spec's context table) may import
+  // those modules, name what they produce, or call the read that returns it: a run, gate or claim decided from the
+  // list would be a ledger read for coordination state by another road, which the text scan above cannot see.
+  //
+  // WHICH FILES. Every file `server/test/rings/ringContextMap.ts` places in C5, in `server/src` and in `pwa/src`, read
+  // with its comments stripped (`growthCheck.ts#stripTs`): a comment that names a helper reads nothing.
+  //
+  // WHAT IS REFUSED, in any such file: an import of a path ending `docs/ledgerScan`, `docs/programmeSet` or
+  // `docs/programmeList` (with or without `.js`); the words `ledgerScan`, `programmeDocSet`, `ledgerReference` and
+  // `programmeKeyDocs`; any identifier that starts `DocsProgramme` except `DocsProgrammeFactsAnswer` (the facts port's
+  // answer, which the coordination side produces, never reads from the reader); a call of the read; and the read's
+  // address.
+  //
+  // A CALL OF THE READ is a `programme` member taken from the docs client itself, never from any other object in the
+  // file: `.programme`, `?.programme` or `['programme']` read off a client, a `programme` destructured from a client in
+  // one statement, or a `docs` client and its `programme` named inside one destructure (`{ docs: { programme } } = api`).
+  // A CLIENT is `.docs` or `['docs']` on anything, `docsApi`, or a name that holds one: a local alias
+  // (`const d = api.docs;`, an alias of an alias included), a `docs` destructured in one statement (`{ docs } = api`,
+  // `{ docs: d } = api`), `docsApi` imported under another name, or a binding typed `DocsLoaders`. Every destructure is
+  // bounded to one statement (no brace, `=`, `;` or quote inside it), so a `docs` word in a message string and a later
+  // unrelated destructure never join, and a row's own `programme` field does not count: coordination code reads it in
+  // many files. The one exception: a name that holds a client is held file-wide, so in a file that binds a local named
+  // `docs` to a client, a row held in a later local named `docs` is read as that client, and its `programme` field is
+  // red (the KNOWN FALSE RED case below). THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
+  // `/programme?slug`, or a `/api/docs/` address that ends in `/programme`. A coordination route of its own that ends in
+  // `/programme` (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither. The spellings this rule
+  // does not see are listed in the KNOWN LIMITS case below, each shown green, and the honest spelling it refuses is
+  // the KNOWN FALSE RED case below, shown red; both are listed in the wave's task note.
+  //
+  // THE SERVER'S C5 FILES ARE NEVER ADMITTED. The reader's (`pwa/src`) C5 files are refused unless one is named in
+  // `LEDGER_LIST_DISPLAY_FILES` below, each entry matched only in its own file.
+  //
+  // WHAT AN ENTRY MEANS. A file in the list may SHOW the reading list and may not decide anything from it: it draws the
+  // rows, it never branches a run, a gate, an ask or a mail on them. The wave that builds the programme card's
+  // documents section adds its one file here with a one-line reason. The list is empty in this build.
+  const LEDGER_LIST_DISPLAY_FILES: readonly (readonly [file: string, reason: string])[] = [];
+
+  type Display = typeof LEDGER_LIST_DISPLAY_FILES;
+
+  /** The inside of one destructure: no brace, `=`, `;` or quote, so it never runs past its own statement. */
+  const ONE = '[^{}=;\'"`]*';
+  const NAME = '[A-Za-z_$][\\w$]*';
+  /** The client written out: `.docs` or `?.docs` on anything, `['docs']` on anything, or `docsApi`. */
+  const CLIENT = '(?:\\??\\.\\s*docs\\b|\\[\\s*[\'"`]docs[\'"`]\\s*\\]|\\bdocsApi\\b)';
+  /** The names that hold the client, each arm one statement or one binding. */
+  const CLIENT_ALIAS = (ref: string): RegExp =>
+    new RegExp(`\\b(?:const|let|var)\\s+(${NAME})\\s*(?::[^=;\\n]*)?=\\s*(?:await\\s+)?[\\w$.?]*?${ref}(?:\\s*!)?(?:\\s+as\\s+[\\w$.<>]+)?\\s*(?=[;\\n])`, 'g');
+  const DOCS_DESTRUCTURE = new RegExp(`\\{${ONE}\\bdocs\\b(?:\\s*:\\s*(${NAME}))?${ONE}\\}\\s*=`, 'g');
+  const DOCS_API_AS = new RegExp(`\\bdocsApi\\s+as\\s+(${NAME})`, 'g');
+  const LOADERS_TYPED = new RegExp(`(${NAME})\\s*\\??\\s*:\\s*(?:Readonly\\s*<\\s*)?DocsLoaders\\b`, 'g');
+  /** A `docs` client and its `programme` named inside one destructure. */
+  const NESTED_DESTRUCTURE = new RegExp(`\\{${ONE}\\bdocs\\s*:\\s*\\{${ONE}\\bprogramme\\b${ONE}\\}${ONE}\\}\\s*=`);
+  /** The read's address in a string: `'/programme'` (with its query or not), `/programme?slug`, a `/api/docs/…/programme`. */
+  const PROGRAMME_ROUTE = /['"`]\/programme(?:\?[^'"`\n]*)?['"`]|\/programme\?slug\b|\/api\/docs\/[^'"`\n]*\/programme\b/;
+
+  /** Every name in `code` that holds the docs client, aliases of aliases included. */
+  const clientNames = (code: string): Set<string> => {
+    const names = new Set<string>();
+    for (const m of code.matchAll(DOCS_DESTRUCTURE)) names.add(m[1] ?? 'docs');
+    for (const m of code.matchAll(DOCS_API_AS)) names.add(m[1]!);
+    for (const m of code.matchAll(LOADERS_TYPED)) names.add(m[1]!);
+    for (let size = -1; size !== names.size;) {
+      size = names.size;
+      for (const m of code.matchAll(CLIENT_ALIAS(clientRef(names)))) names.add(m[1]!);
+    }
+    return names;
+  };
+  /** The client written out, or any name that holds it. */
+  const clientRef = (names: ReadonlySet<string>): string =>
+    names.size === 0 ? CLIENT : `(?:${CLIENT}|(?<![\\w$.])(?:${[...names].map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})(?![\\w$]))`;
+
+  /** Whether `code` takes the `programme` member from the docs client (see THE RULE above). */
+  const callsTheRead = (code: string): boolean => {
+    const ref = clientRef(clientNames(code));
+    return new RegExp(`${ref}\\s*(?:\\?\\.|\\.)\\s*programme\\b`).test(code)
+      || new RegExp(`${ref}\\s*(?:\\?\\.\\s*)?\\[\\s*['"\`]programme['"\`]\\s*\\]`).test(code)
+      || new RegExp(`\\{${ONE}\\bprogramme\\b${ONE}\\}\\s*=\\s*(?:await\\s+)?[\\w$.?]*?${ref}(?![\\w$.?\\[])`).test(code)
+      || NESTED_DESTRUCTURE.test(code);
+  };
+
+  /** The refused shapes a comment-stripped text holds, each as a short name. */
+  const refusedShapes = (code: string): string[] => {
+    const out: string[] = [];
+    if (/['"][^'"\n]*\bdocs\/(?:ledgerScan|programmeSet|programmeList)(?:\.js)?['"]/.test(code)) out.push('imports the ledger list');
+    for (const m of code.matchAll(/\b(?:ledgerScan|programmeDocSet|ledgerReference|programmeKeyDocs)\b/g)) out.push(`names ${m[0]}`);
+    for (const m of code.matchAll(/\bDocsProgramme\w*/g)) if (m[0] !== 'DocsProgrammeFactsAnswer') out.push(`names ${m[0]}`);
+    if (callsTheRead(code)) out.push('calls the programme read');
+    if (PROGRAMME_ROUTE.test(code)) out.push("spells the programme read's address");
+    return out;
+  };
+
+  /** The violations of one C5 file: `file` is repository-relative (`server/src/…` or `pwa/src/…`), `text` its source.
+   *  A server file is never admitted; a reader file is admitted only by an entry naming exactly it. The live scan and
+   *  every case below call this one function. */
+  const ledgerListViolations = (file: string, text: string, displayList: Display): string[] => {
+    const shapes = refusedShapes(stripTs(text));
+    if (shapes.length === 0) return [];
+    if (file.startsWith('pwa/src/') && displayList.some(([f]) => f === file)) return [];
+    return shapes.map((s) => `${file}: ${s}`);
+  };
+
+  /** The C5 files of one package, repository-relative and sorted, by the architecture spec's context table. */
+  const c5Files = (pkg: 'server' | 'pwa'): string[] => {
+    const prefix = `${pkg}/src/`;
+    const files = walkSrc({ roots: [`${pkg}/src`], min: pkg === 'server' ? 150 : 250 });
+    const { context } = assignContexts(pkg, files.map((f) => f.slice(prefix.length)), readContextTable());
+    return files.filter((f) => context.get(f.slice(prefix.length)) === 'C5');
+  };
+  const SERVER_C5 = c5Files('server');
+  const PWA_C5 = c5Files('pwa');
+  const textOf = (file: string): string => readFileSync(path.join(ccrcRoot, file), 'utf8');
+
+  it('the C5 file sets are real in both packages: a guard over no files passes everything', () => {
+    expect(SERVER_C5.length).toBeGreaterThanOrEqual(2);
+    expect(PWA_C5.length).toBeGreaterThanOrEqual(2);
+    expect(SERVER_C5).toContain('server/src/coord/store.ts');
+    expect(PWA_C5).toContain('pwa/src/screens/ProgrammeCard.tsx');
+  });
+
+  it('every display entry names a reader C5 file that exists, with a reason', () => {
+    for (const [file, reason] of LEDGER_LIST_DISPLAY_FILES) {
+      expect(PWA_C5, `${file} is not a pwa/src file of C5`).toContain(file);
+      expect(reason.trim().length, `${file} has no reason`).toBeGreaterThan(0);
+    }
+  });
+
+  // The Docs reader's own list (build 3 of the programme documents design) draws the reading list in the Docs context,
+  // C9, which this guard does not read: so it takes no display entry (ruled on wave 98's plan). If either file is ever
+  // placed in C5, this case goes red, and that wave adds the file to the display list with its reason, or moves it back.
+  it('the Docs reader\'s programme list and its pure words are C9, outside this guard\'s C5 set, and take no display entry', () => {
+    const LIST_FILES = ['docs/ProgrammeListView.tsx', 'docs/programmeList.ts'];
+    const { context } = assignContexts('pwa', LIST_FILES, readContextTable());
+    for (const f of LIST_FILES) {
+      expect(context.get(f), `pwa/src/${f}`).toBe('C9');
+      expect(PWA_C5).not.toContain(`pwa/src/${f}`);
+      expect(LEDGER_LIST_DISPLAY_FILES.map(([d]) => d)).not.toContain(`pwa/src/${f}`);
+    }
+  });
+
+  it('no C5 file of server/src or pwa/src imports, names or calls the Docs reader\'s ledger list', () => {
+    const violations = [...SERVER_C5, ...PWA_C5]
+      .flatMap((f) => ledgerListViolations(f, textOf(f), LEDGER_LIST_DISPLAY_FILES));
+    expect(violations).toEqual([]);
+  });
+
+  describe('CONTROL: each refused shape planted into a copy of a live server C5 file is red', () => {
+    const host = SERVER_C5[0]!;
+    const live = (): string => textOf(host);
+    const SHAPES: readonly (readonly [string, string])[] = [
+      ['an import of docs/ledgerScan', "import { scanLedger } from '../docs/ledgerScan.js';"],
+      ['an import of docs/programmeSet, no .js', "import { setOf } from './../docs/programmeSet';"],
+      ['an import of docs/programmeList', "import { rowsOf } from '../docs/programmeList.js';"],
+      ['the word ledgerScan', 'const a = ledgerScan(text);'],
+      ['the word programmeDocSet', 'const b = programmeDocSet(input);'],
+      ['the word ledgerReference', 'type C = ledgerReference;'],
+      ['the word programmeKeyDocs', 'const d = programmeKeyDocs(x);'],
+      ['an identifier that starts DocsProgramme', 'type E = DocsProgrammeAnswer;'],
+      ['a call of docsApi.programme', 'const f = docsApi.programme(p, s);'],
+      ['a call of .docs.programme(', 'const g = client.docs.programme(p);'],
+      ['a local alias of the docs client', 'const docs = api.docs; const h = docs.programme(p, s);'],
+      ['a destructured programme, renamed', 'const { programme: listOf } = api.docs; const i = listOf(p, s);'],
+      ['a bracket member', "const j = api.docs['programme'](p, s);"],
+      ['an optional member', 'const k = api.docs?.programme?.(p, s);'],
+      ['a destructured docs client', 'const { docs } = api; const l = docs.programme(p, s);'],
+      ['the loaders seam', 'const m = (loaders: DocsLoaders) => loaders.programme(p, s);'],
+      ['the read\'s address, concatenated', "const n = fetch('/api/docs/' + p + '/programme?slug=' + s);"],
+      ['the read\'s address, a template', 'const o = fetch(`/api/docs/${p}/programme?slug=${s}`);'],
+      ['the read\'s address tail alone', "const q = base + '/programme';"],
+      ['the client in its bracket form', "const r = api['docs'].programme(p, s);"],
+      ['a nested destructure', 'const { docs: { programme } } = api; programme(p, s, null);'],
+      ['a nested destructure, renamed', 'const { docs: { programme: readList } } = api; readList(p, s);'],
+      ['docsApi imported under another name', "import { docsApi as urls } from '../lib/api.js'; const t = urls.programme(p, s);"],
+      ['an alias of an alias', 'const d1 = api.docs; const d2 = d1; const u = d2.programme(p, s);'],
+      ['the read\'s address with no query', 'const v = fetch(`/api/docs/${p}/programme`);'],
+      ['the read\'s address by its query alone', 'const w = `${base}/programme?slug=${s}`;'],
+      ['the docs destructure, renamed', 'const { docs: d } = api; const l2 = d.programme(p, s);'],
+      ['a destructured programme, flat', 'const { programme } = api.docs; programme(p, s);'],
+    ];
+
+    it('the host itself is clean, so every red below is the planted line', () => {
+      expect(ledgerListViolations(host, live(), [])).toEqual([]);
+    });
+
+    it.each(SHAPES)('%s', (_what, line) => {
+      expect(ledgerListViolations(host, `${live()}\n${line}\n`, []), line).not.toEqual([]);
+    });
+
+    it('a shape inside a comment is not a read', () => {
+      expect(ledgerListViolations(host, `${live()}\n// ${SHAPES[3]![1]}\n/* ${SHAPES[6]![1]} */\n`, [])).toEqual([]);
+    });
+
+    it('a list entry cannot admit a server file: the same planted line stays red', () => {
+      expect(ledgerListViolations(host, `${live()}\n${SHAPES[0]![1]}\n`, [[host, 'a reason']])).not.toEqual([]);
+    });
+
+    it('a programme field with no docs client, a docs client with no programme member, and a route of its own are not the read', () => {
+      for (const fine of [
+        'const a = list.programme ?? null;', "const b = row['programme'];", 'const { programme } = body;',
+        'const c = api.docs.where(p, s, x);', "app.get('/api/sessions/:id/programme', h);", "import './programme-card.css';",
+      ]) {
+        expect(ledgerListViolations(host, `${live()}\n${fine}\n`, []), fine).toEqual([]);
+      }
+    });
+
+    it.each([
+      ['the client handed through a parameter default', 'const viaParam = (d = api.docs) => d.programme(p, s);'],
+      ['the client assigned after its declaration', 'let later; later = api.docs; later.programme(p, s);'],
+      ['the client held in an object field', 'const deps = { d: api.docs }; deps.d.programme(p, s);'],
+      ['a destructured docs with a default value', 'const { docs: withDefault = fallback } = api; withDefault.programme(p, s);'],
+      ['a destructured docs under a quoted key', "const { 'docs': quoted } = api; quoted.programme(p, s);"],
+      ['the client chosen inside a larger expression', 'const chosen = ready ? api.docs : fallback; chosen.programme(p, s);'],
+      ['a flat destructure of programme beside a sibling default', 'const { programme, n = 1 } = api.docs; programme(p, s);'],
+      ['a docs destructure beside a nested sibling', 'const { docs, a: { b } } = api; docs.programme(p, s);'],
+      ['a docs destructure with a type annotation', 'const { docs }: typeof api = api; docs.programme(p, s);'],
+    ])('KNOWN LIMIT, green and listed in the task note: %s', (_what, line) => {
+      expect(ledgerListViolations(host, `${live()}\n${line}\n`, []), line).toEqual([]);
+    });
+  });
+
+  describe('CONTROL: honest code beside a docs word, an unrelated destructure or another docs port is green (review 4928)', () => {
+    const POLICY = 'server/src/coord/planPolicy.ts';
+    const READER_DOORS = 'server/src/coord/overlordReaderRoutes.ts';
+    const MESSAGE = "const where = 'plans live under docs/superpowers/plans';";
+
+    it('both hosts are live server C5 files, clean as they stand', () => {
+      expect(SERVER_C5).toContain(POLICY);
+      expect(SERVER_C5).toContain(READER_DOORS);
+      expect(ledgerListViolations(POLICY, textOf(POLICY), [])).toEqual([]);
+      expect(ledgerListViolations(READER_DOORS, textOf(READER_DOORS), [])).toEqual([]);
+    });
+
+    it.each([
+      ['a docs word in a message string, a later unrelated flat destructure and a row\'s programme field',
+        `export function planNote(body: { decision: string }, row: { programme: string }): string {\n  ${MESSAGE}\n  const { decision } = body;\n  return decision + row.programme + where;\n}`],
+      ['the same, with the row held in a local named docs',
+        `export function planNote(body: { decision: string }, rows: { programme: string }[]): string {\n  ${MESSAGE}\n  const { decision } = body;\n  const docs = rows[0]!;\n  return decision + docs.programme + where;\n}`],
+      ['a row\'s programme field, then an honest destructure from the docs client',
+        'export function planWhere(row: { programme: string }, api: { docs: { where: (p: string) => string } }): string {\n  const p = row.programme;\n  const { where } = api.docs;\n  return where(p);\n}'],
+    ])('in a copy of the plan policy file: %s', (_what, plant) => {
+      expect(ledgerListViolations(POLICY, `${textOf(POLICY)}\n${plant}\n`, [])).toEqual([]);
+    });
+
+    it('in a copy of the Overlord reader doors file, whose docs member is another port: an honest read of a row\'s programme field', () => {
+      const plant = 'const ownerOf = (row: { programme: string }): string => row.programme;';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, [])).toEqual([]);
+    });
+
+    it('the local alias stays red there: the client aliased to a name, the read called on that name', () => {
+      const plant = 'const client = api.docs;\nconst rows = client.programme(p, s);';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
+        .toEqual([`${READER_DOORS}: calls the programme read`]);
+    });
+
+    // A held name is held file-wide (review 4947, F1, ruled: recorded, not scoped). This file binds another port to a
+    // local named `docs` (`const docs = r.docs;`), so any later local named `docs` is read as that client, and an honest
+    // row field read off it is red. Listed in the task note, w98-programme-docs-build-3.md.
+    it('KNOWN FALSE RED, listed in the task note: a row held in a local named docs, in the file that binds docs to another port', () => {
+      expect(stripTs(textOf(READER_DOORS))).toMatch(/\bconst docs = r\.docs;/);
+      const plant = 'export function firstOwner(rows: readonly { readonly programme: string }[]): string { const docs = rows[0]!; return docs.programme; }';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
+        .toEqual([`${READER_DOORS}: calls the programme read`]);
+    });
+  });
+
+  describe('a reader C5 file is refused unless the display list names it', () => {
+    // The hosts carry no `programme` word of their own (comments stripped), so each red below is the planted spelling,
+    // never a member the file already holds.
+    const bare = PWA_C5.filter((f) => !/\bprogramme\b/.test(stripTs(textOf(f))));
+    const [first, second] = bare as [string, string];
+
+    it('the reader hosts carry no programme word of their own', () => {
+      expect(bare.length).toBeGreaterThanOrEqual(2);
+      for (const f of [first, second]) expect(stripTs(textOf(f)), f).not.toMatch(/\bprogramme\b/);
+    });
+    const CALL = 'const rows = client.docs.programme(slug);';
+    const HELPER = 'const keys = programmeKeyDocs(rows);';
+
+    it('an unlisted reader C5 file that calls the read is red', () => {
+      expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n`, [])).toEqual([`${first}: calls the programme read`]);
+    });
+
+    it.each([
+      ['a local alias of the docs client', 'const docs = api.docs;\nconst rows = docs.programme(p, s);', 'calls the programme read'],
+      ['a destructured programme, renamed', 'const { programme: listOf } = api.docs;\nlistOf(p, s);', 'calls the programme read'],
+      ['a bracket member', "const rows = api.docs['programme'](p, s);", 'calls the programme read'],
+      ['a nested destructure', 'const { docs: { programme } } = api;\nprogramme(p, s, null);', 'calls the programme read'],
+      ['the docs destructure, renamed', 'const { docs: d } = api;\nconst rows = d.programme(p, s);', 'calls the programme read'],
+      ['a destructured programme, flat', 'const { programme } = api.docs;\nprogramme(p, s);', 'calls the programme read'],
+      ['the read\'s address', "fetch('/api/docs/' + p + '/programme?slug=' + s);", "spells the programme read's address"],
+    ])('an unlisted reader C5 file that reaches the read by %s is red', (_what, line, shape) => {
+      expect(ledgerListViolations(first, `${textOf(first)}\n${line}\n`, [])).toEqual([`${first}: ${shape}`]);
+    });
+
+    it('an unlisted reader C5 file that names the helper is red', () => {
+      expect(ledgerListViolations(first, `${textOf(first)}\n${HELPER}\n`, [])).toEqual([`${first}: names programmeKeyDocs`]);
+    });
+
+    it('a planted entry admits exactly that one reader file and no other', () => {
+      const list: Display = [[first, 'draws the documents section of the programme card']];
+      expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n${HELPER}\n`, list)).toEqual([]);
+      expect(ledgerListViolations(second, `${textOf(second)}\n${CALL}\n`, list)).not.toEqual([]);
+      expect(ledgerListViolations(second, `${textOf(second)}\n${HELPER}\n`, list)).not.toEqual([]);
+    });
+
+    it('an entry is matched by the file name whole, never by a prefix or a suffix of it', () => {
+      const list: Display = [
+        [`${first}x`, 'a near name'], [first.slice('pwa/src/'.length), 'a relative name'],
+        [`${path.dirname(first)}/`, 'its folder, a true prefix of the file name'],
+      ];
+      expect(ledgerListViolations(first, `${textOf(first)}\n${CALL}\n`, list)).not.toEqual([]);
+    });
+  });
+
+  it('DocsProgrammeFactsAnswer, the facts port\'s answer, is admitted in a server C5 file; another DocsProgramme name is not', () => {
+    const host = SERVER_C5[0]!;
+    expect(ledgerListViolations(host, `${textOf(host)}\nimport type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';\n`, []))
+      .toEqual([]);
+    expect(ledgerListViolations(host, `${textOf(host)}\ntype F = DocsProgrammeFactsAnswer | DocsProgrammeFacts;\n`, []))
+      .toEqual([`${host}: names DocsProgrammeFacts`]);
   });
 });
 
@@ -611,6 +993,9 @@ describe('one bash spelling of ~/.ccrc/installed', () => {
       // unsigned/verified marker, so `cmd_version` reads both lines in one
       // redirect rather than the record's first line alone.
       '{ IFS= read -r rec || rec=""; IFS= read -r prov || prov=""; } < "$BOX_INSTALLED_FILE"',
+      // #4395: `_inst_cleanup_arms` arms the cleanup lanes only on a FIRST install. The record is half its measure; an
+      // update clears it before its staged install, so the non-empty registry is what keeps an update from arming.
+      'if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name \'[!.]*\' -print -quit 2>/dev/null)" ]; then',
       // W6 Task 2: `_ver_keep_state` copies the record into the version
       // directory it describes, as that version's completeness mark.
       'local from_record="$BOX_INSTALLED_FILE"',

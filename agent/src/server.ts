@@ -49,6 +49,7 @@ import {
 import { inFlightReport, isReleaseTag, isRequestKind, type InFlightReport } from '../../shared/api.js';
 import { measureDisk, type DiskSeams } from './disk.js';
 import { measurePressure, measureSessions, type PressureSeams } from './pressure.js';
+import { measureTestQueue } from './testQueue.js';
 import { measureBackup, type BackupSeams } from './backup.js';
 import { captureTestbox, measureTestbox, realTestboxSeams, syncTestboxTools, type TestboxCaptureSeams, type TestboxOpSeams } from './testboxOp.js';
 import { isClaudeVersion } from '../../shared/claudeVersion.js';
@@ -764,13 +765,18 @@ async function handleReq(ws: WebSocket, req: AgentReq, ctx: ConnCtx, verbCache: 
       // answers WITHOUT the PSI too. A box with no PSI (the two files unreadable or unparsed) still has memory and
       // cores, so it answers the size alone (`PressureOpSizeOnly`): a reply with no PSI is no reading to every server
       // (`readHostPsi`), never calm, exactly as the error this arm answered before was.
+      // D-9334: the test slots' queue beside them, on BOTH forms (additive: an older agent omits it, which the server
+      // reads as `agent-older`). `null` when the slot directory cannot be read, and a throw is `null` too: the PSI and the
+      // size never wait on it, and it never fails the op.
       const sessions = measureSessions(ctx.pressureSeams);
+      let testQueue: ReturnType<typeof measureTestQueue>;
+      try { testQueue = measureTestQueue(ctx.cfg.home); } catch { testQueue = null; }
       let psi: PressureOpReply;
       try { psi = measurePressure(ctx.pressureSeams); } catch {
-        send(ws, ok(req.id, { machine: sessions.machine } satisfies PressureOpSizeOnly));
+        send(ws, ok(req.id, { machine: sessions.machine, testQueue } satisfies PressureOpSizeOnly));
         return;
       }
-      send(ws, ok(req.id, { ...psi, ...sessions }));
+      send(ws, ok(req.id, { ...psi, ...sessions, testQueue }));
       return;
     }
     case 'backup': {

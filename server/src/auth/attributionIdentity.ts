@@ -61,6 +61,11 @@ export const CONSENT_LANE = 'overlord-start';
 export const isConsentActor = (a: unknown): a is RecordedActor =>
   typeof a === 'object' && a !== null && CONSENT_MINTED.has(a);
 
+/** The consent actor's four columns as a row records them (auto-start PR 3, D-9342): a frozen copy, never minted, so no writer
+ *  takes it as an actor. Go-live's consent re-check compares a pending attempt's columns with it; only the consent actor records
+ *  them. */
+export const CONSENT_ACTOR_COLUMNS: ActorWire = Object.freeze({ ...serverActorOf(CONSENT_LANE) });
+
 /** The `opKey` of the confirmed record a consent actor stands for, or null for every other value. */
 export const consentRefOf = (a: unknown): string | null =>
   typeof a === 'object' && a !== null ? CONSENT_MINTED.get(a) ?? null : null;

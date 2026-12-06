@@ -461,7 +461,7 @@ _plat_epoch_ms() {   # -> epoch milliseconds, 13 digits
   local t; t=$(date +%s%3N 2>/dev/null)
   if [[ "$t" =~ ^[0-9]{13,}$ ]]; then printf '%s' "$t"; else printf '%s000' "$(date +%s)"; fi
 }
-_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
+_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; h=-; read -r h </etc/machine-id; case $h in *[!0-9a-f]*|"") h=-;; ????????????????????????????????) ;; *) h=-;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" "$h" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
 # `cp --remove-destination` IS GNU. BSD's cp rejects the flag outright, and
 # the difference it names is not cosmetic: without it `cp` OPENS an existing
 # destination and writes through it, so a destination that is a HARDLINK to
@@ -835,16 +835,21 @@ unset CCD_TIMEOUT_CAPABILITY _CCD_TIMEOUT_PROVED_PATH
 # THE UNIT NAME IS THE INTERFACE. Every function below takes the systemd
 # spelling (`claude-session@<id>.service`, `ccrc.service`) because that is what
 # ~90 call sites across ccd and ccrc already say, and translating at this
-# boundary keeps the port out of all of them. `_svc_label` is the ONE place a
-# unit name becomes a launchd label.
-_svc_label() {   # <unit> -> the launchd label for it
-  local u="${1%.service}"
-  case "$u" in
-    claude-session@*) printf 'app.ccrc.session.%s' "${u#claude-session@}" ;;
-    *)                printf 'app.ccrc.%s' "$u" ;;
+# boundary keeps the port out of all of them. `_svc_label_to` is the ONE place a
+# unit name becomes a launchd label; `_svc_label` and both plist forms derive from it.
+# The two out-var forms fill a variable with builtins and fork nothing, so a supervise tick
+# can ask for a plist path at no cost (the darwin arm of `_pool_sync_installed` forked
+# two subshells per call, measured on the tick's fork budget).
+_svc_label_to() {   # <var> <unit> -> sets var to the launchd label for the unit, no fork
+  local __u="${2%.service}"
+  case "$__u" in
+    claude-session@*) printf -v "$1" 'app.ccrc.session.%s' "${__u#claude-session@}" ;;
+    *)                printf -v "$1" 'app.ccrc.%s' "$__u" ;;
   esac
 }
-_svc_plist() { printf '%s/Library/LaunchAgents/%s.plist' "$HOME" "$(_svc_label "$1")"; }
+_svc_label() { local __l; _svc_label_to __l "$1"; printf '%s' "$__l"; }   # <unit> -> the launchd label for it
+_svc_plist_to() { local __l; _svc_label_to __l "$2"; printf -v "$1" '%s/Library/LaunchAgents/%s.plist' "$HOME" "$__l"; }   # <var> <unit> -> sets var to its plist path, no fork
+_svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <unit> -> its plist path
 # `$UID`, NOT `id -u`. It is a bash variable, so this costs no fork and — the
 # part that bit — needs nothing on PATH. The forking version wrote
 # `id: command not found` to stderr on every contained-PATH run, which is both
@@ -1898,6 +1903,28 @@ BOX_ENV_FILE="$HOME/.ccrc/ccrc.env"
 # the overloaded value this tree bans at a seam. deploy.sh never writes it.
 BOX_INSTALLED_FILE="$HOME/.ccrc/installed"
 
+# ── THE CLEANUP LANES A FIRST INSTALL ARMS (#4395) ────────────────────────
+# Each lane below ships in shadow until its file stands: the registry markers
+# (`~/.cc-sessions/<name>`, each a `shared/switches.ts` row) and the tmp
+# sweep's live arm (`~/.ccrc/<name>`, `ccd-tmp-sweep`'s LIVE_ARM). The ONE
+# list: `_inst_cleanup_arms` creates them on a first install (unless
+# `--cleanup=shadow`), and doctor's `cleanup-lanes` check names any still
+# absent. Until #4395 each was hand-only (two have a ccd verb: `pane-scope-stop`
+# and `scope-sweep-busy`); the install now SEEDS them, once, on a box with no
+# install record and an empty registry, so no shadow record is lost and an
+# operator's disarm is never undone. `stall-watch-live` is not here: it sends
+# notices and removes nothing.
+CCRC_CLEANUP_MARKERS=(child-stale-reclaim-live child-superseded-reclaim-live nested-rescue-live expire-child-live
+  expire-lane-live stale-archive-live collect-lane-live collect-loose-live orphan-tree-live orphan-tree-rescue-live
+  deps-shed-live hibernate-live pane-scope-stop-live scope-sweep-live scope-sweep-busy-live)
+CCRC_CLEANUP_CCRC_FILES=(tmp-sweep-live-arm)
+# Every arming file's absolute path, one per line, in list order.
+_cleanup_arm_paths() {
+  local n
+  for n in "${CCRC_CLEANUP_MARKERS[@]}"; do printf '%s\n' "$HOME/.cc-sessions/$n"; done
+  for n in "${CCRC_CLEANUP_CCRC_FILES[@]}"; do printf '%s\n' "$HOME/.ccrc/$n"; done
+}
+
 # ── THE NODE'S THREE FILES (design 2026-09-20 §3, §9) ─────────────────────
 #   node-id   — this node's identity to the console: a uuid minted ONCE by
 #               `_inst_node_id` when absent, never rewritten, removed by
@@ -2612,7 +2639,7 @@ MODELS_SUBAGENT_CLASSES="haiku sonnet"
 usage() {
   _ccrc_ask_names   # the models and codex paragraphs name the proved command; a verb that asked first keeps its answer
   cat <<EOF
-usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run}
+usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run|setup}
 
 The lifecycle CLI for a Claude Code fleet box — installs, updates and
 diagnoses a box, as a sibling to ccd (which drives sessions once one is
@@ -2702,7 +2729,8 @@ already running).
             writes ~/.ccrc/agent.env 0600 seed-once, and runs
             ccrc-agent.service instead of ccrc.service. server: today's
             spine minus nothing — the difference from 'both' is reserved
-            for later stages
+            for later stages. A first install arms the cleanup lanes
+            (--cleanup=shadow leaves them in shadow; a re-install never)
   update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to
@@ -2867,6 +2895,8 @@ already running).
             box's ccrc.env. Rotating invalidates every logged-in SESSION —
             enrolled passkeys keep working, by design, so a lost device is
             "revoke its passkey in the PWA, THEN run this"
+  setup     the terminal finish after install: sign in Claude and GitHub, set the git
+            identity, add a first project and start its session. [--claude|--github|--project|--session] [--yes]
   run       [--project <p>] [--wrapper <lane>]: start Claude Code here, in
             your own terminal, with the plain role's kit (Kit W3): the
             server's kit for this project, the lane's env, and none of the
@@ -6371,6 +6401,21 @@ cmd_passwd() {
   echo "$PROG: every logged-in session is now expired. ENROLLED PASSKEYS ARE NOT — they keep working across a rotation, by design. For a lost device: revoke its passkey in the PWA first, THEN run this"
 }
 
+# `_ccrc_session_refuse` is the two session tests alone (1 and 3 below), for a verb that needs no stdin terminal
+# (`ccrc setup` reads /dev/tty itself); `_ccrc_operator_only` is those plus the stdin test.
+_ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
+  local what="$1" pane=""
+  [ -z "${CLAUDECODE:-}" ] \
+    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+  if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
+    pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
+    case "$pane" in
+      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
+    esac
+  fi
+  return 0
+}
+
 # ── _ccrc_operator_only — the speed bumps an operator-only verb runs first (desktop polish wave 181) ──
 # The irreversible history verbs' three refusals (`decideOpGate`, ccd/history/lib.mjs), here in shell as ONE function,
 # so the next verb that is the operator's alone calls this rather than a copy:
@@ -6383,18 +6428,9 @@ cmd_passwd() {
 # past the second, an unset TMUX_PANE past the third (wave 190 A12). They stop a session doing this by accident, never
 # one that sets out to.
 _ccrc_operator_only() {   # <the verb's words, e.g. "auth on">
-  local what="$1" pane=""
-  [ -z "${CLAUDECODE:-}" ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+  _ccrc_session_refuse "$1"
   [ -t 0 ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
-  if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
-    pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
-    case "$pane" in
-      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
-    esac
-  fi
-  return 0
+    || _ccrc_die "'ccrc $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
 }
 
 # ── cmd_auth — the console's sign-in, on or off, for a box used at localhost (desktop polish wave 181) ──
@@ -17971,6 +18007,33 @@ _inst_step() {   # <fn>
   "$fn"
 }
 
+# `_inst_cleanup_arms <armed|shadow>` — create `CCRC_CLEANUP_MARKERS`' files on a FIRST install (#4395). Not a spine
+# step (the spine's order is pinned and read by update's classifier): `cmd_install` runs it right after `_inst_banner`,
+# before every other step, because `_inst_enable` starts the server and the collector's legacy arm retires for good
+# once a listing finds `collect-lane-live` absent. A first install has no completed-install record and nothing visible
+# in `~/.cc-sessions` (`_inst_files` places files there, so a box any install reached is never first): a re-install
+# or an update creates and removes nothing. The registry is the half that holds on an update, which clears the record
+# before its staged install. `shadow` (`--cleanup=shadow`) and a server-role box arm nothing. Advisory: a file that
+# cannot be created is said, and doctor's `cleanup-lanes` check names it.
+_inst_cleanup_arms() {
+  local p n=0 failed=0 tail="" reg="$HOME/.cc-sessions"
+  if [ "$INST_ROLE" = server ]; then echo "install: cleanup: skipped — a server-role box hosts no sessions"; return 0; fi
+  if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name '[!.]*' -print -quit 2>/dev/null)" ]; then
+    echo "install: cleanup: unchanged — not a first install, so no lane's arming file was created or removed ($NAME_CCRC doctor's cleanup-lanes check lists any in shadow)"
+    return 0
+  fi
+  if [ "$1" = shadow ]; then
+    echo "install: cleanup: every cleanup lane left in shadow (--cleanup=shadow); $NAME_CCRC doctor's cleanup-lanes check lists their arming files"
+    return 0
+  fi
+  mkdir -p "$reg" "$HOME/.ccrc" 2>/dev/null || :   # a failure here fails every touch below, which counts it
+  while IFS= read -r p; do
+    if touch -- "$p" 2>/dev/null; then n=$((n + 1)); else failed=$((failed + 1)); fi
+  done < <(_cleanup_arm_paths)
+  [ "$failed" -eq 0 ] || tail=", $failed could not be created"
+  echo "install: cleanup: first install — armed $n cleanup lane(s)$tail; $NAME_CCRC doctor's cleanup-lanes check names any left in shadow"
+}
+
 cmd_install() {
   _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   # `cmd_wrappers`' loop (:1144-1152), minus the three flags it has and this
@@ -17990,7 +18053,7 @@ cmd_install() {
   # its own sentence rather than `_ccrc_usage_die`'s "unknown argument" — the
   # operator typed the right flag and the wrong value, which are two different
   # mistakes to fix.
-  local role=both
+  local role=both cleanup=armed
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
@@ -17998,6 +18061,7 @@ cmd_install() {
         [ $# -ge 2 ] || { echo "$PROG: --role needs a value: server, fleet or both" >&2; usage >&2; exit 2; }
         role="$2"; shift ;;
       --role=*) role="${1#--role=}" ;;
+      --cleanup=*) cleanup="${1#--cleanup=}" ;;
       *) _ccrc_usage_die "$1" ;;
     esac
     shift
@@ -18006,6 +18070,8 @@ cmd_install() {
     server|fleet|both) ;;
     *) echo "$PROG: unknown --role: $role (expected server, fleet or both)" >&2; usage >&2; exit 2 ;;
   esac
+  [[ "$cleanup" =~ ^(armed|shadow)$ ]] \
+    || { echo "$PROG: unknown --cleanup: $cleanup (expected shadow, or armed, the default)" >&2; usage >&2; exit 2; }
   # A GLOBAL, like `INST_DEGRADED` below: the `_inst_*` steps take no
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
@@ -18123,7 +18189,8 @@ cmd_install() {
   # The spine, one step at a time, each announced in ~/.ccrc/install-step
   # before it runs (`CCRC_INST_SPINE` above states the order and why).
   local inst_fn
-  for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; done
+  # `_inst_cleanup_arms` runs right after the banner, before any other step: its header says why.
+  for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"; done
   # The spine has placed the second names (`_inst_bins`), so the run asks again: its closing lines and its doctor tail
   # name what the decider answers after the placement, not before it (review 4877 F3). The steps between the placement
   # and here keep the run's first answer, so on a run that places the names for the first time they still name the old
@@ -21701,6 +21768,17 @@ _inst_dirs() {
     printf '%s' "$made"
   )" || _ccrc_die "could not create the account config directories named by $sh — the session hooks would have nowhere to be installed"
   echo "install: dirs: config directory in place for $n account(s) named by \$HOME/.ccrc/accounts.sh"
+  # The projects root `ccrc setup` adds the first project under: ccrc.env names it, and a fresh box has none yet. A
+  # path that is not absolute (relative, or a `~` nothing expands) would be made under the installer's directory, and
+  # a dangling link (a volume not mounted) answers false to `-e`: each gets one WARN and nothing is created. Nothing
+  # later in the spine needs the directory, so a failure warns rather than stopping the install.
+  local pr
+  pr="$(_box_env_value "$BOX_ENV_FILE" CCRC_PROJECTS_ROOT)" || pr=""
+  if [ -z "$pr" ]; then :
+  elif [[ "$pr" != /* ]]; then echo "install: dirs: WARN — the projects root $pr named by $BOX_ENV_FILE is not an absolute path; nothing created" >&2
+  elif [ -e "$pr" ]; then :
+  elif [ -L "$pr" ]; then echo "install: dirs: WARN — the projects root $pr is a link that points nowhere; nothing created" >&2
+  else mkdir -p -- "$pr" || echo "install: dirs: WARN — could not create the projects root $pr named by $BOX_ENV_FILE; ccrc setup needs it" >&2; fi
 }
 
 # Engine into a ccrc-owned venv (spec §A): PEP-668-immune, one rm -rf to remove,
@@ -32078,6 +32156,7 @@ case "$VERB" in
   history) exec node --no-warnings "$CCRC_HERE/history/cli.mjs" "$@" ;;
   test)    exec bash "$CCRC_HERE/ccrc-test" "$@" ;;
   testbox-admin) exec bash "$CCRC_HERE/ccrc-testbox-admin" "$@" ;;
+  setup)   exec bash "$CCRC_HERE/ccrc-setup" "$@" ;;
   quiz-record) exec bash "$CCRC_HERE/ccrc-quiz-record" "$@" ;;
   *) _ccrc_usage_die "$VERB" ;;
 esac

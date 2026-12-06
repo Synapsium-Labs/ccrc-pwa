@@ -1035,10 +1035,11 @@ export const PRESSURE_OP = 'pressure';
  *  (`readHostMachine`, `agent-older`), never as a small machine. A box with no PSI (the two kernel files unreadable)
  *  answers `PressureOpSizeOnly`: a size does not depend on the PSI, and a reply with no PSI reads as no reading
  *  (`readHostPsi`), exactly as the error such a box answered before did. */
-export type PressureOpReply = HostPsi & { headroomBytes?: number | null; machine?: HostMachine | null };
-/** The `pressure` op's reply from a box with no PSI: the size alone. */
-export interface PressureOpSizeOnly { machine: HostMachine | null }
-import type { HostMachine, HostPsi } from './pressure.js';
+export type PressureOpReply = HostPsi & { headroomBytes?: number | null; machine?: HostMachine | null; testQueue?: TestQueueWire | null };
+/** The `pressure` op's reply from a box with no PSI: the size alone, and the test queue (ADDITIVE, D-9334: an older agent
+ *  omits `testQueue`, which the server's one reader, `shared/pressure.ts#readTestQueue`, reads as `agent-older`). */
+export interface PressureOpSizeOnly { machine: HostMachine | null; testQueue?: TestQueueWire | null }
+import type { HostMachine, HostPsi, TestQueueWire } from './pressure.js';
 
 // ── the `testbox` and `testbox-tools-sync` ops (test box plan TB9, D-7411; spec 2026-10-28 §2.7, §2.10) ─────────────
 // The fleet agent reads its host's test box settings through the wrapper's own printer, measures the six tools with

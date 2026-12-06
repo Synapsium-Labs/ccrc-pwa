@@ -9,10 +9,20 @@
 //
 // `label` is the enrolling device's user-agent: attacker-controlled text, rendered as TEXT (React's default), shown
 // as it is with no parsing (spec §1.4), on one ellipsised line with the whole label as its `title`.
-import { useId, useState } from 'react';
+//
+// THE CONSENT'S CONFIRM (auto-start PR 4, Task 12): under the passkey list, while `consentPasskeyShown` holds, the start consent's
+// one-time confirm is drawn (`ConsentConfirm`). This page mounted no step-up before; the confirm's wrapper mounts the page's ONE,
+// only while it is drawn, and the confirm takes that handle.
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AuthStatus, PasskeySummary } from '../../../../shared/api';
+import type { ConsentAnswer } from '../../../../shared/overlord-consent';
 import { Button, QuickConfirm, Section, useNow } from '@overlord/ui';
+import { useStepUp, type StepUpDeps } from '../../accounts/useStepUp';
+import { ConsentConfirm, useLaneArmRead } from '../../overlord/ConsentConfirm';
+import { consentPasskeyShown } from '../../overlord/consentWords';
+import { capReadOf } from '../../overlord/homePlace';
+import { refreshOverlord, useConsent, useOverlordStore } from '../../stores/overlord';
 import { formatAge } from '../../fleet/formatReset';
 import { ResultLine, SETTINGS_AMBER_NOTE, SETTINGS_CARDS, useResultLine } from '../../fleet/settingsText';
 import { api, apiErrorText } from '../../lib/api';
@@ -63,10 +73,39 @@ function rowDates(c: PasskeySummary, now: number): string {
   return ` added ${age(c.enrolledAt)}${c.lastUsedAt > c.enrolledAt ? `, last used ${age(c.lastUsedAt)}` : ', never used'}`;
 }
 
-export function YourSignInCard({ status, passkeys, refreshAuth }: {
+const NO_STEP_UP_DEPS: StepUpDeps = {};
+/** The confirm acts first and shows the step on `step-up-required` (`useStepUp`'s rule): the door is the authority. */
+const ASSUME_FRESH = Infinity;
+const CONSENT_CLOCK_MS = 30_000;
+
+/** The consent's one-time confirm beside the first passkey (auto-start PR 4, Task 12; open choice 3). It is a component of its
+ *  own so that the page's ONE `useStepUp` is mounted only while the confirm is drawn: Settings › Security mounts none today
+ *  (measured), and the hook's one-instance rule holds per screen. The step is drawn by `ConsentConfirm` from this handle. */
+function ConsentAtSignIn({ consent, stepUpDeps }: { readonly consent: ConsentAnswer; readonly stepUpDeps: StepUpDeps }): ReactNode {
+  const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
+  const laneArm = useLaneArmRead('confirm');
+  const now = useNow(CONSENT_CLOCK_MS, true);
+  return <ConsentConfirm consent={consent} laneArm={laneArm} now={now} stepUp={stepUp} onDone={refreshOverlord} level={4} />;
+}
+
+/** Whether to draw it is `consentPasskeyShown`'s (L1): sign-in armed, a passkey known, the consent unconfirmed, the Overlord
+ *  advertised. */
+function ConsentBesideKey({ status, passkeys, stepUpDeps }: {
+  readonly status: Partial<AuthStatus>; readonly passkeys: PasskeysRead; readonly stepUpDeps: StepUpDeps;
+}): ReactNode {
+  const consent = useConsent();
+  const caps = useOverlordStore((s) => s.caps);
+  const capRead = useMemo(() => capReadOf(caps), [caps]);
+  if (consent === undefined || !consentPasskeyShown(consent, status, passkeys, capRead)) return null;
+  return <ConsentAtSignIn consent={consent} stepUpDeps={stepUpDeps} />;
+}
+
+export function YourSignInCard({ status, passkeys, refreshAuth, stepUpDeps = NO_STEP_UP_DEPS }: {
   status: Partial<AuthStatus>;
   passkeys: PasskeysRead;
   refreshAuth: () => void;
+  /** The confirm's step-up dependencies, for a test that fakes the box's step-up routes. */
+  stepUpDeps?: StepUpDeps;
 }): ReactNode {
   const card = SETTINGS_CARDS.security.signIn;
   const [busy, setBusy] = useState(false);
@@ -161,6 +200,7 @@ export function YourSignInCard({ status, passkeys, refreshAuth }: {
     <Section level={3} scope={card.scope} title={card.title} purpose={card.purpose}>
       <h4 id={listTitleId} className="settings-passkeys-title">Passkeys</h4>
       {body}
+      <ConsentBesideKey status={status} passkeys={passkeys} stepUpDeps={stepUpDeps} />
       <ResultLine line={result.line} />
       <QuickConfirm
         open={confirmOpen}

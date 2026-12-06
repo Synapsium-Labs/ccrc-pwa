@@ -15,6 +15,7 @@ import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWor
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
 import { isPlanKebab } from '../../shared/plan.js';
 import { isDocCommentWord } from '../../shared/docComments.js';
+import { isPageMemoryWord } from '../../shared/pageMemory.js';
 import { isResearchWord } from '../../shared/research.js';
 import { isLinkingRefusal } from '../../shared/linking.js';
 import { isLinearActionVerb } from '../../shared/ledgers.js';
@@ -36,6 +37,7 @@ import { isQuestionPolicyKebab } from '../src/coord/questionPolicy.js';
 import { isDeadDispatchKebab } from '../src/coord/deadDispatch.js';
 import { isAutoRollKebab } from '../src/coord/rollTarget.js';
 import { isWakeGateKebab } from '../src/coord/wakeBudget.js';
+import { isCapAdaptiveMove, isCapSignal } from '../../shared/runCap.js';
 import { isRunCloseKebab } from '../src/coord/runClose.js';
 import { isBlockWakeKebab } from '../src/coord/coordCalls.js';
 import { isHibernateKebab } from '../src/coord/hibernate.js';
@@ -81,6 +83,7 @@ import { isStaleArchiveKebab } from '../src/coord/staleArchive.js';
 import { isDriftLaneTag } from '../src/coord/driftLane.js';
 import { isAnswerMarkKebab } from '../src/coord/answerMarks.js';
 import { isAskClassKebab } from '../src/coord/askClass.js';
+import { isResearchMoveRefusal } from '../src/coord/researchAsk.js';
 import { isDesignationKebab } from '../src/coord/overlordDesignation.js';
 import { isOverlordGateKebab } from '../src/coord/overlordGate.js';
 import { isOverlordInboxKebab } from '../src/coord/overlordInbox.js';
@@ -109,6 +112,7 @@ import { isStartLaneKebab } from '../src/coord/overlordAutoStart.js';
 import { isConsentDoorKebab } from '../src/coord/overlordConsent.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
+import { isTurnReportKebab } from '../src/coord/turnReport.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 import { ACTOR_ISSUERS } from '../../shared/overlord-identity.js';
@@ -1315,6 +1319,10 @@ describe('the rejection table is total, in both directions', () => {
         // never NOT_CODES.
         || isReviewRoundsRefusal(tok)
         || isWakeGateKebab(tok)
+        // THE ADAPTIVE CAP (collaboration spec 2026-12-01 §5): `coord/adaptiveCap.ts` names its signals and its moves as
+        // literals. A word rides the caps view, a feed line and the cap refusal's `signals`, never a `refused` or
+        // `reject.code`. Admitted through L0's guards, derived from `CAP_SIGNAL_MAP` and `CAP_ADAPTIVE_MOVE_MAP`.
+        || isCapSignal(tok) || isCapAdaptiveMove(tok)
         // THE RUN-CLOSE LANE (D-8077): `coord/runClose.ts` and `coord/runCloseLane.ts` name the lane's rows and the words of a
         // hold or a verdict as literals. A word rides a feed row and a log line, never a `refused` or `reject.code`.
         // Admitted through the exported guard, derived from `RUN_CLOSE_ROWS` and `RUN_CLOSE_WORDS`, never NOT_CODES.
@@ -1511,6 +1519,11 @@ describe('the rejection table is total, in both directions', () => {
         // `docCommentsRoutes.ts` name comments' own refusal words as literals; each rides a route's `error` with its one
         // status. Admitted through L0's guard, derived from `DOC_COMMENT_REFUSALS`, never NOT_CODES.
         || isDocCommentWord(tok)
+        // PAGES THAT REMEMBER (Docs interactive pages M1): `coord/pageMemoryPolicy.ts`, `pageMemoryStore.ts` and
+        // `pageMemoryRoutes.ts` name page memory's refusal words and its `why` words as literals; each rides a route's
+        // `error` with its one status, or a change's `why`. Admitted through L0's guard, derived from `PAGE_MEMORY_REFUSALS`
+        // and `PAGE_MEMORY_WHY`, never NOT_CODES.
+        || isPageMemoryWord(tok)
         // THE RESEARCH DECIDERS (Overlord W2r PR 2, C91 to C93): `coord/researchFetchTarget.ts`, `researchQuestion.ts` and
         // `researchRecord.ts` name their verdicts' reasons and the doors' one words as literals, for the research log. None is
         // a mail or run code. Admitted through L0's guard, derived from `shared/research.ts`'s declared lists, never NOT_CODES,
@@ -1526,12 +1539,20 @@ describe('the rejection table is total, in both directions', () => {
         // reason rides an ask's `why`, a refusal a route's `error`; none is a mail or run code. Admitted through L0's guard,
         // derived from `shared/namePool.ts`'s lists, and `NAME_POOL_REFUSALS`' keys, never NOT_CODES.
         || isNamePoolWord(tok) || Object.prototype.hasOwnProperty.call(NAME_POOL_REFUSALS, tok)
-        // THE ASK LIST (collaboration spec 2026-12-01 §4.3, overlord wave 320): `coord/askClass.ts` names the class's five
+        // THE ASK LIST (collaboration spec 2026-12-01 §4.3, overlord wave 320): `coord/askClass.ts` names class and effect
         // refusal words (each a route's `error`, its status in `ASK_CLASS_REFUSALS`), the action verbs `SERVER_ITEM_CLASS` is
         // keyed by, and its `raiser-states`, as literals. Admitted through the module's guard, derived from its maps, never
         // NOT_CODES.
-        || isAskClassKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word or ask class word`).toBe(true);
+        || isAskClassKebab(tok)
+        // THE TURN REPORT (collaboration spec 2026-12-01 §2, overlord wave 336): `coord/turnReport.ts` names the verdict's quiet
+        // words and reads the hook's turn-end words as literals. A quiet word rides the verdict's `why`, never a mail or run
+        // code. Admitted through the module's guard, derived from its map and L0's, never NOT_CODES.
+        || isTurnReportKebab(tok)
+        // THE RESEARCH MOVES (Overlord W2r PR 3): `coord/researchAsk.ts` names why a question's move is refused as literals. A
+        // word rides the store's answer to its caller, never a `refused` or `reject.code`. Admitted through the module's guard,
+        // derived from its map, never NOT_CODES.
+        || isResearchMoveRefusal(tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word, name pool word, ask class word, turn report word or research move word`).toBe(true);
     }
   });
 });

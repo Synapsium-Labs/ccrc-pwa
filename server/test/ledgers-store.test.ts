@@ -40,7 +40,7 @@ describe('raising and reading an item (plan PL2)', () => {
       why: 'The wave needs it.', how: ['Pick one'], options: ['yes', 'no'], neededBy: 'blocking', soonLabel: null,
       secretSlot: null, state: 'open', answer: null, note: null, raisedAt: NOW, tickedAt: null, closedAt: null,
       recommended: 0, recommendedWhy: 'Yes keeps the wave moving.', action: null, heldUntil: null, revision: 0,
-      operatorClass: null, classProof: null,
+      operatorClass: null, classProof: null, effect: null,
     } satisfies ItemRow);
     expect(s.itemById(id + 1)).toBeNull();
   });
@@ -644,7 +644,8 @@ describe('the class an item is raised with (the ask list, collaboration spec 202
   it('a word a newer build stored reads unknown, never NULL', () => {
     const s = mk();
     const id = raise(s, { operatorClass: 'O2' });
-    s.db.prepare("UPDATE operator_items SET operatorClass = 'none' WHERE id = ?").run(id);
+    // Not `none`: that is a stated word since delegated rulings PR 2 (D-9355). `O9` is in no build's vocabulary yet.
+    s.db.prepare("UPDATE operator_items SET operatorClass = 'O9' WHERE id = ?").run(id);
     expect(classOf(s, id).operatorClass).toBe('unknown');
   });
 });
