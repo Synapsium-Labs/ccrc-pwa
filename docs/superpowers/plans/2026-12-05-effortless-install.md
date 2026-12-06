@@ -13,8 +13,9 @@ sizing, release bundles and the private Node, the bootstrap's survey, and the te
 step joins them, the first-run screen and doctor's WARNs follow, and the proof on clean machines closes the programme.
 Every decision sits in one owner:
 - the sizing values in one pure decider (`shared/sizing.mjs`);
-- the Node a process runs in one resolver (`_pn_resolve`) and one shim (`ccrc-node`), both reading the current tree's
-  `.node`;
+- the Node a process runs in one resolver (`_pn_resolve`, in `ccd/lib/private-node.sh`, which `ccd` loads as its eighth
+  pinned library) and one shim (`ccrc-node`), both reading the current tree's `.node`; the Node an install moves to in
+  one value, `INST_PN_TARGET`, computed once by `_inst_tree` before the flip;
 - the asset a box takes in one picker per side;
 - the setup record in one writer (`ccrc setup`);
 - the first-run steps in one server decider (`firstRunOf`).
@@ -47,10 +48,15 @@ ledger: `docs/superpowers/programs/effortless-install.md`, from the same branch.
   major and at least that N-API level; otherwise it runs `npm ci` with the private Node. The private Node moves to the pin
   when a release raises the floor or changes the pinned major, and otherwise stays where it is (spec §2.4). A box on its
   own Node keeps the platform-free tarball and `npm ci`, as today (D12).
+- **The Node is recorded in the version directory before the flip.** `_inst_tree` computes the target once, writes
+  `~/ccrc-versions/<tag>/.node`, builds the modules on that Node and only then flips `~/ccrc`, so no process ever sees a
+  current tree without its `.node`, and a rollback or restore takes the old tree's Node back. The first update onto this
+  build runs the old updater, so it cannot take a bundle or `--private-node`; the private Node arrives with the next one.
 - **The first account is the roster's seeded `claude` row.** The terminal finish signs it in with Claude Code's own
   `auth login`, because `ccrc account auth-start` refuses both the upstream row and macOS (D-9449).
 - **The bootstrap finishes with doctor.** It runs `ccrc setup` after the install converges, then a final doctor, whose exit
-  is the bootstrap's exit.
+  is the bootstrap's exit. Linux linger off is a WARN with its command (wave 10), so a box set up without `sudo` still
+  exits 0.
 - **The proof runs off the pull-request path.** It is a called workflow, `install-e2e.yml`, in the daily run, a dispatched
   full run and the stable gate. It gates promotion through `full-suite` and uploads the timings to the promoted release.
 
@@ -82,8 +88,9 @@ Every wave's requirements include these.
 - `setup` and `sizing apply` are the operator's. Each refuses inside a Claude Code session (`CLAUDECODE` set) and inside a
   `cc-*` pane, and is a forbidden row for sessions (the classifier, the child deny list and its bash twin in
   `ccd/install-session-hooks.sh`, and, for `setup`, the account deny rules and their twin).
-- Every Node, `npm` or `npx` call that the install, update or ccd runs goes through `_pn_resolve` (wave 5). Before wave 5
-  lands, a new Node call is written `"${CCRC_NODE:-node}"`, which wave 5's census accepts.
+- Every Node, `npm` or `npx` call that the install, update or ccd runs, and every Node presence probe, goes through
+  `_pn_resolve` or the shim (wave 5). Before wave 5 lands, a new Node call is written `"${CCRC_NODE:-node}"` and a new
+  probe `command -v "${CCRC_NODE:-node}"`, which wave 5's census accepts.
 - Tests run through `ccrc test -- <command>`, in fixture HOMEs only. No test runs `ccd`, `ccrc` or an account verb against
   the live home.
 - Every new guard ships with a test that goes red when the guard is deleted (mutation-table discipline, measured).
@@ -103,8 +110,9 @@ These are the inputs most likely to bite a person, and no single wave's happy pa
 named wave.
 
 1. **Re-running the one command after an interruption** (Ctrl-C during the package install, or after the no-`sudo` stop).
-   It finishes the install. It downloads nothing twice, adds no second profile line, and never uses a `.partial` download.
-   Wave 8, test `rerun after interrupt converges`.
+   It finishes the install. It does not download again an asset that finished, downloads the one the interrupt cut off
+   once more, adds no second profile line, and never uses a `.partial` download. Wave 8, test
+   `rerun after interrupt converges`.
 2. **An installed fleet box updating onto these releases.** Its updater reads line 1 and takes the platform-free tarball. It
    keeps its Node and gains no `sized.env`, so its effective settings are byte-identical before and after. Waves 3, 4, 5 and
    6.
@@ -112,9 +120,10 @@ named wave.
    `git@` form, a non-GitHub host, or a private repository with GitHub skipped. GitHub forms are normalised to the accepted
    grammar. Anything else is refused with the reason, and the question is asked again. Wave 9.
 4. **A failed or tampered download** (Node, bundle, `install.sh`). A digest mismatch refuses by name, and a partial file is
-   never extracted or used. Waves 5, 6 and 8.
+   never extracted or used. Waves 5, 6 and 8 (wave 8's `A tampered download` case).
 5. **A box with no Node on `PATH` at all** (a clean Intel Mac, or a bundle whose modules do not match). Every `npm` and `node`
-   child the install runs finds the private Node. Wave 5's fixture test, and wave 8's profile line for a new shell.
+   child the install runs finds the private Node, and every Node-gated doctor check measures instead of failing. Wave 5's
+   fixture tests (install and doctor), wave 6's mismatch case, and wave 8's final doctor case, which runs the real doctor.
 
 ## 1. What the code says (measured at `b64c781a00`)
 
@@ -153,7 +162,7 @@ These facts drive the plan's choices. Function names are in `ccd/ccrc` unless an
 | 7 | `bootstrap-1` (bootstrap) | the pipe-safe bootstrap, the survey, the one plan, the one consent, `--yes`; the bash 3.2 scan | §2.1, §2.2, §2.4 (asked once) |
 | 8 | `bootstrap-2` (bootstrap) | packages in one `sudo`, linger, the profile line, Node and bundle fetch, Claude Code, the hand-off, the finish and the final doctor | §2.4, §2.5, D13 |
 | 9 | `finish-1` (finish) | `overlord setup`: Claude, GitHub, git identity, the first project, the first session, the address | §2.5, §2.7 (command) |
-| 10 | `finish-2` (finish) | the first-run screen and its server read; doctor's first-session WARNs and macOS linger | §2.7, §2.5 (doctor), §2.4 |
+| 10 | `finish-2` (finish) | the first-run screen and its server read; doctor's first-session WARNs and linger (a WARN on Linux, not applicable on macOS) | §2.7, §2.5 (doctor), §2.4 |
 | 11 | `proof-1` (proof) | the end-to-end install jobs, the fallback and pipe cases, and the timed runs recorded with the release | §5 |
 
 **Plan record changes** (the coordinator makes them).
@@ -178,6 +187,7 @@ flowchart LR
   W6 --> W8
   W7 --> W8
   W9 --> W8
+  W10 --> W8
   W3 --> W11["11 proof-1"]
   W8 --> W11
   W10 --> W11
@@ -190,30 +200,46 @@ plan lands.*
 - Wave 6 needs wave 4's bundles and wave 5's private-Node fact, because the picker's rule is "private Node, supported
   platform, row present".
 - Wave 8 is the join. The bootstrap fetches the Node through wave 5's fetcher and the bundle by wave 6's name grammar, asks
-  through wave 7's consent, and ends by calling wave 9's `ccrc setup`.
-- Wave 10 reads wave 9's setup record through the contract fixed in wave 9's file, so it could start beside wave 9. It waits
-  for waves 2 and 9 only because all three add rows to doctor's check table and to `ccd/ccrc`'s verb lists.
+  through wave 7's consent, and ends by calling wave 9's `ccrc setup`. It also waits for wave 10: its final doctor case
+  runs the real doctor, whose exit on a box without `sudo` depends on wave 10's linger and `gh_auth` rows.
+- Wave 10 waits for wave 2 because both change doctor's checks and the core doctor test, and wave 10's "exactly these
+  WARNs" case must be measured with wave 2's sizing lines already in doctor. It waits for wave 9 because its server read
+  and panel are built against the setup record wave 9 writes, tested against the shipped writer rather than the
+  contract alone.
 - Waves 2 and 3 call the sizing op as `"${CCRC_NODE:-node}"`, a form wave 5's census accepts, so their order against wave 5
   does not matter.
 - Wave 11 proves the whole path, so it comes last.
 
-**Collisions and side-by-side safety.** The rule for every row: the second of the pair to land merges `origin/main` under
-worker clause 16's conflict trigger. The edits are small and in different hunks unless the row says otherwise.
+**Collisions and side-by-side safety.** Every pair of waves whose Files lists name the same file has a row. A pair marked
+sequential is ordered by Figure 1, so the later wave builds on the earlier one's merged text. For every other row, the
+second of the pair to land merges `origin/main` under worker clause 16's conflict trigger. The edits are small and in
+different hunks unless the row says otherwise.
 
 | Pair | Shared files |
 |---|---|
-| 2 and 5 | `ccd/ccrc` (`CCRC_INST_SPINE`: `_inst_sizing` after `_inst_env`, `_inst_private_node` after `_inst_tree`); `ccd/ccrc-doctor-checks`; `ccrc-install-tree.test.ts`; `ccrc-install-versioned.test.ts`'s order pin |
+| 2 and 3 | `ccd/ccrc` (wave 2's knob layer and spine step, wave 3's `cmd_sizing` and verb row); `shared/api.ts`: sequential (3 after 2) |
+| 2 and 5 | `ccd/ccrc` (wave 2's `_inst_sizing` in `CCRC_INST_SPINE` after `_inst_env`; wave 5 inside `_inst_tree`, `cmd_install` and `cmd_update`, and every Node call site); `ccd/ccrc-doctor-checks`; `ccrc-doctor-core.test.ts`; `ccrc-install-tree.test.ts` |
 | 2 and 6 | `ccd/ccrc`; `ccd/ccrc-doctor-checks`; `ccrc-install-tree.test.ts`; `ccrc-install-versioned.test.ts` |
-| 2 and 8 | `ccd/ccrc`'s `cmd_install` (`INST_FRESH` in wave 2, the exit code and darwin preflight in wave 8) |
+| 2 and 8 | `ccd/ccrc`'s `cmd_install` (`INST_FRESH` in wave 2, the exit code and darwin preflight in wave 8); `ccrc-install-tree.test.ts`; `ccrc-doctor-core.test.ts` if wave 8 moves its healthy-box builder: sequential (8 after 10, after 2) |
 | 2 and 9 | `ccd/ccrc`; `shared/api.ts` |
+| 2 and 10 | `ccd/ccrc-doctor-checks`; `ccrc-doctor-core.test.ts`; `shared/api.ts`: sequential (10 after 2) |
 | 3 and 5 | `ccd/ccrc`; `ccd/install-session-hooks.sh` (wave 3's deny twin, wave 5's Node call) |
+| 3 and 6 | `ccd/ccrc` (wave 3's `cmd_sizing`, wave 6's `_upd_resolve`, `_inst_tree` and `_inst_graphify_engine`) |
+| 3 and 8 | `ccd/ccrc` (wave 3's `cmd_sizing`, wave 8's `cmd_install`) |
 | 3 and 9 | `ccd/ccrc`'s verb table and help; `server/src/coord/approvalguard.ts` and `approvalguard.test.ts`; `shared/api.ts`'s `childDenyRules`; `ccd/install-session-hooks.sh`'s twins and `install-session-hooks.test.ts`; `CLAUDE.md` |
 | 3 and 10 | `shared/api.ts` |
-| 4 and 6 | `ccrc-update-fetch.test.ts`: wave 4 changes no updater code; it adds one fixture case that pins the old reader's line 1 |
+| 4 and 6 | `ccrc-update-fetch.test.ts`: wave 4 changes no updater code; it adds one fixture case that pins the old reader's line 1: sequential (6 after 5, after 4) |
+| 5 and 6 | `ccd/ccrc` (wave 6 replaces wave 5's `npm ci` line in `_inst_tree`); `ccd/ccrc-doctor-checks`; `ccrc-install-tree.test.ts` (wave 6 adds to wave 5's no-Node block); `ccrc-update-kept.test.ts`: sequential (6 after 5) |
+| 5 and 8 | `ccd/ccrc`; `ccrc-install-tree.test.ts`; `ccrc-doctor-core.test.ts` if wave 8 moves its healthy-box builder: sequential (8 after 5) |
 | 5 and 9 | `ccd/session-hook.sh`; `ccd/install-session-hooks.sh`; `ccd/ccrc` |
 | 5 and 10 | `ccd/ccrc-doctor-checks`; `ccrc-doctor-core.test.ts` |
-| 6 and 10 | `ccd/ccrc-doctor-checks`; `ccrc-doctor-core.test.ts` |
-| 7 and 8 | `install.sh`: sequential (8 after 7) |
+| 6 and 8 | `ccd/ccrc`; `ccrc-install-tree.test.ts`: sequential (8 after 6) |
+| 6 and 9 | `ccd/ccrc` (wave 6's `_inst_tree` and `_inst_graphify_engine`, wave 9's `_inst_dirs` and `cmd_setup`) |
+| 6 and 10 | `ccd/ccrc-doctor-checks` (wave 6's graphify check, wave 10's `gh_auth` and linger checks) |
+| 7 and 8 | `install.sh`; `install-sh.test.ts`; `install-bootstrap.test.ts`: sequential (8 after 7) |
+| 8 and 9 | `ccd/ccrc` (wave 8's `cmd_install`, wave 9's `cmd_setup` and `_inst_dirs`): sequential (8 after 9) |
+| 8 and 10 | `ccrc-doctor-core.test.ts`, only if wave 8 moves its healthy-box builder: sequential (8 after 10) |
+| 9 and 10 | `shared/api.ts`: sequential (10 after 9) |
 
 ## 3. The wave files
 

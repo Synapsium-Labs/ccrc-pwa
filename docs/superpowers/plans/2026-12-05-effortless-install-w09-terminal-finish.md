@@ -9,7 +9,7 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
 **Goal:** `overlord setup` signs in Claude, offers GitHub, sets the git identity, adds the first project, starts the first
 session and prints the console's address, in the terminal, and records each step for the first-run screen.
 
-**Spec:** §2.5, §2.7 (command). **Depends on:** wave 1. **Collides with:** waves 2, 3 and 5 (index, section 2). The pull
+**Spec:** §2.5, §2.7 (command). **Depends on:** wave 1. **Collides with:** waves 2, 3, 5, 6, 8 and 10 (index, section 2). The pull
 request body names `ccd/ccrc` and `ccd/install-session-hooks.sh` as Go core collisions, and `ccd/ccrc` as a Windows port
 collision.
 
@@ -58,13 +58,23 @@ collision.
   - `gh auth status --hostname github.com` succeeding means `already`.
   - Otherwise it asks "Sign in to GitHub now? [Y/n]". Yes runs `gh auth login --web --hostname github.com --git-protocol
     https`, then `gh auth setup-git`. No records `skipped`.
-- **Git identity.** It acts only when `git config --global user.email` is empty. With GitHub signed in, the name comes from
-  `gh api user` (`name` or `login`) and the email is `<id>+<login>@users.noreply.github.com`. Otherwise both are asked on
-  the terminal. Both are written with `git config --global`.
+- **Git identity.** It acts only when `git config --global user.email` is empty. In this order:
+  - When `CCRC_SETUP_GIT_NAME` and `CCRC_SETUP_GIT_EMAIL` are both set and non-empty, they are used, with or without a
+    terminal. This is the seam for a run with no terminal (the bootstrap's `--yes` path and the proof's fallback legs).
+  - With GitHub signed in, the name comes from `gh api user` (`name` or `login`) and the email is
+    `<id>+<login>@users.noreply.github.com`.
+  - Otherwise, on a terminal, it asks "Your name for git commits:" and then "Your email for git commits:", in that order.
+  - Both are written with `git config --global`, and only both together.
+  - **An empty answer** to either prompt writes neither: setup prints `git config --global user.name "…"` and
+    `git config --global user.email "…"` as the remedy and goes on to the project. With no terminal and no seam, the
+    step writes nothing and prints the same remedy. Doctor's `git_email` stays a FAIL until the identity is set, so the
+    final doctor names it.
 - **Project.**
   - The question is "Repository URL (Enter for an empty project):".
-  - A GitHub URL is normalised to `https://github.com/<o>/<r>.git`: `.git` is added, a trailing slash is dropped, and `git@`
-    stays as is. The name defaults to `<r>`. An empty answer asks for a name, default `first-project`.
+  - A GitHub URL is normalised to one of the two shapes `ccd project-add` accepts, `https://github.com/<o>/<r>.git` or
+    `git@github.com:<o>/<r>.git`. A trailing slash is dropped and `.git` is added when missing, for both forms; the
+    `git@` form stays `git@` (it is not rewritten to https). The name defaults to `<r>`. An empty answer asks for a name,
+    default `first-project`.
   - It runs `ccd project-add`. A non-GitHub URL is explained and asked again.
   - A clone failure while GitHub is `skipped` offers the GitHub step, then asks the question again. A project that already
     exists is offered as the choice.
@@ -101,14 +111,19 @@ collision.
   - **Claude.** Already signed in: skipped and recorded `already`. Not signed in: `auth login` on the terminal, recorded
     `signed-in`, and the seed step ran for the row.
   - **GitHub skipped, private repo.** The clone fails; the GitHub step is offered, then the question again.
-  - **URL forms.** `https://github.com/o/r` and `https://github.com/o/r/` normalise. `https://gitlab.com/o/r` is refused with
-    the reason and asked again.
+  - **URL forms.** `https://github.com/o/r` and `https://github.com/o/r/` normalise to `https://github.com/o/r.git`;
+    `git@github.com:o/r` and `git@github.com:o/r/` normalise to `git@github.com:o/r.git`. Each normalised form is passed
+    to `ccd project-add`, which accepts it (the `ccd` recorder or the real verb in the fixture HOME). `https://gitlab.com/o/r`
+    is refused with the reason and asked again.
   - **Empty project.** It is added.
   - **Session.** `ccd enable claude first-project` is recorded. With no live pane, the wait ends after the seam's bound and
     the step is recorded with no session.
   - **Address.** The address is printed. With `SSH_CONNECTION` set, the `ssh -L` line is printed.
-  - **Git identity.** Taken from the `gh api user` stub, or asked. It is written only when absent.
-  - **No terminal.** Every step is recorded `skipped`, exit 0, and nothing else changes.
+  - **Git identity.** Taken from the `gh api user` stub, or asked (name first, then email). It is written only when
+    absent. An empty answer to either prompt writes neither and prints the remedy.
+  - **The identity seam.** With no terminal and both `CCRC_SETUP_GIT_NAME` and `CCRC_SETUP_GIT_EMAIL` set,
+    `git config --global user.email` reads the seam's value afterwards. With one of them empty, nothing is written.
+  - **No terminal.** Every step is recorded `skipped`, exit 0, and nothing else changes (the identity seam unset).
   - **Refusal.** `CLAUDECODE=1` refuses.
   - **Interruption.** Ctrl-C after the project step leaves a record with the project. A re-run starts at the session.
   - **Projects root.** `_inst_dirs` creates it.

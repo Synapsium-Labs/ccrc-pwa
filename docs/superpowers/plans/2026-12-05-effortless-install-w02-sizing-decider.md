@@ -9,7 +9,7 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
 **Goal:** one pure decider derives every sized value from the machine, a new install writes them to `~/.ccrc/sized.env`, the
 settings reader reads that file below `ccrc.env`, and doctor shows each value with its source and why.
 
-**Spec:** §2.6. **Depends on:** wave 1. **Collides with:** waves 5, 6, 8 and 9 (index, section 2). The pull request body
+**Spec:** §2.6. **Depends on:** wave 1. **Collides with:** waves 3, 5, 6, 8, 9 and 10 (index, section 2). The pull request body
 names `ccd/ccrc` as a Go core and Windows port collision.
 
 ## Files
@@ -41,6 +41,9 @@ names `ccd/ccrc` as a Go core and Windows port collision.
     - `ccrc-settings-census.test.ts`;
     - `ccrc-settings-lib.test.ts`;
     - `box-settings-read.test.ts` (the source words);
+    - `box-settings-table.test.ts`: its count of settings names (102 at the plan's base) and of shown rows (70, in three
+      places) grow by the three new keys, each count's message naming this wave's change, and its family and refusal
+      word cases stay green;
     - `graph-knobs.test.ts`;
     - `ccrc-install-versioned.test.ts` (the spine order);
     - `ccrc-install-tree.test.ts`;

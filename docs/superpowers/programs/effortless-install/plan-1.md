@@ -7,7 +7,8 @@ this note edits nothing else.
   Each build wave has its own plan file beside it, `2026-12-05-effortless-install-w02-sizing-decider.md` to
   `2026-12-05-effortless-install-w11-install-proof.md`, listed in the index's section 3.
 - **Waves:** ten build waves, 2 to 11, each one pull request. Waves 2, 4, 7 and 9 can start together once the plan lands.
-  Wave 5 waits for waves 4 and 7. The order and the reasons are in the index's section 2.
+  Wave 5 waits for waves 4 and 7, and wave 8 waits for waves 5, 6, 7, 9 and 10. The order and the reasons are in the
+  index's section 2.
 - **Plan record changes** (the coordinator ruled yes and makes them):
   - add `bundles-2` (the updater picks its own bundle; nothing builds on the box) to the bundles epic, at the checkpoint
     `bundles-start`;
@@ -26,9 +27,10 @@ this note edits nothing else.
 - **Known limit:** no Intel macOS leg unless a hosted Intel runner exists when wave 11 is built (the index's "Known
   limits").
 - **Go core and Windows collisions to name in pull request bodies:**
-  - wave 3: `ccd/ccrc` and `ccd/install-session-hooks.sh` (the deny twins);
+  - wave 3: `ccd/ccrc` (also the Windows port) and `ccd/install-session-hooks.sh` (the deny twins);
   - wave 4: `deploy/build-release.sh` (also the Windows port), the two release workflows and `build-release.test.ts`;
-  - wave 5: `ccd/ccrc` (also the Windows port), `deploy/deploy.sh` and `ccd/install-session-hooks.sh` (its Node call);
+  - wave 5: `ccd/ccrc` (also the Windows port; its `_inst_tree`, which both branches edit), `deploy/deploy.sh` (the
+    eighth library) and `ccd/install-session-hooks.sh` (its Node call);
   - waves 2, 6 and 8: `ccd/ccrc` (also the Windows port);
   - wave 9: `ccd/ccrc` (also the Windows port) and `ccd/install-session-hooks.sh` (the deny twins);
   - wave 11: `release-stable.yml`.

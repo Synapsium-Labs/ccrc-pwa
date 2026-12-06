@@ -9,7 +9,9 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
 **Goal:** `overlord sizing` shows what sizing would set on this box, and `overlord sizing apply` adopts it; an installed box
 is unchanged by any update until its operator applies.
 
-**Spec:** §2.6, §5. **Depends on:** wave 2. **Collides with:** waves 5, 9 and 10 (index, section 2).
+**Spec:** §2.6, §5. **Depends on:** wave 2. **Collides with:** waves 2, 5, 6, 8, 9 and 10 (index, section 2). The pull
+request body names `ccd/ccrc` and `ccd/install-session-hooks.sh` as Go core collisions, and `ccd/ccrc` as a Windows port
+collision.
 
 ## Files
 
@@ -42,7 +44,9 @@ is unchanged by any update until its operator applies.
   `_inst_sizing` (planted `~/.ccrc/installed`, no `sized.env`). Snapshot `ccrc settings --json`. Run the update spine of the
   new tree, and assert the snapshot is byte-identical and `sized.env` is absent.
 - [ ] **Step 2: Red test — `sizing apply`.** `sizing apply` refuses without a terminal, so every case drives it through
-  node-pty, as `ccrc-setup.test.ts` will.
+  node-pty: spawn `bash <tree>/ccd/ccrc sizing apply` with `pty.spawn` under the fixture HOME's environment, read the
+  output until the process exits, and assert on that output and the exit code. Wave 3 builds this itself; it depends on no
+  helper from another wave.
   - On the same box: the values move to `from sized`, the slice drop-in is re-rendered, `daemon-reload` is called once (the
     `systemctl` recorder), and no `restart` or `try-restart` is recorded.
   - Refused with `CLAUDECODE=1`.
@@ -55,4 +59,4 @@ is unchanged by any update until its operator applies.
   - Mutation: delete the forbidden row and the refusal cases go red.
 - [ ] **Step 4: Run** `ccrc-sizing`, `approvalguard*`, `account-deny`, `install-session-hooks`, and every suite that reads
   `CLAUDE.md` (find them with `grep -l CLAUDE.md server/test/*.ts`). Commit. The pull request body names `ccd/ccrc` and
-  `ccd/install-session-hooks.sh` as Go core collisions.
+  `ccd/install-session-hooks.sh` as Go core collisions, and `ccd/ccrc` as a Windows port collision.

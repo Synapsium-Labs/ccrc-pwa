@@ -69,7 +69,8 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
   - `publish` then needs `[build, bundle]`. It downloads `pattern: bundle-*` with `merge-multiple: true`, and runs
     `release-artifact.sh verify` on every handed-over file against its recorded digest before `compose`. It attests the
     platform-free tarball by its exact name (step 1, unchanged subject), then the bundles and `install.sh` (step 2). It
-    copies each step's bundle to `<asset>.sigstore.json`, and uploads all assets.
+    copies each attest step's sigstore bundle (the attestation file the action writes, not a release bundle) to
+    `<asset>.sigstore.json` for every asset that step covers, and uploads all assets.
 
 ## Steps
 
@@ -114,7 +115,12 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
   - the workflows and `bundle-smoke.sh`;
   - `publish`'s asset list.
 - [ ] **Step 5: Prove a bundle starts without npm or a compiler.**
-  - Run `.github/ci/bundle-smoke.sh` locally on `linux-amd64` against a bundle built by `--bundle --untagged`.
+  - Get the pinned Node first, because `--bundle` refuses any other: download `node-v<ver>-linux-x64.tar.gz` from
+    `https://nodejs.org/dist/v<ver>/` with the version from `deploy/node-pin.env`, check its sha256 against the pin's
+    `linux-x64` digest, and extract it under this session's temp root (never in the work tree). Wave 5's fetcher does not
+    exist yet, so this is done by hand, once.
+  - With that Node's `bin` first on `PATH`, build a bundle with `--bundle --untagged`, then run
+    `.github/ci/bundle-smoke.sh` on it locally on `linux-amd64`.
   - The workflow runs it on all three runners.
   - Record the local run's output in the task note.
 - [ ] **Step 6: Say what is proved where.**

@@ -9,7 +9,7 @@ Bound by the [index's global constraints](2026-12-05-effortless-install.md#globa
 **Goal:** a person who skipped a step of the terminal finish sees the three first-run steps in the console, and a clean box
 with no GitHub sign-in passes doctor with WARNs only.
 
-**Spec:** §2.7, §2.5 (doctor), §2.4 (linger on macOS). **Depends on:** waves 2 and 9. **Collides with:** waves 3, 5 and 6
+**Spec:** §2.7, §2.5 (doctor), §2.4 (linger). **Depends on:** waves 2 and 9. **Collides with:** waves 2, 3, 5, 6, 8 and 9
 (index, section 2).
 
 ## Files
@@ -29,9 +29,19 @@ with no GitHub sign-in passes doctor with WARNs only.
   - `ccd/ccrc-doctor-checks`:
     - `_check_gh_auth`'s four FAIL branches become WARNs. `gh` missing, not signed in and no `repo` scope each take the
       remedy `overlord setup --github`. The `gh auth status` timeout says it could not measure, with the same remedy.
-    - The darwin linger line becomes `SKIP linger: not applicable on macOS: a LaunchAgent runs in the login session, and
-      launchd has no linger` (spec §2.4 marks it not applicable).
-  - tests: `ccrc-doctor-core.test.ts`, `fleet-screen*.test.tsx` and `app.test.tsx`.
+    - The darwin linger line, a WARN today ("not a macOS concept"), becomes `SKIP linger: not applicable on macOS: a
+      LaunchAgent runs in the login session, and launchd has no linger` (spec §2.4 marks it not applicable).
+    - `_check_linger`'s two Linux FAIL arms become `WARN linger`, each with the remedy
+      `run: sudo loginctl enable-linger $UID`: "not enabled for uid …" and logind not knowing the uid (`loginctl
+      show-user` exits nonzero for a user with neither a live session nor linger). Spec §2.4: on a box set up without
+      `sudo`, linger is a WARN with its command. The arms for no `loginctl` on `PATH` and an unreadable `Linger` value stay
+      FAILs.
+  - `server/src/server.ts`: registers the setup route.
+  - `docs/superpowers/specs/2026-08-10-architecture-ddd-clean-solid.md`, the `ring-context-map` block: the C1 row's
+    `server/src` cell gains `setup/**`, and its `pwa/src` cell gains the two new `fleet/` files where no pattern in the row
+    reaches them already. Without the row, the `rings` suite lists the new files as unmapped and its totality case fails.
+  - tests: `ccrc-doctor-core.test.ts` (the linger block), `ccrc-doctor-fleet.test.ts` (its darwin linger pin, which
+    expects `^WARN linger: not a macOS concept` today), `fleet-screen*.test.tsx` and `app.test.tsx`.
 
 ## Interfaces
 
@@ -64,8 +74,10 @@ export function firstRunOf(f: FirstRunFacts): FirstRunWire;   // everRan = fleet
 - Words live in `firstRunWords.ts`, inside the design system.
 - Each new `server/src` and `pwa/src` file takes its ring and context (the Fleet Registry & Accounts context) in the rings
   census the `rings` suite reads. The decider is L1, the reader L3, the route L4, the words L1 and the panel L4.
-- **Doctor's scope.** No doctor FAIL becomes a WARN beyond the two this wave names: `gh_auth` (spec §2.5) and darwin
-  linger (spec §2.4). `git_email` stays a FAIL: the finish sets it, and wave 8's final doctor runs after the finish.
+- **Doctor's scope.** Exactly three doctor rows change, and no other: `gh_auth`'s FAILs become WARNs (spec §2.5); the
+  darwin linger WARN becomes a SKIP (spec §2.4); and the Linux linger FAILs for "not enabled" and for logind not knowing
+  the uid become WARNs with their command (spec §2.4). `git_email` stays a FAIL: the finish sets it, and wave 8's final
+  doctor runs after the finish.
 
 ## Steps
 
@@ -89,10 +101,16 @@ export function firstRunOf(f: FirstRunFacts): FirstRunWire;   // everRan = fleet
   - `FleetScreen` draws the panel only while `everRan` is false. It keeps "No sessions yet" after a session has run.
   - `/setup` is in `ROUTES` and the ladder.
 - [ ] **Step 4: Red tests — doctor** (`ccrc-doctor-core.test.ts`).
-  - A fresh healthy fixture box with a git identity and without `gh` sign-in exits 0, with exactly one WARN, for `gh_auth`.
+  - A fresh healthy fixture box with a git identity, linger enabled (`fixture-linger` reads `yes`) and without `gh`
+    sign-in exits 0, with exactly one WARN, for `gh_auth`.
+  - The same box with linger off (`fixture-linger` reads `no`) exits 0 with two WARNs, `gh_auth` and `linger`.
   - Each of the four `gh_auth` branches is a WARN with the remedy `overlord setup --github`.
-  - On a darwin fixture, the linger line is `SKIP` with its one-clause reason, never a WARN.
+  - **Linux linger.** The core test's "goes red when linger is off" case flips: linger off reads
+    `^WARN linger: not enabled`, with the remedy line `run: sudo loginctl enable-linger <uid>`. The uid-unknown case
+    (no `fixture-linger`) reads `^WARN linger: ` with the same remedy. No `loginctl` still reads `FAIL`. Red-first.
+  - On a darwin fixture, the linger line is `SKIP` with its one-clause reason, never a WARN; the fleet test's darwin pin
+    changes with it. Red-first.
   - If the fresh fixture box shows any other FAIL, do not change it: stop and put it to the coordinator as a structured
     ask, with the measured line.
 - [ ] **Step 5: Implement**, then run the policy, route and panel suites, `app`, `fleet-screen*`, `ccrc-doctor-*`,
-  `box-token-census` and `typecheck-tests`. Commit.
+  the `rings` suites, `box-token-census` and `typecheck-tests`. Commit.
