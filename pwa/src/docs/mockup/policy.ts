@@ -166,8 +166,11 @@ export function mockupFetchMime(path: string): string | null {
 /** The frame's `sandbox` attribute in the static mode: present and empty (base 5.6.5). */
 export const MOCKUP_SANDBOX_STATIC = '';
 
-/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The build's bytes
- *  do not depend on the mode; the sandbox carries it. */
+/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The sandbox carries
+ *  the mode; the build's bytes depend on it in one way only, the memory helper a scripted opening is given (`load.ts`,
+ *  interactive pages M2a.3). The walls frame has one message port in a scripted opening that keeps memory, and no other
+ *  channel: `memoryPort.ts` opens it and `memoryPortWorker.ts` holds the console's end (D-9367, D-9369). Neither this token
+ *  nor `MOCKUP_CSP` moved for it. */
 export const MOCKUP_SANDBOX_SCRIPTED = 'allow-scripts';
 
 /** The base policy a mockup's frame is held to (base 5.6.4), verbatim. `MOCKUP_CSP` has no `connect-src`, so it falls back
