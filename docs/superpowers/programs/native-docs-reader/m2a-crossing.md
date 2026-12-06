@@ -173,15 +173,15 @@ the shared file did not change):
 
 | Tally | Counts | Bound | What the figure is |
 |---|---|---|---|
-| entries | one per held key; a key saved again or removed adds none | `MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES` (4 000) | twice the batch cap |
+| entries | one per name saved or removed since the pending set was last cut, and one per name standing in a queued part (a key in both is two); a key the pending set holds, saved again or removed, adds none | `MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES` (4 000) | twice the batch cap |
 | content bytes | each held entry's key and, for a set, its value's JSON text, in UTF-8 | `MEMORY_HOLD_MAX_BYTES = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB) | four page limits |
 | save-number bytes | each held save number as the bytes of its decimal text | `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as content, kept apart | four page limits, counted apart from content |
 
 None of the figures is derived from what one flush can send: the second review found the helper can post more than the
 batch cap in one flush (a removal of a key the visit does not hold, and names made and removed inside one flush), so "at
 most the batch cap a flush" is not a premise here. The helper is unchanged this round; the coordinator tickets that side.
-What this round's first build wrote, "the hold is two flushes", is true only of a page that keeps its key names; the
-second round (below) says what holds instead.
+What this round's first build wrote, "the hold is two flushes", is not what the figures are; the third round (below) says
+what the hold counts and what each kind of page meets.
 
 Why the third tally: my first build counted entries and content only, and a save onto a held key was taken whenever the
 bytes fit. A page posting on the port itself could then save ONE held key again at the admitted rate while the write
@@ -194,7 +194,9 @@ The verdict is one pure decider, `memoryWire.ts#holdVerdict`, over the three tal
 its content and its number fit, a save onto a new key when its entry, content and number fit; a refused save changes no
 tally and is answered `too-fast` by its own number; the saves already held still land; a part that goes into flight takes
 its entries, content and numbers out of the hold (`holdAfterSend`). The bar hears `too-fast` once a mount, as it hears the
-worker's own. The port owner decides nothing.
+worker's own. (Superseded: as built in this round the worker's own note did not ask the first-note check, so the bar could
+hear the word twice; the second round's F4 below makes it once a mount whichever side refuses first.) The port owner
+decides nothing.
 
 **What one save costs.** The ruling made it a requirement that taking one save costs the console's thread no more as the
 numbers held grow. The shape: the port owner keeps ONE mutable map and sets one entry a save (`coalesceEntry` answers the
@@ -218,8 +220,9 @@ bound once (one-key settle 203 ms) and passed it once (269 ms). The guard of the
 
 The numbers bound stays at the content figure: the settle holds the gap at it, so the ruling's fallback (one page byte
 limit) was not taken. The many-key port case (the same 1 000 keys changed on each of 20 flushes, the write unanswered
-throughout) meets no `too-fast`, and all 20 001 saves are told when it answers. That case keeps its key names, and the
-second review showed it cannot speak for a page that makes new ones; the second round below says what holds for each.
+throughout) meets no `too-fast`, and all 20 001 saves are told when it answers. That case only changes the values of keys
+it holds, and the second and third reviews showed it cannot speak for a page that removes keys and makes others; the third
+round below says what holds for each.
 
 ### The sent order (F2)
 
@@ -259,31 +262,28 @@ replaces the one that stood here.
 
 ### The keys bound and what it promises (F1)
 
-The bound stays at its figure; what was wrong is what the documents promised of it. What holds:
+The bound stays at its figure; what was wrong is what the documents promised of it. This round's bullets said a page that
+keeps its key names never meets the keys bound, that a page making new names is taken until 4 000 keys are held, and that
+the content bound's edge is a removal of a newly named key. The third review showed each of those is true only of keys the
+pending set holds, and the third round's section below replaces them with what the hold counts. What still holds from here:
 
-- A page that changes keys it already holds, under the same names, never meets the keys bound however long a write is out.
-  The many-key case shows it, and beside the new case below a control with the same shape and the same names is never
-  refused.
-- A page that makes newly named keys while a write is out is taken until 4 000 keys are held; then each new name is refused
-  `too-fast` by its own number until the hold drains, while a save or a removal onto a held key is still taken, and
-  everything held still lands.
-- The heaviest page the helper allows (each flush removes its 1 000 keys and sets 1 000 new names) meets it within a few
-  flushes of one slow write. The review's three simulations put the first refusal 2.5 s into a write of 2 s or more and
-  3.5 s into one of 0.6 to 1 s, never for a write of half a second or less, and it stays refused while it rotates faster
-  than the hold drains. Any fixed bound refuses such a page at some moment: a larger figure only moves the moment and lets a
-  misbehaving page hold more.
-- The content bound has the same edge: a removal of a newly named key keeps its key's bytes in the hold.
-- The numbers bound's horizon, as the review worked it out: with 1 000 keys changed a flush and the write unanswered
-  throughout, the first `too-fast` comes at flush 151 to 194, 75 to 97 s in. A number is weighed by its digits, so repeated
-  one-digit numbers hold about 1.05 million list cells at the bound (the review's figures: about 39 MB, 57 to 78 ms).
+- The heaviest page the helper allows with short names (each flush removes its 1 000 keys and sets 1 000 new names) meets
+  the entries bound within a few flushes of one slow write. The review's three simulations put the first refusal 2.5 s
+  into a write of 2 s or more and 3.5 s into one of 0.6 to 1 s, never for a write of half a second or less, and it stays
+  refused while it rotates faster than the hold drains. Any fixed bound refuses such a page at some moment: a larger figure
+  only moves the moment and lets a misbehaving page hold more.
+- The numbers bound's horizon, as the review worked it out, from a fresh mount: with 1 000 keys changed a flush and the
+  write unanswered throughout, the first `too-fast` comes at flush 151 to 194, 75 to 97 s in (later in a mount it is
+  nearer: see the third round). A number is weighed by its digits, so repeated one-digit numbers hold about 1.05 million
+  list cells at the bound (the review's figures: about 39 MB, 57 to 78 ms).
 
 The proof is a port case with rotating names: the write is unanswered, and each flush removes the generation before and
 sets 1 000 new names, for seven generations. Measured: generations 0 to 3 fill the hold to 4 000 keys (each removal lands
 on a held key and adds none), and the first refusal comes in the fifth generation (generation 4), whose 1 000 new names are
 refused while its 1 000 removals are taken. Generations 5 and 6 are refused 2 000 each: their new names, and also their
 removals, which are of names whose sets were refused and so are not held, and a removal of a name the hold does not hold
-would add a key. So what the hold refuses is exactly the saves that would add a held key, each by its own number; no
-removal onto a held key is refused. The bar hears `too-fast` once. When the write answers, every taken number (8 001 with
+would add a key. So what the hold refuses is exactly the saves that would add an entry, each by its own number; no
+removal of a key the pending set holds is refused. The bar hears `too-fast` once. When the write answers, every taken number (8 001 with
 the first write's) is told once, in the order the entries went out, and what the later batches carry is within the entries
 and content bounds. Its control, the same shape with the same 1 000 names each generation, is never refused, and its
 14 001 numbers are each told once. The case goes red with the keys bound removed, the control stays green.
@@ -316,8 +316,9 @@ A landed removal now deletes its key from the map of revisions the console has s
 reader, the batch's `seenRev`, already read an absent key as 0, and nothing else in the tree told 0 from absent. The wire
 case that pinned 0 now pins the key absent, and a new one folds 50 ticks of 1 000 removals of fresh names, each answered
 ok, through `seenAfter`: the map never holds more than the three seeded keys the server holds. Setting 0 again reds both.
-The map is still copied once a settle; pruned, it holds at most the keys the server keeps for the page, so at most a page's
-1 000.
+The map is still copied once a settle. Pruned, it holds the keys this visit saw land and has not itself removed: for a
+console that is the page's only writer, at most the keys the server keeps for the page, so at most a page's 1 000 (the
+third round scopes this; a second writer leaves more).
 
 ### The smaller items of round 2
 
@@ -372,8 +373,113 @@ Survivors, each caught elsewhere: the numbers bound off by one in the browser (w
 one in the port cases (wire 1 or 2); the pending map's copy alone in wire and port (the browser's entries row). The
 per-number settle in the browser is a measurement of the gap, not its guard.
 
+## Fix round 3 (review run 5170, the coordinator's ruling on it)
+
+The review's page holds 50 keys and, on every flush, removes all 50 and sets 50 others from a pool of 1 000 names at the
+key length limit; through two slow writes the content bound refused it. The coordinator ruled that such a page does not
+keep its key names: it swaps every key it holds on every flush, and the names it passes through are three page limits of
+key text. That is rotation, whether the names are fresh or come round again, and any fixed figure refuses it at some
+moment. So the hold's code is unchanged (the verdict, the tick and the queue); the coordinator tickets the double count of
+a key standing in a queued part. What changed is the words, in the wire's comments, D-9466, this note and the pull
+request body, to say what the hold counts.
+
+### What the hold counts, and what each page meets
+
+- **What it counts.** One entry, with its key's bytes, for each name saved or removed since the pending set was last cut,
+  and one more for each name standing in a queued part; a set adds its value's JSON text. A key standing in a queued part
+  that is saved or removed again is two entries. "A key saved again, or removed, adds none" is true of the pending set
+  only: the verdict is given the pending set's entry for the key and no other.
+- **A page that only changes the values of keys it holds.** The pending set holds at most the page's 1 000 keys, each with
+  its latest value, so at most one page limit of key and value text. A tick sends every queued part before it cuts the
+  pending set again (`memoryWire.ts#tickStep`), so the queued parts are always the rest of one cut, of a pending set that
+  held at most the same: at most 1 000 entries and one page limit. Together: at most 2 000 entries and two page limits of
+  content, half of each bound (4 000 and four page limits), however long a write is out. In fact, within the page limit
+  no part is queued for such a page at all: a content byte is at most two bytes of the body (a quote mark or a backslash in
+  a key or in a value's JSON text is written escaped), and each of 1 000 changes adds its own fields, so one page is at most
+  about 570 000 bytes of body, under the body limit of 1 MiB, and 1 000 changes are under the change cap of 2 000. So it
+  holds at most 1 000 entries and one page limit, a quarter of each bound. The numbers grow with every save and meet their
+  own bound at the horizon below.
+- **A page that removes keys and makes others**, with fresh names or with names that come round again from a pool, adds an
+  entry and the key text of every name it passes through until those land. It is taken until 4 000 entries or four page
+  limits of key and value text are held, whichever comes first (with long names the content bound comes first: the
+  review's 800-byte names refused at about 1 330 keys), then each save that would add an entry is refused `too-fast` by
+  its own number, while the saves already held still land.
+- **The content bound's edge** is a removal of any key the pending set does not hold, an old name standing in a queued
+  part included: the removal keeps that key's bytes in the hold.
+- **The numbers horizon** (flush 151 to 194, 75 to 97 s) holds from a fresh mount. The helper's save number counts up
+  through a mount and each is weighed by its digits, so later in a mount it is nearer: the review's figures are about
+  flush 150 with 7-digit numbers (about 8 minutes into a mount), about 131 with 8 digits, and about 105 (52 s) with 10.
+
+### The proof
+
+**a. The review's page, as a port case.** A pool of 1 000 names, each 200 four-byte code points (800 bytes, the longest key
+the rule admits); the page holds 50 at a time, each with the JSON text of 2 220 quote marks (4 442 bytes), so 262 100 of
+the page's 262 144 bytes. Each flush removes the 50 it holds and sets the next 50 of the pool, 100 messages. After one save
+and its write, the first write is unanswered through flush 20 and answered before flush 20's tick, whose cut sends 977
+changes and queues 23 sets; the second write is unanswered through flush 60; later writes answer at once; 80 flushes.
+Measured: the first refusal comes at flush 37 counted from the page's first flush, about 18 s in (the review counted 36;
+its refusals by flush, 3, 14, 32 and so on to 494 in all, are a running total of the same series as here, 3, 11, 18, then
+22 a flush, 494 in all, one flush later in the numbering). The batches never carry more than 977 changes, so the entries
+bound is never near: it is the content bound. The bar hears `too-fast` once; each refused save is answered `too-fast` by its
+own number, once; when the writes answer every taken number is told `saved` once, and the told numbers are 0 to 7 950, each
+once. The case goes red with the content bound removed.
+
+**b. A page that only changes the values of keys it holds.** The coordinator asked for a full page whose values make the
+one-body limit cut the set, so a part stands queued. Within the page limit that page cannot be built: one page of content is
+at most about 570 000 bytes of body (above), so the cut answers one part. A wire case pins it: four shapes that fill the
+page to its limit or within 2 000 bytes of it (short keys and long keys of quote marks, values of quote marks and of
+backslashes), each seen at the largest revision a number keeps, cut into one part. So the control is built past the limit,
+to be a harder case than the helper allows: 1 000 keys whose values are the JSON text of 252 quote marks, the fewest that
+make one cut pass the body limit (the cut is 998 and 2), about twice the page limit in content (the server would answer it
+`page-full`; these cases' writes take every change). Every value changes on each of 60 flushes, alternating with backslashes
+of the same size, through two slow writes (the first answered before flush 20's tick, the second before flush 50's).
+- At the port: not one save refused, the bar hears nothing, a part stands queued while the second write is out (the
+  batches go 1, 998, 2, ...), and every number, 0 to 60 000, is told `saved` once.
+- At the wire: the same shape stepped through the pure functions as the port owner steps them, with a recount by `holdOf`
+  after every save and every tick. The running tallies equal the recount at every step, every verdict takes, a part stands
+  queued, and the most held is 1 002 entries and 511 020 content bytes, under the half bounds of 2 000 and 524 288.
+Both go red when `tickStep` cuts the pending set while parts are queued (wire 2, port 2), which is the step the arithmetic
+rests on.
+
+The stop rule, as the coordinator restated it: a page that only changes the values of keys it holds, inside the helper and
+its limits, refused by the keys bound or the content bound at all, or by the numbers bound before its horizon from a fresh
+mount. Not met: the values-only control is never refused.
+
+### The smaller items of round 3
+
+- The pull request body carries the content tally's edge and the two first-refusal timings, as the plan and this note do.
+- The seen map: its sentence was true of a console that is the page's only writer. The wire's comment, D-9466 and this note
+  now say what it holds, the keys this visit saw land and has not itself removed. No code change; the coordinator tickets
+  the bound.
+- The rotating-names case is retitled to what it asserts: it checks the keys bound number by number and the batches that
+  go out after the write answers, not every tally while the hold fills.
+- Round 1's sentence about the bar carries a pointer to round 2's correction.
+- The bar's first note in the other order: the worker's own rate limit refuses first, then the hold refuses by its bytes;
+  the bar hears `too-fast` once. Dropping the note branch's add to the first-note set reds it.
+- The one-message settle on the refuse-all path: a part of three entries (one standing for two numbers) refused whole, once
+  by a not-accepted answer and once by a results array of another length, settles as one `answers` message whose rows are
+  the part's in sent order, each with all its numbers. A `refuseAll` that posts one message a row reds both.
+- The comment on the port owner's note branch says what goes through the first-note set: `too-fast`, from either side,
+  and the worker's own words; `not-accepted` from a refused batch and the server's words after an answer reach the bar
+  each time.
+
+### Mutation rows added or changed in fix round 3
+
+Measured in the worktree on this round's code, each mutant alone and put back with the editing tool, the source then
+checked to differ from the commit in comments only. Baselines: wire 99, port 44 (the `tickStep`, note and `refuseAll` rows
+were measured before the within-limit wire case was added, at wire 98, and that case calls only the cut). Only the rows this round adds or changes; the rest stand as
+the second round measured them.
+
+| Mutation | Wire | Port |
+|---|---|---|
+| the content bound removed for a new key (changed) | 3 | 5 (the review's page, the other-order bar case, and the three earlier cases that fill the hold by bytes) |
+| `tickStep` cutting the pending set while parts are queued (new) | 2 (the queued part sent before the cut, and the values-only page) | 2 (the review's page, and the values-only page) |
+| the note branch's add to the first-note set dropped (new) | - | 1 (the other-order bar case) |
+| `refuseAll` posting one message a row (new) | - | 2 (both refuse-all cases) |
+
 ## Deviation numbers
 
 Issued for this wave: D-9462, D-9463 and D-9464, each defined once in the plan's "Deviations found", and D-9466 for its
-first review round, defined there too and corrected in the second (what each figure is and what a page meets at it, and
-the seen map's bound). None is unused.
+first review round, defined there too, corrected in the second (what each figure is and what a page meets at it, and
+the seen map's bound) and in the third (what the hold counts, what a page that only changes values and a page that
+rotates its keys each meet, the numbers horizon from a fresh mount, and what the seen map holds). None is unused.
