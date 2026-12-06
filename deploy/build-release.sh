@@ -16,8 +16,10 @@
 # (`npm ci --omit=dev` in the staged packages) and a one-line `bundle.json`, named
 # `ccrc-<version>-<platform>.tar.gz` with a `.sha256` beside it (no SHA256SUMS).
 # The modules are built ON the release machine with the Node `deploy/node-pin.conf`
-# pins: node-pty is N-API, so one build runs on any box with the same Node major
-# and N-API level (the wave-6 match), and the platform must be the machine's own.
+# pins: node-pty is N-API, so the build needs a box with the same Node major and
+# N-API level (the wave-6 match) and, on Linux, a glibc at or above the runner's
+# floor (the platforms the install supports all meet it; bundle.json carries no
+# libc field). The platform must be the machine's own.
 #
 # Two refusals, both BEFORE anything is written or built:
 #   - a dirty tree (`git status --porcelain` non-empty): a release is built
@@ -247,23 +249,48 @@ printf '{"sha":"%s","ref":"%s","builtAt":"%s","dirty":false,"version":"%s","ccdC
   "$VERSION" "$CCD_CAPS_JSON" > "$TOP/build.json"
 
 # ── Bundle mode only: the runtime modules, built here with the pinned Node ─
-# node-pty is N-API, so the binary built on this machine runs on any box with the
-# same Node major and N-API level (what bundle.json records, and what a box is
-# matched on); that is why the modules are built HERE and ride the tarball. The
+# The modules are built HERE and ride the tarball (what a box needs to run them is
+# in the header: the Node major and N-API level that bundle.json records). The
 # install runs in the STAGED packages, never the build checkout, so the tarball
 # holds exactly the production tree, and it is refused unless node-pty is there:
-# a green npm exit is a promise, the directory is the fact. `core` is reserved
-# for the Go core (null until it ships); no core/ directory is written.
+# a green npm exit is a promise, the directory is the fact.
+#
+# node-pty's `build/` is then PRUNED to what the module loads at run time. Its
+# `lib/utils.js` (`loadNativeModule`) tries `build/Release`, `build/Debug`, then
+# `prebuilds/<platform>-<arch>`, and `lib/unixTerminal.js` takes `spawn-helper`
+# from the same directory as the `pty.node` it loaded. So the only files it needs
+# under `build/` are `Release/pty.node` and, where a build makes one (macOS; the
+# darwin legs normally use the shipped `prebuilds/` and have no `build/` at all),
+# `Release/spawn-helper`. Everything else a node-gyp build leaves (`config.gypi`,
+# the Makefiles, `*.mk`, `obj.target/`, `.deps/`, the gyp tool scripts) records
+# paths of the build box (node-gyp cache, npm cache and config, the stage path) and
+# is never read by a running box; none of it rides the tarball.
+br_prune_pty_build() {   # <node-pty dir>
+  local b="$1/build"
+  [ -d "$b" ] || return 0
+  # From INSIDE build/, with relative keep-patterns: `-path` is a glob, so the
+  # stage path ($TMPDIR may hold `*`, `?` or `[`) must never be part of one. The
+  # subshell keeps the script's own cwd.
+  ( cd "$b" \
+    && find . -mindepth 1 \( -type f -o -type l \) \
+      ! -path ./Release/pty.node ! -path ./Release/spawn-helper -delete \
+    && find . -mindepth 1 -depth -type d -empty -delete )
+}
+
 if [ -n "$BUNDLE" ]; then
   for pkg in server agent; do
     ( cd "$TOP/$pkg" && npm ci --omit=dev --no-audit --no-fund )
     [ -d "$TOP/$pkg/node_modules/node-pty" ] \
       || die "no node-pty in $pkg/node_modules after npm ci --omit=dev — a bundle without it cannot run a session"
+    br_prune_pty_build "$TOP/$pkg/node_modules/node-pty"
   done
   BR_NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
   BR_NAPI="$(node -p 'process.versions.napi')"
   [[ "$BR_NODE_MAJOR" =~ ^[0-9]+$ && "$BR_NAPI" =~ ^[0-9]+$ ]] \
     || die "cannot read the building Node's major ('$BR_NODE_MAJOR') or N-API level ('$BR_NAPI') as integers"
+  # `core` is reserved for the Go core: null until it ships, and no core/ directory
+  # is written. The core's place in a bundle is `core/bin/<goos>-<goarch>/ccrc-core`
+  # (the plan index's global constraint); `"core"` then names it.
   printf '{"platform":"%s","node":"%s","abi":{"nodeMajor":%s,"napi":%s},"core":null}\n' \
     "$BUNDLE" "$BR_BUNDLE_NODE" "$BR_NODE_MAJOR" "$BR_NAPI" > "$TOP/bundle.json"
 fi
@@ -288,7 +315,51 @@ fi
 # one. Unquoted on use, so `shasum -a 256` splits into its two words.
 BR_SHA256=sha256sum
 [ "$(uname -s 2>/dev/null)" = Darwin ] && BR_SHA256="shasum -a 256"
-( cd "$TOP" && find . -type f | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.manifest-names"
+#
+# SYMLINKS ARE COVERED TOO (a bundle's `node_modules/.bin` holds them), two ways, and
+# both keep every MANIFEST line a plain `<sha256>  <path>` line, which is all
+# `sha256sum -c`, `shasum -a 256 -c` and release-main.sh's fingerprint read:
+#   - a link that resolves to a regular file gets an ordinary line (the digest
+#     tools follow it), so a missing link, or one that now points at other
+#     content, fails the box's `sha256sum -c MANIFEST`;
+#   - the link SET, each with its target, is written to `MANIFEST.links`
+#     (`<path> -> <target>`, C-sorted) BEFORE the MANIFEST, so the MANIFEST hashes
+#     it: a link retargeted to a file with the same bytes, or a link to a
+#     directory (which has no digest), is visible there. It is written only when
+#     the tree holds at least one link, so a tree with none (the platform-free
+#     tarball today) yields the same MANIFEST as before this file existed.
+#   - A link whose target is absolute, or climbs out of the tree, is REFUSED: the
+#     digest tools would follow it to a file of the build box and its MANIFEST
+#     line would carry that file's digest, which no box could verify. The test is
+#     lexical (the target joined to the link's directory, never leaving the root),
+#     so it also judges a dangling link.
+br_link_inside() {   # <link path below the tree root> <target> -> 0 iff the target stays inside the tree
+  case "$2" in /*) return 1 ;; esac
+  local IFS=/ depth=0 part dir=""
+  local -a parts
+  if [[ "$1" == */* ]]; then dir="${1%/*}"; fi   # the link's own directory, below the root
+  read -ra parts <<< "$dir/$2"
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ''|.) ;;
+      ..) depth=$((depth - 1)); [ "$depth" -ge 0 ] || return 1 ;;
+      *) depth=$((depth + 1)) ;;
+    esac
+  done
+  return 0
+}
+( cd "$TOP" && find . -type l | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.link-names"
+  if [ -s "$STAGE/.link-names" ]; then
+    while IFS= read -r lnk; do
+      br_link_inside "$lnk" "$(readlink "$lnk")" \
+        || die "the release tree holds a symlink that points outside it: $lnk -> $(readlink "$lnk") — its MANIFEST line would carry a build-box file's digest"
+      printf '%s -> %s\n' "$lnk" "$(readlink "$lnk")"
+    done < "$STAGE/.link-names" > "$STAGE/MANIFEST.links"
+    mv "$STAGE/MANIFEST.links" "$TOP/MANIFEST.links"
+  fi )
+( cd "$TOP" && { find . -type f
+    find . -type l | while IFS= read -r lnk; do if [ -f "$lnk" ]; then printf '%s\n' "$lnk"; fi; done
+  } | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.manifest-names"
   if [ -s "$STAGE/.manifest-names" ]; then
     # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
     tr '\n' '\0' < "$STAGE/.manifest-names" | xargs -0 $BR_SHA256

@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  mkdirSync, writeFileSync, existsSync, chmodSync, copyFileSync, readFileSync, readdirSync, statSync,
+  mkdirSync, writeFileSync, existsSync, chmodSync, copyFileSync, readFileSync, readdirSync, statSync, rmSync, symlinkSync,
 } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,9 +77,11 @@ const FIXTURE_FILES: Record<string, string> = {
   'ui/package-lock.json': '{ "name": "@ccrc/ui", "lockfileVersion": 3 }\n',
 };
 
-function fixtureRepo(home: string, opts: { tag?: string; pin?: string; files?: Record<string, string> } = {}): string {
+/** `pin: null` writes no `deploy/node-pin.conf` at all; `pinBody` writes that text verbatim in its place. */
+function fixtureRepo(home: string, opts: { tag?: string; pin?: string | null; pinBody?: string; files?: Record<string, string> } = {}): string {
   const root = join(home, 'repo');
-  const files = { ...FIXTURE_FILES, 'deploy/node-pin.conf': pinConf(opts.pin ?? NODE_VERSION), ...(opts.files ?? {}) };
+  const files: Record<string, string> = { ...FIXTURE_FILES, ...(opts.files ?? {}) };
+  if (opts.pin !== null) files['deploy/node-pin.conf'] = opts.pinBody ?? pinConf(opts.pin ?? NODE_VERSION);
   for (const [rel, body] of Object.entries(files)) {
     const dest = join(root, rel);
     mkdirSync(path.dirname(dest), { recursive: true });
@@ -94,8 +96,17 @@ function fixtureRepo(home: string, opts: { tag?: string; pin?: string; files?: R
   return root;
 }
 
-/** `npm` records its call and fabricates what a build leaves. `npm ci --omit=dev` in a package plants the node-pty marker,
- *  unless `$HOME/no-pty` exists (the refusal case). */
+/** The files a real node-gyp build of node-pty leaves under `build/` (the fake `npm ci` plants every one): only the two
+ *  node-pty loads at run time may ride a bundle, `Release/pty.node` and `Release/spawn-helper`. Paths relative to `build/`. */
+const PTY_BUILD_KEPT = ['Release/pty.node', 'Release/spawn-helper'];
+const PTY_BUILD_NOISE = [
+  'config.gypi', 'Makefile', 'binding.Makefile', 'pty.target.mk', 'gyp-mac-tool',
+  'Release/obj.target/pty/src/unix/pty.o', 'Release/.deps/Release/obj.target/pty/src/unix/pty.o.d',
+];
+
+/** `npm` records its call and fabricates what a build leaves. `npm ci --omit=dev` in a package plants the node-pty marker
+ *  and a node-gyp build tree (see `PTY_BUILD_*`), unless `$HOME/no-pty` exists (the refusal case); with `$HOME/with-links`
+ *  it also plants `node_modules/.bin` links: one to a file, one to a directory, one dangling. */
 function plantStubBin(home: string): string {
   const bin = join(home, 'bin');
   mkdirSync(bin, { recursive: true });
@@ -108,6 +119,23 @@ function plantStubBin(home: string): string {
     '    if [ ! -e "$HOME/no-pty" ]; then',
     '      mkdir -p node_modules/node-pty',
     '      echo \'{"name":"node-pty"}\' > node_modules/node-pty/package.json',
+    '      b=node_modules/node-pty/build',
+    '      mkdir -p "$b/Release/obj.target/pty/src/unix" "$b/Release/.deps/Release/obj.target/pty/src/unix" "$b/Release/obj.target/empty"',
+    `      for f in ${[...PTY_BUILD_KEPT, ...PTY_BUILD_NOISE].join(' ')}; do`,
+    '        echo "built by /home/builder with nodedir /home/builder/.cache/node-gyp" > "$b/$f"',
+    '      done',
+    '      ( cd "$b" && find . -type f | sort ) >> "$HOME/pty-planted"',
+    '    fi',
+    '    if [ -e "$HOME/escape-link" ]; then',
+    '      mkdir -p node_modules/.bin',
+    '      ln -s "$(cat "$HOME/escape-link")" node_modules/.bin/esc',
+    '    fi',
+    '    if [ -e "$HOME/with-links" ]; then',
+    '      mkdir -p node_modules/other/bin node_modules/.bin',
+    '      echo "#!/usr/bin/env node" > node_modules/other/bin/x.js',
+    '      ln -s ../other/bin/x.js node_modules/.bin/x',
+    '      ln -s ../other node_modules/.bin/dirlink',
+    '      ln -s ../other/bin/missing.js node_modules/.bin/dangling',
     '    fi',
     '    exit 0 ;;',
     'esac',
@@ -128,9 +156,21 @@ function plantStubBin(home: string): string {
 
 interface Result { code: number; stdout: string; stderr: string }
 
-function runRelease(root: string, home: string, args: string[] = []): Result {
+/** A `node` first on PATH that answers one `-p` expression with `answer` and runs the real Node for everything else. */
+function plantNodeWrapper(bin: string, expr: string, answer: string): void {
+  writeFileSync(join(bin, 'node'), [
+    '#!/bin/sh',
+    'case "$*" in',
+    `  *${expr}*) echo '${answer}' ;;`,
+    `  *) exec ${realPath('node')} "$@" ;;`,
+    'esac',
+  ].join('\n') + '\n', { mode: 0o755 });
+}
+
+function runRelease(root: string, home: string, args: string[] = [], pre?: (bin: string) => void, extraEnv: Record<string, string> = {}): Result {
   const bin = plantStubBin(home);
-  const env = { ...process.env, ...GIT_ENV, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}` };
+  pre?.(bin);
+  const env = { ...process.env, ...GIT_ENV, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}`, ...extraEnv };
   const r = spawnSync(BASH, [join(root, 'deploy', 'build-release.sh'), ...args], { env, cwd: root, encoding: 'utf8' });
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
@@ -238,7 +278,13 @@ describe('build-release.sh --bundle: the artifact', () => {
     const base = tarListing(join(plain, 'ccrc-v1.2.3.tar.gz'));
     const bundled = tarListing(join(b.out, b.name));
     const extra = bundled.filter((e) => !base.includes(e)).sort();
-    expect(extra).toEqual(['agent/node_modules/node-pty/package.json', 'bundle.json', 'server/node_modules/node-pty/package.json']);
+    // node-pty's package.json and the two build/ files it loads at run time, per package; nothing else from the build.
+    expect(extra).toEqual([
+      'bundle.json',
+      ...['agent', 'server'].flatMap((p) => [
+        ...PTY_BUILD_KEPT.map((k) => `${p}/node_modules/node-pty/build/${k}`), `${p}/node_modules/node-pty/package.json`,
+      ]),
+    ].sort());
     // Every platform-free entry is still there, except those whose bytes legitimately differ (MANIFEST, build.json are
     // present in both by name).
     expect(bundled.filter((e) => base.includes(e)).sort()).toEqual([...base].sort());
@@ -292,6 +338,180 @@ describe('build-release.sh --bundle: the artifact', () => {
     for (const l of omit) expect(l.startsWith(join(b.root, 'server')) || l.startsWith(join(b.root, 'agent'))).toBe(false);
     expect(omit.some((l) => /\/server ci /.test(l))).toBe(true);
     expect(omit.some((l) => /\/agent ci /.test(l))).toBe(true);
+  });
+});
+
+describe('build-release.sh --bundle: one row per pin and Node-measurement refusal', () => {
+  // Each row names the refusal's OWN words, so the guard's deletion is red even where a later check would also refuse.
+  const pinRows: Array<{ name: string; make: (home: string) => string; says: RegExp }> = [
+    { name: 'no pin file', make: (h) => fixtureRepo(h, { pin: null }), says: /no Node pin at .*node-pin\.conf/ },
+    {
+      name: 'no CCRC_NODE_VERSION line', make: (h) => fixtureRepo(h, { pinBody: '# only a comment\nCCRC_NODE_SHA256_linux_x64=x\n' }),
+      says: /must hold exactly one CCRC_NODE_VERSION line/,
+    },
+    {
+      name: 'two CCRC_NODE_VERSION lines', make: (h) => fixtureRepo(h, { pinBody: `CCRC_NODE_VERSION=${NODE_VERSION}\nCCRC_NODE_VERSION=${NODE_VERSION}\n` }),
+      says: /must hold exactly one CCRC_NODE_VERSION line/,
+    },
+    { name: 'a version that is not X.Y.Z (two parts)', make: (h) => fixtureRepo(h, { pin: '20.1' }), says: /CCRC_NODE_VERSION is not X\.Y\.Z: '20\.1'/ },
+    { name: 'a version with a v prefix', make: (h) => fixtureRepo(h, { pin: `v${NODE_VERSION}` }), says: /CCRC_NODE_VERSION is not X\.Y\.Z: 'v/ },
+    { name: 'an empty version', make: (h) => fixtureRepo(h, { pin: '' }), says: /CCRC_NODE_VERSION is not X\.Y\.Z: ''/ },
+  ];
+  for (const row of pinRows) {
+    it(`refuses ${row.name}, writing and building nothing`, () => {
+      const home = mkTmp('bundle-pin-row-');
+      const repo = row.make(home);
+      const out = join(home, 'out');
+      const r = runRelease(repo, home, ['--bundle', MACHINE, '--out', out]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(row.says);
+      expect(existsSync(out), 'the out dir was created before the refusal').toBe(false);
+      expect(existsSync(join(home, 'npm-argv')), 'npm ran before the refusal').toBe(false);
+    });
+  }
+
+  const measureRows: Array<{ name: string; expr: string; answer: string; says: RegExp }> = [
+    { name: 'a non-integer N-API level', expr: 'versions.napi', answer: 'notanumber', says: /N-API level \('notanumber'\) as integers/ },
+    { name: 'a non-integer Node major', expr: 'split', answer: 'x', says: /major \('x'\)/ },
+  ];
+  for (const row of measureRows) {
+    it(`refuses ${row.name}, writing no artifact`, () => {
+      const home = mkTmp('bundle-measure-row-');
+      const root = fixtureRepo(home);
+      const out = join(home, 'out');
+      const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out], (bin) => plantNodeWrapper(bin, row.expr, row.answer));
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(row.says);
+      expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+      expect(existsSync(join(out, 'ccrc-v1.2.3-' + MACHINE + '.tar.gz.sha256'))).toBe(false);
+    });
+  }
+});
+
+describe('build-release.sh --bundle: nothing of the build box rides the tarball', () => {
+  /** Every name a node-gyp build leaves that records the build box: a file or directory anywhere in the listing. */
+  const BUILD_BOX = /(^|\/)(config\.gypi|Makefile|binding\.Makefile|[^/]*\.mk|obj\.target|\.deps|gyp-[^/]*-tool)(\/|$)/;
+
+  it('keeps node-pty build/ to Release/pty.node and Release/spawn-helper, in both packages', () => {
+    const b = bundleBuild('bundle-prune-');
+    expect(b.r.code, b.r.stderr).toBe(0);
+    const raw = spawnSync(TAR, ['-tzf', join(b.out, b.name)], { encoding: 'utf8' });
+    expect(raw.status, raw.stderr).toBe(0);
+    const all = raw.stdout.split('\n').map((l) => l.replace(/^\.\//, '').replace(/\/$/, '')).filter((l) => l !== '' && l !== '.');
+    expect(all.filter((e) => BUILD_BOX.test(e)), 'a build-box file or directory is in the bundle').toEqual([]);
+    for (const pkg of ['server', 'agent']) {
+      const under = all.filter((e) => e.startsWith(`${pkg}/node_modules/node-pty/build`)).sort();
+      expect(under).toEqual([
+        `${pkg}/node_modules/node-pty/build`, `${pkg}/node_modules/node-pty/build/Release`,
+        ...PTY_BUILD_KEPT.map((k) => `${pkg}/node_modules/node-pty/build/${k}`),
+      ].sort());
+    }
+    // The fake npm really planted the noise before the prune, in both packages (it logs what it left).
+    const planted = readFileSync(join(b.home, 'pty-planted'), 'utf8').split('\n').filter((l) => l !== '');
+    for (const n of [...PTY_BUILD_KEPT, ...PTY_BUILD_NOISE]) expect(planted.filter((l) => l === `./${n}`), `${n} planted once per package`).toHaveLength(2);
+  });
+
+  it('keeps pty.node when the stage path holds glob characters (the keep-rules are literal)', () => {
+    const home = mkTmp('bundle-glob-');
+    const root = fixtureRepo(home);
+    const tmp = join(home, 't[x]*?');
+    mkdirSync(tmp);
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out], undefined, { TMPDIR: tmp });
+    expect(r.code, r.stderr).toBe(0);
+    const listing = tarListing(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`));
+    for (const pkg of ['server', 'agent']) {
+      for (const k of PTY_BUILD_KEPT) expect(listing, `${pkg} lost ${k}`).toContain(`${pkg}/node_modules/node-pty/build/${k}`);
+    }
+  });
+});
+
+describe('build-release.sh: MANIFEST covers the symlinks', () => {
+  function linkBuild(prefix: string): { home: string; dest: string } {
+    const home = mkTmp(prefix);
+    const root = fixtureRepo(home);
+    writeFileSync(join(home, 'with-links'), '');
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out]);
+    expect(r.code, r.stderr).toBe(0);
+    const dest = join(home, 'x');
+    extract(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`), dest);
+    return { home, dest };
+  }
+  const manifestLines = (dest: string): string[] => readFileSync(join(dest, 'MANIFEST'), 'utf8').split('\n').filter((l) => l !== '');
+
+  it('gives a link to a regular file an ordinary line, and records every link with its target in MANIFEST.links', () => {
+    const { dest } = linkBuild('bundle-links-');
+    const lines = manifestLines(dest);
+    for (const l of lines) expect(l, 'a MANIFEST line off the "<sha256>  <path>" shape').toMatch(/^[0-9a-f]{64} {2}\S.*$/);
+    const targetSha = sha256(join(dest, 'server/node_modules/other/bin/x.js'));
+    for (const pkg of ['server', 'agent']) {
+      expect(lines).toContain(`${targetSha}  ${pkg}/node_modules/.bin/x`);
+      // A link to a directory or to nothing has no digest: it is in MANIFEST.links only.
+      expect(lines.filter((l) => l.endsWith(`${pkg}/node_modules/.bin/dirlink`) || l.endsWith(`${pkg}/node_modules/.bin/dangling`))).toEqual([]);
+    }
+    const links = readFileSync(join(dest, 'MANIFEST.links'), 'utf8');
+    expect(links).toBe([
+      'agent/node_modules/.bin/dangling -> ../other/bin/missing.js',
+      'agent/node_modules/.bin/dirlink -> ../other',
+      'agent/node_modules/.bin/x -> ../other/bin/x.js',
+      'server/node_modules/.bin/dangling -> ../other/bin/missing.js',
+      'server/node_modules/.bin/dirlink -> ../other',
+      'server/node_modules/.bin/x -> ../other/bin/x.js',
+      '',
+    ].join('\n'));
+    // MANIFEST hashes the links file, so it cannot change unseen.
+    expect(lines).toContain(`${sha256(join(dest, 'MANIFEST.links'))}  MANIFEST.links`);
+  });
+
+  it('a box\'s sha256sum -c MANIFEST passes, and fails on a removed link, on one retargeted to other content', () => {
+    const { dest } = linkBuild('bundle-links-verify-');
+    const sum = realPath('sha256sum');
+    const check = (): number | null => spawnSync(sum, ['-c', 'MANIFEST'], { cwd: dest, encoding: 'utf8' }).status;
+    expect(check()).toBe(0);
+    const link = join(dest, 'server/node_modules/.bin/x');
+    rmSync(link);
+    expect(check(), 'a missing link passed').not.toBe(0);
+    writeFileSync(join(dest, 'server/node_modules/other/bin/y.js'), 'different content\n');
+    symlinkSync('../other/bin/y.js', link);
+    expect(check(), 'a link to other content passed').not.toBe(0);
+  });
+
+  // `node_modules/.bin` sits three directories below the tree root: three `..` land on the root, four leave the tree.
+  const escapes: Array<{ name: string; target: string; refused: boolean }> = [
+    { name: 'an absolute target', target: '/etc/hostname', refused: true },
+    { name: 'a target climbing out of the tree', target: '../../../../etc/hostname', refused: true },
+    { name: 'a target climbing exactly to the root (inside)', target: '../../../install.sh', refused: false },
+  ];
+  for (const e of escapes) {
+    it(`${e.refused ? 'refuses' : 'accepts'} a symlink with ${e.name}`, () => {
+      const home = mkTmp('bundle-link-escape-');
+      const root = fixtureRepo(home);
+      writeFileSync(join(home, 'escape-link'), e.target);
+      const out = join(home, 'out');
+      const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out]);
+      if (e.refused) {
+        expect(r.code).toBe(1);
+        expect(r.stderr).toContain(`agent/node_modules/.bin/esc -> ${e.target}`); // agent sorts first
+        expect(r.stderr).toContain('points outside');
+        expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+      } else {
+        expect(r.code, r.stderr).toBe(0);
+      }
+    });
+  }
+
+  it('a tree with no links has no MANIFEST.links, and the MANIFEST is exactly one sha256 line per file, C-sorted', () => {
+    const home = mkTmp('bundle-nolinks-');
+    const root = fixtureRepo(home);
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--out', out]);
+    expect(r.code, r.stderr).toBe(0);
+    const dest = join(home, 'x');
+    extract(join(out, 'ccrc-v1.2.3.tar.gz'), dest);
+    expect(existsSync(join(dest, 'MANIFEST.links'))).toBe(false);
+    const names = walkFiles(dest).filter((f) => f !== 'MANIFEST').sort();
+    expect(readFileSync(join(dest, 'MANIFEST'), 'utf8')).toBe(names.map((n) => `${sha256(join(dest, n))}  ${n}\n`).join(''));
   });
 });
 
