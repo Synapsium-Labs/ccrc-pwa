@@ -1851,8 +1851,10 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 # THE BOX'S NODE (effortless install wave 5): every Node, npm and npx call below names `"$CCRC_NODE"` or the
 # `PATH="${CCRC_NODE_PATH_PREFIX}$PATH"` form (server/test/node-callsites.test.ts holds them to it). The tree's own copy of
 # the resolver sets both; a tree without one (it cannot be read) keeps today's PATH node, and both names are always set.
+# PN_WHY names the missing library, so an install or prune that needs its helpers refuses by that name.
 { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
-  || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX; }
+  || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
+       PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
