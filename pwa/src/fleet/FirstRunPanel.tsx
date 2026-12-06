@@ -10,6 +10,7 @@ import { useFleetChrome } from './FleetChrome';
 import { useFleetFlows } from './FleetFlows';
 import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from './firstRunWords';
 import type { FirstRunStepId } from './firstRunWords';
+import './firstRun.css';
 
 export type FirstRunRead =
   | { kind: 'loading' }
