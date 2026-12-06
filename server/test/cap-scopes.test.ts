@@ -217,12 +217,42 @@ describe('the cap reads its three limits through the installed settings library 
     expect(r).toEqual(SILENT_ONE);
   });
 
-  it('K18 a value the slice\'s check refuses (a bare 24, which is bytes) keeps that key\'s built-in, and a line the reader cannot decide keeps its own', () => {
+  // K18, per key: the two guards of each read. The other two keys keep their sized values, so a guard that leaks into a neighbour
+  // shows too. A key the reader cannot decide is left unset in the script, and `set -u` ends the tick when the next line expands
+  // it, so its fallback is held by the silent rc 0 of the case (`err` empty), not only by the value.
+  const KEYS: [string, 'high' | 'max' | 'swap', string][] = [
+    ['CCRC_PANE_SCOPE_MEMORY_HIGH', 'high', DEFAULTS.high], ['CCRC_PANE_SCOPE_MEMORY_MAX', 'max', DEFAULTS.max], ['CCRC_PANE_SCOPE_SWAP_MAX', 'swap', DEFAULTS.swap],
+  ];
+  const sizedWith = (key: string, line: string): string => SIZED.split('\n').filter(Boolean).map((l) => (l.startsWith(`${key}=`) ? line : l)).join('\n') + '\n';
+  const expectedWith = (which: 'high' | 'max' | 'swap', builtin: string): string => setWith(unitName(1), setOf({ high: '1G', max: '2G', swap: '512M', [which]: builtin }));
+
+  it.each(KEYS)('K18 %s: a size the slice\'s check refuses (a bare 24, which is bytes) keeps that key\'s built-in and no other', (key, which, builtin) => {
     installLibrary();
-    plant('sized.env', 'CCRC_PANE_SCOPE_MEMORY_HIGH=1G\nCCRC_PANE_SCOPE_SWAP_MAX=512M\nexport CCRC_PANE_SCOPE_SWAP_MAX=1G\n');
-    plant('ccrc.env', 'CCRC_PANE_SCOPE_MEMORY_MAX=24\n');
+    plant('sized.env', SIZED);
+    plant('ccrc.env', `${key}=24\n`);
     const { set: s, r } = tick();
-    expect(s).toBe(setWith(unitName(1), setOf({ high: '1G', max: '12G', swap: '2G' })));
+    expect(s).toBe(expectedWith(which, builtin));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it.each(KEYS)('K18 %s: a line the reader cannot decide keeps that key\'s built-in and no other, and the tick stays silent', (key, which, builtin) => {
+    installLibrary();
+    plant('sized.env', sizedWith(key, `export ${key}=1G`));
+    const { set: s, r } = tick();
+    expect(s).toBe(expectedWith(which, builtin));
+    expect(r).toEqual(SILENT_ONE);
+  });
+
+  it('K18 a library from before this change (no _slice_limit_ok) is no library: the built-in values, silent, rc 0, and the sized file is not read', () => {
+    fs.mkdirSync(path.dirname(LIB_DEST()), { recursive: true });
+    const text = fs.readFileSync(path.join(REPO, 'ccd', 'lib', 'ccrc-settings.sh'), 'utf8');
+    const old = text.replace(/^_slice_limit_ok\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m, '');
+    expect(old, 'the copy no longer defines _slice_limit_ok (and still defines _ccrc_knob)').not.toContain('_slice_limit_ok() {');
+    expect(old).toContain('_ccrc_knob() {');
+    fs.writeFileSync(LIB_DEST(), old);
+    plant('sized.env', SIZED);
+    const { set: s, r } = tick();
+    expect(s).toBe(setWith(unitName(1), SET));
     expect(r).toEqual(SILENT_ONE);
   });
 
