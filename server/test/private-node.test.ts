@@ -115,6 +115,31 @@ describe('_pn_fetch', () => {
     expect(existsSync(path.join(f.root, VER))).toBe(false);
     expect(leftovers(f.root).filter((e) => e.includes('.partial.'))).toEqual([]);
   });
+
+  it('refuses by name when the tarball cannot be hashed, never with an empty digest, and places nothing', () => {
+    const f = fixture();
+    const r = run(`_pn_sha256() { return 1; }; _pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^private node: refused: .* could not be hashed/);
+    expect(r.stderr).not.toMatch(/sha256 ,/);
+    expect(existsSync(path.join(f.root, VER))).toBe(false);
+    expect(leftovers(f.root).filter((e) => e.includes('.partial.'))).toEqual([]);
+  });
+});
+
+describe('_pn_semver and _pn_vercmp need no outside tool (the resolver runs them on a box whose PATH may be broken)', () => {
+  it('answer with an empty PATH', () => {
+    const r = run([
+      'PATH=/nonexistent',
+      'for v in 22.1.3 0.0.0 22.1 22.1.3.4 a.b.c 22..1 .22.1 22.1. ""; do _pn_semver "$v" && echo "yes $v" || echo "no $v"; done',
+      '_pn_vercmp 22.10.0 22.9.9; _pn_vercmp 1.2.3 1.2.3; _pn_vercmp 01.2.3 1.10.0; _pn_vercmp 22.1.3 22.1.4',
+    ].join('\n'));
+    expect(r.stderr).toBe('');
+    expect(r.stdout.trim().split('\n')).toEqual([
+      'yes 22.1.3', 'yes 0.0.0', 'no 22.1', 'no 22.1.3.4', 'no a.b.c', 'no 22..1', 'no .22.1', 'no 22.1.', 'no ',
+      'gt', 'eq', 'lt', 'lt',
+    ]);
+  });
 });
 
 describe('_pn_target', () => {
@@ -538,7 +563,7 @@ describe('_pn_preflight', () => {
     expect(existsSync(`${bin}/node`)).toBe(true);
   });
   it('does nothing when INST_PRIVATE_NODE is no or unset', () => {
-    for (const env of [{ INST_PRIVATE_NODE: 'no' }, {}]) {
+    for (const env of [{ INST_PRIVATE_NODE: 'no' }, {}] as Record<string, string>[]) {
       const s = setup();
       const r = run(`_pn_preflight "${s.dest}"${show}`, { ...s.f.env, ...env, CCRC_NODE: '/nonexistent/node' });
       expect(r.stdout).toBe('/nonexistent/node|||rc=0');

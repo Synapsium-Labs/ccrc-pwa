@@ -45,25 +45,24 @@ _pn_pin() {
   grep "^${k}=" "$f" | sed -e "s/^${k}=//"
 }
 
-# _pn_semver <v>: rc 0 when <v> is exactly X.Y.Z of digits.
+# _pn_semver <v>: rc 0 when <v> is exactly X.Y.Z of digits. Shell only, no outside tool: the resolver calls it, and
+# doctor runs the resolver on a box whose PATH may be the broken thing.
 _pn_semver() {
   case "${1:-}" in
     *[!0-9.]* | '' | .* | *. | *..*) return 1 ;;
   esac
-  local dots
-  dots=$(printf '%s' "$1" | tr -cd '.' | wc -c)
-  [ "$(printf '%s' "$dots" | tr -d ' ')" = 2 ]
+  [ "${1//[0-9]/}" = .. ]
 }
 
-# _pn_vercmp <a> <b>: lt, eq or gt, numerically per field. rc 1 on a malformed version.
+# _pn_vercmp <a> <b>: lt, eq or gt, numerically per field. rc 1 on a malformed version. Shell only, as _pn_semver.
 _pn_vercmp() {
   _pn_semver "${1:-}" && _pn_semver "${2:-}" || return 1
-  local a="$1" b="$2" i x y
+  local a="$1." b="$2." i x y
   for i in 1 2 3; do
-    x=$(printf '%s' "$a" | cut -d. -f"$i")
-    y=$(printf '%s' "$b" | cut -d. -f"$i")
-    x=$((10#$x))
-    y=$((10#$y))
+    x=$((10#${a%%.*}))
+    y=$((10#${b%%.*}))
+    a=${a#*.}
+    b=${b#*.}
     if [ "$x" -lt "$y" ]; then printf '%s\n' lt; return 0; fi
     if [ "$x" -gt "$y" ]; then printf '%s\n' gt; return 0; fi
   done
@@ -122,7 +121,12 @@ _pn_fetch() {
     echo "private node: refused: node-v$v-$nplat.tar.gz could not be downloaded; nothing was placed" >&2
     return 1
   fi
-  got=$(_pn_sha256 "$part/node.tar.gz")
+  got=$(_pn_sha256 "$part/node.tar.gz" 2>/dev/null) || got=
+  if [ -z "$got" ]; then
+    rm -rf "$part"
+    echo "private node: refused: node-v$v-$nplat.tar.gz could not be hashed (sha256sum or shasum failed); nothing was placed" >&2
+    return 1
+  fi
   if [ "$got" != "$want" ]; then
     rm -rf "$part"
     echo "private node: refused: node-v$v-$nplat.tar.gz has sha256 $got, the pin names $want; nothing was placed" >&2
