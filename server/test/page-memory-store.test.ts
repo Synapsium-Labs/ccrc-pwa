@@ -232,6 +232,62 @@ describe('the reads', () => {
     expect(readPage(db, page())!.recentBatches.map((r) => r.codes)).toEqual(['s', 's']);
   });
 
+  // Review 5105's F1: the first build had no batch cap, so its row can keep an answer of more results than a batch may hold.
+  // Written back as letters it would be over the column's bound, and every later read of the page would throw. It is dropped.
+  it('a first-build row keeping an answer of one result past the cap: one more write, and the page still reads', () => {
+    const { db } = fresh();
+    apply(db, page(), setting('k', '1', 1), 's', 10);
+    const over = { id: 'c'.repeat(32), answer: { ok: true, revision: 1, prev: 0, results: Array(PAGE_MEMORY_MAX_CHANGES + 1).fill({ key: 'old-key-text', ok: true, rev: 1 }) } };
+    const small = { id: 'e'.repeat(32), answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'old-key-text', ok: true, rev: 1 }] } };
+    db.prepare('UPDATE docs_page_memory_pages SET recentBatches = ?').run(JSON.stringify([over, small]));
+    const row = readPage(db, page())!;
+    expect(row.recentBatches).toStrictEqual([{ id: 'e'.repeat(32), digest: null, revision: 1, prev: 0, codes: 's' }]);
+    const next: PageMemoryBatch = { id: 'd'.repeat(32), epoch: 0, place: { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' }, changes: [{ key: 'j', value: '2', seenRev: 0 }] };
+    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomLeft(db, page()), () => false);
+    if (v.kind === 'reused') throw new Error('reused');
+    applyBatch(db, page(), next, v, 's', 11);
+    const after = readPage(db, page())!;
+    expect(after.recentBatches.map((r) => r.id)).toEqual(['e'.repeat(32), 'd'.repeat(32)]);
+    expect(after.revision).toBe(2);
+    const text = (db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get() as { recentBatches: string }).recentBatches;
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(PAGE_MEMORY_MAX_KEPT_BYTES);
+    expect(text).not.toContain('old-key-text');
+  });
+
+  // Review 5105's F2: a batch refused for its epoch is not recorded, so the same stale send, repeated, changes nothing about
+  // the page, and the same id with the same changes then sent at the page's epoch is a fresh batch that lands.
+  it('one stale batch sent three times leaves the kept list as it was; the same send at the current epoch lands', () => {
+    const { db } = fresh();
+    const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
+    const decideAndApply = (b: PageMemoryBatch): AppliedVerdict => {
+      const v = verdictOfBatch(':default', readPage(db, page()), readStored(db, page()), b, roomLeft(db, page()), () => false);
+      if (v.kind === 'reused') throw new Error('reused');
+      applyBatch(db, page(), b, v, 's', 20);
+      return v;
+    };
+    for (let n = 1; n <= 3; n += 1) {
+      decideAndApply({ id: n.toString(16).padStart(32, '0'), epoch: 0, place: PLACE, changes: [{ key: `k${n}`, value: String(n), seenRev: 0 }] });
+    }
+    clearPages(db, { scope: 'project-a' });
+    for (let n = 4; n <= 5; n += 1) {
+      decideAndApply({ id: n.toString(16).padStart(32, '0'), epoch: 1, place: PLACE, changes: [{ key: `k${n}`, value: String(n), seenRev: 0 }] });
+    }
+    const pageRow = (): unknown => db.prepare('SELECT * FROM docs_page_memory_pages').get();
+    const before = pageRow();
+    // Revision 6 now: three batches, the clear, two more; `k4` was written at 5.
+    const stale: PageMemoryBatch = { id: 'f'.repeat(32), epoch: 0, place: PLACE, changes: [{ key: 'a', value: '1', seenRev: 0 }, { key: 'k4', seenRev: 5 }] };
+    for (let i = 0; i < 3; i += 1) {
+      const v = decideAndApply(stale);
+      expect(v.answer.results).toStrictEqual([{ key: 'a', ok: false, why: 'cleared-elsewhere' }, { key: 'k4', ok: false, why: 'cleared-elsewhere' }]);
+      expect(pageRow()).toStrictEqual(before);
+    }
+    const now = decideAndApply({ ...stale, epoch: 1 });
+    expect(now.kind).toBe('apply');
+    expect(now.answer).toStrictEqual({ ok: true, revision: 7, prev: 6, results: [{ key: 'a', ok: true, rev: 7 }, { key: 'k4', ok: true, rev: 0 }] });
+    expect(readValues(db, page()).map((r) => r.key)).toEqual(['a', 'k5']);
+    expect(readPage(db, page())!.recentBatches.map((r) => r.id.slice(-1))).toEqual(['4', '5', 'f']);
+  });
+
   it('listPages answers every page row, ordered by scope, view, section, path, with no value or key', () => {
     const { db } = fresh();
     apply(db,page({ scope: 'project-b' }), setting('k', '1', 1), 's', 10);
@@ -361,15 +417,19 @@ describe('a key that looks secret is never stored, whichever step refused it (br
   const everything = (db: DatabaseSync): string => JSON.stringify([
     db.prepare('SELECT * FROM docs_page_memory_pages').all(), db.prepare('SELECT * FROM docs_page_memory').all(),
   ]);
-  /** The store holds no text of the key, the batch's kept answer has the keyless letter at `at`, and a retry of the batch is
-   *  answered with the keyless row there (rebuilt from the kept answer; or, for a batch of another epoch, refused at step 1
-   *  again, which comes before the retried rule). */
+  /** The store holds no text of the key, the batch's kept answer has the keyless letter at `at` (a batch of another epoch is
+   *  not kept at all, review 5105's F2), and a retry of the batch is answered with the keyless row there (rebuilt from the
+   *  kept answer; or, for a batch of another epoch, refused at step 1 again). */
   function expectNoKeyStored(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, at: number): void {
     expect(everything(db)).not.toContain(SECRET);
     const row = readPage(db, key)!;
     const recorded = row.recentBatches.find((r) => r.id === batch.id);
-    expect(recorded, 'the batch was not recorded').toBeDefined();
-    expect(recorded!.codes[at]).toBe('k');
+    if (batch.epoch === row.epoch) {
+      expect(recorded, 'the batch was not recorded').toBeDefined();
+      expect(recorded!.codes[at]).toBe('k');
+    } else {
+      expect(recorded, 'a batch of another epoch was recorded').toBeUndefined();
+    }
     const again = verdictOfBatch(key.view, row, readStored(db, key), batch, roomLeft(db, key), looksSecret);
     expect(again.kind).toBe(batch.epoch === row.epoch ? 'retried' : 'apply');
     const result = again.kind === 'reused' ? null : again.answer.results[at]!;
