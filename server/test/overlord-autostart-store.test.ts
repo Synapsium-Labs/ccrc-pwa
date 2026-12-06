@@ -86,8 +86,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec('DROP TABLE adaptive_cap_state');
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 163 (161 is the failed item's column,
-    // auto-start PR 3, dropped above with the counts; 162 and 163 are undone above).
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 164 (161 is the failed item's column,
+    // auto-start PR 3, dropped above with the counts; 162 and 163 are undone above; 164's indexes stay, `IF NOT EXISTS`).
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
