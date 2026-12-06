@@ -114,7 +114,7 @@ function ccdStub(fail = false, delayS = 0): string {
   fs.mkdirSync(stubDir(), { recursive: true });
   const f = path.join(stubDir(), fail ? 'ccd-fail' : delayS ? 'ccd-slow' : 'ccd-real');
   fs.writeFileSync(f, fail ? '#!/bin/sh\nexit 1\n'
-    : `#!/bin/bash\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\n[ "$verb" = path-users ] || exit 2\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
+    : `#!/bin/bash\n[ "$1" = path-users ] || exit 2\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\n[ "$verb" = path-users ] || exit 2\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
   return f;
 }
 
