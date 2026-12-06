@@ -171,7 +171,9 @@ describe("clause 1: no Docs file reads a draft's state (M4.T7, base form)", () =
 //   `import x = require('x')`) have these homes, exactly: `/host` in `docs/reader/bridge.ts`; `/render` in
 //   `lib/readerRenderJob.ts`; `/assets/…?raw` in `docs/reader/assets.ts`; `/frame` under `docs/reader/`; the bare
 //   package, `/enhance`, `/highlight`, `/conformance` and every other subpath nowhere.
-//   In `pwa/src/docs`: no `postMessage` call, no `MessageChannel` identifier, no `onmessage` member, no JSX `iframe`
+//   In `pwa/src/docs`: no `postMessage` call, no `MessageChannel` identifier, no `onmessage` member (except the memory
+//   port's two files, `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts`, by exact path, for those three
+//   arms only: the interactive pages plan's M2a.2, D-9370), no JSX `iframe`
 //   element or string holding `<iframe`, no `srcdoc` (any case) identifier, property name, JSX attribute or string, no
 //   `default-src 'none'` string (any case); except Export's two allowances, by exact path (A2b, M8.10): the `iframe`
 //   and `srcDoc` forms in `docs/export/buildExport.tsx`, and `default-src 'none'` in `docs/export/policy.ts`, the mockup
@@ -246,6 +248,10 @@ const LIBRARY_HOMES: ReadonlyArray<readonly [(sub: string) => boolean, (file: st
 const inMessageScope = (file: string): boolean => file.startsWith('src/');
 /** The only files that may assign `window.onmessage` / `self.onmessage`: the parse workers' own entries. */
 const MESSAGE_ASSIGN_HOMES: readonly string[] = ['src/lib/markdownWorker.ts', 'src/lib/markdownHighlightWorker.ts'];
+/** The memory port's two files (interactive pages plan M2a.2, D-9370): the only files of `pwa/src/docs` that may call
+ *  `postMessage`, name `MessageChannel` or touch an `onmessage` member, by exact path, never a folder or a prefix. The port
+ *  owner makes the channel and hands its end to the page's frame; the worker stands on the other end. */
+const MEMORY_PORT_HOMES: readonly string[] = ['src/docs/mockup/memoryPort.ts', 'src/docs/mockup/memoryPortWorker.ts'];
 /** The only file with a value import of the render job: the worker entry (M8.21). */
 const renderJobValueHome = (file: string): boolean => file === 'src/lib/markdownWorker.ts';
 
@@ -346,10 +352,10 @@ function scanReaderFile(source: string, file: string): { hits: ReaderHit[]; uses
     if (inDocs) {
       if (ts.isCallExpression(n)) {
         const callee = unwrap(n.expression);
-        if ((ts.isIdentifier(callee) && callee.text === 'postMessage') || memberName(callee) === 'postMessage') hit(n, 'docs:postMessage');
+        if (((ts.isIdentifier(callee) && callee.text === 'postMessage') || memberName(callee) === 'postMessage') && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:postMessage');
       }
-      if (ts.isIdentifier(n) && n.text === 'MessageChannel') hit(n, 'docs:MessageChannel');
-      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && memberName(n) === 'onmessage') hit(n, 'docs:onmessage');
+      if (ts.isIdentifier(n) && n.text === 'MessageChannel' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:MessageChannel');
+      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && memberName(n) === 'onmessage' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:onmessage');
       if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && n.tagName.text === 'iframe'
         && !exportAllows('iframe', file)) hit(n, 'docs:iframe');
       // `srcdoc` in any case as a name: a JSX attribute, a member (`el.srcdoc =`), a property (`{ srcDoc: x }`).
@@ -660,6 +666,25 @@ describe('clause W8a: the reader library has its homes (M8.10 amended, M8.21)', 
   it('M8.10 planted: an onmessage member in DocsLeaf is red', () => {
     expect(planted(LEAF, '\nexport const planted = (x: { onmessage: unknown }, f: () => void) => { x.onmessage = f; };\n'))
       .toEqual([`${LEAF} docs:onmessage`]);
+  });
+
+  // The memory port's two files (interactive pages plan M2a.2, D-9370): the three message arms allow exactly these two paths.
+  it('the two port files: a channel, a postMessage call and an onmessage assignment pass in them, and are one hit per arm in any other file', () => {
+    const lines = '\nexport const plantedChannel = () => new MessageChannel();\n'
+      + "export const plantedPost = (w: { postMessage(m: string): void }) => { w.postMessage('x'); };\n"
+      + 'export const plantedAssign = (x: { onmessage: unknown }, f: () => void) => { x.onmessage = f; };\n';
+    // The real tree has the two files and no `docs:` hit anywhere.
+    const real = readerScan(PWA);
+    expect(real.files).toEqual(expect.arrayContaining([...MEMORY_PORT_HOMES]));
+    expect(names(real.hits, 'docs:')).toEqual([]);
+    // Planted copies of the three forms in each of the two files still give no hit.
+    const home = treeCopy();
+    for (const rel of MEMORY_PORT_HOMES) plant(home, rel, lines);
+    expect(names(readerScan(home).hits, '')).toEqual([]);
+    // Anywhere else is red, one hit per arm: the mockup frame, the mockup loader and a new sibling of the port files.
+    for (const rel of ['src/docs/MockupFrame.tsx', 'src/docs/mockup/load.ts', 'src/docs/mockup/memoryPortSibling.ts']) {
+      expect(planted(rel, lines), rel).toEqual([`${rel} docs:MessageChannel`, `${rel} docs:postMessage`, `${rel} docs:onmessage`]);
+    }
   });
 
   it('M8.10 planted: a srcdoc string in DocsLeaf is red', () => {
