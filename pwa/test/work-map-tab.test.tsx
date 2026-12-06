@@ -5,7 +5,7 @@
 // panel's tests and in `work-tree.test.ts`'s `progressOf`). The tab takes the read as a prop and draws it: it reads no store and no
 // route, and decides nothing. Neutral names only (`prog-a`, `Epic A`): the repository is public. Time is faked at Date alone, so no
 // query or event here waits on a timer; the fold memory is cleared before each case.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -184,7 +184,7 @@ describe('the plan states of spec 5.1', () => {
     expect(seen).toEqual({ done: 1, total: 4 });
   });
 
-  it('the goals slot is handed null while no view is held, and the documents slot is drawn empty below it', () => {
+  it('the goals slot is handed null while no view is held, and without a panel the documents slot below it is hidden and takes no height', () => {
     let seen: unknown = 'not called';
     const { container } = render(
       <WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null} read={{ state: 'absent' }}
@@ -192,9 +192,32 @@ describe('the plan states of spec 5.1', () => {
     );
     expect(seen).toBeNull();
     const slot = container.querySelector('[data-slot="programme-documents"]') as HTMLElement;
-    expect(slot.textContent).toBe('');
     expect(screen.getByTestId('goals').compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Hidden and empty: the `hidden` attribute, no child, and the engine's `display: none`, so no box and no height.
+    expect(slot.hidden, 'the documents slot without a panel is hidden').toBe(true);
+    expect(slot.childElementCount, 'the documents slot without a panel holds nothing').toBe(0);
+    expect(slot.textContent).toBe('');
+    expect(getComputedStyle(slot).display, 'the hidden documents slot draws no box').toBe('none');
+    // And no stylesheet sets the slot's display, which in a real engine would beat the `hidden` attribute and give it a height.
+    const sheets = (dir: string): string[] => readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.css')).map((f) => path.join(dir, f));
+    const naming = [...sheets(path.join(__dirname, '../src')), ...sheets(path.join(__dirname, '../../ui/src'))]
+      .flatMap((f) => [...stripComments(readFileSync(f, 'utf8')).matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+        .filter(([, sel, body]) => /pw-docs-slot|programme-documents/.test(sel!) && /(^|;|\s)display\s*:/.test(body!))
+        .map(([, sel]) => `${path.basename(f)}: ${sel!.trim()}`));
+    expect(naming, 'a stylesheet sets the documents slot\'s display').toEqual([]);
     expect(screen.getByText('The work map needs a newer server.')).toBeTruthy();
+  });
+
+  it('with a panel the documents slot is shown and holds it, under the goals', () => {
+    const { container } = render(
+      <WorkMapTab slug="prog-a" runs={NO_RUNS} runHref={runHref} itemHref={itemHref} epicHref={() => null} read={{ state: 'absent' }}
+        goals={() => <p data-testid="goals">goals</p>} documents={<p data-testid="documents">documents</p>} />,
+    );
+    const slot = container.querySelector('[data-slot="programme-documents"]') as HTMLElement;
+    expect(slot.hidden).toBe(false);
+    expect(within(slot).getByTestId('documents')).toBeTruthy();
+    expect(screen.getByTestId('goals').compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('the goals slot is told where the definition of done comes from: still reading, an older server, a failed read, a plan with no list, or the plan\'s list (review 4952 F2)', () => {

@@ -442,6 +442,10 @@ const CONTROLS: Record<string, string> = {
     'VARIANT buttonVariants. The Runs & claims tab\'s claim rows (desktop polish wave 235): the claim\'s run and its holder\'s '
     + 'session: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. Anchors, not buttons, because '
     + 'they navigate; each stands alone in its row, so neither is an in-sentence TextLink.',
+  'ledgers/ProgrammeDocsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Work map\'s documents panel (desktop polish wave 239): each key document\'s title and See all '
+    + 'open the Docs reader: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. Anchors, not '
+    + 'buttons, because they navigate; each stands alone in its row, so none is an in-sentence TextLink.',
   'screens/RunDetailScreen.tsx <a> (computed)':
     'VARIANT buttonVariants. The run page\'s stand-alone links (the runs rebuild, D-8072): "Back to Runs" under "There is '
     + 'no run N.", and the controls "Open the session" and "Open the coordinator": `GHOST_ANCHOR`, the ghost button on an '
