@@ -11,7 +11,8 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
 - **The decider.** `shared/sizing.mjs` (L0, imports nothing) and `shared/sizing.d.mts`: `SIZED_KEYS`, `deriveSizing` and
   `sizedEnvText`, to the plan's formulas. `deploy/sizing-op.mjs derive [--json]` measures the machine (`os.totalmem()`,
   `os.cpus().length`, `SwapTotal` from `/proc/meminfo`, 0 on darwin) and prints the derived file, or the `Sizing`
-  object with `--json`; `write <path>` writes it through a temp file and a rename. Both exit 3 when the machine cannot be
+  object with `--json`; `write <path>` writes it through a temp file beside the target (created exclusively, under a name with random hex,
+  fsynced), then a rename, and removes the temp file when the write fails. Both exit 3 when the machine cannot be
   measured, and 2 on a usage error. `server/test/sizing-decider.test.ts` holds the plan's six table rows, the boundary block and
   a purity scan.
 - **The `sized` layer.** `_ccrc_knob` reads `~/.ccrc/sized.env` (`CCRC_SIZED_FILE`) for a key in `SIZED_KEYS` that neither the
@@ -44,9 +45,24 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
    - `SKIP sizing: a setting could not be read, which the box-settings check reports: <keys>`, when a sized key is refused by
      `ccrc.env` itself (not by `sized.env`). That refusal already has its WARN and remedy in the box-settings check; a second
      WARN here would report one fault twice.
-2. **Below 3 GiB the memory keys are not derived.** The formulas give `mem − reserve < 1` there (a 2 GiB machine reserves 2 GiB),
-   which no slice limit can be. The decider answers the five memory keys `null` with a term that says the machine is too small,
-   so the built-in values stay; the counts are still derived. Every supported platform is above this.
+2. **The memory keys are never sized in the dangerous direction** (fix round 1, the coordinator's call 3753, which the
+   coordinator carries into spec §2.6 and the wave file's table). The review measured the plan's formulas on the sizes
+   machines report, which are below nominal, and found small limits that a first install applies at once: 3.82 GiB gave
+   pane high and pane max both 1G, so no throttle band before the kill, and every box under 96 GiB got pane limits below
+   the built-ins. A pane at its MemoryMax is OOM-killed inside its scope, so too small is the dangerous direction. Four
+   rules now apply, all in `shared/sizing.mjs`:
+   - Memory and swap are measured in MiB and rounded to the nearest GiB (`wholeGiB`), so a VM reporting 3.82 GiB is the
+     4 GiB row, and a "2 GiB" swap file a few kB short is 2.
+   - The three pane keys are never sized below the built-in defaults (8G, 12G, 2G, exported as `PANE_BUILT_INS` and
+     pinned equal to `ccd/ccrc`'s defaults, because an L0 file cannot read the bash table). Where the formula gives less,
+     the key is not written to `sized.env`, and the built-in applies.
+   - A session slice under 3G, one run's budget, is not written, nor is its swap (a quarter of the slice).
+   - Pane high is always below pane max, comparing the effective values. A sweep over every whole GiB from 1 to 1024
+     and the reported sizes pins this, together with the other three rules.
+
+   So a 4 GiB machine sizes only the counts, a 16 GiB one sizes the slice (14G, swap 3G), 64 GiB adds pane swap 2G, and
+   from 96 GiB the pane keys are 8G, 12G and 2G. `server/test/sizing-decider.test.ts` holds the plan's nominal rows with
+   these results, and rows for the reported sizes 3.82, 7.75, 15.6 and 31.3 GiB.
 3. **A key pinned in `ccrc.env` is never a `would change:` line.** `sizing apply` writes `sized.env`, which `ccrc.env` beats, so
    applying would not change that key's effective value; doctor's count and notes say what would change on the box.
 4. **`ccd-cap-scopes` keeps capping without the library.** With the installed settings library absent or unreadable, or a key
@@ -64,13 +80,32 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
 8. **Files beyond the wave file's list, each forced by the new keys:** `README.md`'s settings paragraph, doctor's sweeps list,
    the count pins in `ccrc-settings-verb`, `graph-knobs`, `testbox-knobs` and the console card test, the eighteen box-settings
    corpus fixtures (regenerated), the single-definition census of the record and stamp paths, and the install and doctor
-   fixture trees, which now carry the op.
-9. **The op counts `os.cpus()`, not `os.availableParallelism()`** (no deviation number was issued for it; the coordinator
-   decides whether it takes one). The plan's Interfaces line
+   fixture trees, which now carry the op. `server/test/census-w5/paneScopes.test.ts`, which the wave file lists, needed no
+   edit: its pins match the `set-property` sites and their fixtures, and nothing in this wave changed them.
+9. **The op counts `os.cpus()`, not `os.availableParallelism()`.** It takes no deviation number: the coordinator's call
+   3743 is the record. The plan's Interfaces line
    names `os.availableParallelism()`, which a cgroup CPU quota limits (on the large box it answered 14 of 16 inside the session
    slice, so the counts came out 1/3/3/4 instead of 2/4/4/5). So the op counts `os.cpus().length`, falling back to
    `os.availableParallelism()` only when that list is empty, so the large box keeps its counts and the values do not depend on
-   which slice the op runs in. `server/test/sizing-decider.test.ts` pins where the count comes from.
+   which slice the op runs in. The op exports `coresOf`, and `server/test/sizing-decider.test.ts` drives it with stubs, so
+   a mutant to `min(cpus, availableParallelism())` goes red. In a container with a CPU or memory quota, `os.cpus()` and
+   `os.totalmem()` read the host's values, so the counts and limits would be the host's; containers are not a listed
+   platform, and that is a note for wave 3.
+
+## Temporary wording until wave 3
+
+This is not a deviation. The plan's step 8 has doctor name `sizing apply`, and the build first had install name it too.
+That verb comes with wave 3, so until then no printed line names a verb or a step that does not work today (the
+coordinator's call 3754):
+- Doctor's not-sized line says the box uses the built-in limits. Its `would change:` notes name the keys and values, with
+  no verb.
+- The remedy of the `sized.env unreadable` WARN is to move the file aside, which returns the box to the built-in limits.
+- Install's line for a box that was never sized says what happened (none was written, and the box keeps the built-in
+  limits). The degraded first-install line says what happened and offers no remedy: running install again does not size
+  a box whose first install could not.
+
+Wave 3's brief restores the plan's words with its verb. It also carries the real remedy for a degraded first install,
+and the case of a checkout cloned to `~/ccrc` itself, which is never a first install.
 
 ## Measured
 

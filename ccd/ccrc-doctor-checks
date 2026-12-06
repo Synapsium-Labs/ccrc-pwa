@@ -13090,16 +13090,18 @@ _check_second-names() {
 
 # `sizing` (effortless install wave 2, spec §2.6): the nine settings Overlord derives from the machine (`SIZED_KEYS`, which
 # `shared/sizing.mjs` decides and `deploy/sizing-op.mjs` measures), each with the value this box reads, where it comes from
-# and why, and, on a box that is not sized, what `sizing apply` would change. The value is read the way doctor reads every
+# and why, and, on a box that is not sized, what sizing would change. The value is read the way doctor reads every
 # other setting, through ccrc's one reader in `file` mode (ccrc.env, then `~/.ccrc/sized.env`, then the built-in default),
 # so the line says what the file layers alone give, as the `box-settings` check does. `_dr_sizing_reads` takes
 # each key by its literal name, in `SIZED_KEYS`' order, with the built-in default its reader passes to `_ccrc_knob` (the
 # doctor test holds the two equal). Four verdicts: `sized (<n> values from sized.env)` when the file exists and every key reads (n counts the keys
 # the file supplies, the ones a ccrc.env pin does not beat); WARN `sized.env unreadable` when the file exists and a key
-# refuses (the remedy is `sizing apply`, which rewrites it); on a box with no sized.env, PASS `not sized: <n> values would
-# change; run … sizing apply` or `not sized, nothing would change`, from the decider's own derive text; and, when the derive
+# refuses (the remedy is to move the file aside, which returns the box to the built-in limits); on a box with no sized.env,
+# PASS `not sized: this box uses the built-in limits; <n> values would differ if it were sized` or `not sized: this box
+# uses the built-in limits, and sizing would not differ from them`, from the decider's own derive text. Until wave 3 adds
+# `sizing apply`, no printed line names it (fix round 1, call 3754); wave 3 restores the plan's words. When the derive
 # cannot run, PASS `not sized; what sizing would change could not be measured: <why>` (controller ruling R3: a box that was
-# never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: `sizing apply`
+# never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: sizing
 # writes sized.env, which ccrc.env beats. A refusal that does not name sized.env is the `box-settings` check's, so it SKIPs
 # here with its words. The notes follow the verdict (and its remedy), one `  value:` line per key and, when not sized, one
 # `  would change:` line per key that would, each through `_dr_note`; on macOS the five memory keys are left out (no
