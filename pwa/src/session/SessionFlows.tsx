@@ -21,7 +21,10 @@
 // to the other word than the switch shows (`browserSwitchWrite`), `api.route` (`ccd route --set browser=…`), read at the
 // session's NEXT start: nothing is typed into the pane. The box default it follows is read off the shell's one updates poll
 // (`useChromeUpdatesIfMounted`), never a request of its own. While a write is in flight a second does nothing; a box whose
-// ccd does not take the field answers 501, said in words in a toast and under the switch until a write lands.
+// ccd does not take the field answers 501, said in words in a toast and under the switch until a write lands. The route door
+// answers without a fleet frame, so a landed write's word is held (`BrowserHold`): the switch, its note and its queued mark
+// are drawn from it (`browserHeldView`), and a tap works from it, until the record carries a word other than the one it
+// carried as the write landed (desktop polish wave 240, review 5188 B3): no poll and no request of its own.
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
@@ -33,7 +36,8 @@ import type { SessionCommandTarget } from '../command/registry';
 import { useFollowLink } from '../lib/useTabLink';
 import { useChromeUpdatesIfMounted } from '../fleet/FleetChrome';
 import {
-  BROWSER_SWITCH_TEXT, browserBoxOf, browserMcpView, browserSwitchWrite, type BrowserWord,
+  BROWSER_SWITCH_TEXT, browserBoxOf, browserHeldView, browserHoldOf, browserHoldStands, browserMcpView, browserSwitchWrite,
+  type BrowserHold, type BrowserWord,
 } from '../fleet/browserMcpWords';
 import { PrSheet } from './PrSheet';
 import { hasPrCap } from './prCap';
@@ -53,10 +57,12 @@ export interface SessionActions {
   reapWorkspace: () => void;
 }
 
-/** The Browser tools write's state, for the switch: the word in flight, and whether the box refused the field (501). */
+/** The Browser tools write's state, for the switch: the word in flight, whether the box refused the field (501), and the
+ *  word a landed write set while the record does not show it yet (`BrowserHold`; desktop polish wave 240, review 5188 B3). */
 export interface BrowserWrite {
   readonly saving: BrowserWord | null;
   readonly unsupported: boolean;
+  readonly hold: BrowserHold | null;
 }
 
 /** What a part reads of the flows: the PR sheet's opener, and the Browser tools write's state. */
@@ -113,16 +119,24 @@ export function SessionFlows({ session, actions, children }: SessionFlowsProps):
   });
   const entries = sessionMenu(session);
 
-  const [browser, setBrowser] = useState<BrowserWrite>({ saving: null, unsupported: false });
+  const [written, setBrowser] = useState<BrowserWrite>({ saving: null, unsupported: false, hold: null });
   // A write in flight, read by the run synchronously: two taps in one frame must not send two writes.
   const writing = useRef(false);
   const updates = useChromeUpdatesIfMounted();
   const boxDefault = updates?.view == null ? null : browserBoxOf(updates.view.nodes).default;
+  // A landed write's word stands until the record carries a word other than the one it read as the write landed.
+  const record = session === null ? null : browserMcpView(session, boxDefault);
+  const hold = written.hold !== null && record !== null && browserHoldStands(written.hold, record) ? written.hold : null;
+  const browser = useMemo<BrowserWrite>(() => ({ ...written, hold }), [written, hold]);
+  // Once the record has shown a change the hold is dropped, so a later frame carrying the old word again cannot revive it.
+  useEffect(() => {
+    if (written.hold !== null && hold === null) setBrowser((b) => ({ ...b, hold: null }));
+  }, [written.hold, hold]);
 
   // Read at run time, never closed over: the layer may run a command a render after this host last published.
   const follow = useFollowLink();
-  const latest = useRef({ entries, actions, session, follow, boxDefault });
-  latest.current = { entries, actions, session, follow, boxDefault };
+  const latest = useRef({ entries, actions, session, follow, boxDefault, hold });
+  latest.current = { entries, actions, session, follow, boxDefault, hold };
 
   const [mine] = useState<SessionCommandTarget>(() => {
     const offers = (id: string): boolean => {
@@ -136,11 +150,13 @@ export function SessionFlows({ session, actions, children }: SessionFlowsProps):
       setBrowser((b) => ({ ...b, saving: word }));
       try {
         await api.route(target.id, 'browser', word);
-        setBrowser({ saving: null, unsupported: false });
+        // The record as the write lands: the switch draws `word` over it until the next frame shows a change.
+        const { session: now, boxDefault: dflt } = latest.current;
+        setBrowser({ saving: null, unsupported: false, hold: browserHoldOf(now === null ? null : browserMcpView(now, dflt), word) });
         toast(BROWSER_SWITCH_TEXT.saved[word]);
       } catch (err) {
         const unsupported = err instanceof ApiError && err.status === 501;
-        setBrowser((b) => ({ saving: null, unsupported: unsupported || b.unsupported }));
+        setBrowser((b) => ({ saving: null, unsupported: unsupported || b.unsupported, hold: b.hold }));
         toast(unsupported ? BROWSER_SWITCH_TEXT.unsupported : failedTo('save that', err), 'error');
       } finally {
         writing.current = false;
@@ -155,10 +171,11 @@ export function SessionFlows({ session, actions, children }: SessionFlowsProps):
         case 'session-model': act.changeModel(); break;
         case 'session-effort': act.changeEffort(); break;
         case 'session-browser': {
-          const { session: target, boxDefault: dflt } = latest.current;
+          const { session: target, boxDefault: dflt, hold: held } = latest.current;
           // One write at a time: a second tap while one is in flight does nothing, as the sheet's rows did.
           if (target === null || writing.current) break;
-          void writeBrowser(target, browserSwitchWrite(browserMcpView(target, dflt)));
+          // From the word the switch draws: a landed write's, until the record shows it (review 5188 B3).
+          void writeBrowser(target, browserSwitchWrite(browserHeldView(browserMcpView(target, dflt), held)));
           break;
         }
         case 'open-history': act.openHistory(); break;

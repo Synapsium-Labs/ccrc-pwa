@@ -28,7 +28,7 @@ import { useChromeUpdatesIfMounted } from '../fleet/FleetChrome';
 import { isPlainClick } from '../lib/plainClick';
 import { useTabLink } from '../lib/useTabLink';
 import {
-  BROWSER_SWITCH_TEXT, browserBoxOf, browserMcpView, browserSwitchNote, browserSwitchOn,
+  BROWSER_SWITCH_TEXT, browserBoxOf, browserHeldView, browserMcpView, browserSwitchNote, browserSwitchOn,
 } from '../fleet/browserMcpWords';
 import { useSessionFlowsIfMounted } from '../session/SessionFlows';
 import type { SessionMenuEntry } from '../session/sessionMenu';
@@ -91,7 +91,9 @@ function BrowserSwitchRow({ entry, view }: { entry: SessionMenuEntry; view: Sess
   const flows = useSessionFlowsIfMounted();
   const updates = useChromeUpdatesIfMounted();
   const boxDefault = updates?.view == null ? null : browserBoxOf(updates.view.nodes).default;
-  const read = view.browserRow === null ? null : browserMcpView(view.browserRow, boxDefault);
+  // A landed write's word while the record does not show it yet (review 5188 B3): the switch, its note and the queued mark
+  // all read the one held view, else the record.
+  const read = view.browserRow === null ? null : browserHeldView(browserMcpView(view.browserRow, boxDefault), flows?.browser.hold ?? null);
   const saving = flows?.browser.saving ?? null;
   const on = read !== null && browserSwitchOn(read);
   const note = browserSwitchNote(read, flows?.browser.unsupported ?? false);

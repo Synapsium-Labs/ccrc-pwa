@@ -11,7 +11,7 @@ says whether it was **measured** (read on the tree, in a real Chrome or in a tes
 | 1. Browser tools is one row of the Overview section with an On/Off switch: a real switch (`role="switch"`, `aria-checked`, the account card's `LaneSwitch`), named by the row's `<label>`, keyboard operable as a native button, its state's word beside it for the eye, 44 px on a coarse pointer. A tap runs `session-browser`, which writes the session's `browser` routing field to the other word (`browserSwitchWrite`) through the same `api.route` the sheet used, with the same gate (`sessionMenu`: disabled before the first fleet frame), the same toasts and the same 501 words. Under it, small, a line only when it says something (`browserSwitchNote`) | `pwa/src/inspector/OverviewDoorsSection.tsx`, `pwa/src/session/SessionFlows.tsx`, `pwa/src/fleet/browserMcpWords.ts`, `pwa/src/fleet/AccountKnob.tsx` (`LaneSwitch` takes an id, a description and a busy state), `pwa/src/inspector/overview.css`; `BrowserSheet.tsx` deleted | Measured: the browser tools, overview sections and acts census suites, red first |
 | 2. The ⋯ menu is removed at every width, in both skins. Its last acts are the Overview section's closing rows: Move to another account, Renew now (a coordinator's) and Archive or Restore, with the gate, the refusal words (`title`) and the confirmation the menu had (the swap and archive sheets; Renew and Restore ask none). Archive is drawn in the danger tone | `OverviewDoorsSection.tsx`, `overviewWords.ts` (`overviewActs`, `OVERVIEW_ACT_IDS`, `SESSION_ACT_HOMES`), `SessionHeader.tsx`, `pwa/src/skins/refined/SessionChrome.tsx`, `SessionFlows.tsx`, `chat.css` (the menu's rules) | Measured: the acts census, header, refined session and lifecycle suites |
 | 2a. The Docs row is a link, as the menu's Docs item was: with the menu gone it is the session's one Docs door outside the palette, so a middle click, copy link and the context menu keep working on it, and a plain click opens the session's Docs drawer | `OverviewDoorsSection.tsx` (`DocsRow`) | Measured: the docs tab links suite, red first (the row was a button), and the docs drawer seam suite |
-| 2b. Focus that was on the menu's trigger, or on a row that opened a sheet, goes somewhere named when the sheet closes: back to the act's row if it still stands and is enabled, else (Archive turned into Restore under its sheet) to the act that replaced it, else to the Overview section's heading, else to the card itself (`tabindex="-1"`). A focus the sheet's own reader placed is left alone | `pwa/src/session/openerReturn.ts`, `SessionFlows.tsx` | Measured: the opener return suite, red first |
+| 2b. Focus that was on a row that opened a sheet goes somewhere named when the sheet closes: back to the act's row if it still stands and is enabled, else (Archive turned into Restore under its sheet) to the act that replaced it, else to the card itself (`tabindex="-1"`); there is no heading step. After Archive and Restore the same order runs once more when the fleet frame turns the row the act ran from into the other one (fix round 1 of wave 240, section 10). A focus the reader placed elsewhere is left alone | `pwa/src/session/openerReturn.ts`, `SessionFlows.tsx`, `pwa/src/screens/SessionScreen.tsx` | Measured: the opener return suite, red first; the screen's own wiring, section 10 |
 | 2c. On a phone the header's glyph doors keep their accessible names: Terminal (and Esc (Stop) while a turn runs), named, with no More door | `SessionHeader.tsx` | Measured: the header and acts census suites |
 | 3. Carries of review 4902: F1 a same-session control for an opened worktree row; F2 a kept worktree with no date draws the disposition's own word at rest; F3 the name button is described by the row's marks; F4 the opened details follow the name button in reading order, drawn on the row's last line by `order`; F5 the effort chip's words; F6 stale comments; F7 the note sentence and its case; F8 the narrowed button queries keep a no-other-button check; F10 a long mark shrinks and wraps | `pwa/src/session/SessionWorktrees.tsx`, `overview.css`, `routingLine.ts`, `sessionHeaderView.ts`, the worktree, header view, pickers and routing line tests; the wave 231 note | Measured: each suite, red first where a test is new (section 4) |
 | 4. Carries of review 4935: a status wrapped under the title takes its own taps on a phone in both skins (section 5); the stale comments in `chat.css` and the header browser file, and the no-op zeroing of the heading's padding there, are gone | `chat.css`, `pwa/browser/session-header.browser.test.ts`, `pwa/test/control-census.test.ts` | See section 5 |
@@ -67,7 +67,7 @@ tree after each. Every one went red (measured).
 | M5 | The card fallback dropped (`return card` → `return null`) | opener return | Red: 2 of 6 |
 | M6 | `focusUnplaced` answering true for any focus | opener return | Red: 1 of 6 ("a focus the reader placed is left where it is") |
 | M7 | The switch writes the word it shows, not the other | browser tools | Red: 4 of 16 |
-| M8 | The line under the switch never said (`browserSwitchNote` always null) | browser tools | Red: 3 of 16 |
+| M8 | The line under the switch never said (`browserSwitchNote` always null) | browser tools | Red: 5 of 16 (re-measured in fix round 1 of wave 240; this row said 3 of 16) |
 | M9 | The switch drawn without `role="switch"` | browser tools | Red: 6 of 16 |
 | M10 | F1: `<SessionWorktrees key={details.facts.now}` (a remount on every frame) | overview worktrees | Red: 1 of 22 (the new same-session control) |
 | M11 | F2: `exp === null ? DISPOSITION_WORD[d] ?? '' : …` → `exp === null ? '' : …` | overview worktrees | Red: 1 of 22 (the new undated kept row) |
@@ -258,3 +258,79 @@ ruling, and the coordinator ruled that it needs no approval; it is named here so
   whole when run alone (39/39, 90/90, 10/10). No deadline or assertion was changed.
 - `main` moved after the base above, but on none of this publication's paths, and the branch merges with it cleanly, so
   no merge was made. The pull request's exact-head checks are read after the push and reported in the wave-done.
+
+## 10. Fix round 1 (wave 240, review 5188, the coordinator's call 3825)
+
+Review 5188 read the publication at `a853ad295f` and found it the snapshot line for line. What it found is behaviour the
+snapshot carries, so this round changes the snapshot's code, on nine points and nothing else. No deadline was raised and no
+existing assertion was loosened.
+
+**What changed against the snapshot.**
+
+| Point | What changed | Where |
+|---|---|---|
+| B1, focus after Restore | Restore keeps its opener from the press (it opens no sheet). When the fleet frame shows the session restored and Archive takes Restore's place, the focus goes to Archive, else to the card, by the return order of item 2b. A Restore that fails keeps nothing | `pwa/src/screens/SessionScreen.tsx` |
+| B2, focus after Archive | The same mechanism: an archive that answered (the sheet's `onArchived`, never a cancel) keeps its opener while the Archive row still stands, and the frame that turns it into Restore places the focus there. A frame that came before the answer is placed at the close, as before | `pwa/src/screens/SessionScreen.tsx` |
+| I1, the screen's wiring | Cases that mount the session screen itself, for Move, Archive (both orders) and Restore | `pwa/test/overview-act-focus.test.tsx` |
+| B3, the switch after a landed write | A landed write leaves a hold: the word it wrote, and the record's own field as it landed. While the hold stands, the switch, its note and its queued mark are all drawn from one held view (the record as it will read once it carries the written word), and a tap works from it; it stands until the record carries a word other than that field (the one written or a different one). Then the record decides, and the hold is dropped so a later frame cannot revive it. No poll, route or request was added; the in-flight guard is unchanged. Wave 232's holder asked, in its packet answer, for the note and the mark to follow the held word too, a newly queued word and the reversal of one already waiting alike | `pwa/src/fleet/browserMcpWords.ts` (the decision), `pwa/src/session/SessionFlows.tsx`, `pwa/src/inspector/OverviewDoorsSection.tsx` |
+| B4, pinned | Cases that draw the switch for an unreadable record and for a server that does not report the field: Off, enabled, and the note's words. Nothing else changed | `pwa/test/browser-switch-written.test.tsx` |
+| A1 | Item 2b and the pull request's text say the order the code has: the row, else the row that replaced it, else the card | this note, the pull request |
+| A2 | Comments and documents that named the removed section, menu and sheet | `pwa/src/session/PrKeycap.tsx`, `pwa/design/contrast-check.mjs`, `pwa/src/fleet/fleet.css`, `README.md` |
+| A3 | M8's count re-measured (section 4) | this note |
+
+**B2: the order, measured.** The archive door answers after its `ccd` run and sends no frame (`server/src/archiveAct.ts`);
+the row turns on a later fleet frame. A new browser file drives both orders through the app's own socket in a real Chrome,
+at 390, 1280 and 1920 in both skins, pressing the row by keyboard, and reads where the focus rests:
+
+| Order | Before this round (at `a853ad295f`) | After |
+|---|---|---|
+| Archive: the answer, then the frame | 6 of 6 views lost it. After the close it was on Archive; after the frame, on the body | 6 of 6 on Restore |
+| Archive: the frame, then the answer | 6 of 6 on Restore (the close placed it) | 6 of 6 on Restore |
+| Restore: the answer, then the frame | 6 of 6 lost it: on the body at 1280 and 1920, on the card sheet's own panel at 390 | 6 of 6 on Archive |
+
+So the focus is lost in the order the server produces, and the fix is point 1's mechanism. Whole file: 12 failed of 18
+before, 18 of 18 after.
+
+**Mutants** (each on a scratch copy, through the fleet test wrapper's local mode, the suite named alone, every file put back
+after each):
+
+| # | Mutant | Suite | Result |
+|---|---|---|---|
+| R1 | Both close placements of the screen made no-ops (review 5188's I1 mutant) | overview act focus | Red: 2 of 5 (Move, and Archive with the frame first) |
+| R2 | The placement after the frame made a no-op | overview act focus | Red: 2 of 5 (Archive with the answer first, Restore) |
+| R3 | The archive's answer keeps no opener (`onArchived` cut) | overview act focus | Red: 1 of 5 (Archive with the answer first) |
+| R4 | Restore keeps no opener at the press | overview act focus | Red: 1 of 5 (Restore) |
+| R5 | A landed write leaves no hold | browser switch written | Red: 5 of 8 (every hold case) |
+| R6 | A tap works from the record, not the held view | browser switch written | Red: 1 of 8 (the tap in the window) |
+| R7 | A hold that never ends | browser switch written | Red: 2 of 8 (a different word ends it; the old word again) |
+| R8 | The hold kept after the record showed the write | browser switch written | Red: 1 of 8 (the old word again) |
+| R9 | No note for an unreadable or unreported record | browser switch written | Red: 2 of 8 (both B4 pins) |
+| R10 | The switch drawn from the held view, its note and queued mark from the record | browser switch written | Red: 2 of 8 (a newly queued write; the reversal of a waiting choice) |
+
+One measured change of plan: a first version also counted the focus on the card sheet's own panel as unplaced, from the
+390 reading above. With it cut, the browser file stayed 18 of 18 and the unit cases 11 of 11 (the placement runs in the
+commit that removes the row, before the panel takes the focus), so it was taken out and `focusUnplaced` is unchanged.
+
+**Proof on this round's tip** (each through the fleet test wrapper's local mode, two workers at most):
+
+- The PWA and design-system typechecks: clean.
+- The changed and new unit files with the archive sheet's: 38 files, 1480 passed and 1 expected failure. One case
+  failed on its 5-second bound, the palette's words census, which parses every PWA source file: 9.4 seconds in the run,
+  11.6 alone at a load of 19, and on this round's base, `a853ad295f`, alone under the same load, 6.1 seconds, red as well.
+  It is the box's load, not this round, so no bound was changed.
+- The browser files that reach this round's code, each alone: the new act focus file 18 of 18; Browser tools card 8 of 8;
+  archive claims sheet 32 of 32; sheet stack hide 10 of 10; overview phone 22 of 22; session header 100 of 100; session
+  polish 114 of 114.
+- The server's whole-tree guards (PWA rings, PWA one owner, the W7 PWA census, growth caps, DTBD, anchors, hibernate
+  census, ccd contexts): 160 of 160 at a load of 8 to 13. A first run beside the browser files timed out 5 cases at their
+  20-second bound, with no wrong answer.
+- The PWA guards (contrast, review contrast, markup census, command registry): 434 of 435, the command registry's census
+  green in this run. The one red is the markup census's "reads markup at all", which parses every markup file, on its
+  5-second bound: 7.6 seconds in the run, then alone 5.4 seconds on this tip and 6.3 seconds on the base, `a853ad295f`,
+  one after the other at a load of 15 to 17. Alone again at a load of 9, it passed: 11 of 11. It is the box's load, not
+  this round, so no bound was changed.
+- The deviation references against `origin/main`: 35 of 35. `main` moved after the base, and the branch still merges with
+  it cleanly, so no merge was made.
+- The armed growth check on the committed tip: no file over its cap. Its suite was 100 of 100 at a load of 9; a first run
+  at a load of 21 timed out its end-to-end case at the 20-second bound, and the base passed it at a load of 16.
+- The ledger guard against `origin/main`: passed by the head commit's `Ledger-Edit` trailer, and the layout check passed.

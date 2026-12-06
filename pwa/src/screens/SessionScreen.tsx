@@ -12,6 +12,7 @@ import { ATTENTION_DOT, Button, MailStrip, Skeleton, TaskStrip, toast, useNow } 
 import { staleFor } from '../session/taskStaleness';
 import { SwapSheet } from '../fleet/SwapSheet';
 import { ArchiveSheet, restoreSession } from '../fleet/ArchiveSheet';
+import { isPutAway } from '../fleet/archivePutAway';
 import { accountHue, accountLabel, accountProvider, entryFor } from '../lib/accounts';
 import { api, ApiError, failedTo, INTERRUPT_REFUSAL_TEXT, refusalText } from '../lib/api';
 import { backgroundTasksClause } from '../lib/refusalWords';
@@ -295,6 +296,14 @@ export function SessionScreen({
   // the Archive row turns into Restore once the session is put away.
   const swapFrom = useRef<Opener | null>(null);
   const archiveFrom = useRef<Opener | null>(null);
+  // Archive and Restore (desktop polish wave 240, review 5188 B1 and B2): the frame that shows the session put away, or
+  // restored, replaces the row the act ran from, and the focus it held falls. The act's opener is kept here, with the
+  // put-away state that frame brings, until the frame comes; the effect below then places the focus as a sheet's close
+  // does. Armed by Restore's press and by an archive's answer, never by a cancelled sheet.
+  const turnFrom = useRef<{ from: Opener | null; putAway: boolean } | null>(null);
+  const putAway = live !== null && isPutAway(live);
+  const putAwayNow = useRef(putAway);
+  putAwayNow.current = putAway;
   const [picker, setPicker] = useState<'model' | 'effort' | null>(null);
   const [reapOpen, setReapOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -578,9 +587,12 @@ export function SessionScreen({
   // archive are one feature, and its sheet re-checks the substrate fault at the moment it fires.
   const restoreNow = async (): Promise<void> => {
     if (live === null) return;
+    // Armed at the press, before the answer: the frame that restores it may come first.
+    turnFrom.current = { from: openerNow(), putAway: false };
     try {
       await restoreSession(live);
     } catch (err) {
+      turnFrom.current = null;
       toast(failedTo('restore', err), 'error');
     }
   };
@@ -611,6 +623,17 @@ export function SessionScreen({
     archiveFrom.current = null;
     placeAfterClose(from, ARCHIVE_DOORS);
   }, [archiveOpen]);
+  // The archive answered: the sheet closes now, and the frame that turns Archive into Restore usually comes after it
+  // (measured: the door answers after its `ccd` run and pushes no frame). A frame already here was placed by the close.
+  const onArchived = (): void => {
+    if (!putAwayNow.current) turnFrom.current = { from: archiveFrom.current, putAway: true };
+  };
+  useEffect(() => {
+    const armed = turnFrom.current;
+    if (armed === null || armed.putAway !== putAway) return;
+    turnFrom.current = null;
+    placeAfterClose(armed.from, ARCHIVE_DOORS);
+  }, [putAway]);
 
   // The desktop Escape interrupt, once, here: neither skin's chrome holds it (W2 Task S2d). `busy` is `liveStatus`,
   // the one derivation the header's chip reads too.
@@ -919,7 +942,7 @@ export function SessionScreen({
         fleet={useFleet}
       />
       {/* The one Archive (workspace lifecycle §5.2). No `onStopOnly`: "Stop only" survives in the actions sheet alone. */}
-      <ArchiveSheet session={live} open={archiveOpen} onClose={() => setArchiveOpen(false)} fleet={useFleet} />
+      <ArchiveSheet session={live} open={archiveOpen} onClose={() => setArchiveOpen(false)} onArchived={onArchived} fleet={useFleet} />
       <TerminalDrawer id={id} open={terminalOpen} onClose={() => setTerminalOpen(false)} />
       <DocsDrawer {...docsDrawer.drawer} fallbackFocus={() => chatRef.current} />
       <HistoryTab id={id} open={historyOpen} onClose={() => setHistoryOpen(false)} />

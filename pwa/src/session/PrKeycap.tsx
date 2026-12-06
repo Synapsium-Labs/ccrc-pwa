@@ -1,6 +1,7 @@
-// The pull-request cap: the overview card's PR section draws it (`PrSection`), once a PR has a number. The chat header
-// drew it for every workspace session until desktop polish wave 229 removed the header's PR door (the operator,
-// 2026-12-03: nobody opens a PR by hand); the sentences, the glyphs and the legend below are the cap's and the sheet's.
+// The pull-request cap. Nothing in the app draws it now: the chat header drew it for every workspace session until desktop
+// polish wave 229 removed the header's PR door (the operator, 2026-12-03: nobody opens a PR by hand), and the overview
+// card's PR section until wave 232 removed that section. The PR sheet still reads the sentences, the glyphs and the legend
+// below, and the cap stays as the coordinator ruled in wave 232.
 //
 // A tap does exactly one thing in every state: open the sheet. No state of the
 // cap performs an action, so a misread badge can never cost anything.

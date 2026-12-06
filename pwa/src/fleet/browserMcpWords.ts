@@ -41,9 +41,14 @@ export function browserMcpView(s: Pick<FleetSession, 'route' | 'browserMcp'>, bo
   const asked = isBrowserWord(raw) ? raw : null;
   const applied: BrowserApplied = s.browserMcp === undefined ? 'unknown' : s.browserMcp === null ? 'none' : s.browserMcp;
   const next = askedUnreadable ? null : asked ?? boxDefault;
-  const queued = next !== null
+  return { asked, askedUnreadable, applied, next, queued: queuedOf(applied, next) };
+}
+
+/** Whether the next start applies something the running pane does not have (`BrowserMcpView.queued`): one rule for the
+ *  record and for a held write over it (`browserHeldView`). */
+function queuedOf(applied: BrowserApplied, next: BrowserWord | null): boolean {
+  return next !== null
     && (((applied === 'on' || applied === 'off') && next !== applied) || (applied === 'none' && next === 'off'));
-  return { asked, askedUnreadable, applied, next, queued };
 }
 
 export const BROWSER_APPLIED_TEXT: Readonly<Record<BrowserApplied, string>> = {
@@ -159,6 +164,32 @@ export const BROWSER_SWITCH_TEXT = {
  *  neither is known, what its running pane has. */
 export function browserSwitchOn(v: BrowserMcpView): boolean {
   return v.next !== null ? v.next === 'on' : v.applied === 'on';
+}
+
+/** A write that landed, which the switch draws until the record shows it (desktop polish wave 240, review 5188 B3): the
+ *  route door answers without a fleet frame, so until the next one the record still carries what it did. `word` is what the
+ *  write set; `stale` is the record's own field as the write landed (null when it had none, or it could not be read). */
+export interface BrowserHold { readonly word: BrowserWord; readonly stale: BrowserWord | null }
+
+/** The hold a landed write of `word` leaves over the record read as `v` at that moment: none when the record carries the
+ *  word already (a frame came before the answer), or there is no record to read. */
+export function browserHoldOf(v: BrowserMcpView | null, word: BrowserWord): BrowserHold | null {
+  return v === null || v.asked === word ? null : { word, stale: v.asked };
+}
+
+/** Whether a hold still stands over the record `v`: until the record carries a word, the one written or a different one,
+ *  other than the one it carried as the write landed. A record that carries no word, or one it could not read, holds it. */
+export function browserHoldStands(h: BrowserHold, v: BrowserMcpView): boolean {
+  return v.asked === null || v.asked === h.stale;
+}
+
+/** The view the switch, its note and its queued mark are drawn from, and a tap works from: while a hold stands, the record
+ *  as it will read once it carries the written word (its own field the written word, and whether that waits for the next
+ *  start), else the record. One view for all three, so the note never speaks for the old word beside a switch that shows
+ *  the new one. */
+export function browserHeldView(v: BrowserMcpView, hold: BrowserHold | null): BrowserMcpView {
+  if (hold === null || !browserHoldStands(hold, v)) return v;
+  return { ...v, asked: hold.word, askedUnreadable: false, next: hold.word, queued: queuedOf(v.applied, hold.word) };
 }
 
 /** What a tap on the switch writes: the other word. */

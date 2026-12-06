@@ -6,7 +6,10 @@
 // the card. On a close that left the focus unplaced, `returnTarget` names where it goes: the first enabled control the
 // opener's section holds now for one of the flow's commands (the opener again, or the row that took its place), else the
 // overview card. An opener still on the page took the focus back already, and a focus anywhere else is the reader's, so
-// neither is moved (`focusUnplaced`). L4: it reads and moves the DOM's focus, and decides nothing beyond that order.
+// neither is moved (`focusUnplaced`). The same order places the focus after Archive and Restore once the fleet frame has
+// turned the row the act ran from (desktop polish wave 240, review 5188 B1 and B2): Restore opens no sheet, and the archive
+// sheet closes on its answer, usually before that frame. L4: it reads and moves the DOM's focus, and decides nothing beyond
+// that order.
 import { OVERVIEW_ID } from '../inspector/overviewTarget';
 
 /** Where a sheet was opened from, read as it opens: the card section holding the opener, and the card. */
@@ -39,7 +42,8 @@ export function returnTarget(from: Opener, commands: readonly string[]): HTMLEle
   return card;
 }
 
-/** Place the focus after a sheet's close: when it is unplaced, on `returnTarget(from, commands)`. */
+/** Place the focus after a sheet's close, or after the frame replaced the row an act ran from (Archive and Restore, which
+ *  the frame turns into each other): when it is unplaced, on `returnTarget(from, commands)`. */
 export function placeAfterClose(from: Opener | null, commands: readonly string[]): void {
   if (from === null || !focusUnplaced()) return;
   returnTarget(from, commands)?.focus({ preventScroll: true });
