@@ -72,8 +72,22 @@ keyless row.
 
 ## Proofs
 
-Each file alone through the fleet's test wrapper, two workers, in the foreground, at this branch's tip: see the pull
-request's wave-done report for the counts; the page memory files are batch verdict 95, store 33, doors 27, vocabulary 20.
+Each file alone through the fleet's test wrapper, two workers, in the foreground, on this branch (main at 8c54e7df77, not
+moved since the branch was cut):
+
+- **Page memory files:** batch verdict 95 (91 before, four new cases), store 33 (31, two new), doors 27 (the control is
+  in an existing case), vocabulary 20, single-definition pin 5. Before the fix the five new batch and store cases were red
+  (batch 3, store 2) and the doors control green, as a control should be.
+- **Coordination and vocabulary:** coordination database 160, core vocabulary 62, refusal statuses 29, docs tracker 136.
+- **Census and gate:** box-token census 122, auth gate 498, secret mask 100 and 1 skipped.
+- **Rings:** coordination policy rings 25, ring totality 11, shared imports 6, L4 ring data 5, outward edges 8.
+- **Growth:** growth check 63 and 3 skipped, growth caps 12.
+- **Whole-tree guards:** private names 47, topology 65, citations 4, anchors 9, deviation references 35 (after a fresh
+  fetch of `main`), the ledger guard's suite 32, and the ledger guard itself against `main`: passed by the trailer, layout
+  ok.
+- **Compile check:** the server's is clean.
+- **Not run:** no browser suite (the brief); the tests' compile check needs the PWA package's dependencies, which this
+  worktree does not install.
 
 ## Not done here
 
