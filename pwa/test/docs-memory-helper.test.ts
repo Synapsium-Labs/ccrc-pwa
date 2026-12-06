@@ -216,6 +216,32 @@ describe('pageMemory.read and save in a keep opening (design §4.1)', () => {
     expect(r.pm.read('a')).toBe('x');
   });
 
+  it('a save made through the storage face and refused late falls back, for getItem, to the last confirmed value', () => {
+    const r = realm(memoryHelperScript(keepOf([['a', '"seed"', 1]])));
+    const port = r.hello();
+    // The seed's value is the last confirmed one.
+    r.ls.setItem('a', 'x');
+    expect(r.ls.getItem('a')).toBe('x');
+    r.tick();
+    expect(port.posted.at(-1)).toEqual({ t: 'save', v: MEMORY_WIRE_VERSION, n: 0, key: 'a', value: '"x"' });
+    port.onmessage!(refused(0, 'changed-elsewhere'));
+    expect(r.ls.getItem('a')).toBe('seed');
+    // A confirmed save of the face is the last confirmed value from then on.
+    r.ls.setItem('a', 'y');
+    r.tick();
+    port.onmessage!(saved(1));
+    expect(r.ls.getItem('a')).toBe('y');
+    r.ls.setItem('a', 'z');
+    r.tick();
+    port.onmessage!(refused(2, 'page-full'));
+    expect(r.ls.getItem('a')).toBe('y');
+    // A key the console never confirmed has no value to fall back to.
+    r.ls.setItem('b', '1');
+    r.tick();
+    port.onmessage!(refused(3, 'looks-secret'));
+    expect(r.ls.getItem('b')).toBeNull();
+  });
+
   it('a refusal of an earlier save does not revert a key whose later save still waits or is in flight', async () => {
     const r = realm(memoryHelperScript(keepOf([['a', '"seed"', 1]])));
     const port = r.hello();

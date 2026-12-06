@@ -10,10 +10,12 @@
 // advances them, which would fire ticks the test has not asked for. A case that expects nothing takes `turns(n)` real turns.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  PAGE_MEMORY_FLUSH_MS, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS,
-  type PageMemoryBatch, type PageMemoryPlace,
+  PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_FLUSH_MS, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS,
+  pageMemoryUtf8Bytes, type PageMemoryBatch, type PageMemoryPlace,
 } from '../../shared/pageMemory';
-import type { KeepOpening, PageMemoryTarget } from '../src/docs/mockup/memoryWire';
+import {
+  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening, type PageMemoryTarget,
+} from '../src/docs/mockup/memoryWire';
 import { startPortWorker, type MainToWorker, type PortWorkerScope, type WorkerToMain } from '../src/docs/mockup/memoryPortWorker';
 import {
   openMemoryPort, type MemoryBarState, type MemoryPort, type MemoryPortDeps, type MemoryPortWorker,
@@ -87,7 +89,9 @@ async function until(pred: () => boolean, what: string): Promise<void> {
   throw new Error(`never happened: ${what}`);
 }
 
-function openWorld(opts: { target?: PageMemoryTarget; responses?: Response[]; seed?: KeepOpening['seed'] } = {}): World {
+function openWorld(
+  opts: { target?: PageMemoryTarget; responses?: Response[]; seed?: KeepOpening['seed']; random?: MemoryPortDeps['random'] } = {},
+): World {
   const clock = { now: 0 };
   const worker = new FakeWorker(() => clock.now);
   const bars: MemoryBarState[] = [];
@@ -100,7 +104,7 @@ function openWorld(opts: { target?: PageMemoryTarget; responses?: Response[]; se
   });
   const deps: MemoryPortDeps = {
     write,
-    random: (b) => {
+    random: opts.random ?? ((b) => {
       // A fresh id for every draw: counting up, so two batches never share one.
       idCounter += 1;
       let v = idCounter;
@@ -109,7 +113,7 @@ function openWorld(opts: { target?: PageMemoryTarget; responses?: Response[]; se
         v = Math.floor(v / 256);
       }
       return b;
-    },
+    }),
     spawn: () => worker,
   };
   let loadListener: (() => void) | undefined;
@@ -265,14 +269,18 @@ describe('no sooner than the next tick', () => {
   it('a set cut by the body limit sends its second part after the first part\'s answer and the next tick, each part settling only its own saves', async () => {
     const w = openWorld();
     await handshake(w);
-    const big = JSON.stringify('x'.repeat(60_000));
-    for (let n = 0; n < 20; n += 1) send(w, n, `key-${n}`, big);
+    // Quote marks double twice over when the value's text is written into the batch, so a set that the hold bound takes whole
+    // (30 values of about 30 000 bytes each) is about 1.8 MB of body and the cut has to split it.
+    const big = JSON.stringify('"'.repeat(15_000));
+    const count = 30;
+    expect(count * (pageMemoryUtf8Bytes(big) + pageMemoryUtf8Bytes('key-00'))).toBeLessThan(MEMORY_HOLD_MAX_BYTES);
+    for (let n = 0; n < count; n += 1) send(w, n, `key-${n}`, big);
     await turns(8);
     await tick();
     expect(w.write).toHaveBeenCalledTimes(1);
     const first = batchAt(w, 0).changes.length;
     expect(first).toBeGreaterThan(0);
-    expect(first).toBeLessThan(20);
+    expect(first).toBeLessThan(count);
     await tick(0);
     await until(() => answered(w, 'saved').length === first, 'answer one reaches the frame');
     // Answer one settled part one's saves only.
@@ -281,8 +289,8 @@ describe('no sooner than the next tick', () => {
     expect(w.write).toHaveBeenCalledTimes(1);
     await tick();
     expect(w.write).toHaveBeenCalledTimes(2);
-    expect(batchAt(w, 0).changes.length + batchAt(w, 1).changes.length).toBe(20);
-    await until(() => answered(w, 'saved').length === 20, 'answer two reaches the frame');
+    expect(batchAt(w, 0).changes.length + batchAt(w, 1).changes.length).toBe(count);
+    await until(() => answered(w, 'saved').length === count, 'answer two reaches the frame');
     expect(batchAt(w, 1).id).not.toBe(batchAt(w, 0).id);
   });
 });
@@ -510,12 +518,13 @@ describe('the worker answers what it refuses itself', () => {
 });
 
 describe('one bad save does not sink its flush', () => {
-  const cases: Array<[string, string, string]> = [
-    ['a refused key does not sink its flush', 'bad\u0000key', '1'],
-    ['a value that is not JSON does not sink its flush', 'bad', '{'],
-    ['a value nested too deep does not sink its flush', 'bad', `${'['.repeat(33)}${']'.repeat(33)}`],
+  const cases: Array<[string, string, string, 'not-accepted' | 'value-too-large']> = [
+    ['a refused key does not sink its flush', 'bad\u0000key', '1', 'not-accepted'],
+    ['a value that is not JSON does not sink its flush', 'bad', '{', 'not-accepted'],
+    ['a value nested too deep does not sink its flush', 'bad', `${'['.repeat(33)}${']'.repeat(33)}`, 'not-accepted'],
+    ['a value over the limit does not sink its flush', 'bad', `"${'x'.repeat(65_600)}"`, 'value-too-large'],
   ];
-  for (const [name, badKey, badValue] of cases) {
+  for (const [name, badKey, badValue, why] of cases) {
     it(name, async () => {
       const w = openWorld();
       await handshake(w);
@@ -523,7 +532,7 @@ describe('one bad save does not sink its flush', () => {
       send(w, 1, badKey, badValue);
       send(w, 2, 'second', '2');
       await until(() => answered(w, 'refused').length === 1, 'the bad save is refused');
-      expect(answered(w, 'refused')).toEqual([{ t: 'refused', v: 1, n: 1, why: 'not-accepted' }]);
+      expect(answered(w, 'refused')).toEqual([{ t: 'refused', v: 1, n: 1, why }]);
       await tick();
       expect(w.write).toHaveBeenCalledTimes(1);
       expect(batchAt(w, 0).changes.map((c) => c.key)).toEqual(['first', 'second']);
@@ -606,5 +615,219 @@ describe('drops', () => {
     for (let n = 0; n < 16; n += 1) send(w, n, 'a', '1');
     await until(() => w.worker.terminated, 'the worker ends');
     expect(w.write).not.toHaveBeenCalled();
+  });
+});
+
+describe('the hold outside the batch in flight is bounded', () => {
+  /** Make the world's first write wait until `open` is called, then answer every change of its batch: a write that is slow to
+   *  answer, as a server that is down or a sign-in that has run out is. */
+  const slowFirstWrite = (w: World): { open(): void } => {
+    let open!: () => void;
+    const opened = new Promise<void>((r) => {
+      open = r;
+    });
+    w.write.mockImplementationOnce(async (_t: PageMemoryTarget, batch: PageMemoryBatch): Promise<Answer> => {
+      await opened;
+      return okAnswer(batch);
+    });
+    return { open };
+  };
+  /** Tick and let the answers reach the frame until `count` saves are answered saved. */
+  const drain = async (w: World, count: number): Promise<void> => {
+    for (let i = 0; i < 12 && answered(w, 'saved').length < count; i += 1) {
+      await tick();
+      await turns(6);
+    }
+    await until(() => answered(w, 'saved').length === count, `${count} saves answered saved`);
+  };
+  const refusedNs = (w: World): unknown[] => answered(w, 'refused').map((m) => m.n);
+  const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it('past the changes bound each save is answered too-fast by its own number, the bar says so once, and the held saves land in order', async () => {
+    const w = openWorld();
+    const gate = slowFirstWrite(w);
+    await handshake(w);
+    send(w, 0, 'first', '1');
+    await turns(4);
+    await tick();
+    expect(w.write).toHaveBeenCalledTimes(1);
+    // The batch in flight is not held: the bound counts what waits behind it.
+    const over = 5;
+    const total = MEMORY_HOLD_MAX_CHANGES + over;
+    // The rate cap is the hold's own size, so the page's saves go in groups a window apart: the worker admits them all and the
+    // bound that refuses the last five is the port owner's.
+    const group = PAGE_MEMORY_RATE_MAX / 2;
+    for (let n = 1; n <= total; n += 1) {
+      send(w, n, `k${n}`, '1');
+      if (n % group === 0) {
+        await turns(8);
+        w.clock.now += PAGE_MEMORY_RATE_WINDOW_MS + 100;
+      }
+    }
+    await until(() => answered(w, 'refused').length === over, 'every save past the bound is refused');
+    await turns(4);
+    expect(refusedNs(w)).toEqual(range(MEMORY_HOLD_MAX_CHANGES + 1, total));
+    for (const m of answered(w, 'refused')) expect(m.why).toBe('too-fast');
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+    // Ticks while the flight waits send nothing more.
+    await tick(2000);
+    expect(w.write).toHaveBeenCalledTimes(1);
+    gate.open();
+    await drain(w, 1 + MEMORY_HOLD_MAX_CHANGES);
+    // The held saves land, each by its own number, in the order the batches went out.
+    expect(answered(w, 'saved').map((m) => m.n)).toEqual(range(0, MEMORY_HOLD_MAX_CHANGES));
+    expect(w.write.mock.calls.length).toBe(1 + Math.ceil(MEMORY_HOLD_MAX_CHANGES / PAGE_MEMORY_MAX_CHANGES));
+    expect(batchAt(w, 1).changes.map((c) => c.key)).toEqual(range(1, PAGE_MEMORY_MAX_CHANGES).map((n) => `k${n}`));
+    expect(refusedNs(w)).toEqual(range(MEMORY_HOLD_MAX_CHANGES + 1, total));
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+  });
+
+  it('past the bytes bound each save is answered too-fast by its own number, the bar says so once, and the held saves land in order', async () => {
+    const w = openWorld();
+    const gate = slowFirstWrite(w);
+    await handshake(w);
+    send(w, 0, 'first', '1');
+    await turns(4);
+    await tick();
+    expect(w.write).toHaveBeenCalledTimes(1);
+    const big = JSON.stringify('x'.repeat(60_000));
+    const keyOf = (n: number): string => `k${String(n).padStart(2, '0')}`;
+    const each = pageMemoryUtf8Bytes(keyOf(1)) + pageMemoryUtf8Bytes(big);
+    const fit = Math.floor(MEMORY_HOLD_MAX_BYTES / each);
+    const total = fit + 3;
+    expect(total).toBeLessThan(MEMORY_HOLD_MAX_CHANGES);
+    for (let n = 1; n <= total; n += 1) send(w, n, keyOf(n), big);
+    await until(() => answered(w, 'refused').length === 3, 'every save past the bound is refused');
+    await turns(4);
+    expect(refusedNs(w)).toEqual(range(fit + 1, total));
+    for (const m of answered(w, 'refused')) expect(m.why).toBe('too-fast');
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+    gate.open();
+    await drain(w, 1 + fit);
+    expect(answered(w, 'saved').map((m) => m.n)).toEqual(range(0, fit));
+    // What the batches carried after the first is exactly what was held, in the order it came.
+    const sent = w.write.mock.calls.slice(1).flatMap((c) => (c[1] as PageMemoryBatch).changes.map((ch) => ch.key));
+    expect(sent).toEqual(range(1, fit).map(keyOf));
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+  });
+
+  it('re-saving ONE held key counts the decimal text of every number: past the numbers bound each save is refused by its own number, and every held number is told the key\'s answer, once', async () => {
+    const w = openWorld();
+    const gate = slowFirstWrite(w);
+    await handshake(w);
+    send(w, 0, 'first', '1');
+    await turns(4);
+    await tick();
+    expect(w.write).toHaveBeenCalledTimes(1);
+    // Eight-digit numbers: each counts eight bytes, and the bound is a whole count of them (131 072), so the numbers held reach
+    // the bound exactly: the bound takes this many and refuses the next.
+    const FIRST = 10_000_000;
+    const digits = String(FIRST).length;
+    const fit = MEMORY_HOLD_MAX_NUMBER_BYTES / digits;
+    expect(Number.isInteger(fit), 'the case is built so the last number taken lands on the bound').toBe(true);
+    const over = 5;
+    const total = fit + over;
+    // One key, saved again and again, in groups a window apart so the worker's own rate never refuses: the entry stays one and
+    // its content stays flat, so only the numbers tally can stop it.
+    const group = PAGE_MEMORY_RATE_MAX / 2;
+    for (let i = 1; i <= total; i += 1) {
+      send(w, FIRST + i, 'one', '1');
+      if (i % group === 0) {
+        await turns(8);
+        w.clock.now += PAGE_MEMORY_RATE_WINDOW_MS + 100;
+      }
+    }
+    await until(() => answered(w, 'refused').length === over, 'every save past the bound is refused');
+    await turns(4);
+    expect(refusedNs(w)).toEqual(range(FIRST + fit + 1, FIRST + total));
+    for (const m of answered(w, 'refused')) expect(m.why).toBe('too-fast');
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+    gate.open();
+    await drain(w, 1 + fit);
+    // Every held number is told the key's answer, by its own number, once; no refused number is told saved.
+    const savedNs = answered(w, 'saved').map((m) => m.n as number);
+    expect(savedNs.length).toBe(1 + fit);
+    expect(new Set(savedNs).size).toBe(1 + fit);
+    expect(savedNs.slice().sort((a, b) => a - b)).toEqual([0, ...range(FIRST + 1, FIRST + fit)]);
+    expect(w.write).toHaveBeenCalledTimes(2);
+    expect(batchAt(w, 1).changes.map((c) => c.key)).toEqual(['one']);
+    expect(refusedNs(w)).toEqual(range(FIRST + fit + 1, FIRST + total));
+    expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
+  });
+
+  it('the many-key shape meets no too-fast: every one of 1 000 keys changed on each of 20 flushes while the write never answers, and every save is told when it does', async () => {
+    const w = openWorld();
+    const gate = slowFirstWrite(w);
+    await handshake(w);
+    send(w, 0, 'first', '1');
+    await turns(4);
+    await tick();
+    expect(w.write).toHaveBeenCalledTimes(1);
+    // A page inside the helper and its limits: 1 000 keys changed on each flush, each flush a window after the one before, the
+    // write unanswered for 20 ticks. The numbers pile 1 000 a flush onto the same 1 000 held keys, while the entries stay 1 000.
+    const flushes = 20;
+    const keys = 1000;
+    let n = 1;
+    for (let flush = 0; flush < flushes; flush += 1) {
+      for (let k = 0; k < keys; k += 1) send(w, n++, `key${k}`, String(flush));
+      await turns(8);
+      await tick();
+      w.clock.now += PAGE_MEMORY_RATE_WINDOW_MS + 100;
+    }
+    await turns(8);
+    expect(answered(w, 'refused'), 'not one save was refused').toEqual([]);
+    expect(w.bars.filter((b) => b.kind === 'refused'), 'the bar heard nothing').toEqual([]);
+    expect(w.write).toHaveBeenCalledTimes(1);
+    gate.open();
+    await drain(w, 1 + flushes * keys);
+    const savedNs = answered(w, 'saved').map((m) => m.n as number).sort((a, b) => a - b);
+    expect(savedNs, 'every save told saved, each once').toEqual(range(0, flushes * keys));
+    expect(batchAt(w, 1).changes.length, 'the 1 000 keys went out as 1 000 changes').toBe(keys);
+    expect(answered(w, 'refused')).toEqual([]);
+  });
+});
+
+describe('the answers are matched to the order a part was sent', () => {
+  it('a flush that sets a and then removes b goes out removal first, and each row settles its own save', async () => {
+    const w = openWorld({
+      responses: [{
+        status: 200,
+        body: {
+          ok: true, revision: 3, prev: 2,
+          results: [{ key: 'b', ok: false, why: 'changed-elsewhere' }, { key: 'a', ok: true, rev: 3 }],
+        },
+      }],
+    });
+    await handshake(w);
+    send(w, 0, 'a', '1');
+    send(w, 1, 'b');
+    await turns(4);
+    await tick();
+    expect(batchAt(w, 0).changes).toEqual([{ key: 'b', seenRev: 0 }, { key: 'a', value: '1', seenRev: 0 }]);
+    await until(() => w.got.length === 2, 'both saves answered');
+    const byN = (n: number): unknown => w.got.find((m) => m.n === n);
+    expect(byN(1)).toEqual({ t: 'refused', v: 1, n: 1, why: 'changed-elsewhere' });
+    expect(byN(0)).toEqual({ t: 'saved', v: 1, n: 0, revision: 3 });
+  });
+});
+
+describe('the batch id', () => {
+  it('is drawn from exactly sixteen bytes: the id is the hex of the array the port handed the draw', async () => {
+    const asked: number[] = [];
+    const w = openWorld({
+      random: (b) => {
+        asked.push(b.length);
+        for (let i = 0; i < b.length; i += 1) b[i] = i;
+        return b;
+      },
+    });
+    await handshake(w);
+    send(w, 0, 'a', '1');
+    await turns(4);
+    await tick();
+    expect(asked).toEqual([16]);
+    const { id } = batchAt(w, 0);
+    expect(PAGE_MEMORY_BATCH_ID_RE.test(id)).toBe(true);
+    expect(id).toBe('000102030405060708090a0b0c0d0e0f');
   });
 });

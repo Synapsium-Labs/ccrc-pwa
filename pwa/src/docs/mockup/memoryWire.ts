@@ -9,20 +9,28 @@
 //   * the message grammar the frame may speak (`parseFrameMessage`), and what the console answers a save by itself, key by
 //     key, before anything is batched (`saveVerdict`);
 //   * the rate verdict over a sliding span (`rateVerdict`), the count of dropped messages that closes a port (`dropVerdict`)
-//     and whether a refusal word is new this mount (`firstNote`);
-//   * the coalescing of saves into one pending change a key (`coalesce`), the cut of a pending set into batches that each
-//     fit the body limit and the change cap (`cutAtBodyLimit`, `changesOf`), and the one batch a tick sends (`tickStep`);
-//   * what an answer means: how its status and word sort (`sortAnswer`), which save each row settles (`answersByN`), what the
-//     console now knows of each key's revision (`seenAfter`) and how long a retry waits (`retryDelay`);
+//     and whether a refusal word is new this mount (`firstNote`, which the worker and the port owner both ask);
+//   * the entry to store for one save, one pending change a key (`coalesceEntry`: it copies nothing, and the key's save numbers
+//     are a list that shares its tail), the cut of a pending set into batches that each fit the body limit and the change cap
+//     (`cutAtBodyLimit`, `changesOf`), and the one batch a tick sends (`tickStep`);
+//   * the bound on what the port owner holds outside the batch in flight, three running tallies (`HoldTally`: held entries,
+//     their content bytes and the bytes of every save number held) against `MEMORY_HOLD_MAX_CHANGES`, `MEMORY_HOLD_MAX_BYTES`
+//     and `MEMORY_HOLD_MAX_NUMBER_BYTES` (`holdVerdict`, `holdAfterSend`, `tallyOf`, `holdOf`), and whether anything is unsaved
+//     on leave (`unsavedOnLeave`);
+//   * what an answer means: how its status and word sort (`sortAnswer`), which entry each row settles (`answersByEntry`), what the
+//     console now knows of each key's revision (`seenAfter`), the word the bar shows after an answer (`barAfter`) and how
+//     long a retry waits (`retryDelay`);
 //   * a batch id from sixteen bytes the caller drew (`batchIdOf`).
-// Every number is read from `shared/pageMemory.ts` and the key and value rules are that file's own functions, so no second
-// copy of a bound or a rule stands here; a count and a word of the vocabulary are read with the PWA's one wire-guard kit
+// Every limit of the design is read from `shared/pageMemory.ts` and the key and value rules are that file's own functions, so
+// no second copy of a bound or a rule stands here. The wire defines four bounds of its own, which no design limit names: the
+// parse's bound on a save's number (`SAVE_NUMBER_LIMIT`), and the hold's three bounds (D-9466), each derived from the shared
+// constants; a count and a word of the vocabulary are read with the PWA's one wire-guard kit
 // (`lib/wire.ts`). `isPlainObject` stays its own: a frame's message must have a prototype of `Object.prototype` or none,
 // which the kit's `isRecord` does not ask, and that is the stricter check an untrusted message needs. The shapes the worker and the console share (`PageMemoryTarget`, `MemoryOpening`)
 // are declared here, beside the wire they travel with.
 import {
   PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_DROP_LIMIT, PAGE_MEMORY_MAX_BODY_BYTES, PAGE_MEMORY_MAX_CHANGES,
-  PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS,
+  PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS,
   PAGE_MEMORY_RETRY_CEILING_MS, PAGE_MEMORY_RETRY_FIRST_MS, PAGE_MEMORY_WHY, admitPageMemoryKey, admitPageMemoryValue,
   pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult, type PageMemorySeed,
@@ -70,9 +78,22 @@ export type ConsoleOp =
 /** The arrival times the rate verdict has admitted inside the rate span, oldest first. */
 export interface RateWindow { readonly arrivals: readonly number[] }
 
-/** One key's pending change: its latest value (undefined for a removal) and the number of every save it stands for, so each
- *  gets the key's verdict when the answer comes. */
-export interface PendingSave { readonly key: string; readonly value: string | undefined; readonly ns: readonly number[] }
+/** The save numbers one held entry stands for, newest first, each cell sharing the tail of the list before it: a save adds one
+ *  cell and copies nothing, however many numbers the key already carries (`coalesceEntry`). `numbersOf` reads them oldest
+ *  first, once, when the entry settles. */
+export interface SaveNumbers { readonly n: number; readonly rest: SaveNumbers | null }
+
+/** One key's pending change: its latest value (undefined for a removal) and the number of every save it stands for (`ns`), so
+ *  each gets the key's verdict when the answer comes. It carries its own running counts, so the hold's tally never walks the
+ *  numbers: `numberBytes` is the bytes of the decimal text of every number in `ns`, and `contentBytes` the bytes of its key
+ *  and, for a set, its value's JSON text, both in UTF-8. */
+export interface PendingSave {
+  readonly key: string;
+  readonly value: string | undefined;
+  readonly ns: SaveNumbers;
+  readonly numberBytes: number;
+  readonly contentBytes: number;
+}
 
 /** A save number is a whole number below this: the helper counts from zero and a page never saves this many in a mount. */
 const SAVE_NUMBER_LIMIT = 2 ** 31;
@@ -134,14 +155,15 @@ export function parseFrameMessage(data: unknown, nonce: string, ready: boolean, 
  *  `not-accepted`: the server refuses a batch holding one whole, `bad-batch`, the same way on every retry (design §4.2's
  *  `not-accepted` row, D-9435), so the console answers it key by key here and never batches it. The helper in the frame keeps
  *  no key rule of its own: the page's own mistakes come back to it as this word. A value past the value limit is
- *  `value-too-large`, counted without a byte count because UTF-16 units never exceed UTF-8 bytes. The change carries the
+ *  `value-too-large`, measured by the value rule on the canonical JSON text it writes, which is what the server measures: the
+ *  text the page wrote is not measured, so a value padded with white space is admitted when its canonical text fits, and
+ *  what is parsed here is already bounded by `parseFrameMessage`'s cap on a message's string fields. The change carries the
  *  canonical JSON text the value rule wrote, so the console sends what the server measures. */
 export function saveVerdict(op: SaveOp):
   | { readonly ok: true; readonly change: { readonly key: string; readonly value: string | undefined } }
   | { readonly ok: false; readonly why: PageMemoryWhy } {
   if (!admitPageMemoryKey(op.key)) return { ok: false, why: 'not-accepted' };
   if (op.value === undefined) return { ok: true, change: { key: op.key, value: undefined } };
-  if (op.value.length > PAGE_MEMORY_MAX_VALUE_BYTES) return { ok: false, why: 'value-too-large' };
   let parsed: unknown;
   try {
     parsed = JSON.parse(op.value);
@@ -182,16 +204,134 @@ export function firstNote(noted: ReadonlySet<PageMemoryWhy>, why: PageMemoryWhy)
 
 // ===== Coalescing and the cut (design §4.2 "One write request", §6.3) =====
 
-/** Add one save to the pending set: a key already pending keeps its place (the order of each key's first save) and takes the
- *  new value, with `n` appended to the numbers it stands for; a new key goes last. Answers a new map, the input untouched. */
-export function coalesce(
-  pending: ReadonlyMap<string, PendingSave>,
+/** The bytes one held entry counts as content: its key, and for a set its value's JSON text, in UTF-8. A removal counts its
+ *  key only. */
+const contentBytesOf = (key: string, value: string | undefined): number =>
+  pageMemoryUtf8Bytes(key) + (value === undefined ? 0 : pageMemoryUtf8Bytes(value));
+
+/** The bytes of one save number's decimal text: a number is a whole number below `SAVE_NUMBER_LIMIT`, so its digits are ASCII,
+ *  one byte each. */
+const numberBytesOf = (n: number): number => String(n).length;
+
+/** The entry to store for one save: a key already pending keeps its place (the order of each key's first save; the caller sets
+ *  the entry in the map it holds, and a key set again keeps its place in a `Map`) and takes the new value, with `n` added to
+ *  the numbers it stands for; a new key goes last. The numbers are a list that SHARES its tail (`SaveNumbers`): the new
+ *  entry's `ns.rest` is the very object of the earlier entry's `ns`, so a save costs the same however many numbers the key
+ *  carries, and no list is copied. The running counts follow: the numbers' decimal bytes add this one's, and the content
+ *  bytes are this save's own. Answers a new entry and never changes `earlier`. */
+export function coalesceEntry(
+  earlier: PendingSave | undefined,
   save: { readonly n: number; readonly key: string; readonly value: string | undefined },
-): Map<string, PendingSave> {
-  const next = new Map(pending);
-  const earlier = pending.get(save.key);
-  next.set(save.key, { key: save.key, value: save.value, ns: earlier === undefined ? [save.n] : [...earlier.ns, save.n] });
-  return next;
+): PendingSave {
+  return {
+    key: save.key,
+    value: save.value,
+    ns: { n: save.n, rest: earlier === undefined ? null : earlier.ns },
+    numberBytes: (earlier === undefined ? 0 : earlier.numberBytes) + numberBytesOf(save.n),
+    contentBytes: contentBytesOf(save.key, save.value),
+  };
+}
+
+/** The save numbers of one entry, oldest first. A walk of the list: the caller makes it once, when the entry settles. */
+export function numbersOf(ns: SaveNumbers): number[] {
+  const out: number[] = [];
+  for (let cell: SaveNumbers | null = ns; cell !== null; cell = cell.rest) out.push(cell.n);
+  return out.reverse();
+}
+
+// ===== The hold the port owner keeps (design §4.2 "Rate"; deviation D-9466) =====
+
+/** The most changes the port owner holds outside the one batch in flight, in its pending map and its queued parts together:
+ *  held ENTRIES, one for each held key, so a key saved again, or removed, adds none. A page inside the helper sends one message
+ *  per changed key per flush, at most `PAGE_MEMORY_MAX_CHANGES` a flush (the removals of what the page holds and what it sets,
+ *  each at most one page's keys), so two flushes hold at most twice that. */
+export const MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES;
+
+/** The most content bytes the port owner holds there, counting each held entry's key and, for a set, its value's JSON text, both
+ *  in UTF-8. One flush is at most the removals of what the page holds (one page limit of bytes, the keys) plus what it sets (one
+ *  page limit of bytes), so two page limits, and the hold is two flushes: four. */
+export const MEMORY_HOLD_MAX_BYTES = 4 * PAGE_MEMORY_MAX_PAGE_BYTES;
+
+/** The most bytes of save numbers the port owner holds there, each number counted as the bytes of its own decimal text. It is
+ *  the same figure as the content bound and kept apart, so that two whole flushes of content still fit to the byte. Why a third
+ *  tally: a page that posts on the port itself can save one held key again at the rate the worker admits while the write
+ *  stalls, and the entries and the content stay flat, so only the numbers tell how much the hold stands for (each number is
+ *  answered, and each is a list cell). Counting numbers against the changes bound was rejected: it would refuse a page inside
+ *  its limits whose write is slow, since every key changed in a flush piles a number onto a held key. */
+export const MEMORY_HOLD_MAX_NUMBER_BYTES = MEMORY_HOLD_MAX_BYTES;
+
+/** What the port owner holds outside the batch in flight, as three running tallies: `changes`, the held entries; `bytes`, their
+ *  content (each entry's key and value once, whatever its number of saves); `numbers`, the bytes of the decimal text of every
+ *  save number held. */
+export interface HoldTally { readonly changes: number; readonly bytes: number; readonly numbers: number }
+
+/** The tally of some entries: each is one change and carries its own running counts, so this walks entries, never numbers. */
+export function tallyOf(entries: Iterable<PendingSave>): HoldTally {
+  let changes = 0;
+  let bytes = 0;
+  let numbers = 0;
+  for (const p of entries) {
+    changes += 1;
+    bytes += p.contentBytes;
+    numbers += p.numberBytes;
+  }
+  return { changes, bytes, numbers };
+}
+
+/** The tally of everything held: each entry of the pending map and each entry of every queued part. A key that stands in a
+ *  queued part and in the pending map is two entries, as the owner keeps it. A recount: the owner runs its tallies and never
+ *  calls this per save. Answers a new object. */
+export function holdOf(pending: ReadonlyMap<string, PendingSave>, parts: readonly (readonly PendingSave[])[]): HoldTally {
+  let tally = tallyOf(pending.values());
+  for (const part of parts) {
+    const t = tallyOf(part);
+    tally = { changes: tally.changes + t.changes, bytes: tally.bytes + t.bytes, numbers: tally.numbers + t.numbers };
+  }
+  return tally;
+}
+
+/** The hold once `part` leaves for the batch in flight: its entries are no longer held. A walk of the part's entries, made once,
+ *  when the part is sent. Answers a new tally. */
+export function holdAfterSend(hold: HoldTally, part: readonly PendingSave[]): HoldTally {
+  const sent = tallyOf(part);
+  return { changes: hold.changes - sent.changes, bytes: hold.bytes - sent.bytes, numbers: hold.numbers - sent.numbers };
+}
+
+/** Does the hold take one more save? `held` is the pending map's entry for the save's key, if it has one. A save onto a held
+ *  key replaces that key's value and adds its number to the entry: no change is added, the content changes by the new content
+ *  less the held entry's (a removal frees bytes, so its content always fits), and the numbers grow by the number's decimal
+ *  bytes. It is taken when its content fits and its number fits. A save onto a key the pending map does not hold (a key in a
+ *  queued part only is not held) adds one change, its content and its number, and is taken when all three fit. A refused save
+ *  changes no tally: the saves already held, and their numbers, still land, and the caller answers the refused one `too-fast`
+ *  by its own number. Answers a new tally and never changes its input. */
+export function holdVerdict(
+  hold: HoldTally,
+  held: PendingSave | undefined,
+  save: { readonly n: number; readonly key: string; readonly value: string | undefined },
+): { readonly take: true; readonly hold: HoldTally } | { readonly take: false } {
+  const numbers = hold.numbers + numberBytesOf(save.n);
+  if (numbers > MEMORY_HOLD_MAX_NUMBER_BYTES) return { take: false };
+  const own = contentBytesOf(save.key, save.value);
+  if (held !== undefined) {
+    const bytes = hold.bytes - held.contentBytes + own;
+    if (save.value !== undefined && bytes > MEMORY_HOLD_MAX_BYTES) return { take: false };
+    return { take: true, hold: { changes: hold.changes, bytes, numbers } };
+  }
+  const changes = hold.changes + 1;
+  const bytes = hold.bytes + own;
+  if (changes > MEMORY_HOLD_MAX_CHANGES || bytes > MEMORY_HOLD_MAX_BYTES) return { take: false };
+  return { take: true, hold: { changes, bytes, numbers } };
+}
+
+/** What the page's save bar shows after an answer: the first refused word among the answers, else `saved`. */
+export function barAfter(answers: Iterable<SaveAnswer>): { readonly kind: 'saved' } | { readonly kind: 'refused'; readonly why: PageMemoryWhy } {
+  for (const answer of answers) if (!answer.ok) return { kind: 'refused', why: answer.why };
+  return { kind: 'saved' };
+}
+
+/** Is anything unsaved when the page is left: a batch in flight, a queued part or a pending entry? */
+export function unsavedOnLeave(s: { readonly inFlight: boolean; readonly parts: number; readonly pending: number }): boolean {
+  return s.inFlight || s.parts > 0 || s.pending > 0;
 }
 
 /** The changes of one part, as the batch carries them: `key`, then `value` when the save sets one (a removal has no `value`
@@ -316,19 +456,26 @@ export function sortAnswer(status: number | null, body: unknown): AnswerSort {
 /** What one save is told. */
 export type SaveAnswer = { readonly ok: true; readonly revision: number } | { readonly ok: false; readonly why: PageMemoryWhy };
 
-/** The answer for each save number of a part. The rows are matched to the part's changes BY ORDER, never by key (a key refused
- *  as secret-looking comes back with no key at all): row `i` belongs to `part[i]`, and every number it stands for gets it, so a
- *  superseded earlier save of a key is answered as its key was. A results array of another length than the part is
- *  `mismatch`, and the caller does not settle anything from it. */
-export function answersByN(part: readonly PendingSave[], answer: PageMemoryAnswer): ReadonlyMap<number, SaveAnswer> | 'mismatch' {
+/** One entry's answer: every save number the entry stood for (oldest first), and the one answer each is told. The port owner
+ *  hands a part's rows to the worker in ONE message, and the worker tells each number on its own thread. */
+export interface AnswerRow { readonly ns: readonly number[]; readonly answer: SaveAnswer }
+
+/** The answer for each entry of a part. The rows are matched to the part's changes BY ORDER, never by key (a key refused as
+ *  secret-looking comes back with no key at all): row `i` belongs to `part[i]`, and every number the entry stands for gets
+ *  it, so a superseded earlier save of a key is answered as its key was. The numbers are read once, here, oldest first. A
+ *  results array of another length than the part is `mismatch`, and the caller does not settle anything from it. */
+export function answersByEntry(part: readonly PendingSave[], answer: PageMemoryAnswer): readonly AnswerRow[] | 'mismatch' {
   if (answer.results.length !== part.length) return 'mismatch';
-  const byN = new Map<number, SaveAnswer>();
-  part.forEach((save, i) => {
+  return part.map((save, i): AnswerRow => {
     const row = answer.results[i]!;
-    const told: SaveAnswer = row.ok ? { ok: true, revision: row.rev } : { ok: false, why: row.why };
-    for (const n of save.ns) byN.set(n, told);
+    return { ns: numbersOf(save.ns), answer: row.ok ? { ok: true, revision: row.rev } : { ok: false, why: row.why } };
   });
-  return byN;
+}
+
+/** The rows that tell every number of a part one refusal word (a batch the server will not take, or an answer that does not
+ *  match the part). */
+export function refusalRows(part: readonly PendingSave[], why: PageMemoryWhy): readonly AnswerRow[] {
+  return part.map((save): AnswerRow => ({ ns: numbersOf(save.ns), answer: { ok: false, why } }));
 }
 
 /** The revision the console has seen of each key after an answer: a landed set takes its row's revision, a landed removal 0
@@ -364,7 +511,9 @@ export type TickStep =
     readonly kind: 'send';
     readonly part: readonly PendingSave[];
     readonly parts: readonly (readonly PendingSave[])[];
-    readonly pending: ReadonlyMap<string, PendingSave>;
+    /** The map the owner holds from now: the one it passed (when a queued part is sent) or a new empty one (when the pending
+     *  set was cut). The owner sets entries into it as saves arrive, and no step copies it. */
+    readonly pending: Map<string, PendingSave>;
   };
 
 /** What one flush tick does (design §4.2: each part after the first waits for the next tick as well as for the answer to the
@@ -374,7 +523,7 @@ export type TickStep =
 export function tickStep(s: {
   readonly inFlight: boolean;
   readonly parts: readonly (readonly PendingSave[])[];
-  readonly pending: ReadonlyMap<string, PendingSave>;
+  readonly pending: Map<string, PendingSave>;
   readonly seen: ReadonlyMap<string, number>;
   readonly frame: { readonly epoch: number; readonly place: PageMemoryPlace };
 }): TickStep {

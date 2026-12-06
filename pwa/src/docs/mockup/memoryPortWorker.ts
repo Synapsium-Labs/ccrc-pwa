@@ -12,7 +12,7 @@
 import type { PageMemoryWhy } from '../../../../shared/pageMemory';
 import {
   dropVerdict, firstNote, parseFrameMessage, rateVerdict, saveVerdict,
-  type ConsoleOp, type RateWindow, type SaveAnswer,
+  type AnswerRow, type ConsoleOp, type RateWindow, type SaveAnswer,
 } from './memoryWire';
 
 /** The worker global, by what is used of it. */
@@ -27,10 +27,12 @@ export type WorkerToMain =
   | { readonly t: 'note'; readonly why: PageMemoryWhy }
   | { readonly t: 'closed' };
 
-/** What the main thread tells the worker. */
+/** What the main thread tells the worker: the port and the nonce, then the answers of one settle in ONE message (the rows of a
+ *  part, or the one row of a save the hold refused), so the main thread never sends a message a number and the worker tells
+ *  each number on its own thread. */
 export type MainToWorker =
   | { readonly t: 'start'; readonly nonce: string; readonly port: MessagePort }
-  | { readonly t: 'answer'; readonly n: number; readonly answer: SaveAnswer };
+  | { readonly t: 'answers'; readonly rows: readonly AnswerRow[] };
 
 /** The frame's answer to one save, as the port carries it. */
 function consoleOp(n: number, answer: SaveAnswer): ConsoleOp {
@@ -94,7 +96,8 @@ export function startPortWorker(scope: PortWorkerScope, now: () => number): void
       };
       return;
     }
-    if (msg.t === 'answer' && port !== undefined && !closed) port.postMessage(consoleOp(msg.n, msg.answer));
+    if (msg.t !== 'answers' || port === undefined || closed) return;
+    for (const row of msg.rows) for (const n of row.ns) port.postMessage(consoleOp(n, row.answer));
   };
 }
 

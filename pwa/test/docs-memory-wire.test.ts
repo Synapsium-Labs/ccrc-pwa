@@ -8,14 +8,15 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_DROP_LIMIT, PAGE_MEMORY_MAX_BODY_BYTES, PAGE_MEMORY_MAX_CHANGES,
-  PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS,
-  PAGE_MEMORY_RETRY_CEILING_MS, PAGE_MEMORY_RETRY_FIRST_MS, PAGE_MEMORY_WHY, pageMemoryUtf8Bytes,
+  PAGE_MEMORY_MAX_MESSAGE_UNITS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RATE_MAX,
+  PAGE_MEMORY_RATE_WINDOW_MS, PAGE_MEMORY_RETRY_CEILING_MS, PAGE_MEMORY_RETRY_FIRST_MS, PAGE_MEMORY_WHY, pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryPlace, type PageMemoryWhy,
 } from '../../shared/pageMemory';
 import {
-  MEMORY_WIRE_VERSION, answersByN, batchIdOf, changesOf, coalesce, cutAtBodyLimit, dropVerdict, firstNote, parseFrameMessage,
-  rateVerdict, retryDelay, saveVerdict, seenAfter, sortAnswer, tickStep,
-  type FrameOp, type PendingSave, type RateWindow, type SaveOp,
+  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, MEMORY_WIRE_VERSION, answersByEntry, barAfter,
+  batchIdOf, changesOf, coalesceEntry, cutAtBodyLimit, dropVerdict, firstNote, holdAfterSend, holdOf, holdVerdict, numbersOf,
+  parseFrameMessage, rateVerdict, refusalRows, retryDelay, saveVerdict, seenAfter, sortAnswer, tallyOf, tickStep, unsavedOnLeave,
+  type FrameOp, type HoldTally, type PendingSave, type RateWindow, type SaveAnswer, type SaveOp,
 } from '../src/docs/mockup/memoryWire';
 
 const NONCE = '0123456789abcdef0123456789abcdef';
@@ -25,7 +26,17 @@ const NO_SEEN: ReadonlyMap<string, number> = new Map();
 
 const ready = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ t: 'ready', v: 1, nonce: NONCE, ...extra });
 const save = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ t: 'save', v: 1, n: 0, key: 'k', value: '1', ...extra });
-const pend = (key: string, value: string | undefined, ...ns: number[]): PendingSave => ({ key, value, ns });
+/** A held entry standing for the saves `ns` (oldest first), built the way the wire builds one: by `coalesceEntry`, save by save. */
+const pend = (key: string, value: string | undefined, ...ns: number[]): PendingSave => {
+  let entry: PendingSave | undefined;
+  for (const n of ns) entry = coalesceEntry(entry, { n, key, value });
+  return entry!;
+};
+/** The settle's answers as a map by save number, from the rows the wire answers per entry. */
+const answersByN = (part: readonly PendingSave[], answer: PageMemoryAnswer): ReadonlyMap<number, SaveAnswer> | 'mismatch' => {
+  const rows = answersByEntry(part, answer);
+  return rows === 'mismatch' ? rows : new Map(rows.flatMap((r) => r.ns.map((n) => [n, r.answer] as const)));
+};
 /** A save the frame sent, as `parseFrameMessage` answers it. */
 const op = (n: number, key: string, value: string | undefined): SaveOp => ({ t: 'save', n, key, value });
 
@@ -182,6 +193,16 @@ describe('value at the limit answered', () => {
     expect(pageMemoryUtf8Bytes(value)).toBeGreaterThan(PAGE_MEMORY_MAX_VALUE_BYTES);
     expect(saveVerdict(op(1, 'k', value))).toEqual({ ok: false, why: 'value-too-large' });
   });
+
+  it('admits a value padded with whitespace past the limit whose canonical JSON is small, and carries the canonical text', () => {
+    // The server measures the canonical JSON, never the text the page wrote, so padding is no reason to refuse.
+    const padded = `${' '.repeat(PAGE_MEMORY_MAX_VALUE_BYTES + 1)}[1, 2]`;
+    expect(padded.length).toBeGreaterThan(PAGE_MEMORY_MAX_VALUE_BYTES);
+    expect(padded.length).toBeLessThanOrEqual(PAGE_MEMORY_MAX_MESSAGE_UNITS);
+    const parsed = parseFrameMessage({ t: 'save', v: 1, n: 1, key: 'k', value: padded }, NONCE, true, 0);
+    expect(parsed).not.toBeNull();
+    expect(saveVerdict(parsed as SaveOp)).toEqual({ ok: true, change: { key: 'k', value: '[1,2]' } });
+  });
 });
 
 describe('a key the key rule refuses is answered, never batched', () => {
@@ -323,29 +344,265 @@ describe('first note', () => {
   });
 });
 
-describe('coalesce', () => {
-  it('keeps the order of each key\'s first save and appends the number', () => {
-    let pending = new Map<string, PendingSave>();
-    pending = coalesce(pending, { n: 1, key: 'a', value: '1' });
-    pending = coalesce(pending, { n: 2, key: 'b', value: '2' });
-    pending = coalesce(pending, { n: 3, key: 'a', value: '3' });
-    pending = coalesce(pending, { n: 4, key: 'c', value: undefined });
-    pending = coalesce(pending, { n: 5, key: 'b', value: undefined });
+describe('coalesceEntry', () => {
+  /** What the port owner does with each save: set the one entry the wire answers into its map. */
+  const store = (pending: Map<string, PendingSave>, s: { n: number; key: string; value: string | undefined }): void => {
+    pending.set(s.key, coalesceEntry(pending.get(s.key), s));
+  };
+
+  it('keeps the order of each key\'s first save, takes the latest value and adds the number', () => {
+    const pending = new Map<string, PendingSave>();
+    store(pending, { n: 1, key: 'a', value: '1' });
+    store(pending, { n: 2, key: 'b', value: '2' });
+    store(pending, { n: 3, key: 'a', value: '3' });
+    store(pending, { n: 4, key: 'c', value: undefined });
+    store(pending, { n: 5, key: 'b', value: undefined });
     expect([...pending.keys()]).toEqual(['a', 'b', 'c']);
-    expect(pending.get('a')).toEqual({ key: 'a', value: '3', ns: [1, 3] });
-    expect(pending.get('b')).toEqual({ key: 'b', value: undefined, ns: [2, 5] });
-    expect(pending.get('c')).toEqual({ key: 'c', value: undefined, ns: [4] });
+    const facts = (key: string): unknown => {
+      const e = pending.get(key)!;
+      return { key: e.key, value: e.value, ns: numbersOf(e.ns) };
+    };
+    expect(facts('a')).toEqual({ key: 'a', value: '3', ns: [1, 3] });
+    expect(facts('b')).toEqual({ key: 'b', value: undefined, ns: [2, 5] });
+    expect(facts('c')).toEqual({ key: 'c', value: undefined, ns: [4] });
   });
 
-  it('answers a new map and leaves the input untouched', () => {
-    const start = new Map<string, PendingSave>([['a', pend('a', '1', 1)]]);
-    const next = coalesce(start, { n: 2, key: 'a', value: '2' });
-    expect(next).not.toBe(start);
-    expect(start.get('a')).toEqual({ key: 'a', value: '1', ns: [1] });
-    expect(next.get('a')).toEqual({ key: 'a', value: '2', ns: [1, 2] });
-    const added = coalesce(start, { n: 3, key: 'z', value: '1' });
-    expect(start.size).toBe(1);
-    expect(added.size).toBe(2);
+  it('answers a new entry and leaves the earlier one untouched', () => {
+    const earlier = pend('a', '1', 1);
+    const next = coalesceEntry(earlier, { n: 2, key: 'a', value: '2' });
+    expect(next).not.toBe(earlier);
+    expect({ value: earlier.value, ns: numbersOf(earlier.ns) }).toEqual({ value: '1', ns: [1] });
+    expect({ value: next.value, ns: numbersOf(next.ns) }).toEqual({ value: '2', ns: [1, 2] });
+    expect(numbersOf(coalesceEntry(undefined, { n: 3, key: 'z', value: '1' }).ns)).toEqual([3]);
+  });
+
+  it('shares the list of numbers: the new entry\'s tail is the very object of the earlier entry\'s list, so a save copies nothing', () => {
+    let entry = coalesceEntry(undefined, { n: 0, key: 'k', value: '1' });
+    for (let n = 1; n <= 2000; n += 1) {
+      const next = coalesceEntry(entry, { n, key: 'k', value: '1' });
+      // A copy of the list per save, however cheap, is a different object: this holds only when no cell is copied.
+      expect(next.ns.rest).toBe(entry.ns);
+      entry = next;
+    }
+    expect(numbersOf(entry.ns)).toEqual(Array.from({ length: 2001 }, (_, i) => i));
+  });
+
+  it('carries its own running counts: the decimal bytes of every number, and the content bytes of its own key and value', () => {
+    const one = coalesceEntry(undefined, { n: 7, key: 'k', value: '"é"' });
+    expect({ numberBytes: one.numberBytes, contentBytes: one.contentBytes }).toEqual({ numberBytes: 1, contentBytes: 1 + 4 });
+    const two = coalesceEntry(one, { n: 12_345, key: 'k', value: undefined });
+    // The numbers add up (7 and 12 345: one and five bytes); the content is the latest save's own: a removal is its key only.
+    expect({ numberBytes: two.numberBytes, contentBytes: two.contentBytes }).toEqual({ numberBytes: 6, contentBytes: 1 });
+  });
+});
+
+describe('the hold the port owner keeps outside the batch in flight', () => {
+  const EMPTY: HoldTally = { changes: 0, bytes: 0, numbers: 0 };
+  /** The save a page's message becomes once the worker admitted it. */
+  const sv = (key: string, value: string | undefined, n = 0): { n: number; key: string; value: string | undefined } => ({ n, key, value });
+  /** A tally standing `room` changes and `spare` content bytes short of their bounds, with no numbers held. */
+  const near = (room: number, spare: number, numbers = 0): HoldTally => ({
+    changes: MEMORY_HOLD_MAX_CHANGES - room, bytes: MEMORY_HOLD_MAX_BYTES - spare, numbers,
+  });
+  /** A tally standing `spare` bytes of numbers short of the numbers bound, the other two tallies low. */
+  const nearNumbers = (spare: number): HoldTally => ({ changes: 5, bytes: 100, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES - spare });
+
+  it('bounds the hold at two whole flushes of a page that keeps its limits, derived from the shared limits', () => {
+    expect(MEMORY_HOLD_MAX_CHANGES).toBe(2 * PAGE_MEMORY_MAX_CHANGES);
+    expect(MEMORY_HOLD_MAX_BYTES).toBe(4 * PAGE_MEMORY_MAX_PAGE_BYTES);
+    // The numbers bound is the content bound's own figure, defined once beside it.
+    expect(MEMORY_HOLD_MAX_NUMBER_BYTES).toBe(MEMORY_HOLD_MAX_BYTES);
+  });
+
+  it('tallies everything held, the pending map and every queued part: entries, content in UTF-8 and the numbers\' decimal text', () => {
+    const pending = new Map<string, PendingSave>([['a', pend('a', '12', 0)], ['€', pend('€', undefined, 10)]]);
+    const parts = [[pend('b', '"é"', 2)], [pend('c', '1', 3, 456), pend('d', undefined, 4)]];
+    // Content: a: 1 + 2; €: 3 (a removal counts its key only); b: 1 + 4; c: 1 + 1; d: 1. Numbers: 0 -> 1, 10 -> 2, 2 -> 1,
+    // 3 and 456 -> 4, 4 -> 1.
+    expect(holdOf(pending, parts)).toEqual({ changes: 5, bytes: 3 + 3 + 5 + 2 + 1, numbers: 1 + 2 + 1 + 4 + 1 });
+    expect(holdOf(new Map(), [])).toEqual(EMPTY);
+    // A key in a queued part and in the pending map is two held entries, as the owner keeps it.
+    expect(holdOf(new Map([['a', pend('a', '1', 5)]]), [[pend('a', '1', 0)]])).toEqual({ changes: 2, bytes: 4, numbers: 2 });
+  });
+
+  it('counts an entry once whatever its saves: an entry standing for three saves is one change and its content once', () => {
+    const entry = pend('a', '1', 0, 1, 2);
+    expect(holdOf(new Map([['a', entry]]), [])).toEqual({ changes: 1, bytes: 2, numbers: 3 });
+    expect(tallyOf([entry, pend('b', undefined, 7)])).toEqual({ changes: 2, bytes: 3, numbers: 4 });
+  });
+
+  it('takes a new key when the change count stays within the bound, and refuses the one past it', () => {
+    const atBound = holdVerdict(near(1, 1000), undefined, sv('k', '1'));
+    expect(atBound).toEqual({ take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES - 1000 + 2, numbers: 1 } });
+    const full = near(0, 1000);
+    expect(holdVerdict(full, undefined, sv('k', '1'))).toEqual({ take: false });
+    expect(holdVerdict(full, undefined, sv('k', undefined))).toEqual({ take: false });
+  });
+
+  it('takes a new key when the byte total reaches the bound exactly, and refuses one byte more', () => {
+    // The key is one byte and the value's text `n` bytes.
+    const exact = holdVerdict(near(5, 5), undefined, sv('k', '1234'));
+    expect(exact).toEqual({ take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES - 4, bytes: MEMORY_HOLD_MAX_BYTES, numbers: 1 } });
+    expect(holdVerdict(near(5, 5), undefined, sv('k', '12345'))).toEqual({ take: false });
+    // A removal of a new key counts its key's bytes only.
+    expect(holdVerdict(near(5, 1), undefined, sv('k', undefined))).toEqual({
+      take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES - 4, bytes: MEMORY_HOLD_MAX_BYTES, numbers: 1 },
+    });
+    expect(holdVerdict(near(5, 0), undefined, sv('k', undefined))).toEqual({ take: false });
+  });
+
+  it('counts a key and a value in UTF-8 bytes, not units', () => {
+    // '€' is one unit and three bytes: key and value together are six bytes.
+    expect(holdVerdict(near(5, 6), undefined, sv('€', '"€"'))).toEqual({ take: false });
+    expect(holdVerdict(near(5, 8), undefined, sv('€', '"€"'))).toEqual({
+      take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES - 4, bytes: MEMORY_HOLD_MAX_BYTES - 8 + 3 + 5, numbers: 1 },
+    });
+  });
+
+  it('replaces a held key in place: no change added, taken while its content fits, even with the entries at their bound', () => {
+    const held = pend('k', '12', 0);
+    const full: HoldTally = { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES, numbers: 1 };
+    // One byte longer than the held value: over by one.
+    expect(holdVerdict(full, held, sv('k', '123', 1))).toEqual({ take: false });
+    // The same size, and shorter: taken, the entry count the same and the number's text added.
+    expect(holdVerdict(full, held, sv('k', '34', 1))).toEqual({ take: true, hold: { ...full, numbers: 2 } });
+    expect(holdVerdict(full, held, sv('k', '3', 1))).toEqual({
+      take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES - 1, numbers: 2 },
+    });
+    // With one byte to spare a value one byte longer is taken, and a second byte is not.
+    const spare: HoldTally = { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES - 1, numbers: 1 };
+    expect(holdVerdict(spare, held, sv('k', '123', 1))).toEqual({ take: true, hold: { ...full, numbers: 2 } });
+    expect(holdVerdict(spare, held, sv('k', '1234', 1))).toEqual({ take: false });
+  });
+
+  it('frees a held key\'s value on a removal, keeping the entry and its key, and always takes it while its number fits', () => {
+    const held = pend('k', '12345', 0);
+    expect(holdVerdict({ changes: 3, bytes: 100, numbers: 1 }, held, sv('k', undefined, 1))).toEqual({
+      take: true, hold: { changes: 3, bytes: 95, numbers: 2 },
+    });
+    const full: HoldTally = { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES, numbers: 1 };
+    expect(holdVerdict(full, held, sv('k', undefined, 1))).toEqual({
+      take: true, hold: { changes: MEMORY_HOLD_MAX_CHANGES, bytes: MEMORY_HOLD_MAX_BYTES - 5, numbers: 2 },
+    });
+    // A held removal set again takes the value's bytes.
+    expect(holdVerdict({ changes: 3, bytes: 100, numbers: 1 }, pend('k', undefined, 0), sv('k', '12', 1))).toEqual({
+      take: true, hold: { changes: 3, bytes: 102, numbers: 2 },
+    });
+  });
+
+  it('takes a save at the numbers bound exactly and refuses the next byte: a new key, and a save onto a held key', () => {
+    const held = pend('k', '12', 0);
+    // A number of three digits adds three bytes of numbers: three bytes of room takes it, two do not.
+    expect(holdVerdict(nearNumbers(3), undefined, sv('x', '1', 100))).toEqual({
+      take: true, hold: { changes: 6, bytes: 102, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES },
+    });
+    expect(holdVerdict(nearNumbers(2), undefined, sv('x', '1', 100))).toEqual({ take: false });
+    expect(holdVerdict(nearNumbers(3), held, sv('k', '34', 100))).toEqual({
+      take: true, hold: { changes: 5, bytes: 100, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES },
+    });
+    expect(holdVerdict(nearNumbers(2), held, sv('k', '34', 100))).toEqual({ take: false });
+    // A removal of a held key is refused past the numbers bound too: its content fits, its number does not.
+    expect(holdVerdict(nearNumbers(0), held, sv('k', undefined, 5))).toEqual({ take: false });
+    expect(holdVerdict(nearNumbers(1), held, sv('k', undefined, 5))).toEqual({
+      take: true, hold: { changes: 5, bytes: 98, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES },
+    });
+  });
+
+  it('counts a number as the bytes of its decimal text', () => {
+    for (const [n, digits] of [[0, 1], [9, 1], [10, 2], [99_999, 5], [100_000, 6], [2_147_483_647, 10]] as const) {
+      const v = holdVerdict(EMPTY, undefined, sv('k', '1', n));
+      expect(v.take && v.hold.numbers).toBe(digits);
+    }
+  });
+
+  it('refuses a save on any one tally past its bound, each alone, and a refused save changes no tally', () => {
+    const base: HoldTally = { changes: 10, bytes: 100, numbers: 20 };
+    for (const full of [
+      { ...base, changes: MEMORY_HOLD_MAX_CHANGES },
+      { ...base, bytes: MEMORY_HOLD_MAX_BYTES },
+      { ...base, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES },
+    ]) {
+      const before = { ...full };
+      expect(holdVerdict(full, undefined, sv('new', '1', 5))).toEqual({ take: false });
+      expect(full).toEqual(before);
+    }
+    // A save onto a held key at the entries bound is taken (it adds no entry); at either of the other two it is refused.
+    const held = pend('k', '1', 0);
+    expect(holdVerdict({ ...base, changes: MEMORY_HOLD_MAX_CHANGES }, held, sv('k', '1', 5)).take).toBe(true);
+    expect(holdVerdict({ ...base, bytes: MEMORY_HOLD_MAX_BYTES }, held, sv('k', '12', 5))).toEqual({ take: false });
+    expect(holdVerdict({ ...base, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES }, held, sv('k', '1', 5))).toEqual({ take: false });
+  });
+
+  it('takes a page inside its limits whose write is slow: 1 000 keys changed on each flush pile numbers, never entries, and are all taken', () => {
+    // The many-key shape: every one of 1 000 keys is saved again on each flush while the write never answers. Entries and
+    // content stay flat; the numbers grow by 1 000 a flush, 7 bytes each past a million saves. Twenty flushes are 20 000
+    // numbers: far under the bound (about 150 000 numbers of six digits), and a count of numbers against the entries bound
+    // (4 000) would have refused from the fifth flush.
+    const pending = new Map<string, PendingSave>();
+    let hold = EMPTY;
+    let n = 0;
+    for (let flush = 0; flush < 20; flush += 1) {
+      for (let k = 0; k < 1000; k += 1) {
+        const key = `key${k}`;
+        const verdict = holdVerdict(hold, pending.get(key), sv(key, '1', n));
+        expect(verdict.take).toBe(true);
+        if (!verdict.take) return;
+        pending.set(key, coalesceEntry(pending.get(key), sv(key, '1', n)));
+        hold = verdict.hold;
+        n += 1;
+      }
+    }
+    expect(hold.changes).toBe(1000);
+    expect(hold.numbers).toBeLessThan(MEMORY_HOLD_MAX_NUMBER_BYTES);
+  });
+
+  it('answers a new tally and never changes its input', () => {
+    const hold: HoldTally = { changes: 2, bytes: 10, numbers: 3 };
+    const verdict = holdVerdict(hold, undefined, sv('k', '1'));
+    expect(verdict.take).toBe(true);
+    if (verdict.take) expect(verdict.hold).not.toBe(hold);
+    expect(hold).toEqual({ changes: 2, bytes: 10, numbers: 3 });
+  });
+
+  it('holds what it takes: a save taken after a save taken lands on the tally holdOf measures', () => {
+    const pending = new Map<string, PendingSave>();
+    let hold = EMPTY;
+    for (const [n, key, value] of [[0, 'a', '12'], [1, 'b', undefined], [2, 'a', '345'], [30, 'c', '"x"'], [4, 'a', undefined]] as const) {
+      const verdict = holdVerdict(hold, pending.get(key), sv(key, value, n));
+      expect(verdict.take).toBe(true);
+      if (!verdict.take) return;
+      pending.set(key, coalesceEntry(pending.get(key), { n, key, value }));
+      hold = verdict.hold;
+      expect(hold).toEqual(holdOf(pending, []));
+    }
+  });
+
+  it('takes a part\'s entries out of the hold when it is sent, and leaves the rest', () => {
+    const queued = [pend('a', '1', 0, 1), pend('b', undefined, 22)];
+    const rest = [pend('c', '12', 3)];
+    const hold = holdOf(new Map(rest.map((p) => [p.key, p])), [queued]);
+    expect(holdAfterSend(hold, queued)).toEqual(holdOf(new Map(rest.map((p) => [p.key, p])), []));
+    expect(holdAfterSend(hold, queued)).toEqual({ changes: 1, bytes: 3, numbers: 1 });
+    expect(holdAfterSend(hold, rest.concat(queued))).toEqual(EMPTY);
+  });
+});
+
+describe('the bar after an answer, and what is unsaved on leave', () => {
+  const ok = (revision: number): SaveAnswer => ({ ok: true, revision });
+  const no = (why: PageMemoryWhy): SaveAnswer => ({ ok: false, why });
+
+  it('shows saved when every save landed, and the first refused word otherwise', () => {
+    expect(barAfter([])).toEqual({ kind: 'saved' });
+    expect(barAfter([ok(1), ok(1)])).toEqual({ kind: 'saved' });
+    expect(barAfter([ok(1), no('page-full'), no('box-full')])).toEqual({ kind: 'refused', why: 'page-full' });
+    expect(barAfter([no('looks-secret')])).toEqual({ kind: 'refused', why: 'looks-secret' });
+  });
+
+  it('is unsaved on leave for a batch in flight, a queued part or a pending entry, each alone', () => {
+    expect(unsavedOnLeave({ inFlight: false, parts: 0, pending: 0 })).toBe(false);
+    expect(unsavedOnLeave({ inFlight: true, parts: 0, pending: 0 })).toBe(true);
+    expect(unsavedOnLeave({ inFlight: false, parts: 1, pending: 0 })).toBe(true);
+    expect(unsavedOnLeave({ inFlight: false, parts: 0, pending: 1 })).toBe(true);
   });
 });
 
@@ -446,8 +703,10 @@ describe('cut at the body limit', () => {
     expect(parts.map((p) => p.map((s) => s.key))).toEqual([['a'], ['huge'], ['b']]);
   });
 
-  it('answers no part for an empty set', () => {
-    expect(cutAtBodyLimit([], NO_SEEN, FRAME)).toEqual([]);
+  it('answers no part for an empty set, not one empty part', () => {
+    const none = cutAtBodyLimit([], NO_SEEN, FRAME);
+    expect(none).toEqual([]);
+    expect(none.length).toBe(0);
   });
 });
 
@@ -564,6 +823,21 @@ describe('superseded save', () => {
     expect(m.get(4)).toEqual({ ok: false, why: 'page-full' });
     expect(m.size).toBe(3);
   });
+
+  it('answers one row an entry, its numbers oldest first, and tells a refusal of a whole part in the same shape', () => {
+    const part = [pend('a', '2', 3, 7, 9), pend('b', '1', 4)];
+    const answer: PageMemoryAnswer = {
+      ok: true, revision: 9, prev: 8, results: [{ key: 'a', ok: true, rev: 9 }, { key: 'b', ok: false, why: 'page-full' }],
+    };
+    expect(answersByEntry(part, answer)).toEqual([
+      { ns: [3, 7, 9], answer: { ok: true, revision: 9 } },
+      { ns: [4], answer: { ok: false, why: 'page-full' } },
+    ]);
+    expect(refusalRows(part, 'not-accepted')).toEqual([
+      { ns: [3, 7, 9], answer: { ok: false, why: 'not-accepted' } },
+      { ns: [4], answer: { ok: false, why: 'not-accepted' } },
+    ]);
+  });
 });
 
 describe('matched by order, never by key', () => {
@@ -589,6 +863,20 @@ describe('matched by order, never by key', () => {
     expect(byN.get(1)).toEqual({ ok: false, why: 'page-full' });
     expect(byN.get(2)).toEqual({ ok: true, revision: 5 });
     expect(byN.get(3)).toEqual({ ok: false, why: 'box-full' });
+  });
+
+  it('matches the rows to the part in the order it was sent, never to the save numbers', () => {
+    // The page set `a` (save 0) and then removed `b` (save 1); the cut puts the removal first, so the part goes out as b, a and
+    // its numbers run 1, 0. Row 0 is b's and row 1 is a's.
+    const sent = [pend('b', undefined, 1), pend('a', '1', 0)];
+    const answer: PageMemoryAnswer = {
+      ok: true, revision: 3, prev: 2,
+      results: [{ key: 'b', ok: false, why: 'changed-elsewhere' }, { key: 'a', ok: true, rev: 3 }],
+    };
+    const byN = answersByN(sent, answer) as ReadonlyMap<number, unknown>;
+    expect(byN.get(1)).toEqual({ ok: false, why: 'changed-elsewhere' });
+    expect(byN.get(0)).toEqual({ ok: true, revision: 3 });
+    expect(byN.size).toBe(2);
   });
 
   it('answers mismatch for a results array of another length', () => {

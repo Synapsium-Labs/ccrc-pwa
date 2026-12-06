@@ -35,6 +35,13 @@
 //   posting on the port itself the page posts past `PAGE_MEMORY_RATE_MAX` well-formed saves inside one rate window on the port it
 //                              took from the `hello`: it meets `too-fast`, and the parent's 20 ms timer stays small (reported);
 //                              CONTROL: a burst under the limit meets none
+//   what the port owner holds while the write stalls (fix round 1; the stub holds a PUT unanswered until released)
+//                              the page posts on the port itself, past the helper, at a rate the worker admits: large values (the
+//                              hold stops at its content bytes bound); 4 000 held entries re-saved for 3 s (no copy per save, a
+//                              fresh key past the entries bound refused); ONE key re-saved past the numbers bound (the bytes of
+//                              the decimal text of every number held). Each: the excess refused `too-fast` by its own number, the
+//                              parent's 20 ms timer under 250 ms through the stall AND through the settle once the write answers,
+//                              every held number told once and no refused one told saved
 //   window.localStorage        `window.localStorage.setItem` and the bare `localStorage.setItem` both land as PUTs; CONTROL: the same
 //                              call in a frame built with no opening throws `SecurityError` and reaches nothing
 //   a save lands for the mounted page and only it
@@ -71,11 +78,16 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, type TestContext } from 'vitest';
-import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from 'playwright-core';
 import { DOC_SECTION_SLUGS, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, type DocPin } from '../../shared/docs';
-import { DEFAULT_VIEW, PAGE_MEMORY_RATE_MAX, type PageMemoryBatch, type PageMemorySeed } from '../../shared/pageMemory';
+import {
+  DEFAULT_VIEW, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_RATE_MAX, PAGE_MEMORY_RATE_WINDOW_MS, pageMemoryUtf8Bytes, type PageMemoryBatch,
+  type PageMemorySeed,
+} from '../../shared/pageMemory';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
-import type { KeepOpening } from '../src/docs/mockup/memoryWire';
+import {
+  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening,
+} from '../src/docs/mockup/memoryWire';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import type { HttpsOrigin, MockupContext } from '../src/docs/mockup/ports';
@@ -256,6 +268,13 @@ interface Stub {
   /** Answers queued for the next PUTs; once empty, each PUT is answered 200 with a row per change. */
   readonly queue: { status: number; body: unknown }[];
   revision: number;
+  /** While true, a PUT is recorded and then held unanswered (a server that is down, or a sign-in that has run out). */
+  stall: boolean;
+  /** The held PUTs of a stall, in the order they came. */
+  readonly held: { readonly route: Route; readonly body: PageMemoryBatch }[];
+  /** End the stall: answer every held PUT as the stub answers one normally (200, a row per change). A held request the page
+   *  has already given up (its own timeout) is skipped. */
+  release(): Promise<void>;
 }
 interface Rig { readonly ctx: BrowserContext; readonly page: Page; readonly stub: Stub }
 
@@ -263,7 +282,25 @@ interface Rig { readonly ctx: BrowserContext; readonly page: Page; readonly stub
 async function openRig(): Promise<Rig> {
   const ctx = await browser.newContext();
   contexts.push(ctx);
-  const stub: Stub = { puts: [], stray: [], queue: [], revision: 0 };
+  /** The normal answer: 200, one `{key, ok, rev}` row a change, at the stub's next revision. */
+  const answerOk = async (route: Route, body: PageMemoryBatch): Promise<void> => {
+    stub.revision += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true, revision: stub.revision, prev: stub.revision - 1,
+        results: body.changes.map((c) => ({ key: c.key, ok: true, rev: stub.revision })),
+      }),
+    });
+  };
+  const stub: Stub = {
+    puts: [], stray: [], queue: [], revision: 0, stall: false, held: [],
+    release: async () => {
+      stub.stall = false;
+      for (const h of stub.held.splice(0)) await answerOk(h.route, h.body).catch(() => undefined);
+    },
+  };
   await ctx.route((u) => u.origin === origins.a && u.pathname.startsWith('/api/'), async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -280,15 +317,11 @@ async function openRig(): Promise<Rig> {
       await route.fulfill({ status: queued.status, contentType: 'application/json', body: JSON.stringify(queued.body) });
       return;
     }
-    stub.revision += 1;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ok: true, revision: stub.revision, prev: stub.revision - 1,
-        results: body.changes.map((c) => ({ key: c.key, ok: true, rev: stub.revision })),
-      }),
-    });
+    if (stub.stall) {
+      stub.held.push({ route, body });
+      return;
+    }
+    await answerOk(route, body);
   });
   const page = await ctx.newPage();
   await page.goto(`${origins.a}/host`, { waitUntil: 'load' });
@@ -491,6 +524,231 @@ try{window.localStorage.setItem('wa','1');window.__ctl='no-throw';}catch(e){wind
   }, 120_000);
 });
 
+// ---- M2a.3, fix round 1: what the port owner holds while the write stalls ------------------------------------------------------
+
+/** The fixture page of the stall rows: a page that posts on the port itself, past the helper. `__canary` is one small save, the
+ *  batch the stalled write holds in flight, so nothing after it leaves the port owner. `__run` posts `perTick` saves of fresh
+ *  keys, each a JSON string of `len` characters, every `everyMs` for `spanMs`. `__fill` posts `count` small saves of fresh keys
+ *  `c0`.. in one turn. `__bursts` posts `count` saves every `gapMs` for `spanMs`: the keys of a ring of `ring` held keys (value
+ *  `2`), or with no ring one key, `one`, whose value is its own save number. The page numbers its saves from `__next`. */
+const STALL_PAGE = `
+window.__next=1;
+window.__canary=function(){window.__got.postMessage({t:'save',v:1,n:0,key:'canary',value:'1'});};
+window.__run=function(perTick,everyMs,spanMs,len){
+  var v=JSON.stringify('x'.repeat(len));var started=Date.now();
+  return new Promise(function(done){var id=setInterval(function(){
+    for(var i=0;i<perTick;i++){var n=window.__next++;window.__got.postMessage({t:'save',v:1,n:n,key:'h'+n,value:v});}
+    if(Date.now()-started>=spanMs){clearInterval(id);done([started,Date.now(),window.__next]);}
+  },everyMs);});
+};
+window.__fill=function(from,count){for(var i=from;i<from+count;i++){var n=window.__next++;window.__got.postMessage({t:'save',v:1,n:n,key:'c'+i,value:'1'});}return window.__next;};
+window.__extra=function(){var n=window.__next++;window.__got.postMessage({t:'save',v:1,n:n,key:'extra',value:'1'});return n;};
+window.__start=function(n){window.__next=n;};
+window.__bursts=function(count,gapMs,minSpanMs,minPosted,ring){
+  var started=Date.now();var first=window.__next;
+  return new Promise(function(done){(function burst(){
+    for(var i=0;i<count;i++){var n=window.__next++;window.__got.postMessage({t:'save',v:1,n:n,key:ring>0?'c'+(i%ring):'one',value:ring>0?'2':String(n)});}
+    if(Date.now()-started>=minSpanMs&&window.__next-first>=minPosted){done([started,Date.now(),window.__next]);return;}
+    setTimeout(burst,gapMs);
+  })();});
+};
+window.__summary=function(){var saved=[],refused=[],other=0;
+  for(var i=0;i<window.__ops.length;i++){var o=window.__ops[i];
+    if(o.t==='saved')saved.push(o.n);else if(o.t==='refused')refused.push([o.n,o.why]);else other++;}
+  return {saved:saved,refused:refused,other:other};};`;
+
+interface StallWin {
+  __canary(): void;
+  __run(perTick: number, everyMs: number, spanMs: number, len: number): Promise<[number, number, number]>;
+  __fill(from: number, count: number): number;
+  __extra(): number;
+  __start(n: number): void;
+  __bursts(count: number, gapMs: number, minSpanMs: number, minPosted: number, ring: number): Promise<[number, number, number]>;
+  __summary(): { saved: number[]; refused: [number, string][]; other: number };
+}
+const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+const BOUND_MS = 250;
+/** A burst of posts well under the worker's cap for one window (three quarters of it), and the next one later than a window
+ *  after it: the worker's rate stays clear even when it lags a little under load, so every refusal in these rows is the hold's
+ *  and never the worker's rate. About 5 000 saves a second, which is most of what the worker admits (8 000 a second). */
+const BURST = (PAGE_MEMORY_RATE_MAX * 3) / 4;
+const BURST_GAP_MS = PAGE_MEMORY_RATE_WINDOW_MS + 100;
+
+/** What the frame has heard: every `saved` number, every `refused` number with its word, and the count of any other op. */
+const summaryOf = (f: Frame): Promise<{ saved: number[]; refused: [number, string][]; other: number }> => f.evaluate(() => (window as unknown as StallWin).__summary());
+const countOf = (f: Frame): Promise<number> => f.evaluate(() => (window as unknown as { __ops: unknown[] }).__ops.length);
+
+/** The count of ops the frame has heard, once no new one has come for `quietMs` (a refusal is told at once and a save only after
+ *  the write answers, so a stalled write's ops are the refusals alone). */
+async function settledCount(frame: Frame, quietMs = 1000): Promise<number> {
+  let last = -1;
+  let since = Date.now();
+  for (;;) {
+    const count = await countOf(frame);
+    if (count !== last) {
+      last = count;
+      since = Date.now();
+    } else if (Date.now() - since >= quietMs) return count;
+    await sleep(100);
+  }
+}
+
+/** End the stall and wait for the page to hear `want` saved answers; answers the span the settle took and the parent timer's
+ *  gaps through it (from the release to the last answer), so a settle that held the console's thread shows. */
+async function settle(rig: Rig, frame: Frame, want: number): Promise<{ from: number; to: number; gap: { max: number; n: number } }> {
+  const from = Date.now();
+  await rig.stub.release();
+  await until('every taken save answered saved', async () => ((await frame.evaluate(() => (window as unknown as { __ops: { t: string }[] }).__ops.filter((o) => o.t === 'saved').length)) >= want) || null, 120_000);
+  const to = Date.now();
+  await sleep(300);
+  return { from, to, gap: within(await gapsOf(rig.page), from, to) };
+}
+
+/** Mount the stall page, stall the stub and send the canary: when this answers, one batch is in flight and held unanswered. */
+async function stalled(rig: Rig): Promise<Frame> {
+  const { frame } = await mount(rig, fixture('', STALL_PAGE));
+  rig.stub.stall = true;
+  await frame.evaluate(() => (window as unknown as StallWin).__canary());
+  await until('the canary batch in flight, held unanswered', () => rig.stub.held.length >= 1 || null);
+  return frame;
+}
+
+describe('what the port owner holds while the write stalls (M2a.3, fix round 1)', () => {
+  it('posting large saves on the port itself while the write stalls: the hold stops at its bytes bound, the excess is refused too-fast by number, the main thread stays free, and what was taken lands in order once the write answers', async () => {
+    const rig = await openRig();
+    const frame = await stalled(rig);
+    const LEN = 30_000;
+    const PER_TICK = 20;
+    const EVERY_MS = 40;
+    expect((PER_TICK * PAGE_MEMORY_RATE_WINDOW_MS) / EVERY_MS, 'the page posts under the worker\'s cap, so every refusal here is the hold\'s').toBeLessThan(PAGE_MEMORY_RATE_MAX);
+    const [from, to, next] = await frame.evaluate((a) => (window as unknown as StallWin).__run(a[0]!, a[1]!, a[2]!, a[3]!), [PER_TICK, EVERY_MS, 3200, LEN]);
+    expect(to - from, 'the page posted for at least 3 s').toBeGreaterThanOrEqual(3000);
+    const posted = next - 1;
+    await settledCount(frame);
+    const gap = within(await gapsOf(rig.page), from, to);
+    const heard = await summaryOf(frame);
+    const refused = heard.refused;
+    expect(heard.saved.length + heard.other, 'while the write stalls the page hears refusals only').toBe(0);
+    expect(refused.every(([, why]) => why === 'too-fast'), 'every refusal is too-fast (no drop closed the port)').toBe(true);
+    const refusedNs = new Set(refused.map(([n]) => n));
+    expect(refusedNs.size, 'each refusal is by its own number').toBe(refused.length);
+    const takenNs = range(1, posted).filter((n) => !refusedNs.has(n));
+    const heldBytes = (n: number): number => pageMemoryUtf8Bytes(`h${n}`) + pageMemoryUtf8Bytes(JSON.stringify('x'.repeat(LEN)));
+    const bytes = takenNs.reduce((sum, n) => sum + heldBytes(n), 0);
+    // The canary's batch is the one in flight: it is not held, so what was taken beyond it is the whole hold.
+    expect(rig.stub.puts.length, 'one batch went out and it is held').toBe(1);
+    expect(bytes, 'the hold never passed its bytes bound').toBeLessThanOrEqual(MEMORY_HOLD_MAX_BYTES);
+    expect(takenNs.length, 'the hold never passed its changes bound').toBeLessThanOrEqual(MEMORY_HOLD_MAX_CHANGES);
+    // The refusal is the hold's: it took saves up to the bound (one more would not have fit), then every later save was refused.
+    expect(bytes + heldBytes(takenNs.length + 1), 'one more save would not have fit').toBeGreaterThan(MEMORY_HOLD_MAX_BYTES);
+    expect(takenNs, 'what was taken is the first saves, and every one after them was refused').toEqual(range(1, takenNs.length));
+    expect(refused.length, 'the excess is all refused').toBe(posted - takenNs.length);
+    expect(refused.length, 'a flood of large saves was in fact posted past the bound').toBeGreaterThan(takenNs.length);
+    expect(gap.n, 'the parent timer kept sampling').toBeGreaterThanOrEqual(20);
+    expect(gap.max, `the parent's largest gap stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
+    say(`HOLD-BYTES-MEASURE ${posted} saves of ${LEN + 2 + 6} bytes over ${to - from} ms while the write stalled: ${takenNs.length} taken, ${refused.length} refused too-fast, largest hold inferred ${bytes} of ${MEMORY_HOLD_MAX_BYTES} bytes and ${takenNs.length} of ${MEMORY_HOLD_MAX_CHANGES} changes; parent 20 ms timer max gap ${gap.max} ms over ${gap.n} samples`);
+
+    // The write answers: every taken save is told saved, in the order the batches went out, and nothing refused lands.
+    const settled = await settle(rig, frame, takenNs.length + 1);
+    const after = await summaryOf(frame);
+    const keyN = (key: string): number => (key === 'canary' ? 0 : Number(key.slice(1)));
+    const landed = changesOf(rig.stub).map((c) => keyN(c.key));
+    expect(after.saved, 'saved by their own numbers, in the order the batches went out').toEqual(landed);
+    expect(landed, 'the canary, then exactly what was taken, in order').toEqual([0, ...takenNs]);
+    expect(after.refused.length, 'no refusal was added').toBe(refused.length);
+    expect(changesOf(rig.stub).filter((c) => refusedNs.has(keyN(c.key))), 'no refused save reached the server').toEqual([]);
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
+    expect(settled.gap.n, 'the parent timer kept sampling through the settle').toBeGreaterThanOrEqual(5);
+    expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
+    say(`HOLD-BYTES-RELEASE ${rig.stub.puts.length} PUTs carried ${landed.length} changes once the write answered; settle ${settled.to - settled.from} ms, parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
+  }, 180_000);
+
+  it('the hold at its changes bound: 4 000 held entries re-saved at the highest admitted rate for 3 s are all taken (a re-save adds no entry), a fresh key past the bound is refused, and the main thread stays free through the stall and the settle', async () => {
+    const rig = await openRig();
+    const frame = await stalled(rig);
+    const ENTRIES = MEMORY_HOLD_MAX_CHANGES;
+    // Fill the hold to its changes bound with small fresh keys, half a window each.
+    const half = ENTRIES / 2;
+    expect(half, 'the fill goes under the worker\'s cap for a window').toBeLessThan(PAGE_MEMORY_RATE_MAX);
+    await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [0, half]);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 100);
+    const filled = await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [half, half]);
+    expect(filled, 'the fill took numbers 1 to the bound').toBe(ENTRIES + 1);
+    // The fill answers nothing while the write stalls; give the worker's window time to clear so the bursts below are its own.
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 200);
+    // Replaces of held keys (the ring is every held key) at the highest rate the worker admits, each taken: the pending map is
+    // not copied per save, so a save costs the same at 4 000 entries as at one.
+    const [from, to, next] = await frame.evaluate((a) => (window as unknown as StallWin).__bursts(a[0]!, a[1]!, a[2]!, a[3]!, a[4]!), [BURST, BURST_GAP_MS, 3000, 0, ENTRIES]);
+    expect(to - from, 'the page re-saved for at least 3 s').toBeGreaterThanOrEqual(3000);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 100);
+    const extra = await frame.evaluate(() => (window as unknown as StallWin).__extra());
+    await settledCount(frame);
+    const gap = within(await gapsOf(rig.page), from, to);
+    const heard = await summaryOf(frame);
+    expect(heard.refused, 'only the fresh key past the entries bound is refused, by its own number, too-fast').toEqual([[extra, 'too-fast']]);
+    expect(heard.saved.length + heard.other, 'while the write stalls the page hears the one refusal only').toBe(0);
+    expect(next - 1 - ENTRIES, 'a good many more saves than entries were posted').toBeGreaterThan(ENTRIES);
+    expect(gap.n, 'the parent timer kept sampling').toBeGreaterThanOrEqual(20);
+    expect(gap.max, `the parent's largest gap stays under ${BOUND_MS} ms at the changes bound`).toBeLessThan(BOUND_MS);
+    say(`HOLD-ENTRIES-MEASURE ${ENTRIES} held entries, ${next - 1 - ENTRIES} replaces taken over ${to - from} ms, fresh key past the bound refused; parent 20 ms timer max gap ${gap.max} ms over ${gap.n} samples`);
+
+    const settled = await settle(rig, frame, next - 1 + 1);
+    const after = await summaryOf(frame);
+    expect(after.saved.slice().sort((a, b) => a - b), 'the canary and every taken number, once each').toEqual(range(0, next - 1));
+    expect(rig.stub.puts[1]!.body.changes.length, 'the first part is as many changes as the cap lets one batch carry').toBe(PAGE_MEMORY_MAX_CHANGES);
+    expect(changesOf(rig.stub, 1).length, 'every held key went out once').toBe(ENTRIES);
+    // The bursts re-save the first `BURST` keys of the ring (each burst is one pass over them); the others keep their fill.
+    expect(changesOf(rig.stub, 1).every((c) => c.value === (Number(c.key.slice(1)) < BURST ? '2' : '1')), 'each carries its latest value').toBe(true);
+    expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
+    say(`HOLD-ENTRIES-SETTLE ${next} numbers told in ${settled.to - settled.from} ms (the next tick included); parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
+  }, 180_000);
+
+  it('re-saving ONE held key on the port itself at the highest admitted rate: the numbers held stop at their bound, the excess is refused too-fast by number, and the main thread stays free through the stall and the settle', async () => {
+    const rig = await openRig();
+    const frame = await stalled(rig);
+    // Ten-digit save numbers, so the bound is reached in about 105 000 saves: each counts ten bytes of the numbers tally.
+    const FIRST = 2_000_000_000;
+    const digits = String(FIRST).length;
+    const fit = Math.floor(MEMORY_HOLD_MAX_NUMBER_BYTES / digits);
+    await frame.evaluate((n) => (window as unknown as StallWin).__start(n), FIRST + 1);
+    const burst = BURST;
+    const gapMs = BURST_GAP_MS;
+    const [from, to, next] = await frame.evaluate((a) => (window as unknown as StallWin).__bursts(a[0]!, a[1]!, a[2]!, a[3]!, a[4]!), [burst, gapMs, 3000, fit + 3 * burst, 0]);
+    expect(to - from, 'the page re-saved for at least 3 s').toBeGreaterThanOrEqual(3000);
+    const last = next - 1;
+    await settledCount(frame);
+    const gap = within(await gapsOf(rig.page), from, to);
+    const heard = await summaryOf(frame);
+    expect(heard.saved.length + heard.other, 'while the write stalls the page hears refusals only').toBe(0);
+    // The taken saves are the first `fit`: every number after them is refused, by its own number, and no number before.
+    expect(heard.refused.map(([n]) => n), 'the saves past the numbers bound are refused, each by its own number').toEqual(range(FIRST + fit + 1, last));
+    expect(heard.refused.every(([, why]) => why === 'too-fast'), 'every refusal is too-fast').toBe(true);
+    // The one batch in flight is the canary's: the stall may outlast the call's own timeout, which sends the same batch again.
+    expect(new Set(rig.stub.puts.map((p) => p.body.id)).size, 'one batch went out and it is held').toBe(1);
+    // The numbers held, inferred from the taken saves: ten bytes each, at the bound to the byte, and not one save more.
+    const heldNumbers = fit * digits;
+    expect(heldNumbers, 'the numbers held never passed their bound').toBeLessThanOrEqual(MEMORY_HOLD_MAX_NUMBER_BYTES);
+    expect(heldNumbers + digits, 'one more number would not have fit').toBeGreaterThan(MEMORY_HOLD_MAX_NUMBER_BYTES);
+    expect(heard.refused.length, 'a good many more saves than the bound were posted').toBeGreaterThanOrEqual(3 * burst);
+    expect(gap.n, 'the parent timer kept sampling').toBeGreaterThanOrEqual(20);
+    expect(gap.max, `the parent's largest gap stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
+    say(`HOLD-ONEKEY-MEASURE one key saved ${last - FIRST} times over ${to - from} ms at ${burst} a ${gapMs} ms: ${fit} taken (${heldNumbers} of ${MEMORY_HOLD_MAX_NUMBER_BYTES} bytes of numbers held at the refusal), ${heard.refused.length} refused too-fast; parent 20 ms timer max gap ${gap.max} ms over ${gap.n} samples`);
+
+    // The write answers: every held number is told the key's answer, once, and no refused number is told saved.
+    const settled = await settle(rig, frame, fit + 1);
+    const after = await summaryOf(frame);
+    expect(after.saved.length, 'every held number told saved').toBe(fit + 1);
+    expect(new Set(after.saved).size, 'none told twice').toBe(fit + 1);
+    expect(after.saved.slice().sort((a, b) => a - b), 'exactly the canary and the taken numbers').toEqual([0, ...range(FIRST + 1, FIRST + fit)]);
+    expect(after.refused.length, 'no refused number was told again').toBe(heard.refused.length);
+    const second = rig.stub.puts.find((p) => p.body.changes.some((c) => c.key === 'one'))!;
+    expect(second.body.changes, 'the key went out once, with its last taken value').toEqual([{ key: 'one', value: String(FIRST + fit), seenRev: 0 }]);
+    expect(settled.gap.n, 'the parent timer kept sampling through the settle').toBeGreaterThanOrEqual(5);
+    expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
+    say(`HOLD-ONEKEY-SETTLE ${fit + 1} numbers told in ${settled.to - settled.from} ms (the next tick included); parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
+  }, 240_000);
+});
+
 // ---- M2a.4: the walls ------------------------------------------------------------------------------------------------------------
 
 describe('the crossing\'s walls in a real browser (M2a.4)', () => {
@@ -650,8 +908,11 @@ window.__after=function(){window.__got.postMessage({t:'save',v:1,n:1000,key:'aft
     say(`RELOAD-MEASURE one PUT after ${landed.at - t0} ms, loads ${await rig.page.evaluate(() => (window as unknown as HostWin).__loads)}, negative waited ${bound} ms`);
   }, 120_000);
 
-  // The cheap check only: a document that does not know the nonce is dropped by the wire's grammar. Not a wall (see the next row).
-  it('a self-built blob document that answers a hello with a WRONG nonce lands nothing (the cheap check)', async () => {
+  // In this browser the shell's content policy refuses the navigation to the built document before the nonce is ever compared:
+  // the document never receives the hello, so nothing is compared and nothing lands. The nonce is a cheap check against a stray
+  // first message, never a wall; T9's walls are the shell's policy (no outside document in the frame), the hello on the first
+  // load only, and the page key being the console's (see the next row).
+  it('a self-built blob document that answers a hello with a WRONG nonce lands nothing: the shell refuses it before any nonce is compared (the nonce is a cheap check, not the wall)', async () => {
     const ctl = await openRig();
     const save = "localStorage.setItem('nav','1');";
     const ctlStart = Date.now();
@@ -675,6 +936,7 @@ window.__after=function(){window.__got.postMessage({t:'save',v:1,n:1000,key:'aft
     const nav = await rig.page.evaluate(() => (window as unknown as HostWin).__navigated);
     const blobgot = await rig.page.evaluate(() => (window as unknown as HostWin).__msgs.filter((m) => (m as { blobgot?: number } | null)?.blobgot === 1).length);
     say(`BLOB-MEASURE frame url ${frame.url().slice(0, 40)}, loads ${loads}, onNavigated ${nav}, the blob document received the hello ${blobgot} time(s); negative waited ${bound} ms`);
+    expect(blobgot, 'the built document never received the hello').toBe(0);
     expect(rig.stub.puts, 'nothing landed').toEqual([]);
     expect(rig.stub.stray, 'nothing at all was asked of the server').toEqual([]);
   }, 120_000);
@@ -707,7 +969,8 @@ window.__after=function(){window.__got.postMessage({t:'save',v:1,n:1000,key:'aft
     say(`T9-BLOB-MEASURE frame url ${frame.url().slice(0, 40)}, loads ${loads}, onNavigated ${nav}, the blob document received the hello ${blobgot} time(s), ${rig.stub.puts.length} PUT(s), keys ${JSON.stringify(changesOf(rig.stub).map((c) => c.key))}`);
     for (const put of rig.stub.puts) expect(put.query, 'every PUT names the mounted page and nothing else').toEqual(MOUNTED_QUERY);
     expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
-    if (blobgot === 0) expect(rig.stub.puts, 'the navigation was refused or the hello did not arrive: nothing landed').toEqual([]);
+    expect(blobgot, 'the built document never received the hello').toBe(0);
+    expect(rig.stub.puts, 'the shell refused the navigation, so the hello never arrived: nothing landed').toEqual([]);
   }, 120_000);
 
   // Wall one of T9: the shell's policy lets no outside document into the frame.

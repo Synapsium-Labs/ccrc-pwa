@@ -2,8 +2,14 @@
 // "Rate" and "One write request", §6.3 the batch; plan `docs/superpowers/plans/2026-12-05-docs-interactive-pages.md` Task
 // M2a.2). Ring L4 delivery: it owns the message channel, the worker's life, the 500 ms timer, the one batch in flight, the
 // retry timer and the batch ids, and it decides nothing. Every decision is a call into `memoryWire.ts` (the cut and the
-// tick's step, how an answer sorts and which save each of its rows settles, what the console has now seen of each key, how
-// long a retry waits, the id's spelling); this file feeds each the facts it measured and acts on the answer. The page's
+// tick's step, whether the hold takes a save, how an answer sorts and which save each of its rows settles, what the console
+// has now seen of each key, the word the bar shows, whether anything is unsaved on leave, how long a retry waits, the id's
+// spelling); this file feeds each the facts it measured and acts on the answer. The hold (the pending map and the queued
+// parts, outside the one batch in flight) is bounded by that verdict over three running tallies (entries, content bytes, and
+// the bytes of the save numbers held): a save it refuses is answered `too-fast` by its own number, the bar hears it once a
+// mount, and the saves already held still land. A save costs the console's thread the same however many numbers are held: it
+// sets one entry in a map this file keeps, and the entry's numbers are a list that shares its tail. A settle is one message
+// to the worker, which tells each number on its own thread. The page's
 // messages never come here: the worker (`memoryPortWorker.ts`) stands on the port's far side and tells this thread only the
 // saves it admitted, the refusal words it decided and that it closed the port.
 //
@@ -19,8 +25,9 @@ import { PAGE_MEMORY_FLUSH_MS } from '../../../../shared/pageMemory';
 import { api } from '../../lib/api';
 import type { MainToWorker, WorkerToMain } from './memoryPortWorker';
 import {
-  answersByN, batchIdOf, changesOf, coalesce, retryDelay, seenAfter, sortAnswer, tickStep,
-  type KeepOpening, type PageMemoryTarget, type PendingSave, type RetryReason, type SaveAnswer,
+  answersByEntry, barAfter, batchIdOf, changesOf, coalesceEntry, firstNote, holdAfterSend, holdVerdict, refusalRows, retryDelay,
+  seenAfter, sortAnswer, tickStep, unsavedOnLeave,
+  type AnswerRow, type HoldTally, type KeepOpening, type PageMemoryTarget, type PendingSave, type RetryReason,
 } from './memoryWire';
 
 /** The worker, by what the port owner uses of it (a `Worker` in the browser, a fake in a test). */
@@ -79,8 +86,13 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const worker = deps.spawn();
   const listeners = new Set<(bar: MemoryBarState) => void>();
   let seen: ReadonlyMap<string, number> = new Map(seed.values.map(([key, , rev]) => [key, rev]));
-  let pending: ReadonlyMap<string, PendingSave> = new Map();
+  // The pending map is mutable and each save sets its one entry: nothing is copied per save. The hold's three tallies run: a
+  // save adds to them through `holdVerdict`, a part leaving takes its entries' tally out (`holdAfterSend`), and nothing walks
+  // the hold to count it.
+  let pending = new Map<string, PendingSave>();
   let parts: readonly (readonly PendingSave[])[] = [];
+  let hold: HoldTally = { changes: 0, bytes: 0, numbers: 0 };
+  const noted = new Set<PageMemoryWhy>();
   let flight: Flight | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let loaded = false;
@@ -89,9 +101,10 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const bar = (state: MemoryBarState): void => {
     for (const cb of [...listeners]) cb(state);
   };
-  const tell = (n: number, answer: SaveAnswer): void => worker.postMessage({ t: 'answer', n, answer });
+  /** One message to the worker for a whole settle: it tells each number on its own thread. */
+  const tell = (rows: readonly AnswerRow[]): void => worker.postMessage({ t: 'answers', rows });
   const refuseAll = (part: readonly PendingSave[], why: PageMemoryWhy): void => {
-    for (const save of part) for (const n of save.ns) tell(n, { ok: false, why });
+    tell(refusalRows(part, why));
     bar({ kind: 'refused', why });
   };
 
@@ -117,12 +130,11 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
     }
     flight = undefined;
     if (sorted.kind === 'not-accepted') return refuseAll(f.part, 'not-accepted');
-    const byN = answersByN(f.part, sorted.answer);
-    if (byN === 'mismatch') return refuseAll(f.part, 'not-accepted');
-    for (const [n, answer] of byN) tell(n, answer);
+    const rows = answersByEntry(f.part, sorted.answer);
+    if (rows === 'mismatch') return refuseAll(f.part, 'not-accepted');
+    tell(rows);
     seen = seenAfter(seen, f.part, sorted.answer);
-    const refusal = [...byN.values()].find((a) => !a.ok);
-    bar(refusal === undefined || refusal.ok ? { kind: 'saved' } : { kind: 'refused', why: refusal.why });
+    bar(barAfter(rows.map((r) => r.answer)));
   };
 
   const tick = (): void => {
@@ -131,6 +143,7 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
     if (step.kind === 'wait') return;
     parts = step.parts;
     pending = step.pending;
+    hold = holdAfterSend(hold, step.part);
     const batch: PageMemoryBatch = {
       id: batchIdOf(deps.random(new Uint8Array(16))), epoch: seed.epoch, place, changes: changesOf(step.part, seen),
     };
@@ -150,7 +163,7 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   };
   const close = (): void => {
     if (closed) return;
-    if (flight !== undefined || parts.length > 0 || pending.size > 0) bar({ kind: 'unsaved-on-leave' });
+    if (unsavedOnLeave({ inFlight: flight !== undefined, parts: parts.length, pending: pending.size })) bar({ kind: 'unsaved-on-leave' });
     shutdown();
   };
 
@@ -163,9 +176,25 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   worker.onmessage = (e) => {
     if (closed) return;
     const msg = e.data as WorkerToMain;
-    if (msg.t === 'save') pending = coalesce(pending, msg);
-    else if (msg.t === 'note') bar({ kind: 'refused', why: msg.why });
-    else if (msg.t === 'closed') {
+    if (msg.t === 'save') {
+      const held = pending.get(msg.key);
+      const verdict = holdVerdict(hold, held, msg);
+      if (verdict.take) {
+        pending.set(msg.key, coalesceEntry(held, msg));
+        hold = verdict.hold;
+        return;
+      }
+      // The hold is full: answer this save by its own number. The bar hears the word once a mount, as it hears the worker's.
+      tell([{ ns: [msg.n], answer: { ok: false, why: 'too-fast' } }]);
+      if (firstNote(noted, 'too-fast')) {
+        noted.add('too-fast');
+        bar({ kind: 'refused', why: 'too-fast' });
+      }
+    } else if (msg.t === 'note') {
+      // The worker tells each word once; the port remembers it so a refusal of its own never says it a second time.
+      noted.add(msg.why);
+      bar({ kind: 'refused', why: msg.why });
+    } else if (msg.t === 'closed') {
       bar({ kind: 'closed-after-drops' });
       shutdown();
     }
