@@ -1,7 +1,9 @@
 // What the chat list does when its height changes (desktop polish wave 168, review 3478 F5, F6 and A8, review 3607 F1):
 // pure, beside the other chat policy. What the list feeds it, and does with its answer, is `hold-wiring.test.tsx`'s.
 import { describe, expect, it } from 'vitest';
-import { MOVE_SETTLE_MS, TAP_SETTLE_MS, footLeft, heightMove, holdShift, prependShift, type HeightChange } from '../src/session/footFollow';
+import {
+  MOVE_SETTLE_MS, PAGE_TOOK_PX, TAP_SETTLE_MS, footLeft, heightMove, holdShift, pageTook, prependShift, type HeightChange,
+} from '../src/session/footFollow';
 
 /** A reader at the foot of a 2000px list in an 800px view, the pill's band 40px, nothing tapped. */
 const AT_FOOT: HeightChange = {
@@ -114,7 +116,7 @@ describe('prependShift: how far the rows moved, by key', () => {
 });
 
 describe('footLeft: the foot left the reader, or the reader left the foot (desktop polish wave 175, item 6a)', () => {
-  const GREW = { settling: false, movedUp: false, sinceTap: null };
+  const GREW = { pinned: true, settling: false, movedUp: false, sinceTap: null };
   it('growth below the reader, or a view that shrank, takes them back to the foot', () => {
     expect(footLeft(GREW)).toBe('foot');
     expect(footLeft({ ...GREW, sinceTap: TAP_SETTLE_MS + 1 })).toBe('foot');
@@ -129,6 +131,45 @@ describe('footLeft: the foot left the reader, or the reader left the foot (deskt
   });
 
   it('while the column settles, a pinned reader is taken back whatever moved', () => {
-    expect(footLeft({ settling: true, movedUp: true, sinceTap: 0 })).toBe('foot');
+    expect(footLeft({ pinned: true, settling: true, movedUp: true, sinceTap: 0 })).toBe('foot');
+  });
+
+  it('wave 237, fix round 1: a reader who was not at the foot is never moved, settling or not', () => {
+    for (const settling of [true, false]) {
+      for (const movedUp of [true, false]) {
+        for (const sinceTap of [null, 0, TAP_SETTLE_MS + 1]) {
+          expect(footLeft({ pinned: false, settling, movedUp, sinceTap }), `settling ${settling}, movedUp ${movedUp}, sinceTap ${sinceTap}`)
+            .toBe('leave');
+        }
+      }
+    }
+  });
+
+  it('wave 237, fix round 1: the end of a prepend settle asks with movedUp set, so only the column\'s settle takes the reader back', () => {
+    // The list moved since the rows came: outside the settle the reader stays where it went, as before this round.
+    expect(footLeft({ pinned: true, settling: false, movedUp: true, sinceTap: null })).toBe('leave');
+    // Inside it, a reader at the foot goes back to the foot (the reopen left the scroller a few pixels short of it).
+    expect(footLeft({ pinned: true, settling: true, movedUp: true, sinceTap: null })).toBe('foot');
+  });
+});
+
+describe('pageTook: the page has the height the list reported (desktop polish wave 237, fix round 1)', () => {
+  it('a page still growing to the reported height has not taken it (measured at a reopen: 2405 reported, 2393 drawn)', () => {
+    expect(pageTook({ reported: 2405, scrollHeight: 2393, rounded: 2 })).toBe(false);
+  });
+
+  it('a page short of the sum by the rows\' rounding alone has taken it (the same reopen at rest: 2403)', () => {
+    expect(pageTook({ reported: 2405, scrollHeight: 2403, rounded: 2 })).toBe(true);
+    // Without the rounding set aside, the page at rest would never have the height, and the list would never write.
+    expect(pageTook({ reported: 2405, scrollHeight: 2403, rounded: 0 })).toBe(false);
+  });
+
+  it('a whole pixel of the page\'s own rounding is the height; more is not', () => {
+    expect(pageTook({ reported: 1000, scrollHeight: 1000 - PAGE_TOOK_PX, rounded: 0 })).toBe(true);
+    expect(pageTook({ reported: 1000, scrollHeight: 999 - PAGE_TOOK_PX, rounded: 0 })).toBe(false);
+  });
+
+  it('a page taller than the list reported (a list shorter than its view) has it', () => {
+    expect(pageTook({ reported: 400, scrollHeight: 600, rounded: 0 })).toBe(true);
   });
 });

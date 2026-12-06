@@ -30,6 +30,8 @@ const lay = vi.hoisted(() => ({
   /** Whether a write to the scroller lands on a whole pixel, as a browser rounds a position to its device pixels. */
   round: false,
   props: null as Record<string, unknown> | null,
+  /** Every `scrollToIndex` the list asked of virtuoso (the list's one way to the foot, `toFoot`). */
+  toIndex: [] as unknown[],
 }));
 
 vi.mock('react-virtuoso', async () => {
@@ -37,7 +39,7 @@ vi.mock('react-virtuoso', async () => {
   return {
     Virtuoso: React.forwardRef((props: Record<string, unknown>, ref: React.Ref<unknown>) => {
       lay.props = props;
-      React.useImperativeHandle(ref, () => ({ scrollToIndex: () => {} }));
+      React.useImperativeHandle(ref, () => ({ scrollToIndex: (o: unknown) => { lay.toIndex.push(o); } }));
       const own = React.useCallback((el: HTMLDivElement | null) => {
         if (el !== null) {
           Object.defineProperty(el, 'scrollTop', {
@@ -46,6 +48,12 @@ vi.mock('react-virtuoso', async () => {
             set: (v: number) => { const at = lay.round ? Math.round(v) : v; if (at !== lay.top) { lay.top = at; lay.owed = true; } },
           });
           Object.defineProperty(el, 'clientHeight', { configurable: true, value: 600 });
+          // The rows' heights stacked (wave 237, fix round 1): jsdom's 0 put every scroll at the foot (`footTop`).
+          Object.defineProperty(el, 'scrollHeight', {
+            configurable: true,
+            get: () => [...el.querySelectorAll<HTMLElement>('[data-row-key]')]
+              .reduce((sum, r) => sum + (lay.heights.get(r.dataset.rowKey!) ?? 100), 0),
+          });
           // Virtuoso moves its scroller only through these two (fix round 1, F1: the list notes where each left it).
           el.scrollTo = ((o: ScrollToOptions) => { el.scrollTop = o.top ?? el.scrollTop; }) as HTMLElement['scrollTo'];
           el.scrollBy = ((o: ScrollToOptions) => { el.scrollTop += o.top ?? 0; }) as HTMLElement['scrollBy'];
@@ -82,6 +90,7 @@ beforeEach(() => {
   lay.owed = false;
   lay.round = false;
   lay.heights.clear();
+  lay.toIndex.length = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function place(this: HTMLElement): DOMRect {
@@ -144,8 +153,8 @@ function session(turns = 30): ChatEvent[] {
 /** The session as the list is handed it; `tail` is what trails the rows and belongs to no transcript file: the working
  *  pulse (`busy`) and the sends still pending (wave 179, fix round 1, F1). */
 interface Tail { readonly busy?: boolean; readonly pending?: PendingSend[] }
-const view = (events: ChatEvent[], older?: OlderPaging, tail: Tail = {}) => (
-  <SkinSetProvider set={REFINED_SET}>
+const view = (events: ChatEvent[], older?: OlderPaging, tail: Tail = {}, set: typeof REFINED_SET = REFINED_SET) => (
+  <SkinSetProvider set={set}>
     <ChatList id="s" events={events} pending={tail.pending ?? []} busy={tail.busy ?? false} onRetry={() => {}} onDiscard={() => {}} older={older} onLoadOlder={() => {}} />
   </SkinSetProvider>
 );
@@ -397,6 +406,218 @@ describe('rows put before the first: an older page (desktop polish wave 175)', (
     reports(total());
     settle();
     expect(topOfRow(key), 'the anchor was read off the page\'s rows, and the reader\'s row was not held').toBeCloseTo(was, 5);
+  });
+
+  describe('desktop polish wave 237, fix round 1: a settle that ends with the list moved, while the column settles', () => {
+    const FOOT = { index: 'LAST', align: 'end' };
+    const atBottom = (b: boolean): void => act(() => { (lay.props!.atBottomStateChange as (b: boolean) => void)(b); });
+    /** Mount, the reader resting at the foot, inside the column's opening settle (`Column.settling`, 1 s). */
+    function atFoot(events = session()) {
+      const mounted = render(view(events));
+      lay.scroller!.scrollTop = total() - 600;
+      frame();
+      reports(total());
+      frame();
+      atBottom(true);
+      clock += 100;
+      lay.toIndex.length = 0;
+      return mounted;
+    }
+    /** A reopen's backlog lands as a prepend, and the browser moves the scroller with no write of the list's own (it
+     *  clamped as the content shrank), 10px short of where it stood. */
+    const reopen = (rerender: (ui: ReturnType<typeof view>) => void, events: ChatEvent[], set = REFINED_SET): void => {
+      rerender(view([...paged(12), ...events], { ...NO_PAGING, edge: 'more', rows: 12 }, {}, set));
+      reports(total());
+      lay.scroller!.scrollTop = lay.top - 10;
+    };
+
+    it('a reader at the foot is taken back to it', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      reopen(rerender, events);
+      settle();
+      expect(lay.toIndex, 'the settle left a reader at the foot where the clamp put them, short of the foot').toContainEqual(FOOT);
+    });
+
+    it('a reader\'s own wheel ends the settling: they are left where the list went', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      lay.scroller!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -40 }));
+      reopen(rerender, events);
+      const went = lay.top;
+      settle();
+      expect(lay.toIndex, 'the settle took a reader who had wheeled to the foot').toEqual([]);
+      expect(lay.top, 'the settle moved a reader who had wheeled').toBe(went);
+    });
+
+    it('once the column has settled, the list moving is the reader\'s: left where it went, as before', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      clock += 1000;
+      reopen(rerender, events);
+      const went = lay.top;
+      settle();
+      expect(lay.toIndex, 'the settle took the reader to the foot after the column had settled').toEqual([]);
+      expect(lay.top).toBe(went);
+    });
+
+    it('a reader who was not at the foot is never moved, though the column settles', () => {
+      const events = session();
+      const { rerender } = resting(events);
+      // The stand-in reports its first height inside the opening settle before anything says the reader left the foot.
+      lay.toIndex.length = 0;
+      // The column settled long ago: the reader moves up, and virtuoso reports they left the foot.
+      lay.scroller!.scrollTop = lay.top - 200;
+      frame();
+      atBottom(false);
+      expect(lay.toIndex, 'the reader moving up was taken back to the foot').toEqual([]);
+      const set = { ...REFINED_SET }; // a skin switch settles the column again (`Column.resettle`)
+      rerender(view(events, undefined, {}, set));
+      frame();
+      lay.toIndex.length = 0;
+      reopen(rerender, events, set);
+      const went = lay.top;
+      settle();
+      expect(lay.toIndex, 'the settle took a reader who was not at the foot to it').toEqual([]);
+      expect(lay.top).toBe(went);
+    });
+
+    /** As the column opens: the list moves on its own, 27px up with no input event (virtuoso correcting its estimates),
+     *  and the last row then measures 27px taller. Against the height before it the reader stands 27px off the foot,
+     *  and the list is moving: `heightMove` alone answers `none`. */
+    const opening = (): void => {
+      lay.scroller!.scrollTop = lay.top - 27;
+      clock += 16;
+      frame();
+      clock += 16;
+      resize(rowsIn(lay.scroller!).length - 1, 27);
+    };
+
+    it('B: a height change while the column settles takes a reader at the foot back to it', () => {
+      atFoot();
+      opening();
+      frame();
+      expect(lay.toIndex, 'a reader at the foot was left short of it as the column opened').toContainEqual(FOOT);
+    });
+
+    it('B: the write comes in the frame after the report, not in it (the coordinator\'s ruling 53698)', () => {
+      atFoot();
+      opening();
+      expect(lay.toIndex, 'the list wrote to the foot inside the height report').toEqual([]);
+      frame();
+      expect(lay.toIndex, 'the frame after the report did not take the reader to the foot').toContainEqual(FOOT);
+    });
+
+    /** As `opening`, but the list reports 10px more than the page has yet: the last row grows on the page only later,
+     *  with no report of its own (measured at a reopen: the list said 2405 while the page stood 2393, then 2403). */
+    const ahead = (): void => {
+      lay.scroller!.scrollTop = lay.top - 27;
+      clock += 16;
+      frame();
+      clock += 16;
+      reports(total() + 10);
+    };
+    /** The page takes the height the list reported, with no further report. */
+    const pageCatchesUp = (): void => {
+      const rows = rowsIn(lay.scroller!);
+      const key = rows[rows.length - 1]!.dataset.rowKey!;
+      lay.heights.set(key, heightOf(key) + 10);
+    };
+
+    it('B: a page still short of the reported height gets no write, and gets it once it has the height', () => {
+      atFoot();
+      ahead();
+      frame();
+      expect(lay.toIndex, 'the list wrote to the foot of a page shorter than the height it reported').toEqual([]);
+      frame();
+      expect(lay.toIndex, 'the list wrote to the foot of a page shorter than the height it reported').toEqual([]);
+      pageCatchesUp();
+      frame();
+      expect(lay.toIndex, 'the page took the height and the reader was not taken to the foot').toContainEqual(FOOT);
+    });
+
+    it('B: a page short of the list\'s sum by the rows\' rounding alone has the height (`data-known-size`)', () => {
+      atFoot();
+      // Virtuoso knows the last row 3px taller than the page draws it, as it rounds each row's size to the pixel.
+      const rows = rowsIn(lay.scroller!);
+      const last = rows[rows.length - 1]!;
+      last.setAttribute('data-known-size', String(heightOf(last.dataset.rowKey!) + 3));
+      lay.scroller!.scrollTop = lay.top - 27;
+      clock += 16;
+      frame();
+      clock += 16;
+      reports(total() + 3);
+      frame();
+      expect(lay.toIndex, 'a page at rest, short of the sum by rounding alone, was waited on as if still growing').toContainEqual(FOOT);
+    });
+
+    it('B: the reader\'s own input between the report and the write ends it', () => {
+      atFoot();
+      opening();
+      lay.scroller!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -40 }));
+      frame();
+      expect(lay.toIndex, 'the frame took a reader who wheeled after the report').toEqual([]);
+    });
+
+    it('B: the reader\'s own input while the list waits for the page ends the wait', () => {
+      atFoot();
+      ahead();
+      frame();
+      lay.scroller!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowUp' }));
+      pageCatchesUp();
+      frame();
+      expect(lay.toIndex, 'the wait took a reader who pressed a key while it waited').toEqual([]);
+    });
+
+    it('B: the wait ends with the column\'s settle', () => {
+      atFoot();
+      ahead();
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      clock += 1000;
+      pageCatchesUp();
+      frame();
+      frame();
+      expect(lay.toIndex, 'the wait wrote to the foot after the column had settled').toEqual([]);
+    });
+
+    it('B: once the column has settled, a height change is decided as before: the list moving is the reader\'s', () => {
+      atFoot();
+      clock += 1000;
+      opening();
+      const went = lay.top;
+      frame();
+      expect(lay.toIndex, 'a height change took the reader to the foot after the column had settled').toEqual([]);
+      expect(lay.top).toBe(went);
+    });
+
+    it('B: a reader\'s own wheel ends the settling: a height change then is decided as before', () => {
+      atFoot();
+      lay.scroller!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -40 }));
+      opening();
+      const went = lay.top;
+      frame();
+      expect(lay.toIndex, 'a height change took a reader who had wheeled to the foot').toEqual([]);
+      expect(lay.top).toBe(went);
+    });
+
+    it('B: a reader who was not at the foot is never moved by a height change, though the column settles', () => {
+      const events = session();
+      const { rerender } = resting(events);
+      lay.scroller!.scrollTop = lay.top - 200;
+      frame();
+      atBottom(false);
+      const set = { ...REFINED_SET }; // a skin switch settles the column again (`Column.resettle`)
+      rerender(view(events, undefined, {}, set));
+      frame();
+      lay.toIndex.length = 0;
+      clock += 300; // past the reader's own move: the list is still, and the change is held
+      const was = lay.top;
+      resize(2, 50); // a row above the reader grows
+      frame();
+      expect(lay.toIndex, 'a height change took a reader who was not at the foot to it').toEqual([]);
+      expect(lay.top, 'the reader was not held where they read').toBe(was + 50);
+    });
   });
 
   const reset: ChatEvent = { kind: 'system', uuid: 'local-reset-1', ts: TS, text: 'Session context reset' };

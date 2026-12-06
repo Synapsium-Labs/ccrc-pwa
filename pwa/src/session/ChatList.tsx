@@ -31,7 +31,7 @@ import {
 } from './pastedTurn';
 import { sameRowProps } from './sameRow';
 import { renderToolWell } from './ToolWellText';
-import { TAP_SETTLE_MS, footLeft, heightMove, holdShift, prependShift } from './footFollow';
+import { TAP_SETTLE_MS, footLeft, heightMove, holdShift, pageTook, prependShift } from './footFollow';
 import { NO_PAGING, isGapMarker, leadOf, liveFromOf, type OlderPaging } from './olderPages';
 import { keepOpenAcross, renamedAcross } from './stretchJoin';
 import { foldToolActivity, rowScope, underCard, waitKey, waitOf, type LiveWait, type RowScope, type TranscriptItem } from './toolActivity';
@@ -505,6 +505,17 @@ function ownWrites(el: HTMLElement, wrote: (at: number | null) => void): () => v
   };
 }
 
+/** Wave 237, fix round 1: what virtuoso's reported height holds over the rows the page drew by rounding alone, px
+ *  (`footFollow.ts#pageTook`). Virtuoso sums each row's size rounded to the pixel, and writes the size it summed on the
+ *  row (`data-known-size`); the page lays the row out at its own height. A measure, not a writer. */
+function roundedOver(el: HTMLElement): number {
+  let over = 0;
+  el.querySelectorAll<HTMLElement>('[data-known-size]').forEach((row) => {
+    over += Number(row.dataset.knownSize) - row.getBoundingClientRect().height;
+  });
+  return over;
+}
+
 /** The row virtuoso's index `i` names, given its first index (see `computeItemKey`). */
 const rowAt = (i: number, first: number): number => (i >= first ? i - first : i);
 
@@ -949,9 +960,10 @@ function ChatScroller({
     if (bottom) {
       jumping.current = false;
       if (el !== null) footTop.current = el.scrollTop;
-    } else if (pinned.current) {
+    } else {
       // With no scroller to measure, or no foot measured yet, nothing says the reader did not move: virtuoso's word stands.
       const left = footLeft({
+        pinned: pinned.current,
         settling: column.settling(),
         movedUp: el === null || footTop.current === null || el.scrollTop < footTop.current - 1,
         sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
@@ -1117,6 +1129,8 @@ function ChatScroller({
     if (now !== null) unwatch.current = ownWrites(now, (at) => { listAt.current = at; });
   }, [onTap, onScroll, onReader]);
   const lastHeight = useRef<number | null>(null);
+  /** Counts the height reports the list decides, so a frame waiting on one stands down for a later one. */
+  const heightAsk = useRef(0);
   const edges = useRef<string | null>(null);
   const shown = useRef(items);
   shown.current = items;
@@ -1183,7 +1197,8 @@ function ChatScroller({
 
   /** The prepend's one correction, once virtuoso is done (see VIRTUOSO'S FIRST INDEX). FIRST, a list that moved since the
    *  page came is left where it went, whoever was where then (fix round 1, F1 and A7): the list moving is the reader
-   *  moving, measured by the scroller against where the list's own writes left it (`listAt`), and by the reader's input.
+   *  moving, measured by the scroller against where the list's own writes left it (`listAt`), and by the reader's input;
+   *  but while the column settles a reader who was at the foot goes back to it (`footLeft`, wave 237, fix round 1).
    *  Otherwise decided as any change above the reader (`heightMove`, with the place the reader had before the rows came):
    *  a reader at the foot is taken back to it, and anyone else has their row put back by its key. */
   const settlePrepend = useCallback((): void => {
@@ -1197,6 +1212,19 @@ function ChatScroller({
       return;
     }
     if (p.moved || (readerAt.current !== null && readerAt.current >= p.at)) {
+      // The list moved, by the reader or not: a reader at the foot during the column's settle is taken back to it, anyone
+      // else is left where it went (`footFollow.ts#footLeft`, desktop polish wave 237, fix round 1). A move is a move up:
+      // the foot was unmeasured when the rows came (`footTop`), so nothing says it was not.
+      const left = footLeft({
+        pinned: p.pinned,
+        settling: column.settling(),
+        movedUp: true,
+        sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
+      });
+      if (left === 'foot') {
+        toFoot();
+        return;
+      }
       readAnchor();
       requestAnimationFrame(nearTop);
       return;
@@ -1219,7 +1247,7 @@ function ChatScroller({
       readAnchor();
     }
     requestAnimationFrame(nearTop);
-  }, [band, readAnchor, heldShift, nearTop, toFoot]);
+  }, [band, readAnchor, heldShift, nearTop, toFoot, column]);
   const lastSettles = useRef(settles);
   useLayoutEffect(() => {
     if (lastSettles.current === settles) return;
@@ -1235,6 +1263,38 @@ function ChatScroller({
     requestAnimationFrame(tick);
   }, [settles, settlePrepend]);
 
+  /** A height report's frame, while the column settles (`footFollow.ts#footLeft`, desktop polish wave 237, fix round 1): a
+   *  reader at the foot stays there whatever moved the list or wherever its last height put them. Asked in the frame after
+   *  the report, with the fields as they stand then, and the list writes to the foot only once the page has the height the
+   *  list last reported (`pageTook`): in the report itself the page can still be shorter, and the browser clamped the
+   *  write to its old foot, 10px short. Until it has the height, each frame asks again: the wait ends with the column's
+   *  settle, at once on the reader's own input (which ends it), for a later report (whose frame asks instead), or for a
+   *  page settling (the prepend's settle decides). Answers whether it took the frame: wrote, or waits. */
+  const footInFrame = useCallback((ask: number): boolean => {
+    const step = (): boolean => {
+      const el = scroller.current;
+      if (el === null) return false;
+      const left = footLeft({
+        pinned: pinned.current,
+        settling: column.settling(),
+        movedUp: true,
+        sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
+      });
+      if (left === 'leave') return false;
+      if (pageTook({ reported: lastHeight.current ?? 0, scrollHeight: el.scrollHeight, rounded: roundedOver(el) })) {
+        toFoot();
+        return true;
+      }
+      requestAnimationFrame(() => {
+        if (ask !== heightAsk.current || adjusting.current) return;
+        // The wait ended without a write: the reader's place is where the list now stands, as the report's frame reads it.
+        if (!step()) readAnchor();
+      });
+      return true;
+    };
+    return step();
+  }, [column, toFoot, readAnchor]);
+
   const onHeight = useCallback((height: number): void => {
     const before = lastHeight.current;
     lastHeight.current = height;
@@ -1246,6 +1306,8 @@ function ChatScroller({
     if (el === null) return;
     // Virtuoso is settling a prepend: its height reports are its own, and the settle holds once it is done.
     if (adjusting.current) { adjusted.current += 1; return; }
+    heightAsk.current += 1;
+    const ask = heightAsk.current;
     const at = performance.now();
     const from = el.scrollTop;
     // Where the foot stands, measured as `heightMove` measures it: against the list before this change.
@@ -1271,6 +1333,11 @@ function ChatScroller({
       // scroller until it is quiet, and the settle holds once after it, so this frame neither writes nor reads the anchor
       // (which would clear the renames the settle holds by).
       if (adjusting.current) return;
+      // While the column settles, a reader at the foot stays there (`footInFrame`, desktop polish wave 237, fix round 1): as
+      // it opens, the list moves on its own and its rows measure under a height that is not yet the list's, so neither the
+      // move nor the measure says they left. Asked with `movedUp` set, so once the column has settled this answers `leave`
+      // and the change is decided as before.
+      if (ask === heightAsk.current && footInFrame(ask)) return;
       // A tap that shrank the list and left the reader at its foot did not move them off it (fix round 1, A1: a reader at
       // the foot who closes the newest stretch): its window ends, so the next change at the foot is followed. A tap that
       // grew the list (a row opening under the reader) keeps it: they are no longer at the foot, by their own doing.
@@ -1289,7 +1356,7 @@ function ChatScroller({
       }
       readAnchor();
     });
-  }, [band, readAnchor, heldShift]);
+  }, [band, readAnchor, heldShift, toFoot, footInFrame]);
 
   // THE SNAPSHOT GOES TO VIRTUOSO ON THE MOUNT RENDER ONLY. Virtuoso reads it
   // once, on mount, but re-publishes every prop it is handed on every render,
