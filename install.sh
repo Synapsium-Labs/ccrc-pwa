@@ -264,7 +264,10 @@ _bs_survey() {
     done
     if [ -r "$R/proc/meminfo" ]; then
       while read -r k v _; do
-        if [ "$k" = "MemTotal:" ]; then BS_MEM_KB="$v"; break; fi
+        if [ "$k" = "MemTotal:" ]; then
+          if [[ "$v" =~ ^[0-9]+$ ]]; then BS_MEM_KB="$v"; fi
+          break
+        fi
       done < "$R/proc/meminfo" || true
     fi
     if [ -r "$R/proc/cpuinfo" ]; then
@@ -327,8 +330,13 @@ _bs_survey() {
   for t in git tmux jq rsync curl flock python3 diff gh; do
     if _bs_have "$t"; then printf -v "BS_HAVE_$t" '%s' yes; else printf -v "BS_HAVE_$t" '%s' no; fi
   done
+  # The venv probe RUNS python3, so it runs on Linux only: on a Mac without the
+  # Command Line Tools, /usr/bin/python3 is Apple's shim, and running it opens
+  # the "install developer tools" dialog before anyone consented. brew's list
+  # has no venv row, so nothing on darwin reads the answer.
   BS_HAVE_venv=no
-  if _bs_have python3 && python3 -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
+  if [ "$BS_OS" = linux ] && _bs_have python3 \
+    && python3 -c 'import venv, ensurepip' </dev/null >/dev/null 2>&1; then BS_HAVE_venv=yes; fi
 
   BS_MISSING_PKGS=""
   case "$BS_PM" in apt|dnf|brew) BS_MISSING_PKGS="$(_bs_pkg_list "$BS_PM" yes)" ;; esac

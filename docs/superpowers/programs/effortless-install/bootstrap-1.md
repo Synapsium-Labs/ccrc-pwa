@@ -25,8 +25,10 @@ one deviation, D-9453.
   `ccd/lib/private-node.sh` with it. It skips comments and single-quoted text. Each construct has a mutation row that
   plants it and expects it named, and a row that plants it in a comment and expects nothing.
 - **Tests.** `server/test/install-bootstrap.test.ts` covers every case in Step 1: the pipe three ways, the terminal
-  through node-pty (`y` proceeds, `n` declines), seven survey rows, Arch, Ubuntu 20.04 and riscv64 refused by name,
-  linger three ways plus darwin, the disk refusal, and exit 5 for a missing package. Every spawn outside the pty is
+  through node-pty (`y` proceeds, `n` declines), seven survey rows, and Arch, Ubuntu 20.04, Fedora 39, macOS 13 and
+  riscv64 refused by name (each with its manager's list). It also covers linger three ways plus darwin, the disk refusal,
+  exit 5 for a missing package, and the flags: `--role` before `--release`, `--yes` after it, `--role` with no value.
+  Every spawn outside the pty is
   `detached: true`. The fixture HOME, the recorders and TMPDIR are separate trees, so "the HOME tree is identical" is a
   real claim. The file collects on a macOS host too: the digest tool is chosen by platform.
 
@@ -59,8 +61,25 @@ one deviation, D-9453.
 - **`--yes` with `sudo` needing a password** (spec §2.4) is wave 8's: this wave stops at exit 5 whenever a package is
   missing, `--yes` or not.
 
+## The per-task review
+
+A spec-compliance review of the build found no blocker. Two of its findings changed the code, each with a row measured
+red against its mutant:
+- **The venv probe runs `python3` on Linux only.** On a Mac without the Command Line Tools, `/usr/bin/python3` is Apple's
+  shim, and running it opens the "install developer tools" dialog before anyone has consented. brew's list has no venv
+  row, so nothing on darwin reads the answer.
+- **A `MemTotal` value that is not a number reads as 0.** Under `set -u`, a word in arithmetic is an unbound variable and
+  killed the script. An empty value was already 0, so the row plants a word.
+
+Its test gaps were closed too: the dnf and brew refusal lists, the flags above, and a `declare -A` planted in a copy of
+`install.sh`. Left as is: the release arm's "curl is not installed" line is now reachable only on darwin, because on
+Linux a missing curl is a missing package and stops at exit 5 first.
+
 ## Checks run
 
-- `install-bootstrap.test.ts` (47) and `install-sh.test.ts` (58): green through the test slice.
+- `install-bootstrap.test.ts` (57) and `install-sh.test.ts` (58): green through the test slice.
+- `deviation-refs`, `anchors` and `citations`, the ledger guard, and the tree guards and `install.sh` readers (`dtbd`,
+  `growth-check`, `oss-metadata`, `public-text`, `topology-clean`, `private-names`, `build-release`, `license`,
+  `ccd-harness-integrity`, `ccrc-update-fetch` and `ci-reach`): green.
 - `shellcheck --norc --shell=bash -S warning install.sh`: 0 findings, the baseline's pin.
 - `bash32Violations(install.sh)`: empty.

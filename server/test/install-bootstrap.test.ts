@@ -46,7 +46,7 @@ type Pm = 'apt' | 'dnf' | 'pacman' | 'brew' | 'none';
 type Tool = 'git' | 'tmux' | 'jq' | 'rsync' | 'curl' | 'flock' | 'python3' | 'venv' | 'diff' | 'gh' | 'timeout' | 'bash';
 
 interface MachineOpts {
-  os?: 'ubuntu-24.04' | 'ubuntu-20.04' | 'debian-12' | 'fedora-41' | 'rocky-9' | 'arch' | 'macos';
+  os?: 'ubuntu-24.04' | 'ubuntu-20.04' | 'debian-12' | 'fedora-41' | 'fedora-39' | 'rocky-9' | 'arch' | 'macos';
   arch?: string;
   macVersion?: string;
   pm?: Pm;
@@ -397,6 +397,22 @@ describe('install.sh bootstrap: the survey and the plan, per machine', () => {
     expect(r.stdout).not.toMatch(/plan:/);
   });
 
+  it('Fedora 39 is refused by name with the dnf full list', () => {
+    const r = runFile(machine({ os: 'fedora-39' }));
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+    expect(r.stderr).toContain(`install.sh: refused: Fedora Linux 39 is not supported — ${SUPPORTED}`);
+    expect(r.stderr).toContain('install.sh: Overlord needs: git tmux jq rsync curl util-linux python3 diffutils gh');
+    expect(r.stdout).not.toMatch(/plan:/);
+  });
+
+  it('macOS 13 is refused by name with the brew full list', () => {
+    const r = runFile(machine({ os: 'macos', arch: 'arm64', macVersion: '13.6' }));
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(1);
+    expect(r.stderr).toContain(`install.sh: refused: macOS 13.6 is not supported — ${SUPPORTED}`);
+    expect(r.stderr).toContain('install.sh: Overlord needs: git bash tmux flock jq coreutils gh');
+    expect(r.stdout).not.toMatch(/plan:/);
+  });
+
   it('a riscv64 processor is refused by name', () => {
     const m = machine({ os: 'ubuntu-24.04', arch: 'riscv64' });
     const r = runFile(m);
@@ -458,9 +474,76 @@ describe('install.sh bootstrap: refusals and a missing package', () => {
   });
 });
 
+describe('install.sh bootstrap: flags and probes', () => {
+  it('--role before --release, piped with --yes: the role reaches ccrc install, --yes does not', () => {
+    const m = machine();
+    fixtureRelease(m);
+    const r = runPipe(m, ['--role', 'fleet', '--yes']);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect(handedOff(m).slice(1)).toEqual(['install', '--role', 'fleet']);
+  });
+
+  it('--yes after --release is consumed, and any other argument there still passes through', () => {
+    const m = machine();
+    fixtureRelease(m);
+    const r = runFile(m, ['--release', '--yes', '--cleanup=shadow']);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+    expect(handedOff(m).slice(1)).toEqual(['install', '--cleanup=shadow']);
+  });
+
+  it('--role with no value is a usage error, before the survey', () => {
+    const m = machine();
+    const r = runFile(m, ['--role']);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stderr).toMatch(/^install\.sh: --role needs a value$/m);
+    expect(r.stdout).not.toMatch(/survey:/);
+  });
+
+  it('an unknown argument before --release exits 2, before the survey', () => {
+    const r = runFile(machine(), ['--dry-run']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/^install\.sh: unknown argument: --dry-run$/m);
+    expect(r.stdout).not.toMatch(/survey:/);
+  });
+
+  // The venv probe RUNS python3; on a Mac without the Command Line Tools that is Apple's shim, which opens a dialog
+  // before anyone consented. The Linux row is the control: the same recorder does run there.
+  const pythonRecorder = `printf '%s\\n' "$*" >> "$CCRC_TEST_REC/python3-argv"\nexit 0`;
+  it('darwin: the survey never runs python3', () => {
+    const m = machine({ os: 'macos', arch: 'arm64' });
+    stub(m.bin, 'python3', pythonRecorder);
+    const r = runFile(m);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(existsSync(join(m.rec, 'python3-argv'))).toBe(false);
+  });
+  it('linux: the survey runs python3 for the venv probe (the control)', () => {
+    const m = machine();
+    stub(m.bin, 'python3', pythonRecorder);
+    const r = runFile(m);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(existsSync(join(m.rec, 'python3-argv'))).toBe(true);
+  });
+
+  // An empty value is already 0 in bash arithmetic; a word is not (under `set -u` it is an unbound variable), so the
+  // row plants a word.
+  it('a MemTotal line whose value is not a number reads as 0 MiB, never a crash', () => {
+    const m = machine();
+    writeFileSync(join(m.root, 'proc', 'meminfo'), 'MemTotal: unknown kB\nMemFree: 1000 kB\n');
+    const r = runFile(m);
+    expect(r.code, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+    expect(r.stdout).toMatch(/, 0 MiB memory, /);
+  });
+});
+
 describe('install.sh is held to the bash 3.2 subset', () => {
   it('today\'s install.sh has no bash 4.x-only construct', () => {
     expect(bash32Violations(readFileSync(INSTALL_SH, 'utf8'))).toEqual([]);
+  });
+
+  it('a declare -A planted in a copy of install.sh is named', () => {
+    const text = readFileSync(INSTALL_SH, 'utf8');
+    const lines = text.split('\n').length;
+    expect(bash32Violations(`${text}\ndeclare -A seen=()\n`)).toEqual([`line ${lines + 1}: declare -A`]);
   });
 
   it('bash 3.2 syntax that looks alike is not flagged', () => {
