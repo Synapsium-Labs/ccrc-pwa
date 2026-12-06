@@ -185,6 +185,14 @@ describe('ccrc settings: the 61 settings by display class, and where each came f
     expect(r.stderr).toBe('');
   });
 
+  it('a key only ~/.ccrc/sized.env names is read as `sized`; ccrc.env still wins over it (effortless install wave 2)', () => {
+    const home = boxWith('ccrc-sv-sized-', 'CCRC_SWEEP_BATCH=7\n');
+    writeFileSync(join(home, '.ccrc', 'sized.env'), 'CCRC_SWEEP_BATCH=9\nCCRC_TEST_HEAVY_SLOTS=3\n');
+    const d = json(home);
+    expect(rowOf(d, 'CCRC_TEST_HEAVY_SLOTS')).toEqual({ key: 'CCRC_TEST_HEAVY_SLOTS', state: 'ok', value: '3', from: 'sized' });
+    expect(rowOf(d, 'CCRC_SWEEP_BATCH')).toEqual({ key: 'CCRC_SWEEP_BATCH', state: 'ok', value: '7', from: 'file' });
+  });
+
   it('reads each source as itself: environment, file, empty and default', () => {
     const home = boxWith('ccrc-sv-src-', 'CCRC_BACKUP_DATA_KEEP=4\nCCRC_VERSIONS_KEEP=\n');
     const d = json(home, { CCRC_BACKUP_KEEP: '5' });

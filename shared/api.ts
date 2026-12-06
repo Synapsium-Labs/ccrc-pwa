@@ -10786,9 +10786,10 @@ export type BoxSettingState = 'ok' | 'refused' | 'unmeasured';
 const BOX_SETTING_STATE_MAP: Record<BoxSettingState, true> = { ok: true, refused: true, unmeasured: true };
 export const BOX_SETTING_STATES: readonly BoxSettingState[] = Object.keys(BOX_SETTING_STATE_MAP) as BoxSettingState[];
 
-/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. */
-export type BoxSettingSource = 'environment' | 'file' | 'empty' | 'default';
-const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, empty: true, default: true };
+/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. `sized` is `~/.ccrc/sized.env`, the derived layer below
+ *  `ccrc.env` and above the default (effortless install, spec 2026-12-05 §2.6). */
+export type BoxSettingSource = 'environment' | 'file' | 'sized' | 'empty' | 'default';
+const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, sized: true, empty: true, default: true };
 export const BOX_SETTING_SOURCES: readonly BoxSettingSource[] = Object.keys(BOX_SETTING_SOURCE_MAP) as BoxSettingSource[];
 
 /** Which environment the verb read: the timer's own run, or an interactive shell's (which can disagree with the card). */

@@ -29070,7 +29070,7 @@ cmd_backup() {
 # `ccrc settings [--json] [--write] [--from timer]` prints, and with `--write` records as ~/.ccrc/box-settings.json (version 2), what each of
 # the 61 settings a fleet or server node reads resolves to, in `BOX_SETTINGS_TABLE`'s display class (the table walks `CCRC_SETTINGS`; the 28
 # test box settings the host never reads carry class `omit` and are not shown): a `value` or an `origin` row carries the value the act uses, a
-# `is-set` row (the spec's `presence`, D12) only whether the setting is set, and every row where it came from (`_ccrc_knob`'s `environment`, `file`, `empty` or
+# `is-set` row (the spec's `presence`, D12) only whether the setting is set, and every row where it came from (`_ccrc_knob`'s `environment`, `file`, `sized`, `empty` or
 # `default`). Wave 1's seven read through the SAME resolver their act calls (`_bak_keep`, `_bak_data_keep`, `_ver_keep`, `_upd_health_s`,
 # `_upd_deadline_ms`, `_upd_release_base`, `_models_budget`), in their own mode; every other setting is read by its own literal
 # `_ccrc_knob <KEY> <default> file` call (or the owner's own literal reader, `_test_knobs` and `_graph_knobs file`), in file mode: the
@@ -29300,7 +29300,7 @@ _set_lines() {
     IFS=$'\037' read -r -a f <<<"$line"
     [ "${f[0]:-}" != CCRC_TEST_PRESSURE_MAX ] || continue
     if [ "${#f[@]}" -ne 4 ]; then SRD_W["${f[0]:-?}"]="${f[0]:-?}'s value holds a control byte this view does not record"
-    elif [ -z "${f[2]}" ] && [ "${f[3]}" != default ] && [ "${f[3]}" != file ] && [ "${f[3]}" != empty ] && [ "${f[3]}" != environment ]; then SRD_W["${f[0]}"]="${f[3]}"
+    elif [ -z "${f[2]}" ] && [ "${f[3]}" != default ] && [ "${f[3]}" != file ] && [ "${f[3]}" != sized ] && [ "${f[3]}" != empty ] && [ "${f[3]}" != environment ]; then SRD_W["${f[0]}"]="${f[3]}"
     else SRD_V["${f[0]}"]="${f[2]}"; SRD_F["${f[0]}"]="${f[3]}"; fi
   done
 }
@@ -29355,7 +29355,7 @@ _set_reads() {
 
 cmd_settings() {
   local json=0 write=0 k rc val st from why now sj="" tx="" sep="" dl_plain dl_min dl_max o fw cls ap slot
-  local s_ok=ok s_refused=refused s_unmeasured=unmeasured f_env=environment f_file=file f_empty=empty f_default=default
+  local s_ok=ok s_refused=refused s_unmeasured=unmeasured f_env=environment f_file=file f_sized=sized f_empty=empty f_default=default
   local r_timer=timer r_shell=shell reader
   local -A SRD_V=() SRD_F=() SRD_W=()
   reader="$r_shell"
@@ -29427,7 +29427,7 @@ cmd_settings() {
       from=""
     else
       case "$KNOB_FROM" in
-        "$f_env"|"$f_file"|"$f_empty"|"$f_default") from="$KNOB_FROM" ;;
+        "$f_env"|"$f_file"|"$f_sized"|"$f_empty"|"$f_default") from="$KNOB_FROM" ;;
         *) st="$s_unmeasured"; from=""; val=""; why="$k was read from a source this verb does not know" ;;
       esac
     fi
@@ -29440,8 +29440,8 @@ cmd_settings() {
         *) why="$k's value passes its check but is wider than this view records (at most 32 digits and one unit, or one of its words)" ;;
       esac
     fi
-    # The human form says a source in spec 2.1's words; the JSON keeps the four tokens (A9). A literal `case`, no word declared here.
-    case "$from" in "$f_env") fw=environment ;; "$f_file") fw=ccrc.env ;; "$f_empty") fw="ccrc.env (empty line)" ;; *) fw="$from" ;; esac
+    # The human form says a source in spec 2.1's words; the JSON keeps the five tokens (A9). A literal `case`, no word declared here.
+    case "$from" in "$f_env") fw=environment ;; "$f_file") fw=ccrc.env ;; "$f_sized") fw="sized.env" ;; "$f_empty") fw="ccrc.env (empty line)" ;; *) fw="$from" ;; esac
     slot="$(_set_text "$val")"
     if [ "$cls" = is-set ]; then
       case "$from" in "$f_default") slot="unset" ;; "$f_empty") slot="set to empty" ;; *) slot="set" ;; esac
