@@ -94,6 +94,9 @@ import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
 import { SPEND_MUTANT_SETS } from './spendSets.js';
 import { RESEARCH_MUTANT_SETS } from './researchSets.js';
 import { AUTOSTART_MUTANT_SETS } from './autoStartSets.js';
+import { AUTOSTART_LINE_MUTANT_SETS } from './autoStartLineSets.js';
+import { CONSENT_WIRE_MUTANT_SETS } from './consentWireSets.js';
+import { START_LINE_MUTANT_SETS } from './startLineSets.js';
 import { simulate } from './run.js';
 import {
   CARD_BLOCK_KEY, CARD_BLOCK_SET, CARD_NEVER_EMPTY_KEY, CARD_NEVER_EMPTY_SET, CARD_ONE_LINE_KEY, CARD_ONE_LINE_SET, CARD_TRIM_KEY,
@@ -353,6 +356,9 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...SPEND_MUTANT_SETS,
   ...RESEARCH_MUTANT_SETS,
   ...AUTOSTART_MUTANT_SETS,
+  ...AUTOSTART_LINE_MUTANT_SETS,
+  ...CONSENT_WIRE_MUTANT_SETS,
+  ...START_LINE_MUTANT_SETS,
 };
 
 it('rewriteRelativeImports makes ./ and ../ absolute and leaves bare specifiers', () => {

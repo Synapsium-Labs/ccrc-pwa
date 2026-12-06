@@ -14,7 +14,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, type PageMemoryBatch, type PageMemoryRoom,
 } from '../../../shared/pageMemory.js';
-import type { BatchVerdict, PageMemoryRecentBatch, PageRow } from './pageMemoryPolicy.js';
+import { readRecentBatches, type AppliedVerdict, type PageMemoryRecentBatch, type PageRow } from './pageMemoryPolicy.js';
 import { tx } from './tx.js';
 
 export type { PageRow } from './pageMemoryPolicy.js';
@@ -64,12 +64,13 @@ interface PageRowSql {
   recentBatches: string; bytes: number; keys: number; savedAt: number | null;
 }
 
-/** The stored list of recent batches. A row that does not parse as a list throws: an empty list would let a retried batch be
- *  applied twice (design §6.3 step 2), so an unreadable row is never read as "nothing remembered". */
+/** The stored list of recent batches, read by the policy's one reader (`readRecentBatches`), which also reads the shape the
+ *  first build wrote. A row that does not parse as kept answers throws: an empty list would let a retried batch be applied
+ *  twice (design §6.3 step 2), so an unreadable row is never read as "nothing remembered". */
 function parseRecent(text: string): PageMemoryRecentBatch[] {
-  const parsed: unknown = JSON.parse(text);
-  if (!Array.isArray(parsed)) throw new Error('page memory: a page row\'s recentBatches is not a list');
-  return parsed as PageMemoryRecentBatch[];
+  const kept = readRecentBatches(JSON.parse(text) as unknown);
+  if (kept === null) throw new Error('page memory: a page row\'s recentBatches is not a list of kept answers');
+  return kept;
 }
 
 /** The page's row, or null when it has none (a page that never kept a value). */
@@ -140,9 +141,9 @@ function insertPage(db: DatabaseSync, key: PageKey): void {
  *  writes nothing. An `apply` on a page with no row and nothing landed writes nothing either (the batch is answered, not
  *  recorded); one that landed creates the row first. `batch` is the batch the verdict was decided for, and it is read for one
  *  thing only: the verdict answers one row per change of it, or this throws before anything is written (a verdict of another
- *  batch is never applied). Its keys are never read: the stored answer is the verdict's, whose row for a key the masker would
- *  change has no key (the brief's corrections 1 and 3, mutant M1-M29). */
-export function applyBatch(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, verdict: BatchVerdict, savedBy: string, now: number): void {
+ *  batch is never applied). Its keys are never read: the kept answers are the verdict's, which hold no key at all (the brief's
+ *  corrections 1 and 3, mutant M1-M29; D-9433). A `reused` verdict never reaches here: the door refuses it first. */
+export function applyBatch(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, verdict: AppliedVerdict, savedBy: string, now: number): void {
   if (verdict.answer.results.length !== batch.changes.length) throw new Error('page memory: the verdict is not this batch\'s');
   if (verdict.kind === 'retried') return;
   tx(db, () => {

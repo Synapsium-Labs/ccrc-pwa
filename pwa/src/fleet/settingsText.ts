@@ -489,7 +489,7 @@ export const SETTINGS_CARDS = {
     // Overlord wave 299: the controls that left the Throne Room, each card under the section's one step-up.
     session: {
       scope: SETTINGS_SCOPE.fleet, title: 'Its session',
-      purpose: 'Start The Overlord, open its session, rebind it to a new session, or restart it.',
+      purpose: 'Start The Overlord by itself or now, open its session, rebind it to a new session, or restart it.',
     },
     ladder: {
       scope: SETTINGS_SCOPE.fleet, title: 'Autonomy ladder',

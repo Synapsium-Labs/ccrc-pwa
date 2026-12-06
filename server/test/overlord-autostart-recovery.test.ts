@@ -81,7 +81,7 @@ describe('F1: a restart that fails is a failed start, on the back-off and the 24
     expect(autoRow(g.r)).toMatchObject({ backoffCount: 1, nextTryAt: T0 + 3 * HOUR + 15 * MIN });
   });
 
-  it('CONTROL: a body that stays live for 2 hours after an ok restart, then dies, is not a failed start', async () => {
+  it('the 2-hour edge: a body that stays live for 2 hours after an ok restart, then dies, is not a failed start', async () => {
     const state: { value: OverlordBodyState } = { value: STOPPED };
     const { g, at } = await boundRig(state);
     expect(await at(T0)).toMatchObject({ acted: { act: 'restart', ok: true } });

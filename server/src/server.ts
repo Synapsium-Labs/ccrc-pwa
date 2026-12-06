@@ -68,7 +68,7 @@ import { sessionCommands } from './commands.js';
 import { CLIP_MIME, CLIP_NAME_RE, clipPath, clipStem, isSafeSessionId, stageUpload } from './clip.js';
 import type { SpawnPty } from './pty.js';
 import { SHAPE_ONLY_MASKER, type SecretMasker } from './accounts/mask.js';
-import { maskBody, maskedError, maskFleetFrame } from './accounts/egress.js';
+import { itemChangedByMask, maskBody, maskEachItem, maskedError, maskFleetFrame } from './accounts/egress.js';
 import { Viewers } from './viewer.js';
 import { MAIL_TOKEN_HEADER, checkMailToken } from './coord/token.js';
 import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from './coord/routes.js';
@@ -77,7 +77,8 @@ import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
 import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
-import { registerPageMemoryRoutes } from './coord/pageMemoryRoutes.js';
+import { PAGE_MEMORY_READ_ROUTES, registerPageMemoryRoutes } from './coord/pageMemoryRoutes.js';
+import { hasSecretMaskNotice } from '../../shared/docsTracker.js';
 import * as pageStore from './coord/pageMemoryStore.js';
 import {
   acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
@@ -173,7 +174,9 @@ import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from './coord/overlordGateStore.js';
-import { CONTINUITY_LANE, KIT_GATEWAY_LANE, laneArmGate } from '../../shared/lane-arm.js';
+import { CONTINUITY_LANE, KIT_GATEWAY_LANE, OVERLORD_RESEARCH_LANE, laneArmGate } from '../../shared/lane-arm.js';
+import { registerOverlordResearchRoutes } from './coord/overlordResearchRoutes.js';
+import { researchFactsOf, serverResearchSourcesOf } from './coord/researchFacts.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
 import { generationsOf } from './continuity/continuityStore.js';
@@ -225,7 +228,7 @@ import {
   type DelegationProjectionWire, type FloorState, type ProjectRow, type ProjectPoolsWire, type ProjectRepoWire,
   isRegistryId, parseRouteFields, programKickoffVerdict, routeFieldsOrNull, routeForBrowserCap, routeParseDetail, type RouteFields,
 } from '../../shared/api.js';
-import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SECRET_MASK, SECRET_MASK_TOO_LARGE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
+import { ARCHIVE_REFUSALS, ASK_OPERATOR_PRINCIPAL, PTY_EXIT_CLOSE, SERVER_CAPS, SWAP_REFUSALS, interruptRouteSource, type SwapRefusal } from '../../shared/api.js';
 import { refuseRoute } from './refuse.js';
 import { DrawerInterruptThrottle, drawerInterruptSource, recordInterrupt } from './interruptlog.js';
 import { noticeBanner, noticeSink, notifyPushOnly, questionOutboxOf } from './notice.js';
@@ -416,6 +419,10 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
 /** Whether the one answer hook masks a route's answer (D-5995). */
 export const answerMasked = (method: string, url: string | undefined): boolean =>
   (method === 'GET' || method === 'HEAD' ? MASKED_GET_ROUTES.has(url ?? '') : !WRITE_ANSWER_EXEMPT.test(url ?? ''));
+/** D-9434 (review 5086's I2): the masked GET routes whose answers the hook masks item by item, each string under its own
+ *  budget (`egress.ts#maskEachItem`), not as one frame: page memory's five reads, whose every stored key and value passed
+ *  the write's probe through the same pass, so each reads back byte for byte. Each is also in `MASKED_GET_ROUTES`. */
+export const ITEM_MASKED_GET_ROUTES: ReadonlySet<string> = new Set(PAGE_MEMORY_READ_ROUTES);
 
 /**
  * Which `AuthStatus` fields an UNAUTHENTICATED caller may see on the exempt
@@ -1389,7 +1396,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     if (!answerMasked(req.method, req.routeOptions.url)) { done(null, payload); return; }
     maskedSend.add(reply);
     const mk = deps.masker ?? SHAPE_ONLY_MASKER;
-    done(null, req.routeOptions.url === '/api/fleet' ? maskFleetFrame(mk, payload) : mk.maskDeep(payload));
+    const url = req.routeOptions.url ?? '';
+    done(null, url === '/api/fleet' ? maskFleetFrame(mk, payload) : ITEM_MASKED_GET_ROUTES.has(url) ? maskEachItem(mk, payload) : mk.maskDeep(payload));
   });
   // D-5995, the backstop behind it: `preSerialization` never runs for a string, Buffer or stream body, nor for an
   // error's answer, so on the same routes a body that hook did not mask is masked as text here (a binary media type
@@ -2565,6 +2573,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       respond: (rid, at) => (deps.coord === undefined || deps.responseStamp === undefined ? { inserted: false } : insertReplyResponse(deps.coord.db, rid, deps.responseStamp(), at)) },
     attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'fromUuid'),
     attributeReader: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    // The turn-end arm's marker read (collaboration section 2, D-9421).
+    turnMark: (id, uuid) => readTurnMarkMeasured(deps.io, deps.cfg.registryDir, id, uuid, null),
     // The card's registry reads (the row's child mark, or that the registry could not say; its incarnation) and declared
     // intent, read from the delegation checkpoint, the authority (`not-ready` until the lane has one).
     cardRegistry: {
@@ -2674,7 +2684,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The open coordination store, for the doors that bind the store files' functions (the comment doors below, the page memory doors
   // inside the docs plugin). No store: the accessor throws, and each door answers `unavailable`.
   const commentsDb = (): NonNullable<Deps['coord']> => {
-    if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
+    if (deps.coord === undefined) throw new Error('no coordination store');
     return deps.coord;
   };
   await app.register(async (app) => {
@@ -2703,16 +2713,14 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     });
     // Pages that remember (Docs interactive pages M1, design §6.2): inside this scope, so the docs wall applies to all eight doors.
     // The actor is the rank door's dark-allowed form; the folder twins read the folder list on the primary node; the masker's probe
-    // is the settings door's, plus its own marker check; the store files' functions are bound to the open store's handle here.
+    // is the read's own item mask (D-9434) plus the one owner's notice check (`hasSecretMaskNotice`); the store files' functions
+    // are bound to the open store's handle here.
     const db = () => commentsDb().db;
     registerPageMemoryRoutes(app, {
       actor: (req) => consoleSubject(identity.console(deps.cfg.authEnabled, deps.cfg.authEnabled ? sessionAuth(req).device : null)),
       signIn: folderSignIn, hasSession: folderSession, now: () => deps.time.clock.wall(),
       folderList: () => docs.folderReaders.byNode.get(docs.folderReaders.primary)!.list({ node: docs.folderReaders.primary }),
-      looksSecret: (text) => {
-        const probe = { value: text };
-        return !isDeepStrictEqual((deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(probe), probe) || text.includes(SECRET_MASK) || text.includes(SECRET_MASK_TOO_LARGE);
-      },
+      looksSecret: (text) => itemChangedByMask(deps.masker ?? SHAPE_ONLY_MASKER, text) || hasSecretMaskNotice(text),
       readPage: (k) => pageStore.readPage(db(), k), readValues: (k) => pageStore.readValues(db(), k), readStored: (k) => pageStore.readStored(db(), k),
       readRevision: (k) => pageStore.readRevision(db(), k), roomLeft: (k) => pageStore.roomLeft(db(), k), listPages: () => pageStore.listPages(db()),
       applyBatch: (k, b, v, by, now) => pageStore.applyBatch(db(), k, b, v, by, now), clearPages: (f) => pageStore.clearPages(db(), f),
@@ -2768,6 +2776,21 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerOverlordNamePoolRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, reads: deps.coord,
     list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), builtIn: PRIVATE_NAMES,
     now: () => deps.time.clock.wall() });
+  // The research ask door (Overlord W2r PR 3, C93, C95): a box-token lane behind the gate above, in shadow: each question is
+  // checked, recorded with its line through the one runner, and nothing leaves. The facts are read per ask from this server's
+  // own reads: the watcher's fleet listing, the runs' programmes, the roster, the console's origin and the private-name list.
+  registerOverlordResearchRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, store: deps.operatorModel,
+    laneArm: () => deps.coord?.laneArmSetting(OVERLORD_RESEARCH_LANE) ?? { kind: 'absent' },
+    facts: () => {
+      const sources = serverResearchSourcesOf({
+        listing: () => watcher?.currentFleetListing() ?? null, coord: () => deps.coord,
+        accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
+        nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir),
+        maskText: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
+      });
+      return { question: researchFactsOf(sources), maskText: sources.maskText,
+        registeredSpans: (deps.masker ?? SHAPE_ONLY_MASKER).researchSubstringSpans() };
+    }, now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

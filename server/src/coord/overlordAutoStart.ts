@@ -25,7 +25,7 @@ import {
 import { isW1aArmRow } from '../continuity/quiz.js';
 import type { PoolAnswerRead } from '../poolrule.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
-import type { AutoStartCountsRow, AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
+import { consentStartValuesOf, type AutoStartCountsRow, type AutoStartRowSeen, type ConsentRead } from './overlordConsent.js';
 import {
   createSteps, DESIGNATE_LANES, laneReadingOf, restartVerdict,
   type DesignateFacts, type OverlordBodyState, type UnarmedLane,
@@ -422,11 +422,9 @@ export function autoStartVerdict(f: AutoStartFacts): AutoStartVerdict {
   const designation = f.read.row;
   if (designation !== null && designation.pending !== null) return { word: 'pending', sessionId: designation.pending.sessionId, ...early };
   // 6. the class and set, the digest, and the stop. A row never designated takes the consent's class and set (PR 1's ruling on
-  //    review 4831 F1), a designated one its own.
+  //    review 4831 F1), a designated one its own: the one rule, `consentStartValuesOf` (auto-start PR 4, review 5078 F9).
   const on: OnConsent = consent;
-  const never = designation === null || designation.designatedTerm === 0;
-  const model = never ? on.values.model : designation.model;
-  const set = never ? on.values.accountPools : designation.accountPools;
+  const { model, accountPools: set } = consentStartValuesOf(designation, on.values);
   const digest = f.digestOf(model, set);
   const counts = autoStartCounts(f.row.kind === 'row' ? f.row.counts : NO_COUNTS, {
     now: f.now, digest, tryAgainAt: on.tryAgainAt, liveNow: f.body?.kind === 'up' || f.body?.kind === 'down',

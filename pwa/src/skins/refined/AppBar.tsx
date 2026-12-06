@@ -22,7 +22,7 @@ import { PlaceDoor } from '../DoorLink';
 import { useLocation } from '../../lib/router';
 import { matchRoute, ROUTES, topRouteOf } from '../../lib/routes';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
+import { useConsentHome, useDesignationState, useHome, useOverlordShown } from '../../stores/overlord';
 
 /** Below this width the bar is crowded once the Overlord's and the Fleet's tabs are drawn (Overlord W1 home, measured in
  *  refined-bar.browser.test.ts: at 900 the line ran 105 px past its frame and at 1100 1 px, New session cut). A crowded bar names each tab
@@ -63,7 +63,7 @@ export function AppBar(): ReactNode {
   const here = topRouteOf(path)?.id === FLEET_PLACE ? FLEET_PLACE : (matchRoute(path)?.route.id ?? null);
   const badges = useNavBadges();
   const roomy = useMediaQuery(REF_ROOMY_QUERY);
-  const places = refinedDeskPlaces(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome()), roomy);
+  const places = refinedDeskPlaces(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome(), useConsentHome()), roomy);
   const crowded = places.length > ROOMY_TABS && !roomy;
   return (
     <>

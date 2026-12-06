@@ -76,6 +76,7 @@ function harness(db: DatabaseSync = openDb()) {
     inbox: [] as MessageFacts[],
     holds: { kind: 'not-wired' } as ReturnType<ReadinessLanePort['holds']>,
     autoStart: { kind: 'absent' } as ReturnType<ReadinessLanePort['autoStartRow']>, autoStartThrows: false, autoStartReads: 0,
+    consent: { word: 'unconfirmed', why: 'never' } as ReturnType<ReadinessLanePort['consentRead']>, consentThrows: false,
     gen: genRow() as GenRow | null,
     restarts: 0,
     candidates: twoYes as Candidates,
@@ -107,6 +108,7 @@ function harness(db: DatabaseSync = openDb()) {
     lastContinuityRead: () => ({ ok: true, at: null }),
     holds: () => s.holds,
     autoStartRow: () => { s.autoStartReads += 1; if (s.autoStartThrows) throw new Error('autostart boom'); return s.autoStart; },
+    consentRead: () => { if (s.consentThrows) throw new Error('consent boom'); return s.consent; },
     push: (p) => { pushes.push(p); },
     log: (l) => { logs.push(l); },
   };
@@ -867,6 +869,24 @@ describe('the start lane\'s cause', () => {
     h.s.autoStart = laneRowOf({ cause: 'failed', lastOutcome: 'failed', stopped: 'recoveries' });
     const after = h.lane.read();
     expect(after.ok && after.wire.restartable).toBe(true);
+  });
+
+  it('the served recoveries count reads the consent\'s waiting Try again: 0 while one waits, the lane\'s count otherwise (review 5078 F2)', async () => {
+    const h = harness();
+    await h.warm();
+    const now = h.s.wall;
+    h.s.autoStart = laneRowOf({ cause: 'recovering', lastOutcome: 'restart', recoveries: [now - 3_000, now - 2_000] });
+    const values = { opKey: 'k-1', model: 'opus' as const, accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] };
+    h.s.consent = { word: 'on', values, tryAgainAt: null };
+    const counted = h.lane.read();
+    expect(counted.ok && counted.wire.start).toMatchObject({ cause: 'recovering', recoveries: 2 });
+    h.s.consent = { word: 'on', values, tryAgainAt: now - 1_000 };
+    const waiting = h.lane.read();
+    expect(waiting.ok && waiting.wire.start).toMatchObject({ cause: 'recovering', recoveries: 0 });
+    // A consent read that throws counts no Try again, and the line still reads.
+    h.s.consentThrows = true;
+    const thrown = h.lane.read();
+    expect(thrown.ok && thrown.wire.start).toMatchObject({ cause: 'recovering', recoveries: 2 });
   });
 
   it('CONTROL: the same asleep body with the lane failed pushes with Restart', async () => {

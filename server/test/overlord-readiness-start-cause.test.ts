@@ -16,6 +16,8 @@ const stored = (word: ReadinessWord, over: Partial<ReadinessNowRow> = {}): Readi
   readySince: null, readySessionId: null, leftReadyAt: null, episodeFirstId: null, pushedAt: null, ...over,
 });
 const FRESH = { lastPassMono: 1, nowMono: 2, nowWall: 3 };
+/** The lane's clock and the consent's Try again, as `readinessStartOf` now takes them. */
+const AT = { now: 10_000, tryAgainAt: null };
 
 /** Each cause the lane can record, the row that records it, and the `start` the wire must carry for it. */
 const CAUSES: readonly { name: string; row: AutoStartRowSeen; start: ReadinessStart | null }[] = [
@@ -24,7 +26,7 @@ const CAUSES: readonly { name: string; row: AutoStartRowSeen; start: ReadinessSt
   { name: 'consent-off', row: laneRowOf({ cause: 'consent-off', lastOutcome: 'consent-off' }), start: { cause: 'consent-off', gate: null, until: null, stop: null } },
   { name: 'unconfirmed', row: laneRowOf({ cause: 'unconfirmed', lastOutcome: 'unconfirmed' }), start: { cause: 'unconfirmed', gate: null, until: null, stop: null } },
   { name: 'waiting, with its gate', row: laneRowOf({ cause: 'waiting', lastOutcome: 'waiting', gate: 'auth-off' }), start: { cause: 'waiting', gate: 'auth-off', until: null, stop: null } },
-  { name: 'recovering', row: laneRowOf({ cause: 'recovering', lastOutcome: 'restart' }), start: { cause: 'recovering', gate: null, until: null, stop: null } },
+  { name: 'recovering', row: laneRowOf({ cause: 'recovering', lastOutcome: 'restart' }), start: { cause: 'recovering', gate: null, until: null, stop: null, recoveries: 0 } },
   { name: 'backing-off, with until', row: laneRowOf({ cause: 'backing-off', lastOutcome: 'backing-off', nextTryAt: 9_000, backoffCount: 1 }), start: { cause: 'backing-off', gate: null, until: 9_000, stop: null } },
   { name: 'failed, with its stop', row: laneRowOf({ cause: 'failed', lastOutcome: 'failed', stopped: 'ceiling' }), start: { cause: 'failed', gate: null, until: null, stop: 'ceiling' } },
   { name: 'a row that cannot be read', row: { kind: 'unreadable', detail: 'backoffCount reads -1' }, start: { cause: 'unmeasured', detail: 'backoffCount reads -1' } },
@@ -32,13 +34,43 @@ const CAUSES: readonly { name: string; row: AutoStartRowSeen; start: ReadinessSt
 
 describe('readinessStartOf: the lane\'s cause from its row', () => {
   for (const c of CAUSES) {
-    it(`${c.name}`, () => { expect(readinessStartOf(c.row)).toEqual(c.start); });
+    it(`${c.name}`, () => { expect(readinessStartOf(c.row, AT)).toEqual(c.start); });
   }
 
   it('an unreadable row is unmeasured, never a wait; the gate, the wait and the stop ride only their own cause', () => {
-    expect(readinessStartOf({ kind: 'unreadable', detail: 'x' })).not.toMatchObject({ cause: 'waiting' });
-    expect(readinessStartOf(laneRowOf({ cause: 'recovering', gate: 'auth-off', nextTryAt: 5, stopped: 'third' })))
-      .toEqual({ cause: 'recovering', gate: null, until: null, stop: null });
+    expect(readinessStartOf({ kind: 'unreadable', detail: 'x' }, AT)).not.toMatchObject({ cause: 'waiting' });
+    expect(readinessStartOf(laneRowOf({ cause: 'recovering', gate: 'auth-off', nextTryAt: 5, stopped: 'third' }), AT))
+      .toEqual({ cause: 'recovering', gate: null, until: null, stop: null, recoveries: 0 });
+  });
+});
+
+// Review 5078 F2, D-9430: `recovering` alone carries the lane's own count of restarts and rebinds (`autoStartCounts`).
+describe('readinessStartOf: the recoveries count', () => {
+  const NOW = 1_000_000_000;
+  const DAY = 24 * 60 * 60 * 1000;
+  const rec = (recoveries: number[], over: Partial<Parameters<typeof laneRowOf>[0]> = {}) =>
+    laneRowOf({ cause: 'recovering', lastOutcome: 'restart', recoveries, ...over });
+  const countOf = (row: AutoStartRowSeen, tryAgainAt: number | null = null) =>
+    (readinessStartOf(row, { now: NOW, tryAgainAt }) as { recoveries?: number }).recoveries;
+
+  it('counts the lane\'s own list at now: exactly 24 hours old counts, 24 hours and 1 ms does not', () => {
+    expect(countOf(rec([NOW - DAY]))).toBe(1);
+    expect(countOf(rec([NOW - DAY - 1]))).toBe(0);
+    expect(countOf(rec([NOW - DAY - 1, NOW - 5, NOW - 1_000]))).toBe(2);
+  });
+  it('after a consumed Try again only the later entries count', () => {
+    expect(countOf(rec([NOW - 300, NOW - 200, NOW - 100], { tryAgainConsumedAt: NOW - 200 }))).toBe(1);
+  });
+  it('while a Try again waits the count is 0', () => {
+    expect(countOf(rec([NOW - 300, NOW - 100]), NOW - 50)).toBe(0);
+  });
+  it('every other cause carries no recoveries key', () => {
+    for (const c of CAUSES.filter((x) => x.name !== 'recovering')) {
+      const s = readinessStartOf(c.row, { now: NOW, tryAgainAt: null });
+      expect([c.name, s !== null && 'recoveries' in s]).toEqual([c.name, false]);
+    }
+    const other = laneRowOf({ cause: 'waiting', gate: 'auth-off', recoveries: [NOW - 5] });
+    expect('recoveries' in (readinessStartOf(other, { now: NOW, tryAgainAt: null }) ?? {})).toBe(false);
   });
 });
 
@@ -47,14 +79,14 @@ describe('the served wire carries start on every word (all fourteen)', () => {
   for (const word of READINESS_WORDS) {
     it(`${word}: start is the lane's cause, for each cause`, () => {
       for (const c of CAUSES) {
-        const w = servedReadiness(stored(word), FRESH, readinessStartOf(c.row));
+        const w = servedReadiness(stored(word), FRESH, readinessStartOf(c.row, AT));
         expect([c.name, w.word, w.start]).toEqual([c.name, word, c.start]);
       }
     });
   }
 
   it('the served doubts carry it too: boot, stale, and no stored row', () => {
-    const start = readinessStartOf(laneRowOf({ cause: 'waiting', gate: 'auth-off' }));
+    const start = readinessStartOf(laneRowOf({ cause: 'waiting', gate: 'auth-off' }), AT);
     expect(servedReadiness(stored('ready'), { lastPassMono: null, nowMono: 2, nowWall: 3 }, start)).toMatchObject({ why: 'boot', start });
     expect(servedReadiness(stored('ready'), { lastPassMono: 0, nowMono: 999_999, nowWall: 3 }, start)).toMatchObject({ why: 'stale', start });
     expect(servedReadiness('none', FRESH, start)).toMatchObject({ why: 'boot', start });
@@ -74,17 +106,17 @@ describe('C23\'s hold: while the lane recovers, no dead push and no Restart', ()
   it('the hold is recovering, and backing-off with a body bound; nothing else', () => {
     expect(held.map((c) => c.name)).toEqual(['recovering', 'backing-off, with until']);
     for (const c of CAUSES) {
-      const s = readinessStartOf(c.row);
+      const s = readinessStartOf(c.row, AT);
       expect([c.name, startHoldsRestart(s, true)]).toEqual([c.name, held.includes(c)]);
     }
-    expect(startHoldsRestart(readinessStartOf(laneRowOf({ cause: 'backing-off', nextTryAt: 9 })), false)).toBe(false);
-    expect(startHoldsRestart(readinessStartOf(laneRowOf({ cause: 'recovering' })), false)).toBe(true);
+    expect(startHoldsRestart(readinessStartOf(laneRowOf({ cause: 'backing-off', nextTryAt: 9 }), AT), false)).toBe(false);
+    expect(startHoldsRestart(readinessStartOf(laneRowOf({ cause: 'recovering' }), AT), false)).toBe(true);
   });
 
   for (const c of CAUSES) {
     const holds = held.includes(c);
     it(`${c.name}: ${holds ? 'no dead push, restartable false' : 'the dead push with Restart, restartable true'}`, () => {
-      const start = readinessStartOf(c.row);
+      const start = readinessStartOf(c.row, AT);
       const pushes = notices(start).filter((n) => n.kind === 'dead-push');
       expect(pushes).toEqual(holds ? [] : [{ kind: 'dead-push', rowId: 7, withRestart: true }]);
       expect(servedReadiness(stored('dead', { restartable: true }), FRESH, start).restartable).toBe(!holds);

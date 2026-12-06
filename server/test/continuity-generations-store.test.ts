@@ -6,7 +6,7 @@ import path from 'node:path';
 import { openCoordDb, tx } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
-import { laneArmViewOf } from '../src/coord/laneArm.js';
+import { laneArmRowViewOf, laneArmViewOf } from '../src/coord/laneArm.js';
 import {
   effectiveGeneration, endOverlordGeneration, genExpectOf, genViewOf, type GenRow, type MintInput,
 } from '../src/continuity/continuityStore.js';
@@ -52,12 +52,21 @@ describe('continuity_generations: the migration and its seed', () => {
   it('the Shadow lanes card lists the new lane, after the roster card, with its words', () => {
     // launch profiles PR B, the anchor, approvals PR 3's park, the waiting workers' sleep (D-8790), then the dispatch
     // cap's switch (D-8792), the invariant monitor (Overlord W1 sequence B2), the kit's row (Kit W2), the ask list's
-    // `ask-class` (overlord wave 320) and the adaptive cap (collaboration section 5), append a row each
-    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class', 'cap-adaptive']);
+    // `ask-class` (overlord wave 320), the adaptive cap (collaboration section 5), the turn report (collaboration section 2)
+    // and the Overlord's research row (W2r PR 3) append a row each.
+    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class', 'cap-adaptive', 'turn-report', 'overlord-research']);
     const s = store();
     const v = laneArmViewOf((lane) => s.laneArmSetting(lane));
-    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false], ['kit-launch-worker', 'shadow', false], ['kit-launch-plain', 'shadow', false], ['kit-launch-overlord', 'shadow', false], ['kit-gateway', 'shadow', false], ['kit-gateway-oauth', 'shadow', false], ['ask-class', 'shadow', false], ['cap-adaptive', 'shadow', false]]);
+    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false], ['kit-launch-worker', 'shadow', false], ['kit-launch-plain', 'shadow', false], ['kit-launch-overlord', 'shadow', false], ['kit-gateway', 'shadow', false], ['kit-gateway-oauth', 'shadow', false], ['ask-class', 'shadow', false], ['cap-adaptive', 'shadow', false], ['turn-report', 'absent', false], ['overlord-research', 'shadow', false]]);
     expect(LANE_ARM_TEXT.rows[CONTINUITY_LANE].legend).toBe('Renew long-lived sessions');
+  });
+
+  it('the turn-report row is unseeded (collaboration section 2, D-9422): no stored row, and its view reads not live', () => {
+    const s = store();
+    expect(s.laneArmSetting('turn-report')).toEqual({ kind: 'absent' });
+    expect(laneArmRowViewOf('turn-report', s.laneArmSetting('turn-report'))).toMatchObject({ lane: 'turn-report', stored: 'absent', live: false });
+    expect(laneArmViewOf((lane) => s.laneArmSetting(lane)).lanes.find((l) => l.lane === 'turn-report')).toMatchObject({ live: false });
+    expect(LANE_ARM_TEXT.rows['turn-report'].legend).toBe('Turn reports to coordinators');
   });
 });
 

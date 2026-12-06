@@ -596,6 +596,53 @@ describe('the fleet gate and failure polarity', () => {
     times.sort((a, b) => a - b);
     expect(times[37]).toBeLessThan(150);   // p95 of 40 = the third-largest (times[37]); the threshold is unchanged
   }, 60000);
+  // A MEASUREMENT, NOT A GATE (collaboration section 2, task 7): what a main-thread Stop costs, on a child row (the turn-end read:
+  // the marker line's `stopAt` read, the tail and one jq, then the door send through a stub client) and on a plain row (which pays
+  // none of it). Each timed run starts from the same state (the previous Stop's marker line and the key file are put back outside
+  // the clock), prints its median and p95 of 30 runs, and asserts only a sanity ceiling, so a loaded box cannot turn it red.
+  it.runIf(process.env['CCRC_PERF'] === '1')('what a main-thread Stop costs on a child row and on a plain row: median and p95 of 30 runs each, printed (perf job only)', () => {
+    const sid = '00000000-0000-4000-8000-000000000001';
+    const reg = path.join(home, '.cc-sessions');
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'),
+      '#!/bin/sh\ncat >/dev/null\nprintf "{\\"ok\\":true}\\n"\nprintf "http 200\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const tu = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const tx = path.join(home, 'transcript.jsonl');
+    fs.writeFileSync(tx, [
+      { type: 'user', uuid: tu(1), timestamp: '2026-12-05T10:00:00.000Z', message: { role: 'user', content: 'the prompt' } },
+      { type: 'assistant', uuid: tu(2), message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'c1', name: 'Bash', input: { command: 'npm test' } }] } },
+      { type: 'user', uuid: tu(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'ok' }] } },
+      { type: 'assistant', uuid: tu(4), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const marker = path.join(reg, 'demo-quiet-basin.turn.json');
+    const key = path.join(reg, 'demo-quiet-basin.turnendkey');
+    const before = (): void => {
+      fs.writeFileSync(marker, JSON.stringify({ v: 1, sessionId: sid, state: 'done', event: 'Stop', at: 1, turnAt: null, stopAt: 1000, bg: -1, bgKinds: '',
+        bgIds: '', err: null, restartAt: null, lostBg: 0, lostKinds: '', lostIds: '', crons: -1, failAts: [] }) + '\n');
+      fs.rmSync(key, { force: true });   // no key: the turn is read from its prompt, as a first Stop is
+    };
+    const stop = { hook_event_name: 'Stop', session_id: sid, transcript_path: tx, stop_hook_active: false };
+    const measure = (label: string, isChild: boolean): number[] => {
+      if (isChild) fs.writeFileSync(path.join(reg, 'demo-quiet-basin.child'), '11\n'); else fs.rmSync(path.join(reg, 'demo-quiet-basin.child'), { force: true });
+      const env = { CLAUDE_CODE_SESSION_ID: sid };
+      before(); run(stop, env);   // one warm-up, discarded
+      const times: number[] = [];
+      for (let i = 0; i < 30; i++) {
+        before();
+        const t0 = process.hrtime.bigint();
+        run(stop, env);
+        times.push(Number(process.hrtime.bigint() - t0) / 1e6);
+      }
+      if (isChild) expect(fs.readFileSync(key, 'utf8'), 'the child arm ran: the key moved to the turn\'s last row').toBe(`${tu(4)}\n`);
+      times.sort((x, y) => x - y);
+      console.log(`stop-cost ${label}: median ${times[15]!.toFixed(1)} ms, p95 ${times[28]!.toFixed(1)} ms (n=30, min ${times[0]!.toFixed(1)}, max ${times[29]!.toFixed(1)})`);
+      return times;
+    };
+    const child = measure('child row', true);
+    const plain = measure('plain row', false);
+    expect(child[15], 'sanity only: a child Stop that takes seconds is a hang, not a cost').toBeLessThan(5000);
+    expect(plain[15], 'sanity only').toBeLessThan(5000);
+  }, 120000);
   // R1 FIX (D-1898): an absolute ms budget was tried first and rejected — see the
   // measurement below for why. This asserts a RATIO of SessionStart's median to
   // PostToolUse's median, both measured IN THE SAME RUN (interleaved, same

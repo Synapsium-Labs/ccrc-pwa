@@ -23,29 +23,41 @@
 // three folder twins refuse while sign-in is dark (`auth-off`) and without a session (`unauthenticated`), asked FIRST, before
 // any read, by the Docs reader's own `folderReadGate`.
 //
-// DECIDE IN L1, ACT IN L4. The query, the batch, the clear body, a label's place in the folder list, the batch's verdict and the
-// list's shape are `pageMemoryPolicy.ts`'s; the SQL is `pageMemoryStore.ts`'s, bound to the open store in `server.ts` so this
-// file never names the database handle. A write reads, decides and applies in one synchronous run with no await between the
-// folder list's read and the store (the store's own transaction is the whole guard). A store function that throws answers
-// `unavailable` with no text of the error, which may hold a key.
+// DECIDE IN L1, ACT IN L4. The query, the batch, the clear body, the page key and the clear a project means, a folder door's
+// page key or its refusal (ruling b, `folderPageKey`), the folder write's step, the batch's verdict and the list's shape are
+// `pageMemoryPolicy.ts`'s; this file reads, translates a policy answer to a reply, and acts. The SQL is `pageMemoryStore.ts`'s,
+// bound to the open store in `server.ts` so this file never names the database handle. A write reads, decides and applies in
+// one synchronous run with no await between the folder list's read and the store (the store's own transaction is the whole
+// guard). A store function that throws answers `unavailable` with no text of the error, which may hold a key.
+//
+// THE READS ARE MASKED ITEM BY ITEM. The five GET doors are `PAGE_MEMORY_READ_ROUTES`: the one answer hook (`server.ts`) masks
+// their answers with each string under its own budget, the very pass the write's probe asks, so a value the probe let in is
+// read back byte for byte (review 5086's I2; design §4.2, amended 2026-12-05; D-9434).
 //
 // NOTHING A PAGE WRITES REACHES A LOG LINE, A REFUSAL BODY, A FEED ROW, A NOTICE OR A PUSH: a refusal's `detail` is a fixed phrase
 // from L1 that never quotes the request, the one log line below is a fixed sentence, and no answer carries a folder's path or
 // its digest (the list names a folder by label, and a re-registered label by `earlierFolder`).
-import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DocsFolderListRead } from '../docs/ports.js';
 import { folderReadGate } from '../docs/policy.js';
 import { refuseRoute } from '../refuse.js';
+import type { DocsFolderListRow } from '../../../shared/docs.js';
 import {
-  PAGE_MEMORY_MAX_BODY_BYTES, folderScope,
+  PAGE_MEMORY_MAX_BODY_BYTES,
   type PageMemoryBatch, type PageMemoryCleared, type PageMemoryRead, type PageMemoryRevision, type PageMemoryRoom,
 } from '../../../shared/pageMemory.js';
 import {
-  asksFolders, folderPlaceOf, listAnswer, parseBatch, parseClearBody, parsePageQuery, verdictOfBatch, wholeBatchAnswer,
-  type BatchVerdict, type ListFolders, type PageRow,
+  asksFolders, clearFormOf, folderPageKey, folderWriteStep, listAnswer, parseBatch, parseClearBody, parsePageQuery, projectPageKey,
+  verdictOfBatch, type AppliedVerdict, type ListFolders, type PageRow,
 } from './pageMemoryPolicy.js';
 import type { ClearForm, PageKey, PageListRow, StoredValue } from './pageMemoryStore.js';
+
+/** The five GET doors, whose answers the one answer hook masks item by item (`server.ts`, review 5086's I2; D-9434). Each is
+ *  also in `MASKED_GET_ROUTES`, so the secret-mask census counts it masked. */
+export const PAGE_MEMORY_READ_ROUTES = [
+  '/api/docs-page-memory', '/api/docs-page-memory/folder', '/api/docs-page-memory/revision', '/api/docs-page-memory/folder/revision',
+  '/api/docs-page-memory/list',
+] as const;
 
 /** What the doors read and write, declared here by their consumer and bound in `server.ts#buildServer`. */
 export interface PageMemoryDeps {
@@ -69,16 +81,10 @@ export interface PageMemoryDeps {
   readStored(key: PageKey): Map<string, StoredValue>;
   readRevision(key: PageKey): { revision: number; epoch: number } | null;
   roomLeft(key: PageKey): PageMemoryRoom;
-  applyBatch(key: PageKey, batch: PageMemoryBatch, verdict: BatchVerdict, savedBy: string, now: number): void;
+  applyBatch(key: PageKey, batch: PageMemoryBatch, verdict: AppliedVerdict, savedBy: string, now: number): void;
   listPages(): PageListRow[];
   clearPages(form: ClearForm): number;
 }
-
-/** The first 16 hex characters of the SHA-256 of a folder's registered path (design §5.1): the scope's digest. It stays in
- *  this file and the store's scope text; no answer carries it. */
-const digest16 = (path: string): string => createHash('sha256').update(path).digest('hex').slice(0, 16);
-
-type FolderScope = { readonly kind: 'scope'; readonly scope: string } | { readonly kind: 'not-held' } | { readonly kind: 'unmeasured' };
 
 export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryDeps): void {
   /** The console answer that was not the identity port's (the rank door's refusal, word for word). */
@@ -96,24 +102,11 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     return verdict === 'allow' ? null : refuseRoute(reply, verdict);
   };
 
-  /** The label's scope, from one read of the folder list: held (its scope), not in the list, or not measured (a list that
-   *  could not be read, or a row for the label that is unreadable or has no path: the folder may still be registered). */
-  const folderScopeOf = async (label: string): Promise<FolderScope> => {
+  /** One read of the folder list: its rows, or null when it could not be read (a throw or a failure answer alike). */
+  const folderRows = async (): Promise<readonly DocsFolderListRow[] | null> => {
     let read: DocsFolderListRead;
-    try { read = await deps.folderList(); } catch { return { kind: 'unmeasured' }; }
-    if (!read.ok) return { kind: 'unmeasured' };
-    const place = folderPlaceOf(read.answer.folders, label);
-    return place.kind === 'held' ? { kind: 'scope', scope: folderScope(label, digest16(place.path)) } : place;
-  };
-
-  /** The list's view of the folder list: each held label's current digest, or that it could not be read. */
-  const listFolders = async (): Promise<ListFolders> => {
-    let read: DocsFolderListRead;
-    try { read = await deps.folderList(); } catch { return { kind: 'unmeasured' }; }
-    if (!read.ok) return { kind: 'unmeasured' };
-    const digestOf = new Map<string, string>();
-    for (const f of read.answer.folders) if (f.state === 'ok' && f.path !== null) digestOf.set(f.label, digest16(f.path));
-    return { kind: 'read', digestOf };
+    try { read = await deps.folderList(); } catch { return null; }
+    return read.ok ? read.answer.folders : null;
   };
 
   /** One page's read, in one synchronous run: its row, its values (this page's alone) and its room. */
@@ -131,6 +124,8 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
   };
 
   const reads = { exposeHeadRoute: false } as const;
+  /** The two PUTs and the clear: each body limit set from `shared/pageMemory.ts`, never the framework's default (design §4.2,
+   *  "One write request"; review 5086's N9). */
   const writes = { exposeHeadRoute: false, bodyLimit: PAGE_MEMORY_MAX_BODY_BYTES } as const;
 
   // ---- The read and the revision: one project door and one folder twin each ----
@@ -139,7 +134,7 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     if (deps.actor(req) === null) return noIdentity(reply);
     const q = parsePageQuery('project', req.query);
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
-    try { return reply.code(200).send(readOf({ scope: q.project, view: q.view, section: q.section, path: q.path })); } catch { return unavailable(reply); }
+    try { return reply.code(200).send(readOf(projectPageKey(q))); } catch { return unavailable(reply); }
   });
 
   app.get('/api/docs-page-memory/folder', reads, async (req, reply) => {
@@ -148,16 +143,16 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     if (deps.actor(req) === null) return noIdentity(reply);
     const q = parsePageQuery('folder', req.query);
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
-    const at = await folderScopeOf(q.label);
-    if (at.kind !== 'scope') return refuseRoute(reply, at.kind === 'not-held' ? 'no-memory-here' : 'folder-unmeasured');
-    try { return reply.code(200).send(readOf({ scope: at.scope, view: q.view, section: q.section, path: q.path })); } catch { return unavailable(reply); }
+    const at = folderPageKey(await folderRows(), q);
+    if (!at.ok) return refuseRoute(reply, at.refusal);
+    try { return reply.code(200).send(readOf(at.key)); } catch { return unavailable(reply); }
   });
 
   app.get('/api/docs-page-memory/revision', reads, (req, reply) => {
     if (deps.actor(req) === null) return noIdentity(reply);
     const q = parsePageQuery('project', req.query);
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
-    try { return reply.code(200).send(revisionOf({ scope: q.project, view: q.view, section: q.section, path: q.path })); } catch { return unavailable(reply); }
+    try { return reply.code(200).send(revisionOf(projectPageKey(q))); } catch { return unavailable(reply); }
   });
 
   app.get('/api/docs-page-memory/folder/revision', reads, async (req, reply) => {
@@ -166,21 +161,23 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     if (deps.actor(req) === null) return noIdentity(reply);
     const q = parsePageQuery('folder', req.query);
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
-    const at = await folderScopeOf(q.label);
-    if (at.kind !== 'scope') return refuseRoute(reply, at.kind === 'not-held' ? 'no-memory-here' : 'folder-unmeasured');
-    try { return reply.code(200).send(revisionOf({ scope: at.scope, view: q.view, section: q.section, path: q.path })); } catch { return unavailable(reply); }
+    const at = folderPageKey(await folderRows(), q);
+    if (!at.ok) return refuseRoute(reply, at.refusal);
+    try { return reply.code(200).send(revisionOf(at.key)); } catch { return unavailable(reply); }
   });
 
   // ---- The write: one batch for one page (design §6.3) ----
 
   /** Read, decide and apply one batch, with no await between the three: the verdict is the policy's, and what lands is the
-   *  store's one transaction. The answer is the verdict's, never rebuilt. */
+   *  store's one transaction. The answer is the verdict's, never rebuilt. A `reused` verdict (an id sent before with another
+   *  body) is the client's fault: 400 `bad-batch` with the policy's fixed detail, nothing written and no log line. */
   const writeOf = (reply: FastifyReply, key: PageKey, actor: string, batch: PageMemoryBatch): FastifyReply => {
     try {
       const page = deps.readPage(key);
       const stored = deps.readStored(key);
       const room = deps.roomLeft(key);
       const verdict = verdictOfBatch(key.view, page, stored, batch, { project: room.project, box: room.box }, deps.looksSecret);
+      if (verdict.kind === 'reused') return refuseRoute(reply, 'bad-batch', { detail: verdict.detail });
       deps.applyBatch(key, batch, verdict, actor, deps.now());
       return reply.code(200).send(verdict.answer);
     } catch { return unavailable(reply); }
@@ -193,7 +190,7 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
     const b = parseBatch(req.body);
     if (!b.ok) return refuseRoute(reply, 'bad-batch', { detail: b.detail });
-    return writeOf(reply, { scope: q.project, view: q.view, section: q.section, path: q.path }, actor, b.batch);
+    return writeOf(reply, projectPageKey(q), actor, b.batch);
   });
 
   app.put('/api/docs-page-memory/folder', writes, async (req, reply) => {
@@ -205,11 +202,10 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     if (!q.ok) return refuseRoute(reply, 'bad-request', { detail: q.detail });
     const b = parseBatch(req.body);
     if (!b.ok) return refuseRoute(reply, 'bad-batch', { detail: b.detail });
-    const at = await folderScopeOf(q.label);
-    if (at.kind === 'unmeasured') return refuseRoute(reply, 'folder-unmeasured');
-    // A label the list no longer holds has no page to record on: every key is answered `no-memory-here`, and nothing is stored.
-    if (at.kind === 'not-held') return reply.code(200).send(wholeBatchAnswer(b.batch, 'no-memory-here', deps.looksSecret));
-    return writeOf(reply, { scope: at.scope, view: q.view, section: q.section, path: q.path }, actor, b.batch);
+    const step = folderWriteStep(await folderRows(), q, b.batch, deps.looksSecret);
+    if (step.kind === 'refuse') return refuseRoute(reply, step.refusal);
+    if (step.kind === 'answer') return reply.code(200).send(step.answer);
+    return writeOf(reply, step.key, actor, b.batch);
   });
 
   // ---- The list and the clear ----
@@ -219,17 +215,20 @@ export function registerPageMemoryRoutes(app: FastifyInstance, deps: PageMemoryD
     const dark = deps.signIn() === 'dark';
     let rows: PageListRow[];
     try { rows = deps.listPages(); } catch { return unavailable(reply); }
-    const folders: ListFolders = asksFolders(rows, dark) ? await listFolders() : { kind: 'not-asked' };
+    let folders: ListFolders = { kind: 'not-asked' };
+    if (asksFolders(rows, dark)) {
+      const listed = await folderRows();
+      folders = listed === null ? { kind: 'unmeasured' } : { kind: 'read', rows: listed };
+    }
     return reply.code(200).send(listAnswer(rows, dark, folders));
   });
 
-  app.post('/api/docs-page-memory/clear', reads, (req, reply) => {
+  app.post('/api/docs-page-memory/clear', writes, (req, reply) => {
     if (deps.actor(req) === null) return noIdentity(reply);
     const c = parseClearBody(req.body);
     if (!c.ok) return refuseRoute(reply, 'bad-request', { detail: c.detail });
-    const form: ClearForm = 'project' in c.form ? { scope: c.form.project } : c.form;
     try {
-      const body: PageMemoryCleared = { ok: true, cleared: deps.clearPages(form) };
+      const body: PageMemoryCleared = { ok: true, cleared: deps.clearPages(clearFormOf(c.form)) };
       return reply.code(200).send(body);
     } catch { return unavailable(reply); }
   });

@@ -12,6 +12,43 @@ const fetchAnswering = (status: number, body: unknown) => vi.fn(async () => answ
 
 afterEach(() => { vi.useRealTimers(); clearAuthLost(); vi.restoreAllMocks(); });
 
+// Auto-start PR 4, Task 8 (review 5093 F5): the consent door and Start now's lanes at the adapter. Plumbing only; the pwa unit
+// tests above the adapter spy these calls, so this file is where their paths and bodies are pinned outside the browser suite.
+describe('the start consent at the adapter (auto-start PR 4)', () => {
+  const posting = () => vi.fn(async (_url: string, _init?: RequestInit) => answer(200, { ok: true }));
+  const sent = (f: ReturnType<typeof posting>): { url: string; method: string | undefined; body: unknown } => {
+    const [url, init] = f.mock.calls[0]!;
+    return { url: String(url), method: init?.method, body: JSON.parse(String(init?.body)) };
+  };
+
+  it('the consent door posts each of its three bodies to /api/overlord/auto-start, as given', async () => {
+    const bodies = [
+      { state: 'on', model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: ['continuity'] },
+      { state: 'off' },
+      { tryAgain: true },
+    ] as const;
+    for (const body of bodies) {
+      const f = posting();
+      await createApi(f as unknown as typeof fetch).overlordAutoStart(body as never);
+      expect(sent(f)).toEqual({ url: '/api/overlord/auto-start', method: 'POST', body });
+    }
+  });
+
+  it('a refusal passes through as ApiError with its status and its word', async () => {
+    const api = createApi(fetchAnswering(501, { ok: false, error: 'auth-off' }));
+    await expect(api.overlordAutoStart({ tryAgain: true })).rejects.toMatchObject({ status: 501, body: { error: 'auth-off' } });
+  });
+
+  it('Start now sends lanes only when given', async () => {
+    const without = posting();
+    await createApi(without as unknown as typeof fetch).overlordDesignate({ model: 'opus', accountPools: { pools: [], untagged: true } });
+    expect(sent(without)).toEqual({ url: '/api/overlord/designate', method: 'POST', body: { model: 'opus', accountPools: { pools: [], untagged: true } } });
+    const withLanes = posting();
+    await createApi(withLanes as unknown as typeof fetch).overlordDesignate({ model: 'opus', accountPools: { pools: [], untagged: true }, lanes: [] });
+    expect(sent(withLanes).body).toEqual({ model: 'opus', accountPools: { pools: [], untagged: true }, lanes: [] });
+  });
+});
+
 describe('the Overlord reads at the adapter', () => {
   it('a 404 from the designation and the ladder reads is absent', async () => {
     const api = createApi(fetchAnswering(404, { error: 'not-found' }));

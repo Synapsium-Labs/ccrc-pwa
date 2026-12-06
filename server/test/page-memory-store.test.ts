@@ -7,11 +7,14 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES,
-  type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace,
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES,
+  PAGE_MEMORY_RECENT_BATCHES,
+  type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace,
 } from '../../shared/pageMemory.js';
 import { openCoordDb } from '../src/coord/db.js';
-import { verdictOfBatch, type BatchVerdict, type PageMemoryRecentBatch } from '../src/coord/pageMemoryPolicy.js';
+import {
+  PAGE_MEMORY_MAX_KEPT_BYTES, parseBatch, verdictOfBatch, type AppliedVerdict, type PageMemoryRecentBatch,
+} from '../src/coord/pageMemoryPolicy.js';
 import {
   applyBatch, clearPages, listPages, mintHandle, readPage, readRevision, readStored, readValues, roomLeft,
   type PageKey,
@@ -33,8 +36,10 @@ function fresh(): { db: DatabaseSync; file: string } {
 const page = (over: Partial<PageKey> = {}): PageKey =>
   ({ scope: 'project-a', view: ':default', section: 'specs', path: 'a.md', ...over });
 
-type ApplyVerdict = Extract<BatchVerdict, { kind: 'apply' }>;
-const BATCH: PageMemoryRecentBatch = { id: 'a'.repeat(32), answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'k', ok: true, rev: 1 }] } };
+type ApplyVerdict = Extract<AppliedVerdict, { kind: 'apply' }>;
+const BATCH: PageMemoryRecentBatch = { id: 'a'.repeat(32), digest: '0123456789abcdef', revision: 1, prev: 0, codes: 's' };
+/** The answer `BATCH` keeps, for a hand-built `retried` verdict. */
+const ANSWER: PageMemoryAnswer = { ok: true, revision: 1, prev: 0, results: [{ key: 'k', ok: true, rev: 1 }] };
 
 /** A hand-built `apply` verdict: one set of `key` landing at the page's next revision, as the policy would answer it. */
 function setting(key: string, value: string, revision: number, over: Partial<ApplyVerdict> = {}): ApplyVerdict {
@@ -49,12 +54,12 @@ function setting(key: string, value: string, revision: number, over: Partial<App
 }
 
 /** A batch a hand-built verdict could have been decided for: one change per row of its answer, and the id it records last. */
-function batchFor(v: BatchVerdict): PageMemoryBatch {
+function batchFor(v: AppliedVerdict): PageMemoryBatch {
   const id = v.kind === 'apply' ? (v.recentBatches?.[v.recentBatches.length - 1]?.id ?? BATCH.id) : BATCH.id;
   return { id, epoch: 0, place: { kind: 'folder' }, changes: v.answer.results.map((_, i) => ({ key: `k${i}`, seenRev: 0 })) };
 }
 /** `applyBatch` with that batch: the cases below build the verdict by hand, and the batch only has to match it. */
-const apply = (db: DatabaseSync, key: PageKey, v: BatchVerdict, by: string, now: number): void => applyBatch(db, key, batchFor(v), v, by, now);
+const apply = (db: DatabaseSync, key: PageKey, v: AppliedVerdict, by: string, now: number): void => applyBatch(db, key, batchFor(v), v, by, now);
 
 describe('the handles (plan M1.2)', () => {
   it('two pages get two distinct 32-hex handles, a clear keeps a page\'s handle, and no later page takes one', () => {
@@ -104,7 +109,7 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
   it('writes nothing for a retried batch', () => {
     const { db } = fresh();
     apply(db,page(), setting('k', '1', 1), 's', 10);
-    apply(db,page(), { kind: 'retried', answer: BATCH.answer }, 's', 20);
+    apply(db,page(), { kind: 'retried', answer: ANSWER }, 's', 20);
     expect(readPage(db, page())).toMatchObject({ revision: 1, savedAt: 10 });
     expect(readValues(db, page())).toEqual([{ key: 'k', value: '1', rev: 1, bytes: 2 }]);
   });
@@ -120,10 +125,7 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
 
   it('stores recentBatches exactly as the verdict gives them, and parses them back', () => {
     const { db } = fresh();
-    const batches: PageMemoryRecentBatch[] = [
-      BATCH,
-      { id: 'b'.repeat(32), answer: { ok: true, revision: 1, prev: 1, results: [{ ok: false, why: 'looks-secret' }, { key: 'x', ok: true, rev: 0 }] } },
-    ];
+    const batches: PageMemoryRecentBatch[] = [BATCH, { id: 'b'.repeat(32), digest: null, revision: 1, prev: 1, codes: 'kr' }];
     apply(db,page(), setting('k', '1', 1, { recentBatches: batches }), 's', 10);
     expect(db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get()).toEqual({ recentBatches: JSON.stringify(batches) });
     expect(readPage(db, page())!.recentBatches).toEqual(batches);
@@ -153,7 +155,7 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
     expect(readPage(db, page())).toMatchObject({ revision: 2, bytes: 7, keys: 2, savedAt: 20 });
     expect(db.prepare("SELECT savedBy FROM docs_page_memory WHERE key = 'a'").get()).toEqual({ savedBy: 'sess-b' });
     // A batch on an existing row that lands nothing: the revision is the answer's, savedAt stays, the list is recorded.
-    const second: PageMemoryRecentBatch = { id: 'e'.repeat(32), answer: { ok: true, revision: 2, prev: 2, results: [] } };
+    const second: PageMemoryRecentBatch = { id: 'e'.repeat(32), digest: 'fedcba9876543210', revision: 2, prev: 2, codes: '' };
     apply(db,page(), { ...setting('a', '1', 2, { landed: false, sets: [], recentBatches: [BATCH, second] }) }, 'sess-c', 30);
     expect(readPage(db, page())).toMatchObject({ revision: 2, bytes: 7, keys: 2, savedAt: 20 });
     expect(readPage(db, page())!.recentBatches).toEqual([BATCH, second]);
@@ -171,7 +173,7 @@ describe('applyBatch (one transaction, the verdict applied as given)', () => {
     const v = setting('k', '1', 1);
     const two = { ...batchFor(v), changes: [{ key: 'k', seenRev: 0 }, { key: 'j', seenRev: 0 }] };
     expect(() => applyBatch(db, page(), two, v, 's', 10)).toThrow(/not this batch's/);
-    expect(() => applyBatch(db, page(), { ...two, changes: [] }, { kind: 'retried', answer: BATCH.answer }, 's', 10)).toThrow(/not this batch's/);
+    expect(() => applyBatch(db, page(), { ...two, changes: [] }, { kind: 'retried', answer: ANSWER }, 's', 10)).toThrow(/not this batch's/);
     expect(db.prepare('SELECT count(*) AS c FROM docs_page_memory_pages').get()).toEqual({ c: 0 });
   });
 });
@@ -202,6 +204,32 @@ describe('the reads', () => {
     expect(() => readPage(db, page())).toThrow();
     db.exec("UPDATE docs_page_memory_pages SET recentBatches = '{}'");
     expect(() => readPage(db, page())).toThrow();
+    db.exec(`UPDATE docs_page_memory_pages SET recentBatches = '[{"id":"${'a'.repeat(32)}","codes":"s"}]'`); // a list, but no kept answer
+    expect(() => readPage(db, page())).toThrow();
+  });
+
+  // The coordinator's ruling 5 on review 5086's I1: a row the merged first build wrote (each kept answer `{id, answer}`, with
+  // key text) is still read, and the next write of the page stores the new shape. No migration.
+  it('a row of the first build\'s kept answers is read, and the next write stores the keyless shape', () => {
+    const { db } = fresh();
+    apply(db, page(), setting('k', '1', 1), 's', 10);
+    const old = [{ id: 'c'.repeat(32), answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'old-key-text', ok: true, rev: 1 }] } }];
+    db.prepare('UPDATE docs_page_memory_pages SET recentBatches = ?').run(JSON.stringify(old));
+    const row = readPage(db, page())!;
+    expect(row.recentBatches).toStrictEqual([{ id: 'c'.repeat(32), digest: null, revision: 1, prev: 0, codes: 's' }]);
+    // A retry of that batch, with the same number of changes, is answered from it; nothing is written.
+    const retry: PageMemoryBatch = { id: 'c'.repeat(32), epoch: 0, place: { kind: 'folder' }, changes: [{ key: 'old-key-text', value: '1', seenRev: 0 }] };
+    const again = verdictOfBatch(':default', row, readStored(db, page()), retry, roomLeft(db, page()), () => false);
+    expect(again).toStrictEqual({ kind: 'retried', answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'old-key-text', ok: true, rev: 1 }] } });
+    // The next batch decided over the row writes the list again, in the new shape, and the old key text is gone.
+    const next: PageMemoryBatch = { id: 'd'.repeat(32), epoch: 0, place: { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' }, changes: [{ key: 'j', value: '2', seenRev: 0 }] };
+    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomLeft(db, page()), () => false);
+    if (v.kind === 'reused') throw new Error('reused');
+    applyBatch(db, page(), next, v, 's', 11);
+    const text = (db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get() as { recentBatches: string }).recentBatches;
+    expect(text).not.toContain('old-key-text');
+    expect(text).not.toContain('"answer"');
+    expect(readPage(db, page())!.recentBatches.map((r) => r.codes)).toEqual(['s', 's']);
   });
 
   it('listPages answers every page row, ordered by scope, view, section, path, with no value or key', () => {
@@ -318,6 +346,7 @@ describe('a key that looks secret is never stored, whichever step refused it (br
   /** Decide `batch` with the real policy over what the store holds, and apply it with the batch, as the save door does. */
   function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): void {
     const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomLeft(db, key), looksSecret);
+    if (verdict.kind === 'reused') throw new Error('a reused id');
     applyBatch(db, key, batch, verdict, 'sess-a', 20);
   }
   /** A page that already has a row (so a refused batch is still recorded) and one value, `plain`, at revision 1. */
@@ -332,14 +361,20 @@ describe('a key that looks secret is never stored, whichever step refused it (br
   const everything = (db: DatabaseSync): string => JSON.stringify([
     db.prepare('SELECT * FROM docs_page_memory_pages').all(), db.prepare('SELECT * FROM docs_page_memory').all(),
   ]);
-  /** The store holds no text of the key, and the batch's recorded answer has the keyless row at `at`. */
+  /** The store holds no text of the key, the batch's kept answer has the keyless letter at `at`, and a retry of the batch is
+   *  answered with the keyless row there (rebuilt from the kept answer; or, for a batch of another epoch, refused at step 1
+   *  again, which comes before the retried rule). */
   function expectNoKeyStored(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch, at: number): void {
     expect(everything(db)).not.toContain(SECRET);
-    const recorded = readPage(db, key)!.recentBatches.find((r) => r.id === batch.id);
+    const row = readPage(db, key)!;
+    const recorded = row.recentBatches.find((r) => r.id === batch.id);
     expect(recorded, 'the batch was not recorded').toBeDefined();
-    const row = recorded!.answer.results[at]!;
-    expect(row).toStrictEqual(KEYLESS);
-    expect('key' in row).toBe(false);
+    expect(recorded!.codes[at]).toBe('k');
+    const again = verdictOfBatch(key.view, row, readStored(db, key), batch, roomLeft(db, key), looksSecret);
+    expect(again.kind).toBe(batch.epoch === row.epoch ? 'retried' : 'apply');
+    const result = again.kind === 'reused' ? null : again.answer.results[at]!;
+    expect(result).toStrictEqual(KEYLESS);
+    expect('key' in result!).toBe(false);
   }
 
   const CASES: ReadonlyArray<readonly [string, PageMemoryBatch, number]> = [
@@ -372,6 +407,61 @@ describe('a key that looks secret is never stored, whichever step refused it (br
   it('CONTROL: a plain key IS stored where this case looks, so the scan is not over an empty store', () => {
     const { db, key } = seeded();
     expect(everything(db)).toContain('plain');
-    expect(readPage(db, key)!.recentBatches[0]!.answer.results[0]).toStrictEqual({ key: 'plain', ok: true, rev: 1 });
+    expect(readPage(db, key)!.recentBatches[0]!.codes).toBe('s');
+  });
+});
+
+// Review 5086's I1, the coordinator's rulings 2, 3 and 6 (D-9433): the kept answers are bounded. The worst case is eight batches
+// of the most changes a batch may hold, each refused (so each keeps one letter a change) on a row at the largest revision; the
+// column is then exactly `PAGE_MEMORY_MAX_KEPT_BYTES`, never more. The review measured eight bodies under 1 MiB of removals,
+// refused `changed-elsewhere`, leaving 8 642 889 bytes; the same attack now stays under the bound, and a body of one change
+// more than a batch may hold is refused before anything is read.
+describe('the kept answers are bounded (review 5086\'s I1)', () => {
+  const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
+  const bid = (n: number): string => n.toString(16).padStart(32, '0');
+  const columnBytes = (db: DatabaseSync): number =>
+    Buffer.byteLength((db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get() as { recentBatches: string }).recentBatches);
+  /** Decide and apply over the real store, as the save door does. */
+  function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): void {
+    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomLeft(db, key), () => false);
+    if (verdict.kind === 'reused') throw new Error('a reused id');
+    applyBatch(db, key, batch, verdict, 'sess-a', 20);
+  }
+  /** A page with one landed value (`plain`, revision 1), then raised to `revision`. */
+  function seeded(revision: number): { db: DatabaseSync; key: PageKey } {
+    const { db } = fresh();
+    const key = page();
+    save(db, key, { id: bid(1), epoch: 0, place: PLACE, changes: [{ key: 'plain', value: '1', seenRev: 0 }] });
+    db.prepare('UPDATE docs_page_memory_pages SET revision = ?').run(revision);
+    return { db, key };
+  }
+  /** `n` removals of distinct keys, each seen at revision 5, which the page never held: each is refused `changed-elsewhere`. */
+  const removals = (n: number, width: number): PageMemoryChange[] =>
+    Array.from({ length: n }, (_, i) => ({ key: i.toString(36).padStart(width, '0'), seenRev: 5 }));
+
+  it('eight worst-case batches leave the column at exactly the bound, and a ninth keeps it there', () => {
+    const { db, key } = seeded(Number.MAX_SAFE_INTEGER);
+    for (let n = 2; n <= PAGE_MEMORY_RECENT_BATCHES + 2; n += 1) {
+      save(db, key, { id: bid(n), epoch: 0, place: PLACE, changes: removals(PAGE_MEMORY_MAX_CHANGES, 3) });
+      expect(columnBytes(db)).toBeLessThanOrEqual(PAGE_MEMORY_MAX_KEPT_BYTES);
+    }
+    expect(columnBytes(db)).toBe(PAGE_MEMORY_MAX_KEPT_BYTES);
+    expect(readPage(db, key)!.recentBatches.every((r) => r.codes === 'c'.repeat(PAGE_MEMORY_MAX_CHANGES))).toBe(true);
+  });
+
+  it('the review\'s attack, eight bodies of removals refused changed-elsewhere, stays under the bound; one change more is refused whole', () => {
+    const { db, key } = seeded(1);
+    for (let n = 2; n <= 9; n += 1) {
+      const body = { id: bid(n), epoch: 0, place: PLACE, changes: removals(PAGE_MEMORY_MAX_CHANGES, 1 + (n % 3)) };
+      expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(1_048_576);
+      const parsed = parseBatch(body);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) save(db, key, parsed.batch);
+    }
+    expect(readPage(db, key)).toMatchObject({ bytes: 6, keys: 1 });
+    expect(columnBytes(db)).toBeLessThanOrEqual(PAGE_MEMORY_MAX_KEPT_BYTES);
+    expect(parseBatch({ id: bid(10), epoch: 0, place: PLACE, changes: removals(PAGE_MEMORY_MAX_CHANGES + 1, 3) })).toStrictEqual({
+      ok: false, detail: 'the changes are more than one batch may hold',
+    });
   });
 });

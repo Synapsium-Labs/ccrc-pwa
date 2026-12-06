@@ -131,10 +131,10 @@ describe('the real rows through rungStep', () => {
 
 describe('the door table names catalogue kinds', () => {
   const overlordRows = Object.entries(OVERLORD_DOORS).filter(([, r]) => r.group === 'overlord') as [string, { act: string | null }][];
-  it('every Overlord door row names a catalogue kind or null, and only the three timer rows and the name pool door are null', () => {
+  it('every Overlord door row names a catalogue kind or null; only the timers, name pool batch and shadow research ask are null', () => {
     expect(overlordRows.length).toBeGreaterThan(0);
     for (const [k, r] of overlordRows) if (r.act !== null) expect(cat.isOverlordActKind(r.act), k).toBe(true);
-    expect(overlordRows.filter(([, r]) => r.act === null).map(([k]) => k).sort()).toEqual(['name-pool', 'timer-cancel', 'timer-list', 'timer-set']);
+    expect(overlordRows.filter(([, r]) => r.act === null).map(([k]) => k).sort()).toEqual(['name-pool', 'research', 'timer-cancel', 'timer-list', 'timer-set']);
   });
   // Delegated rulings PR 13 (spec 6.1): a batch of names is no act. The door is a fenced write of class `other` that the gate
   // runs for the Overlord alone, and it names no catalogue kind, so it records no act and spends no act ceiling.

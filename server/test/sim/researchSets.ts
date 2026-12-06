@@ -5,10 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, SUFFIX_CASES,
+  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, STORAGE_SPELLING_CASES, SUFFIX_CASES,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
-  type RoleModule, type RoleOfModule, type SandboxListModule, type SuffixTrapsModule,
+  type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
+import {
+  MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
+  type MoveModule, type RetentionModule, type ShadowAskModule, type ThrottleModule,
+} from '../researchLaneCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -116,15 +120,46 @@ export const NAME_SET = setOver<NamesModule>('server/src/coord/researchNames.ts'
 
 const FT = 'server/src/coord/researchFetchTarget.ts';
 const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`, new: '' });
+const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
+  { id: 'RA-STOR-1 a normalized match across runs is ignored', ...drop('  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;') },
+  { id: 'RA-STOR-2 a registered match crossing tokens is left readable', old: 'if (!mark(parts, direct)) return EGRESS_MASK;', new: 'if (!mark(parts, direct)) return raw;' },
+  { id: 'RA-STOR-3 an uninspected field is left readable', old: 'if (direct === null || folded === null) return EGRESS_MASK;', new: 'if (direct === null || folded === null) return raw;' },
+  { id: 'RA-STOR-4 opaque runs including controls are kept', ...drop('  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;') },
+  { id: 'RA-STOR-7 normalized registered matches are skipped', old: 'const folded = normalized === raw ? [] : registered(normalized);', new: 'const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-8 only the registered rewrite is kept when both masks change text', old: 'return masked === raw ? exact : EGRESS_MASK;', new: 'return exact;' },
+  { id: 'RA-STOR-9 a malformed percent does not carry opacity across punctuation', old: 'earlierColon ||= opaque || firstColon !== -1;', new: 'earlierColon ||= firstColon !== -1;' },
+  { id: 'RA-STOR-10 a folded span with delimiters can be masked as a single token',
+    old: 'joined.trim() !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))',
+    new: 'joined.trim() !== normalized' },
+  { id: 'RA-STOR-11 an offset from the trimmed spelling is used in the untrimmed pieces',
+    old: 'mark(spellings, folded, joined.length - joined.trimStart().length)', new: 'mark(spellings, folded)' },
+  { id: 'RA-STOR-5 a seed with literal whitespace is kept', ...drop('  if (SEED_WHITE_OR_CONTROL.test(raw)) return true;') },
+  { id: 'RA-STOR-6 the opaque path is not checked', old: " || (!isHttp(parts.url) && parts.decoded[0].includes('@'))", new: '' },
+]);
+
+const SPELLING_STEPS = String.raw`stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ')`;
+const STORAGE_SPELLING_SET = setOver<StorageSpellingModule>('shared/research.ts', STORAGE_SPELLING_CASES, [
+  { id: 'RA-SPELL-1 normalize, collapse, strip', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.normalize('NFKC').replace(/\p{White_Space}+/gu, ' '))` },
+  { id: 'RA-SPELL-2 strip, normalize, collapse', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text).normalize('NFKC').replace(/\p{White_Space}+/gu, ' ')` },
+  { id: 'RA-SPELL-3 strip, collapse, normalize', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text).replace(/\p{White_Space}+/gu, ' ').normalize('NFKC')` },
+  { id: 'RA-SPELL-4 collapse, normalize, strip', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ').normalize('NFKC'))` },
+  { id: 'RA-SPELL-5 collapse, strip, normalize', old: SPELLING_STEPS,
+    new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ')).normalize('NFKC')` },
+  { id: 'RA-SPELL-6 lookup edges not trimmed', old: 'return trimEdges ? folded.trim() : folded;', new: 'return folded;' },
+]);
 
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   // One per reason row dropped (the plan's rows), then the edges of each.
   { id: 'RA-FT-1 no length cap', old: " || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');", new: ") return refuse('bad-url');" },
-  { id: 'RA-FT-2 no secret mask', ...drop("  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');") },
-  { id: 'RA-FT-3 the mask over the raw URL alone', old: '  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t)))', new: '  if ([raw].some((t) => f.maskChanges(t)))' },
-  { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
+  { id: 'RA-FT-2 no secret mask', ...drop("  if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');") },
+  { id: 'RA-FT-3 the mask over the raw URL alone', old: 'f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)', new: 'f.maskChanges(raw)' },
+  { id: 'RA-FT-4 no scheme rule', ...drop("  if (!isHttp(url)) return refuse('scheme');") },
   { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
-  { id: 'RA-FT-6 no user part rule', ...drop("  if (url.username !== '' || url.password !== '') return refuse('user-part');") },
+  { id: 'RA-FT-6 no user part rule', ...drop("  if (hasUserPart(url)) return refuse('user-part');") },
   { id: 'RA-FT-7 no address literal rule', ...drop("  if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');") },
   { id: 'RA-FT-8 a bracketed literal read as a name', old: "  if (host.startsWith('[') || addressClassOf(host)", new: '  if (addressClassOf(host)' },
   { id: 'RA-FT-9 no well-formed name rule', ...drop("  if (!wellFormedName(host)) return refuse('bad-host');") },
@@ -137,21 +172,21 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-16 an unreadable list passes', ...drop("  if (egress === 'unreadable') return refuse('private-names-unreadable');") },
   { id: 'RA-FT-17 the names checks skip the decoded parts', old: '...hosts, ...decoded, raw, decodedRaw];', new: '...hosts, raw];' },
   { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
-  { id: 'RA-FT-19 no credential parameters', ...drop("  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');") },
+  { id: 'RA-FT-19 no credential parameters', ...drop("  if (hasCredentialParam(url)) return refuse('credential-param');") },
   { id: 'RA-FT-20 credential names case-sensitive', old: '  const k = key.toLowerCase();', new: '  const k = key;' },
   { id: 'RA-FT-21 no signed-link prefixes', old: ' || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p))', new: '' },
   { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
   // Fix round 1 (review 4893, call 3286): F1, the mask over the host in every spelling; A1, the overlord-only check; C1, a list
   // the caller could not read never passes.
-  { id: 'RA-FT-32 the mask skips the host', old: '[raw, ...hosts, ...decoded]', new: '[raw, ...decoded]' },
+  { id: 'RA-FT-32 the mask skips the host', old: 'hosts.some(maskChanges) || decoded.some(matches)', new: 'decoded.some(matches)' },
   { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname), ', new: 'const parsed = [hostname, ' },
   { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)]', new: 'return [...parsed, spelledHostOf(raw)]' },
   // Fix round 2, F1: the host as the URL spells it, its case kept, decoded, NFKC and without default-ignorable code points.
   { id: 'RA-FT-43 the host as the URL spells it not masked', old: ', ...parsed.map(foldText), spelledHostOf(raw)]', new: ', ...parsed.map(foldText)]' },
-  { id: 'RA-FT-44 the spelled host lower-cased', old: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '');", new: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '').toLowerCase();" },
-  { id: 'RA-FT-45 default-ignorable code points kept', old: ".normalize('NFKC').replace(/\\p{Default_Ignorable_Code_Point}/gu, '')", new: ".normalize('NFKC')" },
+  { id: 'RA-FT-44 the spelled host lower-cased', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'));", new: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC')).toLowerCase();" },
+  { id: 'RA-FT-45 default-ignorable code points kept', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'))", new: "decodeURIComponent(host).normalize('NFKC')" },
   { id: 'RA-FT-46 the spelled host not NFKC', old: "decodeURIComponent(host).normalize('NFKC')", new: 'decodeURIComponent(host)' },
-  { id: 'RA-FT-47 the spelled host not percent-decoded', old: "return decodeURIComponent(host).normalize('NFKC')", new: "return host.normalize('NFKC')" },
+  { id: 'RA-FT-47 the spelled host not percent-decoded', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'))", new: "stripMaskIgnorables(host.normalize('NFKC'))" },
   // Fix round 2, A1 and A2: the name checks read the host as Unicode, the raw URL decoded, and the raw URL itself.
   { id: 'RA-FT-48 the host not read as Unicode', old: ', domainToUnicode(hostname)]', new: ']' },
   { id: 'RA-FT-49 the name checks skip the host\'s spellings', old: 'const texts = [host, ...hosts, ', new: 'const texts = [host, ' },
@@ -186,14 +221,16 @@ const RQ = 'server/src/coord/researchQuestion.ts';
 export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   // The plan's rows: drop each of the four checks, skip the seeds' hosts, skip the seeds' address rule, read an unreadable
   // list as none, lengthen a cap by one, accept an extra key.
-  { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t))) return refused('mask');") },
+  { id: 'RA-Q-1 no mask check', ...drop("  if (f.storage.text || parts.some((t) => f.maskChanges(t))) return refused('mask');") },
+  { id: 'RA-Q-25 storage text rewrites do not refuse', old: 'f.storage.text || parts.some', new: 'parts.some' },
+  { id: 'RA-Q-26 storage seed rewrites do not refuse', ...drop("    if (f.storage.seeds[seed]) return { verdict: RESEARCH_EGRESS_REFUSED, check: 'seed', seed, reason: 'secret' };") },
   { id: 'RA-Q-2 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
   { id: 'RA-Q-19 overlord-only check reads seed hosts only', old: '  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];', new: '  const quoted = parts;' },
   { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, decodedRawOf(seed), ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed, decodedRawOf(seed)];' },
   { id: 'RA-Q-21 a plus in a seed query not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
   { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
   { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
-  { id: 'RA-Q-5 the seeds\' hosts skipped', ...drop('    ...question.seeds.flatMap(hostOf),') },
+  { id: 'RA-Q-5 the seeds\' hosts skipped', old: '[...textParts, ...question.seeds.flatMap(hostOf)]', new: 'textParts' },
   { id: 'RA-Q-6 the seeds\' address rule skipped', old: '    if (v.verdict !== \'ok\') return { verdict: RESEARCH_EGRESS_REFUSED, check: \'seed\', seed, reason: v.reason };', new: '' },
   { id: 'RA-Q-7 an unreadable list read as none', ...drop("  if (egress === 'unreadable') return refused('private-names-unreadable');") },
   { id: 'RA-Q-8 the ask one longer', old: 'chars(ask) > RESEARCH_BOUNDS.askChars)', new: 'chars(ask) > RESEARCH_BOUNDS.askChars + 1)' },
@@ -308,7 +345,59 @@ export const ROLE_OF_SET = setOver<RoleOfModule>('server/src/roleOf.ts', ROLE_OF
     new: "  if (f.researchBody) return is('researcher');\n  if (f.designation === 'pending' || f.designation === 'live') return is('overlord');\n" },
 ]);
 
+// ── W2r PR 3 (plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Tasks 1, 3, 4 and 6) ────────────────────
+
+const RA = 'server/src/coord/researchAsk.ts';
+export const MOVE_SET = setOver<MoveModule>(RA, MOVE_CASES, [
+  { id: 'RA-MOVE-1 a move not in the table passes', ...drop("  if (!moves.includes(to)) return { ok: false, why: 'not-a-move' };") },
+  { id: 'RA-MOVE-2 a move out of a terminal state is not named terminal', ...drop("  if (moves.length === 0) return { ok: false, why: 'terminal' };") },
+  { id: 'RA-MOVE-3 failed without a cause', ...drop("    if (cause === null) return { ok: false, why: 'cause-missing' };") },
+  { id: 'RA-MOVE-4 a cause on another state', ...drop("  if (cause !== null) return { ok: false, why: 'cause-unexpected' };") },
+  { id: 'RA-MOVE-5 an unknown cause', ...drop("    if (!CAUSES.has(cause)) return { ok: false, why: 'cause-unknown' };") },
+  { id: 'RA-MOVE-6 an unknown state', ...drop("  if (!isResearchState(from) || !isResearchState(to)) return { ok: false, why: 'unknown-state' };") },
+]);
+
+export const SHADOW_ASK_SET = setOver<ShadowAskModule>(RA, SHADOW_ASK_CASES, [
+  { id: 'RA-ASK-1 the check\'s word answered', old: '    answer: RESEARCH_SHADOW,', new: '    answer: (verdicts.refused ?? RESEARCH_SHADOW) as typeof RESEARCH_SHADOW,' },
+  { id: 'RA-ASK-2 a refused check recorded as recorded', old: "  return record('refused', { refused: v.check, seed: null });", new: "  return record('recorded', { refused: v.check, seed: null });" },
+  { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });") },
+  { id: 'RA-ASK-4 a throttled ask counted', old: 'throttled: verdicts.refused === RESEARCH_THROTTLED', new: 'throttled: false' },
+  { id: 'RA-ASK-5 a malformed body recorded', ...drop("  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };") },
+  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const { question, storage } = masked(shape, f);', new: '  const { storage } = masked(shape, f);\n  const question = shape;' },
+  { id: 'RA-ASK-11 the whole-field fallback is skipped', old: 'return inherited === text ? tokens : EGRESS_MASK;', new: 'return tokens;' },
+  { id: 'RA-ASK-12 storage never reports a changed seed', old: 'question.seeds.map((seed, i) => seed !== q.seeds[i])',
+    new: 'question.seeds.map(() => false)' },
+  { id: 'RA-ASK-7 a refused check not counted', old: 'egress: verdicts.refused === null ? null', new: "egress: verdicts.refused === null || verdicts.refused === 'private-name' ? null" },
+  { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } });", new: 'seed: null });' },
+  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n  const v = researchQuestionVerdict(body, { ...f.question, storage });\n",
+    new: "  const v = researchQuestionVerdict(body, { ...f.question, storage });\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n" },
+  { id: 'RA-ASK-10 a throttled ask writes no egress row', old: 'egress: verdicts.refused === null ? null',
+    new: 'egress: verdicts.refused === null || verdicts.refused === RESEARCH_THROTTLED ? null' },
+]);
+
+const RT = 'server/src/coord/researchRetention.ts';
+export const RETENTION_SET = setOver<RetentionModule>(RT, RETENTION_CASES, [
+  { id: 'RA-RET-1 pages at the setting\'s age', old: '    pagesBefore: now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,', new: '    pagesBefore: setting.ok ? now - setting.days * DAY_MS : now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,' },
+  { id: 'RA-RET-2 questions deleted on an unreadable setting', old: 'setting.ok ? now - setting.days * DAY_MS : null,', new: 'setting.ok ? now - setting.days * DAY_MS : now - RESEARCH_BOUNDS.questionRetentionDays * DAY_MS,' },
+  { id: 'RA-RET-5 no page cutoff on an unreadable setting', old: '    pagesBefore: now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,', new: '    pagesBefore: setting.ok ? now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS : 0,' },
+]);
+
+const ET = 'server/src/coord/egressThrottle.ts';
+export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
+  { id: 'RA-THR-1 past the cap, not at it', old: 'counted >= values.refusals', new: 'counted > values.refusals' },
+  { id: 'RA-THR-2 throttled asks counted', old: 'r.at > start && !r.throttled', new: 'r.at > start' },
+  { id: 'RA-THR-3 a fixed window', old: 'r.at > start && !r.throttled', new: 'r.at > Math.floor(now / values.windowMs) * values.windowMs && !r.throttled' },
+  { id: 'RA-THR-4 the window ignored', old: 'r.at > start && !r.throttled', new: '!r.throttled' },
+  { id: 'RA-THR-5 an unmeasured count passes', old: "  if (rows === 'unmeasured') return { throttled: true, why: 'unmeasured' };", new: "  if (rows === 'unmeasured') return { throttled: false };" },
+]);
+
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
+  [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,
+  [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,
+  [`${RA}#researchShadowAskVerdict`]: SHADOW_ASK_SET as MutantSet<never>,
+  [`${RT}#researchRetentionCutoffs`]: RETENTION_SET as MutantSet<never>,
+  [`${ET}#egressThrottleVerdict`]: THROTTLE_SET as MutantSet<never>,
   'server/src/roleOf.ts#roleOf': ROLE_OF_SET as MutantSet<never>,
   'shared/overlordHistory.ts#RESEARCH_PROJECT': HISTORY_REQUEST_SET as MutantSet<never>,
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,

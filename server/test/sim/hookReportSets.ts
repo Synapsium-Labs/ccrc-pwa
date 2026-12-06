@@ -28,7 +28,7 @@ const RE_LAUNCH = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 /** Collaboration G's three kinds (design 2026-12-01 §2.2, §6.2, §6.3). */
 const DN = { kind: 'deny', arm: 'forbidden-call', tool: 'Bash', rule: 'prune', at: 5 };
 const LP = { kind: 'loop', fp: '0123456789abcdef', n: 3, source: 'deny', tool: 'Bash', firstAt: 2, lastAt: 4, at: 5 };
-const TE = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 4, tools: 3, plumb: 1, toolsCut: false, at: 5 };
+const TE = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 4, tools: 3, plumb: 1, toolsCut: false, sinceAt: null, at: 5 };
 
 export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase> {
   const f = (b: Record<string, unknown>): string | null => { const v = m.hookReportOf(b); return v.ok ? null : v.field; };
@@ -97,7 +97,7 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
     'a turn-end: the good body, and the optional fields read null or false': () => {
       expect(m.hookReportOf(TE)).toEqual({ ok: true, report: TE });
       expect(m.hookReportOf({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 4, at: 5 }))
-        .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, toolsCut: false, at: 5 } });
+        .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, toolsCut: false, sinceAt: null, at: 5 } });
       expect(m.hookReportOf({ ...TE, truncated: undefined })).toEqual({ ok: true, report: TE });
       expect(m.hookReportOf({ ...TE, toolsCut: undefined })).toEqual({ ok: true, report: TE });
       expect(f({ ...TE, text: 'é'.repeat(8192) })).toBeNull();
@@ -120,6 +120,15 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
       expect(m.hookReportOf({ ...TE, toolsCut: true })).toEqual({ ok: true, report: { ...TE, toolsCut: true } });
       each(TE, 'toolsCut', ['yes', 1, 0], 'toolsCut');
       each({ ...TE, word: 'start-not-in-tail', text: null, tools: null, plumb: null }, 'toolsCut', [true], 'toolsCut');
+    },
+    // The previous Stop's stamp the verdict's span opens at (collaboration section 2, X5c, D-9413): absent reads null, never 0.
+    'a turn-end: sinceAt is a count up to stopAt, absent reads null, and anything else is refused': () => {
+      const { sinceAt: _s, ...noSince } = TE;
+      expect(m.hookReportOf(noSince)).toEqual({ ok: true, report: TE });
+      expect(m.hookReportOf({ ...TE, sinceAt: 0 })).toEqual({ ok: true, report: { ...TE, sinceAt: 0 } });
+      expect(m.hookReportOf({ ...TE, sinceAt: 3 })).toEqual({ ok: true, report: { ...TE, sinceAt: 3 } });
+      expect(m.hookReportOf({ ...TE, sinceAt: 4 })).toEqual({ ok: true, report: { ...TE, sinceAt: 4 } });
+      each(TE, 'sinceAt', ['x', -1, 1.5, '3', 5], 'sinceAt');
     },
     // The reply report (PR B): a good body, an absent `droppedBefore` read as null, the text bound in UTF-8 bytes, each field.
     'a reply: the good body, and an absent droppedBefore reads null': () => {
@@ -255,7 +264,10 @@ const MUTANTS = [
   { id: 'G20 deny: the tool length bound loosened', old: 'const isToolName = text(TOOL_NAME_MAX);', new: 'const isToolName = text(TOOL_NAME_MAX + 1);' },
   { id: 'G21 turn-end: a cut admitted with no counts', old: ' || (toolsCut === true && tools === null)', new: '' },
   { id: 'G23 turn-end: a cut flag of any type admitted', old: 'if (toolsCut === undefined || ', new: 'if (' },
-  { id: 'G22 turn-end: the cut flag dropped', old: 'toolsCut: toolsCut === true, at }', new: 'toolsCut: false, at }' },
+  { id: 'G22 turn-end: the cut flag dropped', old: 'toolsCut: toolsCut === true, sinceAt, at }', new: 'toolsCut: false, sinceAt, at }' },
+  // Collaboration section 2, X5c (plan 2026-12-05 Task 2): the previous Stop's stamp.
+  { id: 'G24 turn-end: an absent sinceAt read as 0', old: 'const sinceAt = opt(body[\'sinceAt\'], isCount);', new: 'const sinceAt = opt(body[\'sinceAt\'], isCount) ?? 0;' },
+  { id: 'G25 turn-end: the sinceAt > stopAt check dropped', old: ' || (sinceAt !== null && sinceAt > stopAt)', new: '' },
 ] as const;
 
 const HOOK_REPORT_SET: MutantSet<HookReportsModule> = {
