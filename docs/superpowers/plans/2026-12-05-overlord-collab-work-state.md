@@ -104,9 +104,11 @@ review checks that each fix landed. The findings' tags (F1 to F15, N1 to N4) app
 - **The hook's output stays under the spill (F1, ruled).** The slot is clipped to the room left under 10,000 characters
   after every other slot, and never passes 2048; a clipped slot ends with one short line pointing to the full state; with
   too little room it prints nothing. Main's under-10,000 assertion stays (D-9402).
-- **The slot by role and source (F5, ruled).** A coordinator (the hook's one role derivation: a row with no `.child`)
-  gets the slot on `resume` and `clear` only; on `compact` its card carries the state. Every other role gets it on
-  `compact`, `resume` and `clear` (D-9404).
+- **The slot or the card, never both and never neither (F5, ruled; fix round 1, F1).** The long-lived roles get their
+  state through the card, "wherever the card returns" (§3.2), and the card returns only where the anchor was served. So
+  the slot is skipped exactly when this start served the anchor (`$CARD_ANCHOR` set), on any of the three sources;
+  otherwise it prints, on `compact` too. A child is never an anchor's reader, so it always gets the slot (D-9404, as
+  corrected in fix round 1).
 - The hook only asks and prints what the door rendered. It decides nothing about the text, makes one bounded read inside
   the invocation's one budget AFTER the roster read (F2), and prints nothing on any failure.
 - A child gains exactly what §1.1 lists for this section, and no read of another session's data. Every hook case, and
@@ -522,21 +524,21 @@ the slot's cases; G's exact slot-line regex and its "no client call" pin rewritt
 - Constants beside `ANCHOR_CARD_MAX_CHARS`: `HOOK_CONTEXT_MAX_CHARS=10000` (the spill, so far only prose and a test
   literal), `WORK_STATE_CARD_MAX_CHARS=2048`, `WORK_STATE_MIN_CHARS=256` and `WORK_STATE_CUT_LINE` (equal to the L0 copy,
   pinned by a test).
-- `_hook_work_state_role_ok`: 0 unless `src` is `compact` and the row has no `.child` (existence, as `_hook_role_card`
-  reads it, so a dangling link still counts as a child). A coordinator's card carries the state on compact (F5, ruled).
+- `_hook_work_state_uncarded` (fix round 1, F1; was `_hook_work_state_role_ok`, which skipped every row without a
+  `.child` on compact): 0 unless this start served the anchor (`$CARD_ANCHOR` set), whose card carries the state.
 - `_hook_work_state_fetch`: `_hook_net_bound 4000 || return 0`, then one
   `_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" work-state show --hook` (a timeout sets `HOOK_NET_HUNG`, as the
   other reads do). Only an answer with `ok: true`, `part: "work-state"` and a `text` that starts `ccrc-work-state: ` is
   read (jq, the anchor's proof); `dark`, `empty`, any other answer and any failure set nothing. Sets `CARD_WORK_STATE`.
 - **Order (F2):** the slot's line moves BELOW the line that calls `_hook_roster_card`, so the roster read is made first
   and a slow or hanging work-state door can only lose its own slot:
-  `case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_role_ok && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac`.
+  `case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac`.
   The text still prints after the anchor.
 - **The emitter's fifth argument under the spill (F1, ruled):** `_hook_emit_context` builds the other slots as today,
   then computes the room as `HOOK_CONTEXT_MAX_CHARS - 1 - (everything else it will print, the anchor and its newline
   included) - 1`. The slot's take is the smaller of the room and `WORK_STATE_CARD_MAX_CHARS`. Under `WORK_STATE_MIN_CHARS`
-  the slot prints nothing; a text longer than its take is cut to the take less the cut line and a newline, and ends with
-  `WORK_STATE_CUT_LINE`. The slot sits after the anchor and before the standing text, joined by newlines. The whole print
+  the slot prints nothing; a text longer than its take prints `WORK_STATE_CUT_LINE` alone (fix round 1, F2: the text is
+  fenced, and a cut in bash would drop its closing fence). The slot sits after the anchor and before the standing text, joined by newlines. The whole print
   stays under 10,000 characters for any input (D-9402). The arm's print condition includes `$CARD_WORK_STATE`.
 - A researcher prints `{}` as today, before the emitter.
 
@@ -659,6 +661,52 @@ report (F11, ruled): the phase line there is the follow-up's (D-9409).
 - [ ] Probe main (`git merge-tree --write-tree --name-only --no-messages HEAD origin/HEAD`). If clean, push once. The draft
   PR stays a draft. Read the exact tip's job logs (GraphQL if REST answers 403) and code scanning. Then send `wave-done`.
 
+### Fix round 1 (review 5129, call 3713)
+
+Review 5129 read the branch at c3b3c74105 and confirmed fifteen findings. All fifteen are fixed in one round. A finding
+that changes behaviour has a test that was measured red against c3b3c74105. A finding that pins code which was already
+right has a test that was measured red against a mutant of that code.
+
+| # | Fix | Test, and how it was shown red |
+|---|---|---|
+| F1 | `_hook_work_state_uncarded` replaces the role rule: the slot is skipped only when this start served the anchor, on any source (D-9404, corrected). | `session-hook-collab-g`: "the card or the slot, never both and never neither", plus the plain row with an anchor. Red at the tip. |
+| F2 | An over-long text prints `WORK_STATE_CUT_LINE` alone and is never cut in bash, so the closing fence is never dropped. | `session-hook-collab-g`: a real `renderWorkState` text longer than the room (cut line, no fence), and a pin on the worst reachable room of 2096 characters. Red at the tip. |
+| F3 | The run page passes `runId`, and the section draws only that run's state. When the session has moved on, it says which run the session works now (`otherRunLine`). | `work-state-words` (`otherRunLine`), `work-state-section` (own run, later run, no run) and `work-state-mounts` (the run page). Red at the tip. |
+| F4 | No code change: the wiring was right. | `work-state-server-wiring` (new, `buildServer`): in shadow the card draws no Work state section, it appears once the row is Live, and it is gone again in shadow. Red against `workStateLive: () => true`. |
+| F5 | The fold runs in the store's id order; the sort is removed. | `work-state-policy` (folds in the order given) and `work-state-store` (after a backward clock step, `phaseOf` and the fold agree). Red at the tip. |
+| F6 | A write of the same phase with no reason stores no phase, so the reason stays. | `work-state-policy` (a new describe) and `work-state-route` (the stored row is `null, null`). Red at the tip. |
+| F7 | The call site's comment now says the word is advertised from landing and the read runs in shadow, where the door answers `dark`. The tighter bound was optional and is not taken: the read shares the anchor's and roster's exposure. | Wording only. |
+| F8a | No code change. | `coordinator-skill`: the wave-steps section's first sentence and the step-1 pointer. Red against the pointer removed. |
+| F8b | The clause-5 rewording stands and is recorded in the task note, section 9. | None. The size ratchet already pins the bytes. |
+| F9 | No code change. | Bad bodies added to `work-state-words`, a thread-note render to `work-state-section`, and in `work-state-mounts` one `createApi` path case and one mount per screen. Each of the six survivors was shown red as a mutant (below). |
+| F10 | No code change. | `work-state-route`: a token-shaped artifact label under 60 bytes is stored masked. `work-state-server-wiring`: the production masker masks a goal and a label. Red against an unmasked label and against `masker: undefined` in the wiring. |
+| F11 | The comment is now true. Each door reads the incarnation right after attribution, before its first measure, so no await sits between a measure and its write. The note POST reads it only when the note does not close. | Existing route suites, green. |
+| F12 | `utf8Bytes` comes from `shared/utf8.ts` and `capUtf8` from `coord/redact.ts`. The local copy and `fenceLen` are deleted. | Existing suites, green. |
+| F13 | The stale block in `auth-gate.test.ts` is deleted, and the two statements in `workStateWords.ts` are split onto their own lines. | None. |
+| F14 | The reason is drawn in a quoted block under `reasonLabel`, and `phaseLine` holds the server's facts only. | `work-state-words` and `work-state-section`. Red at the tip. |
+| F15 | No code change. | `work-state-policy`: with l0 to l15 standing, rewrite l0, then add l16. l1 is dropped and l0 is kept. Red against `artifacts.delete` removed. |
+
+**Mutation rows (this round):**
+
+| Mutant | Change | Killed by |
+|---|---|---|
+| M1 | `workStateLive: () => true` | F4's wiring case |
+| M2 | Artifact label not masked | Two route cases and the wiring case |
+| M3 | `masker: undefined` in the wiring | F10's wiring case |
+| M4 | `artifacts.delete` removed | F15's fold case |
+| M5a | wave-steps step-1 pointer removed | F8a's pin |
+| M6 | Thread "Next step" block dropped | The section's thread-note case |
+| M7 | Artifact-row check deleted | The words' malformed-body case |
+| M8 | Thread-note field checks deleted | The words' malformed-body case |
+| M9 | Reason and time checks deleted | The words' malformed-body case |
+| M10 | Run-field checks deleted | The words' malformed-body case |
+| M11 | API path changed | The `createApi` case |
+| M12 | Session page mount removed | The session mount case |
+| M13 | Run page mount removed | Both run-page mount cases |
+
+**Slip:** for F3 and F14, the source was written before the test. Red was measured afterwards: the tip's three source
+files were restored, the tests run red, and the fix applied again.
+
 ---
 
 ## Open questions, with the rulings
@@ -714,7 +762,11 @@ Issued at the go (call 3603) as one block, D-9393 to D-9410, allocated by this w
   after the roster read, so on a slow server it may go unasked.
 - **D-9404** — `work-state-slot-by-role-and-source`: §3.2 gives the long-lived roles their state through the card only. A
   coordinator (a row with no `.child`) gets the hook slot on `resume` and `clear`, where its card does not return; on
-  `compact` the card carries it. Every other role gets the slot on all three (F5, ruled).
+  `compact` the card carries it. Every other role gets the slot on all three (F5, ruled). **Corrected in fix round 1
+  (review 5129, F1):** the card returns only where the anchor was served (the `anchor-slot` row Live), and the hook cannot
+  tell a plain row from a coordinator, so the rule above skipped plain rows on compact and doubled a coordinator's state on
+  resume and clear once both rows were Live. The slot is now skipped exactly when this start served the anchor, on any of
+  the three sources; a child, never an anchor's reader, always gets it.
 - **D-9405** — `work-state-shadow-measured-by-hand`: the row's shadow log is null, as the anchor, ask-class and
   cap-adaptive rows' are; §9's three shadow measures are read by hand (the table, the log line, and the turn reports once
   section 2 lands) (N1).

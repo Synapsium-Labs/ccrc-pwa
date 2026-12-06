@@ -39,10 +39,11 @@ One writer: `appendWorkStateEntry`, called only by the POST door. One fold: `wor
 - **The client:** `ccrc-api work-state set` and `work-state show [--hook]`. The pane's pair is appended last, a bodyless
   `set` is refused, and both rows refuse `capability-missing` without the word.
 - **The hook:** the slot runs after the roster read (F2), on `compact`, `resume` and `clear`.
-  - Role rule (D-9404): a coordinator, a row with no `.child`, is not asked on `compact`, because its card carries the
-    state there.
+  - The slot or the card (D-9404, corrected in fix round 1): the slot is skipped only when this start served the anchor,
+    whose card carries the state. Otherwise it is asked on all three sources, plain rows on `compact` included.
   - Size (D-9402): the slot takes the room left under the 10,000-character spill, never more than 2048 characters. A
-    clipped slot ends with the cut line. Under 256 characters of room it prints nothing.
+    text longer than the room prints the cut line alone (fix round 1, F2). Under 256 characters of room it prints
+    nothing.
 
 ## 3. Departures
 
@@ -98,7 +99,9 @@ real door, 15 interleaved rounds after a warm-up, medians in ms. Measured on the
 100 ms. It is paid in shadow too, because the door answers `dark` there and logs the size. The cost is per session start
 of those three sources, never per tool call.
 
-**Plain row:** `compact` does not ask (the role rule), so it moves only within noise.
+**Plain row:** these medians were measured before fix round 1, when `compact` did not ask on a plain row, so they moved
+only within noise. Since the round a plain row with no anchor served asks on `compact` too, so it pays the same round
+trip as the `.child` row. Not measured again.
 
 **`startup`:** it never asks, and its two medians differ only by noise. That spread was about 40 ms in either
 direction on this box.
@@ -124,3 +127,31 @@ order they landed: `turn-report` (unseeded, `absent`), `overlord-research` (seed
 - **Lane-count words:** these were shared with #4276 and with the page-memory doors' wave. Both have landed, and this
   branch recounted from both trees: 406 HTTP routes and 409 in all, 142 exempt and 264 gated, 48 files that register
   routes, 127 box-token machine lanes and 130 in all.
+
+## 9. Fix round 1 (review 5129)
+
+All fifteen findings are fixed. The plan's "Fix round 1" section lists each finding with its test and its red. What the
+ledger should learn:
+
+- **The slot or the card (F1, D-9404 corrected).** The coordinator's wording said "role": every role but the long-lived
+  ones, on compact too. The hook keys on whether the anchor was served instead, for two reasons:
+  - The hook cannot tell a plain row from a coordinator. Both are rows with no child mark.
+  - The card draws the work state for plain rows too.
+
+  So the slot is skipped exactly when this start served the anchor. That closes both of the review's cases: a plain row
+  on compact while `anchor-slot` is still shadow, and a coordinator on resume or clear once both rows are Live. A child is
+  never an anchor's reader, so it always gets the slot.
+- **The spill arithmetic (F2).** The door caps its text at 2048 bytes. The worst reachable room is a child on compact:
+  10000 - 1 - 1501 - 6401 - 1 = 2096, which is at least 2048. So the hook's own cut never fired on real output. It is
+  removed anyway: an over-long text now prints the cut line alone, and a test pins the 2096.
+- **The clause-5 rewording (F8b).** The worker skill's note on clause 5 now reads "quiet session, and reaches no parent
+  or operator". This saves 11 bytes, so the size cap's rise of 328 bytes (35559 to 35887) equals clause 21 exactly.
+  Without the rewording the file would grow by 336 bytes and the ratchet would fail. The cap is not raised to cover
+  that; the meaning of the note is unchanged.
+- **D-9395 stands.** A plain session whose run has closed waits for a new run. It keeps no state in between.
+- **No await window (F11).** Each door reads the incarnation right after attribution and before its first measure.
+- **The read in shadow (F7).** The cap word is advertised from landing, so the door is read in shadow and answers
+  `dark`. The optional tighter bound is not taken: this read carries the same exposure the anchor and roster reads
+  already carry.
+- **Cost.** Since this round, a plain row with no anchor served asks on `compact` (section 6). This was not measured
+  again.
