@@ -2,8 +2,9 @@
  *  Task 4). Ring L0, context C5 (Coordination): pure vocabulary, no import at all, because the PWA bundles this directory.
  *
  *  The deciders that read it are L1 in C5 (`server/src/coord/research*.ts`, `registrableDomain.ts` and the classes of
- *  `decisionModel.ts`). No route answers any word here yet: each joins `shared/refusal.ts` and Table 11.6 with the pull request
- *  whose route answers it (C95, the coordinator's ruling on question 3). `RESEARCH_MOVES` is PR 3's, not this file's.
+ *  `decisionModel.ts`). Each refusal word joins `shared/refusal.ts` and Table 11.6 with the pull request whose route answers it
+ *  (C95, the coordinator's ruling on question 3). PR 3 adds the rows' states and `RESEARCH_MOVES`, the shadow answer and the
+ *  egress throttle's values; its ask door answers `research-shadow`, an answer, never a refusal.
  *
  *  Derived-enumeration discipline: each list is `as const` and its type derives from it, so no reader restates one. */
 
@@ -41,6 +42,15 @@ export const RESEARCH_BOUNDS = {
    *  never a channel for prose. */
   versionSuffixChars: 32,
 } as const;
+
+/** The lookup-only ignorable strip, also used when inspecting URL spellings. */
+export const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
+
+/** One lookup spelling for registered values and submitted text. Projection folds pieces without trimming their edges. */
+export const storageSpelling = (text: string, trimEdges = true): string => {
+  const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
+  return trimEdges ? folded.trim() : folded;
+};
 
 /** A declared field's name: a lower-case word, digits, `-` or `_` after the first letter. */
 export const RESEARCH_FIELD_NAME_SOURCE = '^[a-z][a-z0-9_-]*$';
@@ -192,6 +202,64 @@ export type ResearchSpanWord = (typeof RESEARCH_SPAN_WORDS)[number];
 export const RESEARCH_FIELD_WORDS = ['verified', 'corroborated', 'sourced'] as const;
 export type ResearchFieldWord = (typeof RESEARCH_FIELD_WORDS)[number];
 
+// ── The rows (Overlord W2r PR 3, C95; plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 1) ────────
+
+/** A research question's states (C95's rows): `recorded` and `refused` are the shadow ask's (each terminal), `queued` the live
+ *  ask's insert, then `running`, and the three ends. */
+export const RESEARCH_STATES = ['recorded', 'refused', 'queued', 'running', 'answered', 'failed', 'withdrawn'] as const;
+export type ResearchState = (typeof RESEARCH_STATES)[number];
+export const isResearchState = (w: unknown): w is ResearchState => typeof w === 'string' && (RESEARCH_STATES as readonly string[]).includes(w);
+
+/** The states a question is inserted at: `recorded` or `refused` in shadow, `queued` live. */
+export const RESEARCH_INSERT_STATES = ['recorded', 'refused', 'queued'] as const satisfies readonly ResearchState[];
+export type ResearchInsertState = (typeof RESEARCH_INSERT_STATES)[number];
+
+/** The one table of moves (C95, `RESEARCH_MOVES`): a state with no move is terminal. Every writer of a question's state goes
+ *  through it (`researchMoveVerdict`, and the store's `WHERE state IN (…)` built from it). */
+export const RESEARCH_MOVES: Readonly<Record<ResearchState, readonly ResearchState[]>> = {
+  recorded: [], refused: [], queued: ['running', 'withdrawn'], running: ['answered', 'failed', 'withdrawn'],
+  answered: [], failed: [], withdrawn: [],
+};
+
+/** Why a question failed (C95): the deadline passed, the host's rules were not met, or every record was malformed. `failed`
+ *  carries one; no other state carries any. */
+export const RESEARCH_FAIL_CAUSES = ['deadline', 'host-unmet', 'record-malformed'] as const;
+export type ResearchFailCause = (typeof RESEARCH_FAIL_CAUSES)[number];
+
+/** How a question was asked: in shadow (recorded, nothing leaves) or live (a body runs). The row keeps the word. */
+export const RESEARCH_MODES = ['shadow', 'live'] as const;
+export type ResearchMode = (typeof RESEARCH_MODES)[number];
+
+/** The ask door's answer in shadow (C95): an answer, never a refusal, with the question's id and nothing else. */
+export const RESEARCH_SHADOW = 'research-shadow' as const;
+
+/** The check word a throttled ask is recorded with: it ran no check, and it does not count toward the throttle. */
+export const RESEARCH_THROTTLED = 'throttled' as const;
+export type ResearchAskCheck = ResearchQuestionCheck | typeof RESEARCH_THROTTLED;
+
+/** A seed's address verdict in shadow (D-9351): no name is resolved, because a lookup leaves the box. */
+export const RESEARCH_ADDRESS_UNRESOLVED = 'unresolved' as const;
+
+/** The verdicts a question is recorded with: the first refusal's check (null when every check passed), the refused seed's
+ *  index and reason when the seed check refused, and the seeds' address verdict. Never a name. */
+export interface ResearchVerdicts {
+  readonly refused: ResearchAskCheck | null;
+  readonly seed: { readonly index: number; readonly reason: FetchUrlReason } | null;
+  readonly addresses: typeof RESEARCH_ADDRESS_UNRESOLVED;
+}
+
+/** The egress throttle's starting values (ruling 5; starred for the operator, a Settings row is PR 6's): at most `refusals`
+ *  egress refusals in a rolling window of `windowMs`, across every egress door. A throttled ask does not count. */
+export const EGRESS_THROTTLE = { refusals: 10, windowMs: 60 * 60_000 } as const;
+
+/** The egress doors that count toward the throttle: the ask door now; W2's relay, answer, kickoff and brief doors join it when
+ *  their routes are wired. */
+export const EGRESS_DOORS = ['research'] as const;
+export type EgressDoor = (typeof EGRESS_DOORS)[number];
+
+/** How long an egress refusal's count row is kept: the window's need, with a day's margin. */
+export const EGRESS_REFUSAL_KEEP_MS = 24 * 60 * 60_000;
+
 /** Every word the research deciders in `server/src/coord` spell as a literal, from the lists above that declare them. The
  *  mail routes' code scan admits a quoted word of those modules through `isResearchWord`: each rides a verdict's reason for
  *  the research log or a door's one word, never a mail or run refusal. */
@@ -199,5 +267,6 @@ const RESEARCH_WORDS: ReadonlySet<string> = new Set<string>([
   ...RESEARCH_FIELD_TYPES, ...FLEET_NAME_KINDS, ...ADDRESS_CLASSES, ...FETCH_URL_REASONS, ...FETCH_ADDRESS_REASONS, FETCH_REFUSED,
   ...RESEARCH_QUESTION_CHECKS, RESEARCH_EGRESS_REFUSED, ...RESEARCH_QUESTION_MALFORMED, ...RESEARCH_BANDS,
   ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, RECORD_UNMEASURED, RESEARCH_SOURCE_HOST_INSTRUCTS, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
+  ...RESEARCH_STATES, ...RESEARCH_FAIL_CAUSES, RESEARCH_SHADOW, RESEARCH_THROTTLED, RESEARCH_ADDRESS_UNRESOLVED,
 ]);
 export const isResearchWord = (w: string): boolean => RESEARCH_WORDS.has(w);

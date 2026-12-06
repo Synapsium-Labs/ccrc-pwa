@@ -850,6 +850,17 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   `DOC_COMMENT_READER_DOORS`, checked against that file in both directions, and they join neither `SESSION_ONLY` nor the
   lane totals. A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line,
   a feed row, a notice or a push.
+  Pages that remember (Docs interactive pages, M1, spec 2026-12-04 §6.2) have eight doors, `GET /api/docs-page-memory`,
+  `GET /api/docs-page-memory/folder`, `PUT /api/docs-page-memory`, `PUT /api/docs-page-memory/folder`,
+  `GET /api/docs-page-memory/revision`, `GET /api/docs-page-memory/folder/revision`, `GET /api/docs-page-memory/list` and
+  `POST /api/docs-page-memory/clear`. They are session-gated by the dark-allowed form the rank door uses and consult no
+  box token: while sign-in is dark the five project doors answer, and a save records `flag-off`, and the three folder twins refuse
+  `auth-off`. They register inside the docs plugin's scope, so the docs request and response policies apply to all eight,
+  dark included: a navigation, a request from another site and a request without the docs marker are refused
+  `foreign-request`. They register from `server/src/coord/pageMemoryRoutes.ts`, whose names the census keeps in a
+  hand-kept `PAGE_MEMORY_DOORS`, checked against that file in both directions; the docs-route case admits that file for
+  that path prefix only; and they join neither `SESSION_ONLY` nor the lane totals. A page's values never reach a log
+  line, a feed row, a notice or a push.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`

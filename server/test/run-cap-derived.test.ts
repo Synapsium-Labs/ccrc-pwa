@@ -12,10 +12,10 @@ import { openCoordDb } from '../src/coord/db.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
 import { CoordStore } from '../src/coord/store.js';
 import {
-  capNow, capsMeasured, dispatchRun, sendBackCapCheck, type DispatchRunDeps, type HostMachinePort,
+  capNow, capsMeasured, dispatchRun, sendBackCapCheck, type AdaptiveLanePassPort, type DispatchRunDeps, type HostMachinePort,
 } from '../src/coord/dispatch.js';
 import { capsRoomOf, type WorkerFacts } from '../src/coord/dispatchDecide.js';
-import { CAP_COUNTS_WORKING_LANE } from '../../shared/lane-arm.js';
+import { CAP_ADAPTIVE_LANE, CAP_COUNTS_WORKING_LANE } from '../../shared/lane-arm.js';
 import { admissionWakePass } from '../src/coord/admissionWakeLane.js';
 import type { HostMachineReading } from '../../shared/pressure.js';
 import { PressureLane } from '../src/pressureLane.js';
@@ -265,9 +265,10 @@ describe('the admission wake makes room at the cap the doors enforce', () => {
     f.coord.db.prepare('UPDATE runs SET admissionWaitSince = ?, lastRefusedAt = ? WHERE id = ?').run(Date.now() - 60_000, Date.now() - 60_000, id);
     return id;
   };
-  const pass = (f: ReturnType<typeof fixture>, hostMachine: HostMachinePort): Promise<void> => admissionWakePass({
+  const pass = (f: ReturnType<typeof fixture>, hostMachine: HostMachinePort, adaptiveLanePass?: AdaptiveLanePassPort): Promise<void> => admissionWakePass({
     coord: f.coord, names: [], serial: async (fn) => fn(), workerFacts: async () => { throw new Error('unread'); }, hostMachine,
     freedSlotRecent: () => [], memory: { recent: [], served: new Map() }, push: () => undefined, warn: () => undefined,
+    ...(adaptiveLanePass === undefined ? {} : { adaptiveLanePass }),
   });
   const woken = (f: ReturnType<typeof fixture>, id: number): boolean =>
     (f.coord.db.prepare('SELECT admissionWokenAt FROM runs WHERE id = ?').get(id) as { admissionWokenAt: number | null }).admissionWokenAt !== null;
@@ -289,6 +290,24 @@ describe('the admission wake makes room at the cap the doors enforce', () => {
     const b = waiter(full);
     await pass(full, () => host(64, 2));
     expect(woken(full, b), 'derived 2: full').toBe(false);
+  });
+
+  it('a live adaptive cut is the room the wake sizes: a cut of 2 under a ceiling of 16 with a fresh pass leaves a waiter waiting, and with no lane port it wakes (D-9364, review 5002 F2)', async () => {
+    const cut = (): { f: ReturnType<typeof fixture>; id: number } => {
+      const f = fixture(() => host(64, 16));
+      f.coord.setAdaptiveCap({ effective: 2, ceiling: 16, movedAt: Date.now() - 60_000, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: Date.now() - 60_000, lastRaiseAt: null });
+      f.coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+      f.holders(2);
+      return { f, id: waiter(f) };
+    };
+    const withPort = cut();
+    expect(withPort.f.coord.admissionWaiters().map((w) => w.runId), 'the fixture has a waiter').toEqual([withPort.id]);
+    await pass(withPort.f, () => host(64, 16), () => Date.now());
+    expect(woken(withPort.f, withPort.id), 'a fresh pass: the cut of 2 is in force and full').toBe(false);
+
+    const noPort = cut();
+    await pass(noPort.f, () => host(64, 16));
+    expect(woken(noPort.f, noPort.id), 'no lane port: the ceiling of 16 has room').toBe(true);
   });
 });
 

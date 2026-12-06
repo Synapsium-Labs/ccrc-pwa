@@ -480,6 +480,10 @@ function MockupLive(p: MockupViewProps & {
     );
   }
   const framed = build !== null && build.ok && !overBudget;
+  // Wave TW (interactive pages design §1.3 row T18, §6.5): a running page can send what it shows by a peer connection the
+  // frame's policy does not govern. Said only inline, only while scripts run and only while the frame is drawn: never in
+  // full screen, never under the over-budget, page-cap or navigated-away notes, and gone again after Stop scripts.
+  const scriptsCanSend = !full && scripted && framed && !away;
   const offeredCount = origins === null ? 0 : origins.offered.length;
   const scriptsOffBadge = hasScripts && !scripted;
   const conservative = build !== null && hasConservativeAdmission(build.plan.rows);
@@ -519,6 +523,7 @@ function MockupLive(p: MockupViewProps & {
       {!full && <Offer context={context} page={page} census={artifactCensus} wallsNote={wallsNote} relist={p.relist} />}
       {changing && <NoteAction note={MOCKUP_TEXT.changing} label={MOCKUP_TEXT.retry} onClick={retry} />}
       {region}
+      {scriptsCanSend && <p className="docs-note">{MOCKUP_TEXT.scriptsCanSend}</p>}
       {!full && framed && (
         <Fold
           className="docs-mockup-census" summary={fillSentence(MOCKUP_TEXT.census, { loaded: loadedCount, notLoaded })}

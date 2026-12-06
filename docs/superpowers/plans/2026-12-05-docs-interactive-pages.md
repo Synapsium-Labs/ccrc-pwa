@@ -1683,7 +1683,7 @@ Each row is measured red and restored from a saved copy, with the failing count 
 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
-defined. Each build wave defines the numbers issued for it.
+defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1729,3 +1729,34 @@ defined. Each build wave defines the numbers issued for it.
   seedless helper's own exact length, `MEMORY_HELPER_CHARS`, derived from the helper's text and pinned under a ceiling
   M2a measures and states, joins the cap on every outcome, because from M2b every scripted opening carries the helper
   and a page at today's cap must still open; only the listed-files and seed terms wait on the measurement.
+- **D-9380** (M1; the coordinator's ruling of 2026-12-05 on the review judge's `rules-mixed`) — M1.5 puts the root
+  instructions' page memory sentence, and the census case that pins it in both directions, in M1's pull request beside
+  the code. Instead: neither is in M1. A pull request that changes a rules file may change nothing else, so the sentence
+  lands alone in a rules-only change after M1 merges, copied from the fenced block in M1's task note
+  (`docs/superpowers/programs/native-docs-reader/m1-store.md`), and the census case rides a later server wave. The rest
+  of M1.5's census stays in M1. The comment doors went the same way.
+- **D-9433** (M1's carries, wave 107; found by review 5086's I1 and N6, the coordinator's ruling of 2026-12-05) — M1.3's
+  "retried batch": "an id in `recentBatches` is answered with its stored answer", the stored answer being the whole
+  answer, and a batch with no bound on its changes. Instead: a batch holds at most `PAGE_MEMORY_MAX_CHANGES` (2 000,
+  twice a page's keys) changes and one with more is refused `bad-batch`; the rate limit is derived from it. A kept answer
+  is the batch's id, a 16-hex digest of its place and changes, its revisions before and after, and one letter per change
+  for its verdict, with no key text, so `recentBatches` is bounded by `PAGE_MEMORY_MAX_KEPT_BYTES`; a retry's answer is
+  rebuilt with the retry's own keys, and a kept answer of the old shape is read as it was stored, digest unknown. An id
+  kept with another digest is refused `bad-batch` ("the id was sent before with another batch") and nothing is applied.
+  Design §4.2, §6.1 and §6.3 amended to match.
+- **D-9434** (M1's carries, wave 107; found by review 5086's I2, the coordinator's ruling of 2026-12-05) — M1.4's
+  "looks-secret": "the read and the write answers that follow carry every stored key unaltered", with the reads masked
+  as every answer is, by the frame-budget mask (`maskDeep`, one budget per answer). Instead: the five page memory reads
+  are masked item by item (`maskEachItem`, each string under its own single-string budget), named once in
+  `PAGE_MEMORY_READ_ROUTES` and read by the answer hook; the write's probe is that same item mask. So a page full of
+  values each under the probe's budget reads back unaltered, which the frame budget could not promise. Every other route
+  keeps the frame budget. Design §4.2 amended to match.
+- **D-9435** (M1's carries, wave 107; found by review 5086's N2, the coordinator's ruling of 2026-12-05) — M1.3's
+  "malformed id": the plan names only a malformed id as a whole-batch `bad-batch`, a refused key or value being answered
+  key by key. Instead: a key the key rule refuses, or a value nested deeper than `PAGE_MEMORY_MAX_DEPTH`, refuses the
+  whole batch `bad-batch` in `parseBatch`, as a body the console's helper would never send. M1's comments called this
+  "decision F" of a note that carries no lettered decisions; they now cite this entry.
+- **D-9436** (M1's carries, wave 107; found by review 5086's N3, the coordinator's ruling of 2026-12-05) — M1.1:
+  "`shared/pageMemory.ts` ... imports only `shared/refusal.ts`". Instead: it also imports `shared/utf8.ts`, the shared
+  UTF-8 byte counter, an L0 file with no imports, rather than a second byte counter beside it; the ring holds, and the
+  vocabulary test's ring pin names both.

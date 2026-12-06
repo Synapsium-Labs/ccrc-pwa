@@ -153,6 +153,74 @@ describe('designate under the consent actor follows C83: the row\'s class and se
   });
 });
 
+// Review 4869 A5 (auto-start PR 4, Task 15): on the `designatedTerm` 0 row the admitted values are the consent's, so the row's own
+// set under opus, the consent's set under fable and any third set are each refused, with the row unchanged.
+describe('A5: on the designatedTerm 0 row only the consent\'s class and set are admitted', () => {
+  const ROW_SET = { pools: ['pool-b'], untagged: false };
+  it('opus with the row\'s set, fable with the consent\'s set and a third set are each refused, the row unchanged', () => {
+    const s = setup();
+    expect(des(s.db, s.operator, { model: 'fable', accountPools: ROW_SET })).toEqual({ ok: true, changed: true });
+    expect(failPending(s.db, A, 'create-failed', NOW + 1, false)).toMatchObject({ ok: true, changed: true });
+    expect(rowOf(s.db)).toMatchObject({ designatedTerm: 0, model: 'fable' });
+    const before = rowOf(s.db);
+    const tries = [
+      { model: 'opus' as const, accountPools: ROW_SET }, { model: 'fable' as const, accountPools: SET },
+      { model: 'opus' as const, accountPools: { pools: ['pool-c'], untagged: false } }, { model: 'fable' as const, accountPools: ROW_SET },
+    ];
+    for (const t of tries) expect(des(s.db, s.actor, { sessionId: B, ...t }), JSON.stringify(t)).toEqual({ ok: false, reason: 'actor' });
+    expect(rowOf(s.db)).toEqual(before);
+  });
+});
+
+// Review 4869 A6 (Task 15): a designate admitted under the consent actor writes the ADMITTED SOURCE's values (the consent's, or the
+// row's own), never the caller's list as given, so a reordered or repeated list cannot rewrite the stored order.
+describe('A6: a designate under the consent actor writes the admitted source\'s set in its own order', () => {
+  const TWO = { pools: ['pool-b', 'pool-a'], untagged: false };
+  const sourceSetOf = (db: DatabaseSync): unknown => JSON.parse(String(rowOf(db)?.['accountPools']));
+  /** A journal that remembers each set record's target, to see what the writer recorded as well as what it stored. */
+  const recording = (): { journal: AuthorityAppender; sets: unknown[] } => {
+    const sets: unknown[] = [];
+    return { sets, journal: { appendInTx: (_db, entry) => { if (entry.kind === 'authority-account-set') sets.push(entry.to); return APPENDED; } } };
+  };
+
+  it('over the consent\'s values, a reordered list writes the consent\'s order', () => {
+    const s = setup();
+    s.confirm({ ...VALUES, opKey: 'op-two', accountPools: TWO });
+    const actor = s.id.consent()!;
+    const rec = recording();
+    expect(designatePending(s.db, rec.journal, { sessionId: A, deadlineAt: NOW + 60_000, model: 'opus', accountPools: { pools: ['pool-a', 'pool-b'], untagged: false }, actor, at: NOW, opKey: 'op-d' }))
+      .toEqual({ ok: true, changed: true });
+    expect(sourceSetOf(s.db)).toEqual(TWO);
+    expect(rec.sets).toEqual([TWO]);
+  });
+
+  it('over the consent\'s values, a list with a repeat writes the consent\'s list', () => {
+    const s = setup();
+    s.confirm({ ...VALUES, opKey: 'op-two', accountPools: TWO });
+    const actor = s.id.consent()!;
+    const rec = recording();
+    expect(designatePending(s.db, rec.journal, { sessionId: A, deadlineAt: NOW + 60_000, model: 'opus', accountPools: { pools: ['pool-b', 'pool-a', 'pool-b'], untagged: false }, actor, at: NOW, opKey: 'op-d' }))
+      .toEqual({ ok: true, changed: true });
+    expect(sourceSetOf(s.db)).toEqual(TWO);
+    expect(rec.sets).toEqual([TWO]);
+  });
+
+  it('over a live row, a reordered list writes the row\'s own order', () => {
+    const s = setup();
+    expect(des(s.db, s.operator, { model: 'fable', accountPools: TWO })).toEqual({ ok: true, changed: true });
+    expect(goLive(s.db, journal, A, GEN, NOW + 1)).toMatchObject({ ok: true, changed: true });
+    expect(retire(s.db, journal, { actor: s.operator, at: NOW + 2, opKey: 'op-retire' })).toMatchObject({ ok: true, changed: true });
+    expect(des(s.db, s.actor, { sessionId: B, model: 'fable', accountPools: { pools: ['pool-a', 'pool-b'], untagged: false } })).toEqual({ ok: true, changed: true });
+    expect(sourceSetOf(s.db)).toEqual(TWO);
+  });
+
+  it('the operator\'s own designate still writes the list as the operator gave it', () => {
+    const s = setup();
+    expect(des(s.db, s.operator, { accountPools: { pools: ['pool-a', 'pool-b'], untagged: false } })).toEqual({ ok: true, changed: true });
+    expect(sourceSetOf(s.db)).toEqual({ pools: ['pool-a', 'pool-b'], untagged: false });
+  });
+});
+
 describe('the consent actor is void, read again in the writer\'s transaction (D-9293)', () => {
   const voids: Record<string, (s: ReturnType<typeof setup>) => void> = {
     'the consent off': (s) => s.withdraw(),

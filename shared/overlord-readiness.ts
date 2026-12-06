@@ -133,6 +133,10 @@ export type ReadinessStart =
   | {
     readonly cause: Exclude<AutoStartCause, 'unmeasured'>; readonly gate: AutoStartGate | null; readonly until: number | null;
     readonly stop: AutoStartStop | null;
+    /** On `recovering` only: the restarts and rebinds the lane counts now (`autoStartCounts`: the last 24 hours, after the last
+     *  consumed Try again, and 0 while one waits), for the line "Bringing the Overlord back" (auto-start PR 4, D-9430).
+     *  Additive: absent on every other cause and from an older server, and a reader then draws no count. */
+    readonly recoveries?: number;
   }
   | { readonly cause: 'unmeasured'; readonly detail: string };
 

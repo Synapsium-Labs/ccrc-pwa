@@ -31,11 +31,19 @@ type Read =
 type AnyRead<T> =
   | { state: 'loading' } | { state: 'answered'; value: T; at: number }
   | { state: 'stale'; value: T; at: number; error: string } | { state: 'unmeasured'; error: string } | { state: 'absent' };
+// The start consent as the home reads it (auto-start PR 4): the real functions take it as a required last argument; the older
+// cases below omit it, which reads as not served (`undefined` is no `on`), so they pin today's answers unchanged.
+type ConsentHome = 'on' | 'off' | 'unmeasured' | 'not-served';
+interface ConsentAnswerLike {
+  read: { word: 'on' | 'off' | 'unconfirmed' | 'unmeasured'; why?: 'never' | 'held' };
+}
 interface HomeModule {
   OVERLORD_CAP: string;
   designationStateOf(read: Read): DesignationState;
-  homePlace(caps: CapRead, d: DesignationState, rung: RungRead): HomeAnswer;
-  homeSettled(caps: AnyRead<readonly string[]>, designation: Read, ladder: AnyRead<unknown>): boolean;
+  homePlace(caps: CapRead, d: DesignationState, rung: RungRead, consent?: ConsentHome): HomeAnswer;
+  homeSettled(caps: AnyRead<readonly string[]>, designation: Read, ladder: AnyRead<unknown>, consent?: ConsentHome): boolean;
+  consentHomeOf(answer: ConsentAnswerLike | undefined): ConsentHome;
+  overlordDoorOf(d: DesignationState, consent?: ConsentHome): boolean;
   capReadOf(read: AnyRead<readonly string[]>): CapRead;
   rungReadOf(read: AnyRead<{ operatorRung: string }>): RungRead;
   designationWordOf(read: Read): string;
@@ -49,8 +57,8 @@ interface ReadOutcomeModule {
 }
 interface Place { id: string }
 interface PlacesModule {
-  placesFor(shown: boolean, d: DesignationState): readonly Place[];
-  deskPlacesFor(shown: boolean, d: DesignationState, home: HomeAnswer): readonly Place[];
+  placesFor(shown: boolean, d: DesignationState, consent?: ConsentHome): readonly Place[];
+  deskPlacesFor(shown: boolean, d: DesignationState, home: HomeAnswer, consent?: ConsentHome): readonly Place[];
   phoneDoorsFit(widthPx: number, places: readonly Place[]): readonly Place[];
 }
 
@@ -143,6 +151,44 @@ export function homeCases(m: HomeModule): Record<string, SuiteCase> {
         expect(m.homePlace(word, S.unmeasured!, r)).toEqual({ place: 'fleet', why: 'designation-unmeasured' });
       }
     },
+    // Auto-start PR 4 (§4, "While it starts"): with the consent on, nothing bound is the Throne Room unless the rung is off.
+    'the consent on: none and a failed start are the Throne Room, the rung off the Fleet': () => {
+      for (const k of ['none', 'failed-start'] as const) {
+        expect(m.homePlace(word, S[k]!, CHAT, 'on')).toEqual({ place: 'overlord', why: 'start-consent' });
+        expect(m.homePlace(word, S[k]!, UNREAD, 'on')).toEqual({ place: 'overlord', why: 'start-consent' });
+        expect(m.homePlace(word, S[k]!, OFF, 'on')).toEqual({ place: 'fleet', why: 'rung-off' });
+      }
+    },
+    'the consent on: a designated Overlord and an unread designation answer as before': () => {
+      expect(m.homePlace(word, S.bound!, CHAT, 'on')).toEqual({ place: 'overlord', why: 'designated' });
+      expect(m.homePlace(word, S.pending!, OFF, 'on')).toEqual({ place: 'fleet', why: 'rung-off' });
+      expect(m.homePlace(word, S.unmeasured!, CHAT, 'on')).toEqual({ place: 'fleet', why: 'designation-unmeasured' });
+    },
+    'the consent off, unmeasured or not served: today\'s answers': () => {
+      for (const c of ['off', 'unmeasured', 'not-served'] as const) {
+        expect(m.homePlace(word, S.none!, CHAT, c)).toEqual({ place: 'fleet', why: 'none' });
+        expect(m.homePlace(word, S['failed-start']!, CHAT, c)).toEqual({ place: 'fleet', why: 'failed-start' });
+      }
+    },
+    'without the word the consent changes nothing': () => {
+      expect(m.homePlace({ kind: 'caps', caps: [] }, S.none!, CHAT, 'on')).toEqual({ place: 'fleet', why: 'not-advertised' });
+    },
+    'the consent words: unconfirmed reads as on, off and unmeasured as themselves, no answer is not served': () => {
+      expect(m.consentHomeOf({ read: { word: 'on' } })).toBe('on');
+      expect(m.consentHomeOf({ read: { word: 'unconfirmed', why: 'never' } })).toBe('on');
+      expect(m.consentHomeOf({ read: { word: 'unconfirmed', why: 'held' } })).toBe('on');
+      expect(m.consentHomeOf({ read: { word: 'off' } })).toBe('off');
+      expect(m.consentHomeOf({ read: { word: 'unmeasured' } })).toBe('unmeasured');
+      expect(m.consentHomeOf(undefined)).toBe('not-served');
+    },
+    'the Overlord door: drawn with nothing bound only under the consent on; never for an unread designation': () => {
+      expect(m.overlordDoorOf(S.none!, 'on')).toBe(true);
+      for (const c of ['off', 'unmeasured', 'not-served'] as const) expect(m.overlordDoorOf(S.none!, c)).toBe(false);
+      for (const c of ['on', 'off', 'not-served'] as const) {
+        expect(m.overlordDoorOf(S.unmeasured!, c)).toBe(false);
+        for (const k of ['bound', 'pending', 'failed-start'] as const) expect(m.overlordDoorOf(S[k]!, c)).toBe(true);
+      }
+    },
   };
 }
 
@@ -179,6 +225,19 @@ export function settledCases(m: HomeModule): Record<string, SuiteCase> {
       expect(m.homeSettled(word, answered(null), loading)).toBe(true);
       expect(m.homeSettled(word, { state: 'unmeasured', error: 'HTTP 503' }, loading)).toBe(true);
       expect(m.homeSettled(word, { state: 'absent' }, loading)).toBe(true);
+    },
+    // Auto-start PR 4 (F7): the consent on puts none and a failed start on the Throne Room, whose `off` rung sends it away.
+    'the consent on: no Overlord or a failed start waits for the ladder; answered or failed, settled': () => {
+      const failed = answered(row({ lastAttempt: { sessionId: 'lane-a-overlord', outcome: 'create-failed', at: AT } }));
+      for (const d of [answered(null), failed]) {
+        expect(m.homeSettled(word, d, loading, 'on')).toBe(false);
+        expect(m.homeSettled(word, d, chat, 'on')).toBe(true);
+        expect(m.homeSettled(word, d, { state: 'unmeasured', error: 'timeout' }, 'on')).toBe(true);
+      }
+      expect(m.homeSettled(word, { state: 'unmeasured', error: 'HTTP 503' }, loading, 'on')).toBe(true);
+    },
+    'the consent off, unmeasured or not served: no Overlord settles with the ladder loading': () => {
+      for (const c of ['off', 'unmeasured', 'not-served'] as const) expect(m.homeSettled(word, answered(null), loading, c)).toBe(true);
     },
   };
 }
@@ -262,6 +321,15 @@ export function placesCases(m: PlacesModule): Record<string, SuiteCase> {
     'the Overlord first for bound, pending and a failed start': () => {
       for (const k of ['bound', 'pending', 'failed-start'] as const) expect(ids(m.placesFor(true, S[k]!))).toEqual(['overlord', ...TODAY]);
     },
+    // Auto-start PR 4 (§4, "Its door"): the door with nothing bound while the consent is on.
+    'the consent on draws the door with nothing bound, and none for an unread designation or without the word': () => {
+      expect(ids(m.placesFor(true, S.none!, 'on'))).toEqual(['overlord', ...TODAY]);
+      expect(ids(m.placesFor(true, S.unmeasured!, 'on'))).toEqual(TODAY);
+      expect(ids(m.placesFor(false, S.none!, 'on'))).toEqual(TODAY);
+    },
+    'the consent off, unmeasured or not served: today\'s list with nothing bound': () => {
+      for (const c of ['off', 'unmeasured', 'not-served'] as const) expect(ids(m.placesFor(true, S.none!, c))).toEqual(TODAY);
+    },
   };
 }
 
@@ -277,6 +345,15 @@ export function deskCases(m: PlacesModule): Record<string, SuiteCase> {
     },
     'no Fleet door while the home is the Fleet': () => {
       expect(ids(m.deskPlacesFor(true, S.bound!, { place: 'fleet', why: 'rung-off' }))).toEqual(['overlord', ...DESK]);
+    },
+    // Auto-start PR 4: the consent on and nothing bound draws the Overlord's door and, the home being the Throne Room, the Fleet's.
+    'the consent on, nothing bound: the Overlord door and the Fleet door second': () => {
+      const START: HomeAnswer = { place: 'overlord', why: 'start-consent' };
+      expect(ids(m.deskPlacesFor(true, S.none!, START, 'on'))).toEqual(['overlord', 'fleet', ...DESK]);
+      expect(ids(m.deskPlacesFor(true, S['failed-start']!, START, 'on'))).toEqual(['overlord', 'fleet', ...DESK]);
+      expect(ids(m.deskPlacesFor(true, S.none!, { place: 'fleet', why: 'rung-off' }, 'on'))).toEqual(['overlord', ...DESK]);
+      expect(ids(m.deskPlacesFor(true, S.none!, START, 'off'))).toEqual(DESK);
+      expect(ids(m.deskPlacesFor(true, S.none!, START, 'not-served'))).toEqual(DESK);
     },
   };
 }
@@ -372,8 +449,24 @@ const DESIGNATION_SET: MutantSet<HomeModule> = {
 const HOME_SET: MutantSet<HomeModule> = {
   modulePath: HOME,
   mutants: [
-    { id: 'H1', old: "off: FLEET('rung-off'),", new: "off: { place: 'overlord', why: 'designated' }," },
+    { id: 'H1', old: "= {\n  off: FLEET('rung-off'),\n  unmeasured: { place: 'overlord', why: 'rung-unmeasured' },", new: "= {\n  off: { place: 'overlord', why: 'designated' },\n  unmeasured: { place: 'overlord', why: 'rung-unmeasured' }," },
     { id: 'H2', old: 'if (!overlordShown(caps)) return NOT_ADVERTISED;', new: '' },
+    // The consent rows (auto-start PR 4): the consent ignored, always applied, or each of its rows lost.
+    { id: 'H19', old: "const table = consent === 'on' ? HOME_TABLE_CONSENT_ON : HOME_TABLE;", new: 'const table = HOME_TABLE;' },
+    { id: 'H20', old: "const table = consent === 'on' ? HOME_TABLE_CONSENT_ON : HOME_TABLE;", new: 'const table = HOME_TABLE_CONSENT_ON;' },
+    { id: 'H21', old: "  off: FLEET('rung-off'),\n  unmeasured: { place: 'overlord', why: 'start-consent' },", new: "  off: { place: 'overlord', why: 'start-consent' },\n  unmeasured: { place: 'overlord', why: 'start-consent' }," },
+    { id: 'H22', old: "  other: { place: 'overlord', why: 'start-consent' },\n});", new: "  other: FLEET('none'),\n});" },
+    { id: 'H23', old: "  none: START_CONSENT(),", new: '  none: HOME_TABLE.none,' },
+    { id: 'H24', old: "  'failed-start': START_CONSENT(),", new: "  'failed-start': HOME_TABLE['failed-start']," },
+    { id: 'H32', old: "unmeasured: { place: 'overlord', why: 'start-consent' },\n  other", new: "unmeasured: FLEET('none'),\n  other" },
+    // `unconfirmed` read as off, the unmeasured word folded into on, and no answer read as a word.
+    { id: 'H25', old: "unconfirmed: 'on',", new: "unconfirmed: 'off'," },
+    { id: 'H26', old: "answer === undefined ? 'not-served'", new: "answer === undefined ? 'off'" },
+    { id: 'H27', old: "unmeasured: 'unmeasured',\n};", new: "unmeasured: 'on',\n};" },
+    // The door: the consent ignored, nothing-bound drawn for an unread designation, and nothing-bound lost.
+    { id: 'H28', old: "(consent === 'on' ? CONSENT_ON_DOOR : OVERLORD_DOOR)[d.kind]", new: 'OVERLORD_DOOR[d.kind]' },
+    { id: 'H29', old: '...OVERLORD_DOOR, none: true }', new: '...OVERLORD_DOOR, none: true, unmeasured: true }' },
+    { id: 'H30', old: '...OVERLORD_DOOR, none: true }', new: '...OVERLORD_DOOR }' },
   ],
   suite: homeCases,
 };
@@ -381,8 +474,14 @@ const SETTLED_SET: MutantSet<HomeModule> = {
   modulePath: HOME,
   mutants: [
     { id: 'H9', old: "  if (designation.state === 'loading') return false;\n", new: '' },
-    { id: 'H10', old: "return !((d.kind === 'bound' || d.kind === 'pending') && ladder.state === 'loading');", new: 'return true;' },
+    { id: 'H10', old: "return !(waits[d.kind] && ladder.state === 'loading');", new: 'return true;' },
     { id: 'H11', old: "  if (caps.state === 'loading') return false;\n", new: '' },
+    // The consent's wait (F7): ignored, and each of its rows lost or widened.
+    { id: 'H33', old: "const waits = consent === 'on' ? LADDER_WAITS_CONSENT_ON : LADDER_WAITS;", new: 'const waits = LADDER_WAITS;' },
+    { id: 'H34', old: "const waits = consent === 'on' ? LADDER_WAITS_CONSENT_ON : LADDER_WAITS;", new: 'const waits = LADDER_WAITS_CONSENT_ON;' },
+    { id: 'H35', old: "'failed-start': true, none: true,", new: "'failed-start': true," },
+    { id: 'H36', old: "'failed-start': true, none: true,", new: 'none: true,' },
+    { id: 'H37', old: "'failed-start': true, none: true,", new: "'failed-start': true, none: true, unmeasured: true," },
   ],
   suite: settledCases,
 };
@@ -423,12 +522,20 @@ const READ_FAILED_SET: MutantSet<ReadOutcomeModule> = {
 };
 const PLACES_SET: MutantSet<PlacesModule> = {
   modulePath: PLACES,
-  mutants: [{ id: 'H5', old: 'shown && OVERLORD_DOOR[d.kind] ?', new: 'shown ?' }],
+  mutants: [
+    { id: 'H5', old: 'shown && overlordDoorOf(d, consent) ?', new: 'shown ?' },
+    { id: 'H38', old: 'overlordDoorOf(d, consent) ?', new: "overlordDoorOf(d, 'not-served') ?" },
+    { id: 'H39', old: 'return allPlacesFor(shown, d, consent).filter', new: "return allPlacesFor(shown, d, 'not-served').filter" },
+  ],
   suite: placesCases,
 };
 const DESK_SET: MutantSet<PlacesModule> = {
   modulePath: PLACES,
-  mutants: [{ id: 'H6', old: 'rest[0]?.id !== OVERLORD_PLACE.id || ', new: '' }],
+  mutants: [
+    { id: 'H6', old: 'rest[0]?.id !== OVERLORD_PLACE.id || ', new: '' },
+    { id: 'H40', old: "home.place === 'fleet' || ", new: '' },
+    { id: 'H41', old: 'const all = allPlacesFor(shown, d, consent);\n  const rest', new: "const all = allPlacesFor(shown, d, 'not-served');\n  const rest" },
+  ],
   suite: deskCases,
 };
 const PHONE_SET: MutantSet<PlacesModule> = {

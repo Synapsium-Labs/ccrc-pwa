@@ -452,11 +452,7 @@
   display: inline-flex; align-items: center; min-height: var(--tap-min); color: var(--ink-primary);
   text-decoration: underline; text-underline-offset: 2px;
 }
-/* The Runs section's open waves: a wave per entry, newest first, its reviews indented beneath. */
-.pv-runs .programme-waves { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .programme-wave { display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .runs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); min-width: 0; }
-.pv-runs .programme-reviews { margin-inline-start: var(--sp-4); }
+/* A panel of the programme screen's tabs (the Runs table's rules are programmeRuns.css's since wave 235). */
 .pv-card {
   display: grid; gap: var(--sp-2); padding: var(--sp-3); min-width: 0; background: var(--bg-surface); color: var(--ink-primary);
   border: 1px solid var(--edge-subtle); border-radius: var(--r-md);

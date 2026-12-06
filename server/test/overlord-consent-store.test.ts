@@ -268,9 +268,13 @@ describe('the migrations from a database at the face-names version (review 4869 
     // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
     // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
     // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
-    // The produced clock's tip table (162, collaboration 6.1 A; slot provisional, renumbered at land-sync) goes first; its
-    // `stall-produced` row may stay too. 161 (the failed item's column) goes with the auto-start table below.
+    // The produced clock's tip table (164, collaboration 6.1 A) goes first; its `stall-produced` row may stay too.
     db.exec('DROP TABLE run_tip_seen;');
+    // Undo the research seed (163, W2r PR 3) so its shadow row is restored by the reopen.
+    db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    // Undo page memory's two tables (162, Docs interactive pages M1) next; their index goes with them. The
+    // start lane's failed item's column (161, auto-start PR 3) goes with overlord_autostart below.
+    db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
