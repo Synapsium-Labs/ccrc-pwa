@@ -12,8 +12,9 @@ import { buildMockupSnapshot, heldInUseOrder, mockupDiagramCount } from '../src/
 import { extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
+import { MOCKUP_MERMAID_BUILD_KEY } from '../src/docs/mockup/modules';
 import { MOCKUP_MAX_CSS_DEPTH } from '../src/docs/mockup/policy';
-import type { MockupAssetReader, MockupAssetResult, MockupContext } from '../src/docs/mockup/ports';
+import type { MockupAssetReader, MockupAssetResult, MockupContext, MockupListedReader } from '../src/docs/mockup/ports';
 import { COMMIT_A, SERVED, entry, holder, treeOk } from './docsFixtures';
 
 afterEach(() => {
@@ -789,5 +790,49 @@ describe('inlining (base 5.6.9 Step 2): a held file becomes data: with the ROW M
     const key = docsApi.file('demo', row.verdict.pin);
     const out = buildMockupSnapshot(parsed.doc, { plan, actualBytes: 3, assets: new Map([[key, { mime: 'image/png', bytes: enc('abc') }]]) });
     expect(innerOf(out.html).getElementById('a')!.getAttribute('src')).toBe(`data:image/png;base64,${b64('abc')}`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Interactive pages plan, LIB.2 (design 2026-12-04 §3.2): the export is unchanged by a listed address. The saved file is
+// the page as written, a listed address stays external there, and neither the console's copy nor the Mermaid front module
+// is ever written into it.
+describe('LIB.2: listed is external in the export', () => {
+  const CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js';
+  const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs';
+  const TEXTS: Record<string, string> = {
+    'dist/chart.umd.min.js': 'window.ChartFromTheConsole = 1;\n',
+    'mermaid/mermaid.mjs': 'const m = { mermaidFromTheConsole: 1 };\nexport { m as default };\n',
+  };
+  const sha = async (s: string): Promise<string> =>
+    [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const listedReader = (wrong: boolean): MockupListedReader => ({
+    text: async (f) => TEXTS[f.file] ?? '',
+    digest: async (f) => sha(`${TEXTS[f.file] ?? ''}${wrong ? 'x' : ''}`),
+  });
+  const html = page(
+    `<img id="ext" src="https://x.example/e.png"><pre class="mermaid">graph TD; A-->B</pre><script type="module">import mermaid from '${MERMAID}';</script>`,
+    `<script src="${CHART}"></script>`,
+  );
+  async function exported(wrong: boolean) {
+    const parsed = parseMockup(html);
+    if (!parsed.ok) throw new Error('the pre-scan refused the fixture');
+    const plan = planMockupAssets(extractMockupRefs(parsed.doc, PAGE_BASE).refs, ctxOf([]));
+    const result = await loadMockupAssets(plan, readerOf({}), new AbortController().signal, listedReader(wrong));
+    return { result, out: buildMockupSnapshot(parsed.doc, result) };
+  }
+
+  it('a written-in listed address and a failed one export the same file: no console copy, no front module, the image still external', async () => {
+    const ok = await exported(false);
+    expect(ok.result.plan.rows.filter((r) => r.verdict.v === 'listed')).toHaveLength(2);
+    const failed = await exported(true);
+    expect(failed.result.plan.rows.filter((r) => r.verdict.v === 'listed-failed')).toHaveLength(2);
+    expect(ok.out.html).toBe(failed.out.html);
+    expect(ok.out.omitted).toEqual(failed.out.omitted);
+    expect(ok.out.omitted).toEqual(['https://x.example/e.png']);
+    for (const s of ['ChartFromTheConsole', 'mermaidFromTheConsole', MOCKUP_MERMAID_BUILD_KEY, 'dagre']) expect(ok.out.html).not.toContain(s);
+    const d = innerOf(ok.out.html);
+    expect(d.getElementById('ext')!.getAttribute('alt')).toBe(EXPORT_MISSING_SENTENCE.external);
+    expect(d.querySelector('pre.mermaid')?.textContent).toBe('graph TD; A-->B');
   });
 });
