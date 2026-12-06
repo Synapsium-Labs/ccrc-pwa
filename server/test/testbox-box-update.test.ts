@@ -533,6 +533,29 @@ describe('the drain (spec §2.5, D-8907)', () => {
     expect(active(b, 'ccrc-testbox.service')).toBe(true);
   }, 240_000);
 
+  it('an updater ended while a call of its drain still runs: the call outlives it, and the lock is free all the same', async () => {
+    // The macOS legs measured this case's sibling red (`expected 1 to be +0` on the lock): a slower box's call into the
+    // system manager is still running when the updater is ended, and that process holds a copy of the lock's descriptor.
+    // A slow `list-units` makes the same window on any box: the updater is ended while the drain's measurement runs.
+    writeFileSync(b.slow, '4 systemctl list-units\n');
+    try {
+      const p = prepare(b, s.tree, T2, { answer: false, lines: ['drain\t60'] });
+      const child = spawn('bash', p.argv, { env: p.env, stdio: 'ignore' });
+      const ended = new Promise<void>((r) => child.on('close', () => r()));
+      for (let i = 0; i < 200 && !existsSync(request()); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(existsSync(request())).toBe(true);
+      await new Promise((r) => setTimeout(r, 1000));   // the measurement under way, inside its 4 seconds
+      child.kill('SIGTERM');
+      await ended;
+      expect(existsSync(request())).toBe(false);
+      expect(spawnSync('flock', ['-n', path.join(b.root, 'run', 'ccrc-testbox-update', 'lock'), 'true']).status).toBe(0);
+      expect(installedTag(b)).toBe(BOOT_TAG);
+    } finally {
+      writeFileSync(b.slow, '');
+      await new Promise((r) => setTimeout(r, 4000));   // the call it left running ends before the next case
+    }
+  }, 240_000);
+
   it('the answer in place and no unit active: the request named this act and its deadline, and the act goes on', async () => {
     const n = sysLog(b).length;
     const r = await update(b, s.tree, T2);
