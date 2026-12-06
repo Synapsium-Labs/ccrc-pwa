@@ -1830,18 +1830,30 @@ D-9466.
   Instead: what the port owner holds outside the one batch in flight, the pending set and the queued parts together, is
   bounded by three running tallies, each defined once in `memoryWire.ts` and derived from `shared/pageMemory.ts`:
   - held entries (one per held key; a key saved again or removed adds none), at most `MEMORY_HOLD_MAX_CHANGES = 2 *
-    PAGE_MEMORY_MAX_CHANGES` (4 000): a page inside the helper sends one message per changed key per flush, at most
-    `PAGE_MEMORY_MAX_CHANGES` a flush (the removals of what it holds plus what it sets), and the hold is two flushes;
+    PAGE_MEMORY_MAX_CHANGES` (4 000), twice the batch cap. A page that changes keys it already holds, under the same
+    names, never meets it however long a write is out. A page that makes newly named keys while a write is out is taken
+    until that many keys are held; then each new name is refused `too-fast` by its own number until the hold drains, while
+    a save or a removal onto a held key is still taken and everything held still lands. The heaviest page the helper
+    allows (each flush removes its 1 000 keys and sets 1 000 new names) meets it within a few flushes of one slow write:
+    the second review's simulations put the first refusal 2.5 s into a write of 2 s or more and 3.5 s into one of 0.6 to
+    1 s, never for a write of half a second or less, and it stays refused while it rotates faster than the hold drains.
+    Any fixed bound refuses such a page at some moment; a larger figure only moves the moment and lets a misbehaving page
+    hold more, so the figure stays (the coordinator's ruling on the second review);
   - content bytes (each held entry's key and, for a set, its value's JSON text, in UTF-8), at most `MEMORY_HOLD_MAX_BYTES
-    = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB): one flush is at most two page limits (the removals' keys and the sets), and
-    the hold is two flushes;
+    = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB), four page limits. It has the same edge: a removal of a newly named key keeps
+    its key's bytes in the hold;
   - save-number bytes (each held save number counted as the bytes of its decimal text), at most
-    `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as the content bound and kept apart, so two whole flushes of content
-    still fit to the byte. The reason for the third: a page posting on the port itself can save one held key again at the
-    rate the worker admits while the write stalls; its entry and its content stay flat, and only the numbers it piles up
-    (each answered when the key settles) say how much the hold stands for. Counting the numbers against the entries bound
-    was refused (the coordinator's ruling of 2026-12-06): a page inside its limits that changes 1 000 keys a flush, with a
-    write slow for a few ticks, would meet `too-fast`.
+    `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as the content bound and kept apart. The reason for the third: a page
+    posting on the port itself can save one held key again at the rate the worker admits while the write stalls; its
+    entry and its content stay flat, and only the numbers it piles up (each answered when the key settles) say how much
+    the hold stands for. Counting the numbers against the entries bound was refused (the coordinator's ruling of
+    2026-12-06): a page that changes the same 1 000 keys a flush, with a write slow for a few ticks, would meet
+    `too-fast`. Its horizon: with 1 000 keys changed a flush and the write unanswered throughout, the first `too-fast`
+    comes at flush 151 to 194, 75 to 97 s in. A number is weighed by its digits, so repeated one-digit numbers hold about
+    1.05 million list cells at the bound (the second review measured about 39 MB and 57 to 78 ms).
+  None of the three figures is derived from what one flush can send: the helper can post more than the batch cap in one
+  flush (a removal of a key the visit does not hold, and names made and removed inside one flush), which the coordinator
+  tickets on the helper's side.
   The verdict is the wire's `holdVerdict`, pure, over the three tallies: a save onto a held key replaces its value and adds
   its number, taken when its content and its number fit; a save onto a new key also needs its entry to fit; a refused save
   changes no tally and is answered `too-fast` by its own number, the saves already held untouched and still landing, and a
@@ -1849,4 +1861,6 @@ D-9466.
   same however many numbers are held: the owner keeps one map and sets one entry a save, an entry's numbers are a list that
   shares its tail, and the tallies run (each entry carries its own counts), so nothing is copied or walked per save; a
   settle is one message to the worker, which tells each number on its own thread. The port owner acts on the verdict and
-  decides nothing; the bar hears `too-fast` once a mount, as it hears the worker's own.
+  decides nothing; the bar hears `too-fast` once a mount, whichever side refuses first. The revision map the console keeps
+  of each key it has seen forgets a key when its removal lands, so it holds no more than the keys the server keeps for the
+  page (at most a page's 1 000), and it is copied once a settle.
