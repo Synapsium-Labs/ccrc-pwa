@@ -154,6 +154,10 @@ function plantStubBin(home: string): string {
     '    */agent) mkdir -p dist/agent/src; echo "// fixture agent build" > dist/agent/src/index.js ;;',
     '  esac',
     'fi',
+    // The bundle path's PWA build: vite alone, through npm exec (no typecheck), lands the same index.html.
+    'if [ "$1" = "exec" ] && [ "${PWD##*/}" = pwa ] && case " $* " in *" vite build "*) true ;; *) false ;; esac; then',
+    '  mkdir -p ../server/dist-pwa; echo "<!doctype html>" > ../server/dist-pwa/index.html',
+    'fi',
     'exit 0',
   ].join('\n'), { mode: 0o755 });
   for (const name of ['curl', 'gh']) {
@@ -638,6 +642,35 @@ describe('build-release.sh: MANIFEST covers the symlinks', () => {
     expect(existsSync(join(dest, 'MANIFEST.links'))).toBe(false);
     const names = walkFiles(dest).filter((f) => f !== 'MANIFEST').sort();
     expect(readFileSync(join(dest, 'MANIFEST'), 'utf8')).toBe(names.map((n) => `${sha256(join(dest, n))}  ${n}\n`).join(''));
+  });
+});
+
+// The PWA's typecheck runs once per release, in the platform-free build (bundles-fix-1). pwa's `npm run build` is
+// `tsc --noEmit && vite build`, and its typecheck alone ran the macOS bundle leg out of heap; the release workflow's
+// build job runs the full `npm run build` on the same commit and gates every bundle leg, so a bundle builds vite alone.
+describe('build-release.sh: the PWA typecheck runs in the platform-free build, never in a bundle', () => {
+  const npmLines = (home: string, root: string, pkg: string): string[] => readFileSync(join(home, 'npm-argv'), 'utf8')
+    .split('\n').filter((l) => l.startsWith(`${join(root, pkg)} `)).map((l) => l.slice(join(root, pkg).length + 1));
+
+  it('a bundle builds the PWA with vite alone: no npm run build in pwa, server and agent still build in full', () => {
+    const b = bundleBuild('bundle-pwa-vite-');
+    expect(b.r.code, b.r.stderr).toBe(0);
+    const pwa = npmLines(b.home, b.root, 'pwa');
+    expect(pwa, 'the bundle path ran pwa\'s npm run build, whose tsc --noEmit is the typecheck').not.toContain('run build');
+    expect(pwa.some((l) => /\btsc\b/.test(l)), 'the bundle path ran a typecheck in pwa').toBe(false);
+    expect(pwa).toContain('exec --no -- vite build');
+    expect(npmLines(b.home, b.root, 'server')).toContain('run build');
+    expect(npmLines(b.home, b.root, 'agent')).toContain('run build');
+  });
+
+  it('the platform-free tarball still runs pwa\'s full npm run build, typecheck included, and no vite-only build', () => {
+    const home = mkTmp('plain-pwa-build-');
+    const root = fixtureRepo(home);
+    const r = runRelease(root, home, ['--out', join(home, 'out')]);
+    expect(r.code, r.stderr).toBe(0);
+    const pwa = npmLines(home, root, 'pwa');
+    expect(pwa).toContain('run build');
+    expect(pwa.some((l) => /\bvite\b/.test(l)), 'the tarball path built the PWA without its typecheck').toBe(false);
   });
 });
 
