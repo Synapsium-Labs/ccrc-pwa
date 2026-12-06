@@ -18495,12 +18495,12 @@ _inst_sizing() {
   fi
   mkdir -p "$HOME/.ccrc" 2>/dev/null || :
   "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
-  if [ "$rc" -eq 0 ]; then
+  if [ "$rc" -eq 0 ] && [ -f "$dest" ]; then
     echo "install: sizing: $why $dest from this machine"
     return 0
   fi
   local reason="exit $rc"
-  [ "$rc" -ne 3 ] || reason="exit 3: the machine could not be measured"
+  case "$rc" in 0) reason="the op exited 0 and wrote nothing";; 3) reason="exit 3: the machine could not be measured";; esac
   echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had" >&2
   INST_DEGRADED+=(sizing)
   return 0

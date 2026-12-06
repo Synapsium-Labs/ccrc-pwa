@@ -809,6 +809,33 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);
   });
 
+  // A release box's `~/ccrc` is a symlink, and `ccrc` there runs with a LOGICAL `CCRC_HERE`. The op's entry guard once
+  // compared `import.meta.url` (the real path) with the path as typed, so it ran nothing and exited 0. The link below
+  // is never realpathed: the suite's temp helpers realpath fixture dirs, which is why no case saw it.
+  itInstalls(1)('a fresh install through a symlinked tree writes sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-symlink-');
+    const link = join(home, 'tree-link');
+    symlinkSync(treeRoot(home), link);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const r = runInstall(home, ['install'], {}, { from: ccrcIn(link) });
+    expect(r.code, r.stderr).toBe(0);
+    expect(read(dotCcrc(home, 'sized.env')).split('\n')[0]).toMatch(HEADER);
+    expect(r.stdout).toMatch(/^install: sizing: written .*sized\.env from this machine$/m);
+  });
+
+  itInstalls(1)('an op that exits 0 and writes nothing degrades the step and prints no written line', () => {
+    const home = freshBox('ccrc-install-sizing-silent-op-');
+    const stub = join(home, 'silent-node');
+    writeFileSync(stub, '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    const r = runInstall(home, ['install'], { CCRC_NODE: stub });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(the op exited 0 and wrote nothing\) — this box keeps the limits it had$/m);
+    expect(r.stdout).not.toMatch(/install: sizing: (written|rewritten)/);
+    expect(r.stdout + r.stderr).not.toContain('sizing apply');
+    expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
+  });
+
   it('INST_FRESH is decided once in cmd_install, from the three signs, and never read from the environment', () => {
     const src = read(join(REPO, 'ccd', 'ccrc'));
     expect(src).toMatch(/^INST_FRESH=0$/m);
