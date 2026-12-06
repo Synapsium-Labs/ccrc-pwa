@@ -141,6 +141,10 @@ named case run, the fix restored byte for byte (sha1 checked).
   coord-pause-route, load-flakes-pin, landing-entry-census, coordinator-skill, mail-hardening, the `*-prose` suites,
   topology-clean), and the guards (deviation-refs, anchors, citations, growth-check, ccrc-cli, install-census,
   single-definition) and `ledger-guard`. All green, except as listed in the wave-done.
+- The first fast run, at `1bab6e2029`, was red on two pins of the child deny list that the plan's list did not name:
+  `ccd-spawn-child-settings` (the whole list) and `rebrand-command-names` (each `ccrc` rule's second name). Both now carry
+  the `sizing apply` rows, the way wave 9 added `setup`'s. A search for every test that pins the `rollout` rule finds only
+  these two.
 - Mutants, each red then restored: the twin row in `ccd/install-session-hooks.sh` (four cases), the classifier's verb row,
   the classifier's script row, `_sizing_write`'s device-and-inode test, `_inst_sizing`'s server arm, the 2^63 ceiling, and
   doctor's server SKIP.

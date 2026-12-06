@@ -81,6 +81,7 @@ describe('CHILD_DENY_RULES (spec §6.6)', () => {
       'Bash(ccrc update:*)', 'Bash(overlord update:*)', 'Bash(ccrc rollback:*)', 'Bash(overlord rollback:*)',
       'Bash(ccrc rollout:*)', 'Bash(overlord rollout:*)',
       'Bash(ccrc setup:*)', 'Bash(overlord setup:*)',   // the operator's terminal finish (effortless install wave 9)
+      'Bash(ccrc sizing apply:*)', 'Bash(overlord sizing apply:*)',   // the operator's sizing adopt (effortless install wave 3)
       'Bash(claude install:*)', 'Bash(claude update:*)',
     ]);
   });
