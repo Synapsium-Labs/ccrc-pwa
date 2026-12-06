@@ -1946,6 +1946,9 @@ export const FLEET_BOX_CLASSES: Readonly<Record<string, string>> = {
   // The Overlord W1 pool set B1 (plan Task 8): PASS at every stage, re-measured from both box-token cases' own failing
   // diff: a fresh box's registry holds no `<id>.poolset`, so no fact stands that needs a capability.
   "cap-floor": "PASS",
+  // #4395: PASS at every stage, re-measured from both box-token cases' own failing diff: the first install arms every
+  // cleanup lane, and the second install (the provisioned box's) creates and removes none.
+  "cleanup-lanes": "PASS",
   "cert": "SKIP",
   "codex": "SKIP",
   "config": "PASS",
