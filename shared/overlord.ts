@@ -328,6 +328,8 @@ export const actRow: ActRowLookup = (kind) => (isOverlordActKind(kind) ? OVERLOR
 
 /** The routine effect a stated `none` carries (spec §2.3), read from here by every decider and never spelled twice. */
 export const PICK_OPTION = 'pick-option' satisfies OverlordActKind;
+/** The carrier act a ruling on an entrusted item rides (spec §2.3), read from here by the decider's cell and never spelled twice. */
+export const RULE_ENTRUSTED = 'rule-entrusted' satisfies OverlordActKind;
 
 /** An effect an item raise may state (spec §2.3): an Overlord act kind that is not a carrier. The guard reads the catalogue's
  *  actor and carrier fields; the runtime pin in `dr-stated-none-effect.test.ts` checks the resulting vocabulary. */

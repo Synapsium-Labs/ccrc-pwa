@@ -31,11 +31,13 @@ export interface W2Gathered {
 
 const NO_ENTRY = { kind: 'none' } as const;
 const NOT_AN_ANSWER = { kind: 'not-an-answer' } as const;
+/** W2 passes no entrustment: a `rule-entrusted` act reaches the entrustment cell as `entrustment-ended` (delegated rulings PR 3). */
+const NO_ENTRUSTMENT = { kind: 'none' } as const;
 
 export function mayActW2(act: OverlordActKind, effect: string | null, target: ActTarget, g: W2Gathered, now: number): MayActAnswer {
   return overlordMayAct(act, effect, target, [], {
     caller: g.caller, isolation: g.isolation, command: null, request: g.request, statedEntry: NO_ENTRY, answer: NOT_AN_ANSWER,
-    grantFacts: null, effectCeiling: g.effectCeiling, cell: g.cell, armedLive: 'unmeasured',
+    entrust: NO_ENTRUSTMENT, grantFacts: null, effectCeiling: g.effectCeiling, cell: g.cell, armedLive: 'unmeasured',
     naturalKey: g.naturalKey, generation: g.generation,
   }, now);
 }

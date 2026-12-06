@@ -385,6 +385,16 @@ here in the commit that first uses it.
   over every `LadderReader`, each placed `refuses` or `passes`, so a reader W3 adds does not compile until it is placed, and
   `ENTRUST_REFUSING_READERS` is derived from it. `launch-profile-unmet` is placed `passes`, because the gate's step 6 refuses
   it for every door before any decider. The list is empty today, and the D7 case runs over a synthetic table.
+- **D-9482** (any-standing-latch-refuses-an-entrusted-ruling, Q4). The spec's cell refuses a binding cause at or below
+  `advise` and an unknown latch, and its "Later" item asks how the missed drill (a latch whose cap may sit above `advise`) is
+  refused. `effectiveRung`'s `binding` drops a latch capped above the rung, so the cell reads the standing latches the same
+  ladder read took, and any standing latch refuses a ruling whatever its cap: `entrust-refused:<cause>`, or
+  `entrust-refused:unknown` for a cause this build does not know. The drill row needs no relabel.
+- **D-9483** (the-cell-answers-its-own-arm, Q7). The spec names the cell's refusals (`entrust-refused:<cause>`, the
+  isolation words, `operator-only:<member>`, `revision-stale`) without saying how the decider answers them. `MayActAnswer`
+  gains a fourth arm, `{ kind: 'entrust-refused', reason: EntrustCellReason, evidence }`, with one closed list of heads in
+  L0 (`ENTRUST_CELL_REASON_MAP`). `mayActRank` ranks it 0. Every existing word keeps its meaning, and PR 4 maps the arm
+  straight onto a return reason.
 
 Plan slip, no number: Task 1 said `dr-stated-none-effect.test.ts`'s `ITEM_EFFECTS` pin would stay green unchanged. Its
 excluded list is written by hand, so it names `rule-entrusted` too (claimed and edited, one word).

@@ -1,8 +1,16 @@
 // `overlordMayAct`, the one decider that answers whether an Overlord act may pass (Overlord W2, the act catalogue B; spec
 // §7.1 H24, §7.2 C26, §7.4 C27 and H28, §3.8 C12; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-catalogue.md`
 // §6 and Tasks B2 and B3). Ring L1, context C5: pure, no I/O and no clock (`now` is an argument); it imports L0 and the
-// ceiling step's verdict type only. Its one importer of the decider itself is `overlordMayActW2.ts` (W2's wrapper), held by
-// `server/test/single-definition/overlord-may-act.test.ts`.
+// ceiling step's verdict type only (the entrustment cell's words are L0's, `shared/entrust.ts`). Its one importer of the decider
+// itself is `overlordMayActW2.ts` (W2's wrapper), held by `server/test/single-definition/overlord-may-act.test.ts`.
+//
+// THE ENTRUSTMENT CELL (delegated rulings, spec 2026-12-02 §2.3; plan `docs/superpowers/plans/2026-12-06-dr-vocabulary-cell.md`
+// Task 3). For `rule-entrusted` alone, between step 2 and step 3, five steps run first match and answer in the fourth arm
+// `entrust-refused`, whatever any path would say: the one target (`entrust-target`), the ladder failing closed (`entrust-ladder`),
+// isolation (`entrust-isolation`), C81 and the members (`entrust-subject`) and staging, which this build lacks
+// (`entrust-staging`). A ruling then takes the entrustment as its own cover beside a stated entry, and no request, command or grant
+// (their facts are not read for it). Step 11 skips `askOrAct` for it (the operator priced the ask when they tapped); step 10's
+// evidence floor still runs. Every fact of the cell is read in the positive form, so what is unread answers `unmeasured`.
 //
 // FIRST MATCH WITHIN A PATH, THE BEST PATH ACROSS COVERS (slug `the-best-cover-answers`). Steps 1 to 3 are common: what the
 // act may carry, the effect's ceiling, and which covers cover every member of the effective class. Each cover that covers is a
@@ -27,11 +35,16 @@
 // (the target, the key, the generation) are held to their types too. `facts` itself is the bag, not a fact: the wrapper builds
 // it field by field. Every read is written through `said`, which renders a value and never throws where the decider answers.
 import {
-  CLASS_COVERS, COVER_KINDS, MAY_ACT_WORDS, RUNG_CELL_WORDS, actRow, effectiveClasses, isRungCellWord,
+  CLASS_COVERS, COVER_KINDS, MAY_ACT_WORDS, OVERLORD_CLASSES, RULE_ENTRUSTED, RUNG_CELL_WORDS, actRow, effectiveClasses, isRungCellWord,
   type ActAuthority, type ActRowLookup, type AllowMode, type ClassMember, type CoverKind, type MayActAllowWord, type MayActWord,
-  type OverlordActKind, type OverlordActRow, type RungCellWord,
+  type OverlordActKind, type OverlordActRow, type OverlordClass, type RungCellWord,
 } from '../../../shared/overlord.js';
 import { CALLER_STRENGTHS, strengthAtLeast, type CallerStrength } from '../../../shared/overlord-identity.js';
+import {
+  ENTRUST_CELL_HEADS, ENTRUST_EXEMPT_CAUSES, ENTRUST_REFUSING_READERS, ENTRUST_RULING_STATES, ENTRUST_STAGING_ABSENT, ENTRUST_UNKNOWN_CAUSE,
+  isEntrustState, type EntrustCellHead, type EntrustCellReason,
+} from '../../../shared/entrust.js';
+import { isRung, rungRank, type Binding, type ReadByEntry, type Rung } from '../../../shared/overlord-ladder.js';
 import { ISOLATION_WORDS, type IsolationRead, type IsolationWord } from '../../../shared/isolation.js';
 import type { CeilingVerdict } from './overlordActCeiling.js';
 
@@ -99,6 +112,34 @@ const CEILING_NOT_ASKED = 'not-asked';
 /** The one may-carry word that is not a list of effects (`OverlordActRow['mayCarry']`, `shared/overlord.ts`). */
 const QUESTION_EFFECT: Extract<OverlordActRow['mayCarry'], string> = 'question-effect';
 
+/** A row an entrustment names, or an answer names: its kind, id and revision (an ask's revision is its askKey). */
+export interface EntrustRowRef { readonly kind: 'item' | 'ask'; readonly id: number; readonly revision: number | string }
+/** The ladder read the cell takes: `effectiveRung`'s answer, by its L0 parts. */
+export interface EntrustLadderRead {
+  readonly rung: Rung; readonly operatorRung: Rung; readonly binding: readonly Binding[]; readonly readBy: readonly ReadByEntry[];
+}
+/** A standing latch row the same read took, with whether this build knows its cause as a latch (`latchKnown`). */
+export interface EntrustLatch { readonly cause: string; readonly cap: Rung; readonly known: boolean }
+/** What a ruling's effect is, as to a goals version (C81): the subject the cell's derivation reads. */
+const GOALS_SUBJECT_MAP = {
+  'not-goals': 'the effect is about no goals version',
+  'keeps-the-definition-of-done': 'the effect is about a goals version and keeps its definition of done and its pin',
+  'changes-the-definition-of-done-or-pin': 'the effect changes a goals version\'s definition of done or its pin (C81: change-goal)',
+  unmeasured: 'the subject could not be read',
+} as const;
+type GoalsSubject = keyof typeof GOALS_SUBJECT_MAP;
+/** The subject word the cell refuses (C81), and the member it names. `change-goal` is a row of the design, not of the catalogue. */
+const CHANGES_GOALS: GoalsSubject = 'changes-the-definition-of-done-or-pin';
+const CHANGE_GOAL = 'change-goal';
+/** The entrustment fact (`rule-entrusted` reads it; every other act ignores it): none open, or the one the lane handed over. */
+export type EntrustFacts = { readonly kind: 'none' } | {
+  readonly kind: 'open'; readonly id: number; readonly state: string;
+  readonly row: EntrustRowRef | 'unmeasured'; readonly answerRow: EntrustRowRef | 'unmeasured';
+  readonly statedMembers: readonly OverlordClass[] | 'unmeasured'; readonly addedMembers: readonly OverlordClass[] | 'unmeasured';
+  readonly ladder: EntrustLadderRead | 'unmeasured'; readonly latches: readonly EntrustLatch[] | 'unmeasured';
+  readonly goalsSubject: GoalsSubject;
+};
+
 /** Everything the door gathered before its transaction (H24: the decider makes no call). */
 export interface MayActFacts {
   readonly caller: CallerStrength;
@@ -124,6 +165,8 @@ export interface MayActFacts {
   readonly cell: Exclude<RungCellWord, 'refuse'>;
   /** Whether an `armed` kind is live (W3's arming), read only under `armed`. */
   readonly armedLive: boolean | 'unmeasured';
+  /** The entrustment a ruling rests on; `{ kind: 'none' }` for every act that is not one (the cell reads it for `rule-entrusted` alone). */
+  readonly entrust: EntrustFacts;
   /** The act's natural key and the gate's live generation (F5). */
   readonly naturalKey: string;
   readonly generation: number;
@@ -131,7 +174,10 @@ export interface MayActFacts {
 
 /** The decider's steps, in its order (§6), each the step an answer's evidence names. */
 const MAY_ACT_STEP_MAP = {
-  'may-carry': 1, 'effect-ceiling': 2, covers: 3, identity: 4, isolation: 5, cell: 6, arming: 7, command: 8, 'not-an-answer': 9,
+  'may-carry': 1, 'effect-ceiling': 2,
+  // The entrustment cell runs between steps 2 and 3, for `rule-entrusted` alone (first match; its answer is the fourth arm).
+  'entrust-target': 2.1, 'entrust-ladder': 2.2, 'entrust-isolation': 2.3, 'entrust-subject': 2.4, 'entrust-staging': 2.5,
+  covers: 3, identity: 4, isolation: 5, cell: 6, arming: 7, command: 8, 'not-an-answer': 9,
   evidence: 10, 'ask-or-act': 11, 'by-cover': 12, 'blind-check': 13, staging: 14, 'by-grant': 15,
 } as const;
 export type MayActStep = keyof typeof MAY_ACT_STEP_MAP;
@@ -146,7 +192,10 @@ export const isMayActKebab = (word: string): boolean =>
   || isRungCellWord(word) || (ISOLATION_WORDS as readonly string[]).includes(word)
   || Object.hasOwn(MAY_ACT_STEP_MAP, word) || Object.hasOwn(GRANT_CONDITION_KIND_MAP, word)
   || Object.hasOwn(ANSWER_EVIDENCE_MAP, word) || Object.hasOwn(BLIND_CHECK_MAP, word)
-  || word === CEILING_NOT_ASKED || word === QUESTION_EFFECT;
+  || word === CEILING_NOT_ASKED || word === QUESTION_EFFECT
+  // The entrustment cell's words (spec §2.3): its refusals' heads and causes from `shared/entrust.ts`, the goals subjects, C81's member.
+  || (ENTRUST_CELL_HEADS as readonly string[]).includes(word) || word === ENTRUST_STAGING_ABSENT || word === ENTRUST_UNKNOWN_CAUSE
+  || Object.hasOwn(GOALS_SUBJECT_MAP, word) || word === CHANGE_GOAL;
 
 /** A path the decider ran: class none, or the cover it rests on. */
 export type MayActPath = { readonly cover: 'none' } | { readonly cover: Exclude<CoverKind, 'grant'>; readonly id: number }
@@ -170,7 +219,9 @@ export type CeilingRefusal = Exclude<CeilingVerdict, { readonly pass: true }>;
 export type MayActAnswer =
   | { readonly kind: 'allowed'; readonly allow: MayActAllow; readonly evidence: MayActEvidence }
   | { readonly kind: 'refused'; readonly word: MayActRefusal; readonly evidence: MayActEvidence }
-  | { readonly kind: 'ceiling'; readonly verdict: CeilingRefusal; readonly evidence: MayActEvidence };
+  | { readonly kind: 'ceiling'; readonly verdict: CeilingRefusal; readonly evidence: MayActEvidence }
+  // The entrustment cell's own refusal (plan Q7, D-9483): one reason of L0's, with the cause or member it names. Never an allow.
+  | { readonly kind: 'entrust-refused'; readonly reason: EntrustCellReason; readonly evidence: MayActEvidence };
 
 // ---------------------------------------------------------------------------------------------------------- the allow
 
@@ -400,6 +451,17 @@ function coverVerdicts(act: string, effect: string | null, members: readonly Cla
     out.push({ path: { cover: 'stated-entry', id: e.id },
       verdict: barred !== null ? { kind: 'no', why: barred } : holds ? numbered(e.id, 'the stated entry') : { kind: 'no', why: said`entry ${e.id} does not hold` } });
   }
+  // The entrustment (delegated rulings spec §2.3, D-9480): a ruling takes it as its own cover beside a stated entry, and no
+  // request, command or grant, whose facts are not read at all for this act; no other act kind is ever offered it. The cell has
+  // already held the entrustment to its type, so a ruling's id here is a number.
+  const opened: unknown = facts.entrust;
+  const entrustedId: unknown = isObj(opened) && (opened as { readonly kind: unknown }).kind === 'open' ? (opened as { readonly id: unknown }).id : undefined;
+  if (act === RULE_ENTRUSTED && entrustedId !== undefined) {
+    const barred = allowedForEvery('entrusted', members, rowOf);
+    out.push({ path: { cover: 'entrusted', id: entrustedId as number },
+      verdict: barred !== null ? { kind: 'no', why: barred } : numbered(entrustedId, 'the entrustment') });
+  }
+  if (act === RULE_ENTRUSTED) return out;
   // @anchor may-act-read-request
   const r = facts.request;
   if (!isObj(r) || (r.kind !== 'bound' && (r.kind as unknown) !== 'none')) unreadOut.push(said`the request, ${isObj(r) ? r.kind : r}`);
@@ -438,7 +500,8 @@ type PathAnswer =
 
 /** The answers from least to most permissive (Table 11.7b): every refusal, `defer`, `staged`, then the two allows; and the
  *  modes `shadow` and `proposal` below `act` and `live`. */
-export function mayActRank(a: { readonly kind: 'allowed'; readonly word: MayActAllowWord; readonly mode: AllowMode } | { readonly kind: 'refused' | 'ceiling'; readonly word?: string }): number {
+export function mayActRank(a: { readonly kind: 'allowed'; readonly word: MayActAllowWord; readonly mode: AllowMode }
+  | { readonly kind: 'refused' | 'ceiling' | 'entrust-refused'; readonly word?: string }): number {
   if (a.kind !== 'allowed') return a.word === 'defer' ? 1 : 0;
   const word = a.word === 'staged' ? 2 : 3;
   const mode = a.mode === 'shadow' || a.mode === 'proposal' ? 0 : 1;
@@ -447,7 +510,7 @@ export function mayActRank(a: { readonly kind: 'allowed'; readonly word: MayActA
 
 /** Steps 4 to 16 over one path, first match (§6, with the arming read at step 7: slug `the-arming-is-read-before-the-blind-check`). */
 function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow | null, members: readonly ClassMember[],
-  grant: GrantFact | null, facts: MayActFacts): PathAnswer {
+  grant: GrantFact | null, facts: MayActFacts, skipAskOrAct: boolean): PathAnswer {
   const no = (word: MayActRefusal, step: MayActStep, read: string): PathAnswer => ({ kind: 'refused', word, evidence: ev(step, path, read) });
   const onGrant = path.cover === 'grant';
   const onCommand = path.cover === 'command';
@@ -517,8 +580,8 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
     if (a.evidence === 'unmeasured') return no('unmeasured', 'evidence', 'the evidence verdict is unmeasured');
     if (a.evidence !== 'enough') return no('evidence-too-weak', 'evidence', said`the evidence is ${a.evidence}`);
   }
-  // 11. askOrAct, for an answer.
-  if (row.answer && a.kind === 'answer') {
+  // 11. askOrAct, for an answer, except a ruling on an entrusted item: the operator priced the ask when they tapped (spec §2.3).
+  if (row.answer && a.kind === 'answer' && !skipAskOrAct) {
     // @anchor may-act-read-ask-or-act
     if (a.askOrAct === 'unmeasured') return no('unmeasured', 'ask-or-act', 'askOrAct is unmeasured');
     if (a.askOrAct !== 'act') return no('ask-is-cheaper', 'ask-or-act', said`askOrAct says ${a.askOrAct}`);
@@ -526,6 +589,7 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   // 12. By class none, an entry or a request: allow.
   if (path.cover === 'none') return mint('allow', 'by-cover', { kind: 'none', id: null }, 'class none');
   if (path.cover === 'stated-entry') return mint('allow', 'by-cover', { kind: 'entry', id: path.id }, said`entry ${path.id} covers every member`);
+  if (path.cover === 'entrusted') return mint('allow', 'by-cover', { kind: 'entrusted', id: path.id }, said`entrustment ${path.id} covers every member`);
   if (path.cover === 'operator-request') return mint('allow', 'by-cover', { kind: 'request', id: path.id }, said`request ${path.id} covers every member`);
   // 13. The blind check, by grant, read in the positive form (review 4213 F1): only a passing word goes on; every other value,
   //     `not-clear`, `shadow` or one this build does not know, defers.
@@ -542,11 +606,107 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   return mint('allow-by-grant', 'by-grant', authority, said`grant ${path.id} covers every member`);
 }
 
+// ------------------------------------------------------------------------------------------------- the entrustment cell
+
+const fieldOf = (o: object, k: string): unknown => (o as Readonly<Record<string, unknown>>)[k];
+/** A row the cell can read: a known kind, a number id, and a revision that is a number or text. */
+const isRowRef = (v: unknown): v is EntrustRowRef => isObj(v) && (fieldOf(v, 'kind') === 'item' || fieldOf(v, 'kind') === 'ask')
+  && typeof fieldOf(v, 'id') === 'number' && (typeof fieldOf(v, 'revision') === 'number' || typeof fieldOf(v, 'revision') === 'string');
+/** A latch the cell can read: its cause is text. Its cap is not read, because any standing latch refuses whatever its cap (Q4). */
+const isLatchRead = (v: unknown): v is EntrustLatch => isObj(v) && typeof fieldOf(v, 'cause') === 'string';
+/** A binding the cell can read: its cause is text and its cap one of the rungs. */
+const isBindingRead = (v: unknown): v is Binding => isObj(v) && typeof fieldOf(v, 'cause') === 'string' && isRung(fieldOf(v, 'cap'));
+/** A read-by entry the cell can read: its cause and its reader are text. */
+const isReadByRead = (v: unknown): v is ReadByEntry => isObj(v) && typeof fieldOf(v, 'cause') === 'string' && typeof fieldOf(v, 'reader') === 'string';
+/** A list of class words: an array whose every element is one of the classes' list. */
+const isClassList = (v: unknown): v is readonly OverlordClass[] => Array.isArray(v) && v.every((c) => (OVERLORD_CLASSES as readonly unknown[]).includes(c));
+/** The binding cause an entrusted ruling is not refused for: the isolation step answers it in its own word (Q4). */
+const isExempt = (cause: string): boolean => (ENTRUST_EXEMPT_CAUSES as readonly string[]).includes(cause);
+/** A cause as the cell names it: the ladder's own key, or `unknown` for one this build does not know as what it stands as. */
+const causeNamed = (cause: string, known: boolean): string => (known ? cause : ENTRUST_UNKNOWN_CAUSE);
+const stop = (step: MayActStep, head: EntrustCellHead, param: string | null, read: string): MayActAnswer =>
+  ({ kind: 'entrust-refused', reason: { head, param }, evidence: ev(step, null, read) });
+
+/** The entrustment cell (spec §2.3), for a `rule-entrusted` act: first match, `null` when the ruling goes on to the covers.
+ *  `memberWords` are the carried effect's own class members. `refusing` is the readers whose read-by conditions refuse. */
+function entrustCell(memberWords: readonly OverlordClass[], facts: MayActFacts, refusing: readonly string[]): MayActAnswer | null {
+  // 1. The one target: the entrustment's row, at its revision, while it is handed, or staged at the commit re-check.
+  const en: unknown = facts.entrust;
+  if (!isObj(en)) return stop('entrust-target', 'unmeasured', null, said`the entrustment fact, ${en}, is not a record`);
+  const kind: unknown = fieldOf(en, 'kind');
+  if (kind === 'none') return stop('entrust-target', 'entrustment-ended', null, 'no entrustment is open on this row');
+  if (kind !== 'open') return stop('entrust-target', 'unmeasured', null, said`the entrustment fact is of an unknown kind, ${kind}`);
+  const open = en as Extract<EntrustFacts, { readonly kind: 'open' }>;
+  const state: unknown = open.state;
+  if (!isEntrustState(state)) return stop('entrust-target', 'unmeasured', null, said`the entrustment's state, ${state}, is not one this build knows`);
+  if (!ENTRUST_RULING_STATES.includes(state)) return stop('entrust-target', 'entrustment-ended', null, said`the entrustment is ${state}, and only a handed or staged one rules`);
+  if (!isRowRef(open.row) || !isRowRef(open.answerRow) || typeof open.id !== 'number') {
+    return stop('entrust-target', 'unmeasured', null, 'the entrustment, its row or the row the answer names was not read');
+  }
+  const row = open.row;
+  const answered = open.answerRow;
+  if (row.kind !== answered.kind || row.id !== answered.id) return stop('entrust-target', 'not-the-entrusted-row', null, said`the answer names ${answered.kind} ${answered.id}, not ${row.kind} ${row.id}`);
+  if (row.revision !== answered.revision) return stop('entrust-target', 'revision-stale', null, said`the answer names revision ${answered.revision}, and the entrustment ${row.revision}`);
+  // 2. The ladder, failing closed: an unread ladder or latch list is unmeasured; then any standing latch, any binding cause at or
+  //    below advise and any read-by condition whose reader is placed refusing. Causes are read from the ladder's answer. A standing
+  //    latch refuses whatever its cap (Q4, D-9482): `effectiveRung`'s binding drops a latch capped above the rung.
+  const ladder: unknown = open.ladder;
+  const latchList: unknown = open.latches;
+  const bindingList: unknown = isObj(ladder) ? fieldOf(ladder, 'binding') : undefined;
+  const readByList: unknown = isObj(ladder) ? fieldOf(ladder, 'readBy') : undefined;
+  if (!Array.isArray(latchList) || !latchList.every(isLatchRead) || !Array.isArray(bindingList) || !bindingList.every(isBindingRead)
+    || !Array.isArray(readByList) || !readByList.every(isReadByRead)) {
+    return stop('entrust-ladder', 'unmeasured', null, 'the ladder read or its standing latches were not read, or are not of their types');
+  }
+  const latches = latchList as readonly EntrustLatch[];
+  const binding = bindingList as readonly Binding[];
+  const readBy = readByList as readonly ReadByEntry[];
+  const standing = latches[0];
+  if (standing !== undefined) return stop('entrust-ladder', 'entrust-refused', causeNamed(standing.cause, standing.known === true), said`a latch stands: ${standing.cause}`);
+  const low = binding.find((b) => rungRank(b.cap) <= rungRank('advise') && !isExempt(b.cause));
+  if (low !== undefined) return stop('entrust-ladder', 'entrust-refused', causeNamed(low.cause, low.known === true), said`the ladder binds ${low.cause} at ${low.cap}`);
+  const held = readBy.find((x) => refusing.includes(x.reader));
+  if (held !== undefined) return stop('entrust-ladder', 'entrust-refused', held.cause, said`${held.cause} is read by ${held.reader}`);
+  // 3. Isolation, on every path: a measured separate user or host with no shared-user cause standing. A ruling on an item whose
+  //    members are none or only O5 is then marked to stage (Q4); any other is refused with the read's own word, never with the cause.
+  const iso: unknown = facts.isolation;
+  const word: unknown = isObj(iso) && fieldOf(iso, 'kind') === 'measured' ? fieldOf(iso, 'word') : undefined;
+  const separate = ISOLATED_WORDS.includes(word as IsolationWord);
+  const sharedHere = binding.some((b) => isExempt(b.cause));
+  let toStage = false;
+  if (!separate || sharedHere) {
+    if (row.kind === 'item' && memberWords.every((w) => w === 'O5')) toStage = true;
+    else return stop('entrust-isolation', word === 'shared-user' ? 'server-not-isolated' : 'unmeasured', null, said`the server is not shown isolated: ${word}`);
+  }
+  // 4. C81, then the stated and added members: only what the effect's own members already hold.
+  const subject: unknown = open.goalsSubject;
+  if (subject === CHANGES_GOALS) return stop('entrust-subject', 'operator-only', CHANGE_GOAL, "the effect changes a goals version's definition of done or its pin");
+  if (typeof subject !== 'string' || !Object.hasOwn(GOALS_SUBJECT_MAP, subject) || subject === 'unmeasured') {
+    return stop('entrust-subject', 'unmeasured', null, said`the goals subject, ${subject}, was not read`);
+  }
+  const stated: unknown = open.statedMembers;
+  const added: unknown = open.addedMembers;
+  if (!isClassList(stated) || !isClassList(added)) return stop('entrust-subject', 'unmeasured', null, 'the stated or the added members were not read');
+  if (stated.includes('unknown') || added.includes('unknown')) return stop('entrust-subject', 'unmeasured', null, 'a stated or added member is a class this build does not know');
+  const strayStated = stated.find((c) => !memberWords.includes(c));
+  const strayAdded = added.find((c) => !memberWords.includes(c));
+  const stray = strayStated ?? strayAdded;
+  if (stray !== undefined) return stop('entrust-subject', 'operator-only', stray, said`${stray} is outside the effect's own members`);
+  if (row.kind === 'ask' && memberWords.includes('O3')) return stop('entrust-subject', 'operator-only', 'O3', 'an ask is never answered for an O3 member');
+  // 5. Staging, which this build lacks: every O3 ruling, and every ruling step 3 marked, is refused until it is built. At the commit
+  //    re-check, state `staged`, nothing is staged again.
+  if (state !== 'staged' && (memberWords.includes('O3') || toStage)) {
+    return stop('entrust-staging', 'entrust-refused', ENTRUST_STAGING_ABSENT, 'the ruling would be staged, and staging is not built');
+  }
+  return null;
+}
+
 // --------------------------------------------------------------------------------------------------------- the decider
 
-/** H24's decider (§6), with a trailing row lookup so a test can run it over synthetic rows (F11). */
+/** H24's decider (§6), with a trailing row lookup so a test can run it over synthetic rows (F11), and the readers the entrustment
+ *  cell refuses on (a test places a synthetic one; production passes none, so L0's list stands). */
 export function overlordMayAct(act: OverlordActKind, effect: string | null, target: ActTarget, grants: readonly GrantFact[],
-  facts: MayActFacts, now: number, lookup: ActRowLookup = actRow): MayActAnswer {
+  facts: MayActFacts, now: number, lookup: ActRowLookup = actRow, refusing: readonly string[] = ENTRUST_REFUSING_READERS): MayActAnswer {
   // @anchor may-act-read-act-kind
   const row = lookup(act);
   // 1. What it may carry (F1).
@@ -569,6 +729,13 @@ export function overlordMayAct(act: OverlordActKind, effect: string | null, targ
   }
   // 3. The effective class and its covers (F1).
   const members = effectiveClasses(act, effect, lookup);
+  // 2.1 to 2.5. The entrustment cell, for a ruling only, before any cover (spec §2.3): its refusals answer in their own arm. A
+  // ruling reads no grant (Q2): its one cover is the entrustment, so the grants it was given are dropped, malformed or not.
+  if (act === RULE_ENTRUSTED) {
+    grants = [];
+    const cell = entrustCell(members.map((m) => m.member), facts, refusing);
+    if (cell !== null) return cell;
+  }
   const rowOf = (m: ClassMember): OverlordActRow => (m.from === 'act' ? row : effRow!);
   let paths: { readonly path: MayActPath; readonly grant: GrantFact | null }[];
   let unread: string | null = null;
@@ -594,7 +761,7 @@ export function overlordMayAct(act: OverlordActKind, effect: string | null, targ
   // 4 to 16 over each path; the best answers (slug `the-best-cover-answers`).
   let best: PathAnswer | null = null;
   for (const p of paths) {
-    const r = runPath(p.path, row, effRow, members, p.grant, facts);
+    const r = runPath(p.path, row, effRow, members, p.grant, facts, act === RULE_ENTRUSTED);
     if (best === null || mayActRank(r) > mayActRank(best)) best = r;
   }
   const b = best!;
