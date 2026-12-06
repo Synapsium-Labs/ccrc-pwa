@@ -1223,6 +1223,13 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     gitInit(treeRoot(home));   // so the stamp step really writes, and rewrites
     const first = runInstall(home);
     expect(first.code, first.stderr).toBe(0);
+    // #4395: the first install armed every cleanup lane, before the spine. The operator disarms one here; the re-run
+    // below must neither re-create it nor rewrite the others (assertion 7).
+    const reg = join(home, '.cc-sessions');
+    expect(first.stdout).toMatch(/^install: cleanup: first install — armed 16 cleanup lane\(s\);/m);
+    expect(first.stdout).toMatch(/^PASS cleanup-lanes: all 16 cleanup lanes are armed$/m);
+    rmSync(join(reg, 'expire-lane-live'));
+    const armMtime = mtime(join(reg, 'hibernate-live'));
 
     // Every `_inst_atomic` destination, plus the ccrc-owned file written by
     // other means. `build.json` is DELIBERATELY ABSENT from this list: its
@@ -1323,6 +1330,11 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     // 6. And no run left a temp sibling behind, in any directory a step writes
     //    into — including the two drop-in dirs and the escaped one.
     expect(strays(home)).toEqual([]);
+    // 7. #4395: a re-install creates and removes no cleanup lane's arming file, and doctor names the one in shadow.
+    expect(r.stdout).toMatch(/^install: cleanup: unchanged — not a first install/m);
+    expect(existsSync(join(reg, 'expire-lane-live'))).toBe(false);
+    expect(mtime(join(reg, 'hibernate-live'))).toBe(armMtime);
+    expect(r.stdout).toMatch(/^WARN cleanup-lanes: 1 of 16 cleanup lanes are in shadow, .*: ~\/\.cc-sessions\/expire-lane-live$/m);
   });
 
   // Rebrand phase 3 PR B, rule 4 (spec 2026-11-29 §5): a second name that is not ccrc's own link is never replaced.

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { callsIn, parsedFile, sourceOfSymbol, symbolOf } from '../scan/symbols.js';
 import { retirePortReaders } from '../census-w4/retire.js';
 import { RETIRE_STEPS } from '../../src/retire.js';
-import { ALL, HISTORY_MJS, ccrcRoot, codeLines, here, holdersOf, isBashComment, rel, sources, stallCode, stallCodeText } from './helpers.js';
+import { ALL, CLEANUP_SEED, HISTORY_MJS, ccrcRoot, codeLines, here, holdersOf, isBashComment, rel, sources, stallCode, stallCodeText } from './helpers.js';
 
 
 // CHILD RECLAMATION WAVE 9 (spec 2026-09-22 §5.10): the temp-root id predicate and its cap are ONE L0 function and ONE
@@ -59,8 +59,8 @@ describe('child reclamation wave 9: the collector lane’s live switch has no wr
   const NAME = 'collect-lane-live';
   const DEFINER = 'shared/switches.ts'; // its switchboard row since D-5855; collectLane.ts re-exports it
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
     expect(stallCode(path.join(ccrcRoot, DEFINER)), `${DEFINER} reaches a node: module or require — it could write the marker`)
