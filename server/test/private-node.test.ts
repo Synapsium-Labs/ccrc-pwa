@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { bash32Violations } from './bash32Helpers.js';
+import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -296,5 +297,34 @@ describe('bash 3.2 subset', () => {
     const r = run('set -u; _pn_resolve; echo ok', { HOME: mkTmp('ccrc-pn-u-') });
     expect(r.stdout).toContain('ok');
     expect(r.stderr).toBe('');
+  });
+});
+
+describe('no pane inherits the resolved Node (the tmux server starts with neither name)', () => {
+  // A pane's ccd resolves afresh, so the value `_pn_resolve` exported into this process must not ride the server's
+  // environment into every pane. The stand-ins record the environment the server would have been started with.
+  const startedWith = (h: CcdHarness, viaScope: boolean): string => {
+    h.sh(`export CCRC_NODE=/stale/node CCRC_NODE_PATH_PREFIX=/stale/bin
+      tmux() { case "\${1:-}" in list-sessions) [[ -e "$HOME/server-up" ]] ;; new-session) env > "$HOME/server.env"; : > "$HOME/server-up" ;; esac; }
+      ${viaScope ? 'systemd-run() { printf "%s\\n" "$*" >> "$HOME/scope-calls"; while [[ "${1:-}" == --* ]]; do shift; done; "$@"; }' : 'true'}
+      _tmux_new_session -d -s demo true`);
+    return readFileSync(path.join(h.home, 'server.env'), 'utf8');
+  };
+  it('a server created bare is started with neither CCRC_NODE nor CCRC_NODE_PATH_PREFIX', () => {
+    const h = makeCcdHarness('ccrc-pn-tmux-');
+    try {
+      const env = startedWith(h, false);
+      expect(env).not.toMatch(/^CCRC_NODE=/m);
+      expect(env).not.toMatch(/^CCRC_NODE_PATH_PREFIX=/m);
+    } finally { h.cleanup(); }
+  });
+  it('a server created inside its systemd scope is started with neither', () => {
+    const h = makeCcdHarness('ccrc-pn-tmux-scope-');
+    try {
+      const env = startedWith(h, true);
+      expect(existsSync(path.join(h.home, 'scope-calls')), 'the scope stand-in ran').toBe(true);
+      expect(env).not.toMatch(/^CCRC_NODE=/m);
+      expect(env).not.toMatch(/^CCRC_NODE_PATH_PREFIX=/m);
+    } finally { h.cleanup(); }
   });
 });

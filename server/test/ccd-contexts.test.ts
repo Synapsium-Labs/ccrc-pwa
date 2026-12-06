@@ -188,6 +188,12 @@ describe('ccd cross-context references: the ratchet (D-6054)', () => {
       // context's remedy beside its `die`, so they are kernel helpers as `die` is.
       '_plat_timeout', '_plat_timeout_capability', '_plat_timeout_strict', 'die', '_ccd_proved_name', '_ccd_names', '_json_str', '_fmt_eta', '_now_s_to',
       '_now_s', '_file_read_to',
+      // The private Node's library (effortless install wave 5, ccd/lib/private-node.sh): the box's one Node resolver, pin
+      // reader, verified fetch and install steps. A platform helper every context's Node call reads through `CCRC_NODE`,
+      // and `ccd/lib/private-node.sh` is sourced by the installer and the update spine too, so it belongs to no one context.
+      '_pn_platform', '_pn_node_plat', '_pn_pin', '_pn_semver', '_pn_vercmp', '_pn_target', '_pn_sha256', '_pn_fetch',
+      '_pn_tree_node', '_pn_on_disk', '_pn_use', '_pn_resolve', '_pn_floor', '_pn_write_node', '_pn_preflight',
+      '_pn_inst_tree', '_pn_prune', '_pn_verdict',
     ]);
   });
 

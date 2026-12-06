@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
-import { CCD, CCD_LIB, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB, CCD_REDACT, CCD_REDACT_CLI, CCD_DOOR_PROG, canonicalPython3, ghContainedEnv, installedCcdBody, seedAccountsSh } from './ccdWsHelpers.js';
+import { CCD, CCD_LIB, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB, CCD_PRIVATENODE_LIB, CCD_REDACT, CCD_REDACT_CLI, CCD_DOOR_PROG, canonicalPython3, ghContainedEnv, installedCcdBody, seedAccountsSh } from './ccdWsHelpers.js';
 import { itLinux } from './platformFixtures.js';
 import { verifyMarker } from '../../shared/mark.mjs';
 
@@ -46,7 +46,7 @@ const body = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'ccd');
 const stampedTreeBody = (): Buffer =>
   Buffer.from(installedCcdBody(fs.readFileSync(path.join(tree(), 'ccd/ccd'), 'utf8'), fs.readFileSync(path.join(tree(), 'ccd/lib/disk-retention.sh')),
     { redact: fs.readFileSync(path.join(tree(), 'shared/redact.mjs')), cli: fs.readFileSync(path.join(tree(), 'shared/redact-cli.mjs')) },
-    fs.readFileSync(path.join(tree(), 'ccd/lib/train-proof.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/delegation-lease.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/pool-set.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/long-lived.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/door.sh')), fs.readFileSync(path.join(tree(), 'ccd/door-process.mjs')), fs.readFileSync(path.join(tree(), 'ccd/lib/model-aliases.sh'))));
+    fs.readFileSync(path.join(tree(), 'ccd/lib/train-proof.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/delegation-lease.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/pool-set.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/long-lived.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/door.sh')), fs.readFileSync(path.join(tree(), 'ccd/door-process.mjs')), fs.readFileSync(path.join(tree(), 'ccd/lib/model-aliases.sh')), fs.readFileSync(path.join(tree(), 'ccd/lib/private-node.sh'))));
 /** The library the body pins and loads (D-6913), where the publisher puts it: `lib/` beside the body. */
 const lib = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'lib', 'disk-retention.sh');
 /** The second library (D-7463), beside the first. */
@@ -61,6 +61,8 @@ const longlivedLib = (): string => path.join(home, '.local', 'libexec', 'ccrc', 
 const doorLib = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'lib', 'door.sh');
 /** The seventh library (the model-class Anthropic arm), beside the sixth. */
 const aliasesLib = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'lib', 'model-aliases.sh');
+/** The eighth library (the private Node), beside the seventh. */
+const privatenodeLib = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'lib', 'private-node.sh');
 /** The door program (plan question 2), beside the body, not on PATH. */
 const doorProg = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'door-process.mjs');
 const sha = (p: string): string => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
@@ -101,6 +103,7 @@ function plantTree(o: {
   longlived?: (t: string) => string; longlivedPin?: (line: string) => string;
   door?: (t: string) => string; doorPin?: (line: string) => string;
   aliases?: (t: string) => string; aliasesPin?: (line: string) => string;
+  privatenode?: (t: string) => string; privatenodePin?: (line: string) => string;
 } = {}): void {
   const dir = path.join(tree(), 'ccd');
   fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
@@ -124,6 +127,9 @@ function plantTree(o: {
   // The seventh library (the model-class Anthropic arm), `aliases` rewriting it as `door` rewrites the sixth.
   const aliasesText = o.aliases ? o.aliases(fs.readFileSync(CCD_ALIASES_LIB, 'utf8')) : fs.readFileSync(CCD_ALIASES_LIB, 'utf8');
   fs.writeFileSync(path.join(dir, 'lib', 'model-aliases.sh'), aliasesText);
+  // The eighth library (the private Node), `privatenode` rewriting it as `aliases` rewrites the seventh.
+  const privatenodeText = o.privatenode ? o.privatenode(fs.readFileSync(CCD_PRIVATENODE_LIB, 'utf8')) : fs.readFileSync(CCD_PRIVATENODE_LIB, 'utf8');
+  fs.writeFileSync(path.join(dir, 'lib', 'private-node.sh'), privatenodeText);
   // The docs redactor's two files (D-7077), which the installer publishes beside the library and pins in the body.
   fs.mkdirSync(path.join(tree(), 'shared'), { recursive: true });
   fs.copyFileSync(CCD_REDACT, path.join(tree(), 'shared', 'redact.mjs'));
@@ -138,6 +144,7 @@ function plantTree(o: {
   if (o.longlivedPin) bodyText = bodyText.replace(/^__CCD_LIB_LONGLIVED_SHA256=.*$/m, o.longlivedPin);
   if (o.doorPin) bodyText = bodyText.replace(/^__CCD_LIB_DOOR_SHA256=.*$/m, o.doorPin);
   if (o.aliasesPin) bodyText = bodyText.replace(/^__CCD_LIB_ALIASES_SHA256=.*$/m, o.aliasesPin);
+  if (o.privatenodePin) bodyText = bodyText.replace(/^__CCD_LIB_PRIVATENODE_SHA256=.*$/m, o.privatenodePin);
   fs.writeFileSync(path.join(dir, 'ccd'), bodyText, { mode: 0o755 });
   const tpl = fs.readFileSync(path.join(REPO, 'ccd', 'ccd-entry.py'), 'utf8');
   fs.writeFileSync(path.join(dir, 'ccd-entry.py'), o.template ? o.template(tpl) : tpl);
@@ -259,6 +266,10 @@ function assertPair(): void {
   expect(fs.statSync(aliasesLib()).mode & 0o777).toBe(0o644);
   expect(fs.readFileSync(aliasesLib()).equals(fs.readFileSync(path.join(tree(), 'ccd/lib/model-aliases.sh'))), 'the model-aliases library is the tree\'s').toBe(true);
   expect(/^__CCD_LIB_ALIASES_SHA256=([0-9a-f]{64})$/m.exec(fs.readFileSync(body(), 'utf8'))?.[1], 'the published body pins the published model-aliases library').toBe(sha(aliasesLib()));
+  expect(fs.lstatSync(privatenodeLib()).isFile(), 'the private-node library is a regular file, not a link').toBe(true);
+  expect(fs.statSync(privatenodeLib()).mode & 0o777).toBe(0o644);
+  expect(fs.readFileSync(privatenodeLib()).equals(fs.readFileSync(path.join(tree(), 'ccd/lib/private-node.sh'))), 'the private-node library is the tree\'s').toBe(true);
+  expect(/^__CCD_LIB_PRIVATENODE_SHA256=([0-9a-f]{64})$/m.exec(fs.readFileSync(body(), 'utf8'))?.[1], 'the published body pins the published private-node library').toBe(sha(privatenodeLib()));
   const text = fs.readFileSync(entry(), 'utf8');
   expect(text.split('\n')[0]).toBe(`#!${RENDERED} -IS`);
   expect(/^BODY_SHA256 = '([0-9a-f]{64})'$/m.exec(text)?.[1], 'the launcher names the published body').toBe(sha(body()));
@@ -1330,7 +1341,7 @@ describe('the fifth library, lib/long-lived.sh: published, pinned and refused ex
   }
 });
 
-describe('the fifth, sixth and seventh libraries\' staging slots (.4, .5, .6) are swept, and the stage pattern admits exactly slots 1 to 6 (the Overlord W1 ccd arms, the door process, the model-aliases reader)', () => {
+describe('the fifth to eighth libraries\' staging slots (.4, .5, .6, .7) are swept, and the stage pattern admits exactly slots 1 to 7 (the Overlord W1 ccd arms, the door process, the model-aliases reader, the private Node)', () => {
   it('a slot-4 staging file a killed run left in lib/ is swept by the next run', () => {
     plantTree();
     fs.mkdirSync(path.dirname(longlivedLib()), { recursive: true });
@@ -1357,6 +1368,17 @@ describe('the fifth, sixth and seventh libraries\' staging slots (.4, .5, .6) ar
     plantTree();
     fs.mkdirSync(path.dirname(aliasesLib()), { recursive: true });
     const left = path.join(path.dirname(aliasesLib()), '.ccd.ccrc-stage.4242.6');
+    fs.writeFileSync(left, 'left by a killed run\n');
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(fs.existsSync(left), 'the slot file was swept').toBe(false);
+    assertNoLeftovers();
+  }, 60_000);
+
+  it('a slot-7 staging file a killed run left in lib/ is swept by the next run', () => {
+    plantTree();
+    fs.mkdirSync(path.dirname(privatenodeLib()), { recursive: true });
+    const left = path.join(path.dirname(privatenodeLib()), '.ccd.ccrc-stage.4242.7');
     fs.writeFileSync(left, 'left by a killed run\n');
     const r = helper(['install', tree(), home]);
     expect(r.code, r.stderr).toBe(0);
@@ -1508,6 +1530,80 @@ describe('the seventh library, lib/model-aliases.sh: published, pinned and refus
       const r = helper(['install', tree(), home]);
       expect(r.code, r.stderr).toBe(1);
       expect(r.stderr).toContain('ccd/lib/model-aliases.sh must end in exactly one newline and contain no NUL byte');
+      expect([fs.existsSync(path.join(home, '.local', 'libexec')), fs.existsSync(entry())]).toEqual([false, false]);
+    }, 60_000);
+  }
+});
+
+describe('the eighth library, lib/private-node.sh: published, pinned and refused exactly as the seventh (the private Node)', () => {
+  it('a fresh install publishes it after the seventh library and before the body', () => {
+    plantTree();
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    const said = r.stdout.split('\n').filter((l) => / published at /.test(l));
+    const at = (n: string): number => said.findIndex((l) => l.includes(n));
+    expect(at('lib/model-aliases.sh')).toBeGreaterThan(-1);
+    expect(at('lib/private-node.sh'), 'after the seventh library').toBeGreaterThan(at('lib/model-aliases.sh'));
+    expect(at('body published'), 'before the body that pins it').toBeGreaterThan(at('lib/private-node.sh'));
+    assertPair();
+    assertNoLeftovers();
+  }, 60_000);
+
+  it('changed out of band, it is republished alone; mode drift is repaired in place', () => {
+    plantTree();
+    expect(helper(['install', tree(), home]).code).toBe(0);
+    const [e, b, l] = [ident(entry()), ident(body()), ident(lib())];
+    fs.appendFileSync(privatenodeLib(), '\n# edited on the box\n');
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain('library published');
+    expect(r.stdout).not.toContain('body published');
+    expect([ident(entry()), ident(body()), ident(lib())]).toEqual([e, b, l]);
+    assertPair();
+    const before = ident(privatenodeLib());
+    fs.chmodSync(privatenodeLib(), 0o600);
+    const m = helper(['install', tree(), home]);
+    expect(m.code, m.stderr).toBe(0);
+    expect(m.stdout).toMatch(/lib\/private-node\.sh: mode repaired to 644/);
+    expect(ident(privatenodeLib())).toBe(before);
+    assertPair();
+  }, 60_000);
+
+  it('its digest is rendered into the body\'s one pin line before the stamp, and a changed file needs no source edit', () => {
+    plantTree({ privatenode: (l) => `${l}# a library edit\n` });
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    const installed = fs.readFileSync(body(), 'utf8');
+    expect(installed.match(/^__CCD_LIB_PRIVATENODE_SHA256=.*$/gm)).toEqual([`__CCD_LIB_PRIVATENODE_SHA256=${sha(privatenodeLib())}`]);
+    expect(verifyMarker(installed)).toBe('ccrc-unmodified');
+    expect(verifyMarker(installed.replace(/^__CCD_LIB_PRIVATENODE_SHA256=.*$/m, '__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install')), 'the stamp covers the pin').toBe('ccrc-edited');
+    assertPair();
+  }, 60_000);
+
+  for (const [what, privatenodePin] of [
+    ['no private-node pin line at all', (): string => '# no pin'],
+    ['two private-node pin placeholders', (): string => '__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install\n__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install'],
+    ['a literal digest of another file', (): string => `__CCD_LIB_PRIVATENODE_SHA256=${'0'.repeat(64)}`],
+  ] as const) {
+    it(`a body with ${what} is refused before anything is created`, () => {
+      plantTree({ privatenodePin });
+      const r = helper(['install', tree(), home]);
+      expect(r.code, r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/ccd\/lib\/private-node\.sh is not the library .* pins/);
+      expect([fs.existsSync(path.join(home, '.local', 'libexec')), fs.existsSync(entry())]).toEqual([false, false]);
+    }, 60_000);
+  }
+
+  for (const [shape, edit] of [
+    ['no trailing newline', (l: string) => l.replace(/\n+$/, '')],
+    ['two trailing newlines', (l: string) => `${l}\n`],
+    ['a NUL byte', (l: string) => `\0${l}`],
+  ] as const) {
+    it(`a private-node library with ${shape} is refused before anything is created`, () => {
+      plantTree({ privatenode: edit });
+      const r = helper(['install', tree(), home]);
+      expect(r.code, r.stderr).toBe(1);
+      expect(r.stderr).toContain('ccd/lib/private-node.sh must end in exactly one newline and contain no NUL byte');
       expect([fs.existsSync(path.join(home, '.local', 'libexec')), fs.existsSync(entry())]).toEqual([false, false]);
     }, 60_000);
   }
@@ -1728,7 +1824,7 @@ describe('the docs redactor half: published beside the body, pinned, staged in s
       expect(pinOf('__CCD_REDACT_CLI_SHA256'), 'the body pins the published redact-cli.mjs').toBe(sha(shared('redact-cli.mjs')));
       // One `library published` line per file of the half, in its rename order, all before the body.
       const said = r.stdout.split('\n').filter((l) => l.includes('library published at'));
-      expect(said.map((l) => /published at \S*\/libexec\/ccrc\/(\S+) /.exec(l)?.[1])).toEqual(['shared/redact.mjs', 'shared/redact-cli.mjs', 'door-process.mjs', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh']);
+      expect(said.map((l) => /published at \S*\/libexec\/ccrc\/(\S+) /.exec(l)?.[1])).toEqual(['shared/redact.mjs', 'shared/redact-cli.mjs', 'door-process.mjs', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh', 'lib/private-node.sh']);
       expect(r.stdout.indexOf('library published')).toBeLessThan(r.stdout.indexOf('body published'));
       assertPair();
       assertNoLeftovers();
@@ -1774,7 +1870,7 @@ describe('the docs redactor half: published beside the body, pinned, staged in s
     expect(r.code, r.stderr).toBe(2);
     expect(r.stderr).toContain('refused after the library moved');
     expect(r.stderr).toContain('the library was renamed into place');
-    expect(r.stderr).toContain('; of the library half, these were renamed: shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh\n');
+    expect(r.stderr).toContain('; of the library half, these were renamed: shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, lib/private-node.sh\n');
     expect(r.stderr).not.toContain('the body was renamed into place');
     expect(fs.existsSync(body())).toBe(false);
   }, 60_000);

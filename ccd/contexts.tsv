@@ -8,7 +8,7 @@
 # and the cross-context reference count may only shrink. A NEW FUNCTION NEEDS A ROW in the same change.
 # Rows are in definition order, ccd/ccd first and then its libraries in load order, ccd/lib/disk-retention.sh (D-6913)
 # ccd/lib/train-proof.sh (D-7463), ccd/lib/delegation-lease.sh (wave 5), ccd/lib/pool-set.sh (the Overlord's W1),
-# ccd/lib/long-lived.sh (the Overlord's W1 ccd arms), ccd/lib/door.sh (the Overlord's door process) and ccd/lib/model-aliases.sh (the model-class Anthropic arm), which ccd loads at its foot:
+# ccd/lib/long-lived.sh (the Overlord's W1 ccd arms), ccd/lib/door.sh (the Overlord's door process) and ccd/lib/model-aliases.sh (the model-class Anthropic arm) and ccd/lib/private-node.sh (the private Node), which ccd loads at its foot:
 # <function name><TAB><context>.
 _tmx_sock	C10
 _tmx_argv	C10
@@ -1066,3 +1066,21 @@ _route_model_record	C3
 _alias_model_observe	C3
 _alias_observe	C3
 _held_model_env_to	C3
+_pn_platform	K
+_pn_node_plat	K
+_pn_pin	K
+_pn_semver	K
+_pn_vercmp	K
+_pn_target	K
+_pn_sha256	K
+_pn_fetch	K
+_pn_tree_node	K
+_pn_on_disk	K
+_pn_use	K
+_pn_resolve	K
+_pn_floor	K
+_pn_write_node	K
+_pn_preflight	K
+_pn_inst_tree	K
+_pn_prune	K
+_pn_verdict	K
