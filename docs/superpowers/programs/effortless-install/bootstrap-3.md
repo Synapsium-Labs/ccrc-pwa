@@ -1,0 +1,123 @@
+# effortless-install, wave 5 (`bootstrap-3`): the private Node
+
+What the ledger should learn from wave 5 (run 5178). The coordinator folds it into the ledger on its own ledger branch;
+this note edits nothing else.
+
+- **Plan:** `docs/superpowers/plans/2026-12-05-effortless-install-w05-private-node.md`, under the index's global
+  constraints. Spec sections §2.4, D5 and D12.
+- **The coordinator's rulings, applied.** The pin is `deploy/node-pin.conf`, which wave 4 shipped (F1). There is no
+  install route from a new tree: the one way an installed box takes the private Node is `ccrc update --private-node`
+  (F2). `ccrc install --private-node` stays, for a fresh install only.
+- **D-9468: the install, update and doctor cases sit in new test files.** The plan put the cases of steps 3 and 4 in
+  `ccrc-install-tree.test.ts`, `ccrc-update-kept.test.ts` and `ccrc-doctor-core.test.ts`. Other waves hold the first
+  and the third, and the second is held for the macOS legs. So the cases are in three new files, with one shared
+  fixture (`server/test/privateNodeFixture.ts`): `ccrc-install-private-node.test.ts`, `ccrc-update-private-node.test.ts`
+  and `ccrc-doctor-private-node.test.ts`. The held files change only where this wave's code changes a line they
+  assert or a fixture they share, each with its holder's yes to a packet:
+  - `ccrc-doctor-core.test.ts`'s two node lines now read `PASS node: system …`;
+  - `installTreeFixture.ts` lists the library, the shim and the pin;
+  - `ccrc-install-tree.test.ts`'s silent sizing stub passes every other script on to the real Node;
+  - the bounds above.
+
+  The cases are the plan's; only their files moved. A later wave that holds those files may fold the cases in.
+
+## What shipped
+
+- **One resolver and one shim.** `ccd/lib/private-node.sh` is `ccd`'s eighth pinned library. Its `_pn_resolve` reads
+  the current tree's `.node` and exports `CCRC_NODE` and `CCRC_NODE_PATH_PREFIX`. A preset non-empty `CCRC_NODE` wins.
+  With no `.node`, the values are `node` and an empty prefix, so a box that has not opted in runs exactly as before
+  (D8, D12). `ccd/ccrc-node` is a POSIX `sh` shim that units, the macOS plist and the kit file name by absolute path.
+  It runs the private Node when `~/ccrc/.node` names one on disk, and `env node` otherwise. Its `--ccrc-which` mode
+  answers whether a Node can be found, without running one.
+- **The call-site census.** `server/test/node-callsites.test.ts` reads every shell file under `ccd/` and `deploy/`, the
+  units, the kit file and the plist template. It refuses a `node`, `npm` or `npx` command head, `/usr/bin/env node`, a
+  `"command": "node"` and a bare presence probe of `node`, outside the accepted forms: `"$CCRC_NODE"`,
+  `"${CCRC_NODE:-node}"`, `PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm|npx …`, `command -v "$CCRC_NODE"`, and the shim's
+  path. It reads bash through wave 7's reader (`bash32Helpers.ts`), and follows wrapper functions that take a command
+  as their arguments and `for` lists of tool names that include `node`.
+- **The sweep.** Every site the census found is converted: `ccd/ccrc`, `ccd/ccrc-doctor-checks`, `ccd/ccrc-test`,
+  `ccd/ccd` (its Python `Popen` reads `CCRC_NODE` too), the standalone scripts, `door.sh`, the session hook and
+  `ccd-entry-install.py`. The units and the plist exec the shim, and the kit's `.mcp.json` writer rewrites a
+  `ccrc-node` command to the shim's absolute path. The doctor's checks file resolves the Node itself when a test
+  sources it alone.
+- **Install and update.** `_pn_inst_tree` runs inside `_inst_tree` before the flip. It computes `INST_PN_TARGET` once
+  from the pin, the tree's `engines.node` floor and the current tree's `.node`, fetches and verifies a missing Node, and
+  writes the new tree's `.node`. A box with no private Node gets no `.node`, and a stale one left by a copy over an
+  existing version directory is removed. `ccrc update --private-node` implies `--force`, rides the `--detach` re-exec,
+  and passes the flag to the staged spine only when the staged `ccd/ccrc` takes it. An older staged tree then runs on the
+  system Node, and the update says so in one line (F3). Both `spine_env` forms of the flip back, and
+  `_tmux_new_session`, unset the two names, so a kept tree and a pane resolve their own Node.
+- **Prune.** `_pn_prune` removes each `~/.ccrc/node/<ver>` that no kept tree's `.node` names, and never the current
+  tree's. `_ver_gc` calls it on each return that prunes, so `ccrc versions --prune` and the install and update arms all
+  reach it. A Node it could not remove is named in one line, and the next prune tries again.
+- **Doctor.** `_check_node` reads `PASS node: private <ver>` or `PASS node: system <ver>`. It FAILs a `.node` that names a
+  Node not on disk, and a private Node below the tree's floor or of another major than the pin's, with the remedy
+  `ccrc update --private-node --force`.
+- **The session hook** finds Node through the shim, and asks it `--ccrc-which` before it runs a Node-gated step, so a
+  box with no Node at all skips those steps as before (M7).
+- **The library lists.** Every list of `ccd`'s libraries names the eighth (F5): the loader and its pin, the entry
+  installer and its staging slot, `deploy.sh`'s backup list, `_upd_backup_set`, the uninstaller, and the tests and
+  fixtures that enumerate them.
+
+## The review carries
+
+- **F2:** the install-from-new-tree route is not built (the ruling).
+- **F3:** above, under Install and update.
+- **F4:** the flip back's case records the Node of a spine step that always runs, not `npm ci`, which a kept tree
+  never runs.
+- **F5:** above, under The library lists.
+- **M3, M4, M5:** `CCRC_NODE` becomes the target's only for a box with `INST_PRIVATE_NODE=yes`; an empty current version
+  means `INST_PN_FROM` is empty; the `--detach` re-exec passes `--private-node` on.
+- **M11:** the stale `.node` is removed in the copy case; the derived `INST_PRIVATE_NODE=yes` does not force a
+  reinstall, only the typed flag does; `.node` is written through a `.ccrc-node.tmp.*` name; the caller passes the floor
+  to `_pn_target`.
+- **M12:** the fixture Node reports the pin's version, so `_check_node` passes it.
+- **Wave 7's scan minors 1 and 2:** this wave rewrote the reader as two views and command heads, and the wrong header
+  example went with the old header. A prefix before the command (`IFS= mapfile`, `x=1 readarray`, `command`, `builtin`
+  or `eval`) is now read past to the command, and a backtick substitution that spans lines reads each of its lines as
+  a command inside it, with no false opener (both measured on the reader).
+- **Minor 7:** the `mapfile` that the scan finds as a one-line case arm's first command in `ccd/ccrc` (the exposure
+  file's undecided-line arm) needs no change. The bash 3.2 scan covers `install.sh` and `ccd/lib/private-node.sh`, which
+  a stock Mac bash runs. `ccd/ccrc` is not in it: it uses `mapfile` in many places and is not held to bash 3.2.
+
+## The install cases' timing (coordinator calls of 53656 and 3821)
+
+Hosted Linux runners timed out four `ccrc-update-phases` cases at the 20 s default on 2026-12-06. Those runners took 20.4
+to 21.9 s, in four runs across three PRs. Two `ccrc-install-landing` cases, which run two installs each, timed out in this
+wave's local runs too.
+
+How it was measured:
+- Medians of three runs on the fleet box, through the test slice, with the timeout lifted for the measurement only.
+- `before w9` is `83dc5c50fc`; `main` is `c35699ca13`, before wave 2; `main + w2` is `3da719edab`.
+- `tip` is this wave before the doctor fix below; `tip, fixed` is after it.
+
+| case | before w9 | main | main + w2 | tip | tip, fixed |
+|---|---|---|---|---|---|
+| update: the arm-2 child is a REAL update | 13.35 | 13.30 | 13.71 | 13.86 | 13.35 |
+| update: a pre-W6 box migrates in the spine | 13.29 | 13.33 | 13.41 | 13.75 | 13.44 |
+| update: a FAILED gate never removes | 13.19 | 13.38 | 13.50 | 13.71 | 13.09 |
+| update: --no-gate measured nothing | 13.03 | 13.13 | 13.20 | 13.58 | 12.99 |
+| landing: a second run rewrites neither skill | 19.98 | 19.81 | 20.44 | 20.81 | 20.31 |
+| landing: the whole verb twice | 20.15 | 20.32 | 20.87 | 21.30 | 20.39 |
+
+*Seconds per case.*
+
+- **What this wave added, and what was cut.** `strace` of one update case counted two extra `node --version` starts: doctor's
+  verdict repeated `_check_node`'s own probe. Doctor now asks the verdict only of a tree that has a `.node`, and the tip
+  returned to within run-to-run noise of `main + w2`. The rest stays by design: a `sha256sum` per `ccd` call for the
+  eighth library's pin (six in that case), and one atomic placement of the shim.
+- **The per-install figure.** A real install runs about 7 to 10 s on the fleet box. A whole update case is about 13 s,
+  and a case that installs twice is about 20 s. Hosted runners take about 1.6 times as long.
+- **The bounds.** The suite-wide 20 s is unchanged.
+  - The four update cases take `installBudgetMs(2)`, the install family's two-install bound (45 s on Linux, and
+    Darwin's default floor is kept). That is at least twice the slowest hosted figure, 21.9 s. The figures sit in a
+    comment beside the bound.
+  - The two landing cases open through `itInstalls(2)`, which bounds them the same way and asserts their two installs.
+  - The wrapper pin in `ccrc-install-tree.test.ts` lists them. It goes red when one becomes a bare `it` again (measured).
+
+## Limits
+
+- **The reader.** A bare `{` inside `${…}` is text, as bash reads it; only `${` nests. An array literal's words are data,
+  not commands, but a `$(…)` inside an array literal is not read.
+- **Left to wave 6:** wave 4's minor M2 (`MANIFEST.links` on the box side).
+- **Not changed here:** the README's library lists (held by wave 2), and the `SCANNED` list in `session-hook.test.ts`.
