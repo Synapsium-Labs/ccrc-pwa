@@ -140,6 +140,28 @@ describe('the account arm denies on every session (D-6202)', () => {
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
   });
 
+  it.each(CALLERS)('%s: the terminal finish, `ccrc setup` and `overlord setup`, is refused with and without its flags, quoted, path-qualified and as a `$VAR` program (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of [
+      'ccrc setup', 'overlord setup', 'ccrc setup --claude', 'overlord setup --github --yes', 'ccrc setup --project',
+      'ccrc setup --session', '"$HOME/.local/bin/ccrc" setup', "'overlord' setup --yes", 'cd x && ccrc setup',
+      'C=ccrc; $C setup --claude', 'O=overlord; ${O} setup',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a direct run of the setup script by any path is refused, a read of it is not (effortless install wave 9, D-9454)', (_c, id, extra) => {
+    for (const command of [
+      'bash ccd/ccrc-setup', './ccd/ccrc-setup --claude', 'bash ./ccd/ccrc-setup', 'bash /srv/home/ccrc/ccd/ccrc-setup --github',
+      'bash "$T/ccd/ccrc-setup"', 'cd x && FOO=1 ccrc-setup', 'exec bash ccrc-setup x',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'git diff -- ccd/ccrc-setup'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a setup word that is not the verb stays open (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of ['npm run setup', './setup.sh', 'ccrc doctor', 'git log --grep setup', 'cat docs/setup.md'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
   it.each(CALLERS)('%s: the Linear slot store and the legacy key are refused in the quoted, `$HOME` and path forms, and by Read, Grep and Glob (D-7675)', (_c, id, extra) => {
     for (const command of [
       "cat '~/.ccrc/linear/x.key'", 'cat "~/.ccrc/linear/x.key"', 'cat $HOME/.ccrc/linear/x.key', 'cat "$HOME"/.ccrc/linear/x.key',

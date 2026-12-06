@@ -13395,7 +13395,7 @@ const childDenyHeads = (prog: string): readonly string[] =>
   CHILD_DENY_PATH_QUALIFIED ? [prog, `*/${prog}`, `~/.local/bin/${prog}`] : [prog];
 
 /** The deny list for a box whose roster's upstream id is `upstreamId` (D-5696, spec §7.6): the forbidden `ccd` verbs
- *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback` and `rollout`, then Claude
+ *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback`, `rollout` and `setup` (the operator's terminal finish, effortless install wave 9), then Claude
  *  Code's own `install` and `update` under its name and, when the roster names the upstream account otherwise, under
  *  that id too. `upstreamId` is a roster id `parseRoster` has already admitted, or `null` for no roster. The bash twin
  *  reads the id from the generated roster (`CCRC_UPSTREAM`) and is held equal to this by iteration. */
@@ -13404,7 +13404,7 @@ export function childDenyRules(upstreamId: string | null): readonly string[] {
   return [
     ...CHILD_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...CHILD_SCOPE_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
-    ...['update', 'rollback', 'rollout'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
+    ...['update', 'rollback', 'rollout', 'setup'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...claudes.flatMap((p) => ['install', 'update'].flatMap((v) => childDenyHeads(p).map((h) => `Bash(${h} ${v}:*)`))),
   ];
 }
@@ -14127,7 +14127,8 @@ export const LINEAR_MCP_DENY: readonly string[] = ['mcp__claude_ai_Linear'];
  *  `ccrc`'s, no parent directory. The installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
 export const ACCOUNT_DENY_RULES: readonly string[] = [
   ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].flatMap((w) => commandNames('ccrc').map((c) => `Bash(${c} account ${w}:*)`)),   // `ceiling` named on its own
-  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),   // one line: the file's growth cap
+  // then the operator's terminal finish (`ccrc setup`, which signs Claude and GitHub in) and its script run directly, the hook reading any path (effortless install wave 9, D-9454)
+  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`), ...[...commandNames('ccrc').map((c) => `${c} setup`), 'bash ccd/ccrc-setup', 'bash ./ccd/ccrc-setup', './ccd/ccrc-setup'].map((r) => `Bash(${r}:*)`),   // one line: the file's growth cap
   ...ACCOUNT_SECRET_PATHS.map((p) => `Read(${p})`),
   ...ACCOUNT_WRITE_DIRS.map((p) => `Edit(${p})`),
   ...ACCOUNT_ROSTER_FILES.map((p) => `Edit(${p})`),

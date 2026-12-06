@@ -34346,9 +34346,14 @@ cmd_ls() {
   # STATE, not ALIVE: `no` was one word for three different facts — a session
   # somebody deliberately stopped, one that died with nothing watching it, and
   # a row that never had a session at all (§4.4). The column is 13 wide because
-  # `never-started` is 13 characters. Nothing parses this output — no server,
-  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list —
-  # so the rename costs no parser. The Codex trailer below is a different
+  # `never-started` is 13 characters. One caller parses this table: `ccrc setup`'s
+  # session step (ccd/ccrc-setup, `_setup_session`) reads the row whose first field is
+  # the session id and takes its THIRD field, STATE, as live when it is `running`;
+  # ccd offers no machine-readable read of one session's state. ccd-session-state.test.ts
+  # pins that column and word ("ccd ls: the table `ccrc setup` parses"), so a change to
+  # either is a red suite, not a session setup reports as not running. No server,
+  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list. The
+  # Codex trailer below is a different
   # matter: its exact strings are pinned by ccd-limits.test.ts and
   # ccd-session-state.test.ts, which move with it when it changes.
   printf '%-28s %-12s %-13s %s\n' "ID" "WRAPPER" "STATE" "WORKDIR"

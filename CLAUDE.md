@@ -155,7 +155,8 @@ real values: `deploy/reference-fleet.md` (gitignored).
 - **Account management is never a session's** (D-6202; accounts spec 2026-10-18 §3.1): no fleet session — top-level,
   coordinator or child — runs the mutating `ccrc account` subs (`add`, `auth-start`, `auth-code`, `auth-cancel`, `set`,
   `check`, `enable`, `disable`, `credential`, `remove`, `seed`), `openrouter-management` with any sub (`ceiling`
-  included), `ccd-account-auth` or `ccd account-pane`; reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
+  included), `ccd-account-auth`, `ccd account-pane` or `ccrc setup` (the terminal finish, which signs Claude and GitHub in;
+  effortless install wave 9); reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
   `~/.ccrc/codex/*/runtime.env`, `~/.ccrc/agent.env`, the Linear slot store `~/.ccrc/linear/`, the legacy
   `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`), or a launch's credential value `~/.cc-sessions/kit/cred/` (Kit W4: only `ccrc-mcp` reads it, through `ccrc-api`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch) or launch credential record `~/.cc-sessions/*.launchcred` (Kit W4: the digest the gateway checks a call against), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files, and a recursive copy, a move or an `rsync` into `~/.ccrc` itself or a recursive removal of it (an `rm` or a writing `find`), each also after a `cd` into it with `.` (Kit W3 PR B); or prints the
   whole environment (bare `env`, `printenv`). They are the operator's, from
@@ -182,7 +183,7 @@ real values: `deploy/reference-fleet.md` (gitignored).
   accounts and the auto-swap are never refused** (the operator's ruling of 2026-10-19): `ccd swap-self`, `ccd prefer`,
   `ccd swap` in every form, `POST /api/sessions/:id/swap`, `ccrc account roster`, `printenv <NAME>` and the reads
   around a move stay open (`server/test/fixtures/account-deny/must-allow.json`). Every verb in this bullet that has a new name holds
-  under it too: the mutating `overlord account` subs and `ovd account-pane` are refused alike, and `ovd swap-self`,
+  under it too: the mutating `overlord account` subs, `ovd account-pane` and `overlord setup` are refused alike, and `ovd swap-self`,
   `ovd prefer`, `ovd swap` and `overlord account roster` stay open.
 - **NEVER touch tmux, `~/.cc-sessions`, `~/.cc-limits`, or `claude-session@*.service` directly.** Each unit is a
   long-lived `ccd supervise`; killing/overwriting one out of band breaks the live fleet. ONE scoped exception
