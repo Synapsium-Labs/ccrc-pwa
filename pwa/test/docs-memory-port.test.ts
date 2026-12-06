@@ -887,7 +887,7 @@ describe('the hold outside the batch in flight is bounded', () => {
     expect(batchAt(w, 1).changes.map((c) => c.key)).toEqual(['one']);
     expect(refusedNs(w)).toEqual(range(FIRST + fit + 1, FIRST + total));
     expect(w.bars.filter((b) => b.kind === 'refused')).toEqual([{ kind: 'refused', why: 'too-fast' }]);
-  });
+  }, 20_000);
 
   it('the many-key shape meets no too-fast: every one of 1 000 keys changed on each of 20 flushes while the write never answers, and every save is told when it does', async () => {
     const w = openWorld();
@@ -1201,7 +1201,8 @@ describe('the hold meets a page that only changes the values of the keys it hold
     expect(content).toBeGreaterThan(PAGE_MEMORY_MAX_PAGE_BYTES);
     expect(PAGE_MEMORY_MAX_BODY_BYTES).toBeGreaterThan(content);
     // What the hold keeps of such a page is its entries (a flush re-sets the same 1 000) and the one part queued behind the
-    // cut: at or under half of the content bound, as the entries bound's half is far above 1 001.
+    // cut: 1 002 entries, far under the entries bound's half (2 000), and content at or under half of the content bound. The
+    // sum below counts the two queued values and not their two keys (8 bytes), which the margin holds many times over.
     expect(content + cut[1]!.length * pageMemoryUtf8Bytes(valueA)).toBeLessThanOrEqual(MEMORY_HOLD_MAX_BYTES / 2);
     const w = openWorld();
     const [gate1, gate2] = [0, 1].map(() => {

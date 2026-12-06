@@ -192,8 +192,9 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
       }
     } else if (msg.t === 'note') {
       // A word the worker refused a save with itself reaches the bar once a mount: the worker's note and the hold's refusal ask
-      // the same first-note set, so `too-fast` is heard once whichever side refuses first. Words outside this set, `not-accepted`
-      // for a refused batch and the server's words after an answer, reach the bar each time.
+      // the same first-note set, so `too-fast` is heard once whichever side refuses first. Two paths never ask the set and reach
+      // the bar every time: the refuse-all path (`refuseAll`, a part refused whole) and the answer path (`barAfter`, the
+      // server's words).
       if (firstNote(noted, msg.why)) {
         noted.add(msg.why);
         bar({ kind: 'refused', why: msg.why });
