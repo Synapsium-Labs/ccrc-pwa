@@ -1683,7 +1683,8 @@ Each row is measured red and restored from a saved copy, with the failing count 
 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
-defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436.
+defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
+review's carries (wave 108) D-9456 and D-9457.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1735,6 +1736,22 @@ defined. Each build wave defines the numbers issued for it: M1's carries (wave 1
   lands alone in a rules-only change after M1 merges, copied from the fenced block in M1's task note
   (`docs/superpowers/programs/native-docs-reader/m1-store.md`), and the census case rides a later server wave. The rest
   of M1.5's census stays in M1. The comment doors went the same way.
+- **D-9382** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.4's Files: `pwa/vite.config.ts` gains the listed chunks' `globIgnores` entry and their cache-first rule in LIB-1's
+  own pull request, beside the code. Instead: that file also holds the hermetic test settings, so the review judge reads
+  it as a rules file, and a pull request that changes one may change nothing else. The config's three rows (the
+  `listed-lib-` prefix constant, the one `globIgnores` pattern and the one cache-first rule, each inert while no such
+  chunk is built) landed alone first, in a config-only pull request. Each listed file's chunk takes that prefix from the
+  name of the small module that reads the file (`pwa/src/docs/mockup/listed/listed-lib-*.ts`), as the PDF assets' chunk
+  takes its name from `pdfAssets.ts`, so the config reads nothing from the listed-files table and names no chunk by
+  function.
+- **D-9383** (LIB-1; found by the first checks of LIB-1's pull request, the coordinator's ruling of 2026-12-05) — Task
+  LIB.1's Files: `chart.js` `4.6.2`, exact, as design §1.3's measurements, §3.1's list and §3.2's example name it.
+  Instead: Chart.js 4.6.2's registry entry declares a provenance record that the registry does not serve, so the build's
+  `npm audit signatures` step refuses the install. The build ships Chart.js 4.6.1, exact, whose record is served and
+  passes that check. Its `dist/chart.umd.min.js` is 210 082 bytes, and its licence file is byte-identical to 4.6.2's. The
+  listed-files table, the notices and every listed address the tests spell say 4.6.1; the design's own rows are amended
+  by a later wave.
 - **D-9433** (M1's carries, wave 107; found by review 5086's I1 and N6, the coordinator's ruling of 2026-12-05) — M1.3's
   "retried batch": "an id in `recentBatches` is answered with its stored answer", the stored answer being the whole
   answer, and a batch with no bound on its changes. Instead: a batch holds at most `PAGE_MEMORY_MAX_CHANGES` (2 000,
@@ -1760,3 +1777,17 @@ defined. Each build wave defines the numbers issued for it: M1's carries (wave 1
   "`shared/pageMemory.ts` ... imports only `shared/refusal.ts`". Instead: it also imports `shared/utf8.ts`, the shared
   UTF-8 byte counter, an L0 file with no imports, rather than a second byte counter beside it; the ring holds, and the
   vocabulary test's ring pin names both.
+- **D-9456** (M1's second carries, wave 108; found by review 5105's F1 and F3, the coordinator's ruling of 2026-12-06) —
+  D-9433: a kept answer of the old shape "is read as it was stored, digest unknown", which says neither how a retry against
+  it is decided nor what becomes of its keys. Instead: a retry against a kept answer of the first build, which has no
+  digest, is decided by its number of changes, the same number being the same batch; the first build's shape is read with
+  its keys dropped, as one letter per result; and one holding more results than `PAGE_MEMORY_MAX_CHANGES` is left out of
+  the list, since a retry of it has more changes than `parseBatch` admits and never reaches step 2 (the first build had no
+  batch cap, and read as letters such an answer was written back over the column's bound, after which the page no longer
+  read). D-9433 itself is unchanged. Design §6.3 step 2 amended to match.
+- **D-9457** (M1's second carries, wave 108; found by review 5105's F2, the coordinator's ruling of 2026-12-06) — design
+  §6.3 step 7, every batch's "id and answer join `recentBatches`", which M1.3 built for a batch refused at step 1 too.
+  Instead: a batch refused for its epoch is not recorded, and the page's kept answers are left as they are, so the same
+  stale batch sent again is refused the same way and changes nothing about the page, and its id never makes the same
+  changes sent at the page's epoch read as a retry. A batch refused for its place (step 3) is still recorded. Design §6.3
+  steps 1 and 7 amended to match.

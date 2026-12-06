@@ -3,8 +3,8 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { PANE_SCOPE_STOP_LIVE_MARKER, SWITCHES, TESTBOX_REMOTE_LIVE_MARKER } from '../../../shared/switches.js';
-import { ALL, ALL_MJS, BASH, HISTORY_DIR, HISTORY_MJS, bashRoots, ccrcRoot, codeLines, here, holdersOf, isBashComment, mjsUnder, prose, rel, stallCode, stallCodeText } from './helpers.js';
+import { PANE_SCOPE_STOP_LIVE_MARKER, SWITCHES, TESTBOX_REMOTE_LIVE_MARKER, markerSwitchNames } from '../../../shared/switches.js';
+import { ALL, ALL_MJS, BASH, CLEANUP_SEED, HISTORY_DIR, HISTORY_MJS, bashRoots, ccrcRoot, codeLines, here, holdersOf, isBashComment, mjsUnder, prose, rel, stallCode, stallCodeText } from './helpers.js';
 
 
 // SESSION-CONTINUITY WAVE 4 (spec §5.6, the coordinator's safety ruling). APPENDED, for the reason the stall-watch
@@ -16,8 +16,8 @@ describe('the pane-scope sweep: its arming file has no writer in the tree', () =
   // holder, its switchboard row in `shared/switches.ts` (L0, no `node:` module, so it cannot write the marker), so its
   // door can read it; the nested rescue's pin below is the shape.
   // KNOWN WIDTH: a name assembled from pieces is not seen; the bar is the ordinary copy.
-  it('scope-sweep-live: one shell holder, ccd/ccd-scope-sweep, whose one line is a read; one TS holder, its definer, which reaches no write', () => {
-    expect(holdersOf('scope-sweep-live'), 'a line of shell other than the sweep names it — a writer in waiting').toEqual(['ccd/ccd-scope-sweep']);
+  it('scope-sweep-live: two shell holders, the install\'s seed list and ccd/ccd-scope-sweep, whose one line is a read; one TS holder, its definer, which reaches no write', () => {
+    expect(holdersOf('scope-sweep-live'), 'a line of shell other than the sweep names it — a writer in waiting').toEqual(['ccd/ccd-scope-sweep', CLEANUP_SEED]);
     expect(codeLines(path.join(ccrcRoot, 'ccd', 'ccd-scope-sweep')).filter((l) => l.includes('scope-sweep-live')))
       .toEqual(['[ -e "$REG/scope-sweep-live" ] && MODE=live']);
     expect(ALL.filter((f) => stallCode(f).includes('scope-sweep-live')).map(rel), 'spelled on a code line outside shared/switches.ts').toEqual(['shared/switches.ts']);
@@ -30,7 +30,7 @@ describe('the pane-scope sweep: its arming file has no writer in the tree', () =
   // constant are it and the L0 view, which read through `readSwitches` and write nothing.
   it('scope-sweep-busy-live: the sweep\'s one read, the verb\'s two lines, one TS holder that reaches no write', () => {
     const NAME = 'scope-sweep-busy-live';
-    expect(holdersOf(NAME), 'a line of shell other than the sweep and the verb names it').toEqual(['ccd/ccd', 'ccd/ccd-scope-sweep']);
+    expect(holdersOf(NAME), 'a line of shell other than the sweep and the verb names it').toEqual(['ccd/ccd', 'ccd/ccd-scope-sweep', CLEANUP_SEED]);
     expect(codeLines(path.join(ccrcRoot, 'ccd', 'ccd-scope-sweep')).filter((l) => l.includes(NAME)))
       .toEqual(['[[ "$MODE" == live ]] && [ -e "$REG/scope-sweep-busy-live" ] && BUSY_MODE=live']);
     expect(codeLines(BASH.find((f) => rel(f) === 'ccd/ccd') ?? '').filter((l) => l.includes(NAME)))
@@ -64,9 +64,9 @@ describe('the pane-scope sweep: its arming file has no writer in the tree', () =
 describe('the nested rescue: its arming file has no writer in the tree', () => {
   // DR-21 (D-6633) gives it its one TS holder, its switchboard row in `shared/switches.ts` (L0, no `node:` module, so it
   // cannot write the marker); the server only shows what the arm would do.
-  it('nested-rescue-live: one shell holder, the ccd library, whose one line is a read; one TS holder, its definer, which reaches no write', () => {
+  it('nested-rescue-live: two shell holders, the install\'s seed list and the ccd library, whose one line is a read; one TS holder, its definer, which reaches no write', () => {
     // The nested rescue moved with its helpers to ccd's loaded library (D-6913): ccd/lib/disk-retention.sh is the holder.
-    expect(holdersOf('nested-rescue-live'), 'a line of shell other than the ccd library names it — a writer in waiting').toEqual(['ccd/lib/disk-retention.sh']);
+    expect(holdersOf('nested-rescue-live'), 'a line of shell other than the ccd library names it — a writer in waiting').toEqual([CLEANUP_SEED, 'ccd/lib/disk-retention.sh']);
     expect(codeLines(BASH.find((f) => rel(f) === 'ccd/lib/disk-retention.sh') ?? '').filter((l) => l.includes('nested-rescue-live')))
       .toEqual(['_ws_nested_rescue_live() { [[ -e "$REG/nested-rescue-live" ]]; }']);
     expect(ALL.filter((f) => stallCode(f).includes('nested-rescue-live')).map(rel), 'spelled on a code line outside shared/switches.ts')
@@ -105,8 +105,8 @@ describe('workspace lifecycle wave 3b: the expiry lane’s live switch has no wr
   const NAME = 'expire-lane-live';
   const DEFINER = 'shared/switches.ts'; // its switchboard row since D-5855; archivedExpiry.ts re-exports it
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
     expect(stallCode(path.join(ccrcRoot, DEFINER)), `${DEFINER} reaches a node: module or require — it could write the marker`)
@@ -134,8 +134,8 @@ describe('workspace lifecycle wave 3b: the expiry lane’s live switch has no wr
 describe('fleet disk retention DR-29: the expiry lane’s child switch has no writer in the tree', () => {
   const NAME = 'expire-child-live';
   const DEFINER = 'shared/switches.ts';
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`).toEqual([DEFINER]);
   });
   it('the files that name its constant are the definer, its re-exporter, the executor and the lane, and none reaches a write', () => {
@@ -159,8 +159,8 @@ describe('fleet disk retention DR-27: the stale arm’s live switch has no write
   const NAME = 'child-stale-reclaim-live';
   const DEFINER = 'shared/switches.ts';
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
     expect(stallCode(path.join(ccrcRoot, DEFINER)), `${DEFINER} reaches a node: module or require — it could write the marker`)
@@ -185,8 +185,8 @@ describe('the deps-shed arm’s live switch has no writer in the tree (D-7278)',
   const NAME = 'deps-shed-live';
   const DEFINER = 'shared/switches.ts';
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
   });
@@ -247,8 +247,8 @@ describe('child reclaim: the superseded-review release’s live switch has no wr
   const NAME = 'child-superseded-reclaim-live';
   const DEFINER = 'shared/switches.ts';
 
-  it('no shell line names it, and its one TS holder is its definer', () => {
-    expect(holdersOf(NAME), 'a line of shell names it — a writer, or a reader this design never had').toEqual([]);
+  it('no shell line but the install\'s seed list names it, and its one TS holder is its definer', () => {
+    expect(holdersOf(NAME), 'a line of shell other than the install\'s seed list names it — a writer, or a reader this design never had').toEqual([CLEANUP_SEED]);
     expect(ALL.filter((f) => stallCode(f).includes(NAME)).map(rel).sort(), `spelled on a code line outside ${DEFINER}`)
       .toEqual([DEFINER]);
   });
@@ -890,9 +890,9 @@ describe('the pane-scope stop switch: its definer, the verb\'s one write, the ac
   const NAME = PANE_SCOPE_STOP_LIVE_MARKER;
   const DEFINER = 'shared/switches.ts';
 
-  it('two shell files name it: ccd/ccd, whose two lines are the act\'s read and the verb\'s marker, and the doctor, whose one line is a read', () => {
+  it('three shell files name it: the install\'s seed list, ccd/ccd, whose two lines are the act\'s read and the verb\'s marker, and the doctor, whose one line is a read', () => {
     expect(NAME).toBe('pane-scope-stop-live');
-    expect(holdersOf(NAME), 'a line of shell other than the verb, the act and the doctor names it — a second writer').toEqual(['ccd/ccd', 'ccd/ccrc-doctor-checks']);
+    expect(holdersOf(NAME), 'a line of shell other than the verb, the act and the doctor names it — a second writer').toEqual(['ccd/ccd', CLEANUP_SEED, 'ccd/ccrc-doctor-checks']);
     expect(codeLines(BASH.find((f) => rel(f) === 'ccd/ccd') ?? '').filter((l) => l.includes(NAME)))
       .toEqual(['  if [[ ! -e "$REG/pane-scope-stop-live" ]]; then', '  marker="$REG/pane-scope-stop-live"']);
     expect(codeLines(BASH.find((f) => rel(f) === 'ccd/ccrc-doctor-checks') ?? '').filter((l) => l.includes(NAME)))
@@ -1219,5 +1219,61 @@ describe('the manifest: one writer, and no reader in the tree but the program\'s
     expect(files.length, 'the walk reached the trees').toBeGreaterThan(100);
     expect(files.filter((f) => readFileSync(f, 'utf8').split('\n').some((l) => !/^\s*(#|\/\/|\*|\/\*)/.test(l) && QUOTED.test(l))).map(rel)).toEqual([]);
     expect(readFileSync(path.join(ccrcRoot, 'deploy', 'measure-continuity.py'), 'utf8')).not.toMatch(QUOTED);
+  });
+});
+
+
+// #4395. APPENDED, for the reason the blocks above state. A FIRST install seeds every cleanup lane's arming file, so each
+// lane's no-writer pin above admits `ccd/ccrc` (CLEANUP_SEED). This pin holds how narrow that writer is: ccrc names the
+// files on no code line outside its two seed arrays; the arrays are read by `_cleanup_arm_paths` alone, whose callers are
+// the install's first-install step, which only creates, and doctor's `cleanup-lanes` check, which only reads; and every
+// registry name is a switchboard marker row.
+describe('the cleanup lanes\' seed list: one list, one creating step, one reader (#4395)', () => {
+  const CCRC = path.join(ccrcRoot, 'ccd', 'ccrc');
+  const src = readFileSync(CCRC, 'utf8');
+  const block = /^CCRC_CLEANUP_MARKERS=\([^)]*\)\nCCRC_CLEANUP_CCRC_FILES=\([^)]*\)$/m.exec(src)?.[0] ?? '';
+  const words = (name: string): string[] =>
+    (new RegExp(`^${name}=\\(([^)]*)\\)`, 'm').exec(block)?.[1] ?? '').split(/\s+/).filter(Boolean);
+  const markers = words('CCRC_CLEANUP_MARKERS');
+  const files = words('CCRC_CLEANUP_CCRC_FILES');
+
+  it('every registry name is a switchboard marker row, and the one ~/.ccrc file is the tmp sweep\'s live arm', () => {
+    expect(block, 'the two arrays are gone, or no longer side by side').not.toBe('');
+    expect(markers.length, 'CONTROL: the list was read').toBeGreaterThan(10);
+    for (const m of markers) expect(markerSwitchNames as readonly string[], `${m} is no switchboard marker row`).toContain(m);
+    expect(files).toEqual(['tmp-sweep-live-arm']);
+    expect(markers, 'the stall watch sends notices; it cleans nothing').not.toContain('stall-watch-live');
+  });
+
+  it('ccrc names them on no code line outside the two arrays', () => {
+    const inBlock = new Set(block.split('\n'));
+    const naming = codeLines(CCRC).filter((l) => [...markers, ...files].some((n) => l.includes(n)));
+    expect(naming.length, 'CONTROL: the arrays\' own lines name them').toBeGreaterThan(0);
+    expect(naming.filter((l) => !inBlock.has(l))).toEqual([]);
+  });
+
+  it('the arrays are read by _cleanup_arm_paths alone, and it has two callers: the first-install step and the doctor check', () => {
+    expect(BASH.flatMap((f) => codeLines(f).filter((l) => /CCRC_CLEANUP_(MARKERS|CCRC_FILES)\b/.test(l)).map((l) => `${rel(f)}: ${l.trim()}`)))
+      .toEqual([
+        'ccd/ccrc: CCRC_CLEANUP_MARKERS=(child-stale-reclaim-live child-superseded-reclaim-live nested-rescue-live expire-child-live',
+        'ccd/ccrc: CCRC_CLEANUP_CCRC_FILES=(tmp-sweep-live-arm)',
+        'ccd/ccrc: for n in "${CCRC_CLEANUP_MARKERS[@]}"; do printf \'%s\\n\' "$HOME/.cc-sessions/$n"; done',
+        'ccd/ccrc: for n in "${CCRC_CLEANUP_CCRC_FILES[@]}"; do printf \'%s\\n\' "$HOME/.ccrc/$n"; done',
+      ]);
+    expect(BASH.flatMap((f) => codeLines(f).filter((l) => l.includes('_cleanup_arm_paths')).map((l) => `${rel(f)}: ${l.trim()}`)))
+      .toEqual([
+        'ccd/ccrc: _cleanup_arm_paths() {',
+        'ccd/ccrc: done < <(_cleanup_arm_paths)',
+        'ccd/ccrc-doctor-checks: done < <(_cleanup_arm_paths)',
+      ]);
+  });
+
+  it('the install step only creates: it touches each file and removes none', () => {
+    const fn = /^_inst_cleanup_arms\(\) \{[\s\S]*?\n\}$/m.exec(src)?.[0] ?? '';
+    expect(fn, 'the step is gone').not.toBe('');
+    expect(fn).toContain('touch -- "$p"');
+    expect(fn, 'the seed step removes a file').not.toMatch(/\b(rm|unlink|mv)\b/);
+    expect(codeLines(CCRC).filter((l) => l.includes('_inst_cleanup_arms')).map((l) => l.trim()))
+      .toEqual(['_inst_cleanup_arms() {', 'for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"; done']);
   });
 });

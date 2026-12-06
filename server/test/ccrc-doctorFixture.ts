@@ -1848,8 +1848,13 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  RAISED BY ONE AGAIN, on every platform (Kit W3 PR B): `kit-launch` SKIPs - `healthy()`'s ccd lists no `kit-launches-v1`
  *  cap, so there is no launch census to read. Measured the same way: with the check in the table and this `+ 1` absent,
  *  `ccrc-doctor-fleet.test.ts` reds (26 skipped measured where 25 was pinned) and so does `ccrc-doctor-core-state.test.ts`.
- *  `ccrc-doctor-kit-launch.test.ts` plants the cap and the census. */
-export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 26;
+ *  `ccrc-doctor-kit-launch.test.ts` plants the cap and the census.
+ *
+ *  RAISED BY ONE AGAIN, on every platform (#4395): `cleanup-lanes` SKIPs - `healthy()` makes no `~/.cc-sessions`, so no
+ *  cleanup lane has a registry to clean. Measured the same way: with the check in the table and this `+ 1` absent,
+ *  `ccrc-doctor-core.test.ts` reds (30 skipped measured where 29 was pinned, on macOS), and so do the fleet, exposure and
+ *  core-state suites. `ccrc-cleanup-lanes.test.ts` plants the registry and drives every verdict. */
+export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 27;
 
 // ── the session gate: the flag, and the passphrase it needs ───────────────
 // Stage 3a, Task 9. TWO FACTS, ONE VERDICT — `CCRC_AUTH` (out of `ccrc.env`,

@@ -5443,6 +5443,29 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 164: user_version 163 -> 164 ──────────────────────────────────────────
+  // The stale arm's activity read, `CoordStore.childStaleActivity`, run per held child on every reclaim pass (#4434):
+  // measured on a live file of 53k mails and 53k deliveries, its `mail_deliveries WHERE toId = ?` SCANNED the table
+  // (115 ms a child), and its `mail WHERE fromId = ? OR toId = ?` walked all of `mail_by_at` for a child with no mail.
+  // Four PARTIAL indexes, one per MAX the read now takes, each `WHERE <column> > 0`, a term only that read states, so no
+  // other statement can plan on them. Not plain `toId`/`fromId` indexes: entry 15's measurement stands (an index led by
+  // `toId` takes over the outstanding-delivery reads from `mail_deliveries_due`, about 0.01 ms to 14 ms), and a plain
+  // `mail(fromId, at)` re-planned 19 of 78 mail statements the suites prepare, `runId = ? AND fromId = ?` among them,
+  // onto it. Not `IS NOT NULL`: `mail.at` is NOT NULL, so the planner drops that term and never matches the index; and
+  // every range on `deliveredAt` implies it. `stall-store.test.ts` pins the outstanding reads on `mail_deliveries_due`;
+  // `child-reclaim-stale.test.ts` pins these four plans. Write cost: one b-tree insert per mail row into each mail index,
+  // and one into a delivery index when that row is first stamped delivered or acked. `IF NOT EXISTS`, entry 15's reason.
+  // NEW INDEXES only: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, and its
+  // statements plan as before. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts; RE-MEASURE (it must print 163 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE INDEX IF NOT EXISTS mail_activity_from ON mail(fromId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_activity_to ON mail(toId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_delivered ON mail_deliveries(toId, deliveredAt) WHERE deliveredAt > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_acked ON mail_deliveries(toId, ackedAt) WHERE ackedAt > 0;
+  `,
+
+  // ── 165: user_version 164 -> 165 ──────────────────────────────────────────
   // The work state's entries and its Shadow lanes row (collaboration spec 2026-12-01 §3; plan
   // `docs/superpowers/plans/2026-12-05-overlord-collab-work-state.md`, Task 2). `work_state_entries` is append-only: each
   // call of a session adds one row keyed by session, incarnation and run (NULL for no run), carrying only the fields the
@@ -5452,8 +5475,8 @@ export const MIGRATIONS: readonly string[] = [
   // reader reads an unknown phase as unreadable). No prune in this wave (D-9399). `work-state` = `shadow` adds its switch to
   // the Shadow lanes card. A NEW TABLE and ONE SEED ROW: an older build opening a file at this `user_version` takes `db.ts`
   // rule 3 and boots, never reads the table, and reads the `work-state` row as no lane it knows. The slot is POSITIONAL
-  // (after #4276's 163): whoever lands later merges main and renumbers this entry, its comment and the counts by
-  // position; RE-MEASURE (it must print 163 before this entry is counted):
+  // (after #4435's 164): whoever lands later merges main and renumbers this entry, its comment and the counts by
+  // position; RE-MEASURE (it must print 164 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE work_state_entries (

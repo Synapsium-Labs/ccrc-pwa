@@ -132,6 +132,44 @@ describe('stale epoch', () => {
     const v = applied(decide(page({ epoch: 2 }), storedOf(), batchOf([set('a', 1)], { epoch: 2 })));
     expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: true, rev: 4 }]);
   });
+
+  // Review 5105's F2: a batch refused for its epoch is not recorded. Recorded, the same stale send repeated pushed the page's
+  // real kept answers out of the list, and its id then made the same body sent at the right epoch read as a retry.
+  it('is not recorded: the kept list is the page\'s own, however often the same stale batch is sent', () => {
+    const real = (n: number): PageMemoryBatch => batchOf([set(`k${n}`, n)], { id: bid(100 + n), epoch: 2 });
+    const kept: PageMemoryRecentBatch[] = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: bid(100 + n), digest: batchDigest(real(n)), revision: n, prev: n - 1, codes: 's' }));
+    let p: PageRow | null = page({ epoch: 2, revision: 8, recentBatches: kept });
+    const stored = storedOf();
+    const stale = batchOf([set('a', 1), rm('b', 0)], { id: bid(9), epoch: 1 });
+    for (let i = 0; i < 3; i += 1) {
+      const v = applied(decide(p, stored, stale));
+      expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: false, why: 'cleared-elsewhere' }, { key: 'b', ok: false, why: 'cleared-elsewhere' }]);
+      expect(v.recentBatches).toStrictEqual(kept);
+      p = commit(p, stored, v);
+    }
+    expect(p!.recentBatches).toStrictEqual(kept);
+    expect(p!.revision).toBe(8);
+    // The oldest real kept answer is still there, and a retry of it is answered from it.
+    const retry = decide(p, stored, real(1));
+    expect(retry).toStrictEqual({ kind: 'retried', answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'k1', ok: true, rev: 1 }] } });
+  });
+
+  it('the same id and changes then sent at the page\'s epoch are decided as a fresh batch, never as a retry', () => {
+    let p: PageRow | null = page({ epoch: 2, revision: 3 });
+    const stored = storedOf();
+    const changes = [set('a', 1), set('b', 2)];
+    for (let i = 0; i < 3; i += 1) p = commit(p, stored, applied(decide(p, stored, batchOf(changes, { id: bid(9), epoch: 1 }))));
+    const fresh = applied(decide(p, stored, batchOf(changes, { id: bid(9), epoch: 2 })));
+    expect(resultsOf(fresh)).toStrictEqual([{ key: 'a', ok: true, rev: 4 }, { key: 'b', ok: true, rev: 4 }]);
+    expect(fresh.landed).toBe(true);
+    expect(fresh.recentBatches.map((r) => r.id)).toEqual([bid(9)]);
+  });
+
+  it('a batch refused for its place, unlike one refused for its epoch, is still recorded (step 3)', () => {
+    const v = applied(decide(page({ epoch: 2 }), storedOf(), batchOf([set('a', 1)], { id: bid(9), place: { kind: 'folder' } })));
+    expect(resultsOf(v)).toStrictEqual([{ key: 'a', ok: false, why: 'no-memory-here' }]);
+    expect(v.recentBatches.map((r) => r.id)).toEqual([bid(9)]);
+  });
 });
 
 describe('retried batch', () => {
@@ -242,6 +280,22 @@ describe('the kept answers (review 5086\'s I1; D-9433)', () => {
       [{ id: bid(2), answer: { ...old.answer, results: [{ ok: false, why: 'page-full' }] } }], // keyless, but not looks-secret
       [{ id: bid(2), answer: { ...old.answer, results: 'x' } }], [{ id: bid(2) }],
     ]) expect(readRecentBatches(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
+  });
+
+  // Review 5105's F1: the first build had no batch cap, so a kept answer of its shape can hold more results than a batch may
+  // now hold. Read as letters it would be written back over the cap and the row would no longer read. It is dropped instead:
+  // a retry of it has more changes than a batch may hold, so `parseBatch` refuses it before step 2 could look for it.
+  it('drops a first-build kept answer with more results than a batch may hold, and keeps the rest', () => {
+    const result = { key: 'a', ok: true, rev: 7 };
+    const over = { id: bid(2), answer: { ok: true, revision: 7, prev: 6, results: Array(PAGE_MEMORY_MAX_CHANGES + 1).fill(result) } };
+    const at = { id: bid(3), answer: { ok: true, revision: 8, prev: 7, results: Array(PAGE_MEMORY_MAX_CHANGES).fill({ ...result, rev: 8 }) } };
+    const now: PageMemoryRecentBatch = { id: bid(4), digest: '0123456789abcdef', revision: 9, prev: 8, codes: 's' };
+    expect(readRecentBatches([over, at, now])).toStrictEqual([
+      { id: bid(3), digest: null, revision: 8, prev: 7, codes: 's'.repeat(PAGE_MEMORY_MAX_CHANGES) }, now,
+    ]);
+    expect(readRecentBatches([over])).toStrictEqual([]);
+    // This build's shape over the cap is still unreadable, as before: this build never writes one.
+    expect(readRecentBatches([{ ...now, codes: 's'.repeat(PAGE_MEMORY_MAX_CHANGES + 1) }])).toBeNull();
   });
 
   it('the bound is the widest kept answer, eight times, with the brackets and commas', () => {

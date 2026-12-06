@@ -557,6 +557,22 @@ environment) per account.
 re-enables the timer. What it costs and what it never touches: "Account health and the telemetry
 keepalive", below.
 
+**A first install arms the cleanup lanes.** Each cleanup lane ships in shadow, recording what it would do, until its
+file stands. On a first install (no `~/.ccrc/installed` and nothing in `~/.cc-sessions`), on a `fleet` or `both` box,
+`overlord install` creates all sixteen: in `~/.cc-sessions/`, `child-stale-reclaim-live`, `child-superseded-reclaim-live`,
+`nested-rescue-live`, `expire-lane-live`, `expire-child-live`, `stale-archive-live`, `collect-lane-live`,
+`collect-loose-live`, `orphan-tree-live`, `orphan-tree-rescue-live`, `deps-shed-live`, `hibernate-live`,
+`pane-scope-stop-live`, `scope-sweep-live` and `scope-sweep-busy-live`, and `~/.ccrc/tmp-sweep-live-arm`.
+`--cleanup=shadow` (`bash install.sh --release --cleanup=shadow` passes it through) leaves them all in shadow; a
+re-install or an update never creates or removes one, and `rm` disarms a lane. `expire-lane-live` is not the only lane
+that deletes worktrees: the expiry lane takes an archived workspace seven days after its archive (`expire-child-live`
+adds archived children), the two child-reclaim arms take a finished worker's workspace (its work pinned to the attic
+first), and the orphan lane takes a clean worktree no registry row names whose commits are on a remote
+(`orphan-tree-rescue-live` pins an unpushed one to the attic first). The rest archive a workspace with no pane for 14 days, remove orphaned and loose temp entries,
+scratch entries and a sleeping session's ignored dependency directories, put a long-idle session to sleep, and stop the
+processes a dead or stopped pane left running. `overlord doctor`'s `cleanup-lanes` check WARNs with the path of each one
+still in shadow.
+
 **Two files in your own namespace.** On a `fleet` or `both` box, `overlord install` (and every update)
 replaces `~/.tmux.conf` with Overlord's `ccd/tmux.conf` — two settings, truecolor passthrough for the
 PWA's terminal drawer — and `~/.claude/statusline-command.sh` with Overlord's statusline, which writes the

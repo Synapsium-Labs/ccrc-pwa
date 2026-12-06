@@ -7,6 +7,7 @@ import type {
   DocPin, DocRefResolution, DocSectionSlug, DocsEntry, DocsPageLocation, DocsRangePin, DocsTreeOk,
 } from '../../../../shared/docs';
 import type { ImagePin } from '../docsLinks';
+import type { ListedFile } from './libraries';
 import type { MockupAssetKind } from './policy';
 
 /** Where a reference was written: the section and path of the page (depth 0) or of the stylesheet that holds it, as
@@ -40,6 +41,9 @@ export interface MockupRef {
   readonly mapKey?: string;
   /** X2 P6.2: a reference the scan found but cannot follow, decided `unsupported` with this word before anything else. */
   readonly unread?: MockupUnread;
+  /** LIB.2: a literal dynamic `import()` of a listed address. Its argument is never rewritten, so the build names the
+   *  address itself in the frame's import map. */
+  readonly dynamic?: true;
 }
 
 /** Why the in-walls loader does not follow what a script names (X2 P6.2, spec 4.8): a dynamic `import()` whose argument is not
@@ -68,7 +72,14 @@ export type MockupRefVerdict =
   | { readonly v: 'missing'; readonly why: 'absent-at-commit' | Exclude<Extract<ImagePin, { ok: false }>['why'], 'absent'> }
   | { readonly v: 'unsupported'; readonly why: 'kind' | 'element' | 'css-depth' | 'module-depth' | 'cycle' | MockupUnread }
   | { readonly v: 'skipped'; readonly why: 'too-large' | 'over-budget' }
-  | { readonly v: 'failed'; readonly failure: string };
+  | { readonly v: 'failed'; readonly failure: string }
+  /** Interactive pages plan, LIB.2 (design 2026-12-04 §3.2): the exact address of a listed library file (`listedFileOf`),
+   *  written in from the console's own pinned copy, never fetched. It is counted apart from the asset budget (no pin is
+   *  admitted for it) and charged against the frame's cap by the build at each write. */
+  | { readonly v: 'listed'; readonly file: ListedFile }
+  /** A listed file not written in: its text did not match its pinned digest (`digest`), or its chunk, or the digest it is
+   *  checked against, could not be loaded (`load`). The reference stays as written, and nothing is fetched for it. */
+  | { readonly v: 'listed-failed'; readonly file: ListedFile; readonly why: 'digest' | 'load' };
 
 /** The basis of a reservation (D-8659). `listed`: the listing's size, used only when it belongs to the exact admitted
  *  pin (a committed pin at the listing's own commit, or a draft pin at the listed fingerprint). `class-cap`: the
@@ -141,6 +152,17 @@ export interface MockupAssetResult {
   readonly plan: MockupAssetPlan;
   readonly actualBytes: number;
   readonly assets: ReadonlyMap<string, { readonly mime: string; readonly bytes: Uint8Array<ArrayBuffer> }>;
+  /** LIB.2: each listed file whose text matched its digest, by its `file`: those the page names, and the listed files they
+   *  import. Absent (or without a file) means nothing is written in for it. */
+  readonly listed?: ReadonlyMap<string, string>;
+}
+
+/** The port the loader reads a listed library's text through (LIB.2): the console's own lazy chunk of the file, and the
+ *  SHA-256 (lowercase hex) that text must have. Either rejects when it cannot answer (a chunk not loaded, offline before it
+ *  was ever cached). `load.ts` checks the one against the other before anything is written in. */
+export interface MockupListedReader {
+  text(file: ListedFile): Promise<string>;
+  digest(file: ListedFile): Promise<string>;
 }
 
 /** An exact `https` origin that `parseMockupOrigin` accepted; the only value `mockupCsp` appends. */

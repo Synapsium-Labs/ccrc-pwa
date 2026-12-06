@@ -675,7 +675,8 @@ describe('page memory doors over the real composition', () => {
   // Review 5086's I2 (D-9434), the coordinator's ruling 3, with the review's measured setup: a real masker holding two 20-byte
   // secrets, four values of about 64 KB, each with 2 800 runs of a held secret's length. Each value passes the write's probe
   // alone, so all four are stored; the read masks each item under its own budget, so all four read back equal. Masked as one
-  // frame, the read cut two of them and ended them in the too-large notice.
+  // frame, the read cut two of them and ended them in the too-large notice. It holds while the masker has one or two live key
+  // generations (review 5105's F5, design §4.2's amendment of 2026-12-06); this masker has one.
   it('what the write let in, the read returns unaltered', async () => {
     const BOX = 'box-token-for-the-page-memory-read-case';
     const SECRETS = ['q'.repeat(18) + 'Hd', 'z'.repeat(18) + 'Kx'];
@@ -689,6 +690,13 @@ describe('page memory doors over the real composition', () => {
       },
     });
     try {
+      // CONTROL (review 5105's F4): the masker is armed. A value holding the first held secret is refused with the secret word,
+      // so the case below cannot pass on a masker that alters nothing.
+      const armed = await go(rig, 'PUT', `${PM}?${PQ()}`, { payload: batch(9, DEFAULT_PLACE, [set('control', `before ${SECRETS[0]} after`)]) });
+      expect({ status: armed.status, results: armed.json.results }).toStrictEqual({
+        status: 200, results: [{ key: 'control', ok: false, why: 'looks-secret' }],
+      });
+      expect(armed.text).not.toContain(SECRETS[0]);
       // 2 800 runs of 20 bytes, none a held secret, each followed by a space: 58 800 bytes of text, about 64 KB of JSON.
       const runs = (seed: number): string => Array.from({ length: 2_800 }, (_, i) => (seed * 10_000 + i).toString(36).padStart(20, 'm')).join(' ');
       const values = [1, 2, 3, 4].map(runs);

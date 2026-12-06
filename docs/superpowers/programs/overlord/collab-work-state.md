@@ -108,12 +108,14 @@ direction on this box.
 
 ## 7. The migration slot
 
-The migration is entry 164. It was written as 162, moved to 163 when #4364 landed with page memory's two tables at
-162, and moved to 164 when #4276 landed with the research seed at 163. The coordinator ruled that #4276 keeps 163
-and this branch takes the next free slot. Each move came from one absorption of main (the first because the probe
-conflicted, the second on the coordinator's conflict-sync) and renumbered the entry, its comment and the counts by
-position. The rewind hunks were re-packeted to their holders each time (the kit-flows and linear-hierarchy waves asked
-for this). The produced clock (run 5069) takes 165 after this branch lands.
+The migration is entry 165. It was written as 162, moved to 163 when #4364 landed with page memory's two tables at
+162, moved to 164 when #4276 landed with the research seed at 163, and moved to 165 when #4435 landed with the stale
+arm's four partial indexes at 164. The coordinator ruled that #4276 keeps 163 and this branch takes the next free slot.
+Each move came from one absorption of main (the first because the probe conflicted, the second on the coordinator's
+conflict-sync, the third on its land-sync before landing) and renumbered the entry, its comment and the counts by
+position. The rewind hunks were re-packeted to their holders for the first two moves (the kit-flows and
+linear-hierarchy waves asked for this); the coordinator's ruling covers the third over the linear-hierarchy files. The
+produced clock (run 5069) takes 166 after this branch lands.
 
 The second absorption also took #4359's `turn-report` row on the Shadow lanes card. The card lists the rows in the
 order they landed: `turn-report` (unseeded, `absent`), `overlord-research` (seeded `shadow`), then `work-state`
