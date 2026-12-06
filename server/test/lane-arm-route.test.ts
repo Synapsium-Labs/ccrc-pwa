@@ -162,6 +162,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     }, {
       // collaboration section 2: the turn-report row is unseeded, so the card lists it by its vocabulary while the table has no row
       lane: 'turn-report', stored: 'absent', detail: null, live: false, updatedAt: null, imported: null, marker: null,
+    }, {
+      lane: 'overlord-research', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 
@@ -254,6 +256,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
     for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'ask-class'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
+    // Overlord W2r PR 3: the research row is gated until the research lane's last pull request (spec §3.9 C95).
+    expect(laneArmGate('overlord-research')).not.toBeNull();
     // The ask list's row (Task 9): no gate, so Live takes the confirm alone, and Shadow takes it back.
     const askClass = await post(app, { lane: 'ask-class', choice: 'live' });
     expect(askClass.statusCode).toBe(409);

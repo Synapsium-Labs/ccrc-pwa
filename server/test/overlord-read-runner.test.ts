@@ -323,6 +323,43 @@ describe('the other 200, and a refusal\'s own fields (Overlord W1, PR B1)', () =
   });
 });
 
+// Overlord W2r PR 3 (the research ask door): a door that writes rows of its own composes a `write`, and the runner hands it the
+// line instead of writing the line itself, so the door's one transaction lands both or neither.
+describe('the writing door\'s arm (Overlord W2r PR 3)', () => {
+  it('hands its write the composed line (count 0, its outcome, the pass\'s head) and sends its body; the runner writes no line itself', async () => {
+    const { store, db } = storeOnFile();
+    const handed: ReadLine[] = [];
+    const r = await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'question', outcome: 'research-shadow',
+      write: (l) => { handed.push(l); store.recordRead(l); return { ok: true, body: { ok: true, marker: MARKER } }; } }) });
+    const res = await get(r);
+    expect(res.statusCode).toBe(200);
+    expect(json(res).marker).toBe(MARKER);
+    expect(handed).toEqual([{ at: NOW, door: 'history', caller: 'overlord', generation: 3, generationRead: 'measured', turnState: 'done',
+      scope: 'question', count: 0, outcome: 'research-shadow' }]);
+    expect(r.log).toEqual(['turn', 'count:overlord', 'compose', 'sent']);
+    expect(lines(db)).toHaveLength(1);
+  });
+
+  it('a write that refuses or throws answers 503 write-failed and sends nothing of its body', async () => {
+    const { store } = storeOnFile();
+    for (const write of [() => ({ ok: false as const }), () => { throw new Error(MARKER); }]) {
+      const res = await get(await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'question', outcome: 'research-shadow', write }) }));
+      expect(res.statusCode).toBe(REFUSAL_STATUS['write-failed']);
+      expect(res.body).not.toContain(MARKER);
+    }
+  });
+
+  it('the ceiling still comes first: at the ceiling the write is never called', async () => {
+    const { store } = storeOnFile();
+    fill(store, 'history', READ_CEILINGS.history.perHour);
+    let called = 0;
+    const res = await get(await rig({ ledger: store, compose: () => ({ kind: 'write', scope: 'q', outcome: 'research-shadow',
+      write: () => { called += 1; return { ok: true, body: {} }; } }) }));
+    expect(res.statusCode).toBe(REFUSAL_STATUS['read-ceiling']);
+    expect(called).toBe(0);
+  });
+});
+
 // Overlord W1, chat piece, Task 2 (question 9): the operator's console is a caller of the same runner. It holds no session, so it has no
 // fence row, no turn state and no generation; its counter is its own, so the console never spends the Overlord's ceilings and the
 // Overlord never spends the console's.

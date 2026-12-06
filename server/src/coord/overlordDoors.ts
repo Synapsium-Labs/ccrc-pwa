@@ -60,6 +60,7 @@ const BOARD = 'server/src/coord/overlordBoardRoutes.ts';
 const ACTS = 'server/src/coord/overlordActRoutes.ts';
 const READERS = 'server/src/coord/overlordReaderRoutes.ts';
 const NAME_POOL = 'server/src/coord/overlordNamePoolRoutes.ts';
+const RESEARCH = 'server/src/coord/overlordResearchRoutes.ts';
 
 const operator = (method: HttpMethod, path: string, file: string, verbClass: VerbClass): OperatorDoorRow =>
   ({ group: 'operator', method, path, file, verbClass });
@@ -182,6 +183,12 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   },
   'name-pool': {
     group: 'overlord', method: 'POST', path: '/api/overlord/name-pool', file: NAME_POOL, verbClass: 'operate', write: true,
+    word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: null, unmeasuredDesignation: 'refuse',
+  },
+  // The research ask door (Overlord W2r PR 3; spec §3.9 C93, C95): fenced, others refused, and no act kind (`act: null`): in this
+  // build a question is only recorded, in shadow, and nothing leaves, so it is no act on the fleet.
+  research: {
+    group: 'overlord', method: 'POST', path: '/api/overlord/research', file: RESEARCH, verbClass: 'operate', write: true,
     word: 'overlord-v1', others: 'refuse', ladderClass: 'other', act: null, unmeasuredDesignation: 'refuse',
   },
   // The timer doors (Overlord W1, the Overlord's timers): the set and the cancel are writes (the fence, the witness and the

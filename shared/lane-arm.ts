@@ -2,7 +2,8 @@
 // shadow lane from, instead of touching a `$REG/<name>` marker at a terminal on the fleet box. This file is its L0 half:
 // the lanes the card has a row for, the two choices, the marker each row imports once and then retires, the wire view
 // of `GET`/`POST /api/coord/lane-arm`, and the card's words. L0: the PWA bundles `shared/`, so this file takes no `node:`
-// module; its one value import is the marker's name from the switchboard, which is L0 too. It sits outside `shared/api.ts`
+// module; its value imports are the marker's name from the switchboard and the research project's name (the research row's
+// lane), both L0 too. It sits outside `shared/api.ts`
 // for `dispatch-abandon.ts`'s reason: other programmes append at that file's foot.
 //
 // ONE ROW PER SWITCH, ONE STORE, ONE ROUTE (R-6). A lane is live when, and only when, its row's stored choice is exactly
@@ -12,6 +13,7 @@
 // and from then on the marker is not read. A later lane joins by adding its name here and its seed row in a migration.
 import type { ReadFailure } from './agent-protocol.js';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from './switches.js';
+import { RESEARCH_PROJECT } from './research.js';
 
 /** The roster card's row (durability D4, #757): the first lane on the card. */
 export const ROSTER_CARD_LANE = 'roster-card';
@@ -75,11 +77,15 @@ export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
 /** The turn-end report's row (collaboration section 2): a worker's turn-end report to its coordinator. Unseeded, so it reads
  *  shadow until the operator sets it: shadow records what would have been reported and mails nothing; live mails. */
 export const TURN_REPORT_LANE = 'turn-report';
+/** The research lane's row (Overlord W2r PR 3, spec §3.9 C95): in shadow the Overlord's research ask door runs every check,
+ *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
+ *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
+export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -121,6 +127,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
   [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
   [TURN_REPORT_LANE]: null,
+  [OVERLORD_RESEARCH_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -471,6 +478,16 @@ export const LANE_ARM_TEXT = {
       shadowNote: 'Records when a worker\'s turn would have been reported; no mail',
       liveNote: 'Mails a worker\'s coordinator once per turn that ends without naming its wake',
       gate: null,
+    },
+    [OVERLORD_RESEARCH_LANE]: {
+      legend: 'Overlord research',
+      shadowNote: 'Each research question the Overlord asks is checked and recorded with every verdict, and answered that it is '
+        + 'in shadow; no page is fetched and no research body starts.',
+      liveNote: 'A question that passes every check is answered by a research body, which reads the public web through the '
+        + 'server\'s fetcher and returns a record whose every value is checked against the pages it read.',
+      gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
+        + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
+        + 'shadow and nothing leaves.',
     },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,

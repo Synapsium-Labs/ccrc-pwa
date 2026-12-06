@@ -106,6 +106,9 @@ export const READ_CEILINGS: Readonly<Record<ReadDoor, { readonly perHour: number
   docs: { perHour: 120 }, item: { perHour: 240 }, 'programme-story': { perHour: 120 }, landing: { perHour: 120 }, feed: { perHour: 60 },
   // The name pool read (delegated rulings PR 13, Q4 ruled by call 3233): at most one open ask a character, one batch an hour.
   'name-pool-read': { perHour: 30 },
+  // The research ask door (W2r PR 3): Table 3.9c's day budget, 20, as an hour's ceiling. A shadow line's outcome is the answer
+  // word, never a served line, so it binds nothing in shadow; the budget itself is PR 6's.
+  research: { perHour: 20 },
 };
 
 /** A path id: a positive safe integer, no sign, no leading zero. A refusal's detail never echoes the input. */
