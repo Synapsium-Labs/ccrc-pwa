@@ -2249,7 +2249,9 @@ describe('N14: the sweep\'s timer and service are rendered from the graph settin
     const home = freshBox('ccrc-inst-gfx-units-');
     plantFakeVenv(home);
     const unit = (n: string): string => join(home, '.config', 'systemd', 'user', n);
-    const r = runInstall(home, ['install']);
+    // A first install writes sized.env from this machine (effortless install wave 2), which sizes CCRC_GRAPH_BUDGET; the
+    // environment beats it, so the budget is pinned at its built-in 4 and the service renders as the template.
+    const r = runInstall(home, ['install'], { CCRC_GRAPH_BUDGET: '4' });
     expect(r.code, r.stderr).toBe(0);
     expect(readFileSync(unit('ccd-graph-sweep.timer'))).toEqual(readFileSync(GRAPH_TIMER_T));
     expect(readFileSync(unit('ccd-graph-sweep.service'))).toEqual(readFileSync(GRAPH_SERVICE_T));

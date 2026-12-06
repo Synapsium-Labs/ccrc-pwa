@@ -121,6 +121,10 @@ export const TREE_FILES = [
   // The Anthropic arm's pure rules (model-class Anthropic arm A2): `deploy/models-op.mjs` imports them at load too.
   'shared/model-aliases.mjs',
   'shared/model-suggest.mjs',
+  // The sizing op (effortless install wave 2): `_inst_sizing` runs `deploy/sizing-op.mjs write` from the placed tree,
+  // and the op imports the decider at load, so a tree without either fails the step for a fixture reason.
+  'deploy/sizing-op.mjs',
+  'shared/sizing.mjs',
   // The roster SEED `_inst_roster` places on a box that has none. The
   // realistic "the operator already has a roster" fixture is no repo file any
   // more — the shipped five-account migration roster left the tree with the

@@ -228,19 +228,30 @@ for (const width of [1280, 390] as const) {
           const open = await timed(document.querySelector<HTMLElement>('[data-testid="programme-runs"] .prc-fold')!, () => rows() >= 20);
           await quiet();
           const more: number[] = [];
+          const viewed: boolean[] = [];
           for (let step = 0; step < 12; step++) {
             const button = document.querySelector<HTMLButtonElement>('.prc-fold-body .prc-more');
             if (button === null) break;
             for (let i = 0; i < 600 && button.getAttribute('aria-busy') === 'true'; i++) await frame();
+            // A person presses a control they can see; a script's click leaves the page where it stood. Without this, the press that
+            // takes the button away and moves the focus to the first new row would carry the page tens of thousands of pixels in one
+            // jump, and every window scroll listener on the screen would run inside the timed draw. So the button is brought into
+            // view here, before the clock starts, and the page is let settle. The geometry is read while it is still.
+            button.scrollIntoView({ block: 'center' });
+            await quiet();
+            const at = button.getBoundingClientRect();
+            viewed.push(at.top >= 0 && at.bottom <= window.innerHeight);
             const before = rows();
             more.push(await timed(button, () => rows() > before));
             await quiet();
           }
-          return { mount, open, more, drawn: rows(), longTasks: [...w.__longTasks] };
+          return { mount, open, more, viewed, drawn: rows(), longTasks: [...w.__longTasks] };
         });
         // The measured numbers go in the note and the wave-done; the targets are 200 ms, 50 ms and 50 ms, asserted generously.
         console.log(`runs-claims timing at ${width}px: ${JSON.stringify({ ...t, longTasks: t.longTasks.map(Math.round) })}`);
         expect(t.drawn, 'every closed run drawn by Show more, over four find pages').toBe(188);
+        // The stimulus, not the clock: the last press is made with Show more inside the viewport, as a person's press has it.
+        expect(t.viewed.at(-1), 'Show more is inside the viewport when the last press is made').toBe(true);
         expect(t.mount, 'the tab mounts to settled').toBeLessThan(1000);
         expect(t.open, 'Finished opens').toBeLessThan(250);
         for (const ms of t.more) expect(ms, 'a Show more draws').toBeLessThan(250);
