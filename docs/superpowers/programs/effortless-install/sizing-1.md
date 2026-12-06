@@ -12,9 +12,12 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
   `sizedEnvText`, to the plan's formulas. `deploy/sizing-op.mjs derive [--json]` measures the machine (`os.totalmem()`,
   `os.cpus().length`, `SwapTotal` from `/proc/meminfo`, 0 on darwin) and prints the derived file, or the `Sizing`
   object with `--json`; `write <path>` writes it through a temp file beside the target (created exclusively, under a name with random hex,
-  fsynced), then a rename, and removes the temp file when the write fails. Both exit 3 when the machine cannot be
-  measured, and 2 on a usage error. `server/test/sizing-decider.test.ts` holds the plan's six table rows, the boundary block and
-  a purity scan.
+  fsynced), then a rename, and removes the temp file when the write fails; a short write is a failure too (fix round 2,
+  A2), so it never replaces the file. Both exit 3 when the machine cannot be measured, and 2 on a usage error. The op runs
+  `main` only as the process's entry, compared by the real path of `process.argv[1]`, as the repo's other entry points do
+  (fix round 2, F1): compared as typed, the op did nothing and exited 0 when reached through a symlinked `~/ccrc`, and
+  `_inst_sizing` now also checks that the file exists before it says written. `server/test/sizing-decider.test.ts` holds
+  the plan's table rows, the boundary block and a purity scan.
 - **The `sized` layer.** `_ccrc_knob` reads `~/.ccrc/sized.env` (`CCRC_SIZED_FILE`) for a key in `SIZED_KEYS` that neither the
   environment (outside `file` mode) nor `ccrc.env` names, after the test box overlay branch, by recursing once with the sized file
   as the file, and reports `KNOB_FROM=sized`. A bad line there refuses that key exactly as a bad `ccrc.env` line does, naming
@@ -49,7 +52,7 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
    coordinator carries into spec §2.6 and the wave file's table). The review measured the plan's formulas on the sizes
    machines report, which are below nominal, and found small limits that a first install applies at once: 3.82 GiB gave
    pane high and pane max both 1G, so no throttle band before the kill, and every box under 96 GiB got pane limits below
-   the built-ins. A pane at its MemoryMax is OOM-killed inside its scope, so too small is the dangerous direction. Four
+   the built-ins. A pane at its MemoryMax is OOM-killed inside its scope, so too small is the dangerous direction. Five
    rules now apply, all in `shared/sizing.mjs`:
    - Memory and swap are measured in MiB and rounded to the nearest GiB (`wholeGiB`), so a VM reporting 3.82 GiB is the
      4 GiB row, and a "2 GiB" swap file a few kB short is 2.
@@ -57,10 +60,14 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
      pinned equal to `ccd/ccrc`'s defaults, because an L0 file cannot read the bash table). Where the formula gives less,
      the key is not written to `sized.env`, and the built-in applies.
    - A session slice under 3G, one run's budget, is not written, nor is its swap (a quarter of the slice).
+   - The slice's swap follows the pane rule (fix round 2, the coordinator's call 3778): it is never sized below its 6G
+     built-in (`SLICE_BUILT_INS`, pinned to `ccd/ccrc`'s default the same way), so where the formula gives less, the key
+     is not written. Slices below the pane's 8G high on 5 to 13 GiB machines are accepted as ruled.
    - Pane high is always below pane max, comparing the effective values. A sweep over every whole GiB from 1 to 1024
-     and the reported sizes pins this, together with the other three rules.
+     and the reported sizes pins this, together with the other four rules.
 
-   So a 4 GiB machine sizes only the counts, a 16 GiB one sizes the slice (14G, swap 3G), 64 GiB adds pane swap 2G, and
+   So a 4 GiB machine sizes only the counts, a 16 GiB one sizes the slice (14G; its swap stays the built-in), a 32 GiB
+   one with 8 GiB of swap sizes the slice swap too (28G, 7G), 64 GiB adds pane swap 2G, and
    from 96 GiB the pane keys are 8G, 12G and 2G. `server/test/sizing-decider.test.ts` holds the plan's nominal rows with
    these results, and rows for the reported sizes 3.82, 7.75, 15.6 and 31.3 GiB.
 3. **A key pinned in `ccrc.env` is never a `would change:` line.** `sizing apply` writes `sized.env`, which `ccrc.env` beats, so
@@ -74,7 +81,8 @@ the wave plan's `## Deviations found` section, where the growth check reads its 
 5. **The box-settings doctor check leaves the sized layer to `sizing`.** It lists a `sized` key as neither set nor unset, and a
    refusal from `sized.env` gets no `ccrc.env` remedy there; a refusal from `ccrc.env` itself is reported exactly as before.
 6. **`CCRC_NODE`** (the interpreter wave 5 will set) is read from the environment only, and is classed `handshake` in the
-   settings census.
+   settings census. Wave 9 added the same key for `ccd/ccrc-setup`; the merge keeps one row, whose reason names both
+   readers (fix round 2).
 7. **The console's family fold line counts `sized` rows** (`FamilyGroup.inSized`), so a family set only by `sized.env` does not
    read "none set".
 8. **Files beyond the wave file's list, each forced by the new keys:** `README.md`'s settings paragraph, doctor's sweeps list,
