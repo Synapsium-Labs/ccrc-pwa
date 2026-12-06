@@ -209,6 +209,7 @@ describe('the census reads each shape (fixtures)', () => {
       ['which node', 'probe'],
       ['hash node 2>/dev/null', 'probe'],
       ['cmd="exec /usr/bin/env node \'$entry\'"', 'env node'],
+      ['m="${5:-{\\}}"; node x', 'node call'],
     ];
     for (const [line, what] of cases) {
       expect(bash(line), line).toEqual([`ccd/x:2: ${what}: ${line}`]);
@@ -248,6 +249,7 @@ describe('the census reads each shape (fixtures)', () => {
       'echo "node is not on PATH"', "echo 'run node x'", '# node -e 1', 'x=1  # npm ci',
       'case "$w" in node|npm) : ;; esac', '  node|npm) echo x ;;', 'echo node npm npx',
       'cat <<\'EOF\'\nnode -e 1\nEOF', 'cat <<EOF\nrun node here\nEOF', 'f() { "$CCRC_NODE" "$@"; }',
+      'local m="${5:-{\\}}" n=${x:-{a}}\n# a comment that reads `node -e` in backticks',
     ];
     for (const line of ok) expect(bash(line), line).toEqual([]);
   });

@@ -187,14 +187,12 @@ export function bashViews(text: string): BashViews {
     }
 
     if (top.kind === 'param') {
+      // Only `${` nests (handled above): bash reads a bare `{` in the word as text, so `${x:-{a}}` is `{a` then `}`, and
+      // `"${5:-{\}}"` is the default `{}` (measured; counting `{` here left every line after such a default misread).
       blank(cmd, i, i + 1);
       if (ch === '"') stack.push({ kind: 'dq', depth: 0 });
       else if (ch === "'") stack.push({ kind: 'sq', depth: 0 });
-      else if (ch === '{') top.depth++;
-      else if (ch === '}') {
-        if (top.depth > 0) top.depth--;
-        else stack.pop();
-      }
+      else if (ch === '}') stack.pop();
       i++;
       continue;
     }
