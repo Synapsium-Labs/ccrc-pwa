@@ -328,3 +328,78 @@ describe('no pane inherits the resolved Node (the tmux server starts with neithe
     } finally { h.cleanup(); }
   });
 });
+
+// The session hook reaches Node through the shim (wave 5, review carry M7): its definitions are cut from the hook's own
+// text and run in a fixture HOME whose PATH holds no node and no shasum, so only the shim can answer.
+describe('the session hook runs Node through the shim', () => {
+  const hook = readFileSync(path.join(REPO, 'ccd', 'session-hook.sh'), 'utf8');
+  const cut = (re: RegExp, what: string): string => {
+    const m = re.exec(hook);
+    expect(m, what).not.toBeNull();
+    return m![0];
+  };
+  const BASH = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+  const DIGEST = 'b'.repeat(64);
+
+  /** A fixture HOME with the real shim placed, and, when `privateNode`, a private Node the tree's .node names. */
+  function home(opts: { shim: boolean; privateNode: boolean }): { home: string; log: string; empty: string } {
+    const tmp = mkTmp('ccrc-pn-hook-');
+    const empty = path.join(tmp, 'emptybin');
+    mkdirSync(empty, { recursive: true });
+    const log = path.join(tmp, 'node.log');
+    if (opts.shim) {
+      mkdirSync(path.join(tmp, '.local', 'libexec', 'ccrc'), { recursive: true });
+      writeFileSync(path.join(tmp, '.local', 'libexec', 'ccrc', 'ccrc-node'), readFileSync(SHIM));
+      chmodSync(path.join(tmp, '.local', 'libexec', 'ccrc', 'ccrc-node'), 0o755);
+    }
+    if (opts.privateNode) {
+      mkdirSync(path.join(tmp, '.ccrc', 'node', VER, 'bin'), { recursive: true });
+      writeFileSync(path.join(tmp, '.ccrc', 'node', VER, 'bin', 'node'),
+        `#!/bin/sh\necho "$@" >> "${log}"\nprintf '%s  -\\n' ${DIGEST}\n`);
+      chmodSync(path.join(tmp, '.ccrc', 'node', VER, 'bin', 'node'), 0o755);
+      mkdirSync(path.join(tmp, 'ccrc'), { recursive: true });
+      writeFileSync(path.join(tmp, 'ccrc', '.node'), `${VER}\n`);
+    }
+    return { home: tmp, log, empty };
+  }
+
+  function hookRun(h: { home: string; empty: string }, script: string): R {
+    const defs = [
+      cut(/^HOOK_NODE=[^\n]*\n[^\n]*\n_hook_node_present\(\) \{\n[\s\S]*?^\}\n/m, 'the HOOK_NODE block'),
+      cut(/^_apr_sha256\(\) \{[^\n]*\n[\s\S]*?^\}\n/m, 'the digest fallback'),
+    ].join('');
+    const r = spawnSyncGroup(BASH, ['-c', `set -u\n${defs}\n${script}`], {
+      encoding: 'utf8', timeout: 60000, env: { HOME: h.home, PATH: h.empty },
+    });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  }
+
+  it('with the shim and a private Node, the digest fallback runs the private Node, with no node on PATH', () => {
+    const h = home({ shim: true, privateNode: true });
+    const r = hookRun(h, 'echo "$HOOK_NODE"; _hook_node_present && echo present; printf x | _apr_sha256');
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toBe(`${h.home}/.local/libexec/ccrc/ccrc-node\npresent\n${DIGEST}`);
+    expect(readFileSync(h.log, 'utf8')).toMatch(/^-e /);
+  });
+
+  it('with the shim and no Node anywhere, the probe answers absent and the fallback refuses (rc 1)', () => {
+    const h = home({ shim: true, privateNode: false });
+    const r = hookRun(h, '_hook_node_present; echo "probe=$?"; printf x | _apr_sha256; echo "sha=$?"');
+    expect(r.stdout).toBe('probe=1\nsha=1\n');
+  });
+
+  it('a home without the shim runs node on PATH, as before', () => {
+    const h = home({ shim: false, privateNode: false });
+    writeFileSync(path.join(h.empty, 'node'), `#!/bin/sh\necho "$@" >> "${h.log}"\nprintf '%s\\n' ${DIGEST}\n`);
+    chmodSync(path.join(h.empty, 'node'), 0o755);
+    const r = hookRun(h, 'echo "$HOOK_NODE"; _hook_node_present && echo present; printf x | _apr_sha256');
+    expect(r.stdout).toBe(`node\npresent\n${DIGEST}`);
+    expect(existsSync(h.log)).toBe(true);
+  });
+
+  it('every Node call in the hook names HOOK_NODE: the compact card, both measures, the fallback and the gate', () => {
+    expect(hook.match(/_hook_timeout "\$COMPACT_HELPER_TIMEOUT" "\$HOOK_NODE" "\$COMPACT_HELPER"/g)).toHaveLength(3);
+    expect(hook).toContain('s=$("$HOOK_NODE" -e ');
+    expect(hook).toContain('_hook_node_present || { apr_route=no-node; return 0; }');
+  });
+});

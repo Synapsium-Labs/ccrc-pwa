@@ -92,6 +92,16 @@ CCRC_PROJ_MAX=64
 CCRC_ID_MAX=128
 # ── END GENERATED HOOK HELPERS ──
 
+# THE NODE THIS HOOK RUNS (effortless install wave 5): the box's Node shim, which runs the private Node the current tree
+# names and node on PATH otherwise (ccd/ccrc-node), so a box whose only Node is the private one runs the compact card,
+# the digest fallback and the verifier too. A home without the shim (one installed before wave 5) runs node on PATH, as
+# before. `_hook_node_present` is the one presence probe: the shim always exists, so it asks the shim's `--ccrc-which`.
+HOOK_NODE="$HOME/.local/libexec/ccrc/ccrc-node"
+[ -x "$HOOK_NODE" ] || HOOK_NODE=node
+_hook_node_present() {
+  if [ "$HOOK_NODE" = node ]; then command -v "$HOOK_NODE"; else "$HOOK_NODE" --ccrc-which; fi >/dev/null 2>&1
+}
+
 _hook_timeout() {
   local bin
   for bin in timeout gtimeout; do
@@ -1735,7 +1745,7 @@ _hook_compact_pre() {
   # record's trigger comes from the PostCompact payload at `measure` time.
   setstage="$REG/.$id.compactset.$$.$nonce.stage"
   cardstage="$REG/.$id.compactcard.$$.$nonce.stage"
-  _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" card \
+  _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" card \
     --transcript "$CS_TRANSCRIPT" --cwd "$GM_CWD" \
     --graph "$GM_CWD/graphify-out/graph.json" \
     --labels "$GM_CWD/graphify-out/.graphify_labels.json" \
@@ -2072,10 +2082,10 @@ _hook_compact_post() {
     fi
   fi
   if [[ -n "$snap" && -z "$norm" ]]; then
-    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" measure \
+    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" measure \
              --set "$snap" --trigger "$trig" 2>/dev/null) || meas=""
   else
-    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" measure \
+    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" measure \
              --trigger "$trig" 2>/dev/null) || meas=""
   fi
   # EXACTLY ONE DOCUMENT, and a cheap shape gate BEFORE the strictly stronger
@@ -6967,8 +6977,8 @@ apr_route="" apr_digest="" apr_nonce="" apr_body="" apr_api="" apr_ti="" apr_dd=
 _apr_sha256() {   # stdin -> 64 lowercase hex on stdout; rc 1 with no tool
   local s=""
   if command -v shasum >/dev/null 2>&1; then s=$(shasum -a 256 2>/dev/null)
-  elif command -v node >/dev/null 2>&1; then
-    s=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' 2>/dev/null)
+  elif _hook_node_present; then
+    s=$("$HOOK_NODE" -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' 2>/dev/null)
   else return 1; fi
   s="${s%% *}"; [[ "$s" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$s"
@@ -6996,7 +7006,7 @@ _hook_approval_gate() {   # -> apr_route, and on `sent` the request's apr_digest
   [[ -f "$REG/child-deny.settings.json" && ! -L "$REG/child-deny.settings.json" ]] || { apr_route=deny-unreadable; return 0; }
   managed=$(_apr_sha256 < "$REG/child-deny.settings.json") || { apr_route=deny-unreadable; return 0; }
   if [[ "$managed" != "$sum" ]]; then _apr_deny_history "$sum" || { apr_route=deny-unknown; return 0; }; apr_dd="$sum"; fi
-  command -v node >/dev/null 2>&1 || { apr_route=no-node; return 0; }
+  _hook_node_present || { apr_route=no-node; return 0; }
   [[ -f "$REG/approval-verify.mjs" ]] || { apr_route=no-verifier; return 0; }
   [[ -f "$HOME/.ccrc/approval-signing.pub" ]] || { apr_route=no-key; return 0; }
   apr_api="$HOME/.local/bin/ccrc-api"; [[ -x "$apr_api" ]] || { apr_route=no-client; return 0; }
@@ -7395,7 +7405,7 @@ _hook_approval_wait() {
             [[ "$state" == parked ]] && { _apr_park_print "$rid"; _hook_approvals_drop; return 0; }
             j=$(jq -c '.ruling // empty' <<<"$APR_BODY" 2>/dev/null) || j=""
             if [[ -n "$j" ]]; then
-              verdict=$(node "$REG/approval-verify.mjs" "$id" "$aid" "$apr_digest" "$apr_nonce" "$rid" "$(_hook_epoch_ms)" <<<"$j" 2>/dev/null) || verdict=""
+              verdict=$("$HOOK_NODE" "$REG/approval-verify.mjs" "$id" "$aid" "$apr_digest" "$apr_nonce" "$rid" "$(_hook_epoch_ms)" <<<"$j" 2>/dev/null) || verdict=""
               reason="${verdict#* }"; who="${verdict%% *}"
               case "$verdict" in
                 'allow '*|'allow:operator '*)
