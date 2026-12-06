@@ -25,7 +25,9 @@ collision.
 - Modify:
   - `ccd/ccrc`:
     - `_pn_resolve` called once near the top, and every Node, `npm` and `npx` call site, the presence probes included,
-      changed to a form the census accepts;
+      changed to a form the census accepts. At the plan's base `ccd/ccrc` holds 11 `command -v node` probes, in
+      `_box_health`, `cmd_wrappers`, `cmd_passwd`, `cmd_auth`, `cmd_account`, `_models_deps`, `_codex_runtime_wanted`,
+      `cmd_install`, `cmd_backup`, `cmd_coordination_snapshot` and `_bak_snap_class`; step 1's census is the full list;
     - `cmd_install` and `cmd_update`: `INST_PRIVATE_NODE` decided once before the spine; the `--private-node` flag, which
       `cmd_update` passes on the staged spine's argv;
     - `_inst_tree`: computes `INST_PN_TARGET` once, calls `_inst_private_node` before its `npm ci` and before the flip,

@@ -100,7 +100,9 @@ doctor's exit). **Collides with:** waves 2, 3, 5, 6, 7, 9 and 10 (index, section
     helper if it is local to that file). Its `PATH` holds no Node; the private Node sits at `~/.ccrc/node/<ver>` and the
     tree's `.node` names it. It has no `sudo`, nothing missing, `fixture-linger` reading `no`, a git identity set and `gh`
     not signed in. The bootstrap runs the real `ccrc doctor` last and exits 0. The output has exactly two WARNs,
-    `gh_auth` and `linger`, and no line saying Node is not on `PATH`.
+    `gh_auth` and `linger`, and no line saying Node is not on `PATH`. If the measured box shows any other WARN or FAIL,
+    do not widen the assertion or change the row: put the measured line to the coordinator as a structured ask, as wave
+    10's step 4 does.
   - **`--yes` without passwordless `sudo`.** It takes the no-`sudo` path.
   - **`rerun after interrupt converges`.** Kill the run after the package step and again after a `.partial` Node download.
     The re-run finishes. An asset that finished downloading before the kill is not downloaded again; the one the kill cut
