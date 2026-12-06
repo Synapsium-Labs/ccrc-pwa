@@ -14,7 +14,7 @@ import { REPLY_READ_MAX_BYTES } from '../../shared/operatorMessages.js';
 import { TURN_END_TEXT_MAX_BYTES } from '../../shared/continuity-reports.js';
 
 const LIB = process.env['COLLAB_G_CCD_UNDER_TEST'] ? path.join(process.env['COLLAB_G_CCD_UNDER_TEST'], 'lib') : path.resolve(__dirname, '../../ccd/lib');
-const PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)';
+const PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)';
 const dir = mkTmp('ccd-plumbing-grammar-');
 const BASH = spawnSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
 
@@ -50,7 +50,7 @@ function countsOf(jq: string, command: string): { tools: number; plumb: number }
   ];
   const f = path.join(dir, `g${seq++}.jsonl`);
   writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
-  const r = spawnSyncGroup(BASH, ['-c', 'tail -c "$3" -- "$2" | "$1" -L "$L" -Rsr --arg k "" --arg id lane-a-child --argjson s 7 --argjson m "$4" "$P"',
+  const r = spawnSyncGroup(BASH, ['-c', 'tail -c "$3" -- "$2" | "$1" -L "$L" -Rsr --arg k "" --arg id lane-a-child --argjson s 7 --argjson m "$4" --argjson since null "$P"',
     '_', jq, f, String(REPLY_READ_MAX_BYTES), String(TURN_END_TEXT_MAX_BYTES)],
     { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: PROG }, { systemd: true, tmux: true }) });
   expect(r.status, String(r.stderr)).toBe(0);

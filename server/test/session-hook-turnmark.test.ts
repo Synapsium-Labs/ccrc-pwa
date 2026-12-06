@@ -481,9 +481,10 @@ describe('the turn marker (§5.1)', () => {
     const names = [...new Set([...body.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]!))].sort();
     // Collaboration G's five (`lfp`, `ltool`, `tools`, `plumb`, and `cut`, review 4958 F1) are read through `$ARGS.named` with
     // defaults, so a caller that passes only the older arguments (the watchdog's and the swap guard's suites run the program
-    // themselves) still compiles.
-    expect(names).toEqual(['ARGS', 'at', 'b', 'bg', 'bgi', 'bgk', 'crons', 'cut', 'err', 'ev', 'k', 'kind', 'lfp', 'ltool', 'p', 'plumb', 'prev', 'raw', 'same',
-      'sid', 'tools']);
+    // themselves) still compiles. The produced clock (collaboration 6.1 A, X6) adds `child` and `tword`, read the same way,
+    // and `pa` and `pf`, bound inside the program from the previous line.
+    expect(names).toEqual(['ARGS', 'at', 'b', 'bg', 'bgi', 'bgk', 'child', 'crons', 'cut', 'err', 'ev', 'k', 'kind', 'lfp', 'ltool', 'p', 'pa', 'pf',
+      'plumb', 'prev', 'raw', 'same', 'sid', 'tools', 'tword']);
     expect(src.split('"$TURN_MARK_PROGRAM"').length - 1, 'one use, one jq').toBe(1);
   });
 });

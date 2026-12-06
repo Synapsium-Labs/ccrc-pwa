@@ -62,7 +62,9 @@ const readerOk = async (): Promise<boolean> => (await readTurnMarkMeasured(local
 const TU = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const tx = (): string => path.join(home, 'transcript.jsonl');
 const transcript = (rows: object[]): void => { fs.writeFileSync(tx(), rows.map((r) => JSON.stringify(r)).join('\n') + '\n'); };
-const u = (n: number, content: unknown): object => ({ type: 'user', uuid: TU(n), message: { role: 'user', content } });
+// A prompt row postdates every earlier Stop (#4359's X5: with no key, the read takes the previous line's `stopAt` as `$since`,
+// and a prompt that does not postdate it is `start-not-in-tail`, which writes no counts).
+const u = (n: number, content: unknown): object => ({ type: 'user', uuid: TU(n), timestamp: '2099-01-01T00:00:00.000Z', message: { role: 'user', content } });
 const a = (n: number, content: unknown[]): object => ({ type: 'assistant', uuid: TU(n), message: { role: 'assistant', stop_reason: 'end_turn', content } });
 const call = (id: string, command: string): object => ({ type: 'tool_use', id, name: 'Bash', input: { command } });
 const said = (t: string): object => ({ type: 'text', text: t });
