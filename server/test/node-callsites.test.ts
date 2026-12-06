@@ -9,7 +9,8 @@
 //   rendered as an absolute path;
 // - in an `.mjs` file, `process.execPath` for a Node child.
 // What the census refuses: a bare `node`, `npm` or `npx` command head (after any prefix: an assignment, `exec`,
-// `command`, `env`, `timeout`, `xargs`, …), a bare presence probe (`command -v node`, `type node`, `which node`,
+// `command`, `env`, `timeout`, `xargs`, …), the same word run by a wrapper of this tree (`_plat_timeout`,
+// `_plat_timeout_strict`, `_hook_timeout`, `_tp_leg`, `flock`, and a `ccrc test` run after its `--`), a bare presence probe (`command -v node`, `type node`, `which node`,
 // `hash node`), the literal `/usr/bin/env node` anywhere outside a comment (so a command assembled in a string, the
 // plist's template among them, is held too), a unit's `Exec…=node`, `"command": "node"` in a JSON file, a spawn of
 // `'node'` in a JavaScript file and a `"node"` list element in Python. Shebang lines are exempt, and so is the shim
@@ -32,6 +33,62 @@ const NODE_WORDS = new Set(['node', 'npm', 'npx']);
 const NPM_PREFIX = 'PATH="${CCRC_NODE_PATH_PREFIX}$PATH" ';
 const ENV_NODE = /\/usr\/bin\/env\s+(?:-\S+\s+)*node\b/;
 const ARGV_NODE = /[[(,]\s*['"](?:node|npm|npx)['"]\s*[,)\]]/;
+/** `flock`'s options that take a value, so the lock file is the first word after them. */
+const FLOCK_VALUED = new Set(['-E', '-w', '--conflict-exit-code', '--timeout']);
+/**
+ * Commands of this tree that run one of their arguments as a command, and where that command word sits: the bash
+ * reader sees the wrapper as the head, so the census reads the wrapped word itself. A `ccrc test` run (`ccrc test`, or
+ * `bash …/ccrc-test`) runs the words after its `--`.
+ */
+function wrappedCommand(head: string, args: readonly string[]): string | undefined {
+  switch (head) {
+    case '_plat_timeout': case '_plat_timeout_strict': case '_hook_timeout': case '_tp_leg':
+      return args[1];
+    case 'flock': {
+      let i = 0;
+      while (i < args.length && args[i]!.startsWith('-')) i += FLOCK_VALUED.has(args[i]!) ? 2 : 1;
+      return args[i + 1];
+    }
+    default: {
+      const test = (head === 'ccrc' && args[0] === 'test') || /ccrc-test['"]?$/.test(head)
+        || (head === 'bash' && /ccrc-test['"]?$/.test(args[0] ?? ''));
+      const dd = args.indexOf('--');
+      return test && dd >= 0 ? args[dd + 1] : undefined;
+    }
+  }
+}
+
+/**
+ * The source words of one command from its head to the end of its line, quotes kept, for `wrappedCommand`: the bash
+ * reader's command view blanks every quoted word, so its `args` lose the positions a wrapper's arguments are read by.
+ * It stops at an unquoted `;`, `|`, `&`, `)`, `<` or `>` at depth 0; a `$(…)` and a quoted span stay inside one word.
+ */
+function sourceWords(text: string, at: number): string[] {
+  let end = text.indexOf('\n', at);
+  while (end > 0 && text[end - 1] === '\\') end = text.indexOf('\n', end + 1);   // a continued line goes on
+  const s = text.slice(at, end < 0 ? text.length : end).replace(/\\\n/g, '  ');
+  const words: string[] = [];
+  let w = '';
+  let q: '' | "'" | '"' = '';
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (q !== '') {
+      w += c;
+      if (c === '\\' && q === '"') { w += s[++i] ?? ''; continue; }
+      if (c === q) q = '';
+      continue;
+    }
+    if (c === "'" || c === '"') { q = c; w += c; continue; }
+    if (c === '$' && s[i + 1] === '(') { depth++; w += '$('; i++; continue; }
+    if (depth > 0) { if (c === ')') depth--; w += c; continue; }
+    if (/[;|&)<>]/.test(c)) break;
+    if (c === ' ' || c === '\t') { if (w !== '') words.push(w); w = ''; continue; }
+    w += c;
+  }
+  if (w !== '') words.push(w);
+  return words;
+}
 
 type Kind = 'bash' | 'unit' | 'json' | 'js' | 'py';
 
@@ -84,6 +141,13 @@ function nodeCallsites(rel: string, text: string): string[] {
         const word = head.slice(head.lastIndexOf('/') + 1);
         if (word !== 'node' && text.slice(h.start, h.at).endsWith(NPM_PREFIX)) continue;
         at(h.line, `${word} call`);
+        continue;
+      }
+      const wrapped = wrappedCommand(head, sourceWords(text, h.at).slice(1));
+      if (wrapped !== undefined && (NODE_WORDS.has(wrapped) || /\/(?:node|npm|npx)$/.test(wrapped))) {
+        const word = wrapped.slice(wrapped.lastIndexOf('/') + 1);
+        if (word !== 'node' && text.slice(h.start, h.at).endsWith(NPM_PREFIX)) continue;
+        at(h.line, `${word} call (run by ${head})`);
         continue;
       }
       if (head === 'command' && (h.args[0] === '-v' || h.args[0] === '-V') && h.args[1] === 'node') at(h.line, 'probe');
@@ -149,6 +213,31 @@ describe('the census reads each shape (fixtures)', () => {
     for (const [line, what] of cases) {
       expect(bash(line), line).toEqual([`ccd/x:2: ${what}: ${line}`]);
     }
+  });
+
+  it('names node, npm and npx run by a wrapper of this tree, and accepts the same forms there', () => {
+    const cases: [string, string][] = [
+      ['_plat_timeout "$S" node "$op" x', 'node call (run by _plat_timeout)'],
+      ['out="$(_plat_timeout_strict 5 node x)"', 'node call (run by _plat_timeout_strict)'],
+      ['_hook_timeout "$T" node "$HELPER" a', 'node call (run by _hook_timeout)'],
+      ['flock -n -E 75 "$l" node "$op" lane-state', 'node call (run by flock)'],
+      ['flock -w 3 "$l" npm ci', 'npm call (run by flock)'],
+      ['flock -n -E 75 "$l" \\\n  node "$op" x', 'node call (run by flock)'],
+      ['_tp_leg "$d" node "$c" run', 'node call (run by _tp_leg)'],
+      ['{ _tp_bound && _tp_leg "$d" npm ci; } > f', 'npm call (run by _tp_leg)'],
+      ['( cd "$d" && bash "$H/ccrc-test" --local --heavy -- npm ci )', 'npm call (run by bash)'],
+      ['ccrc test -- npx vitest run', 'npx call (run by ccrc)'],
+    ];
+    for (const [line, what] of cases) {
+      expect(bash(line), line).toEqual([`ccd/x:2: ${what}: ${line.split('\n')[0]!.trim()}`]);
+    }
+    const ok = [
+      '_plat_timeout "$S" "$CCRC_NODE" "$op" x', '_hook_timeout "$T" "${CCRC_NODE:-node}" "$HELPER"',
+      'flock -n -E 75 "$l" "$CCRC_NODE" "$op"', 'PATH="${CCRC_NODE_PATH_PREFIX}$PATH" _tp_leg "$d" npm ci',
+      'PATH="${CCRC_NODE_PATH_PREFIX}$PATH" bash "$H/ccrc-test" --local -- npm ci', '_tp_leg "$d" bash x -- "$@"',
+      'git grep -n -- node', 'flock -n "$l" echo node',
+    ];
+    for (const line of ok) expect(bash(line), line).toEqual([]);
   });
 
   it('accepts the forms the plan names, and prose, comments and case patterns', () => {

@@ -276,7 +276,7 @@ _tp_legs() {   # <worktree> <tag> <command>... -> $TP_TMP/<tag>.local.out and .b
     if [ "$side" = local ]; then
       _tp_leg "$wt/$pkg" bash "$TP_HERE/ccrc-test" --local -- "$@" > "$TP_TMP/$tag.local.out" 2> "$TP_TMP/$tag.local.err" || st=$?
     else
-      _tp_leg "$wt/$pkg" node "$TP_CLIENT" run --verdict "$TP_TMP/$tag.verdict" -- "$@" > "$TP_TMP/$tag.box.out" 2> "$TP_TMP/$tag.box.err" || st=$?
+      _tp_leg "$wt/$pkg" "${CCRC_NODE:-node}" "$TP_CLIENT" run --verdict "$TP_TMP/$tag.verdict" -- "$@" > "$TP_TMP/$tag.box.out" 2> "$TP_TMP/$tag.box.err" || st=$?
     fi
     # `ccrc test`'s own lines (ccd/ccrc-test#_tacquire): `queued: ...` once when it waits, `slot <i> is free after <n>s; starting`.
     waited=$(sed -n 's/^ccrc test: slot [0-9]* is free after \([0-9]*\)s; starting$/\1/p' "$TP_TMP/$tag.$side.err" | head -n 1)
@@ -597,7 +597,7 @@ for r in ${revs[@]+"${revs[@]}"}; do
   # The lockfile install, per package (spec §2.4's parity reference; spec §6).
   for lock in "$wt"/*/package-lock.json; do
     [ -f "$lock" ] || continue
-    { _tp_bound && _tp_leg "${lock%/*}" npm ci --no-audit --no-fund; } > "$TP_TMP/$tag.install" 2>&1 \
+    { _tp_bound && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" _tp_leg "${lock%/*}" npm ci --no-audit --no-fund; } > "$TP_TMP/$tag.install" 2>&1 \
       || { echo "$PROG: $rev: npm ci in ${lock%/*} failed, or did not end within its bound" >&2; total=$((total + 1)); continue 2; }
   done
   echo "== $rev"
