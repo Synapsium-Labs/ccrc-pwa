@@ -3586,3 +3586,44 @@ describe('the fleet list\'s delegation marks (delegation broker wave 4)', () => 
     none();
   });
 });
+
+describe('the empty fleet and the first-run panel (effortless install wave 10)', () => {
+  const setupWire = (everRan: boolean) => ({
+    everRan, claude: 'open', project: 'open', session: 'open', claudeCommand: 'overlord setup --claude', signInArmed: false,
+  });
+  const stubSetup = (answer: () => Response): void => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      if (String(url).includes('/api/setup')) return answer();
+      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+    }));
+  };
+  const mountEmpty = (): void => {
+    const store = createFleetStore({ makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket });
+    renderFleet(<FleetScreen store={store} />);
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+  };
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  it('draws the panel, not "No sessions yet", while nothing has ever run', async () => {
+    stubSetup(() => json(setupWire(false)));
+    mountEmpty();
+    expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+  });
+  it('keeps "No sessions yet" once a session has run', async () => {
+    stubSetup(() => json(setupWire(true)));
+    mountEmpty();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+  });
+  it.each([404, 500])('keeps "No sessions yet" when /api/setup answers %i', async (status) => {
+    stubSetup(() => json({ error: 'x' }, status));
+    mountEmpty();
+    expect(await screen.findByText('No sessions yet')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+  });
+});

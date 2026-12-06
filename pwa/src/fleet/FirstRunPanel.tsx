@@ -1,0 +1,82 @@
+// L4: the console's first-run panel (effortless install wave 10; spec 2026-12-05 §2.7). Three steps, each with its state
+// in words (never colour alone). Decisions live in `firstRunWords.ts` and on the server (`GET /api/setup`).
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button } from '@overlord/ui';
+import type { FirstRunWire } from '../../../shared/firstRun';
+import { api } from '../lib/api';
+import { navigate } from '../lib/router';
+import { useFleetChrome } from './FleetChrome';
+import { useFleetFlows } from './FleetFlows';
+import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from './firstRunWords';
+import type { FirstRunStepId } from './firstRunWords';
+
+export type FirstRunRead =
+  | { kind: 'loading' }
+  | { kind: 'absent' }
+  | { kind: 'failed' }
+  | { kind: 'ready'; wire: FirstRunWire };
+
+/** Reads `api.setup()` on mount and again whenever the known-project count changes (step 2 turns done after an add). */
+export function useFirstRun(): FirstRunRead {
+  const { projects } = useFleetChrome();
+  const count = projects.knownProjects.length;
+  const [read, setRead] = useState<FirstRunRead>({ kind: 'loading' });
+  useEffect(() => {
+    let live = true;
+    api.setup().then(
+      (a) => { if (live) setRead('absent' in a ? { kind: 'absent' } : { kind: 'ready', wire: a }); },
+      () => { if (live) setRead({ kind: 'failed' }); },
+    );
+    return () => { live = false; };
+  }, [count]);
+  return read;
+}
+
+function StepState({ state }: { state: FirstRunWire['claude'] }): ReactNode {
+  return <span className="first-run-state" data-state={state}>{FIRST_RUN_STATE_LABEL[state]}</span>;
+}
+
+export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
+  const flows = useFleetFlows();
+  const { projects } = useFleetChrome();
+  const first = projects.knownProjects[0];
+  const current: FirstRunStepId | null = currentFirstRunStep(wire);
+  const startSession = (): void => (first !== undefined ? flows.openNewSessionOn(first) : flows.openNewSession());
+  const item = (id: FirstRunStepId, title: string, body: ReactNode): ReactNode => (
+    <li className="first-run-step" data-current={current === id ? 'true' : 'false'} aria-current={current === id ? 'step' : undefined}>
+      <h3 className="first-run-step-title">{title}</h3>
+      <StepState state={wire[id]} />
+      {body}
+    </li>
+  );
+  return (
+    <section className="first-run" aria-label={FIRST_RUN_TEXT.setupTitle}>
+      <p className="first-run-mark" aria-hidden="true">❯</p>
+      <h2 className="first-run-title">{FIRST_RUN_TEXT.heading}</h2>
+      <ol className="first-run-steps">
+        {item('claude', FIRST_RUN_TEXT.claudeTitle, wire.signInArmed ? (
+          <a className="first-run-link" href="/accounts" onClick={(e) => { e.preventDefault(); navigate('/accounts'); }}>
+            {FIRST_RUN_TEXT.armedLink}
+          </a>
+        ) : (
+          <p className="first-run-copy">
+            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>
+          </p>
+        ))}
+        {item('project', FIRST_RUN_TEXT.projectTitle,
+          <Button variant="ghost" onClick={flows.openAddProject}>{FIRST_RUN_TEXT.addProject}</Button>)}
+        {item('session', FIRST_RUN_TEXT.sessionTitle,
+          <Button variant="primary" onClick={startSession}>{FIRST_RUN_TEXT.startSession}</Button>)}
+      </ol>
+    </section>
+  );
+}
+
+/** `/setup`: the panel whatever `everRan` says. */
+export function SetupRoute(): ReactNode {
+  const read = useFirstRun();
+  if (read.kind === 'loading') return <p className="shell-placeholder-copy" role="status">{FIRST_RUN_TEXT.loading}</p>;
+  if (read.kind !== 'ready') return <p className="shell-placeholder-copy">{FIRST_RUN_TEXT.unavailable}</p>;
+  return <FirstRunPanel wire={read.wire} />;
+}

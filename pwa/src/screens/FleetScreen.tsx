@@ -35,6 +35,7 @@ import { FleetHead } from '../fleet/FleetHead';
 import { NewProjectDoor } from '../fleet/NewProjectDoor';
 import { useFleetChrome } from '../fleet/FleetChrome';
 import { useFleetFlows } from '../fleet/FleetFlows';
+import { FirstRunPanel, useFirstRun } from '../fleet/FirstRunPanel';
 import { PROJECT_ADD_TEXT } from '../fleet/projectAddWords';
 import { openSession } from '../fleet/openers';
 import { archiveDoorParts, unownedTotal } from '../fleet/delegationWords';
@@ -157,6 +158,7 @@ export function FleetScreen({
   // One session opener for both skins' lists (`openers.ts`), the same function on every render (C9, D-6441).
   const open = onOpen ?? openSession;
   const flows = useFleetFlows();
+  const firstRun = useFirstRun();
   const newSession = onNewSession ?? flows.openNewSession;
   // The skin's own fleet list, when it has one (Instrument's table, W2 Task S10); none outside a frame or in Refined.
   const set = useFrameSet();
@@ -345,6 +347,10 @@ export function FleetScreen({
             </div>
           ))}
         </div>
+      ) : sessions.length === 0 && firstRun.kind === 'ready' && !firstRun.wire.everRan ? (
+        // Nothing has ever run on this box: the three first-run steps (effortless install wave 10). Every other answer
+        // (loading, absent, failed, a session has run) keeps the plain block below.
+        <FirstRunPanel wire={firstRun.wire} />
       ) : sessions.length === 0 ? (
         <section className="first-run">
           <p className="first-run-mark" aria-hidden="true">

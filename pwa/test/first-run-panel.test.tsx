@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { FleetStore } from '../src/stores/fleet';
+import { createFleetStore } from '../src/stores/fleet';
+import type { FirstRunWire } from '../../shared/firstRun';
+import { api } from '../src/lib/api';
+import { FleetChromeProvider } from '../src/fleet/FleetChrome';
+import { FleetFlows } from '../src/fleet/FleetFlows';
+import { FirstRunPanel, SetupRoute } from '../src/fleet/FirstRunPanel';
+import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from '../src/fleet/firstRunWords';
+import { PROJECT_ADD_TEXT } from '../src/fleet/projectAddWords';
+import { navigate } from '../src/lib/router';
+
+const makeStore = (): FleetStore =>
+  createFleetStore({
+    makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket,
+  });
+
+const wire = (over: Partial<FirstRunWire> = {}): FirstRunWire => ({
+  everRan: false, claude: 'done', project: 'open', session: 'unmeasured',
+  claudeCommand: 'overlord setup --claude', signInArmed: false, ...over,
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.spyOn(api, 'accounts').mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, 'fleetHealth').mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, 'updates').mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [] });
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const mount = (ui: React.ReactNode): FleetStore => {
+  const store = makeStore();
+  render(<FleetChromeProvider store={store}>{ui}<FleetFlows /></FleetChromeProvider>);
+  act(() => { store.setState({ conn: 'open', sessions: [] }); });
+  return store;
+};
+
+describe('the words module', () => {
+  it('the current step is the first that is not done', () => {
+    expect(currentFirstRunStep({ claude: 'done', project: 'open', session: 'open' })).toBe('project');
+    expect(currentFirstRunStep({ claude: 'unmeasured', project: 'done', session: 'done' })).toBe('claude');
+    expect(currentFirstRunStep({ claude: 'done', project: 'done', session: 'unmeasured' })).toBe('session');
+    expect(currentFirstRunStep({ claude: 'done', project: 'done', session: 'done' })).toBeNull();
+  });
+});
+
+describe('FirstRunPanel', () => {
+  it('shows each step with its state label', () => {
+    mount(<FirstRunPanel wire={wire()} />);
+    expect(screen.getByText(FIRST_RUN_TEXT.heading)).toBeInTheDocument();
+    for (const t of [FIRST_RUN_TEXT.claudeTitle, FIRST_RUN_TEXT.projectTitle, FIRST_RUN_TEXT.sessionTitle]) {
+      expect(screen.getAllByText(t).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText(FIRST_RUN_STATE_LABEL.done)).toBeInTheDocument();
+    expect(screen.getByText(FIRST_RUN_STATE_LABEL.open)).toBeInTheDocument();
+    expect(screen.getByText(FIRST_RUN_STATE_LABEL.unmeasured)).toBeInTheDocument();
+  });
+
+  it('dark: shows the command and no button or link on step 1', () => {
+    mount(<FirstRunPanel wire={wire({ claude: 'open', signInArmed: false })} />);
+    expect(screen.getByText(FIRST_RUN_TEXT.darkLine)).toBeInTheDocument();
+    expect(screen.getByText('overlord setup --claude').tagName).toBe('CODE');
+    expect(screen.queryByRole('link', { name: FIRST_RUN_TEXT.armedLink })).toBeNull();
+    expect(screen.queryByRole('button', { name: FIRST_RUN_TEXT.armedLink })).toBeNull();
+  });
+
+  it('armed: step 1 links to /accounts and the command is not shown', () => {
+    navigate('/fleet');
+    mount(<FirstRunPanel wire={wire({ claude: 'open', signInArmed: true })} />);
+    expect(screen.queryByText('overlord setup --claude')).toBeNull();
+    const link = screen.getByRole('link', { name: FIRST_RUN_TEXT.armedLink });
+    expect(link).toHaveAttribute('href', '/accounts');
+    fireEvent.click(link);
+    expect(window.location.pathname).toBe('/accounts');
+  });
+
+  it('Add a project opens the Add project sheet', async () => {
+    mount(<FirstRunPanel wire={wire()} />);
+    expect(screen.queryByLabelText(PROJECT_ADD_TEXT.name)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.addProject }));
+    await waitFor(() => expect(screen.getByLabelText(PROJECT_ADD_TEXT.name)).toBeInTheDocument());
+  });
+
+  it('Start your first session opens the new-session flow', async () => {
+    mount(<FirstRunPanel wire={wire({ project: 'done' })} />);
+    fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.startSession }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+  });
+});
+
+describe('SetupRoute', () => {
+  it('draws the panel whatever everRan says', async () => {
+    vi.spyOn(api, 'setup').mockResolvedValue(wire({ everRan: true }));
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.heading)).toBeInTheDocument();
+  });
+  it('says the server cannot answer when the read is absent or fails', async () => {
+    vi.spyOn(api, 'setup').mockResolvedValue({ absent: true });
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.unavailable)).toBeInTheDocument();
+  });
+  it('says so on a failure too', async () => {
+    vi.spyOn(api, 'setup').mockRejectedValue(new Error('boom'));
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.unavailable)).toBeInTheDocument();
+  });
+});
