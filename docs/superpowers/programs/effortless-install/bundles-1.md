@@ -32,6 +32,16 @@ this note edits nothing else.
     `MANIFEST.links`, which is written before `MANIFEST` so `MANIFEST` hashes it. A tree with no link, which is the
     platform-free tarball's, gets no `MANIFEST.links` and the same `MANIFEST` as before. So every reader works
     unchanged: the box's `sha256sum -c` and `release-main.sh`'s fingerprint.
+  - A link whose target leaves the tree is refused. Since fix round 2 the test resolves the target physically, from
+    the link's own directory, and compares it with the tree root, also resolved physically. Before, a pair such as
+    `q -> .` and `p -> q/../outside` passed a lexical test while `p` reached a file beside the tree. The resolution uses
+    only `cd` and `pwd -P`, because the darwin leg runs the builder too.
+  - On the darwin bundle, the builder sets the execute bit on the agent's `node-pty` `spawn-helper` (fix round 2).
+    node-pty 1.1.0 ships that helper without the bit, and without it every pty spawn on a Mac fails. The server's
+    postinstall stays the one writer of the server's bit; the agent has no postinstall. The builder then refuses the
+    bundle unless every `spawn-helper` node-pty can load on that platform, in both packages, is executable. It checks
+    only the bundle's own platform: node-pty also ships helpers for the other darwin arch, which no box of this bundle
+    loads, and the Linux bundles load none.
   - Without `--bundle`, its output is unchanged.
 - **The hand-over** (`deploy/release-artifact.sh`):
   - `record --platform` checks the bundle job's bundle, its `.sha256`, its `build.json` and its `bundle.json` (against
@@ -75,7 +85,8 @@ this note edits nothing else.
 - **At merge time:** the workflow pins (`build-release.test.ts`, `release-job-boundary.test.ts`), the script tests, and
   the local smoke below. The `bundle` job runs only on a release, so no pull request runs it. Since fix round 1 the
   smoke script's own logic is proved too: `bundle-smoke.test.ts` runs it on a fake bundle, with a row that goes red when
-  each of its checks is removed.
+  each of its checks is removed. Since fix round 2 the smoke spawns a pty from both the server and the agent package,
+  so the darwin leg proves the agent's `spawn-helper` too.
 - **The first release after this wave merges** is the live proof of all three legs. Three things run there for the
   first time: the arm64 Linux runner, the staged `npm ci` that builds node-pty on each of the three platforms, and the
   smoke on macOS.
@@ -136,6 +147,14 @@ bundle-smoke: ok linux-amd64
   workflow, the release script, `.github/ci/bundle-smoke.sh` and `deploy/node-pin.conf`, so a change to any of them
   releases (D-6409). A merge that changes only something else outside the tarball's set builds a matching tarball and
   skips. So its bundles are not rebuilt until the next release.
+- **What the tarball pin cannot parse.** The pin that only the record side opens a tarball (`release-artifact.test.ts`,
+  W26-A6) follows every write-side verb through the functions it reaches. Since fix round 2 any whole-word use of a
+  function the file defines counts as a call, erring red, and `pax`, Python's `tarfile` and Perl's `Archive::Tar` count
+  as unpackers. It still cannot see a function from a sourced file (the script sources none today), a name built at
+  run time or run through `eval`, or an unpacker spelled in a way its list does not hold.
+- **`MANIFEST.links` and its loops split on text (review M4).** A line is `<path> -> <target>`, so a name that holds
+  ` -> ` or a newline is ambiguous, and the `find | read` loops split a name that holds a newline. npm trees hold no such
+  names.
 
 ## What wave 8 inherits
 
@@ -144,6 +163,19 @@ bundle-smoke: ok linux-amd64
   single-subject fixture. So wave 8's bootstrap, which verifies `install.sh` and a bundle against the release's second
   statement, is the first to parse a real multi-subject statement through the real backend. That is wave 8's proof
   (call 3721).
+- **The macOS tree install's agent `spawn-helper` bit.** Fix round 2 sets the bit in the darwin bundle only. A tree
+  install on a Mac runs `npm ci` in the agent, which has no postinstall, so its helper stays without the bit. The
+  coordinator carries that to wave 8 (call 3750).
+
+## Carried to later waves' briefs (fix round 2)
+
+- **Wave 11** (review M1, M3, M5, M7): rows for the smoke's remaining checks (the roster copy's failure, a missing or
+  unparseable `bundle.json`, the stub self-check, the tar failure, the server arm of the node-pty load); pinning the
+  count of files `release.yml` uploads from `release-out/`; a test of the three exact download names; and dropping
+  node-pty's non-target `prebuilds/` and its sources from the bundles (size only).
+- **Wave 5** (review M2): the bundle installer compares each link on the box with `MANIFEST.links`. The box's
+  `sha256sum -c MANIFEST` sees only file bytes, so today the link set is bound by the tarball's digest and its
+  attestation, not checked after extraction.
 
 ## Follow-ups
 
