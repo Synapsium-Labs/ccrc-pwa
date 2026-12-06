@@ -239,3 +239,22 @@ numbers.
 (the header's Overview door at a desk, the handle on a phone, only while the card is closed) and waits for the Docs row.
 That opener hunk is wider than the one its file's holder approved for wave 232. The file was unheld at the time of the
 ruling, and the coordinator ruled that it needs no approval; it is named here so the review reads it.
+
+**Proof on the publication's committed tip** (measured, each through the fleet test wrapper's local mode, two workers at most):
+
+- PWA and UI typechecks passed. Every changed PWA unit file passed (35 files; one case is the pinned expected failure).
+- Each changed browser file alone: archive confirmation 32/32, Docs drawer 180/180 (`main` added cases to it since the
+  snapshot's base), History timeline 16 passed and one skipped, model sheet labels 16/16, Waiting page 12/12, phone
+  Overview 22/22, refusal copy 16/16, role badge 66/66, row fit 133/133, header 100/100, session polish 114/114, sheet
+  stack 10/10. The three unchanged files section 8 lists, each alone: Instrument desk 33/33, delegation rows 84/84,
+  Overview card 54/54. The palette timing assertion did not fail in this run; that does not clear it.
+- Contrast, review contrast, markup census and command registry 435/435; the context map, PWA rings, growth caps, the
+  D-TBD scan and deviation references passed; the PWA one-owner check passed 42/42 at its normal deadline.
+- **The armed growth measurement**, unproven before: run armed on the committed tip against its merge-base, every row
+  passed and none was over its limit.
+- **The whole PWA unit suite** on this tip, unproven before: 803 of 806 files passed. Three failed under the run's load:
+  a refusal audit fixture's 31-second case, a linear-time case of the chat repository references, and the colour-emoji
+  census at 5.2 seconds against its 5-second deadline. None is a path this publication changes, and each file passed
+  whole when run alone (39/39, 90/90, 10/10). No deadline or assertion was changed.
+- `main` moved after the base above, but on none of this publication's paths, and the branch merges with it cleanly, so
+  no merge was made. The pull request's exact-head checks are read after the push and reported in the wave-done.
