@@ -11,6 +11,14 @@
 # this script: no logic lives in YAML that the script doesn't own, and every
 # promise the artifact makes is testable locally (build-release.test.ts).
 #
+# `--bundle <linux-amd64|linux-arm64|darwin-arm64>` builds the per-platform
+# variant instead: the same set plus `server/node_modules` and `agent/node_modules`
+# (`npm ci --omit=dev` in the staged packages) and a one-line `bundle.json`, named
+# `ccrc-<version>-<platform>.tar.gz` with a `.sha256` beside it (no SHA256SUMS).
+# The modules are built ON the release machine with the Node `deploy/node-pin.conf`
+# pins: node-pty is N-API, so one build runs on any box with the same Node major
+# and N-API level (the wave-6 match), and the platform must be the machine's own.
+#
 # Two refusals, both BEFORE anything is written or built:
 #   - a dirty tree (`git status --porcelain` non-empty): a release is built
 #     from a commit, not from whatever the working tree holds this afternoon.
@@ -34,7 +42,7 @@ set -euo pipefail
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/build-release.sh [--untagged] [--out <dir>] — build ccrc-<version>.tar.gz + SHA256SUMS from a clean, tagged checkout"; }
+usage() { echo "usage: bash deploy/build-release.sh [--untagged] [--bundle <linux-amd64|linux-arm64|darwin-arm64>] [--out <dir>] — build ccrc-<version>.tar.gz + SHA256SUMS from a clean, tagged checkout; with --bundle, build ccrc-<version>-<platform>.tar.gz + .sha256 instead"; }
 die() { echo "build-release.sh: $*" >&2; exit 1; }
 
 # install.sh's argument discipline, one release up: this is an entry point an
@@ -42,6 +50,7 @@ die() { echo "build-release.sh: $*" >&2; exit 1; }
 # silent discard followed by a full build.
 ALLOW_UNTAGGED=false
 OUT_DIR=""
+BUNDLE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -49,6 +58,13 @@ while [ $# -gt 0 ]; do
     --out)
       [ $# -ge 2 ] || { echo "build-release.sh: --out needs a directory" >&2; usage >&2; exit 2; }
       OUT_DIR="$2"; shift 2 ;;
+    --bundle)
+      [ $# -ge 2 ] || { echo "build-release.sh: --bundle needs a platform (linux-amd64, linux-arm64 or darwin-arm64)" >&2; usage >&2; exit 2; }
+      case "$2" in
+        linux-amd64|linux-arm64|darwin-arm64) BUNDLE="$2" ;;
+        *) echo "build-release.sh: unknown bundle platform: $2 (one of linux-amd64, linux-arm64, darwin-arm64)" >&2; usage >&2; exit 2 ;;
+      esac
+      shift 2 ;;
     *) echo "build-release.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -75,6 +91,30 @@ else
 fi
 
 [ -n "$OUT_DIR" ] || OUT_DIR="$ROOT/release-out"
+
+# ── Bundle mode's two refusals: this machine, and the pinned Node ─────────
+# A bundle carries compiled modules (node-pty), so it can only be built ON the
+# platform it is for, with the Node the pin names; both are measured here, before
+# anything is built or written, and each refusal names what it measured.
+BR_BUNDLE_NODE=""
+if [ -n "$BUNDLE" ]; then
+  case "$(uname -s 2>/dev/null)" in Linux) BR_OS=linux ;; Darwin) BR_OS=darwin ;; *) BR_OS="$(uname -s 2>/dev/null)" ;; esac
+  case "$(uname -m 2>/dev/null)" in x86_64|amd64) BR_ARCH=amd64 ;; aarch64|arm64) BR_ARCH=arm64 ;; *) BR_ARCH="$(uname -m 2>/dev/null)" ;; esac
+  [ "$BR_OS-$BR_ARCH" = "$BUNDLE" ] \
+    || die "refusing --bundle $BUNDLE on a $BR_OS-$BR_ARCH machine — a bundle holds compiled modules, so it is built on its own platform"
+  # The pin is KEY=value lines, read by grep/sed and never sourced; exactly one
+  # CCRC_NODE_VERSION line, shaped like a version.
+  BR_PIN="$ROOT/deploy/node-pin.conf"
+  [ -f "$BR_PIN" ] || die "refusing --bundle: no Node pin at $BR_PIN"
+  [ "$(grep -c '^CCRC_NODE_VERSION=' "$BR_PIN")" = 1 ] \
+    || die "refusing --bundle: $BR_PIN must hold exactly one CCRC_NODE_VERSION line"
+  BR_BUNDLE_NODE="$(sed -n 's/^CCRC_NODE_VERSION=//p' "$BR_PIN")"
+  [[ "$BR_BUNDLE_NODE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || die "refusing --bundle: the pin's CCRC_NODE_VERSION is not X.Y.Z: '$BR_BUNDLE_NODE'"
+  BR_NODE_NOW="$(node --version 2>/dev/null)" || BR_NODE_NOW=""
+  [ "$BR_NODE_NOW" = "v$BR_BUNDLE_NODE" ] \
+    || die "refusing --bundle: this machine runs Node ${BR_NODE_NOW:-<none>} but the pin names v$BR_BUNDLE_NODE (deploy/node-pin.conf) — node-pty's binary must be built with the pinned Node"
+fi
 
 # ── Build all three packages — the RELEASE machine builds, boxes don't ────
 # (E2: a box's install/update lane is `npm ci --omit=dev`, no compiler.)
@@ -206,6 +246,28 @@ printf '{"sha":"%s","ref":"%s","builtAt":"%s","dirty":false,"version":"%s","ccdC
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   "$VERSION" "$CCD_CAPS_JSON" > "$TOP/build.json"
 
+# ── Bundle mode only: the runtime modules, built here with the pinned Node ─
+# node-pty is N-API, so the binary built on this machine runs on any box with the
+# same Node major and N-API level (what bundle.json records, and what a box is
+# matched on); that is why the modules are built HERE and ride the tarball. The
+# install runs in the STAGED packages, never the build checkout, so the tarball
+# holds exactly the production tree, and it is refused unless node-pty is there:
+# a green npm exit is a promise, the directory is the fact. `core` is reserved
+# for the Go core (null until it ships); no core/ directory is written.
+if [ -n "$BUNDLE" ]; then
+  for pkg in server agent; do
+    ( cd "$TOP/$pkg" && npm ci --omit=dev --no-audit --no-fund )
+    [ -d "$TOP/$pkg/node_modules/node-pty" ] \
+      || die "no node-pty in $pkg/node_modules after npm ci --omit=dev — a bundle without it cannot run a session"
+  done
+  BR_NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+  BR_NAPI="$(node -p 'process.versions.napi')"
+  [[ "$BR_NODE_MAJOR" =~ ^[0-9]+$ && "$BR_NAPI" =~ ^[0-9]+$ ]] \
+    || die "cannot read the building Node's major ('$BR_NODE_MAJOR') or N-API level ('$BR_NAPI') as integers"
+  printf '{"platform":"%s","node":"%s","abi":{"nodeMajor":%s,"napi":%s},"core":null}\n' \
+    "$BUNDLE" "$BR_BUNDLE_NODE" "$BR_NODE_MAJOR" "$BR_NAPI" > "$TOP/bundle.json"
+fi
+
 # ── MANIFEST: every file, per-file sha256 ─────────────────────────────────
 # Generated OUTSIDE the tree then moved in, so `find` can never race its own
 # output; `LC_ALL=C sort` so the line order is a property of the set, not of
@@ -236,7 +298,9 @@ mv "$STAGE/MANIFEST" "$TOP/MANIFEST"
 
 # ── The artifact pair ─────────────────────────────────────────────────────
 mkdir -p "$OUT_DIR"
-TARBALL="$OUT_DIR/ccrc-$VERSION.tar.gz"
+ASSET="ccrc-$VERSION.tar.gz"
+[ -z "$BUNDLE" ] || ASSET="ccrc-$VERSION-$BUNDLE.tar.gz"
+TARBALL="$OUT_DIR/$ASSET"
 # ── THE TARBALL MUST BE REPRODUCIBLE, and that is why this needs GNU tar ──
 # `--sort=name --mtime=@0 --owner=0 --group=0` is what makes two builds of the
 # same tree produce the same BYTES, which is the whole basis of `SHA256SUMS`
@@ -264,8 +328,18 @@ fi
   exit 1
 }
 "$BR_TAR" --sort=name --mtime=@0 --owner=0 --group=0 -C "$TOP" -cf - . | gzip -n > "$TARBALL"
-# shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
-( cd "$OUT_DIR" && $BR_SHA256 "ccrc-$VERSION.tar.gz" > SHA256SUMS )
+# A bundle's digest line sits beside it as `<name>.sha256` (one `sha256sum` line);
+# there is no SHA256SUMS in bundle mode: that file belongs to the platform-free
+# tarball and the publish job composes it.
+if [ -n "$BUNDLE" ]; then
+  # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
+  ( cd "$OUT_DIR" && $BR_SHA256 "$ASSET" > "$ASSET.sha256" )
+  echo "build-release.sh: wrote $TARBALL"
+  echo "build-release.sh: wrote $TARBALL.sha256"
+else
+  # shellcheck disable=SC2086  # deliberate word split: see BR_SHA256 above
+  ( cd "$OUT_DIR" && $BR_SHA256 "ccrc-$VERSION.tar.gz" > SHA256SUMS )
 
-echo "build-release.sh: wrote $TARBALL"
-echo "build-release.sh: wrote $OUT_DIR/SHA256SUMS"
+  echo "build-release.sh: wrote $TARBALL"
+  echo "build-release.sh: wrote $OUT_DIR/SHA256SUMS"
+fi
