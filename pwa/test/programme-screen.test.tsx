@@ -13,6 +13,7 @@ import { PROGRAM_SLUG_MAX_CHARS, type ProgrammeRow, type RunHit } from '../../sh
 import { ROUTES, epicPath, isProgrammeSlug, matchRoute, programmeIsOpenable, programmePath, runPath, shellViewOf, topRouteOf } from '../src/lib/routes';
 import { WORK_GROUPS, type PlanView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import { ProgrammeScreen } from '../src/ledgers/ProgrammeScreen';
+import type { DocsProgrammeAnswer } from '../src/docs/failures';
 import { planKey, workCardOf, workMapReadOf, workReadNext } from '../src/ledgers/workRead';
 import { STORED_TEXT, type RemoveSecret } from '../src/ledgers/ItemView';
 import { itemPath } from '../src/ledgers/ledgerWords';
@@ -42,6 +43,22 @@ const goals = (over: Partial<GoalsView> = {}): GoalsView => ({
   inShortAt: NOW - 3 * 24 * 60 * MIN, modifications: [], ...over,
 });
 const PLAN = { program: 'prog-a', planned: true, initiatives: [], epics: [], doneWhen: [] } as unknown as PlanView;
+/** The Docs reader's programme read for the key documents panel (wave 239): one key spec, three documents in all. */
+const KEY_DOCS_OK: DocsProgrammeAnswer = {
+  s: 'ok',
+  value: {
+    ok: true, cacheAgeMs: null,
+    programme: {
+      project: 'project-a', slug: 'prog-a', facts: 'not-asked',
+      ledger: { path: 'prog-a.md', served: 'refs/remotes/origin/main', commit: 'a'.repeat(40), draft: false, onDefault: 'yes' },
+      keyFrom: 'heading', pin: 'not-needed', count: 3, listed: 3, bounded: { references: false, entries: false, lookups: 0 }, dropped: {},
+      groups: [{ group: 'Specs', entries: [{
+        section: 'specs', path: '2026-12-01-prog-a-design.md', title: null, titleFrom: 'file', key: true, keyRank: 1,
+        where: { word: 'default' }, onDefault: 'yes',
+      }] }],
+    },
+  },
+};
 const live = [runRow({ id: 1, program: 'prog-a', state: 'working', wave: 2, waveOf: 5, programTitle: 'Programme A', homeProject: 'project-a' } as never)];
 
 /** A store that has heard the fleet, the runs and a list. */
@@ -59,6 +76,8 @@ const toTab = (name: 'Work map' | 'Runs & claims' | 'Waiting on you'): void => {
 };
 
 beforeEach(() => {
+  // The Work map's fold memory, which the key documents panel shares (wave 239): every case starts as a first visit.
+  localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
   // The header's Active counter reads the fleet's cap once; a case about it answers its own.
   vi.spyOn(api, 'coordCaps').mockRejectedValue(new TypeError('offline'));
@@ -1106,17 +1125,73 @@ describe('the programme page: the Work card (WM4)', () => {
   const headlineOf = (): string | null => card().querySelector('.wk-headline')!.textContent;
   const flush = () => act(async () => { await Promise.resolve(); });
 
-  it('the Work map tab draws the goals panel first, the empty documents slot under it, then the map', async () => {
+  it('the Work map tab draws the goals panel first, the key documents panel folded under it (wave 239), then the map', async () => {
     answers(workView());
-    render(<ProgrammeScreen slug="prog-a" store={heard()} />);
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
     await mapDrawn();
     const goals = card().querySelector('.pg-goals')!;
-    const slot = card().querySelector('[data-slot="programme-documents"]')!;
+    const slot = card().querySelector<HTMLElement>('[data-slot="programme-documents"]')!;
     expect(goals.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(slot.compareDocumentPosition(card().querySelector('.wk-headline')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(slot.textContent).toBe('');
+    expect(slot.hidden).toBe(false);
+    const head = within(slot).getByRole('button', { name: /^Documents/ });
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    // The panel's heading sits between the goals' and the tree's, so a screen reader reads them in that order.
+    expect([...card().querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Goals', expect.stringMatching(/^▸Documents/), 'Work']);
     expect(api.plan).toHaveBeenCalledWith('prog-a');
     expect(headlineOf()).toBe('1 of 2 done');
+  });
+
+  it('the key documents are read once on arrival, in the home project; a tab switch reads nothing, Refresh reads once more (wave 239)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
+    await mapDrawn();
+    await waitFor(() => expect(within(card()).getByRole('button', { name: /^Documents/ }).textContent).toContain('not read'));
+    expect(keyDocs.mock.calls).toEqual([['project-a', 'prog-a']]);
+    toTab('Runs & claims');
+    toTab('Work map');
+    await mapDrawn();
+    // The folded head shows the count it already holds on the way back, read nothing again.
+    expect(within(card()).getByRole('button', { name: /^Documents/ }).textContent).toContain('not read');
+    expect(keyDocs).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(keyDocs).toHaveBeenCalledTimes(2));
+  });
+
+  it('with no home project the key documents are asked in the coordinator session\'s project; with neither, nothing is asked (wave 239)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    const homeless = [runRow({ id: 1, program: 'prog-a', state: 'working', wave: 2, waveOf: 5, programTitle: 'Programme A', claimedBy: 'lane-a-coord' } as never)];
+    const sessions = [fleetSession({ id: 'lane-a-coord', project: 'project-b' })];
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: homeless, sessions } as never)} keyDocs={keyDocs} />);
+    await mapDrawn();
+    await waitFor(() => expect(keyDocs.mock.calls).toEqual([['project-b', 'prog-a']]));
+    cleanup();
+    const nobody = vi.fn(async () => ({ s: 'unreachable' }) as const);
+    render(<ProgrammeScreen slug="prog-a" store={heard({ runs: [{ ...homeless[0]!, claimedBy: null }] } as never)} keyDocs={nobody} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    fireEvent.click(head);
+    expect(screen.getByText('No run names this programme\'s project yet, so its documents cannot be listed.')).toBeTruthy();
+    expect(nobody).not.toHaveBeenCalled();
+  });
+
+  it('a key document opens through the screen\'s Docs drawer, as the goals\' Spec link does (wave 239)', async () => {
+    answers(workView());
+    const keyDocs = vi.fn(async () => KEY_DOCS_OK);
+    render(<ProgrammeScreen slug="prog-a" store={heard()} keyDocs={keyDocs} />);
+    await mapDrawn();
+    const head = within(card()).getByRole('button', { name: /^Documents/ });
+    await waitFor(() => expect(head.textContent).toContain('3 documents'));
+    fireEvent.click(head);
+    const link = within(card()).getByRole('link', { name: 'prog a design' });
+    expect(link.getAttribute('href')).toBe('/docs/project-a/specs/2026-12-01-prog-a-design.md');
+    history.replaceState(null, '', '/programmes/prog-a');
+    fireEvent.click(link);
+    expect(location.pathname).toBe('/programmes/prog-a');   // the page stays; the drawer opens over it
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
   it('the goals panel draws the two bars and the numbered definition of done, each item ticked when proved', async () => {

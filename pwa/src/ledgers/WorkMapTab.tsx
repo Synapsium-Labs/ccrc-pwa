@@ -4,8 +4,8 @@
 // `workMapWords.ts` hold every word. It keeps three pieces of local state: the folds for this visit (seeded from the memory), the
 // filter, and which done folds are open.
 //
-// WHAT IT DRAWS, top to bottom: the goals panel (the screen's `goals` slot, handed the figures it needs), the documents slot (a
-// later Docs reader panel's place, drawn empty), the note over the last view when a read failed, the headline and outstanding
+// WHAT IT DRAWS, top to bottom: the goals panel (the screen's `goals` slot, handed the figures it needs), the documents slot (the
+// screen's key documents panel, `ProgrammeDocsPanel`, wave 239; hidden and empty without one), the note over the last view when a read failed, the headline and outstanding
 // line, the source line and the plan state's note, then the tree (phases, epics, checkpoints, tickets) under its filter row, or
 // for a programme with no plan the work runs so far; then "Before the plan" and the initiative links. Everything the Work card
 // drew is here: its epic strip became the tree's epic rows, its phase blocks the phase rows, its segmented bar the goals panel's
@@ -54,6 +54,9 @@ export interface WorkMapTabProps {
   epicHref: (epicKey: string) => string | null;
   /** The goals panel, drawn by the screen with the figures this tab reads off the view and where its definition of done comes from. */
   goals: (figures: GoalsFigures | null, source: DoneWhenSource) => ReactNode;
+  /** The key documents panel (`ProgrammeDocsPanel`, wave 239), drawn by the screen, which holds its read; the slot stays hidden
+   *  and empty without it. */
+  documents?: ReactNode;
 }
 
 const NO_FILTER: TreeFilter = { state: 'all', text: '' };
@@ -83,8 +86,9 @@ interface Ctx {
 /** The fold control of a row: the whole head is one button (44 px tall), with the state the row's region is in. `aria-controls`
  *  names the region only while it is drawn (review 4952 C7). While a filter is on (`disabled`) every row is open to show its
  *  matches, so the head is disabled for that time: a tap neither folds it nor writes the fold memory, and once the filter clears
- *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order. */
-function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
+ *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order.
+ *  Exported for the key documents panel (`ProgrammeDocsPanel.tsx`, wave 239), the one other fold drawn on this tab. */
+export function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
   rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode;
   /** The region's id, or null for a row whose open region draws nothing (an epic with no groups). */
   regionId: string | null; disabled?: boolean;
@@ -482,7 +486,7 @@ export function goalsFiguresOf(view: WorkMapView, plan: Parameters<typeof projec
   return { progress: progressOf(view), doneWhen: view.doneWhen, projects: projectCountOf(plan), runsHeadline: view.source === 'runs' ? headline(view) : null };
 }
 
-export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goals }: WorkMapTabProps): ReactNode {
+export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goals, documents }: WorkMapTabProps): ReactNode {
   const card = read.state === 'card' ? read : null;
   // `{ unreadable }` is the server's word, `{ readFailed }` the page's: each draws the note over the last view the page holds.
   const work = card?.answer ?? null;
@@ -493,8 +497,8 @@ export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goal
   return (
     <div className="wk-card pw-map" data-work={read.state}>
       {goals(figures, doneWhenSourceOf(read))}
-      {/* The documents slot: a later Docs reader panel (the programme's key specs and plans, collapsed) is drawn here. Empty in this wave. */}
-      <div className="pw-docs-slot" data-slot="programme-documents" hidden />
+      {/* The documents slot: the key documents panel (the programme's key specs and plans, folded), when the screen hands one. */}
+      <div className="pw-docs-slot" data-slot="programme-documents" hidden={documents === undefined}>{documents}</div>
       {/* The tree's own heading, after the goals panel's, so a screen reader can jump to the work (review 4952 C7). */}
       <h2 className="pw-work-head">{WORK_TITLE}</h2>
       {read.state === 'absent' && <p className="wk-note">{WORK_MAP_NEEDS_SERVER}</p>}

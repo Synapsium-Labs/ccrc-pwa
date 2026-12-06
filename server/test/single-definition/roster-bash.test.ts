@@ -420,8 +420,10 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   //
   // WHAT AN ENTRY MEANS. A file in the list may SHOW the reading list and may not decide anything from it: it draws the
   // rows, it never branches a run, a gate, an ask or a mail on them. The wave that builds the programme card's
-  // documents section adds its one file here with a one-line reason. The list is empty in this build.
-  const LEDGER_LIST_DISPLAY_FILES: readonly (readonly [file: string, reason: string])[] = [];
+  // documents section adds its one file here with a one-line reason (desktop polish wave 239, the programme screen's panel).
+  const LEDGER_LIST_DISPLAY_FILES: readonly (readonly [file: string, reason: string])[] = [
+    ['pwa/src/ledgers/ProgrammeDocsPanel.tsx', 'the programme screen shows the key documents and See all, and decides nothing from them'],
+  ];
 
   type Display = typeof LEDGER_LIST_DISPLAY_FILES;
 

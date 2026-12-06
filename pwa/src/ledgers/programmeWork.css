@@ -176,3 +176,19 @@
 /* The tree's heading, after the goals panel's: the panel heading's look (`.pv-card .pv-h`). */
 .pw-map .pw-work-head { margin: 0; font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; font-weight: var(--weight-medium); color: var(--ink-secondary); }
 .pw-map .pw-met-at { display: block; font-family: var(--family-mono); overflow-wrap: anywhere; }
+
+/* The key documents panel (wave 239, `ProgrammeDocsPanel.tsx`): a fold under the goals, drawn on the map's own surface with the
+   tree's fold head and its existing inks. The heading wraps the head and adds no look of its own; open, the groups sit indented
+   under the head as the tree's levels do. Every document link and See all is at the tap floor, as the goals' Spec link is, and
+   every row wraps, so no width scrolls sideways. */
+.pw-map .pw-docs { display: grid; gap: var(--sp-1); min-width: 0; }
+.pw-map .pw-docs-head { display: flex; min-width: 0; margin: 0; font: inherit; }
+.pw-map .pw-docs-body { display: grid; gap: var(--sp-2); min-width: 0; padding-inline-start: var(--sp-5); }
+.pw-map .pw-docs-group { display: grid; gap: 0; min-width: 0; }
+.pw-map .pw-docs-word { margin: 0; font-weight: var(--weight-medium); }
+.pw-map .pw-docs-rows { display: grid; gap: 0; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.pw-map .pw-docs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.pw-map .pw-docs-link { display: inline-flex; align-items: center; min-height: var(--tap-min); min-width: 0; overflow-wrap: anywhere; }
+.pw-map .pw-docs-note,
+.pw-map .pw-docs-all { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pw-map .pw-docs-note { color: var(--ink-secondary); }
