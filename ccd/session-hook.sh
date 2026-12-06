@@ -3898,9 +3898,12 @@ fi
 # writes nothing. `tools` and `plumb` (G, §6.1): a child's done line only, and only when measured (absent, never 0).
 # `producedAt` (Collaboration 6.1 A, X6): a CHILD's line only (`$child`), by four steps: SET to `$at` on a done with no `tools` or
 # `tools > 0`, on a failed, and on a `working` written over a SAME-session `working` line (an interrupted turn: an interrupt
-# fires no Stop, so that turn never set the field, and the next turn's start is the earliest time the hook can measure after
-# it, which keeps the produced start from moving BACKWARD; only a prompt submit writes such a line, a tool event leaves a
-# working line alone), except a done with no `tools` whose turn-end read answered `nothing` (`$tword`, the turn-end read's
+# fires no Stop and the hook cannot see its moment, so the clock restarts at the next prompt's start, D-9385. That time is
+# no output: the next prompt is usually a delivered mail nudge. Within one session an interrupt restarts the clock this way
+# at most once, in the safe direction (a later first check), since the nudge's turn ends with a Stop that writes done. Only
+# a prompt submit writes such a line; a tool event leaves a working line alone. A restart line over an interrupted turn
+# carries the older value and a clear starts a new session, so across those the start can fall back to it), except a done
+# with no `tools` whose turn-end read answered `nothing` (`$tword`, the turn-end read's
 # `tet_word`: a repeated or early Stop with nothing after the key), which carries; CARRY the previous `v:1` line's own value (a
 # time or `none`) for ANY session id, on every other kind, `clear` too; STATE `none` when the marker file is ABSENT (`$mabs`, one
 # builtin test in `_hook_turn_mark`: a file that exists but is unreadable or empty is no measurement of "no work yet"); else

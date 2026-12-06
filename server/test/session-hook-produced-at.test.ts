@@ -210,12 +210,14 @@ describe('X6: a child\'s turn marker states producedAt', () => {
     expect(marker()['producedAt']).toBe('none');
   });
 
-  // F3 (review 5125): an interrupt fires no Stop, so the interrupted turn never sets producedAt, and the server sees it only
-  // while the marker still shows the old `working` line. The next turn's `working` line replaces that one: carrying the OLD
-  // value would move the produced start BACKWARD. A `working` over a same-session `working` (only a prompt submit can write
-  // one: a tool event leaves a working line alone) therefore sets producedAt to its own turn start.
+  // F3 (review 5125, narrowed by review 5134 F3 and F5): an interrupt fires no Stop and the hook cannot see its moment, so the
+  // server sees it only while the marker still shows the old `working` line. A `working` over a same-session `working` (only a
+  // prompt submit can write one: a tool event leaves a working line alone) restarts the clock at that prompt's start. That
+  // time is no output (the prompt is usually a mail nudge); within one session an interrupt restarts the clock at most once
+  // this way, in the safe direction. A restart line over the interrupted turn carries the older value (no case here claims
+  // the start never falls back across one).
   describe('an interrupted turn: a working line over a same-session working line', () => {
-    it('sets producedAt to the new turn\'s start, so the produced start only moves forward', () => {
+    it('sets producedAt to the new turn\'s start: the interrupt restarts the clock once, at the next prompt', () => {
       child();
       seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800, stopAt: 700, producedAt: SEEDED });
       run(prompt());
@@ -225,7 +227,7 @@ describe('X6: a child\'s turn marker states producedAt', () => {
       expect(m['producedAt']).not.toBe(SEEDED);
       expect(Number(m['producedAt'])).toBeGreaterThan(SEEDED);
     });
-    it('a fresh child that was interrupted before any work also moves forward, from none to the new turn\'s start', () => {
+    it('a fresh child that was interrupted before any work goes from none to the new turn\'s start', () => {
       child();
       seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800, stopAt: null, producedAt: 'none' });
       run(prompt());
@@ -283,6 +285,14 @@ describe('X6: a child\'s turn marker states producedAt', () => {
     it('an empty file on a child states no producedAt', () => {
       child();
       fs.writeFileSync(markerPath(), '');
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working' });
+      expect(keys()).not.toContain('producedAt');
+    });
+    // review 5134 R5: a dangling link is not an absent file (`! -L`), so it is no measurement of "no work yet" either
+    it('a dangling link in the marker\'s place on a child states no producedAt', () => {
+      child();
+      fs.symlinkSync(reg('nowhere.json'), markerPath());
       run(prompt());
       expect(marker()).toMatchObject({ state: 'working' });
       expect(keys()).not.toContain('producedAt');
