@@ -112,6 +112,8 @@ interface RigOpts {
   composed?: boolean;
   registeredSecret?: string;
   operatorStorageValue?: string;
+  /** What the operator save answers (`ingestSecret`); `not-one-run` unless a case measures otherwise. */
+  operatorStorageAnswer?: 'masked' | 'not-one-run';
   storageLookups?: Pick<ShadowAskFacts, 'maskText' | 'registeredSpans'>;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
@@ -158,7 +160,7 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
           expect(masker.ingest({ gen: fingerprintGeneration(TOKEN), rows: [fingerprintRow(TOKEN, 'fixture-slot', o.registeredSecret)] })).toBe(true);
         }
         if (o.operatorStorageValue !== undefined) {
-          expect(masker.ingestSecret('operator-secret:prog-a:fixture-slot', o.operatorStorageValue)).toBe('not-one-run');
+          expect(masker.ingestSecret('operator-secret:prog-a:fixture-slot', o.operatorStorageValue)).toBe(o.operatorStorageAnswer ?? 'not-one-run');
         }
       }
       app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store, masker }, undefined, watcher as FleetWatcher);
@@ -552,6 +554,69 @@ describe('the shadow ask through the server composition', () => {
     expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'Keep  this option'] }]);
     expect(row.state).toBe('refused');
     expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+    expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
+  });
+
+  // F1 (W2r PR 4, call 3615): a padded operator value saved with a character after its padding. The padding is set aside after
+  // the fold, so the research row is the unpadded value's; before, it kept the `==`, and the value alone matched no row.
+  const padded = 'fixtureoperatorpaddedunit';
+  const TOKEN_MASKED = 'Check [REDACTED] now.';
+  it.each([
+    ['a zero-width space', 'the value', '​', TOKEN_MASKED], ['a zero-width space', 'the padded value', '​', TOKEN_MASKED],
+    ['a word joiner', 'the value', '⁠', TOKEN_MASKED], ['a word joiner', 'the padded value', '⁠', TOKEN_MASKED],
+    ['a byte-order mark', 'the value', '﻿', TOKEN_MASKED], ['a byte-order mark', 'the padded value', '﻿', TOKEN_MASKED],
+    ['a no-break space', 'the value', ' ', TOKEN_MASKED], ['a no-break space', 'the padded value', ' ', TOKEN_MASKED],
+    ['a space', 'the value', ' ', TOKEN_MASKED],
+    // The exact row (D-9477: unchanged here) is the value with its padding and the space, so it matches across the delimiter
+    // after the token and the whole field is masked, failing closed.
+    ['a space', 'the padded value', ' ', '[REDACTED]'],
+  ] as const)(
+    'F1: refuses a padded operator value saved with %s after its padding, asked as %s', async (_label, asked, tail, stored) => {
+      const r = await rig({ composed: true, operatorStorageValue: `${padded}==${tail}` });
+      const res = await ask(r, { ...QUESTION, ask: `Check ${asked === 'the value' ? padded : `${padded}==`} now.` });
+      expect(res.statusCode, res.body).toBe(200);
+      const row = r.questions()[0]!;
+      expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+      expect(row.ask).toBe(stored);
+      expect(row.state).toBe('refused');
+      expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+      expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
+    },
+  );
+
+  // F2 (W2r PR 4, call 3615): a spaced operator value written with `+`, `_` or `-` for its spaces. The registered lookup's one
+  // spelling folds the three to a space on both sides, so no readable copy is stored and the ask is refused and counted.
+  const spaced = 'fixture alpha bravo charlie delta';
+  const joined = (j: string): string => spaced.replaceAll(' ', j);
+  it.each([
+    ['a URL query in the ask', 'ask', `See https://docs.example.org/search?q=${joined('+')} now.`],
+    ['a joined option', 'option', `--label=${joined('_')}`],
+    ['a hyphenated ask', 'ask', `Check ${joined('-')} now.`],
+    ['the three joiners mixed', 'ask', 'Check fixture+alpha_bravo-charlie delta now.'],
+  ] as const)('F2: refuses a spaced operator value written as %s and stores no readable copy', async (_label, location, text) => {
+    const r = await rig({ composed: true, operatorStorageValue: spaced });
+    const question = location === 'ask' ? { ...QUESTION, ask: text }
+      : { ...QUESTION, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] };
+    const res = await ask(r, question);
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    for (const j of ['+', '_', '-']) expect(JSON.stringify(row)).not.toContain(joined(j));
+    expect(JSON.stringify(row)).not.toMatch(/alpha.bravo.charlie/);
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+    expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
+  });
+
+  it('F2: refuses a seed carrying a spaced operator value as a URL query, at its index', async () => {
+    const r = await rig({ composed: true, operatorStorageValue: spaced });
+    const plain = 'https://docs.example.org/plain';
+    const res = await ask(r, { ...QUESTION, seeds: [plain, `https://docs.example.org/search?q=${joined('+')}`] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(JSON.parse(String(row.seeds))).toEqual([plain, '[REDACTED]']);
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'seed', seed: { index: 1, reason: 'secret' } });
     expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
   });
 

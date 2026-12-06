@@ -289,4 +289,12 @@ No word joins `shared/refusal.ts` in this pull request under question 4's recomm
 
 ## Deviations found
 
-None yet. A deviation found in the build is reported to the coordinator as `D-TBD-<slug>`; I invent no number.
+The coordinator's go (call 3826) ruled all nine questions (a) and issued D-9477 to D-9479.
+
+- **D-9477** (ruling 1). F1 is closed in the research row only. The exact fingerprint keeps its first strip of trailing `=`,
+  so a value saved as `<value>==` followed by an ignorable or a space keeps an exact row of that whole spelling: the
+  transcript masker and the box answer's `len` read it, and changing it moves the box fingerprint wire. The research row,
+  which the storage door reads, sets the padding aside again after the fold. The exact row is carried to ticket
+  `w2r-pr4-exact-row-carry`, with the transcript masker's owner.
+
+A deviation found in the build beyond these is reported to the coordinator as `D-TBD-<slug>`; I invent no number.

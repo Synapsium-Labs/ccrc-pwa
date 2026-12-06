@@ -269,6 +269,52 @@ export const STORAGE_SPELLING_CASES: { name: string; run: (m: StorageSpellingMod
   } },
 ];
 
+// ── The registered lookup's spelling and the research row (RS-F1, RS-F2; W2r PR 4, call 3615) ──────────────────────────────
+
+export interface RegisteredSpellingModule { registeredSpelling: (text: string, trimEdges?: boolean) => string }
+export const REGISTERED_SPELLING_CASES: { name: string; run: (m: RegisteredSpellingModule) => void }[] = [
+  { name: 'each joiner reads as a space', run: (m) => {
+    expect(m.registeredSpelling('fixture+alpha')).toBe('fixture alpha');
+    expect(m.registeredSpelling('fixture_alpha')).toBe('fixture alpha');
+    expect(m.registeredSpelling('fixture-alpha')).toBe('fixture alpha');
+  } },
+  { name: 'a full-width joiner folds after NFKC', run: (m) => {
+    expect(m.registeredSpelling('fixture＋alpha＿bravo－charlie')).toBe('fixture alpha bravo charlie');
+  } },
+  { name: 'joiners and white space collapse to one space, the edges trimmed', run: (m) => {
+    expect(m.registeredSpelling(' +fixture +_ alpha- ')).toBe('fixture alpha');
+    expect(m.registeredSpelling('-fixture-', false)).toBe(' fixture ');
+  } },
+];
+
+export interface MaskRowModule {
+  fingerprintRow: (token: string, laneId: string, secret: string) => { fp: string; len: number; researchSpelling?: string };
+  fingerprintOf: (token: string, secret: string) => string;
+}
+const ROW_TOKEN = 'b'.repeat(64);
+const ROW_LANE = 'operator-secret:prog-a:fixture-slot';
+const researchRowOf = (m: MaskRowModule, spelling: string): string =>
+  `research-v1:${String(Buffer.byteLength(spelling)).padStart(8, '0')}:${Buffer.from(m.fingerprintOf(ROW_TOKEN, spelling), 'hex').toString('base64url')}`;
+export const MASK_ROW_CASES: { name: string; run: (m: MaskRowModule) => void }[] = [
+  { name: 'F1: a padded value with a character after its padding has its unpadded research row', run: (m) => {
+    const value = 'fixtureoperatorpaddedunit';
+    for (const tail of ['​', '⁠', '﻿', ' ', ' ']) {
+      expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, `${value}==${tail}`).researchSpelling).toBe(researchRowOf(m, value));
+    }
+  } },
+  { name: 'F1: the exact row keeps the first strip alone (D-9477)', run: (m) => {
+    const saved = 'fixtureoperatorpaddedunit==​';
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, saved)).toMatchObject({ fp: m.fingerprintOf(ROW_TOKEN, saved), len: Buffer.byteLength(saved) });
+  } },
+  { name: 'F2: a value with its own joiners has the research row of its spaced spelling', run: (m) => {
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, 'fixture-shaped_value+unit-token').researchSpelling)
+      .toBe(researchRowOf(m, 'fixture shaped value unit token'));
+  } },
+  { name: 'F2: a spaced value has no research row (its exact row is its registered spelling)', run: (m) => {
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, 'fixture alpha bravo charlie delta').researchSpelling).toBeUndefined();
+  } },
+];
+
 export type StorageModule = Pick<typeof ResearchFetchTarget, 'maskStorageTokens' | 'seedNeedsMask'>;
 export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] = [
   { name: 'maskStorageTokens: a normalized match across runs is one field mask', run: (m) => {
@@ -305,6 +351,18 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
   { name: 'maskStorageTokens: a folded token uses original offsets after edge trim', run: (m) => {
     const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
     expect(m.maskStorageTokens('  Check ｆixture-value now.  ', () => false, spans)).toBe('  Check [REDACTED] now.  ');
+  } },
+  { name: 'maskStorageTokens: a match in the registered spelling masks the field, its folded space a delimiter (F2)', run: (m) => {
+    const spans = (text: string) => text === 'Check fixture value now.' ? [[6, 19] as const] : [];
+    for (const j of ['_', '+', '-']) expect(m.maskStorageTokens(`Check fixture${j}value now.`, () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a spaced value written with joiners masks the whole field (F2)', run: (m) => {
+    const spans = (text: string) => text === 'See q=fixture alpha bravo now.' ? [[6, 25] as const] : [];
+    expect(m.maskStorageTokens('See q=fixture+alpha+bravo now.', () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: an uninspected normalized spelling is not kept', run: (m) => {
+    const input = 'Check fixture_value now.';
+    expect(m.maskStorageTokens(input, () => false, (text) => text === input ? [] : null)).toBe('[REDACTED]');
   } },
   { name: 'maskStorageTokens: independent token and registered rewrites mask the whole field', run: (m) => {
     const input = 'Check café fixture-value now.';

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, STORAGE_SPELLING_CASES, SUFFIX_CASES,
+  HISTORY_REQUEST_CASES, MASK_ROW_CASES, REGISTERED_SPELLING_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES,
+  STORAGE_SPELLING_CASES, SUFFIX_CASES, type MaskRowModule, type RegisteredSpellingModule,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
@@ -123,9 +124,13 @@ const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`
 const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
   { id: 'RA-STOR-1 a normalized match across runs is ignored', ...drop('  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;') },
   { id: 'RA-STOR-2 a registered match crossing tokens is left readable', old: 'if (!mark(parts, direct)) return EGRESS_MASK;', new: 'if (!mark(parts, direct)) return raw;' },
-  { id: 'RA-STOR-3 an uninspected field is left readable', old: 'if (direct === null || folded === null) return EGRESS_MASK;', new: 'if (direct === null || folded === null) return raw;' },
+  { id: 'RA-STOR-3 an uninspected field is left readable', old: '  if (direct === null) return EGRESS_MASK;', new: '  if (direct === null) return raw;' },
+  { id: 'RA-STOR-3b an uninspected normalized spelling is left readable', old: '    if (folded === null) return EGRESS_MASK;', new: '    if (folded === null) return raw;' },
   { id: 'RA-STOR-4 opaque runs including controls are kept', ...drop('  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;') },
-  { id: 'RA-STOR-7 normalized registered matches are skipped', old: 'const folded = normalized === raw ? [] : registered(normalized);', new: 'const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-7 normalized registered matches are skipped', old: '    const folded = registered(normalized);', new: '    const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-12 the normalized lookup dropped (an exact row is found in the registered spelling only)',
+    old: '= [storageSpelling, registeredSpelling];', new: '= [registeredSpelling];' },
+  { id: 'RS-F2-4 joiners folded on the saved side only', old: '= [storageSpelling, registeredSpelling];', new: '= [storageSpelling];' },
   { id: 'RA-STOR-8 only the registered rewrite is kept when both masks change text', old: 'return masked === raw ? exact : EGRESS_MASK;', new: 'return exact;' },
   { id: 'RA-STOR-9 a malformed percent does not carry opacity across punctuation', old: 'earlierColon ||= opaque || firstColon !== -1;', new: 'earlierColon ||= firstColon !== -1;' },
   { id: 'RA-STOR-10 a folded span with delimiters can be masked as a single token',
@@ -149,7 +154,8 @@ const STORAGE_SPELLING_SET = setOver<StorageSpellingModule>('shared/research.ts'
     new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ').normalize('NFKC'))` },
   { id: 'RA-SPELL-5 collapse, strip, normalize', old: SPELLING_STEPS,
     new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ')).normalize('NFKC')` },
-  { id: 'RA-SPELL-6 lookup edges not trimmed', old: 'return trimEdges ? folded.trim() : folded;', new: 'return folded;' },
+  { id: 'RA-SPELL-6 lookup edges not trimmed', old: `${SPELLING_STEPS};\n  return trimEdges ? folded.trim() : folded;`,
+    new: `${SPELLING_STEPS};\n  return folded;` },
 ]);
 
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
@@ -391,7 +397,30 @@ export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
   { id: 'RA-THR-5 an unmeasured count passes', old: "  if (rows === 'unmeasured') return { throttled: true, why: 'unmeasured' };", new: "  if (rows === 'unmeasured') return { throttled: false };" },
 ]);
 
+// ── W2r PR 4, the storage edges (RS-F1, RS-F2; call 3615) ───────────────────────────────────────────────────────────────
+
+const JOINERS = String.raw`.replace(/[+_-]/g, ' ')`;
+const REGISTERED_SPELLING_SET = setOver<RegisteredSpellingModule>('shared/research.ts', REGISTERED_SPELLING_CASES, [
+  { id: 'RS-F2-1 no `+` in the joiner class', old: JOINERS, new: String.raw`.replace(/[_-]/g, ' ')` },
+  { id: 'RS-F2-2 no `_` in the joiner class', old: JOINERS, new: String.raw`.replace(/[+-]/g, ' ')` },
+  { id: 'RS-F2-3 no `-` in the joiner class', old: JOINERS, new: String.raw`.replace(/[+_]/g, ' ')` },
+  { id: 'RS-F2-6 the registered spelling\'s edges not trimmed', old: `${JOINERS}${String.raw`.replace(/\p{White_Space}+/gu, ' ')`};\n  return trimEdges ? folded.trim() : folded;`,
+    new: `${JOINERS}${String.raw`.replace(/\p{White_Space}+/gu, ' ')`};\n  return folded;` },
+  { id: 'RS-F2-7 joiners folded before NFKC', old: String.raw`stripMaskIgnorables(text.normalize('NFKC')).replace(/[+_-]/g, ' ')`,
+    new: String.raw`stripMaskIgnorables(text.replace(/[+_-]/g, ' ').normalize('NFKC'))` },
+]);
+
+const MASK = 'server/src/accounts/mask.ts';
+const MASK_ROW_SET = setOver<MaskRowModule>(MASK, MASK_ROW_CASES, [
+  { id: 'RS-F1-1 the padding set aside before the fold only', old: String.raw`registeredSpelling(bare).replace(/=+$/, '')`, new: 'registeredSpelling(bare)' },
+  { id: 'RS-F1-2 one `=` set aside after the fold', old: String.raw`registeredSpelling(bare).replace(/=+$/, '')`, new: String.raw`registeredSpelling(bare).replace(/=$/, '')` },
+  { id: 'RS-F2-5 joiners folded on the text side only', old: "import { registeredSpelling } from '../../../shared/research.js';",
+    new: "import { storageSpelling as registeredSpelling } from '../../../shared/research.js';" },
+]);
+
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'shared/research.ts#registeredSpelling': REGISTERED_SPELLING_SET as MutantSet<never>,
+  [`${MASK}#fingerprintRow`]: MASK_ROW_SET as MutantSet<never>,
   'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,
   [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,

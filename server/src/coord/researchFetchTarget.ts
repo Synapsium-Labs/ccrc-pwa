@@ -14,7 +14,7 @@
 import { domainToUnicode } from 'node:url';
 import {
   RESEARCH_BOUNDS, RESEARCH_CREDENTIAL_PARAM_PREFIXES, RESEARCH_CREDENTIAL_PARAMS, RESEARCH_LOCAL_SUFFIXES,
-  storageSpelling, stripMaskIgnorables, type FetchRefusalReason, type FetchUrlReason, type FleetName,
+  registeredSpelling, storageSpelling, stripMaskIgnorables, type FetchRefusalReason, type FetchUrlReason, type FleetName,
 } from '../../../shared/research.js';
 import { FETCH_REFUSED_SUFFIXES } from '../../../shared/suffixTraps.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
@@ -181,12 +181,26 @@ const maskStorageRun = (raw: string, maskChanges: FetchUrlFacts['maskChanges']):
   return masked;
 };
 
+/** The spellings the registered lookup reads a text in besides the text itself (W2r PR 4, F2): the normalized one, where every
+ *  lane's exact row matches as it did, and the registered one, where `+`, `_` and `-` read as a space, as an operator slot's
+ *  research row is spelled (`fingerprintRow`). Each folds a piece of the text the same way for the projection. */
+const LOOKUP_SPELLINGS: readonly ((text: string, trimEdges?: boolean) => string)[] = [storageSpelling, registeredSpelling];
+
 /** Locate matches in original token boundaries. A match crossing a boundary, or one we cannot map, masks the field. */
-const maskRegisteredTokens = (raw: string, normalized: string, registered: RegisteredStorageSpans): string => {
+const maskRegisteredTokens = (raw: string, registered: RegisteredStorageSpans): string => {
   const direct = registered(raw);
-  const folded = normalized === raw ? [] : registered(normalized);
-  if (direct === null || folded === null) return EGRESS_MASK;
-  if (direct.length === 0 && folded.length === 0) return raw;
+  if (direct === null) return EGRESS_MASK;
+  const read = new Set([raw]);
+  const hits: { spell: (typeof LOOKUP_SPELLINGS)[number]; normalized: string; folded: NonNullable<ReturnType<RegisteredStorageSpans>> }[] = [];
+  for (const spell of LOOKUP_SPELLINGS) {
+    const normalized = spell(raw);
+    if (read.has(normalized)) continue;
+    read.add(normalized);
+    const folded = registered(normalized);
+    if (folded === null) return EGRESS_MASK;
+    if (folded.length !== 0) hits.push({ spell, normalized, folded });
+  }
+  if (direct.length === 0 && hits.length === 0) return raw;
   const parts = raw.split(STORAGE_DELIMITERS);
   const marked = new Set<number>();
   const mark = (pieces: readonly string[], spans: NonNullable<ReturnType<RegisteredStorageSpans>>, leftTrim = 0): boolean => {
@@ -200,8 +214,8 @@ const maskRegisteredTokens = (raw: string, normalized: string, registered: Regis
     return true;
   };
   if (!mark(parts, direct)) return EGRESS_MASK;
-  if (folded.length !== 0) {
-    const spellings = parts.map((part) => storageSpelling(part, false));
+  for (const { spell, normalized, folded } of hits) {
+    const spellings = parts.map((part) => spell(part, false));
     const joined = spellings.join('');
     if (joined.trim() !== normalized || folded.some(([a, b]) => STORAGE_DELIMITERS.test(normalized.slice(a, b)))
       || !mark(spellings, folded, joined.length - joined.trimStart().length)) return EGRESS_MASK;
@@ -218,7 +232,7 @@ export function maskStorageTokens(raw: string, maskChanges: FetchUrlFacts['maskC
   // A shared-mask match across runs (for example a header) has no reliable whole-token span in the original.
   if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;
   if (registered === undefined || masked === EGRESS_MASK) return masked;
-  const exact = maskRegisteredTokens(raw, normalized, registered);
+  const exact = maskRegisteredTokens(raw, registered);
   if (exact === raw || exact === masked) return masked;
   return masked === raw ? exact : EGRESS_MASK;
 }

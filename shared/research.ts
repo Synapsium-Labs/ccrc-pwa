@@ -46,9 +46,20 @@ export const RESEARCH_BOUNDS = {
 /** The lookup-only ignorable strip, also used when inspecting URL spellings. */
 export const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
 
-/** One lookup spelling for registered values and submitted text. Projection folds pieces without trimming their edges. */
+/** The normalized spelling the shared mask reads a submitted text in (the registered lookup reads `registeredSpelling`).
+ *  Projection folds pieces without trimming their edges. */
 export const storageSpelling = (text: string, trimEdges = true): string => {
   const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
+  return trimEdges ? folded.trim() : folded;
+};
+
+/** The registered lookup's one spelling (W2r PR 4, F2), read on both sides of it: `fingerprintRow`'s research row and the text
+ *  `maskStorageTokens` looks a registered value up in. `storageSpelling`'s steps, with each `+`, `_` and `-` folded to a space
+ *  after NFKC (so a full-width joiner folds too) and before white space collapses: a spaced value written with joiners for its
+ *  spaces, in a URL query or a joined option, reads as saved. The shared-mask path keeps `storageSpelling`, where a shape
+ *  needs its own `-` or `_`. Projection folds pieces without trimming their edges. */
+export const registeredSpelling = (text: string, trimEdges = true): string => {
+  const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/[+_-]/g, ' ').replace(/\p{White_Space}+/gu, ' ');
   return trimEdges ? folded.trim() : folded;
 };
 
