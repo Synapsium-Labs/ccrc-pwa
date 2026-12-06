@@ -123,6 +123,9 @@ and the case of a checkout cloned to `~/ccrc` itself, which is never a first ins
   - `ccd-cap-scopes`: each of the three size checks, the three refusal fallbacks and the old-library guard (seven mutants) reds
     exactly one case.
   - The box-settings check's two sized arms each red their own case.
+  - Fix round 2: the op's old entry guard reds the op case run through a symlinked directory and the install case run
+    through a symlinked tree; a single unchecked write reds both short-write cases; the slice swap floor removed reds
+    seven cases; `_inst_sizing`'s file check removed reds the case whose op exits 0 and writes nothing.
 - A box that was never sized gains no `sized.env` on update: the installed-box case, the `deploy.sh`-box case and the
   three single-sign cases.
 - `shellcheck` over `ccd/ccrc` does not finish on the build box (it runs out of memory), so the shellcheck ratchet for that
