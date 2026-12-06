@@ -21768,12 +21768,16 @@ _inst_dirs() {
     printf '%s' "$made"
   )" || _ccrc_die "could not create the account config directories named by $sh — the session hooks would have nowhere to be installed"
   echo "install: dirs: config directory in place for $n account(s) named by \$HOME/.ccrc/accounts.sh"
-  # The projects root `ccrc setup` adds the first project under: ccrc.env names it, and a fresh box has none yet. `-L`
-  # beside `-e`: a dangling link (a volume not mounted) answers false to `-e` and is left alone. Nothing later in the
-  # spine needs the directory, so a failure warns rather than stopping the install.
+  # The projects root `ccrc setup` adds the first project under: ccrc.env names it, and a fresh box has none yet. A
+  # path that is not absolute (relative, or a `~` nothing expands) would be made under the installer's directory, and
+  # a dangling link (a volume not mounted) answers false to `-e`: each gets one WARN and nothing is created. Nothing
+  # later in the spine needs the directory, so a failure warns rather than stopping the install.
   local pr
   pr="$(_box_env_value "$BOX_ENV_FILE" CCRC_PROJECTS_ROOT)" || pr=""
-  if [ -n "$pr" ] && [ ! -e "$pr" ] && [ ! -L "$pr" ]; then mkdir -p -- "$pr" || echo "install: dirs: could not create the projects root $pr named by $BOX_ENV_FILE; ccrc setup needs it" >&2; fi
+  if [ -z "$pr" ] || [ -e "$pr" ]; then :
+  elif [[ "$pr" != /* ]]; then echo "install: dirs: WARN — the projects root $pr named by $BOX_ENV_FILE is not an absolute path; nothing created" >&2
+  elif [ -L "$pr" ]; then echo "install: dirs: WARN — the projects root $pr is a link that points nowhere; nothing created" >&2
+  else mkdir -p -- "$pr" || echo "install: dirs: WARN — could not create the projects root $pr named by $BOX_ENV_FILE; ccrc setup needs it" >&2; fi
 }
 
 # Engine into a ccrc-owned venv (spec §A): PEP-668-immune, one rm -rf to remove,
