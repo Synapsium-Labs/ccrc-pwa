@@ -1223,7 +1223,7 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     gitInit(treeRoot(home));   // so the stamp step really writes, and rewrites
     const first = runInstall(home);
     expect(first.code, first.stderr).toBe(0);
-    // #4395: the first install armed every cleanup lane, before the spine. The operator disarms one here; the re-run
+    // #4395: the first install armed every cleanup lane, right after its banner. The operator disarms one here; the re-run
     // below must neither re-create it nor rewrite the others (assertion 7).
     const reg = join(home, '.cc-sessions');
     expect(first.stdout).toMatch(/^install: cleanup: first install — armed 16 cleanup lane\(s\);/m);

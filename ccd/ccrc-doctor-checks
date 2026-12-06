@@ -221,7 +221,7 @@ CCRC_DOCTOR_CHECKS=(
   caddyfile
   cert
   name artifacts   # one line, as `flock timeout`: _check_artifacts follows _check_name
-  disk box-settings carry-copies cleanup-lanes   # one line, as `flock timeout`: _check_box-settings and then _check_carry-copies are at the END of this file, and _check_cleanup-lanes is the file's last function
+  disk box-settings carry-copies cleanup-lanes   # one line, as `flock timeout`: _check_box-settings and then _check_carry-copies are at the END of this file, and _check_cleanup-lanes sits just before _check_pane-scope-stop
   wrappers
   skills
   accounts
@@ -12047,6 +12047,33 @@ _check_transcript_work() {
   _dr_pass transcript_work "$detail, within the warn bound ($bounds)$largest_s"
 }
 
+# ── cleanup-lanes (#4395) ─────────────────────────────────────────────────
+# WHICH CLEANUP LANES STILL RUN IN SHADOW. Each lane in `ccrc`'s `CCRC_CLEANUP_MARKERS` and `CCRC_CLEANUP_CCRC_FILES`
+# only records what it would do until its arming file stands (`-e` or `-L`, a dangling link included); a first install
+# creates every one unless `--cleanup=shadow`. WARN names each absent file by path (a box installed before #4395, or a
+# lane left in shadow on purpose); PASS when all stand. It reads and never writes. SKIP on a `server`-role box, which
+# runs no session, and with no registry, as `_check_pane-scope-stop`. Placed just before `_check_pane-scope-stop`, the other registry-marker reader.
+_check_cleanup-lanes() {
+  local role="" p total=0
+  local -a shadow=()
+  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
+  if [ "$role" = server ]; then
+    _dr_skip cleanup-lanes "this box records CCRC_ROLE=server, so it runs no session and no cleanup lane"; return 3
+  fi
+  if [ ! -d "$HOME/.cc-sessions" ]; then
+    _dr_skip cleanup-lanes "no session registry at ~/.cc-sessions, so no cleanup lane has anything to clean here"; return 3
+  fi
+  while IFS= read -r p; do
+    total=$((total + 1))
+    [ -e "$p" ] || [ -L "$p" ] || shadow+=("~${p#"$HOME"}")
+  done < <(_cleanup_arm_paths)
+  if [ "${#shadow[@]}" -eq 0 ]; then
+    _dr_pass cleanup-lanes "all $total cleanup lanes are armed"; return 0
+  fi
+  _dr_warn cleanup-lanes "${#shadow[@]} of $total cleanup lanes are in shadow, recording what they would do and doing nothing: $(_dr_join "${shadow[@]}")" \
+    "touch each file named to arm its lane (README, 'Install (single box)'), or leave it absent to keep that lane in shadow"
+}
+
 # ── pane-scope-stop (D-7902) ──────────────────────────────────────────────
 # THE MODE OF A DELIBERATE STOP'S PANE-SCOPE STOP. `ccd stop` and `ccd hibernate` (the stop-done lane and the roll
 # included) stop the stopped session's own pane scope once its main process has exited, but only while
@@ -13231,31 +13258,4 @@ _check_model-release-lookup() {
     "pass"$'\x1f'*) _dr_pass model-release-lookup "${v#*$'\x1f'}" ;;
     *) _dr_skip model-release-lookup "the Codex release lookup record is unavailable or could not be measured"; return 3 ;;
   esac
-}
-
-# ── cleanup-lanes (#4395) ─────────────────────────────────────────────────
-# WHICH CLEANUP LANES STILL RUN IN SHADOW. Each lane in `ccrc`'s `CCRC_CLEANUP_MARKERS` and `CCRC_CLEANUP_CCRC_FILES`
-# only records what it would do until its arming file stands (`-e` or `-L`, a dangling link included); a first install
-# creates every one unless `--cleanup=shadow`. WARN names each absent file by path (a box installed before #4395, or a
-# lane left in shadow on purpose); PASS when all stand. It reads and never writes. SKIP on a `server`-role box, which
-# runs no session, and with no registry, as `_check_pane-scope-stop`. The file's last function, for `_check_timeout`'s reason (lines above are cited by number).
-_check_cleanup-lanes() {
-  local role="" p total=0
-  local -a shadow=()
-  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
-  if [ "$role" = server ]; then
-    _dr_skip cleanup-lanes "this box records CCRC_ROLE=server, so it runs no session and no cleanup lane"; return 3
-  fi
-  if [ ! -d "$HOME/.cc-sessions" ]; then
-    _dr_skip cleanup-lanes "no session registry at ~/.cc-sessions, so no cleanup lane has anything to clean here"; return 3
-  fi
-  while IFS= read -r p; do
-    total=$((total + 1))
-    [ -e "$p" ] || [ -L "$p" ] || shadow+=("~${p#"$HOME"}")
-  done < <(_cleanup_arm_paths)
-  if [ "${#shadow[@]}" -eq 0 ]; then
-    _dr_pass cleanup-lanes "all $total cleanup lanes are armed"; return 0
-  fi
-  _dr_warn cleanup-lanes "${#shadow[@]} of $total cleanup lanes are in shadow, recording what they would do and doing nothing: $(_dr_join "${shadow[@]}")" \
-    "touch each file named to arm its lane (README, 'Install (single box)'), or leave it absent to keep that lane in shadow"
 }

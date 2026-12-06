@@ -18005,12 +18005,13 @@ _inst_step() {   # <fn>
 }
 
 # `_inst_cleanup_arms <armed|shadow>` — create `CCRC_CLEANUP_MARKERS`' files on a FIRST install (#4395). Not a spine
-# step: it runs BEFORE the spine, because `_inst_enable` starts the server and the collector's legacy arm retires for
-# good once a listing finds `collect-lane-live` absent. A first install has no completed-install record and nothing
-# visible in `~/.cc-sessions` (`_inst_files` places files there, so a box any install reached is never first): a
-# re-install or an update creates and removes nothing. The registry is the half that holds on an update, which clears
-# the record before its staged install. `shadow` (`--cleanup=shadow`) and a server-role box arm
-# nothing. Advisory: a file that cannot be created is said, and doctor's `cleanup-lanes` check names it.
+# step (the spine's order is pinned and read by update's classifier): `cmd_install` runs it right after `_inst_banner`,
+# before every other step, because `_inst_enable` starts the server and the collector's legacy arm retires for good
+# once a listing finds `collect-lane-live` absent. A first install has no completed-install record and nothing visible
+# in `~/.cc-sessions` (`_inst_files` places files there, so a box any install reached is never first): a re-install
+# or an update creates and removes nothing. The registry is the half that holds on an update, which clears the record
+# before its staged install. `shadow` (`--cleanup=shadow`) and a server-role box arm nothing. Advisory: a file that
+# cannot be created is said, and doctor's `cleanup-lanes` check names it.
 _inst_cleanup_arms() {
   local p n=0 failed=0
   if [ "$INST_ROLE" = server ]; then echo "install: cleanup: skipped — a server-role box hosts no sessions"; return 0; fi
@@ -18185,11 +18186,13 @@ cmd_install() {
   # `_inst_banner` names the tree, and outside CCRC_INST_SPINE, so no
   # install-step marker ever names it (a death here moved nothing).
   _inst_migrate_resume install
-  _inst_cleanup_arms "$cleanup"   # before the spine: its header says why
   # The spine, one step at a time, each announced in ~/.ccrc/install-step
   # before it runs (`CCRC_INST_SPINE` above states the order and why).
   local inst_fn
-  for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; done
+  for inst_fn in "${CCRC_INST_SPINE[@]}"; do
+    _inst_step "$inst_fn"
+    [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"   # right after the banner, before any other step: its header says why
+  done
   # The spine has placed the second names (`_inst_bins`), so the run asks again: its closing lines and its doctor tail
   # name what the decider answers after the placement, not before it (review 4877 F3). The steps between the placement
   # and here keep the run's first answer, so on a run that places the names for the first time they still name the old

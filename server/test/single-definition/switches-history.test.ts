@@ -1274,6 +1274,6 @@ describe('the cleanup lanes\' seed list: one list, one creating step, one reader
     expect(fn).toContain('touch -- "$p"');
     expect(fn, 'the seed step removes a file').not.toMatch(/\b(rm|unlink|mv)\b/);
     expect(codeLines(CCRC).filter((l) => l.includes('_inst_cleanup_arms')).map((l) => l.trim()))
-      .toEqual(['_inst_cleanup_arms() {', '_inst_cleanup_arms "$cleanup"   # before the spine: its header says why']);
+      .toEqual(['_inst_cleanup_arms() {', '[ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"   # right after the banner, before any other step: its header says why']);
   });
 });
