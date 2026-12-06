@@ -21774,8 +21774,9 @@ _inst_dirs() {
   # later in the spine needs the directory, so a failure warns rather than stopping the install.
   local pr
   pr="$(_box_env_value "$BOX_ENV_FILE" CCRC_PROJECTS_ROOT)" || pr=""
-  if [ -z "$pr" ] || [ -e "$pr" ]; then :
+  if [ -z "$pr" ]; then :
   elif [[ "$pr" != /* ]]; then echo "install: dirs: WARN — the projects root $pr named by $BOX_ENV_FILE is not an absolute path; nothing created" >&2
+  elif [ -e "$pr" ]; then :
   elif [ -L "$pr" ]; then echo "install: dirs: WARN — the projects root $pr is a link that points nowhere; nothing created" >&2
   else mkdir -p -- "$pr" || echo "install: dirs: WARN — could not create the projects root $pr named by $BOX_ENV_FILE; ccrc setup needs it" >&2; fi
 }
