@@ -11,6 +11,9 @@ map's own notes are [`programme-work-map.md`](programme-work-map.md) and [`progr
 - 2026-12-06: built. The words and the panel tests were written first and measured red (the modules missing), then the
   modules; 27 mutants, all killed (below); the browser leg green. The guard's display entry was carried here as a peer
   packet its holder agreed to, unchanged.
+- 2026-12-06: fix round 1 (review 5169, the coordinator's ruling): F1 to F5 and A1 to A4 fixed, A5 overruled and left as
+  written. F1 needed one additive field on the Runs section's view (`programmesAnswered`), asked and agreed first. 13 new
+  mutants, all killed (below): 40 in all.
 
 ## What it is
 
@@ -28,6 +31,7 @@ changes.
 | `pwa/src/ledgers/ProgrammeDocsPanel.tsx` (new) | L4 | The read hook (`api.docs.programme(project, slug, null)`, then the helper `programmeKeyDocs`), and the panel. The one coordination file that joins the guard's display-only list. |
 | `pwa/src/ledgers/WorkMapTab.tsx` | L4 | Draws a new `documents` slot in place of the empty one; exports its existing `FoldHead` for the panel. |
 | `pwa/src/ledgers/ProgrammeScreen.tsx` | L4 | Calls the read hook once on mount and again on Refresh (its existing `epoch`), and hands the panel to the tab. |
+| `pwa/src/ledgers/ProgrammeRuns.tsx` (fix round 1) | L4 | One additive field on the Runs section's view, `programmesAnswered`: the programmes read has answered in any way (a list, an older server, a failure), read off the programmes hook's existing state. No new read; no existing field or consumer changed. |
 | `pwa/src/ledgers/programmeWork.css` | | Small layout rules for the panel, existing tokens and existing inks only. |
 | the single-definition guard's display list | test | One entry for the panel file, with its reason (a peer packet to its holder; no rule widened). |
 | the control census | test | One VARIANT row for the panel's anchors (a peer packet to its holder). |
@@ -40,8 +44,14 @@ changes.
 - **The project.** The programme's home project (`homeProjectOf`, the one the goals' spec link uses); else the project of the
   programme's coordinator session (the claimant of its newest run that names one, else the programmes row's `claimedBy`,
   found in the sessions frame), which is this screen's nearest "session's own project"; else nothing is asked and the panel
-  says so in words. While the runs frame has not arrived (and, with no home project, the sessions frame), the panel reads as
-  reading.
+  says so in words. While the runs frame has not arrived (and, with no home project, the sessions frame and the programmes read
+  whose row's claimant the choice falls back on, answered in any way), the panel reads as reading, so a row not heard yet is
+  never said in the words for none (fix round 1, F1). Once that read has answered without a row (a failure, an older server),
+  the panel says no run names the project; it never reads for good.
+- **What a malformed or odd answer is** (fix round 1). An ok answer the helper cannot shape is a failed read with the client's
+  word for an answer it cannot read (`malformed-answer`), never a panel left reading. A failure word that is also a built-in
+  property name (`__proto__`, `constructor`) is just an unknown word: the sentences are a `Map`. The ask again is sent only
+  while the read is still the panel's: an unmounted panel, or one moved to another programme or project, sends nothing more.
 - **The ask again.** Only a `programme-elsewhere` failure whose body names a project (a non-empty string) is asked again, once,
   in that project. Whatever the second answer is, it is shown; there is never a third read. An elsewhere failure that names no
   project is shown as failed.
@@ -96,6 +106,8 @@ A row: the title (a link, or plain text when it has no address), its date when i
   folded and open, with keys, empty, unmeasured, failed and the elsewhere retry; keyboard order and focus on the fold and the
   links; no sideways scroll; the Work map tree's measured draw targets unchanged; a programme page opened from the panel shows
   the drawer's breadcrumb above the proper title without repeating the file name.
+- **The Runs section's view** (`pwa/test/programme-runs-answered.test.tsx`, fix round 1): `programmesAnswered` for each state
+  of the programmes read (in flight, a list, a failure, an older server), in the same render as the rows, and kept by a Refresh.
 - **The guard**: the display entry, measured red without it (the panel file names the helper and calls the read).
 
 Each guard is measured red when its rule is removed, by a mutant, recorded below.
@@ -145,6 +157,42 @@ rule refuses (a link standing alone is a control), so it and the titles became g
 The guard's display entry was measured the same way: without it, the single-definition guard reds on the panel file alone
 (its import of the reader's list words, the helper, the answer type and the read), and on no other file of the screen.
 
+## Fix round 1 (review 5169)
+
+The review killed 12 of its own mutants and three survived: the read's gate forced open (F1), the project dropped from the
+held-answer key (F3), and the documents slot never hidden (F4); its lenses also found the row's claimant unpinned at the screen
+(F2). Each is now pinned, and each fix below was measured red with its rule removed and green with it, through the fleet's
+test wrapper with 2 workers. Thirteen mutants, all killed:
+
+| Id | The break | Red in |
+|---|---|---|
+| F1a | the screen's gate forced true | "until the programmes row is heard the open panel says it is reading …" |
+| F1b | the gate without the programmes read (the round's starting point) | the same case |
+| F2 | the row's claimant not passed to the project choice | "… asked in the programmes row's claimant's project" and the F1 case |
+| F3 | the held answer keyed by the programme alone | "an answer held for one project is never drawn under another" |
+| F4a | the slot never hidden | "without a panel the documents slot … is hidden and takes no height" |
+| F4b | a stylesheet rule giving the slot a display | the same case (its stylesheet arm) |
+| A1 | the failure sentence looked up by plain index | "a failure word that is also a built-in property name …" (`__proto__` drew an object) |
+| A2 | the shaping taken out of its guard | "an ok answer the helper cannot shape reads as failed" (an unhandled rejection, and reading for good) |
+| A3 | the ask again sent without the live check | "no ask-again after cleanup" |
+| R1 | `programmesAnswered` always true | its in-flight case, its same-render case, and the screen's F1 case |
+| R2 | `programmesAnswered` true only on a list | its failed and older-server cases, and the screen's two no-row cases |
+| R3 | `programmesAnswered` turning true one render after the rows | "true in the same render that delivers the rows" |
+| R4 | a Refresh resetting it (a local change to the programmes hook, not committed) | "a Refresh does not reset it" |
+
+`programmesAnswered` is read straight off the programmes hook's state, which that hook sets in the same update as the list it
+delivers and never sets back to loading on a reload; so the field adds no render to any consumer of the view, and R3's case
+records every render to show it (rows and the field arrive together, or neither). The control census row and the guard's
+display entry stayed exactly one each; neither asked for more.
+
+F5: the Work page's browser case now measures the documents slot before any fold is opened, the panel folded to its one head
+(at least the tap floor, under two), and names each assertion for what it measures; the open page keeps only the order checks.
+A4: the note's two rules are one. A5 was overruled and is unchanged.
+
+One existing case was loosened in timing only: the screen's case for a programme with neither a home project nor a
+coordinator now waits for the no-project sentence (`findByText`), because the panel now says reading until the programmes read
+has answered.
+
 ## Measured in the browser
 
 Chrome over the production build, neutral fixtures, the Docs reader's reads answered by the test's route:
@@ -160,7 +208,8 @@ Chrome over the production build, neutral fixtures, the Docs reader's reads answ
   breadcrumb ("project-a", "programmes") above the list's proper title ("Prog a"), and the ledger's file name never repeated;
   a key document opens with its file name shown at most once. Nothing of the drawer's head was added or changed.
 - The Work map's own browser file changed one contract only: the documents slot is no longer empty, it holds the folded panel,
-  one head tall, between the goals panel and the tree. Every other measurement in the twelve browser files that open the
+  one head tall (measured while folded, fix round 1), between the goals panel and the tree. Without a panel the slot is hidden
+  and takes no height, pinned in the Work map tab's own unit case. Every other measurement in the twelve browser files that open the
   programme screen is unchanged: 334 of 336 cases green on the branch. The two red were the Runs & claims tab's 200-run timing
   case ("a Show more draws", 270 and 386 ms against a 250 ms bound) at a box load of about 14 to 17; the same file on a clean
   checkout of `main` at the same load was red the same way (308 ms), so it is the load, not this change.
