@@ -16,7 +16,9 @@
 //     console now knows of each key's revision (`seenAfter`) and how long a retry waits (`retryDelay`);
 //   * a batch id from sixteen bytes the caller drew (`batchIdOf`).
 // Every number is read from `shared/pageMemory.ts` and the key and value rules are that file's own functions, so no second
-// copy of a bound or a rule stands here. The shapes the worker and the console share (`PageMemoryTarget`, `MemoryOpening`)
+// copy of a bound or a rule stands here; a count and a word of the vocabulary are read with the PWA's one wire-guard kit
+// (`lib/wire.ts`). `isPlainObject` stays its own: a frame's message must have a prototype of `Object.prototype` or none,
+// which the kit's `isRecord` does not ask, and that is the stricter check an untrusted message needs. The shapes the worker and the console share (`PageMemoryTarget`, `MemoryOpening`)
 // are declared here, beside the wire they travel with.
 import {
   PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_DROP_LIMIT, PAGE_MEMORY_MAX_BODY_BYTES, PAGE_MEMORY_MAX_CHANGES,
@@ -26,6 +28,8 @@ import {
   type PageMemoryAnswer, type PageMemoryChange, type PageMemoryPlace, type PageMemoryResult, type PageMemorySeed,
   type PageMemoryWhy,
 } from '../../../../shared/pageMemory';
+// The PWA's one wire-guard kit (ARCH-30): a pure leaf that imports nothing, so this L1 file takes it.
+import { isCount, isOneOf } from '../../lib/wire';
 
 // ===== What an opening keeps, and where (design §4.1, §5.2 to §5.4, §7.2) =====
 
@@ -248,8 +252,7 @@ export type AnswerSort =
   | { readonly kind: 'not-accepted' }
   | { readonly kind: 'retry'; readonly reason: RetryReason };
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-const isWhy = (v: unknown): v is PageMemoryWhy => typeof v === 'string' && (PAGE_MEMORY_WHY as readonly string[]).includes(v);
+const isWhy = (v: unknown): v is PageMemoryWhy => isOneOf(PAGE_MEMORY_WHY, v);
 
 /** The word an answer's body carries: its `error` when that is a string, else its `failure`, else none. A body that is not a
  *  plain object, or whose property cannot be read, has none. */

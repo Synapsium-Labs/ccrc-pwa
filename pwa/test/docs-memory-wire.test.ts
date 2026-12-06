@@ -719,10 +719,10 @@ describe('pure', () => {
     }
   });
 
-  it('imports only from shared', () => {
+  it('imports only from shared and the PWA\'s one wire-guard kit', () => {
     const specifiers = [...source.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gms)].map((m) => m[1]!);
     expect(specifiers.length).toBeGreaterThan(0);
-    for (const s of specifiers) expect(s.startsWith('../../../../shared/'), s).toBe(true);
+    for (const s of specifiers) expect(s.startsWith('../../../../shared/') || s === '../../lib/wire', s).toBe(true);
   });
 
   it('writes no literal limit', () => {
