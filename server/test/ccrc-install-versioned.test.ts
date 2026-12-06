@@ -56,6 +56,9 @@ describe('ccrc install: the order is stated in one place', () => {
       '_inst_roster',
       '_inst_accounts_sh',
       '_inst_env',
+      // Effortless install wave 2: ccrc-owned, derived from the machine, beside the seed-once files. It writes on a
+      // first install, rewrites a file that exists and writes nothing on a box that was never sized.
+      '_inst_sizing',
       // Stage 4, Task 5. In the seed-once cluster (it writes a user-owned
       // file, or keeps it) and BEFORE `_inst_units`: on a fleet box the agent
       // unit's REQUIRED EnvironmentFile must exist by the time the unit lands

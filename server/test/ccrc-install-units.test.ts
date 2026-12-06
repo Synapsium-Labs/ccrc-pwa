@@ -621,10 +621,17 @@ describe('ccrc install: the build stamp', () => {
 describeLinux('ccrc install: the units, and the one this box must not be given', () => {
   /** One install, shared by the read-only assertions. `umask 077` for the
    *  reason the artifacts describe gives: at 022 a plain `cp` reproduces 0644
-   *  by itself and the `chmod` could be deleted unnoticed. */
+   *  by itself and the `chmod` could be deleted unnoticed. A first install
+   *  writes `~/.ccrc/sized.env` from this machine (effortless install wave 2),
+   *  and two units are rendered from settings it sizes: the session slice's
+   *  limits and the graph sweep's start timeout. The environment beats
+   *  `sized.env`, so the three keys are pinned there at their built-in values,
+   *  and the byte comparison below measures where each unit came from, not
+   *  how large this machine is. */
   const units = ((): { home: string; r: Result } => {
     const home = freshBox('ccrc-install-units-');
-    return { home, r: runInstall(home, ['install'], {}, { umask: '077' }) };
+    const builtIn = { CCRC_SESSION_SLICE_MEMORY_MAX: '24G', CCRC_SESSION_SLICE_SWAP_MAX: '6G', CCRC_GRAPH_BUDGET: '4' };
+    return { home, r: runInstall(home, ['install'], builtIn, { umask: '077' }) };
   })();
 
   it('the run this describe measures succeeded', () => {

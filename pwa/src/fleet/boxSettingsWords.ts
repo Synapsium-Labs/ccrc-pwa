@@ -43,6 +43,7 @@ export const BOX_SETTINGS_READ_TEXT: Readonly<Record<BoxSettingsFailure | 'not-r
 export const BOX_SETTING_SOURCE_TEXT: Readonly<Record<BoxSettingSource, string>> = {
   environment: 'from the environment',
   file: 'from ccrc.env',
+  sized: 'derived from this machine (sized.env)',
   empty: 'ccrc.env names it with no value, so the default',
   default: 'the default',
 };
@@ -77,6 +78,7 @@ export const BOX_SETTING_FAMILY_TEXT: Readonly<Record<BoxSettingFamily | 'other'
 /** What an is-set-class row (the spec's `presence`, D12) says in place of a value, which is never sent or shown (D12): only whether one is set. */
 export const BOX_SETTING_PRESENCE_TEXT: Readonly<Record<BoxSettingSource, string>> = {
   file: 'set in ccrc.env',
+  sized: 'derived from this machine (sized.env)',
   empty: 'set to empty, from ccrc.env; the default applies',
   default: 'not set',
   environment: 'set in the environment',
@@ -198,6 +200,7 @@ export interface FamilyGroup {
   refused: number;
   unmeasured: number;
   inFile: number;
+  inSized: number;
   inEnv: number;
   /** False where the node's role reads no setting of the family (D21): the card then shows one line and no rows. */
   used: boolean;
@@ -221,6 +224,7 @@ export function familyGroups(rows: readonly BoxSettingRow[], role: NodeRole | nu
       refused: mine.filter((r) => r.state === 'refused').length,
       unmeasured: mine.filter((r) => r.state === 'unmeasured').length,
       inFile: mine.filter((r) => r.state === 'ok' && r.from === 'file').length,
+      inSized: mine.filter((r) => r.state === 'ok' && r.from === 'sized').length,
       inEnv: mine.filter((r) => r.state === 'ok' && r.from === 'environment').length,
     }];
   });
@@ -237,6 +241,7 @@ export function familyLine(g: FamilyGroup): string {
   ];
   const set = [
     ...(g.inFile > 0 ? [`${g.inFile} ${BOX_SETTING_PRESENCE_TEXT.file}`] : []),
+    ...(g.inSized > 0 ? [`${g.inSized} ${BOX_SETTING_PRESENCE_TEXT.sized}`] : []),
     ...(g.inEnv > 0 ? [`${g.inEnv} ${BOX_SETTING_PRESENCE_TEXT.environment}`] : []),
   ];
   const size = settingsCount(g.rows.length, g.family === 'other' ? ' this console does not know' : '');

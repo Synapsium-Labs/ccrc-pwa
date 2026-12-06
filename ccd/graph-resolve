@@ -10,6 +10,9 @@
 # repository key, the store and the source ref to this file; every reader sources it, none re-derives them.
 #
 # The caller sources ccd/ccrc first (for `_graph_knobs` and `_ccrc_knob`), then this file, then calls
+# A line's source word is `environment`, `file`, `sized` (a value from ~/.ccrc/sized.env, `file`'s twin: measured, so no
+# WARN and no fallback), `empty` or `default`; any other word is the reader's own refusal sentence.
+#
 # `_gr_knobs [file]`: no mode is the sweep's (the environment wins), `file` the doctor's (ccrc.env alone).
 #
 # No numeric threshold is written here: the shapes are patterns, and every bound a graph build obeys is a setting with
@@ -89,12 +92,12 @@ _gr_knobs() {
   while IFS=$'\037' read -r k d v from; do
     [ -n "$k" ] || continue
     case "$from" in
-      environment|file|empty|default) ;;
+      environment|file|sized|empty|default) ;;   # `sized` (the sized.env layer, effortless install wave 2) is a measured value, as `file` is
       *) GK["$k"]="$d"; GK_WARN+=("${from:-$k cannot be read}; using ${d:-''}"); continue ;;
     esac
     cls="$(_gr_shape "$k")"
     if ! _gr_fits "$cls" "$v"; then
-      case "$from" in environment) src="the environment" ;; *) src="${BOX_ENV_FILE/#"$HOME"/\~}" ;; esac
+      case "$from" in environment) src="the environment" ;; sized) src="${CCRC_SIZED_FILE/#"$HOME"/\~}" ;; *) src="${BOX_ENV_FILE/#"$HOME"/\~}" ;; esac
       GK_WARN+=("$k: '$v' from $src is not $(_gr_says "$cls"); using ${d:-''}")
       v="$d"
     fi

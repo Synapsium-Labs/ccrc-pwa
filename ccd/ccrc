@@ -2055,6 +2055,15 @@ CCRC_EXPOSURE_FILE="$HOME/.ccrc/exposure.env"
 CCRC_TESTBOX_OVERLAY_FILE="$HOME/.ccrc/testbox.env"
 TB_OVERLAY_KEYS=(CCRC_TESTBOX_URL CCRC_TESTBOX_TOKEN_FILE CCRC_TESTBOX_GIT_URL_BASE CCRC_TESTBOX_GIT_KEY CCRC_TESTBOX_UNTRACKED_FILE_MAX CCRC_TESTBOX_SNAPSHOT_MAX CCRC_TESTBOX_STATUS_DEADLINE CCRC_TESTBOX_RECONNECT_DEADLINE CCRC_TESTBOX_LOST_RUN CCRC_TESTBOX_QUEUE_LIMIT CCRC_TESTBOX_QUEUE_WAIT CCRC_TESTBOX_BUDGET CCRC_TESTBOX_DENY_GLOBS CCRC_TESTBOX_POLL CCRC_TESTBOX_FALLBACK_INSTALL CCRC_TESTBOX_TIMES)
 
+# ── THE SIZED LAYER, WHICH THE SIZING OP WRITES (effortless install wave 2, spec §2.6) ──
+# `~/.ccrc/sized.env` — ccrc-OWNED: `deploy/sizing-op.mjs write` derives it from the machine (`shared/sizing.mjs`), and `_ccrc_knob`,
+# ccrc's one reader, reads it BELOW ccrc.env for the nine keys of `SIZED_KEYS` alone (one literal list, held equal to the decider's
+# by sizing-layer.test.ts and disjoint from `TB_OVERLAY_KEYS`): the order is the environment (outside `file` mode), ccrc.env,
+# sized.env, the default, and the source word it sets is `sized`. Both lines are copied into the generated
+# ccd/lib/ccrc-settings.sh (deploy/gen-settings-lib.mjs).
+CCRC_SIZED_FILE="$HOME/.ccrc/sized.env"
+SIZED_KEYS=(CCRC_SESSION_SLICE_MEMORY_MAX CCRC_SESSION_SLICE_SWAP_MAX CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX CCRC_TEST_HEAVY_SLOTS CCRC_GRAPH_MAX_WORKERS CCRC_GRAPH_BUDGET CCRC_SWEEP_BATCH)
+
 # ── THE CADDYFILE, WHICH `expose` REGENERATES ON EVERY RUN ────────────────
 # `~/.ccrc/Caddyfile` — ccrc-OWNED, the REGENERATE class: `cmd_expose`
 # rewrites it whole from the origin and CCRC_PORT on every run, and nothing in
@@ -2560,6 +2569,10 @@ ROLLOUT_VERSION=""   # cmd_rollout: the ONE version both boxes are moved to
 # steps read it, cmd_install overwrites it — a direct _inst_* call must meet a
 # stated default, never an unbound-variable death.
 INST_ROLE=both
+# Whether THIS run is a box's first install, decided once by `cmd_install` before its spine (`_inst_sizing` reads it).
+# Assigned here, never read from the environment, so an exported INST_FRESH cannot make an update fresh; `0` is the
+# answer of every run that is not a first install, `cmd_update`'s staged install included.
+INST_FRESH=0
 # The NAME of the version THIS run placed the bytes of, or "". `_inst_tree`
 # sets it (only for `how=copy`, only after its rsync); `_inst_installed` hands
 # it to `_ver_keep_state`, which records a fresh digest only when the version
@@ -17959,6 +17972,7 @@ CCRC_INST_SPINE=(
   _inst_roster
   _inst_accounts_sh
   _inst_env
+  _inst_sizing
   _inst_agent_env
   _inst_rc
   _inst_node_id
@@ -18076,6 +18090,17 @@ cmd_install() {
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
   INST_ROLE="$role"
+  # THE FIRST-INSTALL DECISION, once, here and before any step writes (`_inst_sizing` reads it; effortless install wave 2).
+  # Fresh = none of the three signs a placed box carries: the completed-install record, the build stamp and the tree.
+  # `-e || -L` for each, so a dangling link counts as present. A box `deploy.sh` placed has the stamp and the tree but
+  # no record, and an update clears the record before its staged install, so only all three absent reads fresh.
+  # This is not `_inst_cleanup_arms`' first-install test, which also reads the session registry: this one follows the
+  # plan's three signs, so a box `deploy.sh` placed is never fresh.
+  INST_FRESH=1
+  local fresh_path
+  for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do
+    if [ -e "$fresh_path" ] || [ -L "$fresh_path" ]; then INST_FRESH=0; fi
+  done
 
   # BY NAME, ONCE, AND BEFORE THE FIRST STEP — `cmd_wrappers:1069-1076`'s guard,
   # in the same shape and for a sharper version of the same reason. Every step
@@ -18451,6 +18476,34 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
     printf '%s\n' "CCRC_ROLE=$INST_ROLE"
   } > "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; _ccrc_die "writing $dest failed"; }
   echo "install: ccrc.env: written (localhost, local fleet mode)"
+}
+
+# ── _inst_sizing — the sized layer `~/.ccrc/sized.env` (effortless install wave 2, spec §2.6) ─
+# ccrc-OWNED, derived from the machine by `deploy/sizing-op.mjs write` and read below ccrc.env (`CCRC_SIZED_FILE`'s
+# header). Three arms, and the third is the wave's most important guard: a file that EXISTS is rewritten, so a sized
+# box re-derives on every install and update; a FIRST install (`INST_FRESH`, decided once by `cmd_install`) writes
+# it; any other box was never sized and gains none, because writing one there would move limits the operator never
+# agreed to (`sizing apply` adopts it). It never touches ccrc.env, and a failed write is a degraded step, not a die:
+# the box runs on the defaults it had. The op's exit 3 (the machine could not be measured) writes nothing.
+_inst_sizing() {
+  local dest="$CCRC_SIZED_FILE" why="" rc=0
+  if [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
+  elif [ "$INST_FRESH" = 1 ]; then why=written
+  else
+    echo "install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits"
+    return 0
+  fi
+  mkdir -p "$HOME/.ccrc" 2>/dev/null || :
+  "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
+  if [ "$rc" -eq 0 ] && [ -f "$dest" ]; then
+    echo "install: sizing: $why $dest from this machine"
+    return 0
+  fi
+  local reason="exit $rc"
+  case "$rc" in 0) reason="the op exited 0 and wrote nothing";; 3) reason="exit 3: the machine could not be measured";; esac
+  echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had" >&2
+  INST_DEGRADED+=(sizing)
+  return 0
 }
 
 # ── _inst_agent_env — the fleet role's one credential file (Stage 4, Task 5) ─
@@ -19613,7 +19666,7 @@ _slice_limit() {   # <knob rc> <KEY> <directive> <default> <dest>
   if [ "$1" -eq 0 ] && _slice_limit_ok "$3" "$KNOB"; then SLICE_LIMIT="$KNOB"; return 0; fi
   if SLICE_LIMIT="$(_slice_installed "$5" "$3")"; then which="the value installed at $5"; else SLICE_LIMIT="$4"; fi
   [ "$1" -eq 0 ] || { echo "$PROG: WARN: $KNOB_WHY — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2; return 0; }
-  [ "$KNOB_FROM" != file ] || from="~/${BOX_ENV_FILE#"$HOME/"}"
+  case "$KNOB_FROM" in file) from="~/${BOX_ENV_FILE#"$HOME/"}" ;; sized) from="${CCRC_SIZED_FILE/#"$HOME"/\~}" ;; esac
   echo "$PROG: WARN: $2='$KNOB' (from $from) is not a size the session slice takes for $3 ($(_slice_limit_says "$3")) — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2
 }
 
@@ -24210,7 +24263,7 @@ _upd_rerun_hint() {
 # read the last four names too (wave 29, D-6981; D-7500), through ccd/lib/ccrc-settings.sh, which `node deploy/gen-settings-lib.mjs`
 # regenerates after any edit to this line, to `_ccrc_knob`, to the `_box_*` model or to a check the library carries.
 # ccd's spawn reads CCRC_BROWSER_MCP_DEFAULT and CCRC_BROWSER_MCP_SERVERS through that same library (D-8121).
-CCRC_SETTINGS=(CCRC_BACKUP_KEEP CCRC_BACKUP_DATA_KEEP CCRC_VERSIONS_KEEP CCRC_UPDATE_HEALTH_S CCRC_UPDATE_DEADLINE_MS CCRC_RELEASE_BASE_URL CCRC_MODELS_ADVANCE_BUDGET_S CCRC_SESSION_SLICE_MEMORY_MAX CCRC_SESSION_SLICE_SWAP_MAX CCRC_TEST_SLICE_MEMORY_MAX CCRC_TEST_SLICE_SWAP_MAX CCRC_TEST_SLICE_CPU_WEIGHT CCRC_TEST_SLICE_CPU_QUOTA CCRC_TEST_SLICE_IO_WEIGHT CCRC_TEST_HEAVY_SLOTS CCRC_TEST_WIDE_FILES CCRC_TEST_PRESSURE_MAX CCRC_GRAPH_STORE CCRC_GRAPH_SOURCE_REF CCRC_GRAPH_REPOS_EXCLUDE CCRC_GRAPH_REFRESH_SECS CCRC_GRAPH_FETCH_SECS CCRC_GRAPH_FULL_REBUILD_SECS CCRC_GRAPH_INCREMENTAL_MAX_FILES CCRC_GRAPH_FULL_FAIL_MAX CCRC_GRAPH_FAIL_BACKOFF_SECS CCRC_GRAPH_BUDGET CCRC_GRAPH_BUILD_TIMEOUT CCRC_GRAPH_SLOT_WAIT_SECS CCRC_GRAPH_BUILD_NICE CCRC_GRAPH_MAX_WORKERS CCRC_GRAPH_MAX_SHRINK_PCT CCRC_GRAPH_KEEP_BUILDS CCRC_GRAPH_BUILD_GRACE_SECS CCRC_GRAPH_MIGRATE_BUDGET CCRC_GRAPH_HOOKSTATE_FRESH_SECS CCRC_GRAPH_GATE_MAX_DIFF_PCT CCRC_GRAPH_GATE_MAX_DENIALS CCRC_GRAPH_CARD_DIFF_LIST_MAX CCRC_GRAPH_PRESSURE_MAX CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS CCRC_TESTBOX_URL CCRC_TESTBOX_TOKEN_FILE CCRC_TESTBOX_GIT_URL_BASE CCRC_TESTBOX_GIT_KEY CCRC_TESTBOX_UNTRACKED_FILE_MAX CCRC_TESTBOX_SNAPSHOT_MAX CCRC_TESTBOX_STATUS_DEADLINE CCRC_TESTBOX_RECONNECT_DEADLINE CCRC_TESTBOX_LOST_RUN CCRC_TESTBOX_QUEUE_LIMIT CCRC_TESTBOX_QUEUE_WAIT CCRC_TESTBOX_BUDGET CCRC_TESTBOX_DENY_GLOBS CCRC_TESTBOX_POLL CCRC_TESTBOX_FALLBACK_INSTALL CCRC_TESTBOX_TIMES CCRC_TESTBOX_RUNS CCRC_TESTBOX_WORKERS CCRC_TESTBOX_RUN_TMPDIR CCRC_TESTBOX_RUN_MEMORY_MAX CCRC_TESTBOX_RUN_SWAP_MAX CCRC_TESTBOX_RUN_CPU_QUOTA CCRC_TESTBOX_ROOT CCRC_TESTBOX_REPOS CCRC_TESTBOX_FETCH_EVERY CCRC_TESTBOX_RETENTION CCRC_TESTBOX_PRISTINE_KEEP CCRC_TESTBOX_PRISTINE_RETRY CCRC_TESTBOX_REPORT_MAX CCRC_TESTBOX_TOOLS_DIR CCRC_TESTBOX_OS_MIRROR CCRC_TESTBOX_EGRESS_ALLOW CCRC_TESTBOX_PUSH_USER CCRC_TESTBOX_ENV_FORWARD CCRC_TESTBOX_RUN_USER_PREFIX CCRC_TESTBOX_REGISTRY_PROXY CCRC_TESTBOX_REGISTRY_UPSTREAM CCRC_TESTBOX_TMPFS CCRC_TESTBOX_LOG_TAIL CCRC_TESTBOX_SESSION_RUNS CCRC_TESTBOX_SERVICE_USER CCRC_TESTBOX_LISTEN CCRC_TESTBOX_SERVICE_TOKEN_FILE CCRC_TESTBOX_UNIT_MAX CCRC_TESTBOX_PROBE_CONFIG_DIR CCRC_TESTBOX_PROBE_SOCKET CCRC_TESTBOX_PROBES_PER_DAY CCRC_TESTBOX_REGISTRY_KEEP CCRC_CARRY_COPY_WARN_BYTES CCRC_BROWSER_MCP_DEFAULT CCRC_BROWSER_MCP_SERVERS CCRC_WAKE_PRESSURE_GATE CCRC_WAKE_HEADROOM_MIN_GIB CCRC_SWEEP_BATCH CCRC_SWEEP_PRESSURE_WAIT_S CCRC_RESCUE_SOLO_JITTER_S CCRC_LIMIT_WATCHDOG_MIN CCRC_ADMIN_MERGE)
+CCRC_SETTINGS=(CCRC_BACKUP_KEEP CCRC_BACKUP_DATA_KEEP CCRC_VERSIONS_KEEP CCRC_UPDATE_HEALTH_S CCRC_UPDATE_DEADLINE_MS CCRC_RELEASE_BASE_URL CCRC_MODELS_ADVANCE_BUDGET_S CCRC_SESSION_SLICE_MEMORY_MAX CCRC_SESSION_SLICE_SWAP_MAX CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX CCRC_TEST_SLICE_MEMORY_MAX CCRC_TEST_SLICE_SWAP_MAX CCRC_TEST_SLICE_CPU_WEIGHT CCRC_TEST_SLICE_CPU_QUOTA CCRC_TEST_SLICE_IO_WEIGHT CCRC_TEST_HEAVY_SLOTS CCRC_TEST_WIDE_FILES CCRC_TEST_PRESSURE_MAX CCRC_GRAPH_STORE CCRC_GRAPH_SOURCE_REF CCRC_GRAPH_REPOS_EXCLUDE CCRC_GRAPH_REFRESH_SECS CCRC_GRAPH_FETCH_SECS CCRC_GRAPH_FULL_REBUILD_SECS CCRC_GRAPH_INCREMENTAL_MAX_FILES CCRC_GRAPH_FULL_FAIL_MAX CCRC_GRAPH_FAIL_BACKOFF_SECS CCRC_GRAPH_BUDGET CCRC_GRAPH_BUILD_TIMEOUT CCRC_GRAPH_SLOT_WAIT_SECS CCRC_GRAPH_BUILD_NICE CCRC_GRAPH_MAX_WORKERS CCRC_GRAPH_MAX_SHRINK_PCT CCRC_GRAPH_KEEP_BUILDS CCRC_GRAPH_BUILD_GRACE_SECS CCRC_GRAPH_MIGRATE_BUDGET CCRC_GRAPH_HOOKSTATE_FRESH_SECS CCRC_GRAPH_GATE_MAX_DIFF_PCT CCRC_GRAPH_GATE_MAX_DENIALS CCRC_GRAPH_CARD_DIFF_LIST_MAX CCRC_GRAPH_PRESSURE_MAX CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS CCRC_TESTBOX_URL CCRC_TESTBOX_TOKEN_FILE CCRC_TESTBOX_GIT_URL_BASE CCRC_TESTBOX_GIT_KEY CCRC_TESTBOX_UNTRACKED_FILE_MAX CCRC_TESTBOX_SNAPSHOT_MAX CCRC_TESTBOX_STATUS_DEADLINE CCRC_TESTBOX_RECONNECT_DEADLINE CCRC_TESTBOX_LOST_RUN CCRC_TESTBOX_QUEUE_LIMIT CCRC_TESTBOX_QUEUE_WAIT CCRC_TESTBOX_BUDGET CCRC_TESTBOX_DENY_GLOBS CCRC_TESTBOX_POLL CCRC_TESTBOX_FALLBACK_INSTALL CCRC_TESTBOX_TIMES CCRC_TESTBOX_RUNS CCRC_TESTBOX_WORKERS CCRC_TESTBOX_RUN_TMPDIR CCRC_TESTBOX_RUN_MEMORY_MAX CCRC_TESTBOX_RUN_SWAP_MAX CCRC_TESTBOX_RUN_CPU_QUOTA CCRC_TESTBOX_ROOT CCRC_TESTBOX_REPOS CCRC_TESTBOX_FETCH_EVERY CCRC_TESTBOX_RETENTION CCRC_TESTBOX_PRISTINE_KEEP CCRC_TESTBOX_PRISTINE_RETRY CCRC_TESTBOX_REPORT_MAX CCRC_TESTBOX_TOOLS_DIR CCRC_TESTBOX_OS_MIRROR CCRC_TESTBOX_EGRESS_ALLOW CCRC_TESTBOX_PUSH_USER CCRC_TESTBOX_ENV_FORWARD CCRC_TESTBOX_RUN_USER_PREFIX CCRC_TESTBOX_REGISTRY_PROXY CCRC_TESTBOX_REGISTRY_UPSTREAM CCRC_TESTBOX_TMPFS CCRC_TESTBOX_LOG_TAIL CCRC_TESTBOX_SESSION_RUNS CCRC_TESTBOX_SERVICE_USER CCRC_TESTBOX_LISTEN CCRC_TESTBOX_SERVICE_TOKEN_FILE CCRC_TESTBOX_UNIT_MAX CCRC_TESTBOX_PROBE_CONFIG_DIR CCRC_TESTBOX_PROBE_SOCKET CCRC_TESTBOX_PROBES_PER_DAY CCRC_TESTBOX_REGISTRY_KEEP CCRC_CARRY_COPY_WARN_BYTES CCRC_BROWSER_MCP_DEFAULT CCRC_BROWSER_MCP_SERVERS CCRC_WAKE_PRESSURE_GATE CCRC_WAKE_HEADROOM_MIN_GIB CCRC_SWEEP_BATCH CCRC_SWEEP_PRESSURE_WAIT_S CCRC_RESCUE_SOLO_JITTER_S CCRC_LIMIT_WATCHDOG_MIN CCRC_ADMIN_MERGE)
 # key:class:family:roles:applies (spec 5.1, D12, D16). class value|origin|is-set (the spec's `presence`, D12)|omit; roles a comma list of CCRC_ROLE
 # words, or none; applies run|update. Mirrored in shared/api.ts's BOX_SETTING_TABLE, held equal by box-settings-table.test.ts.
 # shellcheck disable=SC2054  # covers the whole array (shellcheck 0.11.0 reports one SC2054 per array, at the line of the array's opener, not at its first row, and a directive on a row inside it hides nothing): each element is one table row, and the commas inside a row are its roles, not separators
@@ -24224,6 +24277,9 @@ BOX_SETTINGS_TABLE=(
   CCRC_MODELS_ADVANCE_BUDGET_S:value:updates:fleet,both:run
   CCRC_SESSION_SLICE_MEMORY_MAX:value:session-slice:fleet,both:update
   CCRC_SESSION_SLICE_SWAP_MAX:value:session-slice:fleet,both:update
+  CCRC_PANE_SCOPE_MEMORY_HIGH:value:session-slice:fleet,both:run
+  CCRC_PANE_SCOPE_MEMORY_MAX:value:session-slice:fleet,both:run
+  CCRC_PANE_SCOPE_SWAP_MAX:value:session-slice:fleet,both:run
   CCRC_TEST_SLICE_MEMORY_MAX:value:test-runs:fleet,both:run
   CCRC_TEST_SLICE_SWAP_MAX:value:test-runs:fleet,both:run
   CCRC_TEST_SLICE_CPU_WEIGHT:value:test-runs:fleet,both:run
@@ -24349,8 +24405,9 @@ _set_spec() {
 # assignment (`BOX_ENV_FILE="$f" _ccrc_knob …`), which bash keeps for that call alone. A <KEY> outside CCRC_SETTINGS
 # answers rc 1 before anything is read: ccrc.env's CCRC_ACCOUNTS is the server's roster path, never ccrc's array of that
 # name. It never prints and never dies. rc 0: KNOB is the value as a string, unvalidated (validation is the caller's,
-# `_keep_knob` or the act's own parse), and KNOB_FROM says where it came from — `environment`, `file`, `empty` (the file
-# names the key with an empty value, so KNOB is <default>; for the server a named-empty line is not unset) or `default`.
+# `_keep_knob` or the act's own parse), and KNOB_FROM says where it came from — `environment`, `file`, `sized` (a SIZED_KEYS key
+# that only `~/.ccrc/sized.env`, the sizing op's file, named: read below ccrc.env by this same function, effortless install wave 2),
+# `empty` (the file names the key with an empty value, so KNOB is <default>; for the server a named-empty line is not unset) or `default`.
 # rc 1: KNOB and KNOB_FROM are empty and KNOB_WHY is `<KEY> cannot be measured: <why>`, $HOME written as `~`.
 # Unmeasured is not unset (D-6365): a ccrc.env that is there but cannot be read (a dangling link, a directory or a FIFO
 # there included) or holds a NUL byte refuses EVERY key, before any scan of one (a whole-file fault); a line naming the
@@ -24407,6 +24464,15 @@ _ccrc_knob() {   # <KEY> <default> [file]
   # (so its scan and model are ccrc.env's, and a sentence it cannot decide names the overlay). Never from the overlay's own call.
   if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_TESTBOX_OVERLAY_FILE" ] && [[ " ${TB_OVERLAY_KEYS[*]} " == *" $key "* ]]; then
     BOX_ENV_FILE="$CCRC_TESTBOX_OVERLAY_FILE" _ccrc_knob "$key" "$2" file; return
+  fi
+  # Effortless install wave 2: a SIZED_KEYS key neither the environment nor ccrc.env named reads the sized file, by this same function
+  # with that file as the file (so a line it cannot decide refuses the key and names `~/.ccrc/sized.env`), then says `sized` for a value.
+  # `default` passes through, a refusal (rc 1) is returned as it came, and an empty `KEY=` line is refused too (the sizing op
+  # never writes one, and `empty` would read as ccrc.env's). Never from the sized file's own call.
+  if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_SIZED_FILE" ] && [[ " ${SIZED_KEYS[*]} " == *" $key "* ]]; then
+    BOX_ENV_FILE="$CCRC_SIZED_FILE" _ccrc_knob "$key" "$2" file; g=$?
+    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
+    return "$g"
   fi
   [ -n "$KNOB" ] || { KNOB="$2"; KNOB_FROM="${KNOB_FROM:-default}"; }
 }
@@ -29023,7 +29089,7 @@ cmd_backup() {
 # `ccrc settings [--json] [--write] [--from timer]` prints, and with `--write` records as ~/.ccrc/box-settings.json (version 2), what each of
 # the 61 settings a fleet or server node reads resolves to, in `BOX_SETTINGS_TABLE`'s display class (the table walks `CCRC_SETTINGS`; the 28
 # test box settings the host never reads carry class `omit` and are not shown): a `value` or an `origin` row carries the value the act uses, a
-# `is-set` row (the spec's `presence`, D12) only whether the setting is set, and every row where it came from (`_ccrc_knob`'s `environment`, `file`, `empty` or
+# `is-set` row (the spec's `presence`, D12) only whether the setting is set, and every row where it came from (`_ccrc_knob`'s `environment`, `file`, `sized`, `empty` or
 # `default`). Wave 1's seven read through the SAME resolver their act calls (`_bak_keep`, `_bak_data_keep`, `_ver_keep`, `_upd_health_s`,
 # `_upd_deadline_ms`, `_upd_release_base`, `_models_budget`), in their own mode; every other setting is read by its own literal
 # `_ccrc_knob <KEY> <default> file` call (or the owner's own literal reader, `_test_knobs` and `_graph_knobs file`), in file mode: the
@@ -29117,7 +29183,7 @@ _set_says() {
       esac ;;
     session-slice)
       case "$1" in
-        CCRC_SESSION_SLICE_MEMORY_MAX) _slice_limit_says MemoryMax ;;
+        CCRC_SESSION_SLICE_MEMORY_MAX|CCRC_PANE_SCOPE_MEMORY_HIGH|CCRC_PANE_SCOPE_MEMORY_MAX) _slice_limit_says MemoryMax ;;
         *) _slice_limit_says MemorySwapMax ;;
       esac ;;
     test-runs) printf '%s\n' "$(_tshape_says "$1")" ;;
@@ -29148,7 +29214,7 @@ _set_check() {
   case "$SET_FAMILY" in
     session-slice)
       case "$k" in
-        CCRC_SESSION_SLICE_MEMORY_MAX) _slice_limit_ok MemoryMax "$v" ;;
+        CCRC_SESSION_SLICE_MEMORY_MAX|CCRC_PANE_SCOPE_MEMORY_HIGH|CCRC_PANE_SCOPE_MEMORY_MAX) _slice_limit_ok MemoryMax "$v" ;;
         *) _slice_limit_ok MemorySwapMax "$v" ;;
       esac ;;
     test-runs) _tshape "$k" "$v" ;;
@@ -29253,7 +29319,7 @@ _set_lines() {
     IFS=$'\037' read -r -a f <<<"$line"
     [ "${f[0]:-}" != CCRC_TEST_PRESSURE_MAX ] || continue
     if [ "${#f[@]}" -ne 4 ]; then SRD_W["${f[0]:-?}"]="${f[0]:-?}'s value holds a control byte this view does not record"
-    elif [ -z "${f[2]}" ] && [ "${f[3]}" != default ] && [ "${f[3]}" != file ] && [ "${f[3]}" != empty ] && [ "${f[3]}" != environment ]; then SRD_W["${f[0]}"]="${f[3]}"
+    elif [ -z "${f[2]}" ] && [ "${f[3]}" != default ] && [ "${f[3]}" != file ] && [ "${f[3]}" != sized ] && [ "${f[3]}" != empty ] && [ "${f[3]}" != environment ]; then SRD_W["${f[0]}"]="${f[3]}"
     else SRD_V["${f[0]}"]="${f[2]}"; SRD_F["${f[0]}"]="${f[3]}"; fi
   done
 }
@@ -29283,6 +29349,9 @@ _set_tb_host() {
 _set_reads() {
   _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G file; _set_got CCRC_SESSION_SLICE_MEMORY_MAX $?
   _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G file; _set_got CCRC_SESSION_SLICE_SWAP_MAX $?
+  _ccrc_knob CCRC_PANE_SCOPE_MEMORY_HIGH 8G file; _set_got CCRC_PANE_SCOPE_MEMORY_HIGH $?
+  _ccrc_knob CCRC_PANE_SCOPE_MEMORY_MAX 12G file; _set_got CCRC_PANE_SCOPE_MEMORY_MAX $?
+  _ccrc_knob CCRC_PANE_SCOPE_SWAP_MAX 2G file; _set_got CCRC_PANE_SCOPE_SWAP_MAX $?
   _set_lines < <(_test_knobs)
   _ccrc_knob CCRC_TEST_PRESSURE_MAX 0 file; _set_got CCRC_TEST_PRESSURE_MAX $?
   _set_lines < <(_graph_knobs file)
@@ -29305,7 +29374,7 @@ _set_reads() {
 
 cmd_settings() {
   local json=0 write=0 k rc val st from why now sj="" tx="" sep="" dl_plain dl_min dl_max o fw cls ap slot
-  local s_ok=ok s_refused=refused s_unmeasured=unmeasured f_env=environment f_file=file f_empty=empty f_default=default
+  local s_ok=ok s_refused=refused s_unmeasured=unmeasured f_env=environment f_file=file f_sized=sized f_empty=empty f_default=default
   local r_timer=timer r_shell=shell reader
   local -A SRD_V=() SRD_F=() SRD_W=()
   reader="$r_shell"
@@ -29377,7 +29446,7 @@ cmd_settings() {
       from=""
     else
       case "$KNOB_FROM" in
-        "$f_env"|"$f_file"|"$f_empty"|"$f_default") from="$KNOB_FROM" ;;
+        "$f_env"|"$f_file"|"$f_sized"|"$f_empty"|"$f_default") from="$KNOB_FROM" ;;
         *) st="$s_unmeasured"; from=""; val=""; why="$k was read from a source this verb does not know" ;;
       esac
     fi
@@ -29390,8 +29459,8 @@ cmd_settings() {
         *) why="$k's value passes its check but is wider than this view records (at most 32 digits and one unit, or one of its words)" ;;
       esac
     fi
-    # The human form says a source in spec 2.1's words; the JSON keeps the four tokens (A9). A literal `case`, no word declared here.
-    case "$from" in "$f_env") fw=environment ;; "$f_file") fw=ccrc.env ;; "$f_empty") fw="ccrc.env (empty line)" ;; *) fw="$from" ;; esac
+    # The human form says a source in spec 2.1's words; the JSON keeps the five tokens (A9). A literal `case`, no word declared here.
+    case "$from" in "$f_env") fw=environment ;; "$f_file") fw=ccrc.env ;; "$f_sized") fw="sized.env" ;; "$f_empty") fw="ccrc.env (empty line)" ;; *) fw="$from" ;; esac
     slot="$(_set_text "$val")"
     if [ "$cls" = is-set ]; then
       case "$from" in "$f_default") slot="unset" ;; "$f_empty") slot="set to empty" ;; *) slot="set" ;; esac
