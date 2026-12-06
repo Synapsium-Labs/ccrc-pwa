@@ -301,7 +301,10 @@ describe('the tests-inclusive projects really do cover the directory', () => {
     const files = programFiles(serverRoot, 'test/tsconfig.tests.json');
     expect(files).toContain(path.join(here, 'helpers.ts'));
     expect(files).toContain(path.join(serverRoot, 'test-e2e', 'helpers.ts'));
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: this --listFiles compile ran to its end in 116.3 s on the Mac, 3.7 s inside
+    // its 120 (macos.yml run 47628446721); the server tests' compile, as its siblings above and below run it, slow there,
+    // never a hang.
+  }, platformDeadline(120_000));
 
   it('and it does NOT contain the fixtures that are supposed to be broken', () => {
     // If `types/**` ever stopped being excluded, this gate would go permanently

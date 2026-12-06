@@ -198,6 +198,15 @@ jobs:
       # job is not cancelled, and the next step still keeps the times of every
       # file that finished. 45 leaves the setup above (about 5 minutes measured)
       # and the upload inside 55.
+      #
+      # NODE_OPTIONS sets every node's heap ceiling at 4 GiB, the vitest workers and their children alike (overlord wave
+      # 343). Node sizes its default heap from the machine's memory, so the macOS runner's default is about 2 GB, and
+      # mutation-floors ran its worker out of heap there twice ("Reached heap limit", Mark-Compact at about 1941 MB, runs
+      # 47604201830 and 47628446721). Nothing else in this step sets a heap. It is a ceiling, not an allocation: the two
+      # workers stay well under it except for that one file. The step before it prints the runner's memory, so each run
+      # records what the ceiling sits under.
+      - name: Runner memory
+        run: echo "runner memory: $(( $(sysctl -n hw.memsize) / 1048576 )) MiB; the Test step's heap ceiling is 4096 MiB a node"
       - name: Test
         working-directory: server
         timeout-minutes: 45
@@ -205,6 +214,7 @@ jobs:
           FILES: ${{ matrix.files }}
           VITEST_SHARD: ${{ matrix.vitest_shard }}
           WORKERS: ${{ matrix.workers }}
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           echo "$FILES" | tr ' ' '\n' > "$RUNNER_TEMP/tests.txt"
           CCRC_FILE_TIMES_OUT="$RUNNER_TEMP/times.json" CCRC_TEST_LIST="$RUNNER_TEMP/tests.txt" ./node_modules/.bin/vitest run --config vitest.select.config.ts ${VITEST_SHARD:+--shard=$VITEST_SHARD} --maxWorkers="$WORKERS" --reporter=default --reporter=../.github/ci/file-times-reporter.mjs
