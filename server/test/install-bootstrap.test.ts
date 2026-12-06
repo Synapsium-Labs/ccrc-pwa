@@ -10,7 +10,7 @@
 // - TMPDIR, the recorders' directory and the release tree are OUTSIDE the fixture HOME, so "the HOME tree is
 //   identical" is a real claim: only what the script wrote into HOME could change it.
 import { describe, it, expect } from 'vitest';
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
@@ -18,6 +18,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { BASH32_FORBIDDEN, bash32Violations } from './bash32Helpers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -187,11 +188,10 @@ function fixtureRelease(m: Machine): void {
 
 interface Result { code: number; stdout: string; stderr: string }
 
-/** `spawnSync` with `detached: true` (setsid, so no controlling terminal; measured under a pty). Node honours it for
- *  `spawnSync` but its types omit it, hence the one widening here. */
+/** Bash through `spawnSyncGroup` (#896): it spawns with `detached: true` (setsid, so no controlling terminal; measured
+ *  under a pty) and kills the whole group on a timeout, so a stub install.sh started is never left running. */
 function spawnDetached(args: string[], env: NodeJS.ProcessEnv): SpawnSyncReturns<string> {
-  const opts = { env, encoding: 'utf8', timeout: 30_000, detached: true, stdio: ['ignore', 'pipe', 'pipe'] };
-  return spawnSync(BASH, args, opts as SpawnSyncOptionsWithStringEncoding);
+  return spawnSyncGroup(BASH, args, { env, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 /** Detached (no controlling terminal), stdin from /dev/null, bounded. */
