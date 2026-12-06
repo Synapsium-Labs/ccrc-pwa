@@ -736,6 +736,30 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
   });
 
+  // One case per sign of `INST_FRESH`'s three: the box carries only that one, and a sign dropped from the decision reads
+  // the box fresh and writes the file (the installed-record case above is the first of the three).
+  itInstalls(1)('a box with only the build stamp (`~/.ccrc/build.json`) gains no sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-stamp-only-');
+    preexisting(home, 'build.json', '{"sha":"deadbeef"}\n');
+    expect(existsSync(dotCcrc(home, 'installed'))).toBe(false);
+    expect(existsSync(join(home, 'ccrc'))).toBe(false);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a box with a stamp was read as fresh').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+  });
+
+  itInstalls(1)('a box with only the tree (`~/ccrc`) gains no sized.env', () => {
+    const home = freshBox('ccrc-install-sizing-tree-only-');
+    mkdirSync(join(home, 'ccrc'));
+    expect(existsSync(dotCcrc(home, 'installed'))).toBe(false);
+    expect(existsSync(dotCcrc(home, 'build.json'))).toBe(false);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a box with a tree was read as fresh').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+  });
+
   itInstalls(2)('a deploy.sh-style box (the stamp and the tree, no `installed`) gains no sized.env', () => {
     // `deploy.sh` places `~/.ccrc/build.json` and `~/ccrc` and never writes the `installed` record: the box the
     // first install made is turned into that shape, then installed over once more.
@@ -772,6 +796,8 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     const r = runInstall(home);
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
+    // The line names the op's exit code (3 says the machine could not be measured).
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(exit (\d+(: .+)?)\)/m);
     expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
   });
 
@@ -780,9 +806,11 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(src).toMatch(/^INST_FRESH=0$/m);
     const body = /cmd_install\(\) \{([\s\S]*?)\n\}/.exec(src);
     expect(body).toBeTruthy();
-    expect(body![1]).toMatch(/BOX_INSTALLED_FILE/);
-    expect(body![1]).toMatch(/\$HOME\/\.ccrc\/build\.json/);
-    expect(body![1]).toMatch(/\$HOME\/ccrc/);
+    expect(body![1]).toMatch(/for fresh_path in "\$BOX_INSTALLED_FILE" "\$BOX_STAMP_FILE" "\$BOX_TREE_DIR"; do/);
+    // ... and the three names are exactly the paths of the three signs.
+    expect(src).toMatch(/^BOX_INSTALLED_FILE="\$HOME\/\.ccrc\/installed"$/m);
+    expect(src).toMatch(/^BOX_STAMP_FILE="\$HOME\/\.ccrc\/build\.json"$/m);
+    expect(src).toMatch(/^BOX_TREE_DIR="\$HOME\/ccrc"$/m);
     // The Node call is spelled once, exactly (a later wave's census matches it).
     const fn = /_inst_sizing\(\) \{([\s\S]*?)\n\}/.exec(src);
     expect(fn, 'ccd/ccrc has no _inst_sizing').toBeTruthy();

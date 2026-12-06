@@ -18086,9 +18086,11 @@ cmd_install() {
   # Fresh = none of the three signs a placed box carries: the completed-install record, the build stamp and the tree.
   # `-e || -L` for each, so a dangling link counts as present. A box `deploy.sh` placed has the stamp and the tree but
   # no record, and an update clears the record before its staged install, so only all three absent reads fresh.
+  # This is not `_inst_cleanup_arms`' first-install test, which also reads the session registry: this one follows the
+  # plan's three signs, so a box `deploy.sh` placed is never fresh.
   INST_FRESH=1
   local fresh_path
-  for fresh_path in "$BOX_INSTALLED_FILE" "$HOME/.ccrc/build.json" "$HOME/ccrc"; do
+  for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do
     if [ -e "$fresh_path" ] || [ -L "$fresh_path" ]; then INST_FRESH=0; fi
   done
 
@@ -18484,11 +18486,15 @@ _inst_sizing() {
     return 0
   fi
   mkdir -p "$HOME/.ccrc" 2>/dev/null || :
-  if "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest"; then
+  local rc=0
+  "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
+  if [ "$rc" -eq 0 ]; then
     echo "install: sizing: $why $dest from this machine"
     return 0
   fi
-  echo "install: sizing: could not write $dest — this box keeps the limits it had; re-run: $NAME_CCRC install" >&2
+  local reason="exit $rc"
+  [ "$rc" -ne 3 ] || reason="exit 3: the machine could not be measured"
+  echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had; re-run: $NAME_CCRC install" >&2
   INST_DEGRADED+=(sizing)
   return 0
 }
