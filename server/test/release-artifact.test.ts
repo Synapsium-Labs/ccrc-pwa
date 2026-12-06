@@ -817,7 +817,7 @@ describe('release-artifact.sh: check, the final look before a publish', () => {
     ['a sixth line (compose ran twice)', (d: string) => `${sumsFor(d)}${sumsLine(sha256(join(d, 'install.sh')), 'install.sh')}`],
     ['only line 1 (compose never ran)', (d: string) => sumsFor(d).split('\n')[0]! + '\n'],
     ['no trailing newline', (d: string) => sumsFor(d).slice(0, -1)],
-    ['a blank line after line 1', (d: string) => sumsFor(d).replace('\n', '\n\n')],
+    ['a blank line after line 1', (d: string) => { const l = sumsFor(d).split('\n'); return [l[0], '', ...l.slice(1)].join('\n'); }],
     ['CRLF line ends', (d: string) => sumsFor(d).replace(/\n/g, '\r\n')],
     ['an uppercase digest', (d: string) => { const t = sumsFor(d); return t.slice(0, 64).toUpperCase() + t.slice(64); }],
     ['one space between digest and name', (d: string) => sumsFor(d).replace('  ', ' ')],
