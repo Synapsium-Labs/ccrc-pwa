@@ -1683,7 +1683,8 @@ Each row is measured red and restored from a saved copy, with the failing count 
 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
-defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436.
+defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
+review's carries (wave 108) D-9456 and D-9457.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1760,3 +1761,17 @@ defined. Each build wave defines the numbers issued for it: M1's carries (wave 1
   "`shared/pageMemory.ts` ... imports only `shared/refusal.ts`". Instead: it also imports `shared/utf8.ts`, the shared
   UTF-8 byte counter, an L0 file with no imports, rather than a second byte counter beside it; the ring holds, and the
   vocabulary test's ring pin names both.
+- **D-9456** (M1's second carries, wave 108; found by review 5105's F1 and F3, the coordinator's ruling of 2026-12-06) —
+  D-9433: a kept answer of the old shape "is read as it was stored, digest unknown", which says neither how a retry against
+  it is decided nor what becomes of its keys. Instead: a retry against a kept answer of the first build, which has no
+  digest, is decided by its number of changes, the same number being the same batch; the first build's shape is read with
+  its keys dropped, as one letter per result; and one holding more results than `PAGE_MEMORY_MAX_CHANGES` is left out of
+  the list, since a retry of it has more changes than `parseBatch` admits and never reaches step 2 (the first build had no
+  batch cap, and read as letters such an answer was written back over the column's bound, after which the page no longer
+  read). D-9433 itself is unchanged. Design §6.3 step 2 amended to match.
+- **D-9457** (M1's second carries, wave 108; found by review 5105's F2, the coordinator's ruling of 2026-12-06) — design
+  §6.3 step 7, every batch's "id and answer join `recentBatches`", which M1.3 built for a batch refused at step 1 too.
+  Instead: a batch refused for its epoch is not recorded, and the page's kept answers are left as they are, so the same
+  stale batch sent again is refused the same way and changes nothing about the page, and its id never makes the same
+  changes sent at the page's epoch read as a retry. A batch refused for its place (step 3) is still recorded. Design §6.3
+  steps 1 and 7 amended to match.
