@@ -9609,6 +9609,7 @@ EOF
   echo delegation-adopt   # D-8112: the delegation lane's adoption switch's writer, behind POST /api/coord/delegation-adopt
   echo keep-awake; echo keep-awake-v1   # the Overlord's sleep markers' writer (W1 ccd arms) and its token, one inode; the server reads the token with `capSupported`, never `verbSupported`
   echo docs-index
+  echo reg-lock-prune   # #4407: the registry's orphan lock files, dropped by ccd-tmp-sweep's pass
   echo path-users-v1; echo path-users   # `ccd path-users [--json] <path>…` (DR-7, D-6619): the read-only entry to the one holder probe; sent only behind this word
   echo lease-mark-v1; echo ws-lease-mark; echo lease-audit-v1; echo ws-lease-audit; echo lease-mark-lock-v1   # delegation broker wave 5: the lease carrier's one writer (PR1), its read-only audit (PR2), and the mark's orphan lock (PR6, D-8037), ccd/lib/delegation-lease.sh
   echo alias-launch-v1   # the model-class Anthropic arm's launch marker (`$REG/<id>.aliaslaunch`, D-8744): a spawn marks a fresh alias launch and the tick fills it, ccd/lib/model-aliases.sh
@@ -16296,6 +16297,54 @@ for line in children:
 ' "$f" 2>/dev/null
 }
 
+# ── PER-ID LOCK FILES WHOSE ROW IS GONE (#4407) ──────────────────────────
+# `$REG/.reap-<id>.lock`, `.prstate-<id>.lock`, `.shed-<id>.lock` and `.<id>.compactions.lock` are never unlinked by the
+# code that takes them (`_ws_reap_lock_run` argues why: unlinking a lock someone holds splits it over two inodes), so a
+# busy box kept one per id it ever saw: 12,224 of 13,710 on one box named no row, and the directory listing every tick
+# makes outran its budget. These remove such a file, and only when ALL of this holds, asked again at the unlink:
+#   - no registry file of the id stands (`_ws_slug_free`'s any-field rule, a private family included), so no session
+#     owns it — and a reused id makes its own lock again on its first open;
+#   - this process holds it (`flock -n` on a READ-ONLY descriptor, which creates nothing), so nobody else does;
+#   - the descriptor is still the inode at the name (`_compact_lock_same`), so nothing else is unlinked.
+# The residue, disclosed: a process that OPENED the file before the unlink and asks `flock` after our close locks the
+# unlinked inode while a later opener makes a new one. Every reap-lock and shed-lock taker asks `flock -n` and re-reads
+# the row under the lock, which is gone, and every compaction-lock taker re-checks the inode after its `flock` and
+# refuses; the PR sweep's `.prstate` lock (a blocking `flock`) is the one that can proceed, for an id with no row.
+_reg_lock_drop() {   # path id [dry] -> 0 removed (or, dry, would be); 1 kept. Prints nothing, never dies
+  local f="${1-}" id="${2-}" fd="" rc=1
+  [[ "$id" == ?*-?* && "$id" =~ ^[A-Za-z0-9._-]+$ && -f "$f" && ! -L "$f" ]] || return 1
+  _ws_slug_free "${id%%-*}" "${id#*-}" || return 1
+  command -v flock >/dev/null 2>&1 || return 1
+  { exec {fd}<"$f"; } 2>/dev/null || return 1
+  if flock -n "$fd" >/dev/null 2>&1 && _compact_lock_same "$fd" "$f" && _ws_slug_free "${id%%-*}" "${id#*-}"; then
+    if [[ -n "${3-}" ]]; then rc=0; else rm -f -- "$f" 2>/dev/null && rc=0; fi
+  fi
+  { exec {fd}<&-; } 2>/dev/null || :
+  return "$rc"
+}
+cmd_reg_lock_prune() {   # ccd reg-lock-prune [--dry-run] — drop per-id lock files whose id has no row, 7 days old or more
+  # The sweep's half (#4407): the ids a purge left before a reap dropped its own, and the ids `ws-rm`, `forget` and
+  # `ws-gc --prune` purge. Run by `ccd-tmp-sweep` once a pass. The age is the file's mtime, which an open never moves,
+  # so it says the lock is old, never that it is idle: idleness is `_reg_lock_drop`'s own `flock -n`.
+  local dry="" f n id removed=0 kept=0 said=removed
+  case "${1-}" in --dry-run) dry=1 ;; '') ;; *) die "usage: ccd reg-lock-prune [--dry-run]" ;; esac
+  (( $# <= 1 )) || die "usage: ccd reg-lock-prune [--dry-run]"
+  [[ -d "$REG" && ! -L "$REG" ]] || { echo "reg-lock-prune: no registry at $REG; nothing to do"; return 0; }
+  while IFS= read -r -d '' f; do
+    n="${f##*/}"
+    case "$n" in
+      .*.compactions.lock) id="${n#.}"; id="${id%.compactions.lock}" ;;
+      .reap-*.lock) id="${n#.reap-}"; id="${id%.lock}" ;;
+      .prstate-*.lock) id="${n#.prstate-}"; id="${id%.lock}" ;;
+      .shed-*.lock) id="${n#.shed-}"; id="${id%.lock}" ;;
+      *) continue ;;
+    esac
+    if _reg_lock_drop "$f" "$id" "$dry"; then removed=$(( removed + 1 )); else kept=$(( kept + 1 )); fi
+  done < <(find -P "$REG" -mindepth 1 -maxdepth 1 -type f -name '.*.lock' -mmin +10080 -print0 2>/dev/null)
+  [[ -z "$dry" ]] || said="dry run: would remove"
+  echo "reg-lock-prune: $said $removed lock file(s) of ids with no row; kept $kept (a row stands, held, or changed)"
+}
+
 _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run holding the shared reap lock (D-7076)
   # THE ONE REAP-LOCK RUNNER (D-7076; ARCH-45). `$REG/.reap-<id>.lock` serialises ws-reap, ws-reclaim, ws-expire and
   # ws-collect, and each of the four calls this function with its act and verb as literal words and its own in-progress
@@ -16345,7 +16394,7 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # and the price of a lock whose identity is an inode rather than a promise.
   # The BREADCRUMB remains the recovery record; this only serialises runs.
   local act="$1" verb="$2" id="$3" busy="$4"; shift 4
-  local lock="$REG/.reap-$id.lock" lfd rc=0
+  local lock="$REG/.reap-$id.lock" lfd rc=0 f
   # NOT a degraded mode. Without `flock` the serialisation is absent, not
   # weaker, so the destructive verb does not run — the same shape as the
   # `_json_str` probe above, and the same `die`. Pinned by `refuses to run the
@@ -16393,6 +16442,9 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # went back".
   "$@"; rc=$?
   exec {lfd}>&-
+  # A reap, reclaim or expiry that ends with no row: the id's lock files go now (#4407), each by `_reg_lock_drop`'s
+  # rule. Never a collection's: its id has no row by definition, and its next pass would only make the lock again.
+  [[ "$act" == collect ]] || for f in "$lock" "$REG/.prstate-$id.lock" "$REG/.shed-$id.lock" "$REG/.$id.compactions.lock"; do _reg_lock_drop "$f" "$id" || :; done
   return "$rc"
 }
 
@@ -52352,6 +52404,7 @@ case "${1:-}" in
   ws-attic)   shift; cmd_ws_attic "$@" ;;
   ws-audit)   shift; cmd_ws_audit "$@" ;;
   path-users) shift; cmd_path_users "$@" ;;
+  reg-lock-prune) shift; cmd_reg_lock_prune "$@" ;;
   ws-reap)   shift; cmd_ws_reap "$@" ;;
   ws-reclaim) shift; cmd_ws_reclaim "$@" ;;
   ws-expire) shift; cmd_ws_expire "$@" ;;
@@ -52400,6 +52453,6 @@ case "${1:-}" in
   kit-launches) shift; cmd_kit_launches "$@" ;;
   kit-run) shift; cmd_kit_run "$@" ;;
   version)   shift; cmd_version "$@" ;;
-  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
+  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|reg-lock-prune|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
 esac
 fi
