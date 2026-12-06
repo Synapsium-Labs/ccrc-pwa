@@ -58,6 +58,9 @@ import { swJs } from './swFixtures.js';
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 
+/** `deploy/sizing-op.mjs` and its import closure (`shared/sizing.mjs`), which `_check_sizing` runs through `node`. */
+export const SIZING_OP_CLOSURE = ['deploy/sizing-op.mjs', 'shared/sizing.mjs'] as const;
+
 export const REPO = path.resolve(here, '..', '..');
 export const CCRC_SRC = join(REPO, 'ccd', 'ccrc');
 export const CHECKS_SRC = join(REPO, 'ccd', 'ccrc-doctor-checks');
@@ -161,6 +164,12 @@ export function installCcrc(home: string): void {
   mkdirSync(join(home, 'ccrc', 'shared'), { recursive: true });
   for (const f of ['roster-json.mjs', 'base-url.mjs']) {
     copyFileSync(join(REPO, 'shared', f), join(home, 'ccrc', 'shared', f));
+  }
+  // Effortless install wave 2: `_check_sizing` runs `node "$CCRC_HERE/../deploy/sizing-op.mjs" derive`, whose import
+  // closure is `shared/sizing.mjs` alone. COPIED, for the helper above's reason: node resolves imports from the real path.
+  for (const rel of SIZING_OP_CLOSURE) {
+    mkdirSync(path.dirname(join(home, 'ccrc', rel)), { recursive: true });
+    copyFileSync(join(REPO, rel), join(home, 'ccrc', rel));
   }
   // The shipped timers (W8 Task C8b, D-7054): the doctor reads each cadence from `$BOX_TREE_DIR/deploy/systemd/<unit>`,
   // never the installed copy, and both deploy lanes place `deploy/` whole. COPIES, so a row may replace one

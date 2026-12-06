@@ -81,6 +81,10 @@ export const TURN_REPORT_LANE = 'turn-report';
  *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
  *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
 export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
+/** The work state's row (collaboration spec 2026-12-01 §3; plan `2026-12-05-overlord-collab-work-state.md`, Task 2): in
+ *  shadow a session can record its work state and the server logs the size of what it would print after a compaction;
+ *  live, each session is shown its own state after a compaction, a resume or a clear, and a coordinator's card carries it. */
+export const WORK_STATE_LANE = 'work-state';
 /** The Flows engine's row (Kit wave 15, plan `2026-12-03-kit-flows-engine-live.md` Decision 4): in shadow a reported outcome
  *  records the step it leads to and what entering it would send; live, an instruction or skill step's prompt is mailed to
  *  the session its role names, once. Its shadow record is the Flows page, so it has no log file and no marker. */
@@ -89,7 +93,8 @@ export const FLOWS_ENGINE_LANE = 'flows-engine';
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE, FLOWS_ENGINE_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE, WORK_STATE_LANE,
+  FLOWS_ENGINE_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -132,6 +137,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
   [TURN_REPORT_LANE]: null,
   [OVERLORD_RESEARCH_LANE]: null,
+  [WORK_STATE_LANE]: null,
   [FLOWS_ENGINE_LANE]: null,
 };
 /** The least a row's shadow record must hold before Live is taken, where a row has such a floor (Kit wave 15, Decision 4):
@@ -505,6 +511,14 @@ export const LANE_ARM_TEXT = {
       gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
         + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
         + 'shadow and nothing leaves.',
+    },
+    [WORK_STATE_LANE]: {
+      legend: 'Work state after a compaction',
+      shadowNote: 'Sessions can record their work state, and the server logs the size of what it would print after a '
+        + 'compaction. Nothing is printed and no card changes.',
+      liveNote: 'After a compaction, a resume or a clear, each session is shown its own work state: its goal, phase, '
+        + 'rejected approaches and artifacts, cut to fit. A coordinator\'s card carries it too.',
+      gate: null,
     },
     [FLOWS_ENGINE_LANE]: {
       legend: 'Flows engine',

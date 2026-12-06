@@ -251,8 +251,8 @@ describe('the Shadow lanes card\'s door: POST /api/coord/lane-arm on flows-engin
     expect((res.json() as { detail: string }).detail).toContain('2 of 3');
   });
 
-  // Review 4899 F1: migration 165 gives every older row `entry = 'shadow'`, so only the count's `send ` clause keeps a wave 3b
-  // or 4a verdict out. Red when that clause is deleted. This seeds that shape, not an upgrade from version 164.
+  // Review 4899 F1: migration 166 gives every older row `entry = 'shadow'`, so only the count's `send ` clause keeps a wave 3b
+  // or 4a verdict out. Red when that clause is deleted. This seeds that shape, not an upgrade from version 165.
   it('legacy outcomes with the migration default and a verdict that is not a send are not counted', async () => {
     const { coord } = await cardSetup();
     seed(coord, 1, { wouldSend: 'observe verify', blockId: 'old-1' });

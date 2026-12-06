@@ -5116,7 +5116,7 @@ export const MIGRATIONS: readonly string[] = [
   // Flows wave 3b (plan `2026-11-20-flows-w3b.md`): the outcomes a programme's bound coordinator reports for an instruction or
   // skill block of its pinned flow, each with the block the flow leads to and what the engine WOULD do there
   // (`flows/outcome.ts#wouldSendOf`). The engine's shadow: a row is evidence, and nothing reads it to act. Inserted once,
-  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (165 adds its `entry` and `clientKey`,
+  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (166 adds its `entry` and `clientKey`,
   // the same writer). ONE NEW TABLE AND ITS INDEX: an older
   // build at this `user_version` never names it. The slot is POSITIONAL: whoever lands later merges main and renumbers this
   // entry, its comment and the counts by position; RE-MEASURE (it must print 148 before this entry is counted):
@@ -5149,7 +5149,7 @@ export const MIGRATIONS: readonly string[] = [
   // ── 151: user_version 150 -> 151 ──────────────────────────────────────────
   // Flows wave 4a (plan `2026-11-20-flows-w4a.md`): an attested gate's evidence on its reported outcome
   // (`flows/outcome.ts#decideOutcome`); NULL for an instruction or skill block, and for every row written before. Writer:
-  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (165's two as well). ONE NULLABLE COLUMN: an older build
+  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (166's two as well). ONE NULLABLE COLUMN: an older build
   // opening a file at this `user_version` takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing); its INSERT names
   // its own columns and never this one, so its rows read NULL, and its `SELECT *` read maps the fields it knows and drops
   // the rest. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts
@@ -5467,6 +5467,36 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 165: user_version 164 -> 165 ──────────────────────────────────────────
+  // The work state's entries and its Shadow lanes row (collaboration spec 2026-12-01 §3; plan
+  // `docs/superpowers/plans/2026-12-05-overlord-collab-work-state.md`, Task 2). `work_state_entries` is append-only: each
+  // call of a session adds one row keyed by session, incarnation and run (NULL for no run), carrying only the fields the
+  // call set; `tried` and `artifacts` are JSON arrays of what that call added. One writer, `appendWorkStateEntry`; one
+  // reader, `workStateEntriesOf` (`server/src/continuity/workStateStore.ts`). `phase` carries NO CHECK,
+  // `face_settings.character`'s reason: a word a newer build writes must not stop an older build opening the file (the
+  // reader reads an unknown phase as unreadable). No prune in this wave (D-9399). `work-state` = `shadow` adds its switch to
+  // the Shadow lanes card. A NEW TABLE and ONE SEED ROW: an older build opening a file at this `user_version` takes `db.ts`
+  // rule 3 and boots, never reads the table, and reads the `work-state` row as no lane it knows. The slot is POSITIONAL
+  // (after #4435's 164): whoever lands later merges main and renumbers this entry, its comment and the counts by
+  // position; RE-MEASURE (it must print 164 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE work_state_entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sessionId   TEXT NOT NULL,
+    incarnation TEXT NOT NULL,
+    runId       INTEGER,
+    at          INTEGER NOT NULL,
+    goal        TEXT,
+    phase       TEXT,
+    reason      TEXT,
+    tried       TEXT,
+    artifacts   TEXT
+  );
+  CREATE INDEX work_state_entries_key ON work_state_entries (sessionId, incarnation, runId, id);
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('work-state', 'shadow', 0);
+  `,
+
+  // ── 166: user_version 165 -> 166 ──────────────────────────────────────────
   // Kit wave 15, the Flows engine live (plan `docs/superpowers/plans/2026-12-03-kit-flows-engine-live.md`, Decision 6):
   // `flow_outcomes.entry`, the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`,
   // `held <why>` or `sent <role> <session> mail <id>`), defaulting `shadow` because every row written before was recorded in
@@ -5476,8 +5506,8 @@ export const MIGRATIONS: readonly string[] = [
   // alone, which names its columns. TWO COLUMNS, ONE PARTIAL INDEX and ONE ROW: an older build opening a file at this
   // `user_version` takes `db.ts` rule 3 and boots; its INSERT names its own columns, so its rows read `shadow` and a NULL
   // key, which the index admits any number of, and it reads the row as a lane it does not know. The slot is POSITIONAL
-  // (after the stale arm's activity indexes at 164): whoever lands later merges main and renumbers this entry, its comment
-  // and the counts by position; RE-MEASURE (it must print 164 before this entry is counted):
+  // (after the work state's entries at 165): whoever lands later merges main and renumbers this entry, its comment
+  // and the counts by position; RE-MEASURE (it must print 165 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE flow_outcomes ADD COLUMN entry TEXT NOT NULL DEFAULT 'shadow';

@@ -25,7 +25,7 @@ before.
 | `server/src/flows/outcomeRoute.ts` | reads the row, and the run facts only when Live and entering; hands the decision to the one store write; answers `entered`, and `repeat: true` on a repeat. It holds `FlowOutcomeStore`, a `Pick<>` of the `CoordStore` methods it calls, never the whole store |
 | `server/src/coord/rundefsTx.ts` | `insertSystemMailTx` takes the three members it uses (a `Pick<>` of the watcher's port), so the flows port can hand it no more |
 | `server/src/flows/routes.ts` | `lastOutcome.entered`, and `prior` when there is one |
-| `server/src/coord/schema.ts` | migration 165: `flow_outcomes.entry` (default `shadow`), `flow_outcomes.clientKey`, a unique index on `(program, clientKey)` where set, and the `flows-engine` row seeded `shadow` |
+| `server/src/coord/schema.ts` | migration 166: `flow_outcomes.entry` (default `shadow`), `flow_outcomes.clientKey`, a unique index on `(program, clientKey)` where set, and the `flows-engine` row seeded `shadow` |
 | `shared/lane-arm.ts`, `shared/refusal.ts` | the `flows-engine` row, `LANE_ARM_RECORD_MIN`, the refusal `shadow-record-short` (409) and its words |
 | `server/src/coord/laneArm.ts` | `laneArmRowRefusal` takes the record count as a REQUIRED input; an unreadable count refuses as unreadable, a short one `shadow-record-short` (the verdict's kind is the refusal word, as `baseline-missing`'s is) |
 | `switchItem.ts`, `overlordAutoStart.ts`, `overlordAutoStartStore.ts`, `continuity/quizRoutes.ts`, `coord/routes.ts`, `coord/ledgersRoutes.ts`, `laneArmAnswer.ts` | every caller of that rule passes the count (`coord.flowShadowSends()`), and every route answers `record-short` as 409 `shadow-record-short` |
@@ -69,7 +69,7 @@ The land-sync after #4219 (the start lane's decider, which landed first) merges 
 `overlord-consent-store` rewind past it. F7 is done (section 4).
 
 The earlier integration merged main at `74d111841a`, after #4211 (the name pool, 157) and #4222 (the ask list, 158), and put
-Flows at 159. The new integration merges main at `b0be3c89df`, after the adaptive cap (159), item effect (160), failed start item
+Flows at 159. The next integration merged main at `b0be3c89df`, after the adaptive cap (159), item effect (160), failed start item
 (161), page memory (162), research seed (163), and activity indexes (164). Flows moves to 165 without changing its SQL or Shadow
 seed. The rewind fixtures undo 165 first and preserve each older undo; the activity indexes can stay where the fixture already
 relies on `IF NOT EXISTS`. The card's adaptive-cap, unseeded turn-report, and research entries keep their order and `flows-engine`
@@ -80,7 +80,15 @@ Flows count through the shared Live rule without folding unreadable into a count
 Checks of this composition: 267 migration and rewind tests, 263 lane and auto-start tests, and 284 neighboring regression
 tests passed (one skipped). The coordination and whole-tree guard batches passed 491 tests (three skipped), and both Flows
 PWA suites passed 45 tests. Server and PWA source typechecks and the narrower server test typecheck passed. The browser
-suite and shellcheck ratchet were not run in this round.
+suite and shellcheck ratchet were not run in that round.
+
+After #4357 landed at `3b793a9179`, it kept 165 (the work state table and its Shadow row). Flows moves to 166 with the
+same SQL and Shadow seed. The rewind fixtures undo Flows before the work state table, then keep the older undo order.
+The full card expectations preserve Work state after Research and append Flows. Turn report stays unseeded. The Research
+fixture carries its measured count unchanged, and the start lane keeps the failed-item stop, restart outcome and item clearing.
+The migration and rewind batch passed 267 tests; the lane, auto-start, Research and Work state batch passed 372; the
+remaining auto-start cases, Flows outcome and boundary checks, and token census passed 173. The three batches ran on
+the test box through `ccrc test`. The whole server test-tree typecheck passed via the wrapper's reported local fallback.
 
 ## 3. Deviations
 
@@ -106,8 +114,8 @@ D-9303 and D-9304 (plan) are built here as written.
   is floored (the decider answers `not-w1a` first for `flows-engine`), so the case is unreachable today. The case row in
   `overlordAutoStartCases.ts` pins that a short or unreadable record changes no answer. A mutant of the new branch would
   survive by construction, so it has no mutant row.
-- **Migration coverage.** The current-version pins and the older database replays cover 165. The legacy-outcome count case
-  seeds the post-migration shape; there is no dedicated upgrade assertion starting at version 164 with an existing outcome.
+- **Migration coverage.** The current-version pins and the older database replays cover 166. The legacy-outcome count case
+  seeds the post-migration shape; there is no dedicated upgrade assertion starting at version 165 with an existing outcome.
 
 ## 5. Where things stand
 

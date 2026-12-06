@@ -147,20 +147,22 @@ declare -A TK=()
 # `_tshape` and `_tshape_says` live in ccd/ccrc, which this file sources (box settings wave 2).
 TBOXWIDE="CCRC_TEST_SLICE_MEMORY_MAX CCRC_TEST_SLICE_SWAP_MAX CCRC_TEST_SLICE_CPU_WEIGHT CCRC_TEST_SLICE_CPU_QUOTA CCRC_TEST_SLICE_IO_WEIGHT CCRC_TEST_HEAVY_SLOTS CCRC_TEST_WIDE_FILES"
 _tload() {
-  local k d v from
+  local k d v from fk setter
   while IFS=$'\037' read -r k d v from; do
     [ -n "$k" ] || continue
+    fk="$from"
     if [ -z "$v" ]; then
       echo "$PROG: WARN: ${from:-$k cannot be read}; using its default $d" >&2; v="$d"
     elif ! _tshape "$k" "$v"; then
-      [ "$from" = file ] && from="~/.ccrc/ccrc.env"
+      case "$from" in file) from=\~/.ccrc/ccrc.env ;; sized) from=\~/.ccrc/sized.env ;; esac
       echo "$PROG: WARN: $k=$v (from the $from) is not $(_tshape_says "$k"); using its default $d" >&2; v="$d"
     fi
     TK["$k"]="$v"
     # A box-wide value set in the caller's environment is not read (`_test_knobs`); one that differs says so.
     case " $TBOXWIDE " in
       *" $k "*) [ -z "${!k:-}" ] || [ "${!k}" = "$v" ] \
-        || echo "$PROG: WARN: $k=${!k} in the environment is ignored: it holds for the whole box, so only ~/.ccrc/ccrc.env sets it (in use: $v)" >&2 ;;
+        || { setter=\~/.ccrc/ccrc.env; [ "$fk" != sized ] || setter="$setter or "\~/.ccrc/sized.env
+             echo "$PROG: WARN: $k=${!k} in the environment is ignored: it holds for the whole box, so only $setter sets it (in use: $v)" >&2; } ;;
     esac
   done < <(_test_knobs)
 }

@@ -324,7 +324,9 @@ describe('the client stays closed', () => {
     // `parse_intent`, the focused grammar of `coordinators intent`, where it is an ASSERTION that must equal the pane-derived id
     // (the next test holds that), the shape `asks list --parent` already has. `--key` (Overlord wave 164) carries no identity
     // either: it is `mail send`'s idempotency key, refused on every other row, and `ccrc-api-mail-key.test.ts` holds it.
-    expect(cases.sort()).toEqual(['--by', '--json', '--key', '--session']);
+    // `--hook` (collaboration section 3, Task 7) carries no identity either: it is `work-state show`'s bare flag, `form=hook`,
+    // refused on every other row, and `ccrc-api-work-state.test.ts` holds it.
+    expect(cases.sort()).toEqual(['--by', '--hook', '--json', '--key', '--session']);
   });
 
   it('`coordinators intent` takes its identity from the pane: --session is compared with it and never builds anything (Task 15)', () => {
@@ -494,7 +496,9 @@ describe('the client stays closed', () => {
     // (delegated rulings PR 13) to one hundred and twenty-four: `overlord.name-pool-read` takes the inbox reads' rule (the pane's
     // pair in the query, no body) and `overlord.name-pool` the documents read's (a body naming either key refused, the pane's pair
     // appended last).
-    expect(routeKeys().size).toBe(124);
+    // The work state's two (collaboration section 3, Task 7) to one hundred and twenty-six: `work-state.set` takes the note
+    // door's rule (a body naming either key refused, the pane's pair appended last) and `work-state.show` the pair in its query.
+    expect(routeKeys().size).toBe(126);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it
@@ -530,7 +534,7 @@ describe('the client stays closed', () => {
     // `comments.read` the acknowledgement's (no body taken, one built from the pane's pair alone).
     // The Overlord's documents read (the reader doors, C94) joined them with the call record's rule, and the name pool door
     // (delegated rulings PR 13) with the documents read's.
-    expect(appendLast).toEqual(['calls.record', 'comments.answer', 'comments.read', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'overlord.docs', 'overlord.name-pool', 'probe.answer', 'programme.outcome', 'programme.remaining']);
+    expect(appendLast).toEqual(['calls.record', 'comments.answer', 'comments.read', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'overlord.docs', 'overlord.name-pool', 'probe.answer', 'programme.outcome', 'programme.remaining', 'work-state.set']);
     const lastFirst = ['programme.outcome', 'programme.remaining', 'calls.record', 'linking.suggest', 'overlord.docs', 'overlord.name-pool'];
     expect(blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))).toHaveLength(5);
     for (const b of blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))) {

@@ -74,11 +74,12 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo newest first, so the reopen replays 156 through 165. Undo 165's entry columns, index and Flows seed;
-    // 164's activity indexes stay (`IF NOT EXISTS`). Then undo the research seed (163), page memory (162), and the
-    // start lane's failed item (161, auto-start PR 3).
+    // Undo newest first, so the reopen replays 156 through 166. Undo 166's entry columns, index and Flows seed.
     first.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).
+    first.exec('DROP TABLE work_state_entries');
+    // Undo the research seed (163), page memory (162) and the start lane's failed item (161, auto-start PR 3).
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
     first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     first.exec('ALTER TABLE overlord_autostart DROP COLUMN failedItemId;');

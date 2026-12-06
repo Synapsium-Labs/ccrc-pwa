@@ -264,9 +264,11 @@ describe('the migrations from a database at the face-names version (review 4869 
   it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
     const { dir, db } = openDb();
     // Rewind to the face-names version, newest first. Undo the flow entry columns, their index and the flows-engine
-    // row (165, Kit wave 15). The stale arm's indexes (164, #4434) stay: their `IF NOT EXISTS` replays over them.
+    // row (166, Kit wave 15).
     db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).
+    db.exec('DROP TABLE work_state_entries;');
     // Undo the research seed (163) before page memory (162). The failed item (161) goes with overlord_autostart below.
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
     db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');

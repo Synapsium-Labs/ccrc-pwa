@@ -165,7 +165,7 @@ _hook_net_bound() {   # <max ms> -> NET_LEFT_MS, and NET_B (seconds, for `_hook_
 # the header states — the hookstate-first bounded helper wait, D-2605's bounded
 # stable-lock acquisition, and the roster card's one bounded server read. Every
 # other read below is a local file or a git ref.
-_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] -> one JSON line on stdout, or nothing at all
+_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] [<work state>, after the anchor, in the room under HOOK_CONTEXT_MAX_CHARS] -> one JSON line on stdout, or nothing at all
   local j="" text=""
   # THE STANDING CLIP LIVES HERE, at the ONE site every subject passes through.
   # A per-subject clip is one each new subject can forget; this one cannot be.
@@ -186,6 +186,20 @@ _hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both
   # THE ANCHOR'S SLOT (Overlord C38, the anchor piece): FIRST, before the standing clip's text, under its own ceiling, so
   # every other slot keeps its clip and the sum `session-hook.test.ts` pins is 1500 + 1 + 2400 + 1 + 4000 + 1 + 2048. The
   # one character between the anchor and the next slot is a newline, so the anchor's own lines stay lines (fix round 1, F9).
+  # THE WORK STATE'S SLOT (collaboration section 3, F1): after the anchor, before the rest, in the room left under the spill
+  # (HOOK_CONTEXT_MAX_CHARS) once everything else is counted, never over WORK_STATE_CARD_MAX_CHARS; under WORK_STATE_MIN_CHARS
+  # of room it prints nothing, and a longer text prints WORK_STATE_CUT_LINE alone. The door's text is fenced, so it is never
+  # cut here: a cut would drop its closing fence and leave every slot after it inside an open untrusted block (fix round 1,
+  # F2). The door fits its own text under WORK_STATE_CARD_MAX_CHARS, so only a narrower room reaches this arm.
+  if [ -n "${5:-}" ]; then
+    local pre="" take ws="$5"
+    [ -z "${4:-}" ] || pre="${4:0:$ANCHOR_CARD_MAX_CHARS}"$'\n'
+    take=$(( HOOK_CONTEXT_MAX_CHARS - 1 - ${#pre} - ${#text} - 1 )); (( take <= WORK_STATE_CARD_MAX_CHARS )) || take=$WORK_STATE_CARD_MAX_CHARS
+    if (( take >= WORK_STATE_MIN_CHARS )); then
+      (( ${#ws} <= take )) || ws="$WORK_STATE_CUT_LINE"
+      text="$ws${text:+$'\n'$text}"
+    fi
+  fi
   [ -z "${4:-}" ] || text="${4:0:$ANCHOR_CARD_MAX_CHARS}${text:+$'\n'$text}"
   # RETURNS 1 when the envelope could not be built — nothing was printed, and
   # the SessionStart arm must not stamp `served` for a card that never went
@@ -3372,6 +3386,19 @@ _hook_anchor_fetch() {   # <form: start|prompt|fork> -> ANCHOR_WORD (text, dark,
     elif .live == true and $f == "fork" then "live\n" elif (.text | type) == "string" and (.text | startswith("ccrc-anchor: ")) then "text\n", .text else empty end' <<<"$out" 2>/dev/null) 2>/dev/null
   return 0
 }
+# THE WORK STATE'S SLOT (collaboration section 3): the door renders, this file only proves the answer's shape and prints it.
+HOOK_CONTEXT_MAX_CHARS=10000 WORK_STATE_CARD_MAX_CHARS=2048 WORK_STATE_MIN_CHARS=256   # the spill, the slot's ceiling, its floor
+WORK_STATE_CUT_LINE="ccrc-work-state: cut to fit; the whole state is on the console's Work state card and in ccrc-api work-state show."   # = shared/work-state.ts
+_hook_work_state_uncarded() {   # 0 unless this start served the anchor: the card the anchor names carries the state (fix round 1, F1)
+  [ -z "${CARD_ANCHOR:-}" ]
+}
+_hook_work_state_fetch() {   # -> CARD_WORK_STATE, only from an answer that is ok, names part work-state and starts with the prefix; 0 always
+  local out=""
+  _hook_net_bound 4000 || return 0
+  out=$(_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" work-state show --hook 2>/dev/null) || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }
+  CARD_WORK_STATE=$(jq -r 'if .ok == true and .part == "work-state" and (.text | type) == "string" and (.text | startswith("ccrc-work-state: ")) then .text else empty end' <<<"$out" 2>/dev/null) || CARD_WORK_STATE=""
+  return 0
+}
 _hook_roster_card() {   # <event word> -> sets CARD_ROSTER (armed) or appends the shadow log (unarmed); 0 on every path
   local body="" card="" log="$HOME/.ccrc/roster-card-shadow.log"
   CARD_ROSTER=""
@@ -3741,19 +3768,21 @@ case "$event" in
     }
     # THE ROSTER CARD (D4, #757): `_hook_roster_card`, above the `case` (R-5a, D-8201), on compact, resume and clear
     # of a main-thread session; the wake arm in the tail is its other caller.
-    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""
+    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""; CARD_WORK_STATE=""
     # THE ANCHOR'S SLOT (the anchor piece): a start's anchor, or a fork's one line only on the door's `live` (ruling R6); a
     # `dark` answer or none leaves the slot empty, and the role card below prints as it did before the anchor.
     case "$src" in startup|resume|clear|compact) _hook_anchor_fetch start; [[ "$ANCHOR_WORD" == text ]] && CARD_ANCHOR="$ANCHOR_TEXT" ;;
       fork) _hook_anchor_fetch fork; [[ "$ANCHOR_WORD" == live ]] && CARD_ANCHOR='ccrc-anchor: a forked copy is not this session; it has no card.' ;; esac
-    # THE WORK STATE'S SLOT (collaboration G, D-9332): on compact, resume and clear of an eligible main thread, children
-    # included, it asks `work-state-v1` with builtins, and in G does nothing else. Section 3 adds the fetch and the print
-    # behind the same word, which no server advertises yet, so the slot stays dark and the stdout is main's.
-    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_server_cap work-state-v1; } || true ;; esac
     _hook_graph_card || true
     _hook_hold_card  || true
     [ -n "$CARD_ANCHOR" ] || _hook_role_card  || true
     _hook_ccrc_card  || true; case "$src" in compact|resume|clear) _hook_roster_card "$src" || true ;; esac
+    # THE WORK STATE'S SLOT (collaboration G, D-9332; section 3): eligible main thread (children included), then no anchor
+    # served this start (the card an anchor names carries the state, so no role gets it twice and none goes without it on
+    # compact: fix round 1, F1), then `work-state-v1`, then the one bounded read, made AFTER the roster read so a slow door
+    # loses only its own slot. The word is advertised from landing, so the read runs in shadow too; the door answers dark
+    # until the row is Live, and dark prints nothing.
+    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac
     # THE FOURTH SUBJECT, compact only (compaction-card spec §3.3): a card
     # describes the compacted context and nothing else, so startup, resume
     # and clear never read the file. It is passed to the emitter SEPARATELY —
@@ -3766,8 +3795,8 @@ case "$event" in
     # The stamp follows the PRINT, never the intent: only an emitter that
     # returned 0 with a compact subject in hand records `served`.
     if _hook_is_researcher; then printf '{}\n'
-    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR" ]; then
-      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
+    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR$CARD_WORK_STATE" ]; then
+      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" "$CARD_WORK_STATE" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
     fi
     # A start the door answered owes no prompt anchor (Task 3), whatever its source (fix round 1, F4): its own start carried
     # it, or the slot is dark, or it is a fork, whose prompt must never carry the original's anchor.
