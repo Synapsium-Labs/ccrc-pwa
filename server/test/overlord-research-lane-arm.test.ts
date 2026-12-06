@@ -39,9 +39,8 @@ const LANE = OVERLORD_RESEARCH_LANE;
 const NO_BASELINE = { ok: true, exists: false, at: null } as const;
 
 describe('the overlord-research row (C95)', () => {
-  it('is the research project\'s name, the row after the turn report, gated with its static text, and never live while gated', () => {
+  it('is the research project\'s name, the row after turn-report, gated with its static text, and never live while gated', () => {
     expect(LANE).toBe(RESEARCH_PROJECT);
-    // Appended after the turn report's row; a later row (the produced clock's, collaboration 6.1 A) appends after it.
     expect(LANE_ARM_LANES.indexOf(LANE)).toBe(LANE_ARM_LANES.indexOf(TURN_REPORT_LANE) + 1);
     expect(LANE_ARM_SHADOW_LOGS[LANE]).toBeNull();
     const gate = laneArmGate(LANE);
