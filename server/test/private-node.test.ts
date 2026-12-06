@@ -3,7 +3,7 @@
 // FIXTURE HOMEs and a fixture dist only: nothing here reaches the network or the real $HOME.
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -401,5 +401,434 @@ describe('the session hook runs Node through the shim', () => {
     expect(hook.match(/_hook_timeout "\$COMPACT_HELPER_TIMEOUT" "\$HOOK_NODE" "\$COMPACT_HELPER"/g)).toHaveLength(3);
     expect(hook).toContain('s=$("$HOOK_NODE" -e ');
     expect(hook).toContain('_hook_node_present || { apr_route=no-node; return 0; }');
+  });
+});
+
+// ---- The install-side helpers, prune, the verdict and the shim's probe mode. FIXTURE HOMEs only; file:// dist only.
+
+/** Put a runnable private Node of <ver> into <home>'s store. */
+function place(home: string, ver: string): string {
+  const bin = path.join(home, '.ccrc', 'node', ver, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'node'), `#!/bin/sh\necho "placed ${ver}"\n`);
+  chmodSync(path.join(bin, 'node'), 0o755);
+  return path.join(bin, 'node');
+}
+
+/** A tree directory: an optional `.node`, an optional pin file body and an optional engines.node floor. */
+function tree(dir: string, o: { node?: string; pin?: string; floor?: string }): string {
+  mkdirSync(path.join(dir, 'deploy'), { recursive: true });
+  mkdirSync(path.join(dir, 'server'), { recursive: true });
+  if (o.node !== undefined) writeFileSync(path.join(dir, '.node'), o.node);
+  if (o.pin !== undefined) writeFileSync(path.join(dir, 'deploy', 'node-pin.conf'), o.pin);
+  if (o.floor !== undefined) writeFileSync(path.join(dir, 'server', 'package.json'), JSON.stringify({ engines: { node: o.floor } }));
+  return dir;
+}
+
+describe('_pn_tree_node', () => {
+  const read = (content: string | null): R => {
+    const d = mkTmp('ccrc-pn-tn-');
+    if (content !== null) writeFileSync(path.join(d, '.node'), content);
+    return run(`_pn_tree_node "${d}"`);
+  };
+  it('answers a one-line X.Y.Z, with or without its newline', () => {
+    for (const c of ['22.1.2\n', '22.1.2']) {
+      const r = read(c);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe('22.1.2\n');
+    }
+  });
+  it('answers nothing and rc 1 for an absent file, a directory, and a malformed or empty one', () => {
+    const cases: Array<string | null> = [null, '', '\n', 'abc\n', '1.2\n', 'v22.1.2\n', '22.1.2.3\n', '22.x.1\n'];
+    for (const c of cases) {
+      const r = read(c);
+      expect(r.status, JSON.stringify(c)).toBe(1);
+      expect(r.stdout).toBe('');
+    }
+    const d = mkTmp('ccrc-pn-tn-dir-');
+    mkdirSync(path.join(d, '.node'));
+    expect(run(`_pn_tree_node "${d}"`).status).toBe(1);
+  });
+  it('reads the FIRST line only: a valid first line followed by more is still answered', () => {
+    // Pinned as measured. The header says "one line X.Y.Z"; the reader takes line one and ignores the rest.
+    const r = read('22.1.2\nextra\n');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('22.1.2\n');
+  });
+  it('a malformed first line fails whatever follows', () => {
+    expect(read('abc\n22.1.2\n').status).toBe(1);
+  });
+});
+
+describe('_pn_floor', () => {
+  const floorOf = (body: string | null): R => {
+    const d = mkTmp('ccrc-pn-fl-');
+    const f = path.join(d, 'package.json');
+    if (body !== null) writeFileSync(f, body);
+    return run(`_pn_floor "${f}"`);
+  };
+  it('strips >= and answers plain X.Y.Z', () => {
+    const r = floorOf(JSON.stringify({ engines: { node: '>=22.16.0' } }));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('22.16.0\n');
+  });
+  it('answers nothing and rc 1 for no engines, no node key, another shape, bad JSON and an absent file', () => {
+    const bodies: Array<string | null> = [
+      JSON.stringify({ name: 'x' }), JSON.stringify({ engines: {} }),
+      JSON.stringify({ engines: { node: '>=22' } }), JSON.stringify({ engines: { node: '^22.16.0' } }),
+      '{ not json', null,
+    ];
+    for (const b of bodies) {
+      const r = floorOf(b);
+      expect(r.status, String(b)).toBe(1);
+      expect(r.stdout).toBe('');
+    }
+  });
+});
+
+describe('_pn_write_node', () => {
+  it('writes exactly <ver>\\n at mode 0644 under a restrictive umask and leaves no temporary file', () => {
+    const d = mkTmp('ccrc-pn-wn-');
+    const r = run(`umask 077; _pn_write_node "${d}" 22.5.6`);
+    expect(r.status).toBe(0);
+    expect(readFileSync(path.join(d, '.node'), 'utf8')).toBe('22.5.6\n');
+    expect(statSync(path.join(d, '.node')).mode & 0o777).toBe(0o644);
+    expect(readdirSync(d)).toEqual(['.node']);
+  });
+  it('replaces an existing file', () => {
+    const d = mkTmp('ccrc-pn-wn-over-');
+    writeFileSync(path.join(d, '.node'), '20.0.0\n');
+    expect(run(`_pn_write_node "${d}" 22.5.6`).status).toBe(0);
+    expect(readFileSync(path.join(d, '.node'), 'utf8')).toBe('22.5.6\n');
+    expect(readdirSync(d)).toEqual(['.node']);
+  });
+  it('refuses (rc 1, nothing left behind) when .node is a directory', () => {
+    const d = mkTmp('ccrc-pn-wn-dir-');
+    mkdirSync(path.join(d, '.node'));
+    const r = run(`_pn_write_node "${d}" 22.5.6`);
+    expect(r.status).toBe(1);
+    expect(lstatSync(path.join(d, '.node')).isDirectory()).toBe(true);
+    expect(readdirSync(path.join(d, '.node'))).toEqual([]);
+    expect(readdirSync(d).filter((e) => e.startsWith('.ccrc-node.tmp.'))).toEqual([]);
+  });
+  it('refuses a symlink at .node, a malformed version and a missing tree', () => {
+    const d = mkTmp('ccrc-pn-wn-sym-');
+    const target = path.join(d, 'elsewhere');
+    writeFileSync(target, 'keep\n');
+    symlinkSync(target, path.join(d, '.node'));
+    expect(run(`_pn_write_node "${d}" 22.5.6`).status).toBe(1);
+    expect(readFileSync(target, 'utf8')).toBe('keep\n');
+    expect(run(`_pn_write_node "${d}" v22`).status).toBe(1);
+    expect(run(`_pn_write_node "${d}/nope" 22.5.6`).status).toBe(1);
+  });
+});
+
+describe('_pn_preflight', () => {
+  function setup(): { f: ReturnType<typeof fixture>; dest: string; store: string } {
+    const f = fixture();
+    const dest = tree(path.join(f.env.HOME, 'tree'), { pin: readFileSync(f.pin, 'utf8') });
+    return { f, dest, store: path.join(f.env.HOME, '.ccrc', 'node') };
+  }
+  const show = '; rc=$?; printf "%s|%s|%s|rc=%s" "${CCRC_NODE:-}" "${CCRC_NODE_PATH_PREFIX:-}" "$PN_WHY" "$rc"';
+  it('with INST_PRIVATE_NODE=yes and a CCRC_NODE that does not run, fetches the tree pin and points at it', () => {
+    const s = setup();
+    const r = run(`_pn_preflight "${s.dest}"${show}`, { ...s.f.env, INST_PRIVATE_NODE: 'yes', CCRC_NODE: '/nonexistent/node' });
+    const bin = path.join(s.store, VER, 'bin');
+    expect(r.stdout).toBe(`${bin}/node|${bin}:||rc=0`);
+    expect(existsSync(`${bin}/node`)).toBe(true);
+  });
+  it('does nothing when INST_PRIVATE_NODE is no or unset', () => {
+    for (const env of [{ INST_PRIVATE_NODE: 'no' }, {}]) {
+      const s = setup();
+      const r = run(`_pn_preflight "${s.dest}"${show}`, { ...s.f.env, ...env, CCRC_NODE: '/nonexistent/node' });
+      expect(r.stdout).toBe('/nonexistent/node|||rc=0');
+      expect(existsSync(s.store)).toBe(false);
+    }
+  });
+  it('does nothing when the Node already runs (no fetch, the dist may be gone)', () => {
+    const s = setup();
+    const r = run(`_pn_preflight "${s.dest}"${show}`,
+      { ...s.f.env, CCRC_NODE_DIST_URL: `file://${s.f.dist}-gone`, INST_PRIVATE_NODE: 'yes', CCRC_NODE: '/bin/sh' });
+    expect(r.stdout).toBe('/bin/sh|||rc=0');
+    expect(existsSync(s.store)).toBe(false);
+  });
+  it('a failed fetch sets PN_WHY and returns non-zero, with CCRC_NODE untouched', () => {
+    const s = setup();
+    const r = run(`_pn_preflight "${s.dest}"${show}`,
+      { ...s.f.env, CCRC_NODE_DIST_URL: `file://${s.f.dist}-gone`, INST_PRIVATE_NODE: 'yes', CCRC_NODE: '/nonexistent/node' });
+    expect(r.stdout).toMatch(/^\/nonexistent\/node\|\|no Node runs on this box .*\|rc=1$/);
+    expect(r.stderr).toMatch(/^private node: /);
+    expect(existsSync(path.join(s.store, VER))).toBe(false);
+  });
+});
+
+describe('_pn_inst_tree', () => {
+  /** A fixture box: the dist and pin of fixture(), a dest tree with that pin and a floor, and a versions root. */
+  function box(floor = '>=22.16.0') {
+    const f = fixture();
+    const home = f.env.HOME;
+    const dest = tree(path.join(home, 'dest'), { pin: readFileSync(f.pin, 'utf8'), floor });
+    const vroot = path.join(home, 'ccrc-versions');
+    return { f, home, dest, vroot, store: path.join(home, '.ccrc', 'node') };
+  }
+  const show = '; rc=$?; printf "%s|%s|%s|%s|rc=%s" "$INST_PN_FROM" "$INST_PN_TARGET" "${CCRC_NODE:-}" "$PN_WHY" "$rc"';
+  const call = (b: ReturnType<typeof box>, kept: number, env: Record<string, string>): R =>
+    run(`_pn_inst_tree "${b.dest}" ${kept}${show}`, { ...b.f.env, BOX_VERSIONS_ROOT: b.vroot, ...env });
+  const dotnode = (b: ReturnType<typeof box>): string | null => {
+    const p = path.join(b.dest, '.node');
+    return existsSync(p) ? readFileSync(p, 'utf8') : null;
+  };
+
+  it('(a) a kept tree keeps its own .node and nothing is computed or fetched', () => {
+    for (const yes of ['yes', 'no']) {
+      const b = box();
+      writeFileSync(path.join(b.dest, '.node'), '21.0.0\n');
+      const r = call(b, 0, { INST_PRIVATE_NODE: yes, CCRC_NODE_DIST_URL: `file://${b.f.dist}-gone` });
+      expect(r.stdout).toBe('|||' + '|rc=0');
+      expect(dotnode(b)).toBe('21.0.0\n');
+      expect(existsSync(b.store)).toBe(false);
+    }
+  });
+  it('(b) no opt-in removes a stale .node, a symlinked one included, and fetches nothing', () => {
+    const b = box();
+    writeFileSync(path.join(b.dest, '.node'), `${VER}\n`);
+    const r = call(b, 1, { INST_PRIVATE_NODE: 'no', CCRC_NODE_DIST_URL: `file://${b.f.dist}-gone` });
+    expect(r.stdout).toBe('|||' + '|rc=0');
+    expect(dotnode(b)).toBeNull();
+    expect(existsSync(b.store)).toBe(false);
+    const b2 = box();
+    symlinkSync(path.join(b2.home, 'nowhere'), path.join(b2.dest, '.node'));
+    expect(call(b2, 1, {}).stdout).toBe('|||' + '|rc=0');
+    expect(() => lstatSync(path.join(b2.dest, '.node'))).toThrow();
+  });
+  it('(c) opt-in with no current tree: target is the pin, fetched, .node written, CCRC_NODE points at it', () => {
+    const b = box();
+    const r = call(b, 1, { INST_PRIVATE_NODE: 'yes' });
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toBe(`|${VER}|${b.store}/${VER}/bin/node||rc=0`);
+    expect(dotnode(b)).toBe(`${VER}\n`);
+    expect(existsSync(`${b.store}/${VER}/bin/node`)).toBe(true);
+    const exported = run(`_pn_inst_tree "${b.dest}" 1; bash -c 'printf "%s|%s" "$CCRC_NODE" "$CCRC_NODE_PATH_PREFIX"'`,
+      { ...b.f.env, INST_PRIVATE_NODE: 'yes' });
+    expect(exported.stdout).toBe(`${b.store}/${VER}/bin/node|${b.store}/${VER}/bin:`);
+  });
+  it('(c) INST_PN_FROM is the outgoing tree\'s Node when on disk, and empty when not on disk or VER_CURRENT is empty', () => {
+    // On disk: same major and at or above the floor, so it is kept as the target and nothing is fetched.
+    const b = box();
+    place(b.home, '22.20.0');
+    mkdirSync(path.join(b.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b.vroot, 'v1', '.node'), '22.20.0\n');
+    const gone = { INST_PRIVATE_NODE: 'yes', CCRC_NODE_DIST_URL: `file://${b.f.dist}-gone` };
+    const r = call(b, 1, { ...gone, VER_CURRENT: 'v1' });
+    expect(r.stdout).toBe(`22.20.0|22.20.0|${b.store}/22.20.0/bin/node||rc=0`);
+    expect(dotnode(b)).toBe('22.20.0\n');
+    // Named but not on disk: FROM emptied, so the target is the pin.
+    const b2 = box();
+    mkdirSync(path.join(b2.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b2.vroot, 'v1', '.node'), '22.20.0\n');
+    expect(call(b2, 1, { INST_PRIVATE_NODE: 'yes', VER_CURRENT: 'v1' }).stdout)
+      .toBe(`|${VER}|${b2.store}/${VER}/bin/node||rc=0`);
+    // VER_CURRENT empty although a tree and its Node exist: FROM is empty.
+    const b3 = box();
+    place(b3.home, '22.20.0');
+    mkdirSync(path.join(b3.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b3.vroot, 'v1', '.node'), '22.20.0\n');
+    expect(call(b3, 1, { INST_PRIVATE_NODE: 'yes', VER_CURRENT: '' }).stdout)
+      .toBe(`|${VER}|${b3.store}/${VER}/bin/node||rc=0`);
+  });
+  it('(d) the same major already on disk is kept without a fetch (the dist is unreachable)', () => {
+    const b = box();
+    place(b.home, '22.18.3');
+    mkdirSync(path.join(b.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b.vroot, 'v1', '.node'), '22.18.3\n');
+    const r = call(b, 1, { INST_PRIVATE_NODE: 'yes', VER_CURRENT: 'v1', CCRC_NODE_DIST_URL: `file://${b.f.dist}-gone` });
+    expect(r.stderr).toBe('');
+    expect(r.stdout).toBe(`22.18.3|22.18.3|${b.store}/22.18.3/bin/node||rc=0`);
+    expect(existsSync(path.join(b.store, VER))).toBe(false);
+  });
+  it('(e) a floor above the current private version moves to the pin', () => {
+    const b = box('>=22.50.0');
+    place(b.home, '22.20.0');
+    mkdirSync(path.join(b.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b.vroot, 'v1', '.node'), '22.20.0\n');
+    const r = call(b, 1, { INST_PRIVATE_NODE: 'yes', VER_CURRENT: 'v1' });
+    expect(r.stdout).toBe(`22.20.0|${VER}|${b.store}/${VER}/bin/node||rc=0`);
+    expect(dotnode(b)).toBe(`${VER}\n`);
+    expect(existsSync(`${b.store}/${VER}/bin/node`)).toBe(true);
+  });
+  it('another major than the pin moves to the pin', () => {
+    const b = box();
+    place(b.home, '20.18.0');
+    mkdirSync(path.join(b.vroot, 'v1'), { recursive: true });
+    writeFileSync(path.join(b.vroot, 'v1', '.node'), '20.18.0\n');
+    expect(call(b, 1, { INST_PRIVATE_NODE: 'yes', VER_CURRENT: 'v1' }).stdout)
+      .toBe(`20.18.0|${VER}|${b.store}/${VER}/bin/node||rc=0`);
+  });
+  it('refuses with PN_WHY: no floor, an unreadable pin, a failed fetch; and writes no .node', () => {
+    const b = box();
+    writeFileSync(path.join(b.dest, 'server', 'package.json'), '{}');
+    let r = call(b, 1, { INST_PRIVATE_NODE: 'yes' });
+    expect(r.stdout).toMatch(/\|[^|]*declares no Node floor [^|]*\|rc=1$/);
+    const b2 = box();
+    writeFileSync(path.join(b2.dest, 'deploy', 'node-pin.conf'), 'NOTHING=1\n');
+    r = call(b2, 1, { INST_PRIVATE_NODE: 'yes' });
+    expect(r.stdout).toMatch(/pins no Node version this run can read\|rc=1$/);
+    const b3 = box();
+    r = call(b3, 1, { INST_PRIVATE_NODE: 'yes', CCRC_NODE_DIST_URL: `file://${b3.f.dist}-gone` });
+    expect(r.stdout).toMatch(/could not be fetched .*\|rc=1$/);
+    for (const x of [b, b2, b3]) expect(dotnode(x)).toBeNull();
+  });
+});
+
+describe('_pn_prune', () => {
+  function box() {
+    const home = mkTmp('ccrc-pn-prune-');
+    for (const v of ['22.1.1', '22.2.2', '22.3.3', '22.4.4']) place(home, v);
+    const vroot = path.join(home, 'ccrc-versions');
+    mkdirSync(path.join(vroot, 'a'), { recursive: true });
+    writeFileSync(path.join(vroot, 'a', '.node'), '22.1.1\n');
+    mkdirSync(path.join(vroot, 'b'), { recursive: true }); // a tree with no .node names nothing
+    mkdirSync(path.join(home, 'ccrc'), { recursive: true });
+    writeFileSync(path.join(home, 'ccrc', '.node'), '22.2.2\n');
+    return { home, vroot, store: path.join(home, '.ccrc', 'node') };
+  }
+  it('removes only the versions no kept tree and not ~/ccrc names, and prints one line each', () => {
+    const b = box();
+    const r = run(`_pn_prune "${b.vroot}"`, { HOME: b.home });
+    expect(r.status).toBe(0);
+    expect(r.stdout.split('\n').filter(Boolean).sort()).toEqual([
+      'private Node 22.3.3 removed: no kept tree names it',
+      'private Node 22.4.4 removed: no kept tree names it',
+    ]);
+    expect(readdirSync(b.store).sort()).toEqual(['22.1.1', '22.2.2']);
+  });
+  it('keeps the version ~/ccrc/.node names even though no versions-root tree names it', () => {
+    const b = box();
+    run(`_pn_prune "${b.vroot}"`, { HOME: b.home });
+    expect(existsSync(path.join(b.store, '22.2.2', 'bin', 'node'))).toBe(true);
+  });
+  it('never touches anything outside ~/.ccrc/node, nor non-version or symlinked entries inside it', () => {
+    const b = box();
+    const other = path.join(b.home, '.ccrc', 'other');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(path.join(other, 'x'), 'x');
+    mkdirSync(path.join(b.store, 'notaversion'));
+    const outside = path.join(b.home, 'outside');
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, 'keep'), 'k');
+    symlinkSync(outside, path.join(b.store, '22.9.9'));
+    writeFileSync(path.join(b.store, '22.8.8'), 'a file, not a directory');
+    const r = run(`_pn_prune "${b.vroot}"`, { HOME: b.home });
+    expect(r.status).toBe(0);
+    expect(readFileSync(path.join(other, 'x'), 'utf8')).toBe('x');
+    expect(readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('k');
+    expect(readdirSync(b.store).sort()).toEqual(['22.1.1', '22.2.2', '22.8.8', '22.9.9', 'notaversion']);
+    expect(existsSync(path.join(b.vroot, 'a', '.node'))).toBe(true);
+    expect(existsSync(path.join(b.home, 'ccrc', '.node'))).toBe(true);
+  });
+  it('is a no-op with no store', () => {
+    const home = mkTmp('ccrc-pn-prune-none-');
+    const r = run(`_pn_prune "${home}/none"`, { HOME: home });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+  });
+});
+
+describe('_pn_verdict', () => {
+  const PIN = 'CCRC_NODE_VERSION=22.99.1\n';
+  const verdict = (home: string, dir: string, floor: string, env: Record<string, string> = {}): R =>
+    run(`_pn_verdict "${dir}" "${floor}"; rc=$?; printf "|why=%s|rc=%s" "$PN_WHY" "$rc"`, { HOME: home, ...env });
+  function box(node: string | null, present?: string) {
+    const home = mkTmp('ccrc-pn-verdict-');
+    const dir = tree(path.join(home, 'ccrc'), { pin: PIN, ...(node === null ? {} : { node }) });
+    if (present) place(home, present);
+    return { home, dir };
+  }
+  it('private <ver> for a Node on disk of the pin\'s major at or above the floor', () => {
+    const b = box('22.20.0\n', '22.20.0');
+    expect(verdict(b.home, b.dir, '22.16.0').stdout).toBe('private 22.20.0\n|why=|rc=0');
+  });
+  it('system <ver> from the Node on PATH when the tree has no .node', () => {
+    const b = box(null);
+    const stubs = path.join(b.home, 'stubs');
+    mkdirSync(stubs);
+    writeFileSync(path.join(stubs, 'node'), '#!/bin/sh\necho v22.20.0\n');
+    chmodSync(path.join(stubs, 'node'), 0o755);
+    const r = verdict(b.home, b.dir, '22.16.0', { PATH: `${stubs}:${process.env.PATH}` });
+    expect(r.stdout).toBe('system 22.20.0\n|why=|rc=0');
+  });
+  it('system unknown when no Node answers', () => {
+    const b = box(null);
+    expect(verdict(b.home, b.dir, '22.16.0', { CCRC_NODE: '/nonexistent/node' }).stdout).toBe('system unknown\n|why=|rc=0');
+  });
+  it('rc 1 with the cause in PN_WHY: a malformed .node', () => {
+    const b = box('garbage\n', VER);
+    const r = verdict(b.home, b.dir, '22.16.0');
+    expect(r.stdout).toMatch(/^\|why=.*does not name a Node version.*\|rc=1$/);
+  });
+  it('rc 1 with the cause in PN_WHY: a Node not on disk', () => {
+    const b = box('22.20.0\n');
+    expect(verdict(b.home, b.dir, '22.16.0').stdout).toMatch(/^\|why=.*names Node 22\.20\.0, which is not on disk.*\|rc=1$/);
+  });
+  it('rc 1 with the cause in PN_WHY: a major other than the pin\'s', () => {
+    const b = box('20.18.0\n', '20.18.0');
+    expect(verdict(b.home, b.dir, '20.0.0').stdout).toMatch(/^\|why=.*another major than this tree's pin \(22\.99\.1\).*\|rc=1$/);
+  });
+  it('rc 1 with the cause in PN_WHY: below the floor', () => {
+    const b = box('22.10.0\n', '22.10.0');
+    expect(verdict(b.home, b.dir, '22.16.0').stdout).toMatch(/^\|why=.*below this tree's floor \(22\.16\.0\).*\|rc=1$/);
+  });
+  it('a private Node exactly at the floor passes', () => {
+    const b = box('22.16.0\n', '22.16.0');
+    expect(verdict(b.home, b.dir, '22.16.0').stdout).toBe('private 22.16.0\n|why=|rc=0');
+  });
+});
+
+describe('ccrc-node --ccrc-which', () => {
+  function box(node?: string, present?: string, pathNode = true) {
+    const h = mkTmp('ccrc-pn-which-');
+    const log = path.join(h, 'node.log');
+    const fake = (v: string): string => `#!/bin/sh\necho "ran ${v}" >> "${log}"\n`;
+    if (node !== undefined) { mkdirSync(path.join(h, 'ccrc'), { recursive: true }); writeFileSync(path.join(h, 'ccrc', '.node'), node); }
+    if (present) {
+      mkdirSync(path.join(h, '.ccrc', 'node', present, 'bin'), { recursive: true });
+      const p = path.join(h, '.ccrc', 'node', present, 'bin', 'node');
+      writeFileSync(p, fake(present));
+      chmodSync(p, 0o755);
+    }
+    const stubs = path.join(h, 'stubs');
+    mkdirSync(stubs);
+    if (pathNode) {
+      writeFileSync(path.join(stubs, 'node'), fake('path'));
+      chmodSync(path.join(stubs, 'node'), 0o755);
+    }
+    return { home: h, log, stubs, env: { HOME: h, PATH: stubs } };
+  }
+  const which = (b: { env: Record<string, string> }): R => {
+    const r = spawnSyncGroup(SHIM, ['--ccrc-which'], { encoding: 'utf8', timeout: 30000, env: b.env });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  it('prints the private node path when ~/ccrc/.node names one on disk, and runs nothing', () => {
+    const b = box(`${VER}\n`, VER);
+    const r = which(b);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`${b.home}/.ccrc/node/${VER}/bin/node\n`);
+    expect(existsSync(b.log)).toBe(false);
+  });
+  it('prints PATH\'s node when .node is absent or names a Node not on disk, and runs nothing', () => {
+    for (const b of [box(), box(`${VER}\n`)]) {
+      const r = which(b);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe(`${b.stubs}/node\n`);
+      expect(existsSync(b.log)).toBe(false);
+    }
+  });
+  it('exits 1 with no output when there is neither a private Node nor a node on PATH', () => {
+    for (const b of [box(undefined, undefined, false), box(`${VER}\n`, undefined, false)]) {
+      const r = which(b);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe('');
+      expect(existsSync(b.log)).toBe(false);
+    }
   });
 });
