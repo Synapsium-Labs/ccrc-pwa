@@ -13,13 +13,14 @@ import type * as ResearchNames from '../src/coord/researchNames.js';
 import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
 import type * as ResearchFetchHop from '../src/coord/researchFetchHop.js';
+import type * as ResearchFetcher from '../src/coord/researchFetcher.js';
 import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
 import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
 import type * as FleetRoles from '../../shared/fleetRoles.js';
 import type * as OverlordSandbox from '../../shared/overlord-sandbox.js';
 import type * as RoleOf from '../src/roleOf.js';
-import { RESEARCH_EGRESS_REFUSED, RESEARCH_PROJECT } from '../../shared/research.js';
+import { RESEARCH_BOUNDS, RESEARCH_EGRESS_REFUSED, RESEARCH_FETCH_USER_AGENT, RESEARCH_PROJECT } from '../../shared/research.js';
 import type * as OverlordHistory from '../../shared/overlordHistory.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { CANARY, entriesOf, entryOf } from './private-names.mjs';
@@ -647,7 +648,7 @@ export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }
 
 // ── W2r PR 4, Task 4: fetchHopVerdict (RA-FETCH) ─────────────────────────────────────────────────────────────────────────
 
-export type HopModule = Pick<typeof ResearchFetchHop, 'fetchHopVerdict'>;
+export type HopModule = Pick<typeof ResearchFetchHop, 'fetchHopVerdict' | 'readHopAnswer'>;
 const HOP_URL = 'https://docs.example.org/a/b?c=d';
 const response = (status: number, over: Partial<{ contentType: string | null; location: string | null; text: string | null; sha256: string | null; cut: boolean }> = {}) => ({
   kind: 'response' as const, status, contentType: 'text/html; charset=utf-8', location: null, text: 'Page text', sha256: 'f'.repeat(64), cut: false, ...over,
@@ -696,6 +697,245 @@ export const HOP_CASES: { name: string; run: (m: HopModule) => void }[] = [
     for (const reason of ['connect-failed', 'tls-failed', 'timeout', 'child-failed'] as const) {
       expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, { kind: 'failed', reason })).toEqual({ step: 'failed', reason });
     }
+  } },
+  { name: 'readHopAnswer: each answer the child writes is read back whole', run: (m) => {
+    for (const a of [response(200), response(302, { location: '/x', text: null, sha256: null, contentType: null }), response(200, { cut: true, text: '' })]) {
+      expect(m.readHopAnswer(JSON.stringify(a))).toEqual(a);
+    }
+    for (const reason of ['connect-failed', 'tls-failed', 'content-type', 'child-failed'] as const) {
+      expect(m.readHopAnswer(JSON.stringify({ kind: 'failed', reason }))).toEqual({ kind: 'failed', reason });
+    }
+    const atCap = 'é'.repeat(RESEARCH_BOUNDS.pageKeptBytes / 2);
+    expect(m.readHopAnswer(JSON.stringify(response(200, { text: atCap })))).toMatchObject({ kind: 'response', text: atCap });
+  } },
+  { name: 'readHopAnswer: any other line is the child failing, never a page', run: (m) => {
+    const bad = { kind: 'failed', reason: 'child-failed' };
+    const lines = [
+      '', 'not json', 'null', '[]', '1', '{}', JSON.stringify({ kind: 'page' }), JSON.stringify({ kind: 'failed', reason: 'sign-in-dark' }),
+      JSON.stringify({ kind: 'failed', reason: 'not-a-word' }), JSON.stringify({ kind: 'failed' }),
+      JSON.stringify(response(99)), JSON.stringify(response(600)), JSON.stringify(response(200.5)),
+      JSON.stringify(response(200, { contentType: 1 as unknown as string })), JSON.stringify(response(302, { location: 2 as unknown as string })),
+      JSON.stringify(response(200, { cut: 'no' as unknown as boolean })), JSON.stringify(response(200, { sha256: 'F'.repeat(64) })),
+      JSON.stringify(response(200, { sha256: 'f'.repeat(63) })), JSON.stringify(response(200, { text: null })),
+      JSON.stringify(response(200, { sha256: null })), JSON.stringify(response(200, { text: 3 as unknown as string })),
+      JSON.stringify(response(200, { text: `${'é'.repeat(RESEARCH_BOUNDS.pageKeptBytes / 2)}a` })),
+      JSON.stringify({ ...response(200), status: undefined }),
+    ];
+    for (const line of lines) expect(m.readHopAnswer(line), line.slice(0, 80)).toEqual(bad);
+  } },
+];
+
+// ── W2r PR 4, Task 6: the fetcher adapter over a stub resolver and a stub child (RA-FETCHER) ──────────────────────────────
+
+export type FetcherModule = Pick<typeof ResearchFetcher, 'researchFetcher'>;
+type ChildReq = Parameters<ResearchFetcher.FetchChildLink['hop']>[0];
+type ChildAnswer = Awaited<ReturnType<ResearchFetcher.FetchChildLink['hop']>>;
+
+/** A fetcher over stubs: the resolver answers from `names` (a list per call when a host is asked more than once), the child
+ *  answers from `answers` in order and records each request; facts are read through `facts()`, counted. */
+export function fetcherRig(m: FetcherModule, o: {
+  names?: Record<string, readonly (readonly string[] | 'failed' | 'hang')[]>;
+  answers?: readonly (ChildAnswer | 'hang')[]; facts?: () => FetchTargetFacts; deadlineMs?: number;
+} = {}) {
+  const lookups: string[] = [];
+  const requests: ChildReq[] = [];
+  let started = 0;
+  let killed = 0;
+  let factsRead = 0;
+  const asked = new Map<string, number>();
+  const answers = [...(o.answers ?? [])];
+  const fetcher = m.researchFetcher({
+    facts: async () => { factsRead += 1; return (o.facts ?? (() => TARGET_FACTS))(); },
+    resolver: {
+      lookup: (host) => {
+        lookups.push(host);
+        const list = o.names?.[host] ?? [[GLOBAL]];
+        const n = asked.get(host) ?? 0;
+        asked.set(host, n + 1);
+        const a = list[Math.min(n, list.length - 1)]!;
+        return a === 'hang' ? new Promise(() => {}) : Promise.resolve(a);
+      },
+    },
+    child: () => {
+      started += 1;
+      return {
+        hop: (req) => {
+          requests.push(req);
+          const a = answers.shift() ?? 'hang';
+          return a === 'hang' ? new Promise(() => {}) : Promise.resolve(a);
+        },
+        kill: () => { killed += 1; },
+      };
+    },
+    ...(o.deadlineMs === undefined ? {} : { deadlineMs: o.deadlineMs }),
+  });
+  return { fetcher, lookups, requests, counts: () => ({ started, killed, factsRead }) };
+}
+
+const PAGE_ANSWER = { kind: 'response', status: 200, contentType: 'text/html', location: null, text: 'Kept text', sha256: 'a'.repeat(64), cut: false } as const;
+const redirectTo = (location: string) => ({ kind: 'response', status: 302, contentType: null, location, text: null, sha256: null, cut: false } as const);
+const REFUSED_CLASSES = ADDRESS_TABLE.filter(([, cls]) => cls !== 'global');
+
+export const FETCHER_CASES: { name: string; run: (m: FetcherModule) => Promise<void> }[] = [
+  { name: 'researchFetcher: a page is fetched from the checked address, the name its TLS server name, the bounds and the user agent given', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL, six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 1)]] }, answers: [PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/a?b=c')).toEqual({
+      kind: 'page', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', status: 200, text: 'Kept text', sha256: 'a'.repeat(64), cut: false,
+    });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.requests).toEqual([{
+      connect: GLOBAL, servername: 'docs.example.org', url: 'https://docs.example.org/a?b=c', userAgent: RESEARCH_FETCH_USER_AGENT,
+      readBytes: RESEARCH_BOUNDS.pageReadBytes, keptBytes: RESEARCH_BOUNDS.pageKeptBytes,
+    }]);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: every address class but global refuses, alone or beside a global one, and no child starts', run: async (m) => {
+    expect(REFUSED_CLASSES.length).toBeGreaterThan(60);
+    for (const [a, cls, why] of REFUSED_CLASSES) {
+      for (const answer of [[a], [GLOBAL, a], [a, GLOBAL]]) {
+        const r = fetcherRig(m, { names: { 'docs.example.org': [answer] }, answers: [PAGE_ANSWER] });
+        const reason = cls === 'unparsed' ? 'unparsed-address' : 'not-global';
+        expect(await r.fetcher.fetch('https://docs.example.org/'), `${why}: ${answer.join(' ')}`).toEqual({ kind: 'refused', reason });
+        expect(r.counts().started, why).toBe(0);
+      }
+    }
+  } },
+  { name: 'researchFetcher: a redirect into a refused address refuses at that hop, and the child is never told to connect there', run: async (m) => {
+    const r = fetcherRig(m, {
+      names: { 'docs.example.org': [[GLOBAL]], 'inner.example.org': [[ip(169, 254, 169, 254)]] },
+      answers: [redirectTo('https://inner.example.org/meta'), PAGE_ANSWER],
+    });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'not-global' });
+    expect(r.lookups).toEqual(['docs.example.org', 'inner.example.org']);
+    expect(r.requests.map((q) => q.connect)).toEqual([GLOBAL]);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: a redirect is checked again from the top: its URL half refuses before any lookup', run: async (m) => {
+    for (const [location, reason] of [['https://docs.example.org/?token=abc', 'credential'], ['ftp://docs.example.org/', 'scheme'],
+      ['https://www.exposed-a.example.org/', 'own-name'], ['https://blocked.example.org/', 'blocklist']] as const) {
+      const r = fetcherRig(m, { answers: [redirectTo(location), PAGE_ANSWER] });
+      const answer = await r.fetcher.fetch('https://docs.example.org/');
+      expect(answer, location).toMatchObject({ kind: 'refused' });
+      if (reason !== 'credential') expect(answer, location).toEqual({ kind: 'refused', reason });
+      expect(r.lookups, location).toEqual(['docs.example.org']);
+      expect(r.requests.length, location).toBe(1);
+    }
+  } },
+  { name: 'researchFetcher: one lookup a hop; a name that rebinds is never asked twice, and the child connects to the address checked', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL], [ip(10, 0, 0, 1)]] }, answers: [PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toMatchObject({ kind: 'page' });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.requests.map((q) => [q.connect, q.servername])).toEqual([[GLOBAL, 'docs.example.org']]);
+    // A redirect back to the same name is a new hop: it asks once more, and the rebound answer refuses there.
+    const again = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL], [ip(10, 0, 0, 1)]] }, answers: [redirectTo('/next'), PAGE_ANSWER] });
+    expect(await again.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'not-global' });
+    expect(again.lookups).toEqual(['docs.example.org', 'docs.example.org']);
+    expect(again.requests.length).toBe(1);
+  } },
+  { name: 'researchFetcher: a URL carrying a fleet name or a credential refuses before any lookup', run: async (m) => {
+    const urls = [
+      ...FLEET.filter((f) => f.kind !== 'home').map((f) => `https://docs.example.org/search?q=${encodeURIComponent(f.name)}`),
+      `https://docs.example.org/x/${SECRET}`, 'https://docs.example.org/?access_token=abc', 'https://user:pw@docs.example.org/',
+      'https://docs.example.org/f?X-Amz-Signature=abc&X-Amz-Credential=def', `https://docs.example.org/${PRIVATE}`,
+    ];
+    for (const url of urls) {
+      const r = fetcherRig(m, { answers: [PAGE_ANSWER] });
+      expect(await r.fetcher.fetch(url), url).toMatchObject({ kind: 'refused' });
+      expect(r.lookups, url).toEqual([]);
+      expect(r.counts().started, url).toBe(0);
+    }
+  } },
+  { name: 'researchFetcher: sign-in is read at every fetch: armed then dark refuses the second, before any lookup', run: async (m) => {
+    let signedIn = true;
+    const r = fetcherRig(m, { facts: () => ({ ...TARGET_FACTS, signedIn }), answers: [PAGE_ANSWER, PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toMatchObject({ kind: 'page' });
+    signedIn = false;
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'sign-in-dark' });
+    expect(await r.fetcher.fetch('https://user:pw@docs.example.org/')).toEqual({ kind: 'refused', reason: 'sign-in-dark' });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.counts()).toMatchObject({ started: 1, factsRead: 3 });
+  } },
+  { name: 'researchFetcher: the server\'s own addresses and names refuse, and own unmeasured refuses every fetch', run: async (m) => {
+    for (const own of [OWN, OWN_V6]) {
+      const r = fetcherRig(m, { names: { 'docs.example.org': [[own]] }, answers: [PAGE_ANSWER] });
+      expect(await r.fetcher.fetch('https://docs.example.org/'), own).toEqual({ kind: 'refused', reason: 'own-address' });
+      expect(r.counts().started).toBe(0);
+    }
+    const named = fetcherRig(m, { answers: [PAGE_ANSWER] });
+    expect(await named.fetcher.fetch('https://api.exposed-a.example.org/')).toEqual({ kind: 'refused', reason: 'own-name' });
+    expect(named.lookups).toEqual([]);
+    const dark = fetcherRig(m, { facts: () => ({ ...TARGET_FACTS, own: 'unmeasured' }), answers: [PAGE_ANSWER] });
+    expect(await dark.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'own-unmeasured' });
+    expect(dark.lookups).toEqual([]);
+  } },
+  { name: 'researchFetcher: a name that does not resolve fails resolve-failed, and no child starts', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': ['failed'] } });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'resolve-failed' });
+    expect(r.counts().started).toBe(0);
+  } },
+  { name: 'researchFetcher: one child a fetch, every hop through it; the sixth redirect fails redirects and the child is killed', run: async (m) => {
+    const r = fetcherRig(m, { answers: [1, 2, 3, 4, 5, 6].map((n) => redirectTo(`/r${n}`)) });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'redirects' });
+    expect(r.requests.map((q) => q.url)).toEqual(['https://docs.example.org/', ...[1, 2, 3, 4, 5].map((n) => `https://docs.example.org/r${n}`)]);
+    expect(r.lookups.length).toBe(6);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: a child failure and a status that is not a page pass through', run: async (m) => {
+    const failed = fetcherRig(m, { answers: [{ kind: 'failed', reason: 'tls-failed' }] });
+    expect(await failed.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'tls-failed' });
+    expect(failed.counts().killed).toBe(1);
+    const gone = fetcherRig(m, { answers: [{ ...PAGE_ANSWER, status: 404 }] });
+    expect(await gone.fetcher.fetch('https://docs.example.org/')).toEqual({
+      kind: 'page', url: 'https://docs.example.org/', host: 'docs.example.org', status: 404, text: null, sha256: null, cut: false,
+    });
+  } },
+  { name: 'researchFetcher: the whole fetch is bounded: a child that does not answer is killed and answers timeout', run: async (m) => {
+    const r = fetcherRig(m, { answers: ['hang'], deadlineMs: 30 });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    expect(r.counts()).toMatchObject({ started: 1, killed: 1 });
+    // A lookup that never answers times out too, and no child starts after the deadline when it does.
+    const slow = fetcherRig(m, { names: { 'docs.example.org': ['hang'] }, deadlineMs: 30 });
+    expect(await slow.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    expect(slow.counts().started).toBe(0);
+    expect(RESEARCH_BOUNDS.pageReadMs).toBe(20_000);
+  } },
+  { name: 'researchFetcher: a lookup that answers after the deadline starts no child', run: async (m) => {
+    let answer: (a: readonly string[]) => void = () => {};
+    let started = 0;
+    const fetcher = m.researchFetcher({
+      facts: async () => TARGET_FACTS,
+      resolver: { lookup: () => new Promise((res) => { answer = res; }) },
+      child: () => { started += 1; return { hop: () => Promise.resolve(PAGE_ANSWER), kill: () => {} }; },
+      deadlineMs: 20,
+    });
+    expect(await fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    answer([GLOBAL]);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(started).toBe(0);
+  } },
+  { name: 'researchFetcher: it never throws, and writes no log line', run: async (m) => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => {
+      const original = console[k];
+      let calls = 0;
+      console[k] = () => { calls += 1; };
+      return { restore: () => { console[k] = original; }, calls: () => calls };
+    });
+    try {
+      const throwing = m.researchFetcher({
+        facts: async () => TARGET_FACTS,
+        resolver: { lookup: () => Promise.resolve([GLOBAL]) },
+        child: () => { throw new Error('spawn failed'); },
+      });
+      expect(await throwing.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'child-failed' });
+      const factsThrow = m.researchFetcher({
+        facts: () => Promise.reject(new Error('facts unreadable')),
+        resolver: { lookup: () => Promise.resolve([GLOBAL]) },
+        child: () => ({ hop: () => Promise.resolve(PAGE_ANSWER), kill: () => {} }),
+      });
+      expect(await factsThrow.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'child-failed' });
+      for (const url of ['https://docs.example.org/', 'https://user:pw@docs.example.org/']) await fetcherRig(m, { answers: [PAGE_ANSWER] }).fetcher.fetch(url);
+      expect(spies.map((s) => s.calls())).toEqual([0, 0, 0, 0, 0]);
+    } finally { for (const s of spies) s.restore(); }
   } },
 ];
 

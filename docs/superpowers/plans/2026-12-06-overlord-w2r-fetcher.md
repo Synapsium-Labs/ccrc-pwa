@@ -296,5 +296,9 @@ The coordinator's go (call 3826) ruled all nine questions (a) and issued D-9477 
   transcript masker and the box answer's `len` read it, and changing it moves the box fingerprint wire. The research row,
   which the storage door reads, sets the padding aside again after the fold. The exact row is carried to ticket
   `w2r-pr4-exact-row-carry`, with the transcript masker's owner.
+- **D-9479** (ruling 8). The fetcher (`researchFetcher.ts`, with `researchResolver.ts` and the child `researchFetchChild.ts`)
+  is built and tested in this PR but composed by none: no file in `server/src` imports it (`research-callers.test.ts`'s
+  `FETCH_EGRESS` census), and PR 5's body fetch door composes it with `processFetchChild` and `systemResolver`. The fleet-name
+  sources the shadow ask reads (the repo cells and the fleet box's names) are composed now, in Task 8.
 
 A deviation found in the build beyond these is reported to the coordinator as `D-TBD-<slug>`; I invent no number.

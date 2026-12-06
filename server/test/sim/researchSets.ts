@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
   HISTORY_REQUEST_CASES, MASK_ROW_CASES, REGISTERED_SPELLING_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES,
-  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, type HopModule, type MaskRowModule, type RegisteredSpellingModule,
+  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, FETCHER_CASES, type FetcherModule, type HopModule, type MaskRowModule, type RegisteredSpellingModule,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
@@ -14,6 +14,7 @@ import {
   MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
   type MoveModule, type RetentionModule, type ShadowAskModule, type ThrottleModule,
 } from '../researchLaneCases.js';
+import { CHILD_CASES, type ChildModule } from '../researchChildCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -417,6 +418,51 @@ const HOP_SET = setOver<HopModule>(HOP, HOP_CASES, [
   { id: 'RA-FETCH-8 an empty Location followed', old: "    if (answer.location === null || answer.location === '') return failed('bad-redirect');",
     new: "    if (answer.location === null) return failed('bad-redirect');" },
   { id: 'RA-FETCH-9 a child failure read as a page', old: '  if (answer.kind === \'failed\') return failed(answer.reason);\n', new: '' },
+  { id: 'RA-FETCH-10 a failure word the lane does not have read as the child\'s', old: 'FAIL_WORDS.has(a.reason)', new: 'true' },
+  { id: 'RA-FETCH-11 a text past the kept cap read', old: '.length <= RESEARCH_BOUNDS.pageKeptBytes', new: '.length >= 0' },
+  { id: 'RA-FETCH-12 a text without its sha256 read', ...drop('  if ((a.text === null) !== (a.sha256 === null)) return bad;') },
+  { id: 'RA-FETCH-13 any status read', old: "(a.status as number) < 100 || (a.status as number) > 599", new: 'false' },
+]);
+
+const FETCHER = 'server/src/coord/researchFetcher.ts';
+const FETCHER_SET = setOver<FetcherModule>(FETCHER, FETCHER_CASES, [
+  { id: 'RA-FETCHER-1 the name resolved again before connecting', old: '      child ??= deps.child();', new: '      await deps.resolver.lookup(host.host);\n      child ??= deps.child();' },
+  { id: 'RA-FETCHER-2 the child connects by name', old: 'connect: target.addresses[0]!', new: 'connect: target.host' },
+  { id: 'RA-FETCHER-3 a redirect\'s addresses not checked again', old: 'const target = fetchTargetVerdict(url, addresses, facts);',
+    new: "const target = redirects > 0 ? { verdict: 'ok', url, host: host.host, addresses } : fetchTargetVerdict(url, addresses, facts);" },
+  { id: 'RA-FETCHER-4 the facts (sign-in among them) read once, at the first fetch', old: 'const facts = await deps.facts();', new: 'const facts = await (deps.cached ??= deps.facts());' },
+  { id: 'RA-FETCHER-5 only the first address checked', old: 'fetchTargetVerdict(url, addresses, facts)', new: 'fetchTargetVerdict(url, addresses.slice(0, 1), facts)' },
+  { id: 'RA-FETCHER-6 the child left running', old: '(child as FetchChildLink | null)?.kill();', new: '' },
+  { id: 'RA-FETCHER-7 a lookup answered past the deadline goes on', ...drop("      if (over) return failed('timeout');") },
+  { id: 'RA-FETCHER-8 the child started before the hop is checked', old: '      const addresses = await deps.resolver.lookup(host.host);\n',
+    new: '      child ??= deps.child();\n      const addresses = await deps.resolver.lookup(host.host);\n' },
+  { id: 'RA-FETCHER-9 no TLS server name', old: 'servername: target.host', new: "servername: ''" },
+  { id: 'RA-FETCHER-10 the host half skipped, the lookup first', old: "      if (host.verdict !== 'ok') return { kind: 'refused', reason: host.reason };\n",
+    new: "      if (host.verdict !== 'ok') { await deps.resolver.lookup(new URL(url).hostname); return { kind: 'refused', reason: host.reason }; }\n" },
+  { id: 'RA-FETCHER-11 a throw passed to the caller', old: 'walk().catch(() => failed(\'child-failed\'))', new: 'walk()' },
+]);
+
+// The child's `hop` runs in this process here, against loopback servers (`researchChildCases.ts`). Its process boundary, the
+// empty environment, is the adapter's spawn, measured by hand (the note's mutation table): a copy of the adapter cannot find
+// the child file beside it.
+const CHILD = 'server/src/coord/researchFetchChild.ts';
+const CHILD_SET = setOver<ChildModule>(CHILD, CHILD_CASES, [
+  { id: 'RA-CHILD-1 no cap on the decoded bytes', old: 'const room = req.readBytes - size;', new: 'const room = Infinity;' },
+  // Dropping `servername` alone is an equivalent mutant: Node then derives it from the `Host` header, which is the same name.
+  { id: 'RA-CHILD-2 the TLS server name taken from the address', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.connect, rejectUnauthorized: true }' },
+  { id: 'RA-CHILD-3 the certificate not checked', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.servername, rejectUnauthorized: false }' },
+  { id: 'RA-CHILD-4 a name resolved', ...drop("      lookup: (_host, _opts, cb) => { (cb as (e: Error) => void)(new Error('the fetch child resolves no name')); },") },
+  { id: 'RA-CHILD-5 a redirect read as a page', old: 'if (status < 200 || status > 299) {', new: 'if (status < 200 || status > 399) {' },
+  { id: 'RA-CHILD-6 no user agent', old: "'user-agent': req.userAgent, ", new: '' },
+  { id: 'RA-CHILD-7 no brotli asked', old: "'accept-encoding': 'gzip, deflate, br'", new: "'accept-encoding': 'gzip, deflate'" },
+  { id: 'RA-CHILD-8 another method', old: "method: 'GET'", new: "method: 'POST'" },
+  { id: 'RA-CHILD-9 the sha256 of the bytes read, not of the text kept', old: ".update(kept.text, 'utf8')", new: '.update(Buffer.concat(chunks))' },
+  { id: 'RA-CHILD-10 scripts kept', ...drop(String.raw`    .replace(/<(script|style|noscript|template)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu, ' ')`) },
+  { id: 'RA-CHILD-11 entities left encoded', ...drop('    .replace(/&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/gu, entity)') },
+  { id: 'RA-CHILD-12 comments kept', ...drop(String.raw`    .replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ')`) },
+  { id: 'RA-CHILD-13 a pair split at the kept cap', ...drop(String.raw`  if (end > 0 && /[\ud800-\udbff]/u.test(text[end - 1]!)) end -= 1;`) },
+  { id: 'RA-CHILD-14 an unread encoding passed through', old: "    default: return 'unread';", new: '    default: return null;' },
+  { id: 'RA-CHILD-15 the cut cap read from the kept text alone', old: 'cut: cut || kept.cut', new: 'cut: kept.cut' },
 ]);
 
 // ── W2r PR 4, the storage edges (RS-F1, RS-F2; call 3615) ───────────────────────────────────────────────────────────────
@@ -443,6 +489,8 @@ const MASK_ROW_SET = setOver<MaskRowModule>(MASK, MASK_ROW_CASES, [
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'shared/research.ts#registeredSpelling': REGISTERED_SPELLING_SET as MutantSet<never>,
   [`${HOP}#fetchHopVerdict`]: HOP_SET as MutantSet<never>,
+  [`${FETCHER}#researchFetcher`]: FETCHER_SET as MutantSet<never>,
+  [`${CHILD}#hop`]: CHILD_SET as MutantSet<never>,
   [`${MASK}#fingerprintRow`]: MASK_ROW_SET as MutantSet<never>,
   'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,

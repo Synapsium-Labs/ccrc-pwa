@@ -22,6 +22,8 @@ const RESEARCH_MODULES = [
   'server/src/coord/researchFetchTarget.ts', 'server/src/coord/researchQuestion.ts', 'server/src/coord/researchRecord.ts',
   // PR 3 (the rows and the switch): the moves and the shadow ask, the throttle, the retention cutoffs. Pure deciders, no log.
   'server/src/coord/researchAsk.ts', 'server/src/coord/egressThrottle.ts', 'server/src/coord/researchRetention.ts',
+  // PR 4 (the fetcher): the hop decider and the fetch ports. Pure, no log, no egress (`FETCH_EGRESS` below holds the rest).
+  'server/src/coord/researchFetchHop.ts', 'server/src/coord/researchPorts.ts',
 ];
 /** The classifier's research half: its home, and the research modules that may call it. */
 const CLASSIFIER_HOME = 'server/src/coord/decisionModel.ts';
@@ -31,7 +33,18 @@ const CLASSIFIER_FNS = ['addressClassOf', 'isGlobalUnicast', 'addressKeyOf'];
 export const RESEARCH_CALLERS: readonly string[] = [
   'server/src/coord/overlordResearchRoutes.ts', 'server/src/coord/researchFacts.ts', 'server/src/operatorModel/researchStore.ts',
   'server/src/operatorModel/store.ts', 'server/src/responses/lane.ts',
+  // PR 4 (the fetcher): the lane's one egress, `FETCH_EGRESS` below. Built, not composed: PR 5's fetch door composes it (D-9479).
+  'server/src/coord/researchFetcher.ts', 'server/src/coord/researchResolver.ts', 'server/src/coord/researchFetchChild.ts',
 ];
+/** The research lane's one egress (PR 4): the fetcher adapter, its resolver and its child. Each may reach the network; nothing in
+ *  `server/src` outside this set imports one of them, but an importer `FETCH_EGRESS_IMPORTERS` names for it. */
+const FETCH_EGRESS: readonly string[] = [
+  'server/src/coord/researchFetcher.ts', 'server/src/coord/researchResolver.ts', 'server/src/coord/researchFetchChild.ts',
+];
+const FETCH_EGRESS_IMPORTERS: Readonly<Record<string, readonly string[]>> = {};
+/** The child's whole import list: four Node modules, nothing under `server/src` or `shared/` (it runs from its source too). */
+const CHILD_FILE = 'server/src/coord/researchFetchChild.ts';
+const CHILD_IMPORTS = ['node:crypto', 'node:http', 'node:https', 'node:zlib'];
 /** The ask door's file (PR 3): in shadow it reaches nothing outside the server, which its imports and calls show. */
 const ASK_DOOR = 'server/src/coord/overlordResearchRoutes.ts';
 /** Network/process modules and named outbound adapters, not the pure address rule or a type-only edge. */
@@ -188,6 +201,54 @@ describe('the research lane\'s callers (W2r PR 2: nothing is reachable at merge,
   ];
   it.each(CONTROLS)('CONTROL: %s', (_name, file, src, callers, red) => {
     const problems = problemsOf(file, parseSource(src), callers);
+    if (red === null) expect(problems).toEqual([]);
+    else expect(problems.some((p) => red.test(p)), problems.join('\n')).toBe(true);
+  });
+});
+
+/** An import of a fetch egress file from outside the set, not named for it. */
+function egressImportsOf(file: string, parsed: Pick<ParsedFile, 'imports'>): string[] {
+  if (FETCH_EGRESS.includes(file)) return [];
+  return parsed.imports.flatMap((edge) => {
+    const target = resolve(file, edge.specifier);
+    return target !== null && FETCH_EGRESS.includes(target) && !(FETCH_EGRESS_IMPORTERS[target] ?? []).includes(file)
+      ? [`${file} imports ${target}, the research lane's egress`] : [];
+  });
+}
+
+describe('the fetcher is the research lane\'s one egress (W2r PR 4)', () => {
+  const parsedOf = (file: string): ParsedFile => {
+    const f = ALL.find((x) => rel(x) === file);
+    expect(f, file).toBeDefined();
+    return parsedFile(f!);
+  };
+
+  it('no file in server/src outside the egress imports one of its files', () => {
+    expect(SERVER_SRC.flatMap((f) => egressImportsOf(rel(f), parsedFile(f)))).toEqual([]);
+  });
+
+  // Imports only: the call census matches by name, and a pure module's `URLSearchParams#get` or `RegExp#exec` is no egress.
+  it('the research modules import no network or process module and no outbound adapter', () => {
+    expect(RESEARCH_MODULES.flatMap((file) => parsedOf(file).imports.filter((e) => runtimeEdge(e) && EGRESS_IMPORT.test(e.specifier))
+      .map((e) => `${file} imports ${e.specifier}`))).toEqual([]);
+  });
+
+  it('the child imports four Node modules and nothing else', () => {
+    expect(parsedOf(CHILD_FILE).imports.map((e) => e.specifier).sort()).toEqual(CHILD_IMPORTS);
+  });
+
+  it('the egress files exist, and none writes a log line', () => {
+    for (const file of FETCH_EGRESS) {
+      expect(parsedOf(file).calls.filter((c) => /^console\./u.test(c.callee)).map((c) => c.callee), file).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['a door importing the fetcher', 'server/src/coord/overlordRoutes.ts', "import { researchFetcher } from './researchFetcher.js';", /researchFetcher\.ts, the research lane's egress/],
+    ['the ask door importing the resolver', ASK_DOOR, "import { systemResolver } from './researchResolver.js';", /researchResolver\.ts, the research lane's egress/],
+    ['the fetcher importing its child holds', 'server/src/coord/researchFetcher.ts', "import { FETCH_CHILD_FLAG } from './researchFetchChild.js';", null],
+  ] as const)('CONTROL: %s', (_name, file, src, red) => {
+    const problems = egressImportsOf(file, parseSource(src));
     if (red === null) expect(problems).toEqual([]);
     else expect(problems.some((p) => red.test(p)), problems.join('\n')).toBe(true);
   });
