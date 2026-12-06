@@ -38,10 +38,23 @@ const readCalled = (uses: string): string | null => {
 const RECEIVE = 'bash deploy/release-main.sh receive --in "$RUNNER_TEMP/release-in" --tag "$CCRC_BUILD_TAG" --digest "$CCRC_BUILD_DIGEST" --out release-out';
 const VERIFY = 'bash deploy/release-artifact.sh verify --tag "$GITHUB_REF_NAME" --digest "$CCRC_BUILD_DIGEST" --in "$RUNNER_TEMP/release-in" --out release-out';
 const PUBLISH_USES = ['actions/checkout', 'actions/download-artifact', 'actions/attest-build-provenance'];
-/** release.yml's three moved step bodies (D-3127, D-5548), byte for byte. */
+/** The bundle arm's two repository-script lines (effortless install, wave 4),
+ *  byte for byte: both read only file names and digests, never the inside of a
+ *  bundle. release-main.yml takes the tag from the build's verified output,
+ *  release.yml from the run's own ref. */
+const VERIFY_BUNDLES_MAIN = 'bash deploy/release-artifact.sh verify --bundles --tag "$CCRC_BUILD_TAG" --in "$RUNNER_TEMP/bundles-in" --out release-out';
+const COMPOSE_MAIN = 'bash deploy/release-artifact.sh compose --tag "$CCRC_BUILD_TAG" --dir release-out';
+const VERIFY_BUNDLES = 'bash deploy/release-artifact.sh verify --bundles --tag "$GITHUB_REF_NAME" --in "$RUNNER_TEMP/bundles-in" --out release-out';
+const COMPOSE = 'bash deploy/release-artifact.sh compose --tag "$GITHUB_REF_NAME" --dir release-out';
+/** release.yml's three moved step bodies (D-3127, D-5548), byte for byte; the
+ *  naming step now also names the second attest's bundle for each asset. */
 const NAME_BUNDLE = [
   '[ -f "release-out/ccrc-$GITHUB_REF_NAME.tar.gz" ] || { echo "release.yml: the build named its artifact after another release tag at HEAD (this commit carries more than one); refusing to publish $GITHUB_REF_NAME — delete the extra tag, or cut the minor on a commit release-main did not auto-tag" >&2; exit 1; }',
   'cp -- "$CCRC_BUNDLE_PATH" "release-out/ccrc-$GITHUB_REF_NAME.tar.gz.sigstore.json"',
+  'for asset in "ccrc-$GITHUB_REF_NAME-darwin-arm64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-amd64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-arm64.tar.gz" install.sh; do',
+  '  [ -f "release-out/$asset" ] || { echo "release.yml: $asset is not in release-out; refusing to publish $GITHUB_REF_NAME" >&2; exit 1; }',
+  '  cp -- "$CCRC_ASSETS_BUNDLE_PATH" "release-out/$asset.sigstore.json"',
+  'done',
 ].join('\n');
 const WRITE_NOTES = 'node deploy/release-notes.mjs --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-notes.txt" || { echo "::warning::release.yml: could not write the release notes for $GITHUB_REF_NAME; publishing with an empty body"; : > "$RUNNER_TEMP/release-notes.txt"; }';
 const GH_PUBLISH = 'gh release create "$GITHUB_REF_NAME" release-out/* --verify-tag --prerelease --notes-file "$RUNNER_TEMP/release-notes.txt"';
@@ -51,11 +64,15 @@ const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> 
   'release-main.yml': {
     publish: {
       uses: PUBLISH_USES,
-      runs: [RECEIVE, 'bash deploy/release-main.sh publish --out release-out'],
-      needsIn: ['with.name', 'env.CCRC_BUILD_TAG', 'env.CCRC_BUILD_DIGEST'],
+      runs: [RECEIVE, VERIFY_BUNDLES_MAIN, COMPOSE_MAIN, 'bash deploy/release-main.sh publish --out release-out'],
+      // with.subject-path: the attest subjects name the tag, which receive
+      // re-derived and proved equal to the build's before either attest runs.
+      needsIn: ['with.name', 'with.subject-path', 'env.CCRC_BUILD_TAG', 'env.CCRC_BUILD_DIGEST'],
       env: {
         [RECEIVE]: ['CCRC_BUILD_TAG', 'CCRC_BUILD_DIGEST'],
-        'bash deploy/release-main.sh publish --out release-out': ['GH_TOKEN', 'CCRC_BUNDLE_PATH'],
+        [VERIFY_BUNDLES_MAIN]: ['CCRC_BUILD_TAG'],
+        [COMPOSE_MAIN]: ['CCRC_BUILD_TAG'],
+        'bash deploy/release-main.sh publish --out release-out': ['GH_TOKEN', 'CCRC_BUNDLE_PATH', 'CCRC_ASSETS_BUNDLE_PATH'],
       },
       if: {},
     },
@@ -65,9 +82,12 @@ const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> 
       uses: PUBLISH_USES,
       // "Name the provenance bundle" (D-3127), "Write the release notes"
       // (D-5548) and "Publish the GitHub Release", moved unchanged.
-      runs: [VERIFY, NAME_BUNDLE, WRITE_NOTES, GH_PUBLISH],
+      runs: [VERIFY, VERIFY_BUNDLES, COMPOSE, NAME_BUNDLE, WRITE_NOTES, GH_PUBLISH],
       needsIn: ['env.CCRC_BUILD_DIGEST'],
-      env: { [VERIFY]: ['CCRC_BUILD_DIGEST'], [NAME_BUNDLE]: ['CCRC_BUNDLE_PATH'], [WRITE_NOTES]: [], [GH_PUBLISH]: ['GH_TOKEN'] },
+      env: {
+        [VERIFY]: ['CCRC_BUILD_DIGEST'], [VERIFY_BUNDLES]: [], [COMPOSE]: [],
+        [NAME_BUNDLE]: ['CCRC_BUNDLE_PATH', 'CCRC_ASSETS_BUNDLE_PATH'], [WRITE_NOTES]: [], [GH_PUBLISH]: ['GH_TOKEN'],
+      },
       if: {},
     },
   },
@@ -84,6 +104,56 @@ const ALLOW: Readonly<Record<string, Readonly<Record<string, WriteAllowance>>>> 
 };
 const FILES = Object.keys(ALLOW);
 
+/** What the shared checker says of the bundle arm, exactly, because it has no
+ *  row for it yet (workflowJobs.ts is a shared file; extending it is its own
+ *  change): the bundle job's matrix runner and strategy, and the second
+ *  download's `pattern`, `merge-multiple` and `bundles-in`. Nothing else may
+ *  appear: a `github-token` on that download, a ref on a checkout or a second
+ *  strategy key is a new finding and so a red. */
+const BUNDLE_ARM_FINDINGS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(['release-main.yml', 'release.yml'].map((f) => [f, [
+  'job bundle runs on ${{ matrix.runner }}, not ubuntu-24.04',
+  'job bundle runs the install or the build and carries the job key strategy',
+  'job publish gives actions/download-artifact the with: key pattern, outside its set',
+  'job publish gives actions/download-artifact the with: key merge-multiple, outside its set',
+  'job publish gives actions/download-artifact no with: key name, which its set requires',
+  "job publish downloads the build's artifact into ${{ runner.temp }}/bundles-in, not exactly ${{ runner.temp }}/release-in",
+]]));
+
+/** Tools that open an archive, and tools that read bytes: neither may run in
+ *  the publish job against a bundle. Its scripts see file names and digests
+ *  only; the bundles are opaque there (design §3). */
+const OPENERS = /(?<![\w./-])(tar|bsdtar|gtar|gzip|gunzip|zcat|unzip|7z|xz|unxz|cpio)(?![\w-])/;
+const READERS = /(?<![\w./-])(cat|head|tail|less|more|strings|xxd|od|hexdump|file|grep|zgrep|sed|awk)(?![\w-])[^\n]*(ccrc-|bundles-in)/;
+
+/** The bundle arm's own boundary, over the parsed YAML: the bundle job is a
+ *  read-only build job that signs, publishes and reads nothing; publish
+ *  installs nothing and never opens a bundle. */
+function bundleArmFindings(src: string): string[] {
+  const out: string[] = [];
+  const jobs = workflowJobs(src);
+  const bundle = jobs.find((j) => j.id === 'bundle');
+  const publish = jobs.find((j) => j.id === 'publish');
+  if (bundle === undefined || publish === undefined) return ['the bundle job or the publish job is missing'];
+  const perms = bundle.permissions;
+  if (JSON.stringify(perms) !== JSON.stringify({ contents: 'read' })) out.push(`the bundle job holds more than contents: read: ${JSON.stringify(perms)}`);
+  bundle.steps.forEach((s, i) => {
+    const name = s.uses === null ? '' : s.uses.replace(/@.*$/, '').toLowerCase();
+    if (name === 'actions/checkout' && s.with['persist-credentials'] !== false) out.push(`the bundle checkout keeps its credential (step ${i + 1})`);
+    if (name === 'actions/attest-build-provenance' || name === 'actions/download-artifact') out.push(`the bundle job uses ${name} (step ${i + 1})`);
+    if (s.run !== null && /(?<![\w./-])gh(?![\w-])/.test(s.run)) out.push(`the bundle job runs gh (step ${i + 1})`);
+  });
+  if (/secrets|github\.token|GH_TOKEN|id-token|attestations/i.test(JSON.stringify(bundle.raw))) out.push('the bundle job reads a secret or a token, or names a signing permission');
+  publish.steps.forEach((s, i) => {
+    const name = s.uses === null ? '' : s.uses.replace(/@.*$/, '').toLowerCase();
+    if (s.uses !== null && !PUBLISH_USES.includes(name)) out.push(`publish uses ${name} (step ${i + 1})`);
+    const run = s.run ?? '';
+    if (/(?<![\w./-])(npm|npx|pnpm|yarn)(?![\w-])/.test(run)) out.push(`publish runs an installer (step ${i + 1})`);
+    if (OPENERS.test(run)) out.push(`publish opens a bundle (step ${i + 1})`);
+    if (READERS.test(run)) out.push(`publish reads inside a bundle (step ${i + 1})`);
+  });
+  return out;
+}
+
 const REFERENCE_PHRASES = [
   'which no earlier step of this job declares', 'which is not in its needs', 'does not declare',
   'which this guard cannot read', 'which this guard cannot resolve',
@@ -98,13 +168,19 @@ const usesIn = (j: WorkflowJob): string[] => j.steps.flatMap((s) => (s.uses === 
 
 describe('the release workflows hold the job boundary (D-6647, D-6648, D-6655)', () => {
   it.each(FILES)('W26-G1: %s holds it', (name) => {
-    expect(boundaryFindings(read(name), ALLOW[name]!, readCalled)).toEqual([]);
+    const findings = boundaryFindings(read(name), ALLOW[name]!, readCalled);
+    // The two release workflows carry the bundle arm, whose shape the shared
+    // checker (workflowJobs.ts) does not yet know: a matrix runner and
+    // `strategy` on the bundle job, and the bundles' download keyed by
+    // `pattern` into a directory of its own. Those are named here, exactly: any
+    // other finding, one fewer, or a repeat, is a red.
+    expect([...findings].sort()).toEqual([...(BUNDLE_ARM_FINDINGS[name] ?? [])].sort());
   });
 
-  it.each(['release-main.yml', 'release.yml'])('W26-G2: %s: build is the only build job and publish the only write job', (name) => {
+  it.each(['release-main.yml', 'release.yml'])('W26-G2: %s: build and bundle are the only build jobs and publish the only write job', (name) => {
     const jobs = workflowJobs(read(name));
-    expect(jobs.length).toBeGreaterThanOrEqual(2);
-    expect(jobs.filter(isBuildJob).map((j) => j.id)).toEqual(['build']);
+    expect(jobs.length).toBeGreaterThanOrEqual(3);
+    expect(jobs.filter(isBuildJob).map((j) => j.id)).toEqual(['build', 'bundle']);
     expect(jobs.filter(isWriteJob).map((j) => j.id)).toEqual(['publish']);
   });
 
@@ -121,17 +197,85 @@ describe('the release workflows hold the job boundary (D-6647, D-6648, D-6655)',
     expect(jobReferences(job(wf.jobs, 'promote')).some((r) => r.kind === 'needs' && r.id === 'full' && r.output === 'verdict')).toBe(true);
   });
 
-  it.each(['release-main.yml', 'release.yml'])('W26-G3: %s is exactly build then publish, and only publish downloads and attests', (name) => {
+  it.each(['release-main.yml', 'release.yml'])('W26-G3: %s is exactly build, bundle, then publish, and only publish downloads and attests', (name) => {
     const jobs = workflowJobs(read(name));
-    expect(jobs.map((j) => j.id)).toEqual(['build', 'publish']);
-    const [build, publish] = jobs as [WorkflowJob, WorkflowJob];
-    expect(publish.needs).toEqual(['build']);
+    expect(jobs.map((j) => j.id)).toEqual(['build', 'bundle', 'publish']);
+    const [build, bundle, publish] = jobs as [WorkflowJob, WorkflowJob, WorkflowJob];
+    expect(publish.needs).toEqual(['build', 'bundle']);
+    expect(bundle.needs).toEqual(['build']);
     expect(usesIn(publish)).toContain('actions/attest-build-provenance');
     expect(usesIn(publish)).toContain('actions/download-artifact');
-    expect(usesIn(build)).not.toContain('actions/attest-build-provenance');
-    expect(usesIn(build)).not.toContain('actions/download-artifact');
-    expect(usesIn(build)).toContain('actions/upload-artifact');
+    for (const j of [build, bundle]) {
+      expect(usesIn(j)).not.toContain('actions/attest-build-provenance');
+      expect(usesIn(j)).not.toContain('actions/download-artifact');
+      expect(usesIn(j)).toContain('actions/upload-artifact');
+    }
     expect(usesIn(publish)).not.toContain('actions/upload-artifact');
+  });
+
+  // The bundle arm (effortless install, wave 4): the bundle job runs the
+  // builder and the bundles' own install on three runners, so it is held like
+  // the build job and a little tighter; the publish job still installs nothing
+  // and never opens what the bundle jobs built.
+  it.each(['release-main.yml', 'release.yml'])('W4-J1: %s: the bundle arm holds the boundary', (name) => {
+    expect(bundleArmFindings(read(name))).toEqual([]);
+  });
+
+  it.each(['release-main.yml', 'release.yml'])('W4-J2: %s: the bundle job holds contents: read only, in the parsed permissions and in the text', (name) => {
+    const src = read(name);
+    const bundle = job(workflowJobs(src), 'bundle');
+    expect(bundle.permissions).toEqual({ contents: 'read' });
+    expect(bundle.steps.filter((s) => s.uses !== null && s.uses.startsWith('actions/checkout')).map((s) => s.with)).toEqual([{ 'fetch-depth': 0, 'persist-credentials': false }]);
+    expect(usesIn(bundle).sort()).toEqual(['actions/checkout', 'actions/setup-node', 'actions/upload-artifact']);
+    expect(bundle.steps.flatMap((s) => (s.run === null ? [] : [s.run]))
+      .filter((r) => /(?<![\w./-])gh(?![\w-])/.test(r))).toEqual([]);
+  });
+
+  it.each(['release-main.yml', 'release.yml'])('W4-J3: %s: publish installs nothing and never opens a bundle', (name) => {
+    const publish = job(workflowJobs(read(name)), 'publish');
+    expect(usesIn(publish)).not.toContain('actions/setup-node');
+    expect(usesIn(publish)).not.toContain('actions/cache');
+    for (const s of publish.steps) {
+      const run = s.run ?? '';
+      expect(run, 'an installer in publish').not.toMatch(/(?<![\w./-])(npm|npx|pnpm|yarn)(?![\w-])/);
+      expect(run, 'an extractor in publish').not.toMatch(OPENERS);
+      expect(run, 'a reader of a bundle in publish').not.toMatch(READERS);
+    }
+  });
+
+  // The same two guards, each proved to bite on the landed files with one
+  // change (workflow-yaml-parses.test.ts's pattern): the mutation rows.
+  const BUNDLE_MUTATIONS: Array<[string, string, string, string, string]> = [
+    // [name, job, from (first after the job's header), to, phrase]
+    ['the bundle job gains id-token: write', 'bundle', '      contents: read\n', '      contents: read\n      id-token: write\n', 'bundle job holds more than contents: read'],
+    ['the bundle job gains contents: write', 'bundle', '      contents: read\n', '      contents: write\n', 'bundle job holds more than contents: read'],
+    ['the bundle job gains attestations: write', 'bundle', '      contents: read\n', '      contents: read\n      attestations: write\n', 'bundle job holds more than contents: read'],
+    ['the bundle checkout persists its credential', 'bundle', '          persist-credentials: false\n', '          persist-credentials: true\n', 'bundle checkout keeps its credential'],
+    ['the bundle job attests', 'bundle', '    steps:\n', '    steps:\n      - uses: actions/attest-build-provenance@v4\n', 'bundle job uses actions/attest-build-provenance'],
+    ['the bundle job runs gh', 'bundle', '    steps:\n', '    steps:\n      - run: gh release view x\n', 'bundle job runs gh'],
+    ['the bundle job reads a secret', 'bundle', '    steps:\n', "    steps:\n      - run: echo ${{ secrets.X }}\n", 'bundle job reads a secret'],
+    ['publish sets up node', 'publish', '    steps:\n', '    steps:\n      - uses: actions/setup-node@v7\n', 'publish uses actions/setup-node'],
+    ['publish installs with npm', 'publish', '    steps:\n', '    steps:\n      - run: npm ci --prefix server\n', 'publish runs an installer'],
+    ['publish extracts a bundle', 'publish', '    steps:\n', '    steps:\n      - run: tar -xzf "$RUNNER_TEMP/bundles-in/ccrc-v1-linux-amd64.tar.gz"\n', 'publish opens a bundle'],
+    ['publish extracts with a spaced flag', 'publish', '    steps:\n', '    steps:\n      - run: tar x -f "$RUNNER_TEMP/bundles-in/b.tar.gz"\n', 'publish opens a bundle'],
+    ['publish gunzips a bundle', 'publish', '    steps:\n', '    steps:\n      - run: gzip -dc "$RUNNER_TEMP/bundles-in/b.tar.gz"\n', 'publish opens a bundle'],
+    ['publish unzips an asset', 'publish', '    steps:\n', '    steps:\n      - run: unzip "$RUNNER_TEMP/bundles-in/b.zip"\n', 'publish opens a bundle'],
+    ['publish lists inside a bundle', 'publish', '    steps:\n', '    steps:\n      - run: tar -tzf "$RUNNER_TEMP/bundles-in/b.tar.gz"\n', 'publish opens a bundle'],
+    ['publish reads a bundle', 'publish', '    steps:\n', '    steps:\n      - run: cat "$RUNNER_TEMP/bundles-in/ccrc-v1-linux-amd64.tar.gz"\n', 'publish reads inside a bundle'],
+  ];
+
+  it.each(BUNDLE_MUTATIONS)('W4-J4: %s: refused', (_n, jobId, from, to, phrase) => {
+    for (const file of ['release-main.yml', 'release.yml']) {
+      const src = read(file);
+      const head = src.indexOf(`\n  ${jobId}:\n`);
+      expect(head, `${file}: job ${jobId} is there`).toBeGreaterThan(-1);
+      const at = src.indexOf(from, head);
+      expect(at, `${file}: the anchor is after job ${jobId}`).toBeGreaterThan(-1);
+      const mutated = src.slice(0, at) + to + src.slice(at + from.length);
+      expect(mutated).not.toBe(src);
+      const findings = bundleArmFindings(mutated);
+      expect(findings.some((f) => f.includes(phrase)), `${file}: no finding contains "${phrase}": ${JSON.stringify(findings)}`).toBe(true);
+    }
   });
 
   it.each(FILES)('W26-G5: %s: every steps and needs reference resolves', (name) => {
@@ -428,13 +572,14 @@ describe('W26-G4: the guard sees each planted breach', () => {
 
   // D-6729 (F17): the review's two plants, in the landed files themselves.
   it.each([
-    ['release.yml', '      - name: Name the provenance bundle\n', 5],
-    ['release-main.yml', '      - name: Push the tag and publish the prerelease\n', 5],
+    ['release.yml', '      - name: Name the provenance bundles\n', 9],
+    ['release-main.yml', '      - name: Push the tag and publish the prerelease\n', 9],
   ] as const)('%s: if: always() on a publish step is refused', (file, at, n) => {
     const src = read(file);
     expect(src.split(at).length - 1, `${file}: the anchor is there once`).toBe(1);
     const findings = boundaryFindings(src.replace(at, `${at}        if: always()\n`), ALLOW[file]!, readCalled);
-    expect(findings).toEqual([`job publish holds a write permission and step ${n} carries if: always(), which its allowance does not permit`]);
+    // Beside the bundle arm's standing, named findings (W26-G1), and nothing else.
+    expect(findings.filter((f) => !BUNDLE_ARM_FINDINGS[file]!.includes(f))).toEqual([`job publish holds a write permission and step ${n} carries if: always(), which its allowance does not permit`]);
   });
 });
 

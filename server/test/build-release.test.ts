@@ -358,7 +358,13 @@ describe('build-release.sh: the tagged run — the matched set, checksummed', ()
   // to admit that, and has to stay within two orders of magnitude of it, or
   // it stops being a bound. A builder that gained a second line, a `>>`, or a
   // longer name reds this instead of a release host's next SHA256SUMS.
-  it('SHA256SUMS is one sha256sum line, at most 91 bytes for any tag, and inside the size bound ccrc update ships (F4a)', () => {
+  //
+  // Since the bundles (effortless install, wave 4) the PUBLISHED SHA256SUMS has
+  // five lines: `compose` keeps this builder's line 1 byte for byte and adds
+  // the three bundles and install.sh below it. So the 91-byte pin is on LINE 1
+  // (what the builder writes, and what release-main.sh's judge reads), and the
+  // size bound must admit the whole composed file at the worst-case tag.
+  it('SHA256SUMS line 1 is one sha256sum line, at most 91 bytes for any tag, and the bound ccrc update ships admits the five composed lines (F4a)', () => {
     const script = readFileSync(SCRIPT, 'utf8');
     expect(script.match(/>>?\s*SHA256SUMS/g), 'the builder must write SHA256SUMS exactly once, by a single `>`').toEqual(['> SHA256SUMS']);
     const home = mkTmp('build-release-sums-shape-');
@@ -366,13 +372,19 @@ describe('build-release.sh: the tagged run — the matched set, checksummed', ()
     const out = join(home, 'out');
     expect(runRelease(root, home, ['--out', out]).code).toBe(0);
     const sums = readFileSync(join(out, 'SHA256SUMS'), 'utf8');
-    expect(sums).toMatch(/^[0-9a-f]{64} {2}ccrc-v999\.999\.999\.tar\.gz\n$/);
-    expect(Buffer.byteLength(sums), 'the worst-case tag: 64 + 2 + 24 + 1').toBe(91);
+    const line1 = `${sums.split('\n')[0]!}\n`;
+    expect(line1).toMatch(/^[0-9a-f]{64} {2}ccrc-v999\.999\.999\.tar\.gz\n$/);
+    expect(Buffer.byteLength(line1), 'the worst-case tag, line 1: 64 + 2 + 24 + 1').toBe(91);
+    // compose's four added lines, at the worst-case tag: three bundle names
+    // (the longest platform suffix is 12 bytes, `-linux-amd64`) and install.sh.
+    const bundleLine = 64 + 2 + 'ccrc-v999.999.999-linux-amd64.tar.gz'.length + 1;
+    const composed = Buffer.byteLength(line1) + 3 * bundleLine + (64 + 2 + 'install.sh'.length + 1);
     const shipped = /^: "\$\{CCRC_RELEASE_SUMS_MAX_FILESIZE:=(\d+)\}"$/m.exec(readFileSync(join(REPO, 'ccd', 'ccrc'), 'utf8'));
     expect(shipped, 'ccd/ccrc has no CCRC_RELEASE_SUMS_MAX_FILESIZE default').not.toBeNull();
     const bound = Number(shipped![1]);
-    expect(bound, 'the default refuses a real SHA256SUMS').toBeGreaterThanOrEqual(91);
-    expect(bound, 'the default is no bound at all against a ~100-byte file').toBeLessThanOrEqual(91 * 100);
+    expect(composed, 'the five composed lines at the worst-case tag').toBe(477);
+    expect(bound, 'the default refuses a real composed SHA256SUMS').toBeGreaterThanOrEqual(composed);
+    expect(bound, 'the default is no bound at all against a ~500-byte file').toBeLessThanOrEqual(composed * 100);
   });
 
   it('the MANIFEST names every file in the tarball, with digests that verify', () => {
@@ -665,9 +677,14 @@ describe('build-release.sh: install-time hooks ship with their scripts (D-3105)'
  *  the release itself needs it. `id-token` was FORBIDDEN by the stage-4 pin
  *  (a key nobody asked for); it is now the signing identity, asked for in
  *  the diff. Nothing else. */
-function expectAttestingWorkflow(src: string, name: string): void {
-  expect(src, `${name}: the attest step, pinned by tag, subject = the tarball glob`)
-    .toMatch(/^      - uses: actions\/attest-build-provenance@v4\n        id: attest\n(?:        if: .*\n)?        with:\n          subject-path: release-out\/ccrc-\*\.tar\.gz$/m);
+function expectAttestingWorkflow(src: string, name: string, tagExpr: string): void {
+  // Since the bundles the subject is the tarball's EXACT name, never a glob:
+  // release-out now holds four tarballs, and the first attest must sign the
+  // platform-free one alone (the second signs the three bundles and install.sh).
+  const subject = `release-out/ccrc-${tagExpr}.tar.gz`;
+  expect(src, `${name}: the attest step, pinned by tag, subject = the tarball by exact name`)
+    .toContain(`      - uses: actions/attest-build-provenance@v4\n        id: attest\n        with:\n          subject-path: ${subject}\n`);
+  expect(src, `${name}: no attest subject is a glob`).not.toMatch(/subject-path:[^\n]*\*/);
   expect(src, `${name}: exactly the documented permission set`)
     .toMatch(/^    permissions:\n      contents: write\n      id-token: write\n      attestations: write(?!\n      [a-z-]+:)$/m);
   expect(src, `${name}: no other permission`).not.toMatch(/(packages|pull-requests|actions|deployments|issues):/);
@@ -730,10 +747,15 @@ const BUILD_JOB_KEYS = ['outputs', 'permissions', 'runs-on', 'steps', 'timeout-m
  *  the checkout at `@v7`, the download at `@v8`, the attest at `@v4`. A
  *  version pin is a deliberate edit, so a future bump reds it again (D-6739:
  *  the pins name the majors #364 moved to). */
-const PUBLISH_USES_PINNED = ['actions/checkout@v7', 'actions/download-artifact@v8', 'actions/attest-build-provenance@v4'];
+const PUBLISH_USES_PINNED = [
+  'actions/checkout@v7',
+  'actions/download-artifact@v8', 'actions/download-artifact@v8',
+  'actions/attest-build-provenance@v4', 'actions/attest-build-provenance@v4',
+];
 /** The two values the publish steps are handed (D-6729). */
 const GH_TOKEN_VALUE = '${{ github.token }}';
 const BUNDLE_PATH_VALUE = '${{ steps.attest.outputs.bundle-path }}';
+const ASSETS_BUNDLE_PATH_VALUE = '${{ steps.attest-assets.outputs.bundle-path }}';
 
 function splitRows(file: string, shape: SplitShape): void {
   const src = (): string => readFileSync(join(REPO, '.github', 'workflows', file), 'utf8');
@@ -765,10 +787,13 @@ function splitRows(file: string, shape: SplitShape): void {
       'retention-days': 7,
       'compression-level': 0,
     });
-    expect(onlyStep(stepUsing(jobNamed(js, 'publish'), 'actions/download-artifact'), 'download').with).toEqual({
-      name: shape.downloadName,
-      path: '${{ runner.temp }}/release-in',
-    });
+    // Two downloads in publish since the bundles: the tarball's hand-over
+    // first, then every bundle leg's artifact into a directory of its own.
+    const downloads = stepUsing(jobNamed(js, 'publish'), 'actions/download-artifact');
+    expect(downloads.map((d) => d.with)).toEqual([
+      { name: shape.downloadName, path: '${{ runner.temp }}/release-in' },
+      { pattern: 'bundle-*', 'merge-multiple': true, path: '${{ runner.temp }}/bundles-in' },
+    ]);
   });
 
   it(`W26-Y4: ${file}: the check and the record step are exactly their shapes, and record is the build job's one step with that id`, () => {
@@ -799,7 +824,7 @@ function splitRows(file: string, shape: SplitShape): void {
 
   // D-6729 (F13): each publish action at its version, read from the parsed
   // step, so a SHA, a minor pin or a moved major is a red here.
-  it(`W26-Y8: ${file}: the publish job uses exactly checkout@v7, download-artifact@v8 and attest-build-provenance@v4, in that order`, () => {
+  it(`W26-Y8: ${file}: the publish job uses exactly checkout@v7, download-artifact@v8 twice and attest-build-provenance@v4 twice, in that order`, () => {
     expect(jobNamed(jobs(), 'publish').steps.flatMap((s) => (s.uses === null ? [] : [s.uses]))).toEqual(PUBLISH_USES_PINNED);
   });
 
@@ -808,6 +833,171 @@ function splitRows(file: string, shape: SplitShape): void {
   it(`W26-Y9: ${file}: every publish step's env:, values included, is exactly its own`, () => {
     const publish = jobNamed(jobs(), 'publish');
     expect(Object.fromEntries(publish.steps.filter((s) => s.keys.includes('env')).map((s) => [s.name, s.env]))).toEqual(shape.publishEnv);
+  });
+}
+
+// ── the bundle job and the publish job's bundle arm (effortless install, wave 4, design §6) ──
+/** The three bundle legs, in the design's order: Go names, and the runner each
+ *  is built on (a bundle is built on the platform it runs on: node-pty is a
+ *  native module). */
+const BUNDLE_MATRIX = [
+  { platform: 'linux-amd64', runner: 'ubuntu-24.04' },
+  { platform: 'linux-arm64', runner: 'ubuntu-24.04-arm' },
+  { platform: 'darwin-arm64', runner: 'macos-latest' },
+];
+const BUNDLE_CACHE_LOCKS = 'server/package-lock.json\nagent/package-lock.json\npwa/package-lock.json\nui/package-lock.json\n';
+
+interface BundleShape {
+  /** The tag in a bundle-job or publish-job run line, as the shell reads it. */
+  tagShell: string;
+  /** The tag as an expression, where a `with:` carries it. */
+  tagExpr: string;
+  /** The bundle job's job-level `if:` (null: none). */
+  jobIf: string | null;
+  /** The bundle job's job-level env, whole. */
+  jobEnv: Record<string, string>;
+  /** The step that tags the checkout locally (release-main only; null: none). */
+  tagStep: { name: string; run: string } | null;
+  /** The tag as the publish job's bundle steps read it, and the env those two
+   *  steps carry (null: none, the tag is the run's own ref). */
+  publishTag: string;
+  publishTagStepEnv: Record<string, string> | null;
+}
+
+function bundleRows(file: string, shape: BundleShape): void {
+  const src = (): string => readFileSync(join(REPO, '.github', 'workflows', file), 'utf8');
+  const jobs = (): WorkflowJob[] => workflowJobs(src());
+  const bundleName = `ccrc-${shape.tagExpr}-\${{ matrix.platform }}`;
+  const rawJobs = (): Record<string, Record<string, unknown>> => (parse(src()) as { jobs: Record<string, Record<string, unknown>> }).jobs;
+  const VERIFY_BUNDLES = `bash deploy/release-artifact.sh verify --bundles --tag "${shape.publishTag}" --in "$RUNNER_TEMP/bundles-in" --out release-out`;
+  const COMPOSE = `bash deploy/release-artifact.sh compose --tag "${shape.publishTag}" --dir release-out`;
+  const stepWhere = (j: WorkflowJob, f: (s: WorkflowStep) => boolean, what: string): number => {
+    const at = j.steps.findIndex(f);
+    expect(at, `${file}: ${j.id} has the ${what} step`).toBeGreaterThan(-1);
+    return at;
+  };
+
+  it(`W4-B1: ${file}: jobs are build, bundle, publish; bundle needs build and carries the release decision exactly`, () => {
+    expect(jobs().map((j) => j.id)).toEqual(['build', 'bundle', 'publish']);
+    const bundle = jobNamed(jobs(), 'bundle');
+    expect(bundle.needs).toEqual(['build']);
+    expect(bundle.if).toBe(shape.jobIf);
+    expect(bundle.keys.includes('if')).toBe(shape.jobIf !== null);
+    expect(jobNamed(jobs(), 'publish').needs).toEqual(['build', 'bundle']);
+  });
+
+  it(`W4-B2: ${file}: the bundle matrix is exactly the three platform/runner pairs, fail-fast, on its own runner`, () => {
+    const raw = rawJobs().bundle!;
+    expect(raw.strategy).toEqual({ 'fail-fast': true, matrix: { include: BUNDLE_MATRIX } });
+    expect(raw['runs-on']).toBe('${{ matrix.runner }}');
+    expect(raw['timeout-minutes']).toBe(30);
+    expect([...Object.keys(raw)].sort()).toEqual([
+      'env', 'if', 'needs', 'permissions', 'runs-on', 'steps', 'strategy', 'timeout-minutes',
+    ].filter((k) => k !== 'if' || shape.jobIf !== null));
+    expect(jobNamed(jobs(), 'bundle').permissions).toEqual({ contents: 'read' });
+    expect(jobNamed(jobs(), 'bundle').env).toEqual(shape.jobEnv);
+  });
+
+  it(`W4-B3: ${file}: the bundle job's steps run in one order, each exactly its shape, and the smoke runs before the upload`, () => {
+    const b = jobNamed(jobs(), 'bundle');
+    const steps = b.steps;
+    const platformFile = `release-out/ccrc-${shape.tagShell}-$CCRC_PLATFORM`;
+    const build = `bash deploy/build-release.sh --bundle "$CCRC_PLATFORM" --out release-out`;
+    const record = `bash deploy/release-artifact.sh record --tag "${shape.tagShell}" --dir release-out --platform "$CCRC_PLATFORM"`;
+    const smoke = `bash .github/ci/bundle-smoke.sh "${platformFile}.tar.gz"`;
+    const pin = steps.find((s) => s.id === 'pin');
+    expect(pin, 'the pin step').toBeDefined();
+    expect(pin!.run).toContain("sed -n 's/^CCRC_NODE_VERSION=//p' deploy/node-pin.conf");
+    expect(pin!.run, 'an empty pin fails the job').toMatch(/\[ -n "\$[a-z_]+" \]|\[ -z "\$[a-z_]+" \]/);
+    expect(pin!.run).toContain('exit 1');
+    expect(pin!.run).toContain('>> "$GITHUB_OUTPUT"');
+    const kinds = steps.map((s) => s.uses !== null ? s.uses : (s.run ?? '').trim().split('\n')[0]);
+    expect(kinds.filter((k) => k.startsWith('actions/')), 'the bundle job\'s actions, in order').toEqual([
+      'actions/checkout@v7', 'actions/setup-node@v7', 'actions/upload-artifact@v7',
+    ]);
+    const at = {
+      checkout: stepWhere(b, (s) => s.uses === 'actions/checkout@v7', 'checkout'),
+      pin: steps.indexOf(pin!),
+      setup: stepWhere(b, (s) => s.uses === 'actions/setup-node@v7', 'setup-node'),
+      brew: stepWhere(b, (s) => (s.run ?? '').includes('brew install'), 'brew'),
+      build: stepWhere(b, (s) => s.run?.trim() === build, 'build'),
+      record: stepWhere(b, (s) => s.run?.trim() === record, 'record'),
+      smoke: stepWhere(b, (s) => s.run?.trim() === smoke, 'smoke'),
+      upload: stepWhere(b, (s) => s.uses === 'actions/upload-artifact@v7', 'upload'),
+    };
+    expect([at.checkout, at.pin, at.setup, at.brew, at.build, at.record, at.smoke, at.upload], 'the steps run in this order').toEqual(
+      [...[at.checkout, at.pin, at.setup, at.brew, at.build, at.record, at.smoke, at.upload]].sort((x, y) => x - y));
+    expect(at.upload, 'the upload is the last step: a bundle that fails the smoke never crosses').toBe(steps.length - 1);
+    expect(steps[at.checkout]!.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
+    expect(steps[at.setup]!.with).toEqual({
+      'node-version': '${{ steps.pin.outputs.version }}',
+      cache: 'npm',
+      'cache-dependency-path': BUNDLE_CACHE_LOCKS,
+    });
+    expect(asWritten(steps[at.brew]!)).toEqual({
+      name: 'Install bash and GNU tar',
+      if: "runner.os == 'macOS'",
+      run: '.github/ci/bounded.sh 300 brew install bash gnu-tar',
+    });
+    if (shape.tagStep === null) {
+      expect(steps.some((s) => (s.run ?? '').includes('git tag')), 'the checkout carries the tag already').toBe(false);
+    } else {
+      const t = stepWhere(b, (s) => s.run?.trim() === shape.tagStep!.run, 'local tag');
+      expect(asWritten(steps[t]!)).toEqual({ name: shape.tagStep.name, run: shape.tagStep.run });
+      expect(t, 'tagged before the builder names the artifact from it').toBeLessThan(at.build);
+    }
+    expect(steps[at.upload]!.with).toEqual({
+      name: 'bundle-${{ matrix.platform }}',
+      // Exactly the bundle, its .sha256 and its .recorded (the digest a
+      // matrix job cannot hand over as a step output).
+      path: [`release-out/${bundleName}.tar.gz`, `release-out/${bundleName}.tar.gz.sha256`, `release-out/${bundleName}.tar.gz.recorded`].join('\n') + '\n',
+      'if-no-files-found': 'error',
+      'retention-days': 7,
+      'compression-level': 0,
+    });
+    expect(steps.every((s) => s.env === undefined || Object.keys(s.env).length === 0), 'no step env: the job env carries the two values').toBe(true);
+  });
+
+  it(`W4-B4: ${file}: the bundle job holds no write token, runs no gh and no attest, and reads no secret`, () => {
+    const b = jobNamed(jobs(), 'bundle');
+    expect(b.steps.flatMap((s) => (s.uses === null ? [] : [s.uses.replace(/@.*$/, '')]))).not.toContain('actions/attest-build-provenance');
+    expect(b.steps.flatMap((s) => (s.uses === null ? [] : [s.uses.replace(/@.*$/, '')]))).not.toContain('actions/download-artifact');
+    for (const s of b.steps) expect(s.run ?? '', 'a gh call in the bundle job').not.toMatch(/(?<![\w./-])gh(?![\w-])/);
+    expect(JSON.stringify(rawJobs().bundle)).not.toMatch(/secrets|github\.token|GH_TOKEN|id-token|attestations/);
+  });
+
+  it(`W4-B5: ${file}: publish takes every bundle artifact, verifies the bundles before compose, and attests the tarball and then the assets, both after compose`, () => {
+    const p = jobNamed(jobs(), 'publish');
+    const dl = stepWhere(p, (s) => s.uses === 'actions/download-artifact@v8' && s.with.pattern !== undefined, 'bundles download');
+    const check = stepWhere(p, (s) => s.run?.trim() === VERIFY_BUNDLES, 'verify --bundles');
+    const compose = stepWhere(p, (s) => s.run?.trim() === COMPOSE, 'compose');
+    const attest = stepWhere(p, (s) => s.id === 'attest', 'attest');
+    const assets = stepWhere(p, (s) => s.id === 'attest-assets', 'attest-assets');
+    const tarballCheck = stepWhere(p, (s) => s.run?.trim() === (file === 'release.yml' ? VERIFY_LINE : RECEIVE_LINE), 'tarball check');
+    expect([tarballCheck, dl, check, compose, attest, assets], 'order').toEqual([tarballCheck, dl, check, compose, attest, assets].sort((x, y) => x - y));
+    expect(asWritten(p.steps[check]!)).toEqual({
+      name: 'Check the bundles against their recorded digests',
+      ...(shape.publishTagStepEnv === null ? {} : { env: shape.publishTagStepEnv }),
+      run: VERIFY_BUNDLES,
+    });
+    expect(asWritten(p.steps[compose]!)).toEqual({
+      name: 'Compose SHA256SUMS and install.sh',
+      ...(shape.publishTagStepEnv === null ? {} : { env: shape.publishTagStepEnv }),
+      run: COMPOSE,
+    });
+    expect(p.steps[attest]!.with, 'the first attest signs the platform-free tarball by exact name').toEqual({
+      'subject-path': `release-out/ccrc-${shape.tagExpr}.tar.gz`,
+    });
+    expect(p.steps[assets]!.with, 'the second attest signs exactly the three bundles and install.sh').toEqual({
+      'subject-path': [
+        `release-out/ccrc-${shape.tagExpr}-darwin-arm64.tar.gz`,
+        `release-out/ccrc-${shape.tagExpr}-linux-amd64.tar.gz`,
+        `release-out/ccrc-${shape.tagExpr}-linux-arm64.tar.gz`,
+        'release-out/install.sh',
+      ].join('\n') + '\n',
+    });
+    expect(p.steps[assets]!.if, 'no condition on the second attest').toBeNull();
+    expect(p.steps[attest]!.if, 'no condition on the first attest').toBeNull();
   });
 }
 
@@ -832,7 +1022,7 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
 
   it('attests the tarball after the build and before the publish, names the bundle, publishes a PRERELEASE with all three (design 2026-09-20 §4; D-3118)', () => {
     const src = wf();
-    expectAttestingWorkflow(src, 'release.yml');
+    expectAttestingWorkflow(src, 'release.yml', '${{ github.ref_name }}');
     // The attest step here carries no `if:` — release.yml's HEAD is always
     // freshly tagged (unlike release-main.yml's prepare/publish split), so
     // there is never a "nothing was built" case to skip (D-3122 is the
@@ -845,6 +1035,7 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
     expect(src).toContain('[ -f "release-out/ccrc-$GITHUB_REF_NAME.tar.gz" ]');
     expect(src).toContain('cp -- "$CCRC_BUNDLE_PATH" "release-out/ccrc-$GITHUB_REF_NAME.tar.gz.sigstore.json"');
     expect(src).toContain('CCRC_BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}');
+    expect(src).toContain('CCRC_ASSETS_BUNDLE_PATH: ${{ steps.attest-assets.outputs.bundle-path }}');
     expect(src).toContain('gh release create "$GITHUB_REF_NAME" release-out/* --verify-tag --prerelease');
     expect(src).toContain('GH_TOKEN: ${{ github.token }}');
     // Located by the STEP LINE itself, not a bare substring a nearby comment
@@ -863,7 +1054,7 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
       at(/^      - uses: actions\/download-artifact@v8$/m),
       at(/^        run: bash deploy\/release-artifact\.sh verify /m),
       at(/^      - uses: actions\/attest-build-provenance@v4$/m),
-      at(/^      - name: Name the provenance bundle$/m),
+      at(/^      - name: Name the provenance bundles$/m),
       at(/^        run: \|\n          node deploy\/release-notes\.mjs /m),
       at(/^        run: gh release create /m),
     ];
@@ -892,9 +1083,35 @@ describe('release.yml: the thin workflow, pinned to the script', () => {
     publishIf: null,
     publishEnv: {
       "Check the build's artifact against its recorded digest": { CCRC_BUILD_DIGEST: '${{ needs.build.outputs.digest }}' },
-      'Name the provenance bundle': { CCRC_BUNDLE_PATH: BUNDLE_PATH_VALUE },
+      'Name the provenance bundles': { CCRC_BUNDLE_PATH: BUNDLE_PATH_VALUE, CCRC_ASSETS_BUNDLE_PATH: ASSETS_BUNDLE_PATH_VALUE },
       'Publish the GitHub Release': { GH_TOKEN: GH_TOKEN_VALUE },
     },
+  });
+
+  bundleRows('release.yml', {
+    tagShell: '$GITHUB_REF_NAME',
+    tagExpr: '${{ github.ref_name }}',
+    jobIf: null,
+    jobEnv: { CCRC_PLATFORM: '${{ matrix.platform }}' },
+    tagStep: null,
+    publishTag: '$GITHUB_REF_NAME',
+    publishTagStepEnv: null,
+  });
+
+  // The second attest's ONE bundle is a multi-subject statement; each of the
+  // three bundles and install.sh rides the release beside a copy of it under
+  // its own `<asset>.sigstore.json` name, the one name `ccrc update` and the
+  // installer fetch for an asset.
+  it('W4-R1: the naming step copies the second attest\'s bundle to each bundle\'s and install.sh\'s .sigstore.json, after the tarball\'s own', () => {
+    const name = jobNamed(workflowJobs(wf()), 'publish').steps.find((s) => s.name === 'Name the provenance bundles');
+    expect(name, 'the naming step').toBeDefined();
+    const run = name!.run ?? '';
+    const tarball = run.indexOf('cp -- "$CCRC_BUNDLE_PATH" "release-out/ccrc-$GITHUB_REF_NAME.tar.gz.sigstore.json"');
+    const assets = run.indexOf('cp -- "$CCRC_ASSETS_BUNDLE_PATH" "release-out/$asset.sigstore.json"');
+    expect(tarball, 'the tarball\'s copy').toBeGreaterThan(-1);
+    expect(assets, 'the assets\' copy').toBeGreaterThan(tarball);
+    expect(run).toContain('for asset in "ccrc-$GITHUB_REF_NAME-darwin-arm64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-amd64.tar.gz" "ccrc-$GITHUB_REF_NAME-linux-arm64.tar.gz" install.sh; do');
+    expect(run, 'each asset is present before its bundle copy').toContain('[ -f "release-out/$asset" ]');
   });
 
   // D-6729 (review 871's F16): the trigger, parsed, exactly; the text row
@@ -1014,12 +1231,13 @@ describe('release-main.yml: the thin main-push workflow, pinned to its script (s
 
   it('runs prepare, compare, attests, then publish — the bundle path handed to the script, the publish job run only on an explicit release decision (D-3122, D-6499, D-6658)', () => {
     const src = wf();
-    expectAttestingWorkflow(src, 'release-main.yml');
+    expectAttestingWorkflow(src, 'release-main.yml', '${{ needs.build.outputs.tag }}');
     expect(src).toContain('bash deploy/release-main.sh prepare --out release-out');
     expect(src).toContain('bash deploy/release-main.sh compare --out release-out');
     expect(src).toContain('bash deploy/release-main.sh publish --out release-out');
     expect(src).not.toContain('hashFiles');
     expect(src).toContain('CCRC_BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}');
+    expect(src).toContain('CCRC_ASSETS_BUNDLE_PATH: ${{ steps.attest-assets.outputs.bundle-path }}');
     expect(src).toContain('GH_TOKEN: ${{ github.token }}');
     const prepare = src.search(/^        run: bash deploy\/release-main\.sh prepare /m);
     const compare = src.search(/^        run: bash deploy\/release-main\.sh compare /m);
@@ -1029,7 +1247,9 @@ describe('release-main.yml: the thin main-push workflow, pinned to its script (s
     expect(compare).toBeGreaterThan(prepare);
     expect(attest).toBeGreaterThan(compare);
     expect(publish).toBeGreaterThan(attest);
-    expect(src, 'the YAML must not build').not.toMatch(/npm ci|npm run|build-release\.sh/);
+    // The bundle job runs the builder, in bundle mode only: the one place the
+    // script is named, and never without --bundle.
+    expect(src, 'the YAML must not build').not.toMatch(/npm ci|npm run|build-release\.sh(?! --bundle )/);
     expect(src, 'the YAML must not publish — the script owns the publish and its cleanup').not.toMatch(/gh release/);
     // The decision gates the publish JOB (D-6658): a skip never starts it,
     // so it never mints a write token. The attest step carries no if: of
@@ -1037,8 +1257,14 @@ describe('release-main.yml: the thin main-push workflow, pinned to its script (s
     const jobs = workflowJobs(src);
     const build = jobNamed(jobs, 'build');
     const pub = jobNamed(jobs, 'publish');
-    expect(onlyStep(stepUsing(pub, 'actions/attest-build-provenance'), 'attest step').keys).not.toContain('if');
-    expect(src.match(/^    if: .*$/gm) ?? [], 'the publish job\'s if:, exactly, nothing appended').toEqual(["    if: needs.build.outputs.release == 'true'"]);
+    const attests = stepUsing(pub, 'actions/attest-build-provenance');
+    expect(attests.map((s) => s.id), 'the two attest steps, tarball first').toEqual(['attest', 'attest-assets']);
+    for (const a of attests) expect(a.keys).not.toContain('if');
+    // Job-level if: lines are the bundle job's and the publish job's, each the
+    // release decision exactly (the bundle job builds three platforms, so a
+    // skipped release must not start it either).
+    expect(src.match(/^    if: .*$/gm) ?? [], 'the bundle job\'s and the publish job\'s if:, exactly, nothing appended')
+      .toEqual(["    if: needs.build.outputs.release == 'true'", "    if: needs.build.outputs.release == 'true'"]);
     expect(pub.if).toBe("needs.build.outputs.release == 'true'");
     expect(src.match(/^        if: steps\.compare\.outputs\.release == 'true'.*$/gm) ?? [], 'record and upload, each exactly the compare output')
       .toEqual(["        if: steps.compare.outputs.release == 'true'", "        if: steps.compare.outputs.release == 'true'"]);
@@ -1181,8 +1407,22 @@ describe('release-main.yml: the thin main-push workflow, pinned to its script (s
       "Check the build's artifact and tag it for this commit": {
         CCRC_BUILD_TAG: '${{ needs.build.outputs.tag }}', CCRC_BUILD_DIGEST: '${{ needs.build.outputs.digest }}',
       },
-      'Push the tag and publish the prerelease': { GH_TOKEN: GH_TOKEN_VALUE, CCRC_BUNDLE_PATH: BUNDLE_PATH_VALUE },
+      "Check the bundles against their recorded digests": { CCRC_BUILD_TAG: '${{ needs.build.outputs.tag }}' },
+      'Compose SHA256SUMS and install.sh': { CCRC_BUILD_TAG: '${{ needs.build.outputs.tag }}' },
+      'Push the tag and publish the prerelease': {
+        GH_TOKEN: GH_TOKEN_VALUE, CCRC_BUNDLE_PATH: BUNDLE_PATH_VALUE, CCRC_ASSETS_BUNDLE_PATH: ASSETS_BUNDLE_PATH_VALUE,
+      },
     },
+  });
+
+  bundleRows('release-main.yml', {
+    tagShell: '$CCRC_TAG',
+    tagExpr: '${{ needs.build.outputs.tag }}',
+    jobIf: "needs.build.outputs.release == 'true'",
+    jobEnv: { CCRC_PLATFORM: '${{ matrix.platform }}', CCRC_TAG: '${{ needs.build.outputs.tag }}' },
+    tagStep: { name: 'Tag this commit locally', run: 'git tag "$CCRC_TAG"' },
+    publishTag: '$CCRC_BUILD_TAG',
+    publishTagStepEnv: { CCRC_BUILD_TAG: '${{ needs.build.outputs.tag }}' },
   });
 
   it('W26-Y6: a release decision that did not reach compare\'s step output fails the build job, right after compare (D-6658, D-6738)', () => {
@@ -1221,11 +1461,15 @@ describe('the release workflows key their npm cache on every lockfile the builde
 
   it.each(['release.yml', 'release-main.yml'])('%s lists each one', (name) => {
     const src = readFileSync(join(REPO, '.github', 'workflows', name), 'utf8');
-    const block = /^ {10}cache-dependency-path: \|\n((?: {12}\S.*\n)+)/m.exec(src);
-    expect(block, `${name}: no multi-line cache-dependency-path`).not.toBeNull();
-    const keyed = block![1]!.split('\n').map((l) => l.trim()).filter(Boolean).sort();
-    expect(keyed, `${name}: cache-dependency-path must name exactly the lockfiles build-release.sh installs from`)
-      .toEqual(installed().map((p) => `${p}/package-lock.json`));
+    // Two blocks since the bundles: the build job's and the bundle job's,
+    // which runs the same builder.
+    const blocks = [...src.matchAll(/^ {10}cache-dependency-path: \|\n((?: {12}\S.*\n)+)/gm)];
+    expect(blocks, `${name}: one multi-line cache-dependency-path in each of build and bundle`).toHaveLength(2);
+    for (const block of blocks) {
+      const keyed = block[1]!.split('\n').map((l) => l.trim()).filter(Boolean).sort();
+      expect(keyed, `${name}: cache-dependency-path must name exactly the lockfiles build-release.sh installs from`)
+        .toEqual(installed().map((p) => `${p}/package-lock.json`));
+    }
   });
 });
 
