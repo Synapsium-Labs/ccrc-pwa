@@ -43,8 +43,8 @@ this note edits nothing else.
     gets the panel too.
 - **Gating:** the route is session-gated when sign-in is armed, like every PWA read. The auth-gate suite's route sweep
   reads `setup/routes.ts` as a routes file of its own, so its three probes cover `GET /api/setup`. The suite's counts
-  move by one (408 scanned, 405 HTTP, 265 gated, 140 exempt), with `gate.ts`'s docstring count. The first build missed
-  this; the suite's completeness case caught it. It consults no box token, has no
+  move by one, with `gate.ts`'s docstring count: on top of #4357's work state doors, 410 scanned, 407 HTTP, 265 gated
+  and 142 exempt. The first build missed this; the suite's completeness case caught it. It consults no box token, has no
   EXEMPT row and opens no new box-token lane. The console's account gate is unchanged (D14), and an installed box sees no
   change until its operator opts in (D8, D12).
 - **The facts carry `unmeasured`, never a folded null:** the plan's `FirstRunFacts` had bare counts. The built one carries
@@ -106,9 +106,9 @@ this note edits nothing else.
   - `pwa/src/lib/api.ts`;
   - the architecture spec's C1 row;
   - the palette's help command, and its one-token correction;
-  - `server/test/auth-gate.test.ts`. That file's holder (#4357) moves the same count lines for its own two doors.
-    Once both land, the numbers are: `ROUTES` 410, HTTP 407, gated 265, exempt 142, "410 scanned", and `gate.ts`
-    "all 407 routes". Whichever lands second re-derives them.
+  - `server/test/auth-gate.test.ts`. That file's holder (#4357) moved the same count lines for its own two doors.
+    #4357 landed first; this branch absorbed main once (the probe measured the conflict) and re-derived them: `ROUTES`
+    410, HTTP 407, gated 265, exempt 142, "410 scanned", and `gate.ts` "all 407 routes".
 - **Peer packets answered yes, for other waves' edits of files this wave held:**
   - wave 5: private Node in the doctor checks and the core doctor suite, and the landing suite's two openers;
   - wave 3: the sizing check's fixes in the same two doctor files;
