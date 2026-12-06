@@ -184,16 +184,19 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
         hold = verdict.hold;
         return;
       }
-      // The hold is full: answer this save by its own number. The bar hears the word once a mount, as it hears the worker's.
+      // The hold is full: answer this save by its own number. The bar hears the word once a mount, whichever side refuses first.
       tell([{ ns: [msg.n], answer: { ok: false, why: 'too-fast' } }]);
       if (firstNote(noted, 'too-fast')) {
         noted.add('too-fast');
         bar({ kind: 'refused', why: 'too-fast' });
       }
     } else if (msg.t === 'note') {
-      // The worker tells each word once; the port remembers it so a refusal of its own never says it a second time.
-      noted.add(msg.why);
-      bar({ kind: 'refused', why: msg.why });
+      // The bar hears each word once a mount, whichever side refuses first: the worker's note and the hold's refusal ask the same
+      // first-note check, so a word the hold has said is not said again here.
+      if (firstNote(noted, msg.why)) {
+        noted.add(msg.why);
+        bar({ kind: 'refused', why: msg.why });
+      }
     } else if (msg.t === 'closed') {
       bar({ kind: 'closed-after-drops' });
       shutdown();

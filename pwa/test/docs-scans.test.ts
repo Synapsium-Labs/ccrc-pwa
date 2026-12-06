@@ -205,6 +205,9 @@ describe("clause 1: no Docs file reads a draft's state (M4.T7, base form)", () =
 //     name in `pwa/src`);
 //   - a `message` listener added through a variable holding the event name (`addEventListener(type, …)`), or an
 //     `onmessage` assigned through an alias of the global scope (`const w = window; w.onmessage = …`);
+//   - for the docs arms of M2a's first review round: a worker made through a member of the global scope
+//     (`new globalThis.Worker(…)`), an `onmessageerror` property in an object literal, and a `messageerror` listener
+//     whose event name is held in a variable;
 //   - a `postMessage` reached through `.call`, `.apply`, `.bind` or an alias (`const post = window.postMessage`);
 //   - an `iframe` made with `createElement('iframe')` or a computed tag, a `srcdoc` attribute set through
 //     `setAttribute` with a built name, and a `default-src` string assembled from pieces.

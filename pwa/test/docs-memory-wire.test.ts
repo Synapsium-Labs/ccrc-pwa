@@ -407,7 +407,7 @@ describe('the hold the port owner keeps outside the batch in flight', () => {
   /** A tally standing `spare` bytes of numbers short of the numbers bound, the other two tallies low. */
   const nearNumbers = (spare: number): HoldTally => ({ changes: 5, bytes: 100, numbers: MEMORY_HOLD_MAX_NUMBER_BYTES - spare });
 
-  it('bounds the hold at two whole flushes of a page that keeps its limits, derived from the shared limits', () => {
+  it('bounds the hold at twice the batch cap of entries and four page limits of content and of numbers, derived from the shared limits', () => {
     expect(MEMORY_HOLD_MAX_CHANGES).toBe(2 * PAGE_MEMORY_MAX_CHANGES);
     expect(MEMORY_HOLD_MAX_BYTES).toBe(4 * PAGE_MEMORY_MAX_PAGE_BYTES);
     // The numbers bound is the content bound's own figure, defined once beside it.
@@ -703,6 +703,16 @@ describe('cut at the body limit', () => {
     expect(parts.map((p) => p.map((s) => s.key))).toEqual([['a'], ['huge'], ['b']]);
   });
 
+  it('a first change that is over the body limit on its own heads a part of its own: no empty part comes first', () => {
+    // The cut is called directly, so `saveVerdict` does not stand in the way of a value past the limit.
+    const huge = pend('huge', '1'.repeat(PAGE_MEMORY_MAX_BODY_BYTES + 10), 1);
+    const small = pend('small', '1', 2);
+    const parts = cutAtBodyLimit([huge, small], NO_SEEN, FRAME);
+    expect(parts.some((p) => p.length === 0), 'no part is empty').toBe(false);
+    expect(parts.map((p) => p.length)).toEqual([1, 1]);
+    expect(parts).toEqual([[huge], [small]]);
+  });
+
   it('answers no part for an empty set, not one empty part', () => {
     const none = cutAtBodyLimit([], NO_SEEN, FRAME);
     expect(none).toEqual([]);
@@ -916,15 +926,36 @@ describe('seen after an answer', () => {
     ],
   };
 
-  it('takes the revision of a landed set, zero for a landed removal, and keeps a refused key\'s old value', () => {
+  it('takes the revision of a landed set, forgets a landed removal\'s key (absent reads as zero), and keeps a refused key\'s old value', () => {
     const seen = new Map([['set', 2], ['gone', 5], ['refused', 6], ['other', 1]]);
     const after = seenAfter(seen, part, answer);
     expect(after.get('set')).toBe(8);
-    expect(after.get('gone')).toBe(0);
+    expect(after.has('gone')).toBe(false);
+    expect(seen.get('gone')).toBe(5); // input untouched
     expect(after.get('refused')).toBe(6);
     expect(after.has('secret')).toBe(false);
     expect(after.get('other')).toBe(1);
     expect(seen.get('set')).toBe(2); // input untouched
+  });
+
+  it('a page that removes fresh names for 50 ticks never makes the map larger than the keys the server holds, and a removal of a seeded key deletes it', () => {
+    const seeded = ['held-a', 'held-b', 'held-c'];
+    let seen: ReadonlyMap<string, number> = new Map(seeded.map((k, i) => [k, 10 + i] as const));
+    let n = 0;
+    for (let tick = 0; tick < 50; tick += 1) {
+      const names = Array.from({ length: 1000 }, (_, k) => `fresh-${tick}-${k}`);
+      const removals = names.map((key) => pend(key, undefined, n++));
+      // The server answers a removal of a key it does not hold ok at revision 0.
+      const ok: PageMemoryAnswer = {
+        ok: true, revision: 1, prev: 1, results: names.map((key) => ({ key, ok: true as const, rev: 0 })),
+      };
+      seen = seenAfter(seen, removals, ok);
+      expect(seen.size).toBe(seeded.length);
+    }
+    expect([...seen.keys()].sort()).toEqual(seeded);
+    for (const k of seen.keys()) expect(k.startsWith('fresh-')).toBe(false);
+    const removed = seenAfter(seen, [pend('held-b', undefined, n++)], { ok: true, revision: 2, prev: 1, results: [{ key: 'held-b', ok: true, rev: 0 }] });
+    expect([...removed.keys()].sort()).toEqual(['held-a', 'held-c']);
   });
 
   it('returns a copy unchanged when the lengths differ', () => {

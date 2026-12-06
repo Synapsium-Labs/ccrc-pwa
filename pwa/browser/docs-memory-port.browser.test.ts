@@ -699,6 +699,7 @@ describe('what the port owner holds while the write stalls (M2a.3, fix round 1)'
     expect(changesOf(rig.stub, 1).length, 'every held key went out once').toBe(ENTRIES);
     // The bursts re-save the first `BURST` keys of the ring (each burst is one pass over them); the others keep their fill.
     expect(changesOf(rig.stub, 1).every((c) => c.value === (Number(c.key.slice(1)) < BURST ? '2' : '1')), 'each carries its latest value').toBe(true);
+    expect(settled.gap.n, 'the parent timer kept sampling through the settle').toBeGreaterThanOrEqual(5);
     expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
     say(`HOLD-ENTRIES-SETTLE ${next} numbers told in ${settled.to - settled.from} ms (the next tick included); parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
   }, 180_000);
