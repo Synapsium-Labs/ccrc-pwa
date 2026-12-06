@@ -2166,14 +2166,20 @@ button.metachip:active {
    THE READING EDGE (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B). The
    prose's measure is the transcript's own, `--chat-reading-edge`: 54ch in the
    reading face, which sets about 72 to 80 characters a line (measured in both
-   skins at 768, 1280 and 1440, `browser/session-polish.browser.test.ts`; the
-   skin measures above set 106 to 130 at a desk). It holds at every width, so
-   a tablet's pane reads at it too, and is inert in a pane narrower than it
-   (a phone's). It starts at the column's left edge, the header's title's edge.
+   skins at 768, `browser/session-polish.browser.test.ts`; the skin measures
+   above set 106 to 130 at a desk, at 1280 and 1440). Below 900 it holds, so a
+   tablet's pane reads at it too, and is inert in a pane narrower than it (a
+   phone's). It starts at the column's left edge, the header's title's edge.
    Both skins draw prose in the same face, so one value sets both: `ch` is
-   resolved in the prose's own font, where its size differs. The skin role
-   `--measure-chat-prose` (tokens.css, skins.css) is no longer the chat's: the
-   ledgers' item column still reads it. */
+   resolved in the prose's own font, where its size differs.
+
+   THE DESK MEASURE (desktop polish wave 237, D-9445, restoring D-8059 for the
+   assistant's prose alone). From 900 the prose's cap is the skin role
+   `--measure-chat-prose` again (90ch Refined, 100ch Instrument), set on
+   `.msg-assist` in the ≥900 block below, after the rule here, so it wins at
+   equal specificity and resolves once in the same font. As a max-width it
+   yields to a pane narrower than it (the overview card's column, Instrument's
+   inspector). The user's bubble and its attachments keep the reading edge. */
 @property --chat-prose-cap {
   syntax: '<length>';
   inherits: true;
@@ -2197,6 +2203,7 @@ button.metachip:active {
     max-width: min(var(--measure-chat), 100%);
     margin-inline: auto;
   }
+  .chat-item .msg-assist { --chat-prose-cap: var(--measure-chat-prose); }
   .msg-user,
   .msg-attach { max-width: min(70%, var(--chat-reading-edge)); }
 }
