@@ -135,6 +135,10 @@ if [ -z "${CCRC_HERE:-}" ]; then
   [[ "$CCRC_HERE" == */* ]] || CCRC_HERE="./$CCRC_HERE"
   CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 fi
+# The Node the checks run: `ccrc` resolved and exported it before sourcing this
+# file; a test that sources the file alone resolves it here, the same way.
+[ -n "${CCRC_NODE:-}" ] || { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
+  || { CCRC_NODE=node; CCRC_NODE_PATH_PREFIX=; }
 
 # ── the wrapper contract, sourced rather than restated ────────────────────
 # `ccrc-wrapper-shape` is the THIRD file that ships beside `ccrc`, and it is
@@ -345,8 +349,8 @@ _dr_pkg_candidates() {
 }
 
 _check_node() {
-  local p
-  p="$(command -v node 2>/dev/null)"
+  local p pv
+  p="$(command -v "$CCRC_NODE" 2>/dev/null)"
   if [ -z "$p" ]; then
     _dr_fail node "not on PATH — the server, the agent and every deploy step run on it" \
       "install Node (nodesource or nvm), then re-run: $DR_CCRC doctor"
@@ -384,7 +388,7 @@ _check_node() {
   #   exit 5 = cannot be read (prints "READERR:<code>")
   #   exit 3 = does not parse; exit 4 = declares no engines.node.
   local range rc
-  range="$(CCRC_DOCTOR_PKG="$pkg" node -e '
+  range="$(CCRC_DOCTOR_PKG="$pkg" "$CCRC_NODE" -e '
     const fs = require("fs");
     let text;
     try { text = fs.readFileSync(process.env.CCRC_DOCTOR_PKG, "utf8"); }
@@ -434,8 +438,16 @@ _check_node() {
   fi
   local maj="${BASH_REMATCH[1]}" min="${BASH_REMATCH[2]}" pat="${BASH_REMATCH[3]}"
 
+  # THE PRIVATE NODE (effortless install wave 5): the tree this doctor runs from is judged by `_pn_verdict`
+  # (ccd/lib/private-node.sh): its `.node` must name a Node on disk, of its pin's major, at or above the floor.
+  pv=system; ! declare -F _pn_verdict >/dev/null \
+    || pv="$(_pn_verdict "${pkg%/*/package.json}" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
+  case "$pv" in
+    FAIL*) _dr_fail node "${pv#FAIL?}" "place the tree's Node again: $DR_CCRC update --private-node --force"; return 1 ;;
+    private\ *) _dr_pass node "$pv satisfies $declared (declared in $pkg), at $p"; return 0 ;;
+  esac
   local running ver_re='^v?([0-9]+)\.([0-9]+)\.([0-9]+)'
-  running="$(node --version 2>/dev/null)"
+  running="$("$CCRC_NODE" --version 2>/dev/null)"
   if [[ ! "$running" =~ $ver_re ]]; then
     _dr_fail node "'node --version' printed \"$running\", which is not a version" \
       "check what $p actually is — a wrapper script on PATH shadowing the real interpreter is the usual cause"
@@ -444,7 +456,7 @@ _check_node() {
   local rmaj="${BASH_REMATCH[1]}" rmin="${BASH_REMATCH[2]}" rpat="${BASH_REMATCH[3]}"
 
   if (( rmaj > maj || (rmaj == maj && (rmin > min || (rmin == min && rpat >= pat))) )); then
-    _dr_pass node "$running satisfies $declared (declared in $pkg), at $p"
+    _dr_pass node "system $running satisfies $declared (declared in $pkg), at $p"
   else
     _dr_fail node "$running is below the floor $declared declared in $pkg" \
       "upgrade Node to at least ${maj}.${min}.${pat} — below it a Node without node:sqlite stops the server booting, and a node:sqlite without FTS5 leaves ccrc history capturing with no search index (fts5-absent, doctor history WARN fts-unavailable)"  # D-4296 (node-floor-remedy-history-fts)
@@ -1623,7 +1635,7 @@ _check_auth() {
       "this is a bug in ccrc, or an install that shipped ccd/ but not deploy/ — both lanes rsync the whole tree to ~/ccrc"
     return 1
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     # `_check_wrappers`' rule: a box with no node gets exactly one FAIL, from
     # the `node` check, and every check that NEEDED node says which one to read.
     _dr_fail auth "node is not on PATH, so the passphrase file could not be read" \
@@ -1636,7 +1648,7 @@ _check_auth() {
   # file it was reading, and this check's contract is that no byte of it is
   # ever printed.
   local detail rc
-  detail="$(node "$helper" --check "$secret" 2>/dev/null)"; rc=$?
+  detail="$("$CCRC_NODE" "$helper" --check "$secret" 2>/dev/null)"; rc=$?
 
   case "$rc" in
     0)
@@ -3128,7 +3140,7 @@ _check_wrappers() {
       "look at what is there — check with: ls -ld \$HOME/.ccrc/accounts.json"
     return 1
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     # Read by node rather than jq for the reason `_check_node` gives at its own
     # parse: this check must not fail for a reason that belongs to another one.
     # A box with no jq gets exactly one FAIL, from the jq check.
@@ -3143,7 +3155,7 @@ _check_wrappers() {
   #   exit 5 = cannot be read (prints "READERR:<code>")
   #   exit 3 = does not parse; exit 4 = no accounts array; exit 6 = it is empty.
   local tsv rc
-  tsv="$(CCRC_DOCTOR_ROSTER="$roster" node -e '
+  tsv="$(CCRC_DOCTOR_ROSTER="$roster" "$CCRC_NODE" -e '
     const fs = require("fs");
     let text;
     try { text = fs.readFileSync(process.env.CCRC_DOCTOR_ROSTER, "utf8"); }
@@ -3615,7 +3627,7 @@ _check_skills() {
     _dr_skip skills "no readable account roster at \$HOME/.ccrc/accounts.json — the 'wrappers' check above owns that"
     return 3
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_fail skills "node is not on PATH, so \$HOME/.ccrc/accounts.json cannot be read" "install Node first — see the 'node' check above"
     return 1
   fi
@@ -3691,7 +3703,7 @@ _check_skills() {
 # codes, unchanged). One reader, so the cure converges exactly the homes the
 # check measured.
 _skills_roster_rows() {   # <roster path>
-  CCRC_DOCTOR_ROSTER="$1" node -e '
+  CCRC_DOCTOR_ROSTER="$1" "$CCRC_NODE" -e '
     const fs = require("fs");
     let j;
     try { j = JSON.parse(fs.readFileSync(process.env.CCRC_DOCTOR_ROSTER, "utf8")); }
@@ -3793,14 +3805,14 @@ _check_accounts() {
       "the helper lives one directory up from ccrc (at ~/ccrc/deploy on a deployed box): re-run the install, or redeploy, so ccrc and deploy/ come from one tree"
     return 2
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_warn accounts "node is not on PATH, so \$HOME/.ccrc/accounts.json could not be read" \
       "install Node first — see the 'node' check above"
     return 2
   fi
 
   local out rc=0
-  out="$(node "$gen" doctor --file "$roster" --home "$HOME" 2>/dev/null)" || rc=$?
+  out="$("$CCRC_NODE" "$gen" doctor --file "$roster" --home "$HOME" 2>/dev/null)" || rc=$?
   if [ "$rc" -ne 0 ]; then
     _dr_warn accounts "\$HOME/.ccrc/accounts.json could not be read as a roster, so no account's credential or provider config was measured" \
       "the roster's own health is the wrappers check above — fix what it reports first, then re-run doctor"
@@ -3872,13 +3884,13 @@ _check_credentials() {
     _dr_skip credentials "no readable account roster at \$HOME/.ccrc/accounts.json — the 'wrappers' check above owns that"
     return 3
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_fail credentials "node is not on PATH, so \$HOME/.ccrc/accounts.json cannot be read" \
       "install Node first — see the 'node' check above"
     return 1
   fi
   local subjects rc
-  subjects="$(CCRC_DOCTOR_ROSTER="$roster" node -e '
+  subjects="$(CCRC_DOCTOR_ROSTER="$roster" "$CCRC_NODE" -e '
     const fs = require("fs");
     let j;
     try { j = JSON.parse(fs.readFileSync(process.env.CCRC_DOCTOR_ROSTER, "utf8")); }
@@ -5882,7 +5894,7 @@ _check_build() {
     return 2
   fi
 
-  command -v node >/dev/null 2>&1 || {
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || {
     _dr_warn build "node is not on PATH, so the server's answer could not be parsed" \
       "install Node first — see the 'node' check above"
     return 2
@@ -5893,7 +5905,7 @@ _check_build() {
   # the stamp existed — the same staleness the sha mismatch means, so it lands
   # in the same FAIL with the same remedy.
   local running
-  running="$(CCRC_HEALTH_BODY="$body" node -e '
+  running="$(CCRC_HEALTH_BODY="$body" "$CCRC_NODE" -e '
     let j; try { j = JSON.parse(process.env.CCRC_HEALTH_BODY); } catch (e) { process.exit(3); }
     if (!j || typeof j !== "object" || Array.isArray(j) || j.ok !== true || !("build" in j)) process.exit(3);
     const b = j.build;
@@ -6837,13 +6849,13 @@ _check_models() {
     _dr_skip models "no readable account roster at \$HOME/.ccrc/accounts.json — the 'wrappers' check above owns that"
     return 3
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_fail models "node is not on PATH, so \$HOME/.ccrc/accounts.json cannot be read" \
       "install Node first — see the 'node' check above"
     return 1
   fi
   local ids rc
-  ids="$(CCRC_DOCTOR_ROSTER="$roster" node -e '
+  ids="$(CCRC_DOCTOR_ROSTER="$roster" "$CCRC_NODE" -e '
     const fs = require("fs");
     let j;
     try { j = JSON.parse(fs.readFileSync(process.env.CCRC_DOCTOR_ROSTER, "utf8")); }
@@ -6937,7 +6949,7 @@ _check_models() {
   # exactly, which is the one property this five-column protocol needs.
   local -r US=$'\x1f'
   local out rc2
-  out="$(CCRC_DOCTOR_MODELS_DIR="$dir" node -e '
+  out="$(CCRC_DOCTOR_MODELS_DIR="$dir" "$CCRC_NODE" -e '
     const fs = require("fs");
     const path = require("path");
     const dir = process.env.CCRC_DOCTOR_MODELS_DIR;
@@ -7768,7 +7780,7 @@ _check_codex() {
     # Plan 3a Task 6: the box-level usage rows, once. A reader that is not
     # loaded is its own FAIL, already printed: stop there.
     _dr_codex_usage_box; [ "$?" -ne 1 ] || return 1
-    if ! command -v node >/dev/null 2>&1; then
+    if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
       models=0
       _dr_cx_fail "node is not on PATH, so no Codex lane's class registry, lane.json or LiteLLM config could be measured against its catalogue" \
         "install Node (the 'node' check above names what is missing), then re-run doctor"
@@ -9089,7 +9101,7 @@ _check_model-default() {
     _dr_pass model-default "0 Anthropic lane(s): the roster declares no Anthropic-backend account"
     return 0
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_warn model-default "node is not on PATH, so no Anthropic lane's settings.json could be parsed" \
       "install Node first — see the 'node' check above"
     return 2
@@ -9105,7 +9117,7 @@ _check_model-default() {
     #   exit 5 = cannot be read ("READERR:<code>"); exit 3 = not JSON;
     #   exit 4 = JSON but not an object; exit 7 = Fable-class ("<key>=<value>");
     #   exit 0 = measured, not Fable-class.
-    out="$(CCRC_DOCTOR_SETTINGS="$f" node -e '
+    out="$(CCRC_DOCTOR_SETTINGS="$f" "$CCRC_NODE" -e '
       const fs = require("fs");
       let text;
       try { text = fs.readFileSync(process.env.CCRC_DOCTOR_SETTINGS, "utf8"); }
@@ -9759,7 +9771,7 @@ _check_history() {
 
   local cli="$CCRC_HERE/history/cli.mjs" out rc log
   log="$(_dr_log_hint ccd-history-sweep.service)"
-  out="$(_plat_timeout "$CCRC_DOCTOR_GH_TIMEOUT" node --no-warnings "$cli" status --json 2>/dev/null)"; rc=$?
+  out="$(_plat_timeout "$CCRC_DOCTOR_GH_TIMEOUT" "$CCRC_NODE" --no-warnings "$cli" status --json 2>/dev/null)"; rc=$?
   if [ "$rc" -eq 124 ]; then
     _dr_fail history "status-unreadable: ccrc history status --json did not answer within ${CCRC_DOCTOR_GH_TIMEOUT}s — a store on a hung filesystem blocks every stat on it" \
       "check the store's mount (ls -ld \$HOME/.ccrc/history/db/), then re-run $DR_CCRC doctor; the sweep's own log: $log"
@@ -10941,7 +10953,7 @@ _check_delegation-hooks() {
       "fix its mode/ownership — check with: ls -l \$HOME/.ccrc/accounts.json"
     return 1
   fi
-  if ! command -v node >/dev/null 2>&1; then
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     _dr_fail delegation-hooks "node is not on PATH, so \$HOME/.ccrc/accounts.json cannot be read and no rostered home was measured" "install Node first — see the 'node' check above"
     return 1
   fi
@@ -11417,7 +11429,7 @@ _check_approval-verifier-runnable() {
   # `node` is looked up on doctor's own PATH. A session runs under claude-session@'s environment, whose PATH holds the
   # same install's bin directories, so a box where doctor finds node is one where the hook finds it; a hand-edited unit
   # PATH is the case this cannot see (D-5487).
-  command -v node >/dev/null 2>&1 || missing="${missing:+$missing, }node (not on PATH)"
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || missing="${missing:+$missing, }node (not on PATH)"
   # The registry as the bare directory, never `.cc-sessions/<name>` on a code line: pool-name-parity.test.ts pins those.
   local areg="$HOME/.cc-sessions"
   [ -f "$areg/approval-verify.mjs" ] || missing="${missing:+$missing, }the verifier (approval-verify.mjs in \$HOME/.cc-sessions)"
@@ -12189,7 +12201,7 @@ _check_quiz-weekly() {
     fi
     _dr_pass quiz-weekly "no unattended run recorded yet ($rec is absent), so the weekly replay quiz has not ticked here"; return 0
   fi
-  vd="$(node --no-warnings "$CCRC_HERE/../deploy/history-quiz-unattended.mjs" --state-verdict 2>/dev/null)" || vd="unreadable verdict-not-run"
+  vd="$("$CCRC_NODE" --no-warnings "$CCRC_HERE/../deploy/history-quiz-unattended.mjs" --state-verdict 2>/dev/null)" || vd="unreadable verdict-not-run"
   [ "$vd" != ok ] || out="$(jq -er 'def c: tostring | explode | map(if . < 32 then 32 else . end) | implode;
       if (.last.at_ms | type) == "number" and .last.at_ms >= 0 and .last.at_ms < 1e15 then
       [(.last.at_ms | floor | tostring), (.last.week // "-" | c), (.last.act // "-" | c), (.last.outcome // "-" | c), (.last.word // "-" | c),
@@ -12644,8 +12656,8 @@ _check_overlord-journals() {
   [ "$role" = fleet ] && { _dr_skip overlord-journals "this box records CCRC_ROLE=fleet, so it runs no ccrc server and holds no Overlord journal"; return 3; }
   local unfix="reinstall this box's tree with $DR_CCRC update --force, which places the helper and the server build it reads; until then nothing here says whether the journals verify"
   [ -f "$helper" ] || { _dr_skip overlord-journals "this tree ships no journal verifier (deploy/overlord-journals-verify.mjs), so nothing here reads an Overlord journal"; return 3; }
-  command -v node >/dev/null 2>&1 || { _dr_warn overlord-journals "unmeasured: node is not on PATH, so the Overlord journals' chains were not read" "$unfix"; return 2; }
-  out="$(node "$helper" "$HOME/.ccrc" </dev/null 2>/dev/null)" || true
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || { _dr_warn overlord-journals "unmeasured: node is not on PATH, so the Overlord journals' chains were not read" "$unfix"; return 2; }
+  out="$("$CCRC_NODE" "$helper" "$HOME/.ccrc" </dev/null 2>/dev/null)" || true
   re='^\{"journal":"(authority|acts)","state":"(absent|ok|torn-tail|malformed|unreadable)"(,"(sequence|code|why)":"?([a-z0-9-]{1,64})"?)?\}$'
   while IFS= read -r line; do
     [[ "$line" =~ $re ]] || continue
