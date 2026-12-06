@@ -633,7 +633,7 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
       writeVerified(home, [{ name: 'install.sh', sha256: BLOB_SHA256 }]);
       const r = call(home, bin, ['--subject', 'install.sh']);
       expect(r.code).toBe(1);
-      expect(r.stderr).toMatch(new RegExp(`names install\\.sh but no bundle of ${TAG.replace(/\./g, '\\.')}`));
+      expect(r.stderr).toContain(`names install.sh but no bundle of ${TAG}`);
     });
 
     it('install.sh refuses in a statement whose bundles belong to another tag (an older release offered under this tag)', () => {
@@ -684,7 +684,7 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
       multi(home, BUNDLES[1]!);
       const r = call(home, bin, []);
       expect(r.code).toBe(1);
-      expect(r.stderr).toMatch(new RegExp(`not ccrc-${TAG.replace(/\./g, '\\.')}\\.tar\\.gz`));
+      expect(r.stderr).toContain(`not ccrc-${TAG}.tar.gz`);
     });
 
     it('the platform-free tarball is still an accepted --subject, and the sigstore backend takes the flag too', () => {
