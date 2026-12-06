@@ -687,15 +687,16 @@ if [ "$TARGET" = "agent" ]; then
   # The settings reader the ccd-* sweeps source (wave 29, D-6980), beside ccd's body: after the pair, whose
   # installer creates ~/.local/libexec/ccrc, and before the sweeps below.
   install_atomic ccd/lib/ccrc-settings.sh .local/libexec/ccrc/ccrc-settings.sh 644
-  # The private Node's shim (effortless install wave 5), 755, beside ccd's body: a unit's ExecStart names it, and it runs the
-  # private Node when `.node` names one on disk, else the PATH node. After the pair, whose installer creates the directory.
-  install_atomic ccd/ccrc-node .local/libexec/ccrc/ccrc-node 755
   # The coordination client, beside ccd because the fleet host is where sessions
   # run and a session-side client on the server box is a copy nobody invokes. A
   # plain install_atomic and NOT a shim: it sources nothing, so one file is the
   # whole program (pinned — `ccrc-api-ship.test.ts`, and the shim's own header
   # above for what changes the day that stops being true).
   install_atomic ccd/ccrc-api .local/bin/ccrc-api 755
+  # The private Node's shim (effortless install wave 5), 755, beside ccd's body: a unit's ExecStart names it, and it runs the
+  # private Node when `.node` names one on disk, else the PATH node. After the pair, whose installer creates the directory,
+  # and after ccrc-api, which installs within two lines of the pair (pinned).
+  install_atomic ccd/ccrc-node .local/libexec/ccrc/ccrc-node 755
   install_atomic deploy/notify.sh .cc-sessions/notify.sh 755; install_atomic ccd/approval-verify.mjs .cc-sessions/approval-verify.mjs 644   # the approval wait's verifier (plan Task 14), on this line so no cited anchor below moves
   # The compaction card's helper (compaction-card spec §2): plain node, no npm,
   # read by the hook's PreCompact and PostCompact arms under `_hook_timeout`.
