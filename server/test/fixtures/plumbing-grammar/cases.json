@@ -176,5 +176,14 @@
   {"name": "review F13: a ${API} head after its assignment", "command": "API=/x/ccrc-api\n${API} mail inbox", "plumb": true},
   {"name": "review F13 twin: a ${API} head never assigned", "command": "${API} mail inbox", "plumb": false},
   {"name": "review F16: a substitution inside a substitution's assignment", "command": "x=$(y=$(ccrc-api whoami))", "plumb": false},
-  {"name": "review F16: the same in double quotes", "command": "x=\"$(y=\"$(ccrc-api whoami)\")\"", "plumb": false}
+  {"name": "review F16: the same in double quotes", "command": "x=\"$(y=\"$(ccrc-api whoami)\")\"", "plumb": false},
+  {"name": "review 5134 F4: a printf feeder whose option word is a bare variable", "command": "o=-v; printf $o 'a[$(make all)]' x | ccrc-api mail ack 7 --json -", "plumb": false},
+  {"name": "review 5134 F4: the option word braced", "command": "o=-v; printf ${o} 'a[$(make all)]' x | ccrc-api mail ack 7 --json -", "plumb": false},
+  {"name": "review 5134 F4: the option word double-quoted", "command": "o=-v; printf \"$o\" 'a[$(make all)]' x | ccrc-api mail ack 7 --json -", "plumb": false},
+  {"name": "review 5134 F4: an echo feeder whose option word is a variable", "command": "o=-e; echo $o x | ccrc-api mail ack 7 --json -", "plumb": false},
+  {"name": "review 5134 F4 twin: a variable after the format stays plumbing", "command": "printf '%s' \"$o\" | ccrc-api mail ack 7 --json -", "plumb": true},
+  {"name": "review 5134 F9: CURL_HOME assigned alone, then the client", "command": "CURL_HOME=v; ccrc-api mail inbox", "plumb": false},
+  {"name": "review 5134 F9: XDG_CONFIG_HOME assigned alone, then the client", "command": "XDG_CONFIG_HOME=v; ccrc-api mail inbox", "plumb": false},
+  {"name": "review 5134 F9: CURL_HOME before the client", "command": "CURL_HOME=v ccrc-api mail inbox", "plumb": false},
+  {"name": "review 5134 F9: XDG_CONFIG_HOME before the client", "command": "XDG_CONFIG_HOME=v ccrc-api mail inbox", "plumb": false}
 ]

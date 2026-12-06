@@ -600,6 +600,11 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #       * A `printf` or `echo` PIPED INTO THE CLIENT is plumbing when its head is exactly that word (no path, no variable), it has no
 #         unquoted `<` or `>` (a redirection writes), no substitution, it is joined by a single `|` (never `|&`), and the next
 #         segment is a plumbing client call. Each segment records the separator that ended it and whether it holds a redirection.
+#         A word after the head starting with `-v` (review 5125 F8: `printf -v` evaluates a subscript) and a first word after the
+#         head that holds a `$` (review 5134 F4: bash expands it before the builtin reads its options) make the feeder work.
+#       * A CLIENT VARIABLE ASSIGNED AGAIN before a substitution in the same segment is work (review 5125 F5, `tt_rebound`), and so is
+#         a prefix or assign-only assignment of a name on `tt_envbad`'s list (the shell's and the loader's startup names, HOME, and
+#         the HTTP tool's config homes).
 #       * AN UNQUOTED `#` AT THE START OF A WORD is work: bash reads the rest of the line as a comment, which this grammar does not
 #         model. A `#` in quotes, inside a word (`a#b`) or in an inert heredoc body is text.
 #       * A SINGLE `&` is work, whatever follows. A redirection's `&` (`2>&1`, `&>`, `>&2`) is not a single `&`.
@@ -659,9 +664,11 @@ def tt_pe($c; $i): if $c[$i + 1] == 91 then true
   elif $c[$i + 2] == 33 then true
   else tt_pn($c; (if $c[$i + 2] == 35 then $i + 3 else $i + 2 end)) as $e | $c[$e] as $f
     | $f == 91 or $f == 64 or ($f == 58 and (($c[$e + 1] | . == 45 or . == 61 or . == 43 or . == 63) | not)) end;
-# F8: LD_AUDIT, GCONV_PATH and HOME join the list (the loader audits, converts and reads startup files from them).
+# F8: LD_AUDIT, GCONV_PATH and HOME join the list (the loader audits, converts and reads startup files from them). Review 5134
+# F9: CURL_HOME and XDG_CONFIG_HOME join it too, since they move the HTTP tool's config file the client reads, as HOME does.
 def tt_envbad($ws): [$ws[] | select(tt_assign) | .[:index("=")]
-  | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GCONV_PATH", "HOME", "SHELLOPTS", "PS4", "IFS"]))] != [];
+  | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GCONV_PATH", "HOME", "CURL_HOME",
+      "XDG_CONFIG_HOME", "SHELLOPTS", "PS4", "IFS"]))] != [];
 def tt_add($x): .w = ((.w // "") + ([$x] | implode));
 def tt_tabs: if startswith("\t") then .[1:] | tt_tabs else . end;
 def tt_bend: . as $b | ($b.line | if $b.strip then tt_tabs else . end) == $b.d;
@@ -741,10 +748,11 @@ def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
     | ($ws[$h + 1] // "") as $a | ($ws[$h + 2] // "") as $b
     | $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) end;
 # F8: `printf -v name` evaluates a subscript in `name`, which can run a substitution held in quotes: any word after the head
-# that starts with `-v` makes the feeder work.
+# that starts with `-v` makes the feeder work. Review 5134 F4: so does a first word after the head that holds a `$`, bare,
+# braced or quoted (words are stored with their quotes removed), since bash expands it before the builtin reads its options.
 def tt_feeds($s; $nx; $vs; $l): $s.sep == "|" and ($s.red | not) and ([$s.ws[] | select(tt_mark)] == []) and (tt_envbad($s.ws) | not)
   and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"]))
-    and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []))
+    and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []) and (($s.ws[$h + 1] // "") | contains("$") | not))
   and ($nx != null and tt_client($nx; $vs; $l));
 def tt_call($subs; $vars; $l):
   def tt_subok($vs): index("=") as $e | .[$e + 1:]
