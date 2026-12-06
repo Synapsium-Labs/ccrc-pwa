@@ -9,8 +9,9 @@
 // and where such a ring would have been false. Live: the second input is the answer, which moves r1's due time and the start
 // r1's body names, and nothing else.
 //
-// The tip is read only where the clock is consulted, from the branch the tick's own registry rows name (`doneBranchFrom`):
-// the lane makes no registry read of its own. Anything it cannot read makes the clock `unmeasured` and the verdict today's.
+// The tip is read only where the clock is consulted, or in shadow while a would-ring line waits for its answer (review 5134
+// F2), from the branch the tick's own registry rows name (`doneBranchFrom`): the lane makes no registry read of its own.
+// Anything it cannot read makes the clock `unmeasured` and the verdict today's.
 import type { SessionRecord } from '../registry.js';
 import type { FleetIO } from '../io.js';
 import type { NotifyLog } from '../notifylog.js';
@@ -69,33 +70,49 @@ export async function producedPass(
   const facts = stallFacts(input);
   const mark = input.w2?.mark;
   const worker = input.worker;
-  if (!producedConsulted(input, facts) || mark === undefined || !mark.ok || worker.present !== true) return today;
+  if (mark === undefined || !mark.ok || worker.present !== true) return today;
+  const consulted = producedConsulted(input, facts);
+  // A row that is absent or unreadable is not live (`laneArmRowViewOf`), so it runs as shadow.
+  const live = laneArmRowViewOf(STALL_PRODUCED_LANE, store.laneArmSetting(STALL_PRODUCED_LANE)).live;
+  if (live && !consulted) return today;
+
+  // Shadow looks for a false ring on every pass after a would-ring line, whoever holds the ball: a worker that resumes with a
+  // wave-done or a question hands the ball over, and the consult gate would never look again (review 5134 F2). The line is
+  // found by the episode it rang in, since a later move of the key (review 5125 F1, review 5134 F7). An unconsulted run
+  // reads its tip only while such a line waits for its answer, unanswered and with today's r1 not yet done on its key.
+  const run = input.subject.primary;
+  const lines = (k: number): ReturnType<typeof producedNotices> => producedNotices(run, k, now, 0);
+  let rang: number | undefined;
+  if (!live) {
+    try {
+      const k = producedRingKeys(input).find((key) => store.hasNotice('coord', '', lines(key).wouldRing.dedupeKey));
+      if (k !== undefined && !store.hasNotice('coord', '', lines(k).falseRing.dedupeKey)) rang = k;
+    } catch (err) {
+      return lineFailed(err, today);
+    }
+  }
+  const r1Sent = rang !== undefined && rungDoneAt(input, 'quiet', 1, rang) !== null;
+  if (!consulted && (rang === undefined || r1Sent)) return today;
 
   const start = producedStart(input, mark, stallMarkView(mark, worker.live), await readTip(deps, store, input, tick, now));
   if (start === 'unmeasured') return today;
   const produced: StallInput = { ...input, producedFrom: start };
-  // A row that is absent or unreadable is not live (`laneArmRowViewOf`), so it runs as shadow.
-  if (laneArmRowViewOf(STALL_PRODUCED_LANE, store.laneArmSetting(STALL_PRODUCED_LANE)).live) {
-    return { input: produced, verdict: stallVerdict(produced, now) };
-  }
+  if (live) return { input: produced, verdict: stallVerdict(produced, now) };
 
   try {
-    const run = input.subject.primary;
-    if (producedWouldRing(today.verdict, stallVerdict(produced, now))) {
+    if (consulted && producedWouldRing(today.verdict, stallVerdict(produced, now))) {
       raise(deps, store, run.id, producedNotices(run, facts.episodeKeyMs, now, stallR1QuietFrom(input, facts) - start).wouldRing);
-    } else {
-      // The line is found by the episode it rang in: a worker's mail since has moved the key (review 5125 F1). The lead is
-      // the would-ring line's alone, so none is measured here.
-      const lines = (k: number): ReturnType<typeof producedNotices> => producedNotices(run, k, now, 0);
-      const rang = producedRingKeys(input).find((k) => store.hasNotice('coord', '', lines(k).wouldRing.dedupeKey));
-      if (rang !== undefined && !store.hasNotice('coord', '', lines(rang).falseRing.dedupeKey) && producedFalseRing({
-        ringed: true, r1Sent: rungDoneAt(input, 'quiet', 1, rang) !== null,
-        producedFrom: start, quietMs: stallBackoff(input).quietMs, now,
-      })) raise(deps, store, run.id, lines(rang).falseRing);
+    } else if (rang !== undefined && producedFalseRing({ ringed: true, r1Sent, producedFrom: start, quietMs: stallBackoff(input).quietMs, now })) {
+      raise(deps, store, run.id, lines(rang).falseRing);   // the lead is the would-ring line's alone, so none is measured here
     }
   } catch (err) {
-    // The record is shadow's only output: a failure to write it costs the line, never today's verdict.
-    console.warn(`ccrc-server: stall clock: the produced clock's feed line failed (${err instanceof Error ? err.message : String(err)})`);
+    return lineFailed(err, today);
   }
+  return today;
+}
+
+/** The record is shadow's only output: a failure to read or write it costs the line, never today's verdict. */
+function lineFailed(err: unknown, today: ProducedPass): ProducedPass {
+  console.warn(`ccrc-server: stall clock: the produced clock's feed line failed (${err instanceof Error ? err.message : String(err)})`);
   return today;
 }

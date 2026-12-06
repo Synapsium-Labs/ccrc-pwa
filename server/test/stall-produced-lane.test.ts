@@ -23,13 +23,13 @@ import { CoordStore } from '../src/coord/store.js';
 import { noteRunTip } from '../src/coord/runTipStore.js';
 import * as producedLaneModule from '../src/coord/producedLane.js';
 import { producedPass, type ProducedLaneDeps } from '../src/coord/producedLane.js';
-import { STALL_CHECK_PREFIX, parseStallDetail, stallCheckMail, stallFacts, stallVerdict } from '../src/coord/stall.js';
+import { STALL_CHECK_PREFIX, STALL_REPLY_PREFIX, parseStallDetail, stallCheckMail, stallFacts, stallVerdict } from '../src/coord/stall.js';
 import type {
   LiveWordRead, StallArming, StallInput, StallMailRow, StallRunRow, StallTimers, StallW2Facts, StallWorker, TurnMarkRead,
 } from '../src/coord/stall.js';
 import { STALL_PRODUCED_LANE, LANE_ARM_LANES } from '../../shared/lane-arm.js';
 import { TIMER_HOLD_CAP_MS } from '../../shared/continuity-timers.js';
-import type { FleetSession } from '../../shared/api.js';
+import { WAVE_DONE_SUBJECT, type FleetSession } from '../../shared/api.js';
 import * as stall from '../src/coord/stall.js';
 import { timerHoldCases } from './sim/timerSets.js';
 import { testDeps, withFakeClock } from './helpers.js';
@@ -232,6 +232,47 @@ describe('the lane in shadow: today\'s answer, and a feed line where the produce
     await sweep(r, PRODUCED_DUE + 7 * MIN);
     expect(producedFeed(r.coord)).toHaveLength(2);
   });
+
+  // review 5134 F1: "was r1 sent" is asked on the episode the line rang in. A commit leaves the key alone, so only a mail
+  // after r1 can tell that key from the current one: the commonest true ring, the worker answering the check.
+  for (const [name, kind, subject] of [
+    ['a status mail', 'status', 'progress'],
+    ['a stall-check reply', 'answer', `${STALL_REPLY_PREFIX} working, still at it`],
+  ] as const) {
+    it(`r1 was sent on the line's episode, then the worker answers by ${name}, which moves the key: no false-ring line (F1)`, async () => {
+      const r = await rig();
+      await sweep(r, PRODUCED_DUE);                                  // the would-ring line, on key W
+      await sweep(r, TODAY_DUE);                                     // today's r1, on key W
+      expect(operatorMail(r.coord)).toHaveLength(1);
+      at(TODAY_DUE + 5 * MIN);
+      r.coord.insertMail({ fromId: WORKER, fromUuid: UUID, toId: 'coordinator', runId: r.runId, kind, subject, body: 'b', artifacts: [] });
+      await sweep(r, TODAY_DUE + 6 * MIN);
+      expect(producedFeed(r.coord).map((l) => l.title.includes('false ring'))).toEqual([false]);
+      expect(r.coord.hasNotice('coord', '', FALSE_RING(r.runId))).toBe(false);
+    });
+  }
+
+  // review 5134 F2: a worker that resumes with a wave-done or a question hands the ball to the coordinator, and the consult
+  // gate then never looks again. The search runs on every pass after a would-ring line, whoever holds the ball.
+  for (const [name, kind, subject] of [
+    ['a wave-done', 'status', WAVE_DONE_SUBJECT],
+    ['a question', 'question', 'which base?'],
+  ] as const) {
+    it(`the worker resumes with ${name}, which hands the ball to the coordinator: the false-ring line is still written, once (F2)`, async () => {
+      const r = await rig();
+      await sweep(r, PRODUCED_DUE);
+      expect(producedFeed(r.coord)).toHaveLength(1);
+      at(PRODUCED_DUE + 5 * MIN);
+      r.coord.insertMail({ fromId: WORKER, fromUuid: UUID, toId: 'coordinator', runId: r.runId, kind, subject, body: 'b', artifacts: [] });
+      await sweep(r, PRODUCED_DUE + 6 * MIN);
+      const lines = producedFeed(r.coord);
+      expect(lines).toHaveLength(2);
+      expect(lines[1]!.title).toContain('would have been a false ring');
+      expect(r.coord.hasNotice('coord', '', FALSE_RING(r.runId))).toBe(true);
+      await sweep(r, PRODUCED_DUE + 7 * MIN);
+      expect(producedFeed(r.coord)).toHaveLength(2);
+    });
+  }
 
   it('r1 was sent first (today\'s clock came due), then the worker commits: no false-ring line', async () => {
     const r = await rig();

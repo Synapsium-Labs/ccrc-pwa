@@ -7,7 +7,7 @@ import {
   producedWouldRing, type ProducedTip,
 } from '../src/coord/producedClock.js';
 import {
-  stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, STALL_CHECK_PREFIX, STALL_REPLY_PREFIX, STALL_SENDER,
+  stallBackoff, stallFacts, stallMarkView, stallR1QuietFrom, STALL_CHECK_PREFIX, STALL_REPLY_PREFIX, STALL_SENDER, STALL_WAIT_PREFIX,
 } from '../src/coord/stall.js';
 import type {
   StallArming, StallInput, StallMailRow, StallNotice, StallRunRow, StallVerdict, StallWorker, TurnMark, TurnMarkRead,
@@ -21,6 +21,9 @@ const COORD = 'demo-calm-mesa';
 const DISPATCHED = NOW - 10 * H;
 const W2_LIVE: StallArming = { disabled: false, live: true, escalate: true, w2Live: true };
 const WAVE1: StallArming = { disabled: false, live: true, escalate: true };
+/** The stall watch's marker ladder in shadow: `stall-watch-w2-live` without `stall-watch-live`, so a quiet r1 is recorded,
+ *  never sent. */
+const SHADOW_W2: StallArming = { disabled: false, live: false, escalate: false, w2Live: true };
 
 const run = (over: Partial<StallRunRow> = {}, id = WORKER): StallRunRow => ({
   id: 67, kind: 'work', state: 'working', sessionId: id, claimedBy: COORD, dispatchedAt: DISPATCHED,
@@ -112,6 +115,18 @@ describe('producedStart: what restarts the clock', () => {
       { mode: 'live', arm: 'coord-ball', rung: 1, key: DISPATCHED, at: NOW - 20 * MIN },
     ] });
     expect(startOf(other)).toBe(DISPATCHED);
+  });
+  it('the floor counts an r1 only as rungDoneAt does: a shadow row while the rung is still shadow (F8), never once the watch is armed (F6)', () => {
+    const checkAt = NOW - 90 * MIN;
+    const notices: StallNotice[] = [{ mode: 'shadow', arm: 'quiet', rung: 1, key: DISPATCHED, at: checkAt }];
+    // the stall watch in shadow (no `stall-watch-live`): the shadow r1 stands, so it floors the start
+    expect(startOf(input({ arming: SHADOW_W2, notices }))).toBe(checkAt);
+    // armed since: today's clock sends the pending r1 at once (D-3572), so the shadow row floors nothing
+    expect(startOf(input({ arming: W2_LIVE, notices }))).toBe(DISPATCHED);
+    // a live row floors in both
+    const liveRow: StallNotice[] = [{ ...notices[0]!, mode: 'live' }];
+    expect(startOf(input({ arming: SHADOW_W2, notices: liveRow }))).toBe(checkAt);
+    expect(startOf(input({ arming: W2_LIVE, notices: liveRow }))).toBe(checkAt);
   });
   it('a fix round restarts at the transition', () => {
     const i = input({ activation: { kind: 'reactivated', at: NOW - 70 * MIN } });
@@ -225,6 +240,20 @@ describe('producedRingKeys: the episodes a would-ring line may stand on (F1)', (
     ] });
     expect(producedRingKeys(i)).toEqual([NOW - H, NOW - 3 * H, DISPATCHED]);
     expect(producedRingKeys(input())).toEqual([DISPATCHED]);
+  });
+  it('walks back every move of the key: a coordinator\'s wait mail and a re-activation as well as the worker\'s mail (F7)', () => {
+    const i = input({
+      mail: [
+        mail(10, WORKER, COORD, 'progress', NOW - 3 * H),
+        mail(11, COORD, WORKER, `${STALL_WAIT_PREFIX} hold until the base lands`, NOW - 2 * H, 'answer'),
+      ],
+      activation: { kind: 'reactivated', at: NOW - H },
+    });
+    expect(stallFacts(i).episodeKeyMs).toBe(NOW - H);
+    expect(producedRingKeys(i)).toEqual([NOW - H, NOW - 2 * H, NOW - 3 * H, DISPATCHED]);
+    // a wait mail from someone who is not the coordinator moves nothing, so it offers no key of its own
+    const stray = input({ mail: [mail(12, 'demo-other', WORKER, `${STALL_WAIT_PREFIX} not mine`, NOW - 30 * MIN, 'answer')] });
+    expect(producedRingKeys(stray)).toEqual([DISPATCHED]);
   });
   it('offers at most PRODUCED_RING_KEYS_MAX keys', () => {
     const many = Array.from({ length: 20 }, (_, n) => mail(100 + n, WORKER, COORD, 'progress', NOW - (20 - n) * MIN));
