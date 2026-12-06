@@ -91,8 +91,20 @@ with the lock free, writing into the next act's stage. On main that writer's cop
 deferred. `_tbu_release` now ends this shell's descendants first, with the watcher's own `_tbu_kill_tree` (TERM, sent
 and not awaited, so the unlock still frees a copy a dying call holds). The new case slows the drain request's write and
 signals the updater while it runs. Measured: red without the kill (`{ free: true, live: true }`, the lock free beside
-the live writer); green with it, the writer gone and nothing written late; and green on main's close-only release, by
-the other arm (the lock held, a next updater deferred, exit 3), where the drain's read-only case is red as before.
+the live writer); green with it, the writer gone; and green on main's close-only release, by the other arm (the lock
+held, a next updater deferred, exit 3), where the drain's read-only case is red as before.
+
+Review 5180 carried two points on those cases (wave 348). F1: once the kill was in, no case reddened without `flock -u`,
+because the TERM ends the slowed call before the test reads the lock, so its copy of the descriptor is gone either way.
+The unlock still matters for a descendant that outlives the TERM, and a new case makes one: the test driver's
+`TBS_DEAF` knob has the drain's `list-units` ignore TERM (it and the sleep it starts) for 8 seconds. The case reads the
+call live first, so it cannot pass on a call that already ended, then reads the lock; only the unlock frees it. A1: the
+signalled-alone case's late-file arm proved nothing, since the exit chain removes the work directory, where the write's
+source lives, before the release runs, so an orphan finds no source and writes nothing with or without the kill. The arm
+is gone. The live writer is the evidence, read against two seconds of wall clock rather than a count of process-list
+reads, and the slowed write lasts 8 seconds, not 4. The slow line now names the drain request's write alone (the
+driver's `TBS_SLOW` prefix is a glob), because slowing every install of the act took the case's wait for the writer past
+its bound when the case ran alone on a fresh box (measured: `expected false to be true` on the writer, 4 of 4).
 
 ## The artifacts hang, as far as Linux could take it
 
@@ -114,9 +126,9 @@ its cause in that line; a fix is a wave of its own, cut from it.
 
 | Mutant | Expected | Measured |
 |---|---|---|
-| `_tbu_release` without its `flock -u` line | the slow-call case reds on the lock | red, `expected 1 to be +0` (the Mac's own words) |
+| `_tbu_release` without its `flock -u` line | the TERM-ignoring case ("an updater ended while a call of its drain ignores the TERM", wave 348) reds on the lock | red, `expected 1 to be +0` (the Mac's own words), 3 of 3; the slow-call case is green on this mutant since the kill was added (review 5180 F1), so the TERM-ignoring case is the one that pins the line |
 | the release arm never added | both mid-drain cases red on the request | red, `expected true to be false`, twice |
-| `_tbu_release` without its `_tbu_kill_tree` line (review F1) | the signalled-alone case reds: the lock free beside a live writer | red, `expected { free: true, live: true } to not deeply equal` that |
+| `_tbu_release` without its `_tbu_kill_tree` line (review F1) | the signalled-alone case reds: the lock free beside a live writer | red, `expected { free: true, live: true } to not deeply equal` that; re-measured in wave 348 with the wall-clock read: 3 of 3 alone and once in the whole file |
 | the bad bytes never sent (artifacts) | the bounded wait fails with the state, not a hang | red at 10.1 s, the message naming the state |
 | `macosFull.max` back at 12 | the PROFILES pin, the 16-shard case and the measured-spread case red | not run as a mutant; the measured-spread case asserts inside itself that a 12-shard plan passes the 45-minute step at the measured spread |
 

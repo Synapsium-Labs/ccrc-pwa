@@ -57,6 +57,8 @@ interface UBox extends Box {
   readonly state: string; readonly token: string; readonly busy: string; readonly unhealthy: string;
   /** TBS_FAIL, TBS_SLOW and TBS_EXITS: calls that fail, calls that are slow, tags whose service exits after its first pid read. */
   readonly failing: string; readonly slow: string; readonly exits: string;
+  /** TBS_DEAF: calls that are slow and ignore TERM, each writing its pid to `<deaf>.pid`. */
+  readonly deaf: string;
 }
 
 /** A fixture box with the release BOOT_TAG installed, its service up, a service token in place, and this test's
@@ -65,9 +67,9 @@ async function installedBox(o: { proxy?: string } = {}): Promise<UBox> {
   const pre = makeBox(W, { boxLines: [`CCRC_TESTBOX_REGISTRY_PROXY=${o.proxy ?? `127.0.0.1:${PROXY.port}`}`] });
   const busy = path.join(pre.fx, 'busy');
   const unhealthy = path.join(pre.fx, 'unhealthy');
-  const [failing, slow, exits] = ['failing', 'slow', 'exits'].map((n) => path.join(pre.fx, n)) as [string, string, string];
-  const env = { ...pre.env, TB_SYS: DRIVER, TBS_BUSY: busy, TBS_UNHEALTHY: unhealthy, TBS_FAIL: failing, TBS_SLOW: slow, TBS_EXITS: exits, CCRC_UPDATE_HEALTH_S: '1' };
-  const b: UBox = { ...pre, env, state: path.join(pre.tools, 'node-state'), token: path.join(pre.root, 'var', 'lib', 'ccrc-tb-svc', '.ccrc', 'testbox-service.token'), busy, unhealthy, failing, slow, exits };
+  const [failing, slow, exits, deaf] = ['failing', 'slow', 'exits', 'deaf'].map((n) => path.join(pre.fx, n)) as [string, string, string, string];
+  const env = { ...pre.env, TB_SYS: DRIVER, TBS_BUSY: busy, TBS_UNHEALTHY: unhealthy, TBS_FAIL: failing, TBS_SLOW: slow, TBS_EXITS: exits, TBS_DEAF: deaf, CCRC_UPDATE_HEALTH_S: '1' };
+  const b: UBox = { ...pre, env, state: path.join(pre.tools, 'node-state'), token: path.join(pre.root, 'var', 'lib', 'ccrc-tb-svc', '.ccrc', 'testbox-service.token'), busy, unhealthy, failing, slow, exits, deaf };
   const r = await install(b, { staging: W.staging });
   expect(r.code, r.stderr).toBe(0);
   mkdirSync(path.dirname(b.token), { recursive: true });
@@ -556,16 +558,58 @@ describe('the drain (spec §2.5, D-8907)', () => {
     }
   }, 240_000);
 
+  it('an updater ended while a call of its drain ignores the TERM: the unlock frees the lock that call still holds', async () => {
+    // The release ends this shell's descendants (a TERM, sent and not awaited) and then unlocks the open file with
+    // `flock -u`, which frees the lock for every copy of the descriptor. The slow-call case above no longer sees the
+    // unlock: the TERM ends its call before the lock is read. A call that ignores the TERM outlives the updater with
+    // its copy, so here only the unlock frees the lock, and a release that closed its own copy alone would leave the
+    // lock held until that call ended. Without the release's `flock -u` line this case is red on the lock.
+    const pidFile = `${b.deaf}.pid`;
+    const lock = path.join(b.root, 'run', 'ccrc-testbox-update', 'lock');
+    let pid = 0;
+    const alive = (): boolean => {
+      if (pid <= 0) return false;
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+    rmSync(pidFile, { force: true });
+    writeFileSync(b.deaf, '8 systemctl list-units\n');
+    try {
+      const p = prepare(b, s.tree, T2, { answer: false, lines: ['drain\t60'] });
+      const child = spawn('bash', p.argv, { env: p.env, stdio: 'ignore' });
+      const ended = new Promise<void>((r) => child.on('close', () => r()));
+      for (let i = 0; i < 400 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(existsSync(pidFile), 'the drain\'s measurement never started').toBe(true);
+      pid = Number(readFileSync(pidFile, 'utf8').trim());
+      child.kill('SIGTERM');
+      await ended;
+      const free = spawnSync('flock', ['-n', lock, 'true']).status;
+      // The call is read live first, so the case can never pass on a call that had already ended.
+      expect(alive(), 'the call that ignores the TERM is still running when the lock is read').toBe(true);
+      expect(free).toBe(0);
+      expect(existsSync(request())).toBe(false);
+      expect(installedTag(b)).toBe(BOOT_TAG);
+    } finally {
+      writeFileSync(b.deaf, '');
+      const until = Date.now() + 15_000;   // the call it left running ends before the next case
+      while (alive() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+      rmSync(pidFile, { force: true });
+    }
+  }, 240_000);
+
   it('an updater signalled alone while a call of its writes still runs: that call is ended before the lock is free', async () => {
     // The lock's release unlocks the open file, so it frees the lock for every copy of the descriptor. A writer the
     // updater started (here the drain request's write, slowed) must not outlive it with the lock free, or it writes
     // into the next act's files: the release ends this shell's descendants first. On main's close-only release the
     // writer kept the lock held instead, and a next updater deferred; either is safe, a free lock beside a live writer
-    // is not. Without the release's kill this case is red.
+    // is not. Without the release's kill this case is red. The writer is the evidence, read live: what it would have
+    // written proves nothing, because the exit chain removes the updater's work directory, where the write's source
+    // lives, before the release runs, so an orphan finds no source and writes nothing with or without the kill.
     const late = path.join(b.root, 'run', 'ccrc-testbox-drain', 'request.tbu-new');
     const procs = (): string[] => spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' }).stdout.split('\n');
     const writer = (): boolean => procs().some((l) => l.includes(late));
-    writeFileSync(b.slow, '4 install -m 0644 -o root -g root\n');
+    // The drain request's write alone, so the case reads the same run alone or after the others (each install of the
+    // act slowed would take the wait for the writer past its bound on a box no case has written to yet).
+    writeFileSync(b.slow, `8 install -m 0644 -o root -g root *ccrc-testbox-drain/request.tbu-new\n`);
     try {
       const p = prepare(b, s.tree, T2, { answer: false, lines: ['drain\t60'] });
       const child = spawn('bash', p.argv, { env: p.env, stdio: 'ignore' });
@@ -575,14 +619,18 @@ describe('the drain (spec §2.5, D-8907)', () => {
       child.kill('SIGTERM');   // the updater's own pid alone, as a unit's cgroup kill would not
       await ended;
       const free = spawnSync('flock', ['-n', path.join(b.root, 'run', 'ccrc-testbox-update', 'lock'), 'true']).status === 0;
-      for (let i = 0; i < 10 && writer(); i++) await new Promise((r) => setTimeout(r, 100));
-      const live = writer();
+      // The kill's TERM is sent, not awaited: the writer has two seconds of wall clock to be gone, however long one read
+      // of the process list takes on a loaded box. The slowed write lasts eight, so a writer the release did not end
+      // is still live at the last read.
+      const until = Date.now() + 2000;
+      let live = writer();
+      while (live && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 100));
+        live = writer();
+      }
       // A free lock beside a live writer is the defect; a held lock (main's) or an ended writer (this release) is not.
       expect({ free, live }).not.toEqual({ free: true, live: true });
-      if (free) {
-        await new Promise((r) => setTimeout(r, 4500));   // past the slowed write: an orphan would have written by now
-        expect(existsSync(late)).toBe(false);
-      } else {
+      if (!free) {
         // main's close-only release: the writer's copy keeps the lock, so a next updater defers (exit 3), nothing changed.
         const next = await update(b, s.tree, T2, { answer: false });
         expect(next.code, next.stderr).toBe(3);
@@ -591,7 +639,8 @@ describe('the drain (spec §2.5, D-8907)', () => {
       expect(installedTag(b)).toBe(BOOT_TAG);
     } finally {
       writeFileSync(b.slow, '');
-      for (let i = 0; i < 60 && writer(); i++) await new Promise((r) => setTimeout(r, 100));   // a writer left running ends first
+      const until = Date.now() + 15_000;   // a writer left running ends before the next case
+      while (writer() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
       rmSync(late, { force: true });
     }
   }, 240_000);
