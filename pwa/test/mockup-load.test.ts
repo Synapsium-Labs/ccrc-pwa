@@ -11,7 +11,10 @@ import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
 import {
   MOCKUP_MODULE_ID_PREFIX, buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, startMockupLoad,
 } from '../src/docs/mockup/load';
+import { MEMORY_HELPER_MARK, memoryHelperScript } from '../src/docs/mockup/memoryHelper';
+import type { KeepOpening, MemoryOpening } from '../src/docs/mockup/memoryWire';
 import { MOCKUP_MERMAID_BUILD_KEY, MOCKUP_MERMAID_FRONT, MOCKUP_MERMAID_FRONT_CHARS } from '../src/docs/mockup/modules';
+import { MOCKUP_FETCH_SHIM_MARK } from '../src/docs/mockup/shim';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { extendMockupAssetPlan, planMockupAssets } from '../src/docs/mockup/plan';
 import {
@@ -1019,5 +1022,143 @@ describe('LIB.2: a listed library written in', () => {
     );
     expect(MOCKUP_MERMAID_FRONT_CHARS).toBe(MOCKUP_MERMAID_FRONT.length);
     expect(MOCKUP_MERMAID_FRONT).not.toMatch(/</);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Interactive pages plan, M2a.3 (design 2026-12-04 §3.3 "Budget", §4.1, §7.2, §8 row T5; mutation rows M2-M18 and M2-M19): a
+// scripted build given an opening writes the frame's helper as the first element of the page's head, charged in the build's
+// base; a seed is written by `scriptJson` alone.
+describe('M2a.3: the memory helper written into the page', () => {
+  const NONCE = '0123456789abcdef0123456789abcdef';
+  const KEEP: KeepOpening = {
+    mode: 'keep',
+    target: { kind: 'project', project: 'project-a', view: ':default', section: 'specs', path: 'm.html' },
+    place: { kind: 'default', servedRef: 'abc123', servedVia: 'main' },
+    seed: { nonce: NONCE, epoch: 2, revision: 7, values: [['a', '{"n":1}', 3], ['b', '"two"', 7]] },
+  };
+  const READ_ONLY: MemoryOpening = { mode: 'read-only', seed: { nonce: NONCE, epoch: 2, revision: 7, values: [['a', '1', 3]] } };
+  const NONE: MemoryOpening = { mode: 'none' };
+  const PREFIX = (): string => metaFor(MOCKUP_CSP) + MOCKUP_CLICK_GUARD + '<!doctype html>';
+  const comment = (chars: number): string => `<!--${'x'.repeat(Math.max(0, chars - 7))}-->`;
+  const SCRIPT_WRAP = '<script></script>'.length;
+
+  /** The page through the real pipeline, as the viewer runs it, built for `scripted` with `memory`. */
+  async function memoryBuild(html: string, memory?: MemoryOpening, scripted = true, files: Record<string, string> = {}) {
+    const parsed = parseMockup(html);
+    if (!parsed.ok) throw new Error('refused by the pre-scan');
+    const ctx = ctxOf(Object.entries(files).map(([p, t]) => sized(p, enc(t).byteLength)));
+    const { plan } = planMockupPage(parsed.doc, PAGE_BASE, ctx);
+    const result = await loadMockupAssets(plan, fakeReader(files).reader, signal());
+    const build = buildMockupSrcdoc(parsed.doc, result, [], scripted, memory);
+    const page = build.ok ? build.page : '';
+    return { build, page, out: new DOMParser().parseFromString(page, 'text/html') };
+  }
+  const FETCHER = '<!doctype html><html><head><script>fetch(\'data.json\');</script></head><body><p>x</p></body></html>';
+  const scriptsOf = (d: Document): string[] => [...d.querySelectorAll('script')].map((s) => s.textContent ?? '');
+
+  it('helper on every given opening: written as the head\'s first element, after the unchanged prefix and before the fetch shim', async () => {
+    for (const memory of [KEEP, READ_ONLY, NONE]) {
+      const r = await memoryBuild(FETCHER, memory, true, { 'data.json': '{}' });
+      const text = memoryHelperScript(memory);
+      expect(r.page.startsWith(PREFIX())).toBe(true);
+      expect(r.page.slice(PREFIX().length)).toMatch(/^<html[^>]*><head><script>/);
+      const afterPrefix = r.page.slice(PREFIX().length);
+      const open = afterPrefix.indexOf('<script>') + '<script>'.length;
+      expect(afterPrefix.slice(open).startsWith(MEMORY_HELPER_MARK)).toBe(true);
+      expect(afterPrefix.slice(open, open + text.length)).toBe(text);
+      expect(afterPrefix.indexOf(MEMORY_HELPER_MARK)).toBeLessThan(afterPrefix.indexOf(MOCKUP_FETCH_SHIM_MARK));
+      // The click guard is the page's first script, then the helper, then the fetch shim, then the page's own.
+      const scripts = scriptsOf(r.out);
+      expect(scripts[0]).toBe(MOCKUP_CLICK_GUARD.slice('<script>'.length, -'</script>'.length));
+      expect(scripts[1]).toBe(text);
+      expect(scripts[2]!.startsWith(MOCKUP_FETCH_SHIM_MARK)).toBe(true);
+      expect(scripts).toHaveLength(4);
+    }
+    // The none opening carries no seed, and the others carry theirs.
+    expect(memoryHelperScript(NONE)).toContain('"s":null');
+    expect(memoryHelperScript(KEEP)).toContain(NONCE);
+  });
+
+  it('helper on every given opening: a build given none writes no helper, as on main, and a static build given one writes none', async () => {
+    const plain = await memoryBuild(FETCHER, undefined, true, { 'data.json': '{}' });
+    expect(plain.page).not.toContain(MEMORY_HELPER_MARK);
+    for (const memory of [KEEP, READ_ONLY, NONE]) {
+      const staticBuild = await memoryBuild(FETCHER, memory, false, { 'data.json': '{}' });
+      expect(staticBuild.page).toBe(plain.page);
+    }
+    // The same page with no sibling to fetch: the helper is the head's first script after the guard.
+    const bare = await memoryBuild('<!doctype html><html><head></head><body></body></html>', NONE);
+    expect(scriptsOf(bare.out)).toEqual([MOCKUP_CLICK_GUARD.slice('<script>'.length, -'</script>'.length), memoryHelperScript(NONE)]);
+  });
+
+  describe('the helper and seed are charged (review 5052 F3)', () => {
+    const CAP = MOCKUP_MAX_SRCDOC_CHARS;
+    const html = (pad: string): string => `<!doctype html><html><head></head><body>${pad}<p>x</p></body></html>`;
+    /** A page whose build with no opening is exactly `length` characters. */
+    async function pageOfLength(length: number): Promise<string> {
+      const empty = await memoryBuild(html(comment(7)));
+      if (!empty.build.ok) throw new Error('the build was refused');
+      return html(comment(7 + length - empty.page.length));
+    }
+
+    it('a page that fits alone, by less than its helper, answers too-large whole when given the opening, its chars counting the helper and the seed', async () => {
+      const page = await pageOfLength(CAP - 10);
+      const alone = await memoryBuild(page);
+      expect(alone.build.ok && alone.page.length).toBe(CAP - 10);
+      for (const memory of [KEEP, READ_ONLY, NONE]) {
+        const r = await memoryBuild(page, memory);
+        const charge = memoryHelperScript(memory).length + SCRIPT_WRAP;
+        expect(r.build.ok).toBe(false);
+        expect(r.build).toMatchObject({ ok: false, why: 'too-large', chars: CAP - 10 + charge, cap: CAP });
+        expect(r.build.ok ? '' : r.build.plan.rows).toEqual(alone.build.plan.rows);
+      }
+      // No seed entry is dropped to make it fit: the figure counts the whole seed, and a smaller seed is a smaller figure.
+      const emptied: KeepOpening = { ...KEEP, seed: { ...KEEP.seed, values: [] } };
+      const small = await memoryBuild(page, emptied);
+      const whole = await memoryBuild(page, KEEP);
+      if (small.build.ok || whole.build.ok) throw new Error('the page was built');
+      expect(whole.build.chars - small.build.chars).toBe(memoryHelperScript(KEEP).length - memoryHelperScript(emptied).length);
+    }, 120_000); // each build here is a page of the cap's own size, a couple of seconds a build
+
+    it('a page that leaves exactly the helper\'s room is built, to the character at the cap', async () => {
+      for (const memory of [KEEP, NONE]) {
+        const charge = memoryHelperScript(memory).length + SCRIPT_WRAP;
+        const page = await pageOfLength(CAP - charge);
+        const r = await memoryBuild(page, memory);
+        expect(r.build.ok).toBe(true);
+        expect(r.page.length).toBe(CAP);
+        expect(scriptsOf(r.out)[1]).toBe(memoryHelperScript(memory));
+        const over = await memoryBuild(await pageOfLength(CAP - charge + 1), memory);
+        expect(over.build).toMatchObject({ ok: false, why: 'too-large' });
+      }
+    }, 120_000);
+  });
+
+  it('a seed no byte can end (design T5): hostile keys and values add exactly one script, the helper, and read back exactly', async () => {
+    const hostile = ['</script>', '<!--', '<script', '-->', ' ', ' ', '"\\', '</SCRIPT x>'];
+    const values = hostile.map((h, i): readonly [string, string, number] => [`k${i}${h}`, JSON.stringify(`v${i}${h}${h}`), i + 1]);
+    const memory: KeepOpening = { ...KEEP, seed: { nonce: NONCE, epoch: 1, revision: 9, values } };
+    const without = await memoryBuild(FETCHER, undefined, true, { 'data.json': '{}' });
+    const withSeed = await memoryBuild(FETCHER, memory, true, { 'data.json': '{}' });
+    const before = scriptsOf(without.out);
+    const after = scriptsOf(withSeed.out);
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.slice(0, 1)).toEqual(before.slice(0, 1));
+    expect(after.slice(2)).toEqual(before.slice(1));
+    expect(withSeed.out.querySelectorAll('body script')).toHaveLength(0);
+    const helper = after[1]!;
+    expect(helper).toBe(memoryHelperScript(memory));
+    // Run in a realm of its own, the text reads every value back exactly.
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    try {
+      const win = frame.contentWindow as unknown as { eval(t: string): unknown; TextEncoder?: typeof TextEncoder; pageMemory: { read(k: string): unknown } };
+      if (win.TextEncoder === undefined) win.TextEncoder = TextEncoder;
+      win.eval(helper);
+      for (const [key, valueJson] of values) expect(win.pageMemory.read(key)).toBe(JSON.parse(valueJson));
+    } finally {
+      frame.remove();
+    }
   });
 });
