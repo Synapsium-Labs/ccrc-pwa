@@ -21,9 +21,9 @@ describe('the fetch child as its own process (W2r PR 4, Task 7)', () => {
     Object.assign(process.env, saved);
   });
 
-  it('answers a hop over its pipes, and after a kill answers child-failed', async () => {
+  it('answers a hop over its pipes, one child a hop, and after a kill answers child-failed', async () => {
     const s = await serve((_req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('from the child'); });
-    const link = processFetchChild();
+    const link = processFetchChild(Date.now() + 15_000);
     try {
       expect(await link.hop(request(s.port))).toMatchObject({ kind: 'response', status: 200, text: 'from the child', cut: false });
       expect(await link.hop(request(s.port, { path: '/second' }))).toMatchObject({ kind: 'response', status: 200 });
@@ -44,10 +44,27 @@ describe('the fetch child as its own process (W2r PR 4, Task 7)', () => {
     await new Promise<void>((resolve) => spawn(process.execPath, ['-e', ''], { stdio: 'ignore' }).on('exit', () => resolve()));
     expect(runs()).toBe(1);
     const s = await serve((_req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); });
-    const link = processFetchChild();
+    const link = processFetchChild(Date.now() + 15_000);
     try {
       expect(await link.hop(request(s.port))).toMatchObject({ kind: 'response', status: 200, text: 'ok' });
       expect(runs()).toBe(1);
+    } finally { link.kill(); await s.close(); }
+  }, 20_000);
+
+  it('a child still running at the fetch\'s deadline is killed there and answers timeout; a hop past it starts none', async () => {
+    let closed = 0;
+    const s = await serve((req) => { req.socket.on('close', () => { closed += 1; }); });
+    const link = processFetchChild(Date.now() + 1_500);
+    try {
+      const started = Date.now();
+      expect(await link.hop(request(s.port))).toEqual({ kind: 'failed', reason: 'timeout' });
+      // Answered at the deadline, the kill's grace and drain after it, never at a bound of the child's own.
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(s.seen.length).toBe(1);
+      // The killed child's connection closes: nothing of it is left talking to the server.
+      await new Promise<void>((resolve) => { const t = setInterval(() => { if (closed > 0) { clearInterval(t); resolve(); } }, 20); });
+      expect(await link.hop(request(s.port))).toEqual({ kind: 'failed', reason: 'timeout' });
+      expect(s.seen.length).toBe(1);
     } finally { link.kill(); await s.close(); }
   }, 20_000);
 

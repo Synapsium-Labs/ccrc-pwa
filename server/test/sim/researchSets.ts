@@ -427,7 +427,7 @@ const HOP_SET = setOver<HopModule>(HOP, HOP_CASES, [
 
 const FETCHER = 'server/src/coord/researchFetcher.ts';
 const FETCHER_SET = setOver<FetcherModule>(FETCHER, FETCHER_CASES, [
-  { id: 'RA-FETCHER-1 the name resolved again before connecting', old: '      child ??= deps.child();', new: '      await deps.resolver.lookup(host.host);\n      child ??= deps.child();' },
+  { id: 'RA-FETCHER-1 the name resolved again before connecting', old: '      child ??= deps.child(deadlineAt);', new: '      await deps.resolver.lookup(host.host);\n      child ??= deps.child(deadlineAt);' },
   { id: 'RA-FETCHER-2 the child connects by name', old: 'connect: target.addresses[0]!', new: 'connect: target.host' },
   { id: 'RA-FETCHER-3 a redirect\'s addresses not checked again', old: 'const target = fetchTargetVerdict(url, addresses, facts);',
     new: "const target = redirects > 0 ? { verdict: 'ok', url, host: host.host, addresses } : fetchTargetVerdict(url, addresses, facts);" },
@@ -436,11 +436,13 @@ const FETCHER_SET = setOver<FetcherModule>(FETCHER, FETCHER_CASES, [
   { id: 'RA-FETCHER-6 the child left running', old: '(child as FetchChildLink | null)?.kill();', new: '' },
   { id: 'RA-FETCHER-7 a lookup answered past the deadline goes on', ...drop("      if (over) return failed('timeout');") },
   { id: 'RA-FETCHER-8 the child started before the hop is checked', old: '      const addresses = await deps.resolver.lookup(host.host);\n',
-    new: '      child ??= deps.child();\n      const addresses = await deps.resolver.lookup(host.host);\n' },
+    new: '      child ??= deps.child(deadlineAt);\n      const addresses = await deps.resolver.lookup(host.host);\n' },
   { id: 'RA-FETCHER-9 no TLS server name', old: 'servername: target.host', new: "servername: ''" },
   { id: 'RA-FETCHER-10 the host half skipped, the lookup first', old: "      if (host.verdict !== 'ok') return { kind: 'refused', reason: host.reason };\n",
     new: "      if (host.verdict !== 'ok') { await deps.resolver.lookup(new URL(url).hostname); return { kind: 'refused', reason: host.reason }; }\n" },
   { id: 'RA-FETCHER-11 a throw passed to the caller', old: 'walk().catch(() => failed(\'child-failed\'))', new: 'walk()' },
+  { id: 'RA-FETCHER-12 the child bounded by the full bound, not the fetch\'s deadline', old: 'child ??= deps.child(deadlineAt);',
+    new: 'child ??= deps.child(Date.now() + RESEARCH_BOUNDS.pageReadMs);' },
 ]);
 
 // W2r PR 4, Task 8: the fleet names the server now measures, its own facts, and the ready field's one reader.

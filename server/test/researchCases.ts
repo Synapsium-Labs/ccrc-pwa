@@ -745,6 +745,7 @@ export function fetcherRig(m: FetcherModule, o: {
   let started = 0;
   let killed = 0;
   let factsRead = 0;
+  const deadlines: number[] = [];
   const asked = new Map<string, number>();
   const answers = [...(o.answers ?? [])];
   const fetcher = m.researchFetcher({
@@ -759,8 +760,9 @@ export function fetcherRig(m: FetcherModule, o: {
         return a === 'hang' ? new Promise(() => {}) : Promise.resolve(a);
       },
     },
-    child: () => {
+    child: (deadlineAt) => {
       started += 1;
+      deadlines.push(deadlineAt);
       return {
         hop: (req) => {
           requests.push(req);
@@ -772,7 +774,7 @@ export function fetcherRig(m: FetcherModule, o: {
     },
     ...(o.deadlineMs === undefined ? {} : { deadlineMs: o.deadlineMs }),
   });
-  return { fetcher, lookups, requests, counts: () => ({ started, killed, factsRead }) };
+  return { fetcher, lookups, requests, deadlines, counts: () => ({ started, killed, factsRead }) };
 }
 
 const PAGE_ANSWER = { kind: 'response', status: 200, contentType: 'text/html', location: null, text: 'Kept text', sha256: 'a'.repeat(64), cut: false } as const;
@@ -893,9 +895,14 @@ export const FETCHER_CASES: { name: string; run: (m: FetcherModule) => Promise<v
     });
   } },
   { name: 'researchFetcher: the whole fetch is bounded: a child that does not answer is killed and answers timeout', run: async (m) => {
+    const before = Date.now();
     const r = fetcherRig(m, { answers: ['hang'], deadlineMs: 30 });
     expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
     expect(r.counts()).toMatchObject({ started: 1, killed: 1 });
+    // The child link is handed the fetch's own deadline, so the real child is killed there, not at a bound of its own.
+    expect(r.deadlines.length).toBe(1);
+    expect(r.deadlines[0]!).toBeGreaterThanOrEqual(before + 30);
+    expect(r.deadlines[0]!).toBeLessThanOrEqual(Date.now() + 30);
     // A lookup that never answers times out too, and no child starts after the deadline when it does.
     const slow = fetcherRig(m, { names: { 'docs.example.org': ['hang'] }, deadlineMs: 30 });
     expect(await slow.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });

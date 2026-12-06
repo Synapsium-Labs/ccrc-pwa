@@ -17,7 +17,7 @@ import type { CoordStore } from './store.js';
 import { redactCommand } from './redact.js';
 import type { ResearchNameListState } from './researchFetchTarget.js';
 import type { QuestionFacts } from './researchQuestion.js';
-import type { ProjectRepoWire } from '../../../shared/api.js';
+import { repoLabel, type ProjectRepoWire } from '../../../shared/api.js';
 import type { BoxNames } from '../../../shared/agent-protocol.js';
 import type { FleetMode } from '../config.js';
 import type { FleetState } from '../fleetstate.js';
@@ -94,8 +94,10 @@ export function fleetNamesOf(s: Pick<ResearchFactSources, 'listing' | 'programme
     for (const [project, cell] of repos) {
       if (!unseen.delete(project)) continue;
       if (cell.state === 'unmeasured') throw new Error('a project repository unmeasured');
-      if (cell.state === 'named') {
-        const parts = cell.slug.split('/');
+      // The slug through the cell's one reader (`repoLabel`), now that `unmeasured`, which it folds into none, is ruled out.
+      const slug = repoLabel(cell);
+      if (slug !== null) {
+        const parts = slug.split('/');
         if (parts.length !== 2 || parts.some((p) => p.trim() === '')) throw new Error('a repository slug that does not read');
         add('remote-owner', parts[0]); add('remote-repository', parts[1]);
       }
