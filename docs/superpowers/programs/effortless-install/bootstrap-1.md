@@ -83,3 +83,6 @@ Linux a missing curl is a missing package and stops at exit 5 first.
   `ccd-harness-integrity`, `ccrc-update-fetch` and `ci-reach`): green.
 - `shellcheck --norc --shell=bash -S warning install.sh`: 0 findings, the baseline's pin.
 - `bash32Violations(install.sh)`: empty.
+- The pull request's first run was red on one guard I had not run locally, `spawn-group-pin` (#896): the new test's
+  timed `bash` spawn did not go through `spawnSyncGroup`. It does now (the helper spawns detached too), and the pin, both
+  suites and the guards above are green again.
