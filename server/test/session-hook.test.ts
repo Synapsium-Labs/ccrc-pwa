@@ -4748,7 +4748,7 @@ describe('the compaction card — PreCompact source order (spec §3.1)', () => {
     const acquire = b.indexOf('_hook_lock_acquire "$COMPACT_LOCK_WAIT"');
     const overlap = b.indexOf('find "$REG" -maxdepth 1 \\( -name "$id.compactset"');
     const release = b.indexOf('_hook_lock_release "$lockfd"; lockfd=""');
-    const helper = b.indexOf('_hook_timeout "$COMPACT_HELPER_TIMEOUT" node');
+    const helper = b.indexOf('_hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE"');
     for (const [n, v] of Object.entries({ scope, measure, acquire, overlap, release, helper })) {
       expect(v, `${n} was found`).toBeGreaterThan(-1);
     }
