@@ -3,8 +3,8 @@
 Plan: `docs/superpowers/plans/2026-12-04-macos-legs-green.md` (its "second measurement" rules: no file in two PRs, a
 red-first test for a product defect, never a darwin skip, a timeout raised only with a measured reason). Base: main
 `8c54e7df77`. The measurement is macos.yml run 47581060500 on main `2ec0bc9003`, read once from its failed-job logs. No
-deviation number was allocated for this wave; the one product defect below is `D-TBD-testbox-lock-copy` until the
-coordinator mints one.
+deviation number was allocated with the brief; the one product defect below is `D-9458`, which the coordinator minted
+for it.
 
 ## What the third measurement showed, row by row
 
@@ -20,7 +20,7 @@ The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1,
 in all, a mean of 37.7, and the longest 1.2 times the mean. The plan job did pack by the Mac's own times (the
 `testtimes-macos` artifact of run 47472632919), so the spread is what a packed plan leaves.
 
-## The lock (D-TBD-testbox-lock-copy)
+## The lock (D-9458)
 
 `deploy/testbox/bin/box-update` takes the box's update lock on a descriptor every child it starts inherits. The drain's
 `sleep` already ran with the descriptor closed, but any other call in flight when the updater is ended (the drain's
