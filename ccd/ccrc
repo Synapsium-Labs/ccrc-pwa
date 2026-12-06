@@ -1914,13 +1914,9 @@ BOX_INSTALLED_FILE="$HOME/.ccrc/installed"
 # install record and an empty registry, so no shadow record is lost and an
 # operator's disarm is never undone. `stall-watch-live` is not here: it sends
 # notices and removes nothing.
-CCRC_CLEANUP_MARKERS=(
-  child-stale-reclaim-live child-superseded-reclaim-live nested-rescue-live
-  expire-child-live expire-lane-live stale-archive-live
-  collect-lane-live collect-loose-live orphan-tree-live orphan-tree-rescue-live
-  deps-shed-live hibernate-live pane-scope-stop-live
-  scope-sweep-live scope-sweep-busy-live
-)
+CCRC_CLEANUP_MARKERS=(child-stale-reclaim-live child-superseded-reclaim-live nested-rescue-live expire-child-live
+  expire-lane-live stale-archive-live collect-lane-live collect-loose-live orphan-tree-live orphan-tree-rescue-live
+  deps-shed-live hibernate-live pane-scope-stop-live scope-sweep-live scope-sweep-busy-live)
 CCRC_CLEANUP_CCRC_FILES=(tmp-sweep-live-arm)
 # Every arming file's absolute path, one per line, in list order.
 _cleanup_arm_paths() {
@@ -2733,9 +2729,8 @@ already running).
             writes ~/.ccrc/agent.env 0600 seed-once, and runs
             ccrc-agent.service instead of ccrc.service. server: today's
             spine minus nothing — the difference from 'both' is reserved
-            for later stages. A first install (no install record, empty
-            ~/.cc-sessions) arms the cleanup lanes; --cleanup=shadow leaves
-            them in shadow. A re-install or update never changes them
+            for later stages. A first install arms the cleanup lanes
+            (--cleanup=shadow leaves them in shadow; a re-install never)
   update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to
@@ -18013,9 +18008,9 @@ _inst_step() {   # <fn>
 # before its staged install. `shadow` (`--cleanup=shadow`) and a server-role box arm nothing. Advisory: a file that
 # cannot be created is said, and doctor's `cleanup-lanes` check names it.
 _inst_cleanup_arms() {
-  local p n=0 failed=0
+  local p n=0 failed=0 tail="" reg="$HOME/.cc-sessions"
   if [ "$INST_ROLE" = server ]; then echo "install: cleanup: skipped — a server-role box hosts no sessions"; return 0; fi
-  if [ -e "$BOX_INSTALLED_FILE" ] || compgen -G "$HOME/.cc-sessions/*" >/dev/null; then
+  if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name '[!.]*' -print -quit 2>/dev/null)" ]; then
     echo "install: cleanup: unchanged — not a first install, so no lane's arming file was created or removed ($NAME_CCRC doctor's cleanup-lanes check lists any in shadow)"
     return 0
   fi
@@ -18023,11 +18018,10 @@ _inst_cleanup_arms() {
     echo "install: cleanup: every cleanup lane left in shadow (--cleanup=shadow); $NAME_CCRC doctor's cleanup-lanes check lists their arming files"
     return 0
   fi
-  mkdir -p "$HOME/.cc-sessions" "$HOME/.ccrc" 2>/dev/null || :   # a failure here fails every touch below, which counts it
+  mkdir -p "$reg" "$HOME/.ccrc" 2>/dev/null || :   # a failure here fails every touch below, which counts it
   while IFS= read -r p; do
     if touch -- "$p" 2>/dev/null; then n=$((n + 1)); else failed=$((failed + 1)); fi
   done < <(_cleanup_arm_paths)
-  local tail=""
   [ "$failed" -eq 0 ] || tail=", $failed could not be created"
   echo "install: cleanup: first install — armed $n cleanup lane(s)$tail; $NAME_CCRC doctor's cleanup-lanes check names any left in shadow"
 }
@@ -18068,10 +18062,8 @@ cmd_install() {
     server|fleet|both) ;;
     *) echo "$PROG: unknown --role: $role (expected server, fleet or both)" >&2; usage >&2; exit 2 ;;
   esac
-  case "$cleanup" in
-    armed|shadow) ;;
-    *) echo "$PROG: unknown --cleanup: $cleanup (expected shadow, or armed, the default)" >&2; usage >&2; exit 2 ;;
-  esac
+  [[ "$cleanup" =~ ^(armed|shadow)$ ]] \
+    || { echo "$PROG: unknown --cleanup: $cleanup (expected shadow, or armed, the default)" >&2; usage >&2; exit 2; }
   # A GLOBAL, like `INST_DEGRADED` below: the `_inst_*` steps take no
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
@@ -18189,10 +18181,8 @@ cmd_install() {
   # The spine, one step at a time, each announced in ~/.ccrc/install-step
   # before it runs (`CCRC_INST_SPINE` above states the order and why).
   local inst_fn
-  for inst_fn in "${CCRC_INST_SPINE[@]}"; do
-    _inst_step "$inst_fn"
-    [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"   # right after the banner, before any other step: its header says why
-  done
+  # `_inst_cleanup_arms` runs right after the banner, before any other step: its header says why.
+  for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"; done
   # The spine has placed the second names (`_inst_bins`), so the run asks again: its closing lines and its doctor tail
   # name what the decider answers after the placement, not before it (review 4877 F3). The steps between the placement
   # and here keep the run's first answer, so on a run that places the names for the first time they still name the old

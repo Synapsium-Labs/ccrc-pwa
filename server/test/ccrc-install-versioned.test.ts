@@ -48,7 +48,9 @@ describe('ccrc install: the order is stated in one place', () => {
     // still reds this line.
     expect(body![1]!.split('\n').map((l) => l.trim()).filter((l) => /^_inst_[a-z_]+$/.test(l)),
       'cmd_install calls a step outside CCRC_INST_SPINE').toEqual(['_inst_doctor_tail', '_inst_doctor_tail']);
-    expect(body![1]).toMatch(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn"; done$/m);
+    // #4395: the one hook in the loop, `_inst_cleanup_arms` after the banner, is not a step: it never dies, and a kill in it
+    // leaves the marker naming `_inst_banner`, before the tree, which is where it is.
+    expect(body![1]).toMatch(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn";(?: \[ "\$inst_fn" != _inst_banner \] \|\| _inst_cleanup_arms "\$cleanup";)? done$/m);
     expect(steps).toEqual([
       '_inst_banner',
       '_inst_roster',

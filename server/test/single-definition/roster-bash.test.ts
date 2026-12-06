@@ -995,7 +995,7 @@ describe('one bash spelling of ~/.ccrc/installed', () => {
       '{ IFS= read -r rec || rec=""; IFS= read -r prov || prov=""; } < "$BOX_INSTALLED_FILE"',
       // #4395: `_inst_cleanup_arms` arms the cleanup lanes only on a FIRST install. The record is half its measure; an
       // update clears it before its staged install, so the non-empty registry is what keeps an update from arming.
-      'if [ -e "$BOX_INSTALLED_FILE" ] || compgen -G "$HOME/.cc-sessions/*" >/dev/null; then',
+      'if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name \'[!.]*\' -print -quit 2>/dev/null)" ]; then',
       // W6 Task 2: `_ver_keep_state` copies the record into the version
       // directory it describes, as that version's completeness mark.
       'local from_record="$BOX_INSTALLED_FILE"',

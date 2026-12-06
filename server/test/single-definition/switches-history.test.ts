@@ -1255,7 +1255,7 @@ describe('the cleanup lanes\' seed list: one list, one creating step, one reader
   it('the arrays are read by _cleanup_arm_paths alone, and it has two callers: the first-install step and the doctor check', () => {
     expect(BASH.flatMap((f) => codeLines(f).filter((l) => /CCRC_CLEANUP_(MARKERS|CCRC_FILES)\b/.test(l)).map((l) => `${rel(f)}: ${l.trim()}`)))
       .toEqual([
-        'ccd/ccrc: CCRC_CLEANUP_MARKERS=(',
+        'ccd/ccrc: CCRC_CLEANUP_MARKERS=(child-stale-reclaim-live child-superseded-reclaim-live nested-rescue-live expire-child-live',
         'ccd/ccrc: CCRC_CLEANUP_CCRC_FILES=(tmp-sweep-live-arm)',
         'ccd/ccrc: for n in "${CCRC_CLEANUP_MARKERS[@]}"; do printf \'%s\\n\' "$HOME/.cc-sessions/$n"; done',
         'ccd/ccrc: for n in "${CCRC_CLEANUP_CCRC_FILES[@]}"; do printf \'%s\\n\' "$HOME/.ccrc/$n"; done',
@@ -1274,6 +1274,6 @@ describe('the cleanup lanes\' seed list: one list, one creating step, one reader
     expect(fn).toContain('touch -- "$p"');
     expect(fn, 'the seed step removes a file').not.toMatch(/\b(rm|unlink|mv)\b/);
     expect(codeLines(CCRC).filter((l) => l.includes('_inst_cleanup_arms')).map((l) => l.trim()))
-      .toEqual(['_inst_cleanup_arms() {', '[ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"   # right after the banner, before any other step: its header says why']);
+      .toEqual(['_inst_cleanup_arms() {', 'for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; [ "$inst_fn" != _inst_banner ] || _inst_cleanup_arms "$cleanup"; done']);
   });
 });
