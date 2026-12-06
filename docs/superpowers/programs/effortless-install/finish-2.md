@@ -36,7 +36,7 @@ this note edits nothing else.
     this box", and a fourth state would grow the wire and the panel beyond the plan.
   - `firstRunServedIn(fleetMode)` (L1, `server/src/setup/firstRun.ts`) answers true for `local` only, and `server.ts`
     registers the route only when it does. A remote-mode server answers 404, which the console reads as absent: the
-    Fleet screen keeps its old empty state, and `/setup` says the server cannot answer the steps.
+    Fleet screen keeps its old empty state, and `/setup` says "This server does not answer the first-run steps."
   - A red-first case in the route test runs the real server in remote mode with a fixture HOME and no record: 404, never
     `open`. A local-mode control answers 200.
   - **Residual, carried by the coordinator to a later wave:** reading the record over the agent link, so a two-box fleet
@@ -60,9 +60,10 @@ this note edits nothing else.
   `{ok: false, detail}`. It has no `CoordStore` delegate, because `store.ts` was held by another wave and the route needs
   none.
 - **The panel:** `pwa/src/fleet/FirstRunPanel.tsx`, with its words in `firstRunWords.ts` (L1).
-  - Step 1 while sign-in is dark prints the command and offers no button.
-  - Step 1 while armed is the design system's `Button`, which opens Accounts. The first build drew a hand-made anchor,
-    which the control census refuses.
+  - Step 1 prints the command in both states. While sign-in is dark it offers no button. While armed it adds the
+    design system's `Button`, which opens Accounts (D-9471, below). The first build drew a hand-made anchor, which the
+    control census refuses.
+  - The page has one name, "Set up this box": the route title, the h1, the panel's label and the palette command.
   - Step 2 opens Add project.
   - Step 3 opens New session, with the first known project chosen when there is one.
   - The panel reads again when the number of known projects changes.
@@ -101,7 +102,41 @@ this note edits nothing else.
 - **Test runs:** `ccrc test` runs on the fleet's test box by default, and that checkout has no `pwa` modules. The PWA
   suites and `typecheck-tests` ran with `ccrc test --local`. The rings suites' slow files timed out at load 12 and
   passed alone with a longer test timeout.
-- **Peer packets:** four were answered yes: `pwa/src/lib/api.ts`, the architecture spec's C1 row, the palette's help
-  command (and its correction), and, in the other direction, wave 5's private Node changes to `ccd/ccrc-doctor-checks`
-  and the core doctor suite, which touch no line of this wave's two checks.
-<!-- DEVIATION -->
+- **Peer packets this wave sent, each answered yes:**
+  - `pwa/src/lib/api.ts`;
+  - the architecture spec's C1 row;
+  - the palette's help command, and its one-token correction;
+  - `server/test/auth-gate.test.ts`. That file's holder (#4357) moves the same count lines for its own two doors.
+    Once both land, the numbers are: `ROUTES` 410, HTTP 407, gated 265, exempt 142, "410 scanned", and `gate.ts`
+    "all 407 routes". Whichever lands second re-derives them.
+- **Peer packets answered yes, for other waves' edits of files this wave held:**
+  - wave 5: private Node in the doctor checks and the core doctor suite, and the landing suite's two openers;
+  - wave 3: the sizing check's fixes in the same two doctor files;
+  - the Overlord research fetcher: three lines in `server.ts`.
+
+  None of them shares a line with this wave's edits.
+- **Small residuals the final review named, left for a later wave:**
+  - While the read loads, an empty fleet draws "No sessions yet" for a moment before the panel replaces it. Drawing the
+    loading arm instead was built and then taken out: three cases in two other suites read the plain block
+    synchronously, and one of those suites is held by another wave.
+  - The panel re-reads only when the number of known projects changes, so after the person runs step 1's command in a
+    terminal it still reads "Not done yet" until a reload.
+  - The Fleet screen asks `/api/setup` on every mount, even with sessions listed.
+  - Doctor's `gh_auth` remedy names `overlord setup --github` as the plan wrote it, although doctor knows which name the
+    box has.
+  - A failed start read logs once per request.
+  - The install's macOS linger line in `ccd/ccrc` still says doctor reports it.
+- **Deviation defined here**, for the coordinator's ledger pull request to copy into the index's "Deviations found"
+  section:
+
+  - **D-9471** (`armed-step-1-keeps-the-command`). The plan's Interfaces say that while sign-in is armed, step 1 links
+    the Accounts screen *instead of* showing the command. The build shows the command in both states, and adds the
+    Accounts button beside it when armed.
+    - Why: step 1's state is read only from the setup record, which only the terminal finish writes. So a sign-in on the
+      Accounts page never marks it done.
+    - The Accounts sign-in also refuses the default first account (an `upstream` row; that flow takes only generated
+      Anthropic accounts), and refuses on macOS. With the command hidden, the armed panel's only door could be a
+      refusal, and the spec says this step is never a dead button.
+    - Found by the wave's final review.
+    - Residual, for a later wave: let step 1 also read a measured signed-in account, so a sign-in on the Accounts page
+      counts.
