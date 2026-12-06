@@ -438,7 +438,9 @@ describe('ccrc install: all four skills reach every rostered account', () => {
     }
   });
 
-  it('a second run rewrites neither skill — the installers converge, and so does the staging', () => {
+  // Two installs: the bound is the family's two-install one (`itInstalls`, #3408), not the 20 s default it timed out on
+  // (medians of three on the fleet box, effortless install wave 5: 19.8 to 20.8 s across main and the wave's tip).
+  itInstalls(2)('a second run rewrites neither skill — the installers converge, and so does the staging', () => {
     // Idempotence measured on the INODE, which is what the installers' own
     // `diff -r -q` check promises: a rewrite replaces the file rather than
     // leaving it. `_inst_tree_copy` owes the same on the staging side, and for
@@ -1218,7 +1220,9 @@ describe('ccrc install: running the WHOLE verb twice', () => {
   // its fourteen steps, and the steps that arrived in Task 8 are the ones with
   // the most to damage — a settings.json an operator has customised, a wrapper
   // they wrote, a unit systemd is running out of right now.
-  it('changes nothing but the build stamp, and leaves no temp file anywhere', () => {
+  // Two installs: the family's two-install bound (`itInstalls`, #3408), not the 20 s default it timed out on (medians of
+  // three on the fleet box, effortless install wave 5: 20.2 to 21.3 s across main and the wave's tip).
+  itInstalls(2)('changes nothing but the build stamp, and leaves no temp file anywhere', () => {
     const home = freshBox('ccrc-install-idem-whole-');
     gitInit(treeRoot(home));   // so the stamp step really writes, and rewrites
     const first = runInstall(home);

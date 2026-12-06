@@ -571,6 +571,11 @@ describe('ccrc install: the fixture tree', () => {
       ['install creates the store root with its .ccrc-graph-store marker, and a second r', 2],
       ['install (and so update, whose spine it is) leaves ~/.ccrc/graph-sweep-paused in', 2],
     ]],
+    // Two installs each, timed out on the 20 s default (effortless install wave 5, coordinator call 3821).
+    ['ccrc-install-landing.test.ts', [
+      ['a second run rewrites neither skill — the installers converge, and so does the s', 2],
+      ['changes nothing but the build stamp, and leaves no temp file anywhere', 2],
+    ]],
     ];
     // A title as the source spells it: the literal's own text, its escapes read.
     const titleAt = (q: string, rest: string): string => {

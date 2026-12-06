@@ -15,6 +15,7 @@ import { ccrcContainedEnv } from './ccrcContainment.js';
 import { assertNoRealTool, takeExpectedPoison } from './containedTools.js';
 import { itLinux, itDarwin, platformContrast } from './platformFixtures.js';
 import { installVersionedTree } from './installTreeFixture.js';
+import { installBudgetMs } from './ccrc-installFixture.js';
 import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { IN_FLIGHT_UPDATE_PHASES, UPDATE_PHASES } from '../../shared/api.js';
 // Fix round 1 item 3 / review 155 C31: W2's OWN reader (never a hand copy),
@@ -85,6 +86,14 @@ import {
   fileText,
   onKeptV1,
 } from './ccrc-updateFixture.js';
+
+/** The bound of a case that runs a whole update spine (a real install), taken from the install family's one formula
+ *  (`installBudgetMs`, ccrc-installFixture.ts, #3408), never the 20 s suite default those cases sat on. Measured
+ *  (effortless install wave 5, coordinator call 3821), median of three runs on the fleet box through the test slice:
+ *  13.6 to 13.9 s for the four cases that carry it. Hosted Linux runners ran them at 20.4 to 21.9 s and timed them out at
+ *  20 s (four runs across three PRs on 2026-12-06). One install runs about 7 to 10 s; the arm-2 case installs twice. The
+ *  two-install bound (45 s on Linux, Darwin's default floor kept) is at least twice the slowest hosted figure. */
+const UPDATE_SPINE_CASE_MS = installBudgetMs(2);
 
 describe('ccrc update: the floor, on every path (design §9, decision 8)', () => {
   const plantFloor = (home: string, v: string): void => {
@@ -3150,7 +3159,7 @@ describe('ccrc update: the automatic restore (arms 2 and 3)', () => {
     expect(String(last['detail'])).toMatch(/^arm2: restored v1\.0\.0; gate: /);
     expect(r.stdout).not.toMatch(/REVERTED \(arm 3\)/);
     expect(readFileSync(join(home, '.ccrc', 'previous'), 'utf8').split('\n')[0]).toBe('v1.0.0');
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   // Fix round 1 item 16 / review 155 C25: the backup directory has ONE-
   // SECOND resolution and `mkdir -p` used to accept one that already
@@ -6117,7 +6126,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(removed, 'the old tree went before the gate, or never').toBeGreaterThan(gate);
     expect(existsSync(migrating(home))).toBe(false);
     expect(existsSync(join(home, '.ccrc', 'migrating-to'))).toBe(false);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('a FAILED gate never removes ~/ccrc.migrating: the run exits 4, and the pre-versioned tree and its marker are still there, byte for byte', () => {
     const home = fullBox('ccrc-update-migrate-gate-fail-');
@@ -6129,7 +6138,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(treeDigest(migrating(home))).toEqual(before);
     expect(readFileSync(join(home, '.ccrc', 'migrating-to'), 'utf8')).toBe('v2.0.0\n');
     expect(r.stdout.split('\n')).not.toContain(REMOVED);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('--no-gate measured nothing, so ~/ccrc.migrating is kept and the run says why', () => {
     const home = fullBox('ccrc-update-migrate-nogate-');
@@ -6140,7 +6149,7 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
     expect(skipped, r.stdout).toBeGreaterThan(-1);
     expect(kept).toBeGreaterThan(skipped);
     expect(lstatSync(migrating(home)).isDirectory()).toBe(true);
-  });
+  }, UPDATE_SPINE_CASE_MS);
 
   it('a crash pair is completed FIRST by ccrc update — before its backup, its install and its gate — and its old tree goes only after the gate passes (§18 "a crashed migration is completed first")', () => {
     const home = freshUpdateBox('ccrc-update-migrate-resume-');
