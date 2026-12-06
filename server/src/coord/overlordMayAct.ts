@@ -6,7 +6,8 @@
 //
 // THE ENTRUSTMENT CELL (delegated rulings, spec 2026-12-02 §2.3; plan `docs/superpowers/plans/2026-12-06-dr-vocabulary-cell.md`
 // Task 3). For `rule-entrusted` alone, between step 2 and step 3, five steps run first match and answer in the fourth arm
-// `entrust-refused`, whatever any path would say: the one target (`entrust-target`), the ladder failing closed (`entrust-ladder`),
+// `entrust-refused`, whatever any path would say: the one target and its own effect, which the row as stored must pass L0's
+// `entrustable` with (`entrust-target`, review 5210 N1), the ladder failing closed (`entrust-ladder`),
 // isolation (`entrust-isolation`), C81 and the members (`entrust-subject`) and staging, which this build lacks
 // (`entrust-staging`). A ruling then takes the entrustment as its own cover beside a stated entry, and no request, command or grant
 // (their facts are not read for it). Step 11 skips `askOrAct` for it (the operator priced the ask when they tapped); step 10's
@@ -41,9 +42,11 @@ import {
 } from '../../../shared/overlord.js';
 import { CALLER_STRENGTHS, strengthAtLeast, type CallerStrength } from '../../../shared/overlord-identity.js';
 import {
-  ENTRUST_CELL_HEADS, ENTRUST_EXEMPT_CAUSES, ENTRUST_REFUSING_READERS, ENTRUST_RULING_STATES, ENTRUST_STAGING_ABSENT, ENTRUST_UNKNOWN_CAUSE,
-  isEntrustState, type EntrustCellHead, type EntrustCellReason,
+  ENTRUST_ASK_ME_WORDS, ENTRUST_CELL_HEADS, ENTRUST_EXEMPT_CAUSES, ENTRUST_REFUSING_READERS, ENTRUST_RULING_STATES, ENTRUST_STAGING_ABSENT,
+  ENTRUST_UNKNOWN_CAUSE, ENTRUST_VIA_WORDS, entrustReasonText, entrustable, isEntrustState, type EntrustCellHead, type EntrustCellReason,
+  type EntrustableRow,
 } from '../../../shared/entrust.js';
+import { ITEM_KINDS } from '../../../shared/ledgers.js';
 import { isRung, rungRank, type Binding, type ReadByEntry, type Rung } from '../../../shared/overlord-ladder.js';
 import { ISOLATION_WORDS, type IsolationRead, type IsolationWord } from '../../../shared/isolation.js';
 import type { CeilingVerdict } from './overlordActCeiling.js';
@@ -131,10 +134,14 @@ type GoalsSubject = keyof typeof GOALS_SUBJECT_MAP;
 /** The subject word the cell refuses (C81), and the member it names. `change-goal` is a row of the design, not of the catalogue. */
 const CHANGES_GOALS: GoalsSubject = 'changes-the-definition-of-done-or-pin';
 const CHANGE_GOAL = 'change-goal';
+/** The entrusted row as it was stored, as `entrustable` reads it (Tables 2b and 2f): its kind is the entrustment's row's own, so
+ *  it is not carried twice. PR 4's gatherer reads it from the row, and the stated members beside it from the same class column. */
+export type EntrustStoredRow = Omit<EntrustableRow, 'rowKind'>;
 /** The entrustment fact (`rule-entrusted` reads it; every other act ignores it): none open, or the one the lane handed over. */
 export type EntrustFacts = { readonly kind: 'none' } | {
   readonly kind: 'open'; readonly id: number; readonly state: string;
   readonly row: EntrustRowRef | 'unmeasured'; readonly answerRow: EntrustRowRef | 'unmeasured';
+  readonly stored: EntrustStoredRow | 'unmeasured';
   readonly statedMembers: readonly OverlordClass[] | 'unmeasured'; readonly addedMembers: readonly OverlordClass[] | 'unmeasured';
   readonly ladder: EntrustLadderRead | 'unmeasured'; readonly latches: readonly EntrustLatch[] | 'unmeasured';
   readonly goalsSubject: GoalsSubject;
@@ -618,6 +625,12 @@ const isLatchRead = (v: unknown): v is EntrustLatch => isObj(v) && typeof fieldO
 const isBindingRead = (v: unknown): v is Binding => isObj(v) && typeof fieldOf(v, 'cause') === 'string' && isRung(fieldOf(v, 'cap'));
 /** A read-by entry the cell can read: its cause and its reader are text. */
 const isReadByRead = (v: unknown): v is ReadByEntry => isObj(v) && typeof fieldOf(v, 'cause') === 'string' && typeof fieldOf(v, 'reader') === 'string';
+/** A stored row the cell can read: each field the predicate reads, of the type it reads, its words each from its L0 list. */
+const isStoredRead = (v: unknown): v is EntrustStoredRow => isObj(v)
+  && (fieldOf(v, 'itemKind') === null || (ITEM_KINDS as readonly unknown[]).includes(fieldOf(v, 'itemKind')))
+  && typeof fieldOf(v, 'hasAction') === 'boolean' && Number.isInteger(fieldOf(v, 'optionsCount')) && (fieldOf(v, 'optionsCount') as number) >= 0
+  && (fieldOf(v, 'storedClass') === null || typeof fieldOf(v, 'storedClass') === 'string')
+  && (ENTRUST_ASK_ME_WORDS as readonly unknown[]).includes(fieldOf(v, 'askMe')) && (ENTRUST_VIA_WORDS as readonly unknown[]).includes(fieldOf(v, 'via'));
 /** A list of class words: an array whose every element is one of the classes' list. */
 const isClassList = (v: unknown): v is readonly OverlordClass[] => Array.isArray(v) && v.every((c) => (OVERLORD_CLASSES as readonly unknown[]).includes(c));
 /** The binding cause an entrusted ruling is not refused for: the isolation step answers it in its own word (Q4). */
@@ -628,9 +641,11 @@ const stop = (step: MayActStep, head: EntrustCellHead, param: string | null, rea
   ({ kind: 'entrust-refused', reason: { head, param }, evidence: ev(step, null, read) });
 
 /** The entrustment cell (spec §2.3), for a `rule-entrusted` act: first match, `null` when the ruling goes on to the covers.
- *  `memberWords` are the carried effect's own class members. `refusing` is the readers whose read-by conditions refuse. */
-function entrustCell(memberWords: readonly OverlordClass[], facts: MayActFacts, refusing: readonly string[]): MayActAnswer | null {
-  // 1. The one target: the entrustment's row, at its revision, while it is handed, or staged at the commit re-check.
+ *  `effect` is the effect the ruling carries, and `memberWords` its own class members. `refusing` is the readers whose read-by
+ *  conditions refuse. */
+function entrustCell(effect: string | null, memberWords: readonly OverlordClass[], facts: MayActFacts, refusing: readonly string[]): MayActAnswer | null {
+  // 1. The one target: the entrustment's row, at its revision, with its own effect, while it is handed, or staged at the commit
+  //    re-check.
   const en: unknown = facts.entrust;
   if (!isObj(en)) return stop('entrust-target', 'unmeasured', null, said`the entrustment fact, ${en}, is not a record`);
   const kind: unknown = fieldOf(en, 'kind');
@@ -647,6 +662,16 @@ function entrustCell(memberWords: readonly OverlordClass[], facts: MayActFacts, 
   const answered = open.answerRow;
   if (row.kind !== answered.kind || row.id !== answered.id) return stop('entrust-target', 'not-the-entrusted-row', null, said`the answer names ${answered.kind} ${answered.id}, not ${row.kind} ${row.id}`);
   if (row.revision !== answered.revision) return stop('entrust-target', 'revision-stale', null, said`the answer names revision ${answered.revision}, and the entrustment ${row.revision}`);
+  // The one effect (review 5210 N1): a tap covers only the class and effect stated (spec "In short"), so the cell does not rest on
+  // a door to bind them. The row as it was stored passes L0's own predicate, read as the entrusted row's kind, and its effect is the
+  // one the ruling carries. A refusal is one reason, `not-the-entrusted-effect`; what the predicate could not read stays unmeasured.
+  const stored: unknown = open.stored;
+  if (!isStoredRead(stored)) return stop('entrust-target', 'unmeasured', null, 'the entrusted row as it was stored was not read, or is not of its type');
+  const may = entrustable({ ...stored, rowKind: row.kind });
+  if (!may.ok) {
+    return stop('entrust-target', may.reason.head === 'unmeasured' ? 'unmeasured' : 'not-the-entrusted-effect', null, said`the entrusted row is not entrustable: ${entrustReasonText(may.reason)}`);
+  }
+  if (may.effect !== effect) return stop('entrust-target', 'not-the-entrusted-effect', null, said`the ruling carries ${effect}, and the entrusted row ${may.effect}`);
   // 2. The ladder, failing closed: an unread ladder or latch list is unmeasured; then any standing latch, any binding cause at or
   //    below advise and any read-by condition whose reader is placed refusing. Causes are read from the ladder's answer. A standing
   //    latch refuses whatever its cap (Q4, D-9482): `effectiveRung`'s binding drops a latch capped above the rung.
@@ -733,7 +758,7 @@ export function overlordMayAct(act: OverlordActKind, effect: string | null, targ
   // ruling reads no grant (Q2): its one cover is the entrustment, so the grants it was given are dropped, malformed or not.
   if (act === RULE_ENTRUSTED) {
     grants = [];
-    const cell = entrustCell(members.map((m) => m.member), facts, refusing);
+    const cell = entrustCell(effect, members.map((m) => m.member), facts, refusing);
     if (cell !== null) return cell;
   }
   const rowOf = (m: ClassMember): OverlordActRow => (m.from === 'act' ? row : effRow!);

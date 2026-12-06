@@ -157,8 +157,10 @@ export function entrustReasonCases(m: EntrustModule): Record<string, SuiteCase> 
       for (const v of [null, undefined, 0, 1, true, {}, [], ['no-stated-class'], { head: 'no-stated-class', param: null }]) expect(m.readEntrustReason(v), String(v)).toBe('unknown');
     },
     'the cell\'s own heads, their parameters and their text': () => {
-      expect([...m.ENTRUST_CELL_HEADS]).toEqual(['entrust-refused', 'operator-only', 'server-not-isolated', 'unmeasured', 'revision-stale', 'not-the-entrusted-row', 'entrustment-ended']);
-      const kinds: Record<string, string | null> = { 'entrust-refused': 'cause', 'operator-only': 'member', 'server-not-isolated': null, unmeasured: null, 'revision-stale': null, 'not-the-entrusted-row': null, 'entrustment-ended': null };
+      expect([...m.ENTRUST_CELL_HEADS]).toEqual(['entrust-refused', 'operator-only', 'server-not-isolated', 'unmeasured', 'revision-stale', 'not-the-entrusted-row',
+        'not-the-entrusted-effect', 'entrustment-ended']);
+      const kinds: Record<string, string | null> = { 'entrust-refused': 'cause', 'operator-only': 'member', 'server-not-isolated': null, unmeasured: null, 'revision-stale': null,
+        'not-the-entrusted-row': null, 'not-the-entrusted-effect': null, 'entrustment-ended': null };
       for (const [head, kind] of Object.entries(kinds)) expect((m.ENTRUST_CELL_REASON_MAP[head as never] as { param: string | null }).param, head).toBe(kind);
       expect(m.ENTRUST_STAGING_ABSENT).toBe('staging-absent');
       expect(m.ENTRUST_UNKNOWN_CAUSE).toBe('unknown');
@@ -166,6 +168,7 @@ export function entrustReasonCases(m: EntrustModule): Record<string, SuiteCase> 
       expect(m.entrustReasonText({ head: 'entrust-refused', param: 'unknown' })).toBe('entrust-refused:unknown');
       expect(m.entrustReasonText({ head: 'revision-stale', param: null })).toBe('revision-stale');
       expect(m.entrustReasonText({ head: 'not-the-entrusted-row', param: null })).toBe('not-the-entrusted-row');
+      expect(m.entrustReasonText({ head: 'not-the-entrusted-effect', param: null })).toBe('not-the-entrusted-effect');
       expect(m.entrustReasonText({ head: 'entrustment-ended', param: null })).toBe('entrustment-ended');
       expect(m.entrustReasonText({ head: 'operator-only', param: 'change-goal' })).toBe('operator-only:change-goal');
       expect(m.entrustReasonText({ head: 'server-not-isolated', param: null })).toBe('server-not-isolated');
@@ -308,12 +311,15 @@ export function entrustableCases(m: EntrustModule): Record<string, SuiteCase> {
       [row({ storedEffect: 'relay' }), 'operator-only:relay'],
       [row({ storedEffect: 'approve-dod' }), 'operator-only:approve-dod'],
     ]),
-    each('Table 2f: a secret, an action, a task and a decide item with no options have no control', [
+    each('Table 2f: a secret, an action, a task and an item with no options to pick have no control', [
       [row({ itemKind: 'secret' }), 'not-entrustable:secret'],
       [row({ hasAction: true }), 'not-entrustable:action'],
       [row({ itemKind: 'do' }), 'not-entrustable:task'],
       [row({ optionsCount: 0 }), 'not-entrustable:no-options'],
-      [row({ itemKind: 'value', optionsCount: 0, storedClass: 'none', storedEffect: 'pick-option' }), 'ok:pick-option:'],
+      // A value item needs no options for its fact, but pick-option on one with none has nothing to pick (review 5210 F6).
+      [row({ itemKind: 'value', optionsCount: 0, storedClass: 'none', storedEffect: 'pick-option' }), 'not-entrustable:no-options'],
+      [row({ itemKind: 'value', optionsCount: 2, storedClass: 'none', storedEffect: 'pick-option' }), 'ok:pick-option:'],
+      [row({ itemKind: 'value', optionsCount: 0, storedClass: 'O5', storedEffect: 'state-a-fact' }), 'ok:state-a-fact:O5'],
       [row({ itemKind: 'secret', optionsCount: 0 }), 'not-entrustable:secret'],
       [row({ itemKind: 'secret', hasAction: true }), 'not-entrustable:secret'],
       [row({ itemKind: 'do', hasAction: true }), 'not-entrustable:action'],
@@ -387,6 +393,7 @@ const ENTRUSTABLE_SET = set(entrustableCases, [
   { id: 'ENT-V-12 a secret admitted', old: "if (row.itemKind === 'secret') return refused('not-entrustable', 'secret');\n", new: '' },
   { id: 'ENT-V-13 O3 admitted in a batch', old: "if (row.via === 'batch' && members.includes('O3'))", new: 'if (false)' },
   { id: 'ENT-V-14 coverage read from the class only', old: 'ENTRUST_COVERS.includes(c) && effectRow.covers.includes(c))', new: 'ENTRUST_COVERS.includes(c))' },
+  { id: 'ENT-V-15 a pick-option with no options admitted on a value item', old: "if (effect === PICK_OPTION && row.optionsCount < 1) return refused(", new: 'if (false) return refused(' },
 ]);
 
 export const ENTRUST_MUTANT_SETS: Record<string, MutantSet<never>> = {

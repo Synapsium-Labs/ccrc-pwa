@@ -20,7 +20,8 @@ import { ITEM_KINDS } from '../../../shared/ledgers.js';
 import { effectiveRung, latchKnown, rungStep, type LadderFacts } from '../../src/coord/overlordLadder.js';
 import type { CeilingVerdict } from '../../src/coord/overlordActCeiling.js';
 import type {
-  ActTarget, CommandFact, EntrustFacts, EntrustLadderRead, EntrustLatch, EntrustRowRef, GrantFact, MayActAnswer, MayActFacts,
+  ActTarget, CommandFact, EntrustFacts, EntrustLadderRead, EntrustLatch, EntrustRowRef, EntrustStoredRow, GrantFact, MayActAnswer,
+  MayActFacts,
 } from '../../src/coord/overlordMayAct.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -237,10 +238,16 @@ const isRowRefRead = (v: unknown): boolean =>
   isObj(v) && (v.kind === 'item' || v.kind === 'ask') && isNum(v.id) && (isNum(v.revision) || typeof v.revision === 'string');
 const entrustStop = (head: string, param: string | null, step: string): Expected =>
   ({ kind: 'entrust-refused', word: param === null ? head : `${head}:${param}`, mode: null, authority: null, verdict: null, step, path: null });
+/** The entrusted row as it was stored, held to its type: each field the predicate reads, of the type it reads. */
+const storedRead = (v: unknown): boolean => isObj(v)
+  && (v.itemKind === null || (typeof v.itemKind === 'string' && (ITEM_KINDS as readonly string[]).includes(v.itemKind)))
+  && typeof v.hasAction === 'boolean' && Number.isInteger(v.optionsCount) && (v.optionsCount as number) >= 0
+  && (v.storedClass === null || typeof v.storedClass === 'string')
+  && ['marked', 'not-marked', 'unmeasured'].includes(v.askMe as string) && ['tap', 'batch'].includes(v.via as string);
 
-/** The cell's rule list (plan Task 3), first match; `null` when the ruling goes on to the covers. `members` are the carried
- *  effect's own class words. */
-function oracleCell(f: MayActFacts, members: readonly string[], refusing: readonly string[]): Expected | null {
+/** The cell's rule list (plan Task 3, and review 5210's N1), first match; `null` when the ruling goes on to the covers. `members`
+ *  are the carried effect's own class words. */
+function oracleCell(f: MayActFacts, effect: string | null, members: readonly string[], refusing: readonly string[]): Expected | null {
   // 1. the one target
   const en: unknown = f.entrust;
   if (!isObj(en)) return entrustStop('unmeasured', null, 'entrust-target');
@@ -253,6 +260,11 @@ function oracleCell(f: MayActFacts, members: readonly string[], refusing: readon
   const answered = en.answerRow as Obj;
   if (row.kind !== answered.kind || row.id !== answered.id) return entrustStop('not-the-entrusted-row', null, 'entrust-target');
   if (row.revision !== answered.revision) return entrustStop('revision-stale', null, 'entrust-target');
+  // 1b. the one effect: the row as stored passes the entrustable predicate as the row's own kind, and its effect is the one carried
+  if (!storedRead(en.stored)) return entrustStop('unmeasured', null, 'entrust-target');
+  const may = entrustable({ ...(en.stored as EntrustStoredRow), rowKind: row.kind as 'item' | 'ask' });
+  if (!may.ok) return entrustStop(may.reason.head === 'unmeasured' ? 'unmeasured' : 'not-the-entrusted-effect', null, 'entrust-target');
+  if (may.effect !== effect) return entrustStop('not-the-entrusted-effect', null, 'entrust-target');
   // 2. the ladder, failing closed
   const lat: unknown = en.latches;
   const lad: unknown = en.ladder;
@@ -328,7 +340,7 @@ export function mayActOracle(act: string, effect: string | null, target: ActTarg
   // 2b. the entrustment cell, for a ruling only, before the covers
   const isRuling = act === 'rule-entrusted';
   if (isRuling) {
-    const cell = oracleCell(f, effectiveClasses(act, effect, lookup).map((m) => m.member), refusing);
+    const cell = oracleCell(f, effect, effectiveClasses(act, effect, lookup).map((m) => m.member), refusing);
     if (cell !== null) return cell;
   }
   // 3
@@ -1290,10 +1302,18 @@ type OpenEntrust = Extract<EntrustFacts, { readonly kind: 'open' }>;
 const ITEM_ROW: EntrustRowRef = { kind: 'item', id: 5, revision: 3 };
 const ASK_ROW: EntrustRowRef = { kind: 'ask', id: 9, revision: 'key-a' };
 const NO_LADDER: EntrustLadderRead = { rung: 'full', operatorRung: 'full', binding: [], readBy: [] };
-/** An open entrustment on the item, handed, with nothing standing in the ladder and nothing added. */
+/** The entrusted row as it was stored, for an effect on an item or an ask: stated none, tapped, no "Ask me" mark, and the item
+ *  a value item for `state-a-fact` (no options) and a decide item with two options otherwise. */
+const storedFor = (effect: string | null, kind: 'item' | 'ask'): EntrustStoredRow => ({
+  itemKind: kind === 'ask' ? null : effect === 'state-a-fact' ? 'value' : 'decide', hasAction: false,
+  optionsCount: effect === 'state-a-fact' ? 0 : 2, storedClass: 'none', storedEffect: effect, askMe: 'not-marked', via: 'tap',
+});
+const STORED_PICK: EntrustStoredRow = storedFor('pick-option', 'item');
+/** An open entrustment on the item, handed, with nothing standing in the ladder and nothing added, its row stored as a class-none
+ *  `pick-option`. */
 const OPEN: OpenEntrust = {
-  kind: 'open', id: 7, state: 'handed', row: ITEM_ROW, answerRow: ITEM_ROW, statedMembers: [], addedMembers: [], ladder: NO_LADDER,
-  latches: [], goalsSubject: 'not-goals',
+  kind: 'open', id: 7, state: 'handed', row: ITEM_ROW, answerRow: ITEM_ROW, stored: STORED_PICK, statedMembers: [], addedMembers: [],
+  ladder: NO_LADDER, latches: [], goalsSubject: 'not-goals',
 };
 /** Synthetic effects that take the `entrusted` cover (no catalogue row but `approve-spec` and `widen-scope` does). */
 const ENT_SYN: Readonly<Record<string, OverlordActRow>> = {
@@ -1327,10 +1347,14 @@ interface RuleIn {
   readonly refusing?: readonly string[]; readonly lookup?: ActRowLookup; readonly grants?: readonly GrantFact[];
 }
 /** A `rule-entrusted` call: class none (`pick-option`) unless an effect is named, enough evidence, an isolated server, one open
- *  entrustment of the item, handed. */
-const rule = (m: MayActModule, o: RuleIn = {}): MayActAnswer =>
-  m.overlordMayAct('rule-entrusted', o.effect === undefined ? 'pick-option' : o.effect, TARGET, o.grants ?? [],
-    facts({ answer: ANS, ...o.facts, entrust: 'whole' in o ? o.whole! : { ...OPEN, ...o.entrust } }), NOW, o.lookup, o.refusing);
+ *  entrustment of the item, handed, whose row was stored with the carried effect unless the case names another. */
+const rule = (m: MayActModule, o: RuleIn = {}): MayActAnswer => {
+  const effect = o.effect === undefined ? 'pick-option' : o.effect;
+  const rowGiven: unknown = o.entrust?.row;
+  const kind = isObj(rowGiven) && rowGiven.kind === 'ask' ? 'ask' : 'item';
+  return m.overlordMayAct('rule-entrusted', effect, TARGET, o.grants ?? [],
+    facts({ answer: ANS, ...o.facts, entrust: 'whole' in o ? o.whole! : { ...OPEN, stored: storedFor(effect, kind), ...o.entrust } }), NOW, o.lookup, o.refusing);
+};
 
 const reasonText = (r: { readonly head: string; readonly param: string | null }): string => (r.param === null ? r.head : `${r.head}:${r.param}`);
 /** The cell refused, with this reason at this step, no path and a read that says something. */
@@ -1399,7 +1423,6 @@ function table2e(m: MayActModule): Record<string, SuiteCase> {
       expect(r.eff.binding.map((b) => b.cause)).toEqual(['missed-drill']);
       entrustRefused(rule(m, { entrust: ladderIn(r) }), 'entrust-refused:missed-drill', 'entrust-ladder');
       // The binding alone would not have refused it: its cap is above advise.
-      entrustRefused(rule(m, { entrust: { ladder: r.ladder, latches: r.latches } }), 'entrust-refused:missed-drill', 'entrust-ladder');
       expect(rule(m, { entrust: { ladder: r.ladder, latches: [] } }).kind).toBe('allowed');
     },
     'Table 2e: shared-user answers the isolation word, never entrust-refused:shared-user': () => {
@@ -1518,16 +1541,23 @@ function d4Decider(m: MayActModule): void {
   const NEVER_EFFECTS = ['approve-dod', 'accept-limit'];
   const bad: string[] = [];
   const authorities = new Set<string>();
+  const allowedAt: string[] = [];
   for (const effect of OVERLORD_ACT_KIND_LIST) {
     const e = actRow(effect)!;
     for (const row of [ITEM_ROW, ASK_ROW]) {
       for (const subject of ['not-goals', 'changes-the-definition-of-done-or-pin'] as const) {
-        // Every other input at its most permissive: staged (so nothing stages again), an isolated server, every cover offered.
+        // Every other input at its most permissive: staged (so nothing stages again), an isolated server, every cover offered,
+        // and the row stored with this same effect, stated none.
         const a = rule(m, { effect, facts: { statedEntry: ENTRY, request: REQ, command: CMD, grantFacts: GF }, grants: [grant(effect)],
           entrust: { state: 'staged', row, answerRow: row, goalsSubject: subject, statedMembers: [...e.classes] } });
         if (a.kind !== 'allowed') continue;
         authorities.add(a.allow.authority.kind);
+        allowedAt.push(`${effect} on an ${row.kind}`);
         const why: string[] = [];
+        // The spec's "In short": a tap covers only the class and effect stated. Class none covers `pick-option` alone, and an ask is
+        // entrustable only as class none with `pick-option` (Table 2f).
+        if (e.classes.length === 0 && effect !== 'pick-option') why.push('a class-none effect other than pick-option');
+        if (row.kind === 'ask' && effect !== 'pick-option') why.push('an ask with an effect other than pick-option');
         if (e.classes.some((c) => NEVER_CLASSES.includes(c))) why.push('a class no entrustment covers');
         if (NEVER_EFFECTS.includes(effect)) why.push('a never effect');
         if (subject === 'changes-the-definition-of-done-or-pin') why.push('a change-goal subject');
@@ -1543,6 +1573,10 @@ function d4Decider(m: MayActModule): void {
   expect(bad).toEqual([]);
   // The sweep is not vacuous: each of the three authorities a ruling may mint was minted somewhere.
   expect([...authorities].sort()).toEqual(['entrusted', 'entry', 'none']);
+  // And what allows is exactly what the plan says can allow, written out by hand: a class-none pick-option on either row, an O5
+  // stated fact and the two O3 effects on an item; never with a change-goal subject.
+  expect([...new Set(allowedAt)].sort()).toEqual(['approve-spec on an item', 'pick-option on an ask', 'pick-option on an item',
+    'state-a-fact on an item', 'widen-scope on an item']);
 }
 
 function d4Predicate(): void {
@@ -1576,7 +1610,7 @@ function d4Predicate(): void {
     }
   }
   expect(bad).toEqual([]);
-  expect(okN).toBeGreaterThan(30); // the sweep admits 58 shapes: a sweep that admits none checks nothing
+  expect(okN).toBeGreaterThan(30); // the sweep admits 56 shapes: a sweep that admits none checks nothing
 }
 
 // ---------------------------------------------------------------------------------------- the drawn entrustment calls
@@ -1584,7 +1618,7 @@ function d4Predicate(): void {
 const ENT_ROWS: readonly EntrustRowRef[] = [ITEM_ROW, ASK_ROW];
 const RULING_EFFECTS: readonly (string | null)[] = ['pick-option', 'pick-option', 'pick-option', 'state-a-fact', 'state-a-fact', 'approve-spec', 'approve-spec',
   'widen-scope', 'widen-scope', 'approve-dod', 'accept-limit', 'close-request', 'rekick-coordinator', 'deploy', 'spend', 'secret-or-access', 'link-team',
-  'start-programme', 'syn-ent-o3', 'syn-ent-o3', 'syn-ent-o5', 'syn-o3', 'syn-plain', 'no-such-kind', null];
+  'start-programme', 'approve-spec', 'widen-scope', 'syn-ent-o3', 'syn-ent-o5', 'syn-o3', 'syn-plain', 'no-such-kind', null];
 
 function drawEntrustFacts(r: () => number, effect: string | null): EntrustFacts {
   if (chance(r, 0.04)) return { kind: 'none' };
@@ -1609,7 +1643,16 @@ function drawEntrustFacts(r: () => number, effect: string | null): EntrustFacts 
     row: chance(r, 0.02) ? 'unmeasured' : row, answerRow: chance(r, 0.02) ? 'unmeasured' : chance(r, 0.88) ? row : other,
     statedMembers: stated as never, addedMembers: added as never, ladder: ladder as never, latches: latches as never,
     goalsSubject: pick(r, ['not-goals', 'not-goals', 'not-goals', 'keeps-the-definition-of-done', 'changes-the-definition-of-done-or-pin', 'unmeasured', 'mystery'] as const) as never,
+    // The row as it was stored: mostly with the carried effect; else another effect, a row the predicate refuses, or one not read.
+    stored: drawStored(r, effect, row.kind),
   };
+}
+
+function drawStored(r: () => number, effect: string | null, kind: 'item' | 'ask'): EntrustStoredRow {
+  const own = storedFor(effect, kind);
+  if (chance(r, 0.88)) return own;
+  return pick(r, [storedFor('pick-option', kind), storedFor('state-a-fact', kind), storedFor('link-team', kind), { ...own, askMe: 'unmeasured' },
+    { ...own, askMe: 'marked' }, { ...own, via: 'batch' }, { ...own, optionsCount: 0 }, { ...own, hasAction: 'yes' as never }, 'unmeasured' as never]);
 }
 
 function drawEntrustCall(r: () => number): Call {
@@ -1656,6 +1699,7 @@ function entrustDrawnCase(m: MayActModule): void {
   const want = [
     'allowed:allow:act:none', 'allowed:allow:act:entry', 'allowed:allow:act:entrusted',
     'entrust-refused:entrustment-ended:null:', 'entrust-refused:not-the-entrusted-row:null:', 'entrust-refused:revision-stale:null:',
+    'entrust-refused:not-the-entrusted-effect:null:',
     'entrust-refused:unmeasured:null:', 'entrust-refused:entrust-refused:unknown:null:', 'entrust-refused:entrust-refused:off-model:null:',
     'entrust-refused:entrust-refused:act-ceiling-hit:null:', 'entrust-refused:entrust-refused:staging-absent:null:',
     'entrust-refused:server-not-isolated:null:', 'entrust-refused:operator-only:change-goal:null:', 'entrust-refused:operator-only:O3:null:',
@@ -1726,6 +1770,65 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
     },
     'the one target: the kind and id are read before the revision': () => {
       entrustRefused(rule(m, { entrust: { answerRow: { kind: 'ask', id: 5, revision: 4 } } }), 'not-the-entrusted-row', 'entrust-target');
+    },
+    // ---- the one effect (review 5210 N1): a tap covers only the class and effect stated, so the cell binds the act to the row
+    'the one effect: on a row stored as a class-none pick-option, any other class-none effect is not-the-entrusted-effect': () => {
+      for (const effect of ['link-team', 'rekick-coordinator', 'relay', 'escalate', 'write-note', 'propose-grant', 'raise-item']) {
+        for (const row of [ITEM_ROW, ASK_ROW]) {
+          const a = rule(m, { effect, entrust: { row, answerRow: row, stored: storedFor('pick-option', row.kind) } });
+          entrustRefused(a, 'not-the-entrusted-effect', 'entrust-target');
+        }
+      }
+    },
+    'the one effect: a row stored with one of those effects is not entrustable, so a ruling that carries it is refused too': () => {
+      for (const effect of ['link-team', 'rekick-coordinator', 'relay', 'escalate', 'write-note', 'propose-grant', 'raise-item']) {
+        for (const row of [ITEM_ROW, ASK_ROW]) entrustRefused(rule(m, { effect, entrust: { row, answerRow: row } }), 'not-the-entrusted-effect', 'entrust-target');
+      }
+    },
+    'the one effect: state-a-fact on an ask is refused, stored so or stored as a pick-option': () => {
+      const ask: Partial<OpenEntrust> = { row: ASK_ROW, answerRow: ASK_ROW };
+      entrustRefused(rule(m, { ...O5_RULE, entrust: { ...O5_RULE.entrust, ...ask } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { ...O5_RULE, entrust: { ...O5_RULE.entrust, ...ask, stored: storedFor('pick-option', 'ask') } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { ...O5_RULE, entrust: { ...O5_RULE.entrust, ...ask, stored: { ...storedFor('state-a-fact', 'ask'), storedClass: 'O5' } } }), 'not-the-entrusted-effect', 'entrust-target');
+    },
+    'the one effect: the carried effect must be the stored one, whichever way round': () => {
+      entrustRefused(rule(m, { ...O3_RULE, entrust: { state: 'staged', stored: STORED_PICK } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { entrust: { stored: storedFor('approve-spec', 'item') } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { ...O5_RULE, entrust: { ...O5_RULE.entrust, stored: STORED_PICK } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { effect: 'widen-scope', entrust: { state: 'staged', stored: storedFor('approve-spec', 'item') } }), 'not-the-entrusted-effect', 'entrust-target');
+    },
+    'the one effect (CONTROL): the row\'s own pick-option still allows, on an item and on an ask, and so do the O5 and O3 rows\' own effects': () => {
+      isAllowed(rule(m, { entrust: { stored: STORED_PICK } }), 'allow', 'act', 'none', 'by-cover');
+      isAllowed(rule(m, { entrust: { row: ASK_ROW, answerRow: ASK_ROW, stored: storedFor('pick-option', 'ask') } }), 'allow', 'act', 'none', 'by-cover');
+      isAllowed(rule(m, O5_RULE), 'allow', 'act', 'entry:12', 'by-cover');
+      isAllowed(rule(m, { ...O3_RULE, entrust: { state: 'staged', stored: { ...storedFor('approve-spec', 'item'), storedClass: 'O3' } } }), 'allow', 'act', 'entrusted:7', 'by-cover');
+    },
+    'the one effect: a row the predicate refuses is not-the-entrusted-effect, and one it cannot read is unmeasured': () => {
+      const refusedRows: readonly EntrustStoredRow[] = [
+        { ...STORED_PICK, askMe: 'marked' }, { ...STORED_PICK, itemKind: 'secret' }, { ...STORED_PICK, hasAction: true }, { ...STORED_PICK, itemKind: 'do' },
+        { ...STORED_PICK, optionsCount: 0 }, { ...STORED_PICK, storedClass: 'O1' }, { ...STORED_PICK, storedClass: null }, { ...STORED_PICK, storedEffect: null },
+        { ...STORED_PICK, storedEffect: 'made-up' }, { ...STORED_PICK, itemKind: 'value', optionsCount: 0 },
+      ];
+      for (const stored of refusedRows) entrustRefused(rule(m, { entrust: { stored } }), 'not-the-entrusted-effect', 'entrust-target');
+      // A batch admits a class-none pick-option, and never an O3 ruling.
+      isAllowed(rule(m, { entrust: { stored: { ...STORED_PICK, via: 'batch' } } }), 'allow', 'act', 'none');
+      entrustRefused(rule(m, { ...O3_RULE, entrust: { state: 'staged', stored: { ...storedFor('approve-spec', 'item'), via: 'batch' } } }), 'not-the-entrusted-effect', 'entrust-target');
+      // The predicate's own unmeasured stays unmeasured: an "Ask me" mark not read, and an item whose kind was not read.
+      entrustRefused(rule(m, { entrust: { stored: { ...STORED_PICK, askMe: 'unmeasured' } } }), 'unmeasured', 'entrust-target');
+      entrustRefused(rule(m, { entrust: { stored: { ...STORED_PICK, itemKind: null } } }), 'unmeasured', 'entrust-target');
+      entrustRefused(rule(m, { entrust: { row: ASK_ROW, answerRow: ASK_ROW, stored: STORED_PICK } }), 'unmeasured', 'entrust-target');
+      // A stored row that was not read, or is not of its type, is unmeasured, never an allow.
+      for (const stored of ['unmeasured', null, 7, {}, { ...STORED_PICK, itemKind: 'mystery' }, { ...STORED_PICK, hasAction: 'no' }, { ...STORED_PICK, optionsCount: '2' },
+        { ...STORED_PICK, optionsCount: Number.NaN }, { ...STORED_PICK, optionsCount: -1 }, { ...STORED_PICK, optionsCount: 1.5 }, { ...STORED_PICK, storedClass: 3 },
+        { ...STORED_PICK, askMe: 'no' }, { ...STORED_PICK, askMe: undefined }, { ...STORED_PICK, via: 'tapped' }, { ...STORED_PICK, via: null }]) {
+        entrustRefused(rule(m, { entrust: { stored: stored as never } }), 'unmeasured', 'entrust-target');
+      }
+    },
+    'the one effect is read after the row and its revision, and before the ladder': () => {
+      const latch = [{ cause: 'act-ceiling-hit', cap: 'advise' as const, known: true }];
+      entrustRefused(rule(m, { entrust: { answerRow: { ...ITEM_ROW, revision: 4 }, stored: 'unmeasured' as never } }), 'revision-stale', 'entrust-target');
+      entrustRefused(rule(m, { effect: 'link-team', entrust: { latches: latch } }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { entrust: { latches: latch } }), 'entrust-refused:act-ceiling-hit', 'entrust-ladder');
     },
     'the cell runs only for rule-entrusted, and only after the may-carry and ceiling steps': () => {
       // Another act with no entrustment is not cell-refused.
@@ -1821,7 +1924,13 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
       isAllowed(rule(m, { entrust: { row: ASK_ROW, answerRow: ASK_ROW } }), 'allow', 'act', 'none');
     },
     'isolation: a ruling whose class is neither none nor only O5 is not staged on a server not isolated': () => {
-      entrustRefused(rule(m, { effect: 'syn-o35', lookup: lookupSyn, facts: { isolation: ISO_SHARED } }), 'server-not-isolated', 'entrust-isolation');
+      // The one catalogue row a ruling can carry with O5 beside another class is none, so a synthetic O3-and-O5 effect is drawn over
+      // a lookup, its row stored as a pick-option the predicate admits: the members the cell reads are the lookup's.
+      const o35: ActRowLookup = (k) => (k === 'pick-option' ? lookupSyn('syn-o35') : lookupSyn(k));
+      entrustRefused(rule(m, { lookup: o35, facts: { isolation: ISO_SHARED } }), 'server-not-isolated', 'entrust-isolation');
+      entrustRefused(rule(m, { effect: 'widen-scope', facts: { isolation: ISO_SHARED } }), 'server-not-isolated', 'entrust-isolation');
+      // An effect the catalogue does not hold is no stored effect: the predicate reads the catalogue, never the lookup.
+      entrustRefused(rule(m, { effect: 'syn-o35', lookup: lookupSyn, facts: { isolation: ISO_SHARED } }), 'not-the-entrusted-effect', 'entrust-target');
     },
     // ---- staging absent, per lane
     'staging absent, per lane: class none, O5 and O3 are each refused where they would stage, and none is refused at staged': () => {
@@ -1865,13 +1974,18 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
       isAllowed(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, facts: { cell: 'armed', armedLive: false } }), 'allow', 'shadow', 'entrusted:7');
     },
     'the four edits: the entrusted cover is allowed only where the class and the row both take it': () => {
-      // A synthetic O3 row that lists no entrusted cover, and an O5 row that does: neither is covered by the entrustment.
-      isRefused(rule(m, { effect: 'syn-o3', lookup: lookupEnt, entrust: OPEN_STAGED }), 'operator-only', 'covers');
-      isRefused(rule(m, { effect: 'syn-ent-o5', lookup: lookupEnt, entrust: OPEN_STAGED }), 'operator-only', 'covers');
-      isAllowed(rule(m, { effect: 'syn-ent-o3', lookup: lookupEnt, entrust: OPEN_STAGED }), 'allow', 'act', 'entrusted:7');
-      // approve-dod takes no entrusted cover, and accept-limit no cover at all.
-      isRefused(rule(m, { effect: 'approve-dod', entrust: OPEN_STAGED }), 'operator-only', 'covers');
-      isRefused(rule(m, { effect: 'accept-limit', entrust: OPEN_STAGED }), 'operator-only', 'covers');
+      // The covers read the decider's lookup: a row stored as approve-spec, which the predicate admits, carried over a lookup that
+      // gives approve-spec a synthetic row. An O3 row that lists no entrusted cover, and an O5 row that does: neither is covered.
+      const as = (k: string): ActRowLookup => (x) => (x === 'approve-spec' ? lookupEnt(k) : lookupEnt(x));
+      const staged = { ...OPEN_STAGED, statedMembers: [] };
+      isRefused(rule(m, { ...O3_RULE, lookup: as('syn-o3'), entrust: staged }), 'operator-only', 'covers');
+      isRefused(rule(m, { ...O3_RULE, lookup: as('syn-ent-o5'), entrust: staged }), 'operator-only', 'covers');
+      isAllowed(rule(m, { ...O3_RULE, lookup: as('syn-ent-o3'), entrust: staged }), 'allow', 'act', 'entrusted:7');
+      // In the catalogue itself the predicate refuses them first: approve-dod takes no entrusted cover, and accept-limit no cover.
+      entrustRefused(rule(m, { effect: 'approve-dod', entrust: OPEN_STAGED }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { effect: 'accept-limit', entrust: OPEN_STAGED }), 'not-the-entrusted-effect', 'entrust-target');
+      // A synthetic effect is no stored effect at all: the predicate reads the catalogue, never the lookup.
+      entrustRefused(rule(m, { effect: 'syn-ent-o3', lookup: lookupEnt, entrust: OPEN_STAGED }), 'not-the-entrusted-effect', 'entrust-target');
     },
     'the four edits: a grant, a command or a request offered with rule-entrusted adds no path and is not read': () => {
       const offered: Partial<MayActFacts> = { command: CMD, request: REQ, grantFacts: GF };
@@ -1887,6 +2001,22 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
       isAllowed(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, grants: [null, 7] as never }), 'allow', 'act', 'entrusted:7');
       // With no entrustment a grant does not carry a ruling.
       entrustRefused(rule(m, { ...O3_RULE, whole: { kind: 'none' }, facts: offered, grants: [grant('approve-spec')] }), 'entrustment-ended', 'entrust-target');
+    },
+    'the four edits: a ruling\'s grants are dropped, so grants that are not a list cannot turn its refusal into unmeasured (review 5210 F1)': () => {
+      // On inferred evidence the entrustment's own path refuses evidence-too-weak. Were the grants read, a list that is not one
+      // would be an unread cover, and the answer unmeasured at the covers step.
+      const weak: Partial<MayActFacts> = { answer: { ...ANS, evidence: 'too-weak' } };
+      for (const grants of ['abc', 7, null, [null], [{ id: 'x' }]]) {
+        isRefused(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, facts: weak, grants: grants as never }), 'evidence-too-weak', 'evidence');
+      }
+    },
+    'the four edits: a ruling is offered no command, request or grant path, so none of them can allow it (review 5210 F2)': () => {
+      // A live command for this proposal would allow an O3 act on its own path without the answer's evidence; a ruling on inferred
+      // evidence stays refused, because its one path is the entrustment's.
+      const weak: Partial<MayActFacts> = { answer: { ...ANS, evidence: 'too-weak' } };
+      isRefused(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, facts: { ...weak, command: CMD } }), 'evidence-too-weak', 'evidence');
+      isRefused(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, facts: { ...weak, request: REQ } }), 'evidence-too-weak', 'evidence');
+      isRefused(rule(m, { ...O3_RULE, entrust: OPEN_STAGED, facts: { ...weak, grantFacts: GF }, grants: [grant('approve-spec')] }), 'evidence-too-weak', 'evidence');
     },
     'the four edits: a stated entry is still offered to a ruling, beside the entrustment': () => {
       isAllowed(rule(m, O5_RULE), 'allow', 'act', 'entry:12', 'by-cover');
@@ -1939,14 +2069,21 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
         entrustRefused(rule(m, { entrust: o as never }), 'unmeasured', 'entrust-subject');
       }
     },
-    'members: an ask whose members hold O3 is operator-only:O3, never an O3 ask': () => {
+    'members: an O3 ask is never answered: the predicate refuses it first, and the cell\'s own step after it': () => {
       const ask: Partial<OpenEntrust> = { row: ASK_ROW, answerRow: ASK_ROW, state: 'staged' };
-      entrustRefused(rule(m, { ...O3_RULE, entrust: ask }), 'operator-only:O3', 'entrust-subject');
-      entrustRefused(rule(m, { effect: 'widen-scope', entrust: ask }), 'operator-only:O3', 'entrust-subject');
+      // An ask is entrustable only as class none with pick-option, so an O3 effect on one is not the entrusted effect.
+      entrustRefused(rule(m, { ...O3_RULE, entrust: ask }), 'not-the-entrusted-effect', 'entrust-target');
+      entrustRefused(rule(m, { effect: 'widen-scope', entrust: ask }), 'not-the-entrusted-effect', 'entrust-target');
       isAllowed(rule(m, { entrust: ask }), 'allow', 'act', 'none');
+      // The cell's own step holds where the decider's lookup gives the stored pick-option an O3 member (the catalogue does not).
+      const o3: ActRowLookup = (k) => (k === 'pick-option' ? lookupEnt('syn-ent-o3') : lookupEnt(k));
+      entrustRefused(rule(m, { lookup: o3, entrust: ask }), 'operator-only:O3', 'entrust-subject');
+      isAllowed(rule(m, { lookup: o3, entrust: { state: 'staged' } }), 'allow', 'act', 'entrusted:7');
     },
     'members: an unknown class among the effect\'s own is covered by nothing': () => {
-      isRefused(rule(m, { effect: 'syn-unknown-class', lookup: lookupSyn, entrust: OPEN_STAGED }), 'operator-only', 'covers');
+      const unknownClass: ActRowLookup = (k) => (k === 'pick-option' ? lookupSyn('syn-unknown-class') : lookupSyn(k));
+      isRefused(rule(m, { lookup: unknownClass, entrust: OPEN_STAGED }), 'operator-only', 'covers');
+      entrustRefused(rule(m, { effect: 'syn-unknown-class', lookup: lookupSyn, entrust: OPEN_STAGED }), 'not-the-entrusted-effect', 'entrust-target');
     },
     // ---- the order of the cell's steps
     'the cell\'s order: target, ladder, isolation, subject, staging': () => {
@@ -1954,6 +2091,7 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
       const all: Partial<OpenEntrust> = { ...ladderIn(shared), goalsSubject: 'changes-the-definition-of-done-or-pin', statedMembers: ['O1'] };
       const f = { isolation: ISO_SHARED };
       entrustRefused(rule(m, { ...O3_RULE, facts: f, entrust: { ...all, state: 'ruled' } }), 'entrustment-ended', 'entrust-target');
+      entrustRefused(rule(m, { ...O3_RULE, facts: f, entrust: { ...all, stored: STORED_PICK } }), 'not-the-entrusted-effect', 'entrust-target');
       const latch = { latches: [{ cause: 'mystery-latch', cap: 'full' as const, known: false }] };
       entrustRefused(rule(m, { ...O3_RULE, facts: f, entrust: { ...all, ...latch } }), 'entrust-refused:unknown', 'entrust-ladder');
       entrustRefused(rule(m, { ...O3_RULE, facts: f, entrust: all }), 'server-not-isolated', 'entrust-isolation');
@@ -1975,7 +2113,7 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
       expect(steps.slice(at, at + 7)).toEqual(['effect-ceiling', 'entrust-target', 'entrust-ladder', 'entrust-isolation', 'entrust-subject', 'entrust-staging', 'covers']);
     },
     'the kebab guard admits the cell\'s words from their homes and refuses a foreign one': () => {
-      for (const w of ['entrust-target', 'entrust-staging', 'entrustment-ended', 'not-the-entrusted-row', 'revision-stale', 'entrust-refused', 'staging-absent', 'unknown',
+      for (const w of ['entrust-target', 'entrust-staging', 'entrustment-ended', 'not-the-entrusted-row', 'not-the-entrusted-effect', 'revision-stale', 'entrust-refused', 'staging-absent', 'unknown',
         'not-goals', 'keeps-the-definition-of-done', 'changes-the-definition-of-done-or-pin', 'change-goal']) expect(m.isMayActKebab(w), w).toBe(true);
       for (const w of ['entrust-nothing', 'staging-present', 'changes-the-goal']) expect(m.isMayActKebab(w), w).toBe(false);
     },
@@ -2004,7 +2142,7 @@ function entrustNamed(m: MayActModule): Record<string, SuiteCase> {
           expect(effectiveClasses(c.act, c.effect, c.lookup ?? actRow).map((x) => x.member)).toEqual(['O3']);
         }
       }
-      expect(seen.length).toBeGreaterThanOrEqual(3); // the draw is seeded: four calls reach it, and the named cases pin it by hand
+      expect(seen.length).toBeGreaterThanOrEqual(3); // the draw is seeded and reaches it a few times; the named cases pin it by hand
     },
     'D4: adding a member to the stated or the added set never raises an answer, so never turns a refusal into an allow': () => entrustMonotoneCase(m),
     'the drawn entrustment calls: 2500 draws over every arm of the cell equal the oracle': () => entrustDrawnCase(m),
@@ -2327,9 +2465,30 @@ export const MAY_ACT_SET: MutantSet<MayActModule> = {
     { id: 'ENT-C-15 an unmeasured goals subject read as not-goals', old: " || !Object.hasOwn(GOALS_SUBJECT_MAP, subject) || subject === 'unmeasured') {", new: ' || !Object.hasOwn(GOALS_SUBJECT_MAP, subject)) {' },
     { id: 'ENT-C-16 added members ignored', old: 'const strayAdded = added.find((c) => !memberWords.includes(c));', new: 'const strayAdded = undefined;' },
     { id: 'ENT-C-17 stated members ignored', old: 'const strayStated = stated.find((c) => !memberWords.includes(c));', new: 'const strayStated = undefined;' },
-    { id: 'ENT-C-18 staging-absent dropped', old: "if (state !== 'staged' && (memberWords.includes('O3') || toStage)) {", new: 'if (false) {' },
+    // ENT-C-18, split per staging lane (review 5210 F4): the O3 lane, the isolation lane (class none and O5), the commit re-check.
+    { id: 'ENT-C-18a staging-absent dropped for the O3 lane', old: "(memberWords.includes('O3') || toStage)) {", new: '(toStage)) {' },
+    { id: 'ENT-C-18b staging-absent dropped for the isolation lane', old: "(memberWords.includes('O3') || toStage)) {", new: "(memberWords.includes('O3'))) {" },
+    { id: 'ENT-C-18c the commit re-check staged again', old: "if (state !== 'staged' && (memberWords", new: 'if ((memberWords' },
     { id: 'ENT-C-19 step 11\'s skip extended to every answer kind', old: 'members, p.grant, facts, act === RULE_ENTRUSTED);', new: 'members, p.grant, facts, true);' },
     { id: 'ENT-C-20 the entrusted candidate offered to every act', old: 'if (act === RULE_ENTRUSTED && entrustedId !== undefined) {', new: 'if (entrustedId !== undefined) {' },
+    // review 5210 F4: the cell's refusals that had no row
+    { id: 'ENT-C-21 no open entrustment read as an unknown kind', old: "if (kind === 'none') return stop(", new: 'if (false) return stop(' },
+    { id: 'ENT-C-22 an unread row or answer row read', old: "if (!isRowRef(open.row) || !isRowRef(open.answerRow) || typeof open.id !== 'number') {", new: "if (typeof open.id !== 'number') {" },
+    { id: 'ENT-C-23 an unread ladder read', old: "    return stop('entrust-ladder', 'unmeasured', null, 'the ladder read", new: "    if (false) return stop('entrust-ladder', 'unmeasured', null, 'the ladder read" },
+    { id: 'ENT-C-24 a shared-user cause in the ladder ignored by isolation', old: 'const sharedHere = binding.some((b) => isExempt(b.cause));', new: 'const sharedHere = false;' },
+    { id: 'ENT-C-25 the isolation words swapped', old: "word === 'shared-user' ? 'server-not-isolated' : 'unmeasured'", new: "word === 'shared-user' ? 'unmeasured' : 'server-not-isolated'" },
+    { id: 'ENT-C-26 an unknown member read as a member', old: "if (stated.includes('unknown') || added.includes('unknown')) return stop(", new: 'if (false) return stop(' },
+    { id: 'ENT-C-27 an O3 ask answered', old: "if (row.kind === 'ask' && memberWords.includes('O3')) return stop(", new: 'if (false) return stop(' },
+    // review 5210 F1 and F2: a ruling reads no grant, and is offered no request, command or grant path
+    { id: 'ENT-C-28 a ruling\'s grants read', old: '    grants = [];\n', new: '' },
+    { id: 'ENT-C-29 a ruling offered the request, command and grant paths', old: '  if (act === RULE_ENTRUSTED) return out;\n', new: '' },
+    // review 5210 N1: the act bound to the entrusted row's own effect, through L0's predicate
+    { id: 'ENT-C-30 the predicate skipped: the stored effect taken as it stands', old: 'const may = entrustable({ ...stored, rowKind: row.kind });',
+      new: 'const may = { ok: true, effect: stored.storedEffect, members: [] } as unknown as ReturnType<typeof entrustable>;' },
+    { id: 'ENT-C-31 the carried effect not compared with the stored one', old: 'if (may.effect !== effect) return stop(', new: 'if (false) return stop(' },
+    { id: 'ENT-C-32 the predicate read as an item whatever the row', old: 'const may = entrustable({ ...stored, rowKind: row.kind });', new: "const may = entrustable({ ...stored, rowKind: 'item' });" },
+    { id: 'ENT-C-33 a stored row not held to its type', old: 'if (!isStoredRead(stored)) return stop(', new: 'if (false) return stop(' },
+    { id: 'ENT-C-34 the predicate\'s unmeasured read as a refusal', old: "may.reason.head === 'unmeasured' ? 'unmeasured' : 'not-the-entrusted-effect'", new: "'not-the-entrusted-effect'" },
   ],
 };
 

@@ -41,13 +41,16 @@ D-9480 to D-9483 were issued and are defined in the plan's Deviations section. N
 | `ENTRUST_EXEMPT_CAUSES = ['shared-user']`; `ENTRUST_READER_PLACES` typed over every `LadderReader` (D-9481), `launch-profile-unmet` placed `passes`; `ENTRUST_REFUSING_READERS` derived (empty today) | `shared/entrust.ts` |
 | `entrustRungReason`: `rung-not-raised` (wins), `released:rung`, or none | `shared/entrust.ts` |
 | `entrustable(row)`: the static predicate of Tables 2b and 2f, with coverage derived from the catalogue | `shared/entrust.ts` |
-| `MayActFacts.entrust`, the cell's five steps for `rule-entrusted` (target, ladder, isolation, subject, staging) and the fourth answer arm `entrust-refused` | `server/src/coord/overlordMayAct.ts` |
+| `MayActFacts.entrust` (with `stored`, the entrusted row as it was stored), the cell's five steps for `rule-entrusted` (target and its effect, ladder, isolation, subject, staging) and the fourth answer arm `entrust-refused` | `server/src/coord/overlordMayAct.ts` |
 | The decider's four edits: the `entrusted` path (a ruling reads no grant, command or request), step 11 skipped, step 12's `entrusted:<id>` mint, added members only refuse | `server/src/coord/overlordMayAct.ts` |
 | The W2 wrapper passes `entrust: { kind: 'none' }`, so a ruling through it is `entrustment-ended` | `server/src/coord/overlordMayActW2.ts` |
 
 The cell, first match, for `rule-entrusted` only, between the ceiling step and the covers:
-1. **The one target.** No open entrustment, or a state other than `handed` or `staged`, answers `entrustment-ended`.
-   Another row answers `not-the-entrusted-row`, another revision `revision-stale`, and anything unread `unmeasured`.
+1. **The one target and its effect.** No open entrustment, or a state other than `handed` or `staged`, answers
+   `entrustment-ended`. Another row answers `not-the-entrusted-row`, another revision `revision-stale`, and anything unread
+   `unmeasured`. Then the row as it was stored (`EntrustFacts.stored`) must pass `entrustable`, read as the entrusted row's
+   own kind, and its effect must be the one the ruling carries. Otherwise the answer is `not-the-entrusted-effect`, and what the
+   predicate could not read stays `unmeasured` (fix round 1, below).
 2. **The ladder.** Any standing latch refuses, whatever its cap (D-9482). So does any binding cause at or below `advise`
    that is not exempt, and any read-by condition whose reader is placed `refuses`. Each answers
    `entrust-refused:<cause>`, or `:unknown` for a cause this build does not know.
@@ -72,12 +75,46 @@ The cell, first match, for `rule-entrusted` only, between the ceiling step and t
   required so every caller of the decider is a compile error until it says.
 - **The floors file.** `server/test/sim/mutation-floors.json` was held by wave 344. A peer packet sent before any edit
   added the five `shared/entrust.ts` keys after the `mayActW2` line, and its holder agreed (no line of theirs changed).
-- **ENT-V-4 was re-aimed.** "A terminal state derived as one with a deadline" gives the same three states as the real
+- **ENT-V-4 was re-aimed.** "A terminal state derived as one with no deadline" gives the same three states as the real
   rule, so it is an equivalent mutant. The row mutates the derivation to "a state nothing enters" instead.
 - **A ruling's grants are dropped before the cell.** The plan offered `rule-entrusted` no grant path. The decider sets the
   grants it was given to none for a ruling, so the grant-reading lines, and the mutants that bite them, stay as they were.
 - **The cell's reader table is a trailing parameter of the decider.** It defaults to `ENTRUST_REFUSING_READERS`, so the
   D7 case can place a synthetic reader. Production passes none.
+
+## Fix round 1 (review 5210, call 3858)
+
+The review found nothing blocking. The coordinator ruled N1 a fix in this PR: the spec says a tap covers only the class and
+effect stated, so the decider refuses on its own and does not rest on PR 5's door.
+
+- **N1, the act bound to the row.** `EntrustFacts` gains `stored`, the entrusted row as it was stored, in the shape
+  `entrustable` reads, less the row's kind, which the entrustment's own row gives. Step 1 runs the same L0 predicate over it
+  and compares its effect with the carried one. A refusal is one new L0 reason, `not-the-entrusted-effect`, a cell head
+  derived like the others. The predicate's own `unmeasured` stays `unmeasured`, and a stored row whose fields are not of their
+  types is `unmeasured` too, each word from its L0 list (`ENTRUST_ASK_ME_WORDS`, `ENTRUST_VIA_WORDS`, `ITEM_KINDS`).
+  - Now refused: `link-team`, `rekick-coordinator`, `relay`, `escalate`, `write-note`, `propose-grant` and `raise-item` on an
+    entrusted row, and `state-a-fact` on an ask.
+  - What allows is what the plan lists: a class-none `pick-option` on an item or an ask, an O5 stated fact, and an O3 ruling
+    at the commit re-check.
+  - The D4 decider sweep now pins that set exactly, and the oracle's cell has the same rule.
+  - The stated members beside `stored` come from the same class column. Both are checked, and each check only refuses, so a
+    disagreement between them can only refuse more.
+- **What the predicate now refuses first.** The predicate reads the catalogue, never the decider's lookup. So a ruling that
+  carries a synthetic effect is refused at the target step. The cases that pinned the cover step, the O3 ask and an unknown
+  class now give the stored `pick-option` a synthetic row through the lookup instead. The O3 ask step is kept: it holds where
+  a lookup gives an ask's effect an O3 member, and ENT-C-27 is killed there.
+- **F1.** A staged O3 ruling on inferred evidence, with grants that are not a list, answers `evidence-too-weak`. Measured:
+  with `grants = [];` deleted, that case alone goes red (ENT-C-28).
+- **F2.** The same ruling with a live command, a request or a grant offered stays `evidence-too-weak`. Measured: with the
+  early return deleted, that case goes red on its own, beside the drawn case (ENT-C-29).
+- **F3.** The ENT-V-4 reason above now names the equivalent mutant rightly: "a state with no deadline".
+- **F4.** Rows for the cell's refusals that had none (ENT-C-21 to ENT-C-27). ENT-C-18 is split per staging lane (18a, 18b, and
+  18c for the commit re-check).
+- **F5.** The duplicated missed-drill assertion is gone.
+- **F6.** `entrustable` refuses `pick-option` with no options on a value item too (`not-entrustable:no-options`, ENT-V-15).
+- **The drawn calls.** Each draw now carries a stored row: its own effect's, mostly, or another effect, a row the predicate
+  refuses, or one not read. Two draws of a synthetic O3 effect became `approve-spec` and `widen-scope`, so the commit
+  re-check is still reached.
 
 ## Mutation rows
 
@@ -90,16 +127,19 @@ Every row is killed:
 | ENT-V-5 | `shared/entrust.ts#readEntrustReason` | an unknown head read as `entrust-refused` |
 | ENT-V-6, ENT-V-7 | `shared/entrust.ts#ENTRUST_REFUSING_READERS` | the reader derivation inverted; the exemption gaining `unwitnessed-third` |
 | ENT-V-8, ENT-V-9 | `shared/entrust.ts#entrustRungReason` | `released:rung` when both hold; `advise` read as below |
-| ENT-V-10 to ENT-V-14 | `shared/entrust.ts#entrustable` | `unknown` read as no member; no stated effect admitted; a secret admitted; O3 in a batch; coverage from the class alone |
+| ENT-V-10 to ENT-V-15 | `shared/entrust.ts#entrustable` | `unknown` read as no member; no stated effect admitted; a secret admitted; O3 in a batch; coverage from the class alone; a `pick-option` with no options admitted on a value item |
 | ENT-C-1 to ENT-C-4 | `overlordMayAct.ts#overlordMayAct` | the one-target rule skipped; the revision compare dropped; `staged` not open; an unread state read as `handed` |
 | ENT-C-5 to ENT-C-8 | same | latches read only at or below `advise`; an unknown latch passing; `<` for `<=`; an unmeasured condition skipped |
 | ENT-C-9, ENT-C-10 | same | the read-by arm dropped; the readers' place ignored |
 | ENT-C-11 to ENT-C-13 | same | the exempt list ignored; isolation skipped for class none; `unmeasured` read as isolated |
 | ENT-C-14, ENT-C-15 | same | C81 dropped; C81 unmeasured read as `not-goals` |
 | ENT-C-16, ENT-C-17 | same | added members ignored; stated members ignored |
-| ENT-C-18 | same | `staging-absent` dropped |
+| ENT-C-18a, ENT-C-18b, ENT-C-18c | same | `staging-absent` dropped for the O3 lane; dropped for the isolation lane; the commit re-check staged again |
 | ENT-C-19 | same | step 11's skip extended to every answer kind |
 | ENT-C-20 | same | the `entrusted` candidate offered to every act |
+| ENT-C-21 to ENT-C-27 | same | no open entrustment read as an unknown kind; an unread row read; an unread ladder read; a `shared-user` cause ignored by isolation; the isolation words swapped; an unknown member read as a member; an O3 ask answered |
+| ENT-C-28, ENT-C-29 | same | a ruling's grants read; a ruling offered the request, command and grant paths |
+| ENT-C-30 to ENT-C-34 | same | the predicate skipped; the carried effect not compared; the predicate read as an item whatever the row; a stored row not held to its type; the predicate's `unmeasured` read as a refusal |
 | W12 | `overlordMayActW2.ts#mayActW2` | the wrapper passing an entrustment through |
 | Wiring 1 to 3 (Edit-tool, restored byte for byte) | `overlord-may-act-w2`, `mail-routes`, `overlord-act-catalogue` | the wrapper builds an open entrustment; `isMayActKebab` drops the cell's heads; the `rule-entrusted` row dropped |
 
@@ -114,8 +154,12 @@ The property tests:
 
 ## The seams PR 4 takes
 
-- **The facts.** `MayActFacts.entrust` (`EntrustFacts`): PR 4's gatherer reads the stored state, the rows, the members,
-  the ladder (`effectiveRung`'s answer), the standing latches with `latchKnown`, and the goals subject.
+- **The facts.** `MayActFacts.entrust` (`EntrustFacts`): PR 4's gatherer reads the stored state, the rows, the row as it was
+  stored (`stored`: its item kind, action, options, class, effect, "Ask me" mark and the tap or batch), the members (the
+  stated ones from the same class column), the ladder (`effectiveRung`'s answer), the standing latches with `latchKnown`, and
+  the goals subject.
+- **PR 5's door** passes the row's own stored effect as the ruling's effect, and the row as stored in `stored`, never an
+  effect of its own choosing. The cell refuses any other effect `not-the-entrusted-effect`, whatever the door does.
 - **The answers.** The `entrust-refused` arm's `EntrustCellReason` maps straight onto a return reason
   (`ENTRUST_RETURN_REASON_MAP`), and `entrustReasonText` and `readEntrustReason` are its text.
 - **The lane.** `ENTRUST_DEADLINES`, `ENTRUST_BATCH_MAX`, `entrustMoveAllowed` and `ENTRUST_TERMINAL_STATES` are the

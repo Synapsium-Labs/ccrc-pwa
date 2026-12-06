@@ -120,7 +120,9 @@ export const ENTRUST_UNKNOWN_CAUSE = 'unknown';
 /** The cause word of an `entrust-refused` for a ruling the cell would stage, until staging is built (PR 6). */
 export const ENTRUST_STAGING_ABSENT = 'staging-absent';
 
-/** The cell's own refusals (plan Q7: the cell answers its own arm), keyed by head, each with its parameter kind. */
+/** The cell's own refusals (plan Q7: the cell answers its own arm), keyed by head, each with its parameter kind.
+ *  `not-the-entrusted-effect` (review 5210 N1): a tap covers only the class and effect stated, so a ruling whose effect is not
+ *  the entrusted row's own, or whose row the `entrustable` predicate refuses, is not this entrustment's to rule. */
 export const ENTRUST_CELL_REASON_MAP = {
   'entrust-refused': { param: 'cause' },
   'operator-only': { param: 'member' },
@@ -128,6 +130,7 @@ export const ENTRUST_CELL_REASON_MAP = {
   unmeasured: { param: null },
   'revision-stale': { param: null },
   'not-the-entrusted-row': { param: null },
+  'not-the-entrusted-effect': { param: null },
   'entrustment-ended': { param: null },
 } as const satisfies Readonly<Record<string, { readonly param: ReasonParam | null }>>;
 export type EntrustCellHead = keyof typeof ENTRUST_CELL_REASON_MAP;
@@ -209,6 +212,19 @@ export function entrustRungReason(operatorRung: Rung, effectiveRung: Rung): 'run
 
 // ---------------------------------------------------------------------------------------------- the entrustable predicate
 
+/** The "Ask me" mark as it was read, and the two ways a row is entrusted: each the key set of a map, its list beside it, so the
+ *  decider's cell can hold a stored row to its type without spelling a word of its own. */
+const ENTRUST_ASK_ME_MAP = {
+  marked: 'the operator marked the row "Ask me"',
+  'not-marked': 'the row carries no "Ask me" mark',
+  unmeasured: 'the mark could not be read',
+} as const;
+export type EntrustAskMe = keyof typeof ENTRUST_ASK_ME_MAP;
+export const ENTRUST_ASK_ME_WORDS = Object.keys(ENTRUST_ASK_ME_MAP) as EntrustAskMe[];
+const ENTRUST_VIA_MAP = { tap: 'one tap on one row', batch: 'one of a batch' } as const;
+export type EntrustVia = keyof typeof ENTRUST_VIA_MAP;
+export const ENTRUST_VIA_WORDS = Object.keys(ENTRUST_VIA_MAP) as EntrustVia[];
+
 /** The static facts of one row the predicate reads (Tables 2b and 2f). `itemKind` is null for an ask. `storedClass` and
  *  `storedEffect` are the stored columns as they were read. `askMe` is `unmeasured` when the mark could not be read. */
 export interface EntrustableRow {
@@ -218,8 +234,8 @@ export interface EntrustableRow {
   readonly optionsCount: number;
   readonly storedClass: string | null;
   readonly storedEffect: unknown;
-  readonly askMe: 'marked' | 'not-marked' | 'unmeasured';
-  readonly via: 'tap' | 'batch';
+  readonly askMe: EntrustAskMe;
+  readonly via: EntrustVia;
 }
 export type EntrustableAnswer =
   | { readonly ok: true; readonly effect: ItemEffect; readonly members: readonly OverlordClass[] }
@@ -247,6 +263,8 @@ export function entrustable(row: EntrustableRow): EntrustableAnswer {
   const effect = readStoredEffect(row.storedEffect);
   if (effect === null) return refused('no-stated-class');
   if (effect === 'unknown') return refused('not-entrustable', 'unknown-effect');
+  // A value item needs no options for its fact, but with none there is nothing to pick (Table 2f).
+  if (effect === PICK_OPTION && row.optionsCount < 1) return refused('not-entrustable', 'no-options');
 
   const effectRow = OVERLORD_ACT_KINDS[effect];
   const own: readonly OverlordClass[] = effectRow.classes;
