@@ -438,7 +438,9 @@ describeLinux('ccrc install renders the slice drop-in from the box\'s config', (
       'CCRC_HOST=127.0.0.1', 'CCRC_PORT=7788', 'CCRC_FLEET=local', `CCRC_PROJECTS_ROOT=${home}/projects`, 'CCRC_ROLE=both',
       'CCRC_SESSION_SLICE_MEMORY_MAX=lots', '',
     ].join('\n'));
-    const r = runInstall(home);
+    // A first install writes sized.env from this machine (effortless install wave 2), which would size the swap line; the
+    // environment beats it, so the swap is pinned at its built-in 6G and only the refused key's default is measured here.
+    const r = runInstall(home, ['install'], { CCRC_SESSION_SLICE_SWAP_MAX: '6G' });
     expect(r.code, r.stderr).toBe(0);
     expect(sha(Buffer.from(rendered(home)))).toBe(TODAY_SHA256);
     expect(r.stderr).toMatch(/WARN: CCRC_SESSION_SLICE_MEMORY_MAX='lots'/);

@@ -10828,10 +10828,7 @@ export const BOX_SETTING_CLASSES: readonly BoxSettingClass[] = Object.keys(BOX_S
 export type BoxSettingFamily = 'updates' | 'session-slice' | 'test-runs' | 'graph' | 'testbox' | 'keepalive' | 'usage-sweep' | 'carry-copies' | 'browser-tools' | 'memory-gate' | 'limit-rescue' | 'admin-merge';
 const BOX_SETTING_FAMILY_MAP: Record<BoxSettingFamily, true> = {
   updates: true, 'session-slice': true, 'test-runs': true, graph: true, keepalive: true, 'usage-sweep': true, testbox: true, 'carry-copies': true,
-  'browser-tools': true,
-  'memory-gate': true,
-  'limit-rescue': true,
-  'admin-merge': true,
+  'browser-tools': true, 'memory-gate': true, 'limit-rescue': true, 'admin-merge': true,
 };
 export const BOX_SETTING_FAMILIES: readonly BoxSettingFamily[] = Object.keys(BOX_SETTING_FAMILY_MAP) as BoxSettingFamily[];
 

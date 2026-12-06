@@ -15,6 +15,7 @@
 // paths and the mode are its arguments, never spliced into the script.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -341,7 +342,7 @@ describe('graph settings: _graph_knobs reads them through _ccrc_knob, _gr_knobs 
     writeFileSync(path.join(b2.home, '.ccrc', 'sized.env'), 'CCRC_GRAPH_MAX_WORKERS=2\nCCRC_GRAPH_BUDGET=3\n');
     const dest = path.join(b2.home, 'unit.out');
     const template = path.join(REPO, 'deploy', 'systemd', 'ccd-graph-sweep.service');
-    const r = spawnSync('bash', ['-c', '. "$1" || exit 97\n_inst_graph_service "$2" "$3"', 'unit-driver', CCRC, template, dest],
+    const r = spawnSyncGroup('bash', ['-c', '. "$1" || exit 97\n_inst_graph_service "$2" "$3"', 'unit-driver', CCRC, template, dest],
       { env: { ...b2.env, LC_ALL: 'C' }, encoding: 'utf8', cwd: b2.home, timeout: 60000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).not.toMatch(/WARN/);

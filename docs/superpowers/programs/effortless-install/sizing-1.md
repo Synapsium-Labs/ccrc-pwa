@@ -64,7 +64,8 @@ guard. It defines one deviation, D-9451.
    the count pins in `ccrc-settings-verb`, `graph-knobs`, `testbox-knobs` and the console card test, the eighteen box-settings
    corpus fixtures (regenerated), the single-definition census of the record and stamp paths, and the install and doctor
    fixture trees, which now carry the op.
-9. **`D-TBD-sizing-cores-from-cpus`: the op counts `os.cpus()`, not `os.availableParallelism()`.** The plan's Interfaces line
+9. **The op counts `os.cpus()`, not `os.availableParallelism()`** (no deviation number was issued for it; the coordinator
+   decides whether it takes one). The plan's Interfaces line
    names `os.availableParallelism()`, which a cgroup CPU quota limits (on the large box it answered 14 of 16 inside the session
    slice, so the counts came out 1/3/3/4 instead of 2/4/4/5). So the op counts `os.cpus().length`, falling back to
    `os.availableParallelism()` only when that list is empty, so the large box keeps its counts and the values do not depend on

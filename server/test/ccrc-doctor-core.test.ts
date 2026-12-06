@@ -4,6 +4,7 @@
 // ran about 410 s on a CI runner and past the trace job's 1560 s budget under `strace -f`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { writeFileSync, readFileSync, mkdirSync, symlinkSync, rmSync, chmodSync, existsSync, utimesSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -1717,7 +1718,7 @@ function planDeriveNode(home: string, text: string): string {
 interface SizingRun { out: string; lines: string[]; verdict: string; notes: string[]; code: number }
 /** `_check_sizing` alone; `notes` are the indented lines after the verdict, remedy included. */
 function sizingCheck(home: string, os = 'linux', env: NodeJS.ProcessEnv = {}, fn = '_check_sizing'): SizingRun {
-  const r = spawnSync(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\nCCD_OS=${os}; _dr_ask_names; ${fn}`],
+  const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\nCCD_OS=${os}; _dr_ask_names; ${fn}`],
     { env: { ...doctorEnv(home), ...env }, encoding: 'utf8', timeout: 30_000 });
   const out = r.stdout ?? '';
   const lines = out.split('\n');

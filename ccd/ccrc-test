@@ -154,14 +154,14 @@ _tload() {
     if [ -z "$v" ]; then
       echo "$PROG: WARN: ${from:-$k cannot be read}; using its default $d" >&2; v="$d"
     elif ! _tshape "$k" "$v"; then
-      case "$from" in file) from="~/.ccrc/ccrc.env" ;; sized) from="~/.ccrc/sized.env" ;; esac
+      case "$from" in file) from=\~/.ccrc/ccrc.env ;; sized) from=\~/.ccrc/sized.env ;; esac
       echo "$PROG: WARN: $k=$v (from the $from) is not $(_tshape_says "$k"); using its default $d" >&2; v="$d"
     fi
     TK["$k"]="$v"
     # A box-wide value set in the caller's environment is not read (`_test_knobs`); one that differs says so.
     case " $TBOXWIDE " in
       *" $k "*) [ -z "${!k:-}" ] || [ "${!k}" = "$v" ] \
-        || { setter="~/.ccrc/ccrc.env"; [ "$fk" != sized ] || setter="~/.ccrc/ccrc.env or ~/.ccrc/sized.env"
+        || { setter=\~/.ccrc/ccrc.env; [ "$fk" != sized ] || setter="$setter or "\~/.ccrc/sized.env
              echo "$PROG: WARN: $k=${!k} in the environment is ignored: it holds for the whole box, so only $setter sets it (in use: $v)" >&2; } ;;
     esac
   done < <(_test_knobs)

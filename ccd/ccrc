@@ -18478,7 +18478,7 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
 # agreed to (`sizing apply` adopts it). It never touches ccrc.env, and a failed write is a degraded step, not a die:
 # the box runs on the defaults it had. The op's exit 3 (the machine could not be measured) writes nothing.
 _inst_sizing() {
-  local dest="$CCRC_SIZED_FILE" why=""
+  local dest="$CCRC_SIZED_FILE" why="" rc=0
   if [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
   elif [ "$INST_FRESH" = 1 ]; then why=written
   else
@@ -18486,7 +18486,6 @@ _inst_sizing() {
     return 0
   fi
   mkdir -p "$HOME/.ccrc" 2>/dev/null || :
-  local rc=0
   "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
   if [ "$rc" -eq 0 ]; then
     echo "install: sizing: $why $dest from this machine"
@@ -19659,7 +19658,7 @@ _slice_limit() {   # <knob rc> <KEY> <directive> <default> <dest>
   if [ "$1" -eq 0 ] && _slice_limit_ok "$3" "$KNOB"; then SLICE_LIMIT="$KNOB"; return 0; fi
   if SLICE_LIMIT="$(_slice_installed "$5" "$3")"; then which="the value installed at $5"; else SLICE_LIMIT="$4"; fi
   [ "$1" -eq 0 ] || { echo "$PROG: WARN: $KNOB_WHY — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2; return 0; }
-  case "$KNOB_FROM" in file) from="~/${BOX_ENV_FILE#"$HOME/"}" ;; sized) from="~/${CCRC_SIZED_FILE#"$HOME/"}" ;; esac
+  case "$KNOB_FROM" in file) from="~/${BOX_ENV_FILE#"$HOME/"}" ;; sized) from="${CCRC_SIZED_FILE/#"$HOME"/\~}" ;; esac
   echo "$PROG: WARN: $2='$KNOB' (from $from) is not a size the session slice takes for $3 ($(_slice_limit_says "$3")) — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2
 }
 
