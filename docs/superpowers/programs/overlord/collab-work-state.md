@@ -157,3 +157,26 @@ ledger should learn:
   already carry.
 - **Cost.** Since this round, a plain row with no anchor served asks on `compact` (section 6). This was not measured
   again.
+
+## 10. The merge-queue fix round
+
+The merge queue's run took #4357 out of the line: the browser suite, which a pull request's fast run does not run, was
+red in two files that open the session page:
+- the timers file's four "no pending timers, no section and no height" cases (86.75 px at refined, 72.25 at instrument);
+- six inline-ask cases at desk widths ("nothing in the card scrolls").
+
+**The cause was the browser harness, not the section.** The harness answers any path its fixture does not name with
+`{}`. The session page's quiet Work state section reads `{}` as a failed read, and a failed read says so, as the timers
+section's does. So every session page in the browser suite drew a "could not read" card under the transcript. That card
+took the strips' height, and on a desk it pushed the inline ask's surface past its window.
+
+**The fix takes the timers precedent.** The harness now answers a session's work-state read with the server's own
+answer for a session that keeps no state (`noWorkStateAnswer` in `pwa/browser/app.ts`), as it answers the timers read
+with `NO_TIMERS_ANSWER`. The section is unchanged: a failed read still says so on the session page. A new browser file,
+`session-work-state.browser.test.ts`, pins three things:
+- the harness answer reads as an empty view of that session;
+- the page with no state draws no section and no height;
+- a stored goal draws the section as text, and a 503 says the read failed.
+
+Both red files were reproduced locally before the fix, with the queue's ten failures and the same assertions, and pass
+after it.
