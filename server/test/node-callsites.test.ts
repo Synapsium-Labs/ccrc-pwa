@@ -279,8 +279,10 @@ describe('the census reads each shape (fixtures)', () => {
       .toEqual([]);
     expect(nodeCallsites('ccd/lib/k.json', '{ "command": "node", "args": [] }\n'))
       .toEqual(['ccd/lib/k.json:1: command: node: { "command": "node", "args": [] }']);
-    expect(nodeCallsites('ccd/a.mjs', "spawnSync('node', [x]);\nspawn(process.execPath, [x]);\n"))
-      .toEqual(["ccd/a.mjs:1: spawn of node: spawnSync('node', [x]);"]);
+    // The finding names its file and line; built from the name, so this file holds no `path:line` citation (D-5893).
+    const mjs = 'ccd/a.mjs';
+    expect(nodeCallsites(mjs, "spawnSync('node', [x]);\nspawn(process.execPath, [x]);\n"))
+      .toEqual([`${mjs}:1: spawn of node: spawnSync('node', [x]);`]);
     expect(nodeCallsites('ccd/a.py', 'subprocess.run(["node", x])\n# ["node", x]\n'))
       .toEqual(['ccd/a.py:1: argv runs node: subprocess.run(["node", x])']);
     expect(bash("python3 - <<'PY'\np = subprocess.Popen(['node', '-e', src])\nPY"))

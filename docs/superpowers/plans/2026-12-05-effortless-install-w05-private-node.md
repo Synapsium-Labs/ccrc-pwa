@@ -232,3 +232,12 @@ collision.
 - [ ] **Step 6: Run** `node-callsites`, `private-node`, `ccd-lib-load`, the `ccrc-install-*` family (`ccrc-install-versioned`
   included, whose spine list must stay as it is), `ccrc-update-kept`, `install-census`, `units-limitcore`,
   `darwin-role-plist`, `ccrc-doctor-core`, `session-hook`, `install-session-hooks` and `typecheck-tests`. Commit.
+
+## Deviations found
+
+- **D-9468** (`private-node-cases-in-new-files`) — steps 3 and 4 place the install, update and doctor cases in
+  `ccrc-install-tree.test.ts`, `ccrc-update-kept.test.ts` and `ccrc-doctor-core.test.ts`. Other waves held those files
+  while this wave built, so the cases are in three new files with one shared fixture: `ccrc-install-private-node.test.ts`,
+  `ccrc-update-private-node.test.ts`, `ccrc-doctor-private-node.test.ts` and `privateNodeFixture.ts`. The cases are the
+  plan's. The held files change only where this wave's code changes a line they assert or a fixture they share, each
+  with its holder's yes. The task note `docs/superpowers/programs/effortless-install/bootstrap-3.md` lists them.
