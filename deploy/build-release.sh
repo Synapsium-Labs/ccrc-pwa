@@ -277,6 +277,37 @@ br_prune_pty_build() {   # <node-pty dir>
     && find . -mindepth 1 -depth -type d -empty -delete )
 }
 
+# node-pty 1.1.0 ships `spawn-helper` WITHOUT its execute bit, and on macOS every
+# pty.spawn then fails with `posix_spawnp failed.`. The server's postinstall
+# (`server/scripts/fix-node-pty-helper.mjs`) sets the bit for the server only, and the
+# agent has no postinstall, so the bundle's agent would carry a helper that cannot run.
+# This sets the bit on the AGENT's helper for the bundle's platform (the server's bit
+# stays the postinstall's own: it is never chmodded here), then checks that every helper
+# node-pty can LOAD on that platform is executable, in both packages: the shipped
+# `prebuilds/<platform>/spawn-helper` (the bundle platform names equal node-pty's
+# prebuild directory names for darwin) and `build/Release/spawn-helper` where a build
+# left one. It is NOT "every darwin helper in the tree": node-pty also ships the other
+# darwin arch's helper, and the server's postinstall fixes only the runner's own arch, so
+# that reading would refuse every bundle. A Linux bundle loads no helper (node-pty uses
+# one only on macOS), so there it changes and checks nothing. Prints the refusal on
+# stderr and returns 1; the caller ends the build.
+br_pty_helpers() {   # <tree> <platform> -> 0 iff every helper this platform loads can run
+  local tree="$1" platform="$2" pkg f d
+  case "$platform" in darwin-*) ;; *) return 0 ;; esac
+  f="$tree/agent/node_modules/node-pty/prebuilds/$platform/spawn-helper"
+  if [ -f "$f" ]; then chmod 755 "$f" || return 1; fi
+  for pkg in server agent; do
+    d="$tree/$pkg/node_modules/node-pty"
+    for f in "$d/prebuilds/$platform/spawn-helper" "$d/build/Release/spawn-helper"; do
+      if [ -e "$f" ] && [ ! -x "$f" ]; then
+        echo "build-release.sh: refusing the $platform bundle: node-pty's spawn-helper is not executable: $pkg/node_modules/node-pty/${f#"$d/"} — a pty would fail to spawn with posix_spawnp failed" >&2
+        return 1
+      fi
+    done
+  done
+  return 0
+}
+
 if [ -n "$BUNDLE" ]; then
   for pkg in server agent; do
     ( cd "$TOP/$pkg" && npm ci --omit=dev --no-audit --no-fund )
@@ -284,6 +315,7 @@ if [ -n "$BUNDLE" ]; then
       || die "no node-pty in $pkg/node_modules after npm ci --omit=dev — a bundle without it cannot run a session"
     br_prune_pty_build "$TOP/$pkg/node_modules/node-pty"
   done
+  br_pty_helpers "$TOP" "$BUNDLE" || exit 1
   BR_NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
   BR_NAPI="$(node -p 'process.versions.napi')"
   [[ "$BR_NODE_MAJOR" =~ ^[0-9]+$ && "$BR_NAPI" =~ ^[0-9]+$ ]] \
@@ -331,22 +363,40 @@ BR_SHA256=sha256sum
 #   - A link whose target is absolute, or climbs out of the tree, is REFUSED: the
 #     digest tools would follow it to a file of the build box and its MANIFEST
 #     line would carry that file's digest, which no box could verify. The test is
-#     lexical (the target joined to the link's directory, never leaving the root),
-#     so it also judges a dangling link.
+#     PHYSICAL, not lexical: a lexical walk of `q/../x` is blind to a link `q`
+#     in the middle (`q -> .` and `p -> q/../outside` pass it, and `p` then
+#     resolves to a file beside the tree). So each target is resolved the way the
+#     kernel would: from the link's own directory, `cd -P` into the target's
+#     directory part and take `pwd -P`; a final component that is itself a link
+#     is followed the same way (at most 40 hops, then refused, as a loop is).
+#     The result must be the tree root (also `pwd -P`) or below it. The tools are
+#     `cd -P` and `pwd -P` only: no `readlink -f` or `realpath -m`, which the
+#     macOS leg does not have. A dangling link is judged by its directory, so one
+#     whose directory exists passes, and one whose directory does not exist
+#     cannot be shown to stay inside and is refused.
+# Runs with the tree root as the working directory; the link path is below it.
 br_link_inside() {   # <link path below the tree root> <target> -> 0 iff the target stays inside the tree
-  case "$2" in /*) return 1 ;; esac
-  local IFS=/ depth=0 part dir=""
-  local -a parts
-  if [[ "$1" == */* ]]; then dir="${1%/*}"; fi   # the link's own directory, below the root
-  read -ra parts <<< "$dir/$2"
-  for part in "${parts[@]}"; do
-    case "$part" in
-      ''|.) ;;
-      ..) depth=$((depth - 1)); [ "$depth" -ge 0 ] || return 1 ;;
-      *) depth=$((depth + 1)) ;;
-    esac
+  local target="$2" ldir=. root phys base dirpart hops=0 next
+  case "$target" in /*) return 1 ;; esac
+  if [[ "$1" == */* ]]; then ldir="${1%/*}"; fi   # the link's own directory
+  root="$(CDPATH='' cd -P . 2>/dev/null && pwd -P)" || return 1
+  while :; do
+    # A trailing run of slashes names the directory itself.
+    while [[ "$target" == */ && "$target" != / ]]; do target="${target%/}"; done
+    [ -n "$target" ] || return 1
+    # Split the target into the directory to enter and the final name to test.
+    base="${target##*/}"; dirpart=.
+    if [[ "$target" == */* ]]; then dirpart="${target%/*}"; fi
+    case "$base" in .|..) dirpart="$target"; base="" ;; esac
+    phys="$(CDPATH='' cd -P -- "$ldir" 2>/dev/null && CDPATH='' cd -P -- "$dirpart" 2>/dev/null && pwd -P)" || return 1
+    case "$phys" in "$root"|"$root"/*) ;; *) return 1 ;; esac
+    [ -n "$base" ] || return 0                    # the target is a directory, and it is inside
+    [ -L "$phys/$base" ] || return 0              # a file, or nothing there yet, in a directory inside
+    hops=$((hops + 1)); [ "$hops" -le 40 ] || return 1
+    next="$(readlink "$phys/$base")" || return 1
+    case "$next" in /*) return 1 ;; esac
+    ldir="$phys"; target="$next"
   done
-  return 0
 }
 ( cd "$TOP" && find . -type l | sed 's|^\./||' | LC_ALL=C sort > "$STAGE/.link-names"
   if [ -s "$STAGE/.link-names" ]; then

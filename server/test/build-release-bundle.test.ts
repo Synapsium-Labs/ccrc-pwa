@@ -15,6 +15,7 @@ import {
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -124,11 +125,18 @@ function plantStubBin(home: string): string {
     `      for f in ${[...PTY_BUILD_KEPT, ...PTY_BUILD_NOISE].join(' ')}; do`,
     '        echo "built by /home/builder with nodedir /home/builder/.cache/node-gyp" > "$b/$f"',
     '      done',
+    '      chmod 755 "$b/Release/spawn-helper"',   // a compiled helper is executable (the macOS leg checks that)
     '      ( cd "$b" && find . -type f | sort ) >> "$HOME/pty-planted"',
     '    fi',
     '    if [ -e "$HOME/escape-link" ]; then',
     '      mkdir -p node_modules/.bin',
     '      ln -s "$(cat "$HOME/escape-link")" node_modules/.bin/esc',
+    '    fi',
+    '    if [ -e "$HOME/escape-pair" ]; then',
+    '      mkdir -p node_modules/.bin',
+    '      echo secret > ../../outside',
+    '      ln -s . node_modules/.bin/q',
+    '      ln -s q/../../../../outside node_modules/.bin/p',
     '    fi',
     '    if [ -e "$HOME/with-links" ]; then',
     '      mkdir -p node_modules/other/bin node_modules/.bin',
@@ -426,6 +434,69 @@ describe('build-release.sh --bundle: nothing of the build box rides the tarball'
   });
 });
 
+describe('build-release.sh --bundle: node-pty spawn-helper must be executable where the platform loads it', () => {
+  const fn = /^br_pty_helpers\(\) \{[\s\S]*?\n\}/m.exec(readFileSync(SCRIPT, 'utf8'));
+  const helper = (tree: string, pkg: string, dir: string): string => join(tree, pkg, 'node_modules/node-pty', dir, 'spawn-helper');
+  const mode = (p: string): number => statSync(p).mode & 0o777;
+
+  /** A tree whose two packages hold node-pty's helpers for both darwin arches (as the real package ships them), with the
+   *  given modes for the bundle platform's helper in each package; the other arch's helper is always 0644. */
+  function tree(agentMode: number, serverMode: number): string {
+    const top = join(mkTmp('bundle-pty-helpers-'), 'tree');
+    for (const [pkg, m] of [['agent', agentMode], ['server', serverMode]] as const) {
+      for (const [dir, md] of [['prebuilds/darwin-arm64', m], ['prebuilds/darwin-x64', 0o644]] as const) {
+        const f = helper(top, pkg, dir);
+        mkdirSync(path.dirname(f), { recursive: true });
+        writeFileSync(f, 'helper\n');
+        chmodSync(f, md);
+      }
+    }
+    return top;
+  }
+  function run(top: string, platform: string): { code: number; stderr: string } {
+    expect(fn, 'build-release.sh has no br_pty_helpers').toBeTruthy();
+    const r = spawnSyncGroup(BASH, ['-c', `${fn![0]}\nbr_pty_helpers "$1" "$2"`, 'x', top, platform], { encoding: 'utf8', timeout: 30_000 });
+    return { code: r.status ?? -1, stderr: r.stderr ?? '' };
+  }
+
+  it('a darwin bundle: sets the agent helper executable, leaves the server\'s and the other arch\'s alone, and passes', () => {
+    const top = tree(0o644, 0o755);
+    const r = run(top, 'darwin-arm64');
+    expect(r.code, r.stderr).toBe(0);
+    expect(mode(helper(top, 'agent', 'prebuilds/darwin-arm64')) & 0o111, 'the agent helper is not executable').toBe(0o111);
+    expect(mode(helper(top, 'server', 'prebuilds/darwin-arm64'))).toBe(0o755);
+    expect(mode(helper(top, 'agent', 'prebuilds/darwin-x64')), 'the other arch\'s helper was touched').toBe(0o644);
+  });
+
+  it('a darwin bundle: refuses, naming the file, when the server helper is not executable (its postinstall owns that bit)', () => {
+    const top = tree(0o755, 0o644);
+    const r = run(top, 'darwin-arm64');
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper');
+    expect(mode(helper(top, 'server', 'prebuilds/darwin-arm64')), 'the server helper was chmodded').toBe(0o644);
+  });
+
+  it('a darwin bundle: refuses a build/Release helper that is not executable', () => {
+    const top = tree(0o755, 0o755);
+    const f = helper(top, 'agent', 'build/Release');
+    mkdirSync(path.dirname(f), { recursive: true });
+    writeFileSync(f, 'helper\n');
+    chmodSync(f, 0o644);
+    const r = run(top, 'darwin-arm64');
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('agent/node_modules/node-pty/build/Release/spawn-helper');
+  });
+
+  it('a Linux bundle: passes and changes no mode, though node-pty carries 0644 darwin helpers', () => {
+    const top = tree(0o644, 0o644);
+    const r = run(top, 'linux-amd64');
+    expect(r.code, r.stderr).toBe(0);
+    for (const pkg of ['agent', 'server']) {
+      for (const dir of ['prebuilds/darwin-arm64', 'prebuilds/darwin-x64']) expect(mode(helper(top, pkg, dir)), `${pkg} ${dir}`).toBe(0o644);
+    }
+  });
+});
+
 describe('build-release.sh: MANIFEST covers the symlinks', () => {
   function linkBuild(prefix: string): { home: string; dest: string } {
     const home = mkTmp(prefix);
@@ -500,6 +571,61 @@ describe('build-release.sh: MANIFEST covers the symlinks', () => {
       }
     });
   }
+
+  it('refuses a pair of links that reaches a file beside the tree through a link in the middle of a target', () => {
+    // `q -> .` and `p -> q/../outside`: a lexical walk reads p as `outside` at the root; physically `q/..` is the
+    // directory above the link's own, so p resolves to a build-box file, which MANIFEST would hash.
+    const home = mkTmp('bundle-link-pair-');
+    const root = fixtureRepo(home);
+    writeFileSync(join(home, 'escape-pair'), '');
+    const out = join(home, 'out');
+    const r = runRelease(root, home, ['--bundle', MACHINE, '--out', out]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('agent/node_modules/.bin/p -> q/../../../../outside');
+    expect(r.stderr).toContain('points outside');
+    expect(existsSync(join(out, `ccrc-v1.2.3-${MACHINE}.tar.gz`))).toBe(false);
+  });
+
+  describe('br_link_inside judges a target the way the kernel resolves it', () => {
+    const fn = /^br_link_inside\(\) \{[\s\S]*?\n\}/m.exec(readFileSync(SCRIPT, 'utf8'));
+    /** A tree `top/` with a regular file `outside` beside it, the links `links` (path below top -> target), and the
+     *  directories `dirs`; asks the function about `link`, from inside `top/`. True when it answers "inside". */
+    function inside(links: Record<string, string>, link: string, dirs: string[] = ['d']): boolean {
+      expect(fn, 'build-release.sh has no br_link_inside').toBeTruthy();
+      const base = mkTmp('bundle-link-fn-');
+      const top = join(base, 'top');
+      mkdirSync(top);
+      writeFileSync(join(base, 'outside'), 'build box file\n');
+      for (const d of dirs) mkdirSync(join(top, d), { recursive: true });
+      for (const [p, target] of Object.entries(links)) symlinkSync(target, join(top, p));
+      const r = spawnSyncGroup(BASH, ['-c', `${fn![0]}\ncd "$1" && br_link_inside "$2" "$(readlink "$2")"`, 'x', top, link],
+        { encoding: 'utf8', timeout: 30_000 });
+      return r.status === 0;
+    }
+
+    it('refuses the two-link pair: q -> . and p -> q/../outside (a file beside the tree)', () => {
+      expect(inside({ q: '.', p: 'q/../outside' }, 'p')).toBe(false);
+    });
+    it('accepts a link through a middle link that stays inside', () => {
+      expect(inside({ q: 'd', p: 'q/../x' }, 'p')).toBe(true);
+    });
+    it('follows a link to a link that leaves the tree, and refuses a loop of links', () => {
+      expect(inside({ l1: 'l2', l2: '../outside' }, 'l1')).toBe(false);
+      expect(inside({ a: 'b', b: 'a' }, 'a')).toBe(false);
+    });
+    it('refuses an absolute target and a climb past the root', () => {
+      expect(inside({ p: '/etc/hostname' }, 'p')).toBe(false);
+      expect(inside({ p: '../outside' }, 'p')).toBe(false);
+    });
+    it('accepts a link to a directory, to the root itself and to a dangling name in an existing directory', () => {
+      expect(inside({ p: 'd' }, 'p')).toBe(true);
+      expect(inside({ 'd/p': '..' }, 'd/p')).toBe(true);
+      expect(inside({ 'd/p': '../d/missing.js' }, 'd/p')).toBe(true);
+    });
+    it('refuses a dangling link whose directory does not exist (it cannot be shown to stay inside)', () => {
+      expect(inside({ p: 'nodir/missing.js' }, 'p')).toBe(false);
+    });
+  });
 
   it('a tree with no links has no MANIFEST.links, and the MANIFEST is exactly one sha256 line per file, C-sorted', () => {
     const home = mkTmp('bundle-nolinks-');
