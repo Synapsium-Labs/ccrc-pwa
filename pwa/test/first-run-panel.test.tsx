@@ -71,13 +71,12 @@ describe('FirstRunPanel', () => {
     expect(within(row).queryByRole('link')).toBeNull();
   });
 
-  it('armed: step 1 links to /accounts and the command is not shown', () => {
+  it('armed: step 1 has a door to /accounts and the command is not shown', () => {
     navigate('/fleet');
     mount(<FirstRunPanel wire={wire({ claude: 'open', signInArmed: true })} />);
     expect(screen.queryByText('overlord setup --claude')).toBeNull();
-    const link = screen.getByRole('link', { name: FIRST_RUN_TEXT.armedLink });
-    expect(link).toHaveAttribute('href', '/accounts');
-    fireEvent.click(link);
+    const door = screen.getByRole('button', { name: FIRST_RUN_TEXT.armedLink });
+    fireEvent.click(door);
     expect(window.location.pathname).toBe('/accounts');
   });
 

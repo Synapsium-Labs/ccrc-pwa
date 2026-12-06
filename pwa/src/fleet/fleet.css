@@ -513,12 +513,6 @@
   user-select: all;
   -webkit-user-select: all;
 }
-.first-run-link {
-  color: var(--accent);
-  min-height: var(--tap-min);
-  display: inline-flex;
-  align-items: center;
-}
 
 /* ------------------------------------------------------------------ *
  *  Floating "+" — bottom-right, thumb reach, phosphor accent.         *

@@ -56,12 +56,11 @@ export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
       <h2 className="first-run-title">{FIRST_RUN_TEXT.heading}</h2>
       <ol className="first-run-steps">
         {item('claude', FIRST_RUN_TEXT.claudeTitle, wire.signInArmed ? (
-          <a className="first-run-link" href="/accounts" onClick={(e) => { e.preventDefault(); navigate('/accounts'); }}>
-            {FIRST_RUN_TEXT.armedLink}
-          </a>
+          <Button variant="ghost" onClick={() => navigate('/accounts')}>{FIRST_RUN_TEXT.armedLink}</Button>
         ) : (
           <p className="first-run-copy">
-            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>          </p>
+            {FIRST_RUN_TEXT.darkLine} <code>{wire.claudeCommand}</code>
+          </p>
         ))}
         {item('project', FIRST_RUN_TEXT.projectTitle,
           <Button variant="ghost" onClick={flows.openAddProject}>{FIRST_RUN_TEXT.addProject}</Button>)}
