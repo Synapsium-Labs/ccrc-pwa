@@ -88,13 +88,16 @@ _pn_target() {
   printf '%s\n' "$cur"
 }
 
-# _pn_sha256 <file>: the file's sha256 hex digest.
+# _pn_sha256 <file>: the file's sha256 hex digest, through the platform block's one hashing shim (`_plat_sha256`), which
+# both of this library's fetching callers (ccd/ccd and ccd/ccrc) define. A caller without it gets no digest, and the fetch
+# refuses: it never falls back to a tool of its own.
 _pn_sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d' ' -f1
-  else
-    shasum -a 256 "$1" | cut -d' ' -f1
-  fi
+  local d
+  declare -F _plat_sha256 >/dev/null 2>&1 || return 1
+  d=$(_plat_sha256 "$1") || return 1
+  d=${d%% *}
+  [ -n "$d" ] || return 1
+  printf '%s\n' "$d"
 }
 
 # _pn_fetch <pin-file> <root>: place the pinned Node at <root>/<ver>, verified against the pin's digest, and print <ver>.
@@ -128,7 +131,7 @@ _pn_fetch() {
   got=$(_pn_sha256 "$part/node.tar.gz" 2>/dev/null) || got=
   if [ -z "$got" ]; then
     rm -rf "$part"
-    echo "private node: refused: node-v$v-$nplat.tar.gz could not be hashed (sha256sum or shasum failed); nothing was placed" >&2
+    echo "private node: refused: node-v$v-$nplat.tar.gz could not be hashed (no SHA-256 digest from the platform shim); nothing was placed" >&2
     return 1
   fi
   if [ "$got" != "$want" ]; then

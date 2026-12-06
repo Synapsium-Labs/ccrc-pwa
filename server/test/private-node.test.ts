@@ -21,9 +21,15 @@ const VER = '22.99.1';
 const PLAT = ({ linux: 'linux', darwin: 'darwin' } as Record<string, string>)[process.platform] + '-'
   + ({ x64: 'x64', arm64: 'arm64' } as Record<string, string>)[process.arch];
 
+/** The library hashes through the platform block's `_plat_sha256`, which both of its fetching callers (ccd/ccd and ccd/ccrc)
+ *  define. A test that sources the library alone defines it as ccd/ccrc does, from ccd/ccrc's own text, so the fetch runs
+ *  the real shim and not a copy of it. */
+const PLAT_SHA256_FN = /^_plat_sha256\(\) \{[^\n]*\n[^\n]*\n\}\n/m.exec(readFileSync(path.join(REPO, 'ccd', 'ccrc'), 'utf8'))?.[0] ?? '';
+const PLAT_PREFIX = `CCD_OS=${process.platform === 'darwin' ? 'darwin' : 'linux'}\n${PLAT_SHA256_FN}`;
+
 interface R { status: number | null; stdout: string; stderr: string }
-function run(script: string, env: Record<string, string> = {}, opts: { bash?: string[]; lib?: string; cwd?: string } = {}): R {
-  const r = spawnSyncGroup('bash', [...(opts.bash ?? []), '-c', `source "${opts.lib ?? LIB}"; ${script}`], {
+function run(script: string, env: Record<string, string> = {}, opts: { bash?: string[]; lib?: string; cwd?: string; noPlat?: boolean } = {}): R {
+  const r = spawnSyncGroup('bash', [...(opts.bash ?? []), '-c', `${opts.noPlat ? '' : PLAT_PREFIX}source "${opts.lib ?? LIB}"; ${script}`], {
     encoding: 'utf8', timeout: 60000, cwd: opts.cwd,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env },
   });
@@ -124,6 +130,18 @@ describe('_pn_fetch', () => {
     expect(r.stderr).not.toMatch(/sha256 ,/);
     expect(existsSync(path.join(f.root, VER))).toBe(false);
     expect(leftovers(f.root).filter((e) => e.includes('.partial.'))).toEqual([]);
+  });
+
+  it('hashes through the platform shim only: a caller without `_plat_sha256` gets a refusal, never a tool of the library\'s own', () => {
+    expect(PLAT_SHA256_FN, 'ccd/ccrc defines the shim the library hashes through').toMatch(/^_plat_sha256\(\) \{/);
+    const f = fixture();
+    const r = run(`_pn_fetch "${f.pin}" "${f.root}"`, f.env, { noPlat: true });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^private node: refused: .* could not be hashed/);
+    expect(existsSync(path.join(f.root, VER))).toBe(false);
+    expect(leftovers(f.root).filter((e) => e.includes('.partial.'))).toEqual([]);
+    // … and with the shim, the same fetch places the Node: the refusal above is the shim's absence, nothing else.
+    expect(run(`_pn_fetch "${f.pin}" "${f.root}"`, f.env).status).toBe(0);
   });
 });
 
