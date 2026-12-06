@@ -1,9 +1,10 @@
 // The work state's Shadow lanes row (collaboration section 3; plan `2026-12-05-overlord-collab-work-state.md`, Task 2):
-// `work-state`, in the card's order after `cap-adaptive`, no shadow log, no gate, seeded shadow.
+// `work-state`, in the card's order after `overlord-research` (the rows land in order: `cap-adaptive`, `turn-report`,
+// `overlord-research`, then this one), no shadow log, no gate, seeded shadow.
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import {
-  CAP_ADAPTIVE_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_LANES, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, WORK_STATE_LANE,
+  OVERLORD_RESEARCH_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_LANES, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, WORK_STATE_LANE,
   isLaneArmLane, laneArmGate, laneArmLive,
 } from '../../shared/lane-arm.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -11,10 +12,10 @@ import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
 
 describe('the work-state Shadow lanes row', () => {
-  it('is a lane the card knows, after cap-adaptive, with no shadow log, no gate and no confirm extra', () => {
+  it('is a lane the card knows, after overlord-research, with no shadow log, no gate and no confirm extra', () => {
     expect(WORK_STATE_LANE).toBe('work-state');
     expect(isLaneArmLane(WORK_STATE_LANE)).toBe(true);
-    expect(LANE_ARM_LANES.indexOf(WORK_STATE_LANE)).toBe(LANE_ARM_LANES.indexOf(CAP_ADAPTIVE_LANE) + 1);
+    expect(LANE_ARM_LANES.indexOf(WORK_STATE_LANE)).toBe(LANE_ARM_LANES.indexOf(OVERLORD_RESEARCH_LANE) + 1);
     expect(LANE_ARM_SHADOW_LOGS[WORK_STATE_LANE]).toBeNull();
     expect(laneArmGate(WORK_STATE_LANE)).toBeNull();
     expect(LANE_ARM_CONFIRM_EXTRA[WORK_STATE_LANE]).toBeUndefined();
