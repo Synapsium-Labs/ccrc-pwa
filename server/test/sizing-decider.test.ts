@@ -209,6 +209,18 @@ describe('deploy/sizing-op.mjs', () => {
     expect(readdirSync(dir)).toEqual(['sized.env']);
   });
 
+  // The core count is the machine's logical CPUs, as memory is the machine's memory: `availableParallelism()` honours the
+  // CPU quota of the caller's cgroup (14 of 16 inside a session slice), so the derived counts would depend on the route.
+  it('counts the machine\'s logical CPUs, not the caller\'s cgroup quota', () => {
+    const src = readFileSync(OP, 'utf8');
+    const m = /\bfunction coresOf\(([^)]*)\)\s*\{([\s\S]*?)\n\}/.exec(src);
+    expect(m, 'coresOf is the one place the core count is decided').not.toBeNull();
+    // The primary count is os.cpus().length; availableParallelism() is read only as the fallback for an empty list.
+    expect(m![2]).toMatch(/cpus\.length\s*>\s*0\s*\?\s*cpus\.length\s*:\s*parallelism\(\)/);
+    expect(src).toMatch(/cores:\s*coresOf\(cpus\(\),\s*availableParallelism\)/);
+    expect(src).not.toMatch(/cores:\s*availableParallelism\(\)/);
+  });
+
   it.each([[[]], [['frobnicate']], [['derive', '--bogus']], [['write']], [['write', 'a', 'b']]] as [string[]][])(
     'usage error %j exits 2 with a usage line on stderr', (args) => {
       const r = run(...args);

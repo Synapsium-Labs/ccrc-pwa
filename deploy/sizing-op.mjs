@@ -9,7 +9,7 @@
 // reason on stderr, and `write` writes nothing). The decision is `shared/sizing.mjs`'s; this file only measures
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism, cpus, totalmem } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { deriveSizing, sizedEnvText } from '../shared/sizing.mjs';
 
@@ -25,9 +25,16 @@ function readSwapBytes(os) {
   return m ? Number(m[1]) * 1024 : Number.NaN;
 }
 
+/** The machine's logical CPUs. `availableParallelism()` honours the CPU quota of the caller's cgroup, so it would give
+ *  the derived counts a value that depends on which slice the op runs in; it is read only when the CPU list is empty
+ *  (some containers). */
+function coresOf(cpus, parallelism) {
+  return cpus.length > 0 ? cpus.length : parallelism();
+}
+
 function measure() {
   const os = process.platform;
-  return { memTotalBytes: totalmem(), cores: availableParallelism(), swapTotalBytes: readSwapBytes(os), os };
+  return { memTotalBytes: totalmem(), cores: coresOf(cpus(), availableParallelism), swapTotalBytes: readSwapBytes(os), os };
 }
 
 function fail(code, line) {
