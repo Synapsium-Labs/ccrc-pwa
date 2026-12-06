@@ -81,7 +81,9 @@
 /* THE WHOLE TITLE ON A TAP (desktop polish wave 229, review fix round 1): a touch screen has no hover, so the title's box is
    a button (`HeaderTitleText`) that shows the whole title and cuts it again. Open (`aria-expanded`), the heading wraps and
    the title breaks wherever it must, so the header grows only while it is open. The button's text starts at the line's
-   start, as the plain box's did, and the heading clips (`overflow: hidden`), so its focus ring is drawn inside it. */
+   start, as the plain box's did, and its focus ring is drawn inside its own box (`outline-offset: -2px`): with a fine
+   pointer that box is the drawn line, which the heading clips (`overflow: hidden`); on a coarse pointer it is the grown hit
+   area below, which the heading clips only at the sides, so the ring runs from just above the line to about 10 px under it. */
 .chat-title-text { text-align: start; cursor: pointer; }
 .chat-title-text:focus-visible { outline-offset: -2px; }
 .chat-title:has(> .chat-title-text[aria-expanded='true']) { white-space: normal; }
@@ -95,15 +97,21 @@
    status started inside the heading's padded box and read as beside it). Up by the 4 px row gap to the doors row
    (Instrument below 900 px; nothing is lost where there is more room above), down by 12 px: into Instrument's 12 px bottom
    padding, and in Refined, whose header's bottom padding is 8 px, 4 px past it onto the header's lower edge, where nothing
-   else takes a tap; a status wrapped under the title is drawn after the button, so it takes its own taps there. About 35 px
-   in all, under the 44 px rule (the control census says why). The button keeps its baseline: the padding and the margin
-   cancel above the text. */
+   else takes a tap. About 35 px in all, under the 44 px rule (the control census says why). The button keeps its baseline:
+   the padding and the margin cancel above the text.
+   A STATUS WRAPPED UNDER THE TITLE TAKES ITS OWN TAPS (desktop polish wave 232, review 4935 F1): it sits inside that reach,
+   so it is painted above the button, positioned in a stacking context of the title's row's own (`isolation`), and a tap on
+   it reaches it in both skins; it is not a control, so such a tap does nothing. Before this rule Refined's status already
+   took them and Instrument's title did (measured at 360 and 390). The title keeps every tap under its line that no status
+   covers. */
 @media (pointer: coarse) {
   .chat-title { overflow: clip visible; }
   .chat-title > .chat-title-text {
     padding-block: var(--sp-1) var(--sp-3);
     margin-block: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3));
   }
+  .chat-title-wrap { isolation: isolate; }
+  .chat-title-wrap > .chat-status { position: relative; z-index: 1; }
 }
 /* The crumb is the project, drawn before the session's title (desktop polish
    T3c, D-6333) and secondary to it: same line, lighter ink. Since desktop polish
@@ -463,9 +471,11 @@ button.metachip:active {
   cursor: default;
 }
 
-/* The PR cap, the overview card's PR section's (`PrSection`; the header drew one
-   until desktop polish wave 229). It must NOT be a sub-44px control, so the
-   min-width stays at the tap floor and only the inline padding tightens. */
+/* The PR cap (`PrKeycap`). The header drew one until desktop polish wave 229
+   and the overview card's PR section until wave 232; nothing in the app draws
+   it now, and its removal is left to a later wave (wave 232's task note). It
+   must NOT be a sub-44px control, so the min-width stays at the tap floor and
+   only the inline padding tightens. */
 .keycap--pr { min-width: var(--tap-min); padding-inline: 6px; gap: 3px; }
 .keycap--pr .pr-legend { font: var(--weight-medium) var(--fs-2xs) / 1 var(--family-mono); }
 .keycap--pr .pr-glyph  { font-size: var(--fs-2xs); }
@@ -487,9 +497,9 @@ button.metachip:active {
 .keycap--pr[data-checks='fail'] .pr-dot { color: var(--status-dead); }
 .keycap--pr[data-checks='pending'] .pr-dot { color: var(--status-attention); }
 
-/* The doors carry words from 900 (desktop polish T3c, D-6333): "Terminal" and "More" beside the glyph. Below 900 they stay
-   glyphs at the 44px floor, each with a `title`, and the More sheet lists every door with its word. The header has no PR
-   door since desktop polish wave 229; the card's PR cap shows its legend alone. */
+/* The doors carry words from 900 (desktop polish T3c, D-6333): "Terminal" beside the glyph, and "Overview" from 1280. Below
+   900 they stay glyphs at the 44px floor, each with a `title` and named by its `aria-label`. The header has no PR door
+   since desktop polish wave 229 and no ⋯ More door since wave 232 (its acts are the overview card's rows). */
 .chat-head .keycap-word { display: none; }
 @media (min-width: 900px) {
   /* The header's sides are the screen's one edge, `--chat-inset` (desktop polish wave 182): its title starts on the
@@ -502,7 +512,6 @@ button.metachip:active {
     font: var(--weight-medium) var(--fs-2xs) / 1 var(--family-mono);
   }
   .chat-head .keycap--term,
-  .chat-head .keycap--more,
   .chat-head .keycap--overview {
     grid-auto-flow: column;
     gap: var(--sp-1);
@@ -570,33 +579,6 @@ button.metachip:active {
 .reap-child { word-break: break-word; }
 .reap-go { min-height: var(--tap-min); }
 
-/* Overflow menu — the session's lifecycle actions in one sheet. Rows echo
-   the dialog sheet's grammar; mono hints carry the command truth (/model);
-   the destructive row wears dead-red ink. */
-.menu {
-  border-top: 1px solid var(--edge-subtle);
-}
-/* `.menu-item` is `<ListRow>` — twelve declarations it shared, to the token,
-   with `.acct-list .acct-row` a stylesheet away. What stays is the menu's own
-   VOICE: UI type at base size on tight leading, in primary ink. The ink is
-   also what `design/audit.mjs` measures this row through, so it is not
-   decoration to tidy away. */
-.menu-item {
-  font: var(--weight-regular) var(--fs-ui) / var(--lh-tight) var(--family-ui);
-  color: var(--ink-primary);
-}
-.menu-label {
-  flex: 1;
-  min-width: 0;
-}
-.menu-hint {
-  flex: none;
-  font: var(--weight-regular) var(--fs-meta) / 1 var(--family-mono);
-  color: var(--ink-tertiary);
-}
-.menu-item--danger .menu-label {
-  color: var(--status-dead-text);
-}
 
 /* ------------------------------------------------------------------ *
  *  Banners — offline, dead (read-only), missing transcript.           *

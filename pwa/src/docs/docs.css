@@ -39,15 +39,10 @@
    font as `Door`'s glyph does, so the word sits on the same line as its siblings'. */
 .docs-door-glyph { font-family: var(--font-ui); font-size: var(--text-xs); line-height: 1; }
 
-/* — the session links (section 4.8): overflow only. The tap floor stays the shared class's (`.btn-ghost`, `.menu-item`),
-   so neither rule below sets a min-height. A branch is not bounded by anything the sheet controls (up to
-   DOCS_REF_MAX_CHARS, no spaces). The session menu's hint is `flex: none` in chat.css, which would collapse the word
-   "Docs" beside a long branch: here it shrinks and ends in an ellipsis instead. The actions sheet's row carries its
-   label as bare text in a flex box, which has no break opportunity inside a branch: it may break anywhere. — */
-.docs-menu-item .menu-hint {
-  flex: 0 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+/* — the session link (section 4.8): overflow only. The tap floor stays the shared class's (`.btn-ghost`), so the rule
+   below sets no min-height. A branch is not bounded by anything the sheet controls (up to DOCS_REF_MAX_CHARS, no
+   spaces). The actions sheet's row carries its label as bare text in a flex box, which has no break opportunity inside
+   a branch: it may break anywhere. (The session menu's Docs item and its hint rule went with the menu, wave 232.) — */
 .docs-session-row { min-width: 0; overflow-wrap: anywhere; }
 
 /* — the screen — */

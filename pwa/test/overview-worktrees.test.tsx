@@ -105,10 +105,11 @@ describe('the Worktrees section (wave 231, spec §2.8)', () => {
     expect(screen.getByRole('listitem', { name: (accessibleName) => accessibleName.includes(PATH(1)) })).toBe(row);
     // Its disposition and what made it are read with it, as the old line said them.
     expect(row.getAttribute('aria-label')).toMatch(/^agent worktree · \/work\/project-a\/\.claude\/worktrees\/agent-a1/);
-    // The acts sit at the row's end, the same controls, the same names; only the row's details, closed, come after them, on a
-    // line of their own (wave 231 fix round, F1).
-    expect(row.lastElementChild?.matches('.sess-worktree-details[hidden]')).toBe(true);
-    expect(row.lastElementChild?.previousElementSibling?.classList.contains('proj-work-controls')).toBe(true);
+    // The acts sit at the row's end, the same controls, the same names. The row's details, closed, are drawn after them on a
+    // line of their own (wave 231 fix round, F1) by the stylesheet's `order`; in the markup they follow the name (wave 232,
+    // review 4902 F4), so the controls are the row's last element.
+    expect(row.lastElementChild?.classList.contains('proj-work-controls')).toBe(true);
+    expect(name.nextElementSibling?.matches('.sess-worktree-details[hidden]')).toBe(true);
     expect(within(row).getByRole('button', { name: 'Keep worktree (agent-a1)' })).toBeTruthy();
   });
 
@@ -168,13 +169,13 @@ describe('a row at rest and opened (wave 231 review fix round, F1 and F4)', () =
     leaseId: '0b0c3f8e-5d55-4c1e-9a77-2f1d8c3e4b03', adminRecord: 'agent-p1', canonicalPath: '/work/project-a/.claude/worktrees/agent-p1',
     disposition: 'ephemeral', expiresAt: null, firstObservedAt: '2026-10-26T10:03:00.000Z',
   });
-  /** `who`'s own view, holding `leases` as the session screen reads them. */
-  const viewOf = (who: FleetSession, leases = [INFERRED, KEPT, PLAIN]): SessionHeaderView => {
+  /** `who`'s own view, holding `leases` as the session screen reads them, at `now` (a later fleet frame is a later `now`). */
+  const viewOf = (who: FleetSession, leases = [INFERRED, KEPT, PLAIN], now = NOW): SessionHeaderView => {
     const w = readDelegation(frame({ leases }));
     const key = worktreeSidesKey(who.id, w, [coord, worker]);
     return sessionHeaderView({
-      session: who, status: 'idle', statusUpdatedAt: null, now: NOW, finePointer: true, repo: null, programme: null, queuedField: null,
-      facts: sessionFacts({ session: who, now: NOW, worktrees: worktreesOf(w.leases, key) }),
+      session: who, status: 'idle', statusUpdatedAt: null, now, finePointer: true, repo: null, programme: null, queuedField: null,
+      facts: sessionFacts({ session: who, now, worktrees: worktreesOf(w.leases, key) }),
       fallback: { title: who.id, crumb: 'project-a', wrapper: 'lane-a' },
     });
   };
@@ -190,11 +191,53 @@ describe('a row at rest and opened (wave 231 review fix round, F1 and F4)', () =
     expect(marksOf(rowNamed('agent-r1'))).toEqual(['inferred']);
     expect(marksOf(rowNamed('agent-k1'))).toEqual(['kept until 1 Feb']);
     expect(marksOf(rowNamed('agent-p1'))).toEqual([]);
-    // Right after the name, as words (D-6999), drawn for the eye: the row's own words say them to a screen reader, once.
+    // Right after the name, as words (D-6999), drawn for the eye: the row's own words say them to a screen reader, once. In
+    // the markup the row's details sit between the two (F4, wave 232: read straight after the name when opened), hidden at
+    // rest and drawn on the row's last line by the stylesheet's `order`, so on screen the mark follows the name.
     const mark = rowNamed('agent-r1').querySelector('.sess-worktree-mark')!;
-    expect(mark.previousElementSibling).toBe(nameOf(rowNamed('agent-r1')));
+    expect(mark.previousElementSibling).toBe(detailsOf(rowNamed('agent-r1')));
+    expect(detailsOf(rowNamed('agent-r1')).previousElementSibling).toBe(nameOf(rowNamed('agent-r1')));
     expect(mark.getAttribute('aria-hidden')).toBe('true');
     expect(rowNamed('agent-k1').getAttribute('aria-label')).toContain('worktree kept until 1 Feb');
+  });
+
+  // Review 4902 F2 (wave 232): every kept fixture above carries a date. A kept worktree with none draws the disposition's own
+  // word at rest. MUTANT: `worktreeRestMarks`' `exp === null ? DISPOSITION_WORD[d] ?? '' : …` → `exp === null ? '' : …`.
+  it('at rest, a kept worktree with no date read draws the disposition\'s own word', () => {
+    const UNDATED = lease({
+      leaseId: '0b0c3f8e-5d55-4c1e-9a77-2f1d8c3e4b04', adminRecord: 'agent-u1', canonicalPath: '/work/project-a/.claude/worktrees/agent-u1',
+      disposition: 'adopted', expiresAt: null, via: 'worker-a', firstObservedAt: '2026-10-26T10:04:00.000Z',
+    });
+    render(cardOf(viewOf(coord, [UNDATED])));
+    fireEvent.click(foldButton());
+    expect(marksOf(rowNamed('agent-u1'))).toEqual(['worktree kept']);
+  });
+
+  // Review 4902 F3 (wave 232): on the Tab path the name button is all a screen reader announces, so it is described by the
+  // row's marks (a description may point at `aria-hidden` content, so nothing is read twice in browse order). A row with no
+  // mark has no description.
+  it('the name button is described by the row\'s marks, so the Tab path hears `inferred` and until when it is kept', () => {
+    render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    expect(nameOf(rowNamed('agent-r1'))).toHaveAccessibleDescription('inferred');
+    expect(nameOf(rowNamed('agent-k1'))).toHaveAccessibleDescription('kept until 1 Feb');
+    expect(nameOf(rowNamed('agent-p1')).hasAttribute('aria-describedby')).toBe(false);
+    for (const id of (nameOf(rowNamed('agent-r1')).getAttribute('aria-describedby') ?? '').split(' ')) {
+      expect(rowNamed('agent-r1').contains(document.getElementById(id)), `${id} is the row's own mark`).toBe(true);
+    }
+  });
+
+  // Review 4902 F4 (wave 232): opened, the details come straight after the name button in reading order, so Enter then
+  // read-on says them before the row's controls; the stylesheet keeps them drawn on their own last line (`order`).
+  it('opened, the details follow the name button in reading order, before the controls', () => {
+    render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    const row = rowNamed('agent-k1');
+    fireEvent.click(nameOf(row));
+    expect(nameOf(row).nextElementSibling).toBe(detailsOf(row));
+    const controls = row.querySelector('.proj-work-controls');
+    expect(controls, 'CONTROL: the kept row has controls').not.toBeNull();
+    expect(detailsOf(row).compareDocumentPosition(controls!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('the name is a button: a click, Enter or Space opens every word of the row below it, each chip explained, and closes it again', async () => {
@@ -254,6 +297,19 @@ describe('a row at rest and opened (wave 231 review fix round, F1 and F4)', () =
     expect(detailsOf(rowNamed('agent-k1')).hidden).toBe(true);
   });
 
+  // Review 4902 F1 (wave 232): the control for the case above. The same session's card, drawn again from a later fleet frame
+  // (a new `now`), keeps the opened row open. MUTANT: `WorktreesSection`'s `<SessionWorktrees` → `<SessionWorktrees
+  // key={details.facts.now}` (a remount on every frame), which closed a phone's opened row at the next frame unseen.
+  it('a row opened on a session stays open when the same session\'s card is drawn again from a later frame', () => {
+    const r = render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    fireEvent.click(nameOf(rowNamed('agent-k1')));
+    expect(nameOf(rowNamed('agent-k1')).getAttribute('aria-expanded')).toBe('true');
+    r.rerender(cardOf(viewOf(coord, [INFERRED, KEPT, PLAIN], NOW + 60_000)));
+    expect(nameOf(rowNamed('agent-k1')).getAttribute('aria-expanded')).toBe('true');
+    expect(detailsOf(rowNamed('agent-k1')).hidden).toBe(false);
+  });
+
   it('a row that leaves while its name holds the focus hands it to the section\'s heading, never the body', () => {
     const r = render(cardOf(viewOf(coord)));
     fireEvent.click(foldButton());
@@ -307,5 +363,14 @@ describe('its stylesheet (wave 231)', () => {
     expect(collapse[1]).toContain(".proj-work-controls [role='status']:empty");
     // Their containing block is the row, wherever the card is drawn (A1).
     expect(rule('.overview .sess-worktree')).toContain('position: relative');
+  });
+  // Review 4902 F4 and F10 (wave 232).
+  it('draws the opened details on the row\'s last line though they follow the name in the markup (F4)', () => {
+    expect(rule('.overview .sess-worktree .sess-worktree-details:not([hidden])')).toMatch(/order:\s*1/);
+  });
+  it('lets a long mark shrink and wrap inside the row, never past it sideways (F10)', () => {
+    const r = rule('.overview .sess-worktree .sess-worktree-mark');
+    for (const d of ['flex: 0 1 auto', 'min-width: 0', 'overflow-wrap: anywhere']) expect(r).toContain(d);
+    expect(r).not.toContain('flex: none');
   });
 });

@@ -211,6 +211,9 @@ interface HeadMeasure {
   /** What the badge's own carrier adds to the header: the height lost when the badge's nearest `.chat-fact` (the details row's
    *  cell, as C50 drew it) or, where it is in the title, the badge itself is hidden. */
   readonly carrierAdds: number | null;
+  /** The status line sits under the title with the badge drawn, and beside it with the badge hidden: the badge's width took
+   *  the status's room on the title's row (the sweep below calls it the status's own wrap). */
+  readonly statusWrap: boolean;
   /** The header still holds a details block (`.chat-meta` or `.chat-facts`): it lives in the overview card now. */
   readonly metaInHeader: boolean;
 }
@@ -247,15 +250,22 @@ async function measureHead(page: Page): Promise<HeadMeasure> {
     }
     const headH = head.getBoundingClientRect().height;
     let carrierAdds: number | null = null;
+    let statusWrap = false;
     if (anyBadge !== null) {
       const carrier = anyBadge.closest<HTMLElement>('.chat-fact') ?? anyBadge;
+      const statusBelow = (): boolean => {
+        const s = head.querySelector<HTMLElement>('.chat-status');
+        return s !== null && title !== null && s.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 0.5;
+      };
+      const below = statusBelow();
       const saved = carrier.style.display;
       carrier.style.display = 'none';
       carrierAdds = headH - head.getBoundingClientRect().height;
+      statusWrap = below && !statusBelow();
       carrier.style.display = saved;
     }
     const metaInHeader = head.querySelector('.chat-meta, .chat-facts') !== null;
-    return { inTitleAfterName, nextToName, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, metaInHeader };
+    return { inTitleAfterName, nextToName, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, statusWrap, metaInHeader };
   });
 }
 
@@ -320,9 +330,13 @@ describe('D-8834: the header\'s role badge sits on the title line, after the nam
     it(`${at}: the badge adds no line, and the header holds no details row for it to stand in`, async () => {
       const m = await measureView(skin, theme, width);
       // The title is one line (desktop polish wave 229): hiding the badge's carrier changes nothing, so a worker's header of the
-      // same name is as tall. The sweep below holds it at every name length.
+      // same name is as tall, but for the status's own wrap, the one case the sweep below allows and caps: where the badge's
+      // width takes the status's room on the title's row, the status moves under the title. This fixture's name sits in that
+      // band in Refined at 360 since desktop polish wave 232, whose removed ⋯ door gave the title's row its 52 px back (with the
+      // badge the title and the status need 236 px of 233; without it, 217). The sweep below holds it at every name length.
       expect(m.carrierAdds, 'the badge has a carrier').not.toBeNull();
-      expect(Math.abs(m.carrierAdds!), 'the badge adds no height of its own').toBeLessThanOrEqual(0.5);
+      if (!m.statusWrap) expect(Math.abs(m.carrierAdds!), 'the badge adds no height of its own').toBeLessThanOrEqual(0.5);
+      else expect(m.carrierAdds!, 'taller by the status\'s row only, never by more than one status row').toBeLessThanOrEqual(24);
       // The C50 comparison (the badge as the first cell of the header's details row) has no subject now: the header is one line and
       // every fact, the details row included, lives in the overview card, so no row is left for the badge to stand alone in.
       expect(m.metaInHeader, 'the header draws no details block: it lives in the overview card').toBe(false);

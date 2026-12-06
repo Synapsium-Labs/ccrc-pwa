@@ -1,37 +1,49 @@
-// The session's flows, lifted above its chrome (W2 Task S2d, D-5466): the ⋯ menu and the PR sheet.
+// The session's flows, lifted above its chrome (W2 Task S2d, D-5466): the PR sheet, the Browser tools write, and the
+// command target every door of the session runs through.
 //
-// `SessionHeader` used to hold both as its own state and render both sheets. In the two skins the session's chrome
-// is a skin's part, so a switch replaces it (spec §5.4: an open ⋯ menu or PR sheet must survive), and a skin whose
-// chrome is not `SessionHeader` would have no owner for them unless it copied them. So `SessionScreen` hosts this
-// component at one fixed position, and a part opens a sheet through `useSessionFlows()`. It is S2a's lift
-// (`FleetFlows`), for the session. Every sheet is a portalled layer, so where this mounts moves no pixel.
+// `SessionHeader` used to hold its flows as its own state and render their sheets. In the two skins the session's chrome
+// is a skin's part, so a switch replaces it (spec §5.4: an open sheet must survive), and a skin whose chrome is not
+// `SessionHeader` would have no owner for them unless it copied them. So `SessionScreen` hosts this component at one fixed
+// position, and a part reaches a flow through `useSessionFlows()`. It is S2a's lift (`FleetFlows`), for the session. Every
+// sheet is a portalled layer, so where this mounts moves no pixel.
 //
-// THE MENU'S ITEMS ARE REGISTRY COMMANDS (§The door table). Each item is built with `commandDoor(id)`, so the menu,
-// the palette and any later door run one command through the one `CommandLayer`. The layer reaches this session
-// through the target this host publishes (`useSessionCommandTarget`), which answers whether an item is offered with
-// the menu's own gate (`sessionMenu`, the substrate fault included), so the palette can never offer what the menu
-// shows disabled.
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// THE ⋯ MENU IS GONE (desktop polish wave 232, spec 2026-11-29 §2.8). Its sheet lived here until then; every act it held has
+// a home of its own now (`SESSION_ACT_HOMES`): the Session section's model and effort chips, the Overview section's Docs and
+// History doors, its Browser tools switch and its closing rows (Move to another account, Renew now, Archive or Restore), and
+// the header's Terminal door.
+//
+// THE ACTS ARE REGISTRY COMMANDS (§The door table). Each door is built with `commandDoor(id)`, so a door, the palette and
+// any later door run one command through the one `CommandLayer`. The layer reaches this session through the target this
+// host publishes (`useSessionCommandTarget`), which answers whether an act is offered with its one gate (`sessionMenu`, the
+// substrate fault included), so the palette can never offer what a door shows disabled.
+//
+// THE BROWSER TOOLS WRITE (D-8121; a switch since wave 232): `session-browser` writes the session's `browser` routing field
+// to the other word than the switch shows (`browserSwitchWrite`), `api.route` (`ccd route --set browser=…`), read at the
+// session's NEXT start: nothing is typed into the pane. The box default it follows is read off the shell's one updates poll
+// (`useChromeUpdatesIfMounted`), never a request of its own. While a write is in flight a second does nothing; a box whose
+// ccd does not take the field answers 501, said in words in a toast and under the switch until a write lands.
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
-import { LIST_ROW, ListRow, Sheet, cn, toast } from '@overlord/ui';
-import { api } from '../lib/api';
+import { toast } from '@overlord/ui';
+import { ApiError, api, failedTo } from '../lib/api';
 import { RENEW_NOW_RECORDED_TEXT, RENEW_NOW_SHADOW_TEXT, renewNowText } from '../lib/refusalWords';
-import { commandDoor } from '../command/door';
 import { createTargetSlot } from '../command/targetSlot';
 import type { SessionCommandTarget } from '../command/registry';
-import { useFollowLink, useTabLink } from '../lib/useTabLink';
-import { OVERVIEW_ID } from '../inspector/overviewTarget';
+import { useFollowLink } from '../lib/useTabLink';
+import { useChromeUpdatesIfMounted } from '../fleet/FleetChrome';
+import {
+  BROWSER_SWITCH_TEXT, browserBoxOf, browserMcpView, browserSwitchWrite, type BrowserWord,
+} from '../fleet/browserMcpWords';
 import { PrSheet } from './PrSheet';
 import { hasPrCap } from './prCap';
-import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
+import { openerNow, placeAfterClose, type Opener } from './openerReturn';
+import { sessionMenu } from './sessionMenu';
 
-/** What the session screen does for each flow the menu or a door opens. */
+/** What the session screen does for each flow a door opens. */
 export interface SessionActions {
   changeModel: () => void;
   changeEffort: () => void;
-  /** D-8121: the session's Browser tools sheet. */
-  openBrowser: () => void;
   openHistory: () => void;
   moveAccount: () => void;
   archive: () => void;
@@ -41,84 +53,32 @@ export interface SessionActions {
   reapWorkspace: () => void;
 }
 
-/** How a part opens one of the flows. */
+/** The Browser tools write's state, for the switch: the word in flight, and whether the box refused the field (501). */
+export interface BrowserWrite {
+  readonly saving: BrowserWord | null;
+  readonly unsupported: boolean;
+}
+
+/** What a part reads of the flows: the PR sheet's opener, and the Browser tools write's state. */
 export interface SessionFlowDoors {
-  openMenu: () => void;
   openPr: () => void;
-}
-
-/** One row of the session menu: a label, and — for the ones that answer a slash command — the command itself,
- *  dimmed, read by nobody. Built with `commandDoor`, never a handler of its own, except the Docs item, a link
- *  (`DocsMenuItem`).
- *
- *  `aria-hidden` on the hint is deliberate and was already: the label is the accessible name, and "/model" read
- *  aloud after it is noise. */
-function MenuItem({ entry, hint }: { entry: SessionMenuEntry; hint?: ReactNode }): ReactNode {
-  if (entry.docs !== undefined) return <DocsMenuItem entry={entry} docs={entry.docs} hint={hint} />;
-  return (
-    <ListRow
-      className={cn('menu-item', entry.danger === true && 'menu-item--danger')}
-      disabled={!entry.enabled}
-      title={entry.title}
-      {...commandDoor(entry.id)}
-    >
-      <span className="menu-label">{entry.label}</span>
-      {hint !== undefined && <span className="menu-hint" aria-hidden="true">{hint}</span>}
-    </ListRow>
-  );
-}
-
-/** The Docs item (docs design 4.8): a link, not a button, so it is an anchor wearing the row, at the session's Docs address,
- *  with an in-app link's props (`useTabLink`, desktop polish wave 174), so the browser's middle click, copy link and context
- *  menu work on it. A plain click runs its registry command, `session-docs`, as every item of this menu does (the palette runs
- *  the same one): the menu closes and `useFollowLink` opens the session's Docs drawer at the Docs address (the session drawer,
- *  build wave 3), at every width; with no session screen above, it moves this tab. A modified or middle click is the
- *  browser's. */
-function DocsMenuItem({ entry, docs, hint }: {
-  entry: SessionMenuEntry; docs: NonNullable<SessionMenuEntry['docs']>; hint?: ReactNode;
-}): ReactNode {
-  const props = useTabLink()(docs.href);
-  const door = commandDoor(entry.id);
-  return (
-    <a
-      {...props}
-      className={cn(LIST_ROW, 'menu-item', 'docs-menu-item')}
-      title={entry.title}
-      data-command={door['data-command']}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        door.onClick();
-      }}
-    >
-      <span className="menu-label">{entry.label}</span>
-      {hint !== undefined && <span className="menu-hint" aria-hidden="true">{hint}</span>}
-    </a>
-  );
-}
-
-/** The hint beside an item. A NODE, not a string, and `server/test/no-routing-keystroke-from-server.test.ts` is why:
- *  two of these hints ARE the slash commands, and that census refuses a quote immediately before `/effort` or
- *  `/model` anywhere under `pwa/src` — the record is the arbiter and ccd is the one typer, so a routing keystroke
- *  must not exist as a string literal in this app even as a label. They are JSX text here, as they always were. */
-function hintOf(entry: SessionMenuEntry): ReactNode {
-  switch (entry.id) {
-    case 'session-model': return <>/model</>;
-    case 'session-effort': return <>/effort</>;
-    case 'open-history': return 'journal';
-    case 'session-docs': return entry.docs?.branch ?? 'default';
-    default: return undefined;
-  }
+  browser: BrowserWrite;
 }
 
 const SessionFlowsContext = createContext<SessionFlowDoors | null>(null);
 
-/** How a part opens the ⋯ menu or the PR sheet. THROWS outside its host, as `useFleetChrome()` does: a part that
- *  forgot the host would otherwise render a ⋯ that opens nothing, and say nothing. */
+/** How a part reaches the flows. THROWS outside its host, as `useFleetChrome()` does: a part that forgot the host would
+ *  otherwise render a door that opens nothing, and say nothing. */
 export function useSessionFlows(): SessionFlowDoors {
   const doors = useContext(SessionFlowsContext);
   if (doors === null) throw new Error('useSessionFlows() outside SessionFlows: the session screen hosts it');
   return doors;
+}
+
+/** The flows for a part a suite may mount with no session screen above it (the overview card's sections): null there, which
+ *  the Browser tools switch reads as no write in flight. */
+export function useSessionFlowsIfMounted(): SessionFlowDoors | null {
+  return useContext(SessionFlowsContext);
 }
 
 // THE TARGET THE COMMAND LAYER READS. The layer is mounted above the frame (D-5467) and this host inside the ladder,
@@ -134,55 +94,35 @@ export function useSessionCommandTarget(): SessionCommandTarget | null {
 
 export interface SessionFlowsProps {
   session: FleetSession | null;
-  /** The menu sheet's title: the project, or the deep link's fallback before the first frame. */
-  title: string;
   actions: SessionActions;
   children?: ReactNode;
 }
 
-/** Where the PR sheet was opened from, read as it opens: the card section holding the opener, and the card. */
-interface PrOpener { readonly section: HTMLElement | null; readonly card: HTMLElement | null }
+/** The commands whose doors the PR sheet's opener may be. The card drew one (the PR section's cap or its Check or Retry row)
+ *  until desktop polish wave 232; the command palette is the sheet's one door now, so no card section holds one, and the
+ *  close falls back as `placeAfterClose` says. Kept so a door drawn again is returned to, not passed over. */
+const PR_DOORS = ['session-pr'] as const;
 
-function prOpenerNow(): PrOpener | null {
-  const door = document.activeElement;
-  if (!(door instanceof HTMLElement) || door === document.body) return null;
-  return { section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>(`#${OVERVIEW_ID}`) };
-}
-
-/** CARRY G1 (desktop polish wave 231, the header wave's review): the sheet gives the focus back to its opener, but the card's
- *  Check or Retry door is swapped out when the fleet row changes under the open sheet (the PR is read), and the focus then
- *  fell to the body. On a close that left it there, it goes to the PR door the opener's section holds now (the PR cap, or
- *  the row's new door), else, when the section went (a PR section is drawn only with its door), to the overview card. An
- *  opener still on the page took the focus back already, and a focus anywhere else is the reader's, so neither is moved. */
-function prReturnTarget(from: PrOpener): HTMLElement | null {
-  const section = from.section?.isConnected === true ? from.section : null;
-  const door = section?.querySelector<HTMLElement>('[data-command="session-pr"]') ?? null;
-  if (door !== null) return door;
-  const card = from.card?.isConnected === true ? from.card : null;
-  if (card !== null && !card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
-  return card;
-}
-
-export function SessionFlows({ session, title, actions, children }: SessionFlowsProps): ReactNode {
-  const [menuOpen, setMenuOpen] = useState(false);
+export function SessionFlows({ session, actions, children }: SessionFlowsProps): ReactNode {
   const [prOpen, setPrOpenState] = useState(false);
   // Carry G1: the opener, read where the sheet opens (a door's tap, the palette's run), kept until the close is placed.
-  const prFrom = useRef<PrOpener | null>(null);
+  const prFrom = useRef<Opener | null>(null);
   const [setPrOpen] = useState(() => (open: boolean): void => {
-    if (open) prFrom.current = prOpenerNow();
+    if (open) prFrom.current = openerNow();
     setPrOpenState(open);
   });
   const entries = sessionMenu(session);
 
+  const [browser, setBrowser] = useState<BrowserWrite>({ saving: null, unsupported: false });
+  // A write in flight, read by the run synchronously: two taps in one frame must not send two writes.
+  const writing = useRef(false);
+  const updates = useChromeUpdatesIfMounted();
+  const boxDefault = updates?.view == null ? null : browserBoxOf(updates.view.nodes).default;
+
   // Read at run time, never closed over: the layer may run a command a render after this host last published.
   const follow = useFollowLink();
-  const latest = useRef({ entries, actions, session, follow });
-  latest.current = { entries, actions, session, follow };
-
-  const [doors] = useState<SessionFlowDoors>(() => ({
-    openMenu: () => setMenuOpen(true),
-    openPr: () => setPrOpen(true),
-  }));
+  const latest = useRef({ entries, actions, session, follow, boxDefault });
+  latest.current = { entries, actions, session, follow, boxDefault };
 
   const [mine] = useState<SessionCommandTarget>(() => {
     const offers = (id: string): boolean => {
@@ -191,23 +131,40 @@ export function SessionFlows({ session, title, actions, children }: SessionFlows
       if (id === 'session-pr') return hasPrCap(s);
       return now.some((e) => e.id === id && e.enabled);
     };
+    const writeBrowser = async (target: FleetSession, word: BrowserWord): Promise<void> => {
+      writing.current = true;
+      setBrowser((b) => ({ ...b, saving: word }));
+      try {
+        await api.route(target.id, 'browser', word);
+        setBrowser({ saving: null, unsupported: false });
+        toast(BROWSER_SWITCH_TEXT.saved[word]);
+      } catch (err) {
+        const unsupported = err instanceof ApiError && err.status === 501;
+        setBrowser((b) => ({ saving: null, unsupported: unsupported || b.unsupported }));
+        toast(unsupported ? BROWSER_SWITCH_TEXT.unsupported : failedTo('save that', err), 'error');
+      } finally {
+        writing.current = false;
+      }
+    };
     return { offers, run: (id) => {
       // THE GATE IS ASKED AGAIN HERE, at the moment it runs: a palette list ranked a frame before a substrate fault
       // arrived must not reach a swap (whose sheet has no gate of its own) through a stale row.
       if (!offers(id)) return;
       const { entries: now, actions: act, follow: go } = latest.current;
-      // Menu taps close the sheet first so the follow-up surface (swap sheet, archive sheet, arriving model dialog)
-      // never fights it for the bottom edge.
-      setMenuOpen(false);
       switch (id) {
         case 'session-model': act.changeModel(); break;
         case 'session-effort': act.changeEffort(); break;
-        case 'session-browser': act.openBrowser(); break;
+        case 'session-browser': {
+          const { session: target, boxDefault: dflt } = latest.current;
+          // One write at a time: a second tap while one is in flight does nothing, as the sheet's rows did.
+          if (target === null || writing.current) break;
+          void writeBrowser(target, browserSwitchWrite(browserMcpView(target, dflt)));
+          break;
+        }
         case 'open-history': act.openHistory(); break;
         case 'session-docs': {
           const href = now.find((e) => e.id === 'session-docs')?.docs?.href;
-          // The palette's "Open this session's docs" (the menu's own item is a link, `DocsMenuItem`): the session's Docs drawer
-          // opens there (`useFollowLink` asks the opener the session screen provides).
+          // The session's Docs drawer opens there (`useFollowLink` asks the opener the session screen provides).
           if (href !== undefined) go(href);
           break;
         }
@@ -243,22 +200,14 @@ export function SessionFlows({ session, title, actions, children }: SessionFlows
     if (prOpen) return;
     const from = prFrom.current;
     prFrom.current = null;
-    if (from === null) return;
-    // Unplaced: the body, or the closing sheet's own panel, which kept the focus the gone opener could not take and leaves
-    // the page with it. An opener still on the page took the focus back, so it is placed.
-    const active = document.activeElement;
-    const unplaced = active === null || active === document.body || active.closest('[role="dialog"][data-state="closed"]') !== null;
-    if (unplaced) prReturnTarget(from)?.focus({ preventScroll: true });
+    placeAfterClose(from, PR_DOORS);
   }, [prOpen]);
+
+  const doors = useMemo<SessionFlowDoors>(() => ({ openPr: () => setPrOpen(true), browser }), [setPrOpen, browser]);
 
   return (
     <SessionFlowsContext.Provider value={doors}>
       {children}
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} eyebrow="session" title={title}>
-        <div className="menu">
-          {entries.map((e) => <MenuItem key={e.id} entry={e} hint={hintOf(e)} />)}
-        </div>
-      </Sheet>
       <PrSheet
         session={session}
         open={prOpen}

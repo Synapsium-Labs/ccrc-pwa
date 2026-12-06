@@ -1,7 +1,9 @@
 // The overview card's body (session overview card, plan wave A, task A4; spec 2026-11-29 §2.3): every section in the
-// spec's order, Overview doors, Session, Worktrees (wave 231, §2.8), Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers. Routing
+// spec's order, Overview doors, Session, Worktrees (wave 231, §2.8), Programme, the Landing slot (filled in wave E), Tasks, Mail, Helpers. Routing
 // and Lane left the card in desktop polish wave 231 (spec §2.8): the model and effort are the Session chips, their asks the
-// chips' pending marks, and the lane's meter is drawn in Session. History is a door of the Overview section only (the
+// chips' pending marks, and the lane's meter is drawn in Session. Pull requests left it in wave 232 (spec §2.8, the
+// operator's ruling of 2026-12-04): the Landing section shows where the session's PR stands, and the PR sheet's one door is
+// the command palette's "Open the pull request". History is a door of the Overview section only (the
 // coordinator's ruling 5 of 2026-11-30), so the card has no
 // History section. Each section draws nothing when it has nothing to show, as the Inspector's already do; the list
 // sections pass `fold`: each folds from its heading, with its count, and shows four rows then "See all" (wave H). The slot's prop is `landingSlot`, not the plan's `landing`:
@@ -15,7 +17,6 @@ import type { SessionHeaderView } from '../session/sessionHeaderView';
 import { HelpersSection } from './HelpersSection';
 import { MailSection } from './MailSection';
 import { OverviewDoorsSection } from './OverviewDoorsSection';
-import { PrSection } from './PrSection';
 import { ProgrammeSection } from './ProgrammeSection';
 import { SessionSection } from './SessionSection';
 import { TasksSection } from './TasksSection';
@@ -36,7 +37,6 @@ export function OverviewSections({ view, landingSlot = null, strips = true }: {
       <SessionSection view={view} />
       <WorktreesSection view={view} />
       <ProgrammeSection view={view} />
-      <PrSection fold />
       {landingSlot}
       {strips && <TasksSection fold />}
       {strips && <MailSection fold />}

@@ -98,6 +98,7 @@ function WorktreeRow({ sw, project, now, open, onToggle, getHeading }: {
 }): ReactNode {
   const { lease: l, attachLabel } = sw;
   const detailsId = useId();
+  const marksId = useId();
   const name = useRef<HTMLButtonElement>(null);
   const read = useRef(getHeading);
   read.current = getHeading;
@@ -111,16 +112,24 @@ function WorktreeRow({ sw, project, now, open, onToggle, getHeading }: {
   // D-6999: the chips are words, never colour alone, and nothing acts on the row but the operator's own tap (PR10). A
   // row from an older server (without PR7's fields) adds no word and no control (W5-U10).
   const controls = worktreeControls(l, attachLabel);
+  // Review 4902 F3 (wave 232): the marks describe the name button, so the Tab path, where the button is all a screen reader
+  // announces, hears them too. A description may point at `aria-hidden` content, so browse order still reads them once.
+  const markIds = marks.map((_, i) => `${marksId}-${i}`);
   return (
     <li className="sess-worktree" title={details.join(' · ')} aria-label={label} data-path={path}
       data-open={open ? 'true' : 'false'}>
       <Icon name="folder-code" className="sess-worktree-icon" />
       <button type="button" ref={name} className="sess-worktree-name" aria-expanded={open} aria-controls={detailsId}
-        onClick={onToggle}>
+        aria-describedby={markIds.length === 0 ? undefined : markIds.join(' ')} onClick={onToggle}>
         {worktreeShortName(path)}
       </button>
+      {/* Review 4902 F4 (wave 232): the details come straight after the name in reading order, so Enter then read-on says
+          them before the row's controls; the stylesheet draws them on the row's last line (`order`). */}
+      <div className="sess-worktree-details" id={detailsId} hidden={!open}>
+        {open && details.map((word, i) => <span key={i} className="sess-worktree-detail">{word}</span>)}
+      </div>
       {/* Drawn for the eye: a screen reader reads the same words among the row's own, once. */}
-      {marks.map((m) => <span key={m} className="sess-worktree-mark" aria-hidden="true">{m}</span>)}
+      {marks.map((m, i) => <span key={m} id={markIds[i]} className="sess-worktree-mark" aria-hidden="true">{m}</span>)}
       {!open && (
         <span className="sr-only">
           {words.map((word, i) => (
@@ -130,9 +139,6 @@ function WorktreeRow({ sw, project, now, open, onToggle, getHeading }: {
       )}
       {controls !== null && <WorktreeControls leaseId={l.leaseId} worktree={l.adminRecord} controls={controls}
         offer={offerOf(l.leaseId, controls, l)} nowMs={now} getHeading={() => read.current()} />}
-      <div className="sess-worktree-details" id={detailsId} hidden={!open}>
-        {open && details.map((word, i) => <span key={i} className="sess-worktree-detail">{word}</span>)}
-      </div>
     </li>
   );
 }

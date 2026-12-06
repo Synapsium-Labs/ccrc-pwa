@@ -256,9 +256,6 @@ const CONTROLS: Record<string, string> = {
   'fleet/SessionActionsSheet.tsx <a> (computed)':
     'VARIANT buttonVariants. The session actions sheet\'s Docs row (docs design 4.8; a link since desktop polish wave 174, so the '
     + 'browser\'s middle click and copy link work on it): `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks.',
-  'session/SessionFlows.tsx <a> (computed)':
-    'VARIANT LIST_ROW. The session menu\'s Docs item (docs design 4.8; a link since desktop polish wave 174): an anchor wearing '
-    + '`LIST_ROW`, the menu\'s own row, whose `min-h-row` (52px, `--row-h`) this census checks.',
   'fleet/GroupAbandonSheet.tsx <a> (computed)':
     'VARIANT buttonVariants. The group sheet\'s "Open record" links (the runs rebuild, D-8074): `GHOST_ANCHOR`, the ghost button on an anchor, '
     + 'whose `min-h-tap` this census checks.',
@@ -317,12 +314,13 @@ const CONTROLS: Record<string, string> = {
   'inspector/InspectorSection.tsx <button> insp-link insp-more':
     "TOKEN. The overview card's See all and Show fewer under a list's rows (session overview card A1; wave 221): "
     + '`.insp-link` declares the floor.',
-  'inspector/PrSection.tsx <button> insp-link':
-    "TOKEN. The overview card's Check or Retry for a PR with no number (desktop polish wave 229, review fix round 1): "
-    + '`.insp-link` declares the floor down, and `.insp-pr .insp-link` across, since its word is shorter than a thumb.',
-  'inspector/OverviewDoorsSection.tsx <button> insp-link':
-    "TOKEN. The overview card's Docs, History and Browser tools doors (session overview card A3): `.insp-link` declares "
-    + 'the floor.',
+  'inspector/OverviewDoorsSection.tsx <button> (computed)':
+    "SELECTOR .insp-link. The overview card's History row and the Overview section's closing rows, Move to another account, "
+    + 'Renew now and Archive or Restore (session overview card A3; desktop polish wave 232, which removed the ⋯ menu): the '
+    + 'class is `insp-link`, with `insp-link--danger` added on Archive for the danger tone only, so `.insp-link` declares the floor.',
+  'inspector/OverviewDoorsSection.tsx <a> insp-link':
+    "TOKEN. The overview card's Docs row (desktop polish wave 232): a link, as the ⋯ menu's Docs item was, so the browser's "
+    + 'middle click and copy link work on it; `.insp-link` declares the floor.',
   'inspector/OverviewCard.tsx <button> overview-unfold':
     "TOKEN. A folded column's unfold door, the one control on the overview card's rail (session overview card B3): "
     + '`.overview-unfold` declares the floor.',
@@ -552,7 +550,8 @@ const CONTROLS: Record<string, string> = {
     + 'wave 231, carry G4): equal padding and negative margin on the button, past the heading, which clips the title only '
     + 'sideways there, take it 4px up, the row gap to the doors row, and 12px down: into Instrument\'s 12px bottom padding, and '
     + 'in Refined, whose header\'s bottom padding is 8px, 4px past it onto the header\'s lower edge, where nothing else takes a '
-    + 'tap (a status wrapped under the title takes its own). The heading\'s own box stays the drawn line (review fix round 2). About 35px '
+    + 'tap; a status wrapped under the title is painted above the button there, so it takes its own taps in both skins (desktop '
+    + 'polish wave 232, review 4935 F1; before it, Instrument\'s title took them). The heading\'s own box stays the drawn line (review fix round 2). About 35px '
     + 'in all, and the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
     + 'only while the title is open.',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
