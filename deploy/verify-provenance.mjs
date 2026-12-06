@@ -146,7 +146,8 @@ const rootPath = opt.root ?? process.env.CCRC_SIGSTORE_TRUSTED_ROOT ?? DEFAULT_R
 // THIS tag, never a pattern the caller supplies: another tag's bundle, an
 // unknown platform or any other name is a usage refusal before anything is
 // verified (the same tag binding as the default, design 2026-12-05 §5).
-const SUBJECT = new RegExp(`^(ccrc-${opt.tag.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}(-(linux-amd64|linux-arm64|darwin-arm64))?\\.tar\\.gz|install\\.sh)$`);
+const BUNDLE_PLATFORMS = ['linux-amd64', 'linux-arm64', 'darwin-arm64'];
+const SUBJECT = new RegExp(`^(ccrc-${opt.tag.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}(-(${BUNDLE_PLATFORMS.join('|')}))?\\.tar\\.gz|install\\.sh)$`);
 if (opt.subject !== undefined && !SUBJECT.test(opt.subject)) usage(2);
 const expectSubject = opt.subject ?? `ccrc-${opt.tag}.tar.gz`;
 // The repository names, the first one first: the release source, then its
@@ -206,6 +207,16 @@ function subjectFailure(st, digest) {
   }
   if (digest !== null && !named.some((s) => s.digest && s.digest.sha256 === digest)) {
     return `the attestation names ${expectSubject} with sha256 ${named[0].digest?.sha256 ?? '?'}, but the blob's is ${digest} - not the bytes the workflow built`;
+  }
+  // install.sh's own name carries no tag, so the statement binds it: one install bundles statement names this tag's
+  // platform bundles beside it, and no `ccrc-` subject of any other tag. Without this an older release's genuine
+  // install.sh and its attestation, offered under a newer tag, would pass (a rollback).
+  if (expectSubject === 'install.sh') {
+    const ours = new Set(BUNDLE_PLATFORMS.map((p) => `ccrc-${opt.tag}-${p}.tar.gz`));
+    const names = st.subject.map((s) => (s && typeof s.name === 'string' ? s.name : '?'));
+    if (!names.some((n) => ours.has(n))) return `the attestation names install.sh but no bundle of ${opt.tag} - an install.sh attested under another tag`;
+    const foreign = names.find((n) => n.startsWith('ccrc-') && !ours.has(n));
+    if (foreign !== undefined) return `the attestation names install.sh beside ${foreign}, which is not a bundle of ${opt.tag} - an install.sh attested under another tag`;
   }
   return null;
 }

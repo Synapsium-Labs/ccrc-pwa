@@ -625,6 +625,30 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
       expect(r.stdout).toContain(`verified install.sh sha256:${BLOB_SHA256} as `);
     });
 
+    // install.sh's name carries no tag, so the statement that names it must bind it: an older release's genuine
+    // install.sh and its attestation, offered under a newer tag, would otherwise pass (a rollback).
+    it('install.sh refuses in a statement that names no bundle of this tag (install.sh carries no tag of its own)', () => {
+      const home = mkTmp('ccrc-verify-subj6-');
+      const bin = plantGh(home, ids(TAG));
+      writeVerified(home, [{ name: 'install.sh', sha256: BLOB_SHA256 }]);
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(new RegExp(`names install\\.sh but no bundle of ${TAG.replace(/\./g, '\\.')}`));
+    });
+
+    it('install.sh refuses in a statement whose bundles belong to another tag (an older release offered under this tag)', () => {
+      const home = mkTmp('ccrc-verify-subj7-');
+      const bin = plantGh(home, ids(TAG));
+      writeVerified(home, [
+        ...BUNDLES.map((name, i) => ({ name, sha256: String(i + 1).repeat(64) })),
+        { name: 'ccrc-v0.0.1-linux-amd64.tar.gz', sha256: '8'.repeat(64) },
+        { name: 'install.sh', sha256: BLOB_SHA256 },
+      ]);
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain('ccrc-v0.0.1-linux-amd64.tar.gz');
+    });
+
     it('the digest is bound to the named subject, not to any subject in the statement', () => {
       const home = mkTmp('ccrc-verify-subj3-');
       const bin = plantGh(home, ids(TAG));
