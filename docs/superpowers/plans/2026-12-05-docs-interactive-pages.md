@@ -1684,7 +1684,7 @@ Each row is measured red and restored from a saved copy, with the failing count 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
 defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
-review's carries (wave 108) D-9456 and D-9457.
+review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-9464.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1791,3 +1791,31 @@ review's carries (wave 108) D-9456 and D-9457.
   stale batch sent again is refused the same way and changes nothing about the page, and its id never makes the same
   changes sent at the page's epoch read as a retry. A batch refused for its place (step 3) is still recorded. Design §6.3
   steps 1 and 7 amended to match.
+- **D-9462** (M2a, wave 109; the brief's corrections 1, 3 and 4) — Task M2a.1's interfaces: `cutAtBodyLimit(set, seen)`
+  answering `PageMemoryBatch['changes'][]`, `sortAnswer` answering one of three words, `answersByN` matched against "the
+  batch's changes", and `parseFrameMessage(data, nonce, ready)`. Instead: `cutAtBodyLimit(set, seen, frame)` answers the
+  parts as `PendingSave[]`, measured as the whole body the server reads (the envelope with the batch's epoch and place,
+  each change and its comma), and `changesOf(part, seen)` writes a part's changes, so `answersByN(part, answer)` matches
+  an answer's rows to the changes of the part that was SENT, in that part's order, never against the coalesced set, and
+  answers `'mismatch'` for rows of another length; `sortAnswer` answers `{kind: 'verdict', answer}`, `{kind:
+  'not-accepted'}` or `{kind: 'retry', reason}`, so the bar's reason is decided once, in the wire; `parseFrameMessage`
+  takes the count of ports a message carried; and the wire gains `saveVerdict` (the console's own per-key answer to a
+  key the key rule refuses, a value that is not JSON or is too deep, `not-accepted`, and one over the value limit,
+  `value-too-large`, never batched; the coordinator's ruling of 2026-12-06), `seenAfter`, `tickStep`, `firstNote`,
+  `batchIdOf`, `KeepOpening` and `ConsoleOp`. Every limit is read from `shared/pageMemory.ts`.
+- **D-9463** (M2a, wave 109) — Task M2a.2's `MemoryPortDeps`, `{write: typeof writePageMemory, now, random, spawn: () =>
+  Worker}`. Instead: `{write, random, spawn: () => MemoryPortWorker}`, with no `now`: nothing on the main thread reads a
+  clock (the worker keeps its own for the rate span, and the timers are the platform's), and `MemoryPortWorker` is the
+  part of a `Worker` the owner uses, so a test stands a fake in. `memoryPortDeps()` answers the real ones, and
+  `MockupFrame` calls it.
+- **D-9464** (M2a, wave 109; measured in the real browser, the coordinator's ruling of 2026-12-06) — Task M2a.4's row "a
+  navigated frame never acts": "a frame that navigates before its first `load` receives no port, and its saves land
+  nowhere". Instead: a frame that reloads itself before its first `load` fires one `load`, for the rebuilt copy, so the
+  `hello` reaches that copy and its save lands, for the mounted page only; the port owner cannot tell the two copies
+  apart from outside the frame, and no source change is made. The authority is design §8's row T9, "another document
+  receives the port", whose walls are the shell's policy (no outside document in the frame), the `hello` on the first
+  load only with a second load closing the port, and the page key being the console's, so a port in any hands writes only
+  the opening page's own memory; the nonce is a cheap check against a stray first message, never a wall, as the page's
+  own scripts can read it. The browser row is replaced by T9's rows: the reload, a self-built document with a wrong nonce
+  (nothing lands), one carrying the page's own nonce (whatever lands names the mounted page only), an outside address
+  (no outside document holds the port) and `about:blank` (nothing lands).
