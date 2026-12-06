@@ -29,8 +29,10 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
 fi
 bundle="$1"
 
-HEALTH_WAIT_S=60
-AGENT_WAIT_S=30
+# Overridable only so the fixture test (server/test/bundle-smoke.test.ts) can reach the timeout arms in seconds;
+# the workflows never set them, so the defaults rule on a runner.
+HEALTH_WAIT_S="${BUNDLE_SMOKE_HEALTH_WAIT_S:-60}"
+AGENT_WAIT_S="${BUNDLE_SMOKE_AGENT_WAIT_S:-30}"
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/bundle-smoke.XXXXXX")" || { echo "bundle-smoke: no scratch directory" >&2; exit 1; }
 stubs="$scratch/stubs"
@@ -124,10 +126,12 @@ mkdir -p "$srv_home/.ccrc" "$scratch/tmp-server"
 # The account roster the server refuses to boot without (RosterError), the one an install seeds: the bundle's own
 # default, copied where the server reads it.
 cp "$tree/deploy/accounts.default.json" "$srv_home/.ccrc/accounts.json" || fail "cannot seed the account roster from the bundle's deploy/accounts.default.json"
-# env -i: no CCRC_* variable (and nothing else) from the caller reaches the server.
+# env -i: no CCRC_* variable (and nothing else) from the caller reaches the server. TMUX_TMPDIR points at the
+# scratch directory too, so a bundle that reached for tmux would find no socket of the machine's own.
 (
   cd "$tree/server" || exit 1
-  exec env -i PATH="$PATH" HOME="$srv_home" TMPDIR="$scratch/tmp-server" CCRC_FLEET=local CCRC_PORT="$port" \
+  exec env -i PATH="$PATH" HOME="$srv_home" TMPDIR="$scratch/tmp-server" TMUX_TMPDIR="$scratch/tmp-server" \
+    CCRC_FLEET=local CCRC_PORT="$port" \
     node dist/server/src/index.js
 ) > "$scratch/server.log" 2>&1 &
 server_pid=$!
@@ -149,7 +153,7 @@ agt_home="$scratch/home-agent"
 mkdir -p "$agt_home" "$scratch/tmp-agent"
 (
   cd "$tree/agent" || exit 1
-  exec env -i PATH="$PATH" HOME="$agt_home" TMPDIR="$scratch/tmp-agent" \
+  exec env -i PATH="$PATH" HOME="$agt_home" TMPDIR="$scratch/tmp-agent" TMUX_TMPDIR="$scratch/tmp-agent" \
     node dist/agent/src/index.js
 ) > "$scratch/agent.log" 2>&1 &
 agent_pid=$!
