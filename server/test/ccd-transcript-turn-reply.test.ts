@@ -634,8 +634,9 @@ for (const jq of jqBinaries()) {
 
 // COLLABORATION G (design 2026-12-01 §2.2 and §6.1; plan 2026-12-04 Task 5): `turn_end_report`, the session hook's read at a child's
 // main-thread Stop, over the same window `turn_reply` reads, in the hook's own shape (`tail -c` into `jq -Rsr`). It answers two lines:
-// `<entryUuid|-> <tools|-> <plumb|->`, then the `turn-end` body. Three words, never folded; the counts by the §6.1 grammar, every
-// form §8.1 X2 leaves open counted as work (Q3); the turn bounded by the arm's own key first (Q1: the X5 constraint).
+// `<entryUuid|-> <tools|-> <plumb|->`, then the `turn-end` body. Three words, never folded; the counts by the §6.1 grammar, whose
+// forms §8.1 X2 left open (Q3 counted them as work) X2 has since settled as the plumbing grammar's table
+// (`server/test/fixtures/plumbing-grammar/cases.json`); the turn bounded by the arm's own key first (Q1: the X5 constraint).
 const TE_PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)';
 const bash = (command: string): Rec => ({ type: 'tool_use', id: `tu${seq++}`, name: 'Bash', input: { command } });
 type TurnEnd = { head: string; body: Rec };
@@ -834,15 +835,23 @@ for (const jq of jqBinaries()) {
       });
     });
 
-    describe('every form §8.1 X2 leaves open counts as work (Q3)', () => {
+    describe("X2's settled plumbing forms", () => {
       const forms: Array<[string, string]> = [
         ['a heredoc', 'ccrc-api mail ack 7 --json - <<EOF\n{"fromId":"lane-a"}\nEOF'],
         ['a quoted heredoc', "ccrc-api mail ack 7 --json - <<'EOF'\n{}\nEOF"],
         ['a here-string', 'ccrc-api mail ack 7 --json - <<<"{}"'],
         ['a printf piped into the client', `printf '%s' '{"fromId":"lane-a"}' | ccrc-api mail ack 7 --json -`],
         ['an echo piped into the client', 'echo "{}" | ccrc-api mail ack 7 --json -'],
+        ['a command substitution assigned whole', 'id=$(ccrc-api whoami)'],
+      ];
+      for (const [name, command] of forms) {
+        it(`${name} is plumbing (D-9392)`, () => { expect(counts(bash(command))).toEqual({ tools: 0, plumb: 1 }); });
+      }
+    });
+
+    describe('the forms the grammar still counts as work (Q3)', () => {
+      const forms: Array<[string, string]> = [
         ['a single ampersand', 'ccrc-api mail inbox &'],
-        ['a command substitution', 'id=$(ccrc-api whoami)'],
         ['a command substitution inside double quotes', 'ccrc-api mail fetch "$(cat id)"'],
         ['backticks', 'ccrc-api mail fetch `cat id`'],
         ['a subshell', '(ccrc-api mail inbox)'],

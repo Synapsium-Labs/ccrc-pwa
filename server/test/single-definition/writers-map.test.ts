@@ -323,7 +323,7 @@ const TABLES = ['run_events', 'mail_deliveries', 'feed_events', 'lifecycle_event
   'programme_events', 'programme_picks', 'continuity_timer_refusals',
   'overlord_invariant_findings', 'overlord_readiness', 'overlord_readiness_items', 'overlord_account_holds',
   'overlord_requests', 'overlord_request_messages', 'overlord_request_moves', 'overlord_acts', 'label_cards', 'decision_labels',
-  'overlord_act_journal_head', 'overlord_act_heads', 'flows', 'flow_versions', 'flow_settings', 'flow_outcomes'] as const;
+  'overlord_act_journal_head', 'overlord_act_heads', 'flows', 'flow_versions', 'flow_settings', 'flow_outcomes', 'run_tip_seen'] as const;
 
 /** Each table's writers, `file#Class.method`, sorted and unique, read off the one scan (`sqlStatements.ts#sqlWrites`). `tables`
  *  is the table list to read: coord.db's by default, and the private store's for its own describe (Overlord W1 private store A). */
@@ -535,6 +535,8 @@ describe(TABLES_PIN, () => {
         ...['deleteFlow', 'setDefaultFlow'].map((f) => `server/src/flows/flowsStore.ts#${f}`)],
       // Flows wave 3b: a coordinator's reported outcome, recorded in shadow, inserted once.
       flow_outcomes: ['server/src/flows/flowsStore.ts#recordFlowOutcome'],
+      // The produced clock's tip row (collaboration 6.1 A, D-9387): one writer, the stall lane's, through `CoordStore.noteRunTip`.
+      run_tip_seen: ['server/src/coord/runTipStore.ts#noteRunTip'],
     });
   });
 
