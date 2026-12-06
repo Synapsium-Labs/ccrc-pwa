@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
 import { readFirstRunFacts, type FirstRunPorts } from '../src/setup/firstRunRead.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
+import { EXEMPT, exemptKey } from '../src/auth/gate.js';
 import { testDeps } from './helpers.js';
 import { recorder } from './idGateFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -175,9 +176,11 @@ describe('no box-token lane', () => {
   const TOKEN = /requireMailToken|checkMailToken|MAIL_TOKEN_HEADER|x-ccrc-mail-token/;
   it('the route file names no box-token function, and the gate has no EXEMPT row for it', () => {
     expect(readFileSync(path.join(root, 'server/src/setup/routes.ts'), 'utf8')).not.toMatch(TOKEN);
-    expect(readFileSync(path.join(root, 'server/src/auth/gate.ts'), 'utf8')).not.toContain('GET /api/setup');
+    // The gate's own table, read by key: a text read of gate.ts would be a literal source pin (ARCH-06's ratchet).
+    expect(EXEMPT.has(exemptKey('GET', '/api/setup')!)).toBe(false);
   });
-  it('control: the pattern sees a planted call', () => {
+  it('control: the pattern sees a planted call, and the table answers for an exempt row', () => {
     expect('requireMailToken(req, reply);').toMatch(TOKEN);
+    expect(EXEMPT.has(exemptKey('HEAD', '/health')!)).toBe(true);
   });
 });
