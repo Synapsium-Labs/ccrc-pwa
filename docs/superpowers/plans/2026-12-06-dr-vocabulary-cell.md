@@ -372,4 +372,14 @@ which a worker PR may not edit. So nothing of it is folded here, and the note sa
 
 ## Deviations found
 
-None yet. The go's numbers are written here, one per departure above, before the push.
+The go (call 3827) ruled Q1 to Q8 as recommended and issued D-9480 to D-9483, one per departure above. Each is defined
+here in the commit that first uses it.
+
+- **D-9480** (rule-entrusted-takes-no-grant-command-or-request, Q2). The spec names the authority on each path of a ruling
+  (`none`, `entry:<id>` or `entrusted:<id>`) but does not say whether a grant, a command or an operator request may cover
+  one. `rule-entrusted` has no cover of its own, and the decider offers it no grant, command or request candidate: a ruling
+  rests on class none, a stated entry or the open entrustment only. The opposite pin holds as well: the `entrusted`
+  candidate is never offered to any other act kind.
+
+Plan slip, no number: Task 1 said `dr-stated-none-effect.test.ts`'s `ITEM_EFFECTS` pin would stay green unchanged. Its
+excluded list is written by hand, so it names `rule-entrusted` too (claimed and edited, one word).

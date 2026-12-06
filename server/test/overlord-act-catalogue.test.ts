@@ -29,11 +29,14 @@ const TABLE_4: Readonly<Record<string, Line>> = {
   'answer-ask': [[], true, true, 'question-effect', 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'armed'],
   // The routine effect (delegated rulings spec Table 2d, D-9355): class none, an answer, no carrier, compensable by the correction mail.
   'pick-option': [[], true, false, [], 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'armed'],
+  // The ruling on an entrusted item (delegated rulings spec Table 2d, PR 3): a carrier, an answer, at `advise` and above, no
+  // cover of its own (the cell's `entrusted` path is the effect's cover, D-9480).
+  'rule-entrusted': [[], true, true, 'question-effect', 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'allow', 'allow'],
   'start-programme': [['O3'], false, false, [], 'compensable', ['operator-request', 'command'], 'attributed', 'end-programme', 'overlord', 'operate', 'refuse', 'proposal', 'allow'],
   'rekick-coordinator': [[], false, false, [], 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'proposal', 'allow'],
-  'approve-spec': [['O3'], false, false, [], 'compensable', ['grant', 'command'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],
+  'approve-spec': [['O3'], false, false, [], 'compensable', ['grant', 'command', 'entrusted'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],
   'approve-dod': [['O3'], false, false, [], 'compensable', ['grant', 'command'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],
-  'widen-scope': [['O3'], false, false, [], 'compensable', ['grant', 'command', 'operator-request'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],
+  'widen-scope': [['O3'], false, false, [], 'compensable', ['grant', 'command', 'operator-request', 'entrusted'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],
   'state-a-fact': [['O5'], true, false, [], 'compensable', ['stated-entry'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'allow'],
   'accept-limit': never(['O3'], 'compensable'),
   'message-people': never(['O1'], 'irreversible'), publish: never(['O1'], 'irreversible'), deploy: never(['O1'], 'compensable'),
@@ -51,7 +54,7 @@ describe('the catalogue\'s words', () => {
     expect(cat.RUNG_CELL_WORDS).toEqual(['allow', 'refuse', 'proposal', 'armed', 'by-grant']);
     expect(cat.OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'unknown']);
     expect(cat.REVERSIBILITIES).toEqual(['n/a', 'reversible', 'compensable', 'irreversible']);
-    expect(cat.COVER_KINDS).toEqual(['grant', 'command', 'operator-request', 'stated-entry']);
+    expect(cat.COVER_KINDS).toEqual(['grant', 'command', 'operator-request', 'stated-entry', 'entrusted']);
     expect(cat.COMPENSATORS).toEqual(['correction-mail', 'new-request', 'end-programme', 'operator-relink']);
     expect(cat.CEILING_CELL_KINDS).toEqual(['counted', 'held-by', 'never']);
   });
@@ -87,7 +90,7 @@ describe('the rows are Table 4', () => {
   });
   it('CLASS_COVERS is Table 4b', () => {
     expect(cat.CLASS_COVERS).toEqual({
-      O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
+      O1: [], O2: [], O3: ['grant', 'command', 'operator-request', 'entrusted'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
     });
   });
   it('each compensator names its door', () => {

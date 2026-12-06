@@ -136,6 +136,8 @@ const COVER_KIND_MAP = {
   command: "the operator's live command on this proposal",
   'operator-request': "an operator request whose cited words name the programme or project (C12)",
   'stated-entry': 'a cited stated entry resting on an operator message (§7.1, `state-a-fact` only)',
+  // Delegated rulings spec Table 2d (PR 3): offered only to `rule-entrusted`, and only by the cell (D-9480).
+  entrusted: "the operator's open entrustment of this row at this revision",
 } as const;
 export type CoverKind = keyof typeof COVER_KIND_MAP;
 export const COVER_KINDS = Object.keys(COVER_KIND_MAP) as CoverKind[];
@@ -143,7 +145,8 @@ export const COVER_KINDS = Object.keys(COVER_KIND_MAP) as CoverKind[];
 /** Table 4b: the covers a member of each class can ever take (review 2271 F1). A member is covered only by a cover in both
  *  this list and its row's `covers`. */
 export const CLASS_COVERS: Readonly<Record<OverlordClass, readonly CoverKind[]>> = {
-  O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
+  O1: [], O2: [], O3: ['grant', 'command', 'operator-request', 'entrusted'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [],
+  unknown: [],
 };
 
 /** The compensating acts, each with the door that performs it (§10.3). `operator-relink` is the operator's own write of a
@@ -270,16 +273,23 @@ const OVERLORD_ACT_KIND_MAP = {
   // is `compensable`, not `reversible`: work moves on a ruling at once, so the correction mail undoes it.
   'pick-option': row({ what: 'Answer a routine question with one of its options', answer: true, reversibility: 'compensable',
     compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
+  // The ruling on an entrusted item (delegated rulings spec Table 2d, PR 3): a carrier, so its class and reversibility are its
+  // effect's. It has no cover of its own: class none, a stated entry or the open entrustment covers its effect, never a grant,
+  // a command or a request (D-9480). The cell in `overlordMayAct` decides it; no door calls it before PR 5.
+  'rule-entrusted': row({ what: 'Rule on an entrusted item with one of its options', answer: true, carrier: true,
+    mayCarry: 'question-effect', reversibility: 'compensable', compensator: 'correction-mail', rungs: ADVISE_UP,
+    ceiling: counted('answer') }),
   'start-programme': row({ what: 'Start a coordinator in a named workspace', classes: ['O3'], reversibility: 'compensable',
     covers: ['operator-request', 'command'], compensator: 'end-programme', rungs: PROPOSE_THEN_ALLOW, ceiling: counted('start') }),
   'rekick-coordinator': row({ what: 'Re-kick a coordinator as the same session', reversibility: 'compensable',
     compensator: 'correction-mail', rungs: PROPOSE_THEN_ALLOW, ceiling: counted('rekick') }),
-  'approve-spec': row({ what: 'Approve a spec', classes: ['O3'], reversibility: 'compensable', covers: ['grant', 'command'],
-    compensator: 'correction-mail', rungs: FULL_BY_GRANT, ceiling: counted('o3-effect') }),
+  'approve-spec': row({ what: 'Approve a spec', classes: ['O3'], reversibility: 'compensable',
+    covers: ['grant', 'command', 'entrusted'], compensator: 'correction-mail', rungs: FULL_BY_GRANT, ceiling: counted('o3-effect') }),
   'approve-dod': row({ what: 'Approve or change a definition of done', classes: ['O3'], reversibility: 'compensable',
     covers: ['grant', 'command'], compensator: 'correction-mail', rungs: FULL_BY_GRANT, ceiling: counted('o3-effect') }),
   'widen-scope': row({ what: "Widen a programme's scope", classes: ['O3'], reversibility: 'compensable',
-    covers: ['grant', 'command', 'operator-request'], compensator: 'correction-mail', rungs: FULL_BY_GRANT, ceiling: counted('o3-effect') }),
+    covers: ['grant', 'command', 'operator-request', 'entrusted'], compensator: 'correction-mail', rungs: FULL_BY_GRANT,
+    ceiling: counted('o3-effect') }),
   'state-a-fact': row({ what: 'Answer a value item: a fact only the operator holds', classes: ['O5'], answer: true,
     reversibility: 'compensable', covers: ['stated-entry'], compensator: 'correction-mail', rungs: FULL_ONLY, ceiling: counted('fact') }),
   'accept-limit': refused('Drop or cut a definition-of-done item, or accept a known limit that leaves one unmet', ['O3'], 'compensable'),
@@ -321,7 +331,7 @@ export const PICK_OPTION = 'pick-option' satisfies OverlordActKind;
 
 /** An effect an item raise may state (spec §2.3): an Overlord act kind that is not a carrier. The guard reads the catalogue's
  *  actor and carrier fields; the runtime pin in `dr-stated-none-effect.test.ts` checks the resulting vocabulary. */
-export type ItemEffect = Exclude<OverlordActKind, 'answer-item' | 'answer-ask' | 'renew'>;
+export type ItemEffect = Exclude<OverlordActKind, 'answer-item' | 'answer-ask' | 'rule-entrusted' | 'renew'>;
 export function isItemEffect(v: unknown): v is ItemEffect {
   return isOverlordActKind(v) && OVERLORD_ACT_KIND_MAP[v].actor === 'overlord' && !OVERLORD_ACT_KIND_MAP[v].carrier;
 }
@@ -371,9 +381,10 @@ export const MAY_ACT_WORDS = Object.keys(MAY_ACT_ANSWER_MAP) as MayActWord[];
 export type MayActAllowWord = { [W in MayActWord]: (typeof MAY_ACT_ANSWER_MAP)[W]['allows'] extends true ? W : never }[MayActWord];
 export const MAY_ACT_ALLOW_WORDS = MAY_ACT_WORDS.filter((w) => MAY_ACT_ANSWER_MAP[w].allows) as MayActAllowWord[];
 
-/** What an allow rests on (plan question 11): class none, the operator's command, an operator request, a stated entry or a
- *  grant. An act row stores it, and I4 checks each arm against its store. */
-const ACT_AUTHORITY_MAP = { none: true, command: true, request: true, entry: true, grant: true } as const;
+/** What an allow rests on (plan question 11): class none, the operator's command, an operator request, a stated entry, a
+ *  grant, or the operator's entrustment of the ruled row (delegated rulings PR 3, minted only at the cell's commit re-check).
+ *  An act row stores it, and I4 checks each arm against its store. */
+const ACT_AUTHORITY_MAP = { none: true, command: true, request: true, entry: true, grant: true, entrusted: true } as const;
 export type ActAuthorityKind = keyof typeof ACT_AUTHORITY_MAP;
 export const ACT_AUTHORITY_KINDS = Object.keys(ACT_AUTHORITY_MAP) as ActAuthorityKind[];
 /** An allow's authority: `none` names no row, every other kind names the row it rests on. */
