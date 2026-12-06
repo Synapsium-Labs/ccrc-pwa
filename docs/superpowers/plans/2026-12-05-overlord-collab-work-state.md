@@ -707,6 +707,11 @@ right has a test that was measured red against a mutant of that code.
 **Slip:** for F3 and F14, the source was written before the test. Red was measured afterwards: the tip's three source
 files were restored, the tests run red, and the fix applied again.
 
+**Second slip, F14's block:** the reason's quoted block had the same shape as the thread's, and the console's markup
+census refuses a block drawn twice. The round's first push, 84ef5e9b4f, was red on that census in CI; only the changed
+console files had been run locally. Both blocks are now one `QuotedNote` in `WorkStateSection.tsx`, the census is green,
+and the whole console suite was run in its three shards before the second push.
+
 ---
 
 ## Open questions, with the rulings

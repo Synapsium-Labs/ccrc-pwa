@@ -29,6 +29,16 @@ function QuotedList({ label, lines }: { label: string; lines: readonly string[] 
   );
 }
 
+/** One labelled quoted note a session wrote (the phase's reason, the thread's next step). `reason` marks the reason's quote. */
+function QuotedNote({ label, text, reason }: { label: string; text: string; reason?: boolean }): ReactNode {
+  return (
+    <div className={GROUP}>
+      <p className={LABEL}>{label}</p>
+      <blockquote className={NOTE} data-work-reason={reason === true ? true : undefined}>{text}</blockquote>
+    </div>
+  );
+}
+
 type Read = WorkStateRead | { readonly kind: 'loading' };
 
 export function WorkStateSection({ sessionId, mode, runId, className }: {
@@ -82,19 +92,11 @@ export function WorkStateSection({ sessionId, mode, runId, className }: {
         </div>
       )}
       {phase !== null && state.phase !== null && <p className={FACT} title={phaseMeaning(state.phase)}>{phase}</p>}
-      {state.phase !== null && state.reason !== null && state.reason !== '' && (
-        <div className={GROUP}>
-          <p className={LABEL}>{W.reasonLabel}</p>
-          <blockquote className={NOTE} data-work-reason>{state.reason}</blockquote>
-        </div>
-      )}
+      {state.phase !== null && state.reason !== null && state.reason !== '' && <QuotedNote label={W.reasonLabel} text={state.reason} reason />}
       {state.tried.length > 0 && <QuotedList label={W.triedLabel} lines={state.tried.map((t) => `${t.what} — ${t.why}`)} />}
       {state.artifacts.length > 0 && <QuotedList label={W.artifactsLabel} lines={state.artifacts.map((a) => `${a.label}: ${a.ref}`)} />}
       {thread.kind === 'note' && (
-        <div className={GROUP}>
-          <p className={LABEL}>{W.threadLabel}</p>
-          <blockquote className={NOTE}>{thread.waitsOn === '' ? thread.next : `${thread.next} (waits on ${thread.waitsOn})`}</blockquote>
-        </div>
+        <QuotedNote label={W.threadLabel} text={thread.waitsOn === '' ? thread.next : `${thread.next} (waits on ${thread.waitsOn})`} />
       )}
       {thread.kind === 'unmeasured' && <p className={STATUS}>{W.threadUnmeasured}</p>}
       {state.unreadable > 0 && <p className={STATUS}>{unreadableLine(state.unreadable)}</p>}
