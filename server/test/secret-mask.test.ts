@@ -893,6 +893,11 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     for (const p of ['/api/digest', '/api/ledger', '/api/landing']) expect(answerMasked('GET', p), p).toBe(true);
   });
 
+  it("a session's work state read (collaboration section 3): its goal, reasons, rejected approaches and artifacts are session-written, so the one answer hook masks them, both forms", () => {
+    expect(MASKED_GET_ROUTES.has('/api/sessions/:id/work-state')).toBe(true);
+    expect(answerMasked('GET', '/api/sessions/:id/work-state')).toBe(true);
+  });
+
   it('the Overlord inbox doors (W1 inbox piece): the two GETs are masked by the one answer hook, and the acknowledge POST by the write-answer rule', () => {
     for (const p of ['/api/overlord/inbox', '/api/overlord/messages/:id']) {
       expect(MASKED_GET_ROUTES.has(p), p).toBe(true);

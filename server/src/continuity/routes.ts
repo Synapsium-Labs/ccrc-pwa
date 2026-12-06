@@ -29,9 +29,9 @@ import { BACKSTOP_ZONE_MAX, isBackstopHour, isBackstopZone, type BackstopRead } 
 import { ACCOUNT_ID_RE } from '../../../shared/roster.js';
 import { timerCapOf } from '../../../shared/fleetRoles.js';
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, laneArmGate } from '../../../shared/lane-arm.js';
-import { utf8Bytes } from '../../../shared/utf8.js';
 import { CARD_REFUSALS, NOTE_REFUSALS, PROBE_REFUSALS, START_LOADS_REFUSALS } from '../../../shared/refusal.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
+import { shadowSizeLogger, sizeWords } from './shadowSizeLog.js';
 import { anchorAnswer, anchorGeneration, renderAnchor, type AnchorGenRow, type AnchorStart } from './anchor.js';
 import { CARD_REGISTRY_UNREAD, cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
 import { gatherCardFacts, sessionRoleRead, type CardFactsDeps, type CardMessagesPort } from './cardFacts.js';
@@ -41,7 +41,7 @@ import {
 import { renewDoorVerdict, renewalModeOf, type RenewDoorFacts } from './renewNow.js';
 import type { NoticeSink } from '../notice.js';
 import { designationReadOf, liveGenerationOf } from './liveGeneration.js';
-import { noteKeyReader } from './noteKeys.js';
+import { callerIncarnation, noteKeyReader } from './noteKeys.js';
 import { LEDGER_SESSION_CALLERS, PROBE_ANSWER_MAX_CHARS, READ_LEDGER_WRITTEN, bookOf, gradeAnswers, ledgerFactsOf, maskedQuestion, probePages, type LastRead, type ReadLedgerCount } from './probeDoor.js';
 import { roundVerdict } from './probes.js';
 import { REPORT_ID_RE, startLoadsOf } from './startLoads.js';
@@ -584,14 +584,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
   // THE ANCHOR'S SHADOW RECORD (the anchor piece): while the `anchor-slot` row is shadow the door renders each anchor it
   // would serve and logs its size, once per session, form and card hash, so the shadow week measures it without a line per
   // start. Bookkeeping, bounded as the memo above; a restart logs again.
-  const anchorLogged = new Map<string, string>();
+  const anchorShadowLog = shadowSizeLogger('anchor-slot', deps.cardMemoMax ?? CARD_MEMO_MAX);
   const logShadowAnchor = (id: string, form: AnchorForm, hash: string, text: string): void => {
-    const key = `${id}\n${form}`;
-    if (anchorLogged.get(key) === hash) return;
-    anchorLogged.delete(key);
-    anchorLogged.set(key, hash);
-    if (anchorLogged.size > (deps.cardMemoMax ?? CARD_MEMO_MAX)) anchorLogged.delete(anchorLogged.keys().next().value!);
-    console.warn(`ccrc-server: anchor-slot shadow: the ${form} anchor for ${id} is ${[...text].length} characters, ${utf8Bytes(text)} bytes (card ${hash.slice(0, 12)}); not served`);
+    anchorShadowLog(`${id}\n${form}`, hash, `the ${form} anchor for ${id} is ${sizeWords(text)} (card ${hash.slice(0, 12)}); not served`);
   };
   /** The generation canary's two reads: the identity's live generation, and the session's newest start. */
   const anchorReads = (coord: CoordStore, id: string): { live: Fact<AnchorGenRow | null>; newest: Fact<AnchorStart | null> } => {
@@ -722,7 +717,10 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
   // first (never the cookie), then the path's session is the caller (`not-owner`), then the shape, then the registry's
   // attribution of `byUuid`. The door measures (the key, the revised note, the live count, the generation) and asks the
   // deciders (`notes.ts`, L1); it decides nothing itself. A session writes and reads only its own notes; the identity is the
-  // session id. Everything after the attribution is synchronous, so no other request runs between a measure and its write.
+  // session id. Each door awaits twice before it measures: the gate's attribution, then the caller's registry incarnation
+  // (`callerIncarnation`, the worker arm of a `thread` note's run key, collaboration section 3). Both come before the first
+  // measure, so everything from the first store read to the write is synchronous and no other request runs between a
+  // measure and its write (fix round 1, F11). A close reads no key, so it does not read the incarnation either.
   const identityOf = (req: FastifyRequest): { id: string; by: Record<string, unknown> } => {
     const { id } = req.params as { id: string };
     const by = (req.method === 'GET' ? req.query : req.body) as unknown;
@@ -773,6 +771,7 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     if (g.kind === 'refused' || g.kind === 'replay') return reply;   // a replay: the runner answered the stored act (W2 act rows A)
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
+    const incarnation = closes ? undefined : await callerIncarnation(coord, id, deps.cardRegistry.childMark);
 
     // The revised note, as read. A close takes its key and kind; when it is not a live note of the caller's, `revised` is
     // not `live` and the verdict refuses, so that key is never written, and the refusal names the note's id, never its key
@@ -788,7 +787,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       ? { key: closed?.key ?? { kind: 'run', id: revises! }, kind: closed?.kind ?? 'thread', waitsOn: '', next: '', revises, closes }
       : { key: key!, kind: kind as NoteInput['kind'], waitsOn, next, revises, closes };
     // A close's key is not read (`noteVerdict` skips it: close-needs-no-live-key), so it is not measured either.
-    const keyFact: KeyFact = closes ? 'unmeasured' : noteKeyFact(noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined)(input.key), id);
+    const keyFact: KeyFact = closes ? 'unmeasured'
+      : noteKeyFact(noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation)(input.key), id, input.kind);
     const live = coord.liveNotes(id);
     const gen = liveGenerationOf(coord, id, deps.continuityGate);
     if (gen === 'unmeasured') return refuseNote(reply, 'unmeasured', ' (the generations)');
@@ -832,16 +832,17 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       || (rawLimit !== undefined && (typeof rawLimit !== 'string' || !QUERY_NAT_RE.test(rawLimit) || Number(rawLimit) > NOTE_LIST_LIMIT.max))) {
       return refuseRoute(reply, 'bad-request', { detail: `before is a note id, and limit a whole number from 1 to ${NOTE_LIST_LIMIT.max}` });
     }
+    const incarnation = await callerIncarnation(coord, c.id, deps.cardRegistry.childMark);
     const live = coord.liveNotes(c.id);
     if (!live.ok) return refuseRoute(reply, 'unmeasured', { detail: 'could not check: continuity_notes could not be read' });
-    const read = noteKeyReader(coord, { id: c.id, uuid: c.b['byUuid'] as string }, deps.operatorModel?.() ?? undefined);
+    const read = noteKeyReader(coord, { id: c.id, uuid: c.b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation);
     const wire = live.notes.map((n) => ({
       id: n.id, key: n.key, kind: n.kind, waitsOn: n.waitsOn, next: n.next, revises: n.revises, at: n.at,
     }));
     const { page, more } = notesPage(wire, rawBefore === undefined ? null : Number(rawBefore),
       rawLimit === undefined ? NOTE_LIST_LIMIT.default : Number(rawLimit), noteListBytes);
     stampRead(coord, c.id, 'notes');
-    return reply.code(200).send({ ok: true, notes: page.map((n) => ({ ...n, keyFact: noteKeyFact(read(n.key), c.id) })), more });
+    return reply.code(200).send({ ok: true, notes: page.map((n) => ({ ...n, keyFact: noteKeyFact(read(n.key), c.id, n.kind) })), more });
   });
 
   /**
@@ -880,15 +881,16 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     if (g.kind === 'refused' || g.kind === 'replay') return reply;
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
+    const incarnation = await callerIncarnation(coord, id, deps.cardRegistry.childMark);
 
     const gen = liveGenerationOf(coord, id, deps.continuityGate);
     const asked = handoverAsked(typeof gen === 'string' ? gen : gen.state);
     if (asked !== 'asked' || typeof gen === 'string') {
       return refuseNote(reply, asked === 'unmeasured' ? 'unmeasured' : NOTE_REFUSALS.notAsked, asked === 'unmeasured' ? ' (the generations)' : '');
     }
-    const read = noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined);
+    const read = noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation);
     const note: HandoverNote = { threads, cautions: cautions as string[], tone };
-    const verdict = handoverVerdict(note, threads.map((t) => noteKeyFact(read(t.ref), id)));
+    const verdict = handoverVerdict(note, threads.map((t) => noteKeyFact(read(t.ref), id, 'thread')));
     if (!verdict.ok) return refuseNote(reply, verdict.refusal);
     const r = coord.putHandover({ generationId: gen.row.id, note: verdict.cleaned, dropped: verdict.dropped, at: deps.wall() });
     if (!r.ok) return refuseRoute(reply, 'write-failed', { detail: 'continuity_handovers could not be written' });

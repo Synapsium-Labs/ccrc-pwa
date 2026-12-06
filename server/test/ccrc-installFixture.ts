@@ -1317,7 +1317,10 @@ export function runInstallTty(home: string, args: string[], entries: string[]): 
       clearTimeout(timer);
       resolve({ code, stdout: out, stderr: '' });
     };
-    const timer = setTimeout(() => { p.kill(); finish(-1); }, scaled(19_000));
+    // A Darwin deadline (D-8398), measured: a whole fleet install on this pty ran past the 19 s guard on the Mac (cut at
+    // 19.2 s and 19.7 s, macos.yml run 47628446721, both runs still in doctor's checks; one install alone took 18 to 22 s
+    // there), so the guard fired and the case read the -1 below as the run's exit. Slow there, never a hang.
+    const timer = setTimeout(() => { p.kill(); finish(-1); }, platformDeadline(19_000));
     p.onData((d) => {
       out += d;
       // One entry per prompt SEEN, so a run that refuses before the second

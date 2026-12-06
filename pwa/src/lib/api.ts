@@ -32,7 +32,9 @@ import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
 import type { Character as CharacterName, FaceNames } from '../../../shared/face';
-import { LONG_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
+import { LONG_READ_MS, READ_TIMEOUT_MS, limitedFetch, type ReadOpts } from './readLimit';
+import type { PageMemoryBatch } from '../../../shared/pageMemory';
+import type { PageMemoryTarget } from '../docs/mockup/memoryWire';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
 import { TOKEN_ROTATE_PATH } from '../../../shared/box-token';
@@ -129,6 +131,8 @@ export interface RunSignalsAnswer { readonly ok: true; readonly signals: RunSign
 export { ApiError };
 // The read time limit (console speed, task C1) lives in `./readLimit`, this file being one the growth check holds.
 export { ApiTimeout, LONG_READ_MS, READ_TIMEOUT_MS, type ReadOpts } from './readLimit';
+/** What a page memory call answers: the status and body of the server's answer, both null when none arrived. */
+type PageMemoryCall = { readonly status: number | null; readonly body: unknown };
 // The refusal tables and the readers left this file (ARCH-13b): re-exported, so no importer changes a line.
 export * from './refusalWords';
 export * from './wireReaders';
@@ -187,6 +191,22 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
 
   const getJson = async <T>(path: string, opts?: ReadOpts): Promise<T> =>
     (await request(path, undefined, opts)).json() as Promise<T>;
+
+  // Page memory's two calls (interactive pages M2a.2, design §6.2, §6.3): through `request`, so a 401 raises the one sign-in
+  // screen, and never rejecting: every answer is `{status, body}` and no answer is `{status: null, body: null}`.
+  const pageMemory = async (target: PageMemoryTarget, init: RequestInit, opts?: ReadOpts): Promise<PageMemoryCall> => {
+    const query = new URLSearchParams(target.kind === 'project'
+      ? { project: target.project, view: target.view, section: target.section, path: target.path }
+      : { label: target.label, section: target.section, path: target.path });
+    const door = target.kind === 'project' ? '/api/docs-page-memory' : '/api/docs-page-memory/folder';
+    const headers = { ...init.headers, [DOCS_REQUEST_HEADER]: DOCS_REQUEST_HEADER_VALUE };
+    try {
+      const res = await request(`${door}?${query}`, { ...init, headers }, opts);
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch (err) {
+      return err instanceof ApiError ? { status: err.status, body: err.body } : { status: null, body: null };
+    }
+  };
 
   /** `getJson`, with a 404 from the read's own path answered as `{ absent: true }`: only an older server, which has no such
    *  read, sends one (Overlord W1 home, plan question 3). Every other failure throws exactly as `getJson` does. */
@@ -1458,6 +1478,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `GET /api/sessions/:id/timers` (Overlord W1a, timers Task 13): the session's pending timers, notes masked and marked
      *  untrusted. `unknown`: `timersWords.ts`' `readTimers` is the one reader. Session-gated when armed. */
     sessionTimers: (id: string) => getJson<unknown>(`${sid(id)}/timers`),
+    /** `GET /api/sessions/:id/work-state` (collaboration section 3, Task 10): the session's folded work state, the run and
+     *  the thread note. `unknown`: `workStateWords.ts`' `readWorkState` is the one reader. Session-gated when armed. */
+    workState: (id: string) => getJson<unknown>(`${sid(id)}/work-state`),
     /** `POST /api/sessions/:id/timers/:timerId/cancel`: the operator cancels one; a refusal rejects with its `ApiError`. */
     cancelSessionTimer: (id: string, timerId: number) => postJson<unknown>(`${sid(id)}/timers/${timerId}/cancel`),
     /** `GET /api/overlord/restore` (authority journal C): the authority guard's state; `RestoreBanner`'s `readAuthority` reads it. */
@@ -1614,6 +1637,14 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         },
       };
     })(),
+    /** `GET` of one page's memory (design §6.2): the folder door for a folder target. */
+    readPageMemory: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(target, {}),
+    /** `PUT` of one batch (design §6.3). It carries a time limit, which a write has none of by default: a retry sends the same
+     *  batch id and the server answers it from its kept answers, so a hung request must end and be tried again, not hold the
+     *  one batch in flight for ever. */
+    writePageMemory: (target: PageMemoryTarget, batch: PageMemoryBatch): Promise<PageMemoryCall> =>
+      pageMemory(target, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
+        { timeoutMs: READ_TIMEOUT_MS }),
     /** `POST /api/leases/:lease/operator-retain` (delegation broker wave 5, PR8; PR10's "Keep worktree"): the operator keeps a
      *  worktree for another 7 days. Session-gated when armed; no box token. Body `{}`. */
     operatorRetainLease: (leaseId: string): Promise<DoorAnswer> =>

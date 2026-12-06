@@ -25,6 +25,8 @@ import { readRange, type RangeReadFailure } from '../range/readRange';
 import { refsFromTokens, rewriteCss, rewriteCssBytes, scanCss, scanCssBytesRefs } from './css';
 import { listedFileOf, listedImportOf, type ListedFile } from './libraries';
 import { listedDigest, loadListedFile } from './libraryAssets';
+import { memoryHelperScript } from './memoryHelper';
+import type { MemoryOpening } from './memoryWire';
 import {
   MOCKUP_MERMAID_BUILD_KEY, MOCKUP_MERMAID_FRONT, graphKeysBelow, listedImportSites, readImportMap, scanScript, scriptChildRefs,
   scriptJson, scriptRefs, type ScriptString,
@@ -66,7 +68,9 @@ export interface MockupExtract {
   } | null;
   /** Writes each replacement at its reference's site. With `loader` (X2 P6.2, the build's), also: the accepted import map's
    *  text becomes `loader.mapText` (or a new map is the head's first element when the page has none), every refused import
-   *  map is removed, and `loader.shimText` becomes the head's first script, before all of the page's own. */
+   *  map is removed, `loader.shimText` becomes the head's first script, before all of the page's own, and `loader.helperText`
+   *  (interactive pages M2a.3) is prepended after both, so it is the head's very first element: it runs second, after the click
+   *  guard in the unchanged prefix, and before the shim and every script of the page. */
   apply(replacements: ReadonlyMap<string, string>, loader?: MockupLoaderWrite): void;
 }
 
@@ -75,6 +79,9 @@ export interface MockupExtract {
 export interface MockupLoaderWrite {
   readonly mapText: string | null;
   readonly shimText: string | null;
+  /** M2a.3: the frame's memory helper (`memoryHelper.ts#memoryHelperScript`), written as the head's first script; null or
+   *  absent when the build writes none. */
+  readonly helperText?: string | null;
   /** LIB.2: a listed classic script's text, by its `<script src>` reference's key: the element loses its `src` and its
    *  `integrity` and holds the text inline (design §3.2). */
   readonly classic?: ReadonlyMap<string, string>;
@@ -367,6 +374,11 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
       if (loader.shimText !== null) {
         const el = doc.createElement('script');
         el.textContent = loader.shimText;
+        head.prepend(el);
+      }
+      if (loader.helperText !== undefined && loader.helperText !== null) {
+        const el = doc.createElement('script');
+        el.textContent = loader.helperText;
         head.prepend(el);
       }
     },
@@ -826,8 +838,10 @@ function spliceBytes(
  *  the document's own markup. It clones `doc` (never mutated), re-runs the extractor on the clone to find each
  *  reference's site by key, replaces each inline asset's reference with `data:<table MIME>;base64,...`, and leaves
  *  every other reference untouched: the CSP is the wall. The MIME is the row's, from the extension table, never a
- *  response's. The bytes do not depend on `scripted`: the sandbox carries the mode (base 5.6.5), so the parameter is
- *  read nowhere.
+ *  response's. The bytes depend on `scripted` in one way only (the sandbox carries the mode, base 5.6.5): given a `memory`
+ *  opening on a SCRIPTED build, the page's head starts with the frame's helper and its seed (`memoryHelper.ts`, interactive
+ *  pages M2a.3), charged in the base below beside the head and the body, before any use; a static build given an opening, and
+ *  any build given none, write no helper.
  *
  *  Three bounds hold the output. (1) NESTING: a stylesheet used at depth d inlines its own references only while
  *  d + 1 <= `MOCKUP_MAX_CSS_DEPTH`, d being the depth of THIS use down the chain from the page (not the depth the planner
@@ -843,9 +857,8 @@ function spliceBytes(
  *  exactly the cap is admitted. A stylesheet is decided after its references, so one cut inside it cuts it too. Its
  *  cheapest possible URL is checked before any build, and its built URL is remembered by (file, depth). (3) A page that is over the cap with nothing inlined is refused, typed, with no page. */
 export function buildMockupSrcdoc(
-  doc: Document, assets: MockupAssetResult, extra: readonly HttpsOrigin[], scripted: boolean,
+  doc: Document, assets: MockupAssetResult, extra: readonly HttpsOrigin[], scripted: boolean, memory?: MemoryOpening,
 ): MockupBuild {
-  void scripted;
   const cap = MOCKUP_MAX_SRCDOC_CHARS;
   const { plan } = assets;
   // LIB.3: a page whose plan holds a listed three.js row runs under the three.js builder (`connect-src data: blob:`); every
@@ -886,8 +899,13 @@ export function buildMockupSrcdoc(
       ...(pageIntegrity.length === 0 ? {} : { integrity: Object.fromEntries(pageIntegrity) }),
     }).length - pageMap.text.length);
 
+  // M2a.3 (review 5052's F3): the helper and its seed are charged here, in the base, whole: a page whose base with them passes
+  // the cap is `too-large`, and a seed is never cut. The helper is one script element, so its own tags are charged too.
+  const helperText = scripted && memory !== undefined ? memoryHelperScript(memory) : null;
+  const helperCharge = helperText === null ? 0 : helperText.length + '<script></script>'.length;
+
   // The page alone, every reference as written, against the cap: over it nothing can be built.
-  const baseChars = head.length + body.length + pageMapCharge;
+  const baseChars = head.length + body.length + pageMapCharge + helperCharge;
   if (baseChars > cap) {
     const loaded = new Set<string>();
     for (const row of plan.rows) {
@@ -1366,7 +1384,7 @@ export function buildMockupSrcdoc(
     mapText = scriptJson(pinned === 0 ? { imports } : { imports, integrity });
   }
   extract.apply(replacements, {
-    mapText, shimText: shimFiles.length === 0 ? null : mockupFetchShim(shimFiles, shimNames),
+    mapText, shimText: shimFiles.length === 0 ? null : mockupFetchShim(shimFiles, shimNames), helperText,
     classic: new Map([...classic].filter(([k]) => listedWritten.has(k))),
     unpinned: new Set([...unpinned].filter((k) => listedWritten.has(k))),
   });

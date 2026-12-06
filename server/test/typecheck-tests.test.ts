@@ -29,6 +29,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { platformDeadline } from './timeScale.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, '..');
@@ -80,7 +81,9 @@ describe('every test file typechecks — the directory the gates could not see',
     const r = typecheck(serverRoot, 'test/tsconfig.tests.json');
     expect(r.out, `server/test/ has type errors:\n${r.out}`).toBe('');
     expect(r.code).toBe(0);
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: this compile ran to its end in 135.5 s on the Mac, past its 120 (macos.yml run
+    // 47604201830; run 47581060500 had the same two cases red); it is one whole tsc pass, slow there and never a hang.
+  }, platformDeadline(120_000));
 
   it('agent/test/ is clean under a tests-inclusive project', () => {
     // The agent's tsconfig excludes `test/` for the same reason and was
@@ -298,7 +301,10 @@ describe('the tests-inclusive projects really do cover the directory', () => {
     const files = programFiles(serverRoot, 'test/tsconfig.tests.json');
     expect(files).toContain(path.join(here, 'helpers.ts'));
     expect(files).toContain(path.join(serverRoot, 'test-e2e', 'helpers.ts'));
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: this --listFiles compile ran to its end in 116.3 s on the Mac, 3.7 s inside
+    // its 120 (macos.yml run 47628446721); the server tests' compile, as its siblings above and below run it, slow there,
+    // never a hang.
+  }, platformDeadline(120_000));
 
   it('and it does NOT contain the fixtures that are supposed to be broken', () => {
     // If `types/**` ever stopped being excluded, this gate would go permanently
@@ -313,5 +319,7 @@ describe('the tests-inclusive projects really do cover the directory', () => {
     // assertion above is not passing because there is nothing to exclude.
     expect(readdirSync(path.join(here, 'types', 'bypasses')).length).toBeGreaterThan(0);
     expect(readdirSync(path.join(agentRoot, 'test', 'types', 'bypasses')).length).toBeGreaterThan(0);
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: these two --listFiles compiles ran to their end in 154.9 s on the Mac, past
+    // their 120 (macos.yml run 47604201830; run 47581060500 had the same two cases red); slow there, never a hang.
+  }, platformDeadline(120_000));
 });
