@@ -1,0 +1,258 @@
+// `ccrc update`, `ccrc rollback`, the health gate's restore and `ccrc versions --prune` with the private Node
+// (effortless install wave 5, plan step 4). Red-first tests: each case names the reason it is red on main.
+//
+// The staged tree is `fullTree` (the repository's own ccd/, shared/ and deploy/, so the staged spine is the REAL install),
+// with two edits a case may ask for, followed by a fresh MANIFEST: the engines floor of `server/package.json` (a raised
+// floor is how a release moves a tree off a Node that still has its major), and a recorder line at the top of the staged
+// `ccd/ccrc` that logs the argv of an `install` run (the staged spine's argv is the interface `cmd_update` owns).
+// The fixture private Nodes are `privateNodeFixture.ts`'s wrappers and every one a run needs is PRE-PLACED; `NO_DIST` makes
+// any download fail by name, so "nothing was fetched" is the run succeeding.
+//
+// FIXTURE HOMEs only. Shared builders: `ccrc-updateFixture.ts` and `installTreeFixture.ts` (imported, not edited).
+import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { scaled } from './timeScale.js';
+import { itLinux } from './platformFixtures.js';
+import { installVersionedTree, keepDigest } from './installTreeFixture.js';
+import {
+  BASH, REPO, V1_SHA, V2_SHA, fileText, freshUpdateBox, fullTree, linkOf, localUrls, onKeptV1, packRelease, plantOldBox,
+  replantDoctorStubs, rollbackRun, runUpdate, sourcedCcrc, stubTree, updateEnv, writeManifest, type Result,
+} from './ccrc-updateFixture.js';
+import {
+  NO_DIST, PN_OLD_VERSION, PN_PIN_VERSION, ensurePnFiles, nodeRan, npmRan, plantPrivateNode, readDotNode,
+  writeDotNode,
+} from './privateNodeFixture.js';
+
+const ARGV_LOG = 'staged-spine-argv';
+const NEWER = '22.99.0';
+const RAISED_FLOOR = '22.22.0';
+
+/** The staged tree of a release: `fullTree`, an optional raised engines floor, an optional recorder of the staged spine's
+ *  install argv, and (`olderSpine`) a spine of a build that predates the flag: its `--private-node)` case arms are gone, so
+ *  the capability probe finds none, and an install run with the flag refuses it as an unknown option. */
+function stagedTree(home: string, version: string, sha: string,
+  opts: { floor?: string; recordArgv?: boolean; olderSpine?: boolean } = {}): string {
+  const tree = fullTree(home, { version, sha });
+  ensurePnFiles(tree);
+  rmSync(join(tree, 'MANIFEST'));
+  if (opts.floor !== undefined) {
+    const p = join(tree, 'server', 'package.json');
+    const j = JSON.parse(fileText(p)) as { engines?: Record<string, string> };
+    j.engines = { ...j.engines, node: `>=${opts.floor}` };
+    writeFileSync(p, `${JSON.stringify(j, null, 2)}\n`);
+  }
+  if (opts.recordArgv === true || opts.olderSpine === true) {
+    const p = join(tree, 'ccd', 'ccrc');
+    const body = fileText(p);
+    const nl = body.indexOf('\n') + 1;
+    const record = `if [ "\${1:-}" = install ]; then printf '%s\\n' "$*" >> "$HOME/${ARGV_LOG}"; fi\n`;
+    const refuse = opts.olderSpine === true
+      ? 'case " $* " in *" --private-node "*) echo "ccrc: unknown option --private-node" >&2; exit 2 ;; esac\n'
+      : '';
+    const rest = opts.olderSpine === true ? body.slice(nl).replaceAll('--private-node)', '--private-nodX)') : body.slice(nl);
+    writeFileSync(p, `${body.slice(0, nl)}${record}${refuse}${rest}`);
+  }
+  writeManifest(tree);
+  return tree;
+}
+
+const spineArgv = (home: string): string[] => (existsSync(join(home, ARGV_LOG))
+  ? readFileSync(join(home, ARGV_LOG), 'utf8').split('\n').filter((l) => l !== '') : []);
+const storeVersions = (home: string): string[] => (existsSync(join(home, '.ccrc', 'node'))
+  ? readdirSync(join(home, '.ccrc', 'node')).sort() : []);
+const genAccounts = (home: string): string[] => nodeRan(home).filter((l) => l.includes('gen-accounts.mjs'));
+/** The caller's environment naming a NEWER Node. It lives outside the store (`newer-node/`), so the prune that closes every
+ *  update does not remove the Node a later step of the same case still runs. */
+const newerBin = (home: string): string => join(home, 'newer-node', NEWER, 'bin');
+const newerEnv = (home: string): NodeJS.ProcessEnv => ({
+  CCRC_NODE: join(newerBin(home), 'node'), CCRC_NODE_PATH_PREFIX: `${newerBin(home)}:`,
+});
+
+/** A box on a kept v1.0.0 whose tree runs the private Node `PN_OLD_VERSION` (its `.node`, digest re-recorded so it still
+ *  reads kept). `pin` also places the pin's Node (the one a raised floor moves a tree to); `newer` places a Node a caller's
+ *  environment may name. The store holds exactly what is planted. */
+function boxOnPrivateNode(prefix: string, opts: { pin: boolean; newer?: boolean }): { home: string; v1: string } {
+  const home = onKeptV1(prefix);
+  const v1 = join(home, 'ccrc-versions', 'v1.0.0');
+  plantPrivateNode(home, PN_OLD_VERSION);
+  if (opts.pin) plantPrivateNode(home, PN_PIN_VERSION);
+  if (opts.newer === true) plantPrivateNode(home, NEWER, 'newer-node');
+  writeDotNode(v1, PN_OLD_VERSION);
+  keepDigest(v1, home);
+  return { home, v1 };
+}
+
+describe('ccrc update --private-node: the flag and the staged spine\'s argv', () => {
+  it('a box with no .node ends with one, the spine\'s argv carries the flag, and a converged box is moved by it alone (it implies --force)', () => {
+    // RED on main: `update` has no `--private-node` (a usage refusal, exit 2), so no run happens at all.
+    const home = freshUpdateBox('ccrc-update-pn-flag-');
+    plantOldBox(home, { version: 'v0.9.0' });
+    plantPrivateNode(home, PN_PIN_VERSION);
+    packRelease(home, stagedTree(home, 'v1.0.0', V1_SHA, { recordArgv: true }), { tag: 'v1.0.0', latest: false });
+    // The control, and "an installed box with no private Node keeps its Node": the same release without the flag.
+    const plain = runUpdate(home, ['--to', 'v1.0.0'], { ...NO_DIST });
+    expect(plain.code, `stderr: ${plain.stderr}\nstdout: ${plain.stdout}`).toBe(0);
+    expect(spineArgv(home)).toHaveLength(1);
+    expect(spineArgv(home)[0]).not.toContain('--private-node');
+    expect(readDotNode(join(home, 'ccrc')), 'a plain update wrote a .node').toBeNull();
+    expect(npmRan(home), 'a plain update ran the private npm').toEqual([]);
+    // (The update's closing GC pruned the pre-placed Node, which no kept tree names: place it again for the next run.)
+    plantPrivateNode(home, PN_PIN_VERSION);
+    // Now the box is converged on v1.0.0; the flag alone must move it.
+    const r = runUpdate(home, ['--to', 'v1.0.0', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const argv = spineArgv(home);
+    expect(argv, 'the converged box was left alone: --private-node did not imply --force').toHaveLength(2);
+    expect(argv[1]).toMatch(/(^| )install( .*)? --private-node( |$)/);
+    expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
+    const ran = npmRan(home);
+    expect(ran.length, 'npm ci never ran on the private Node').toBeGreaterThan(0);
+    expect(ran.every((c) => c.node === PN_PIN_VERSION)).toBe(true);
+  }, scaled(180_000));
+
+  it('a staged build that cannot take the flag is run without it, with one line saying so (review carry F3)', () => {
+    // RED on main: the update refuses its own `--private-node` argument. (Once the flag exists the older spine, which
+    // refuses an unknown option, is what a careless pass-through would break on.)
+    const home = freshUpdateBox('ccrc-update-pn-older-');
+    plantOldBox(home, { version: 'v0.9.0' });
+    plantPrivateNode(home, PN_PIN_VERSION);
+    packRelease(home, stagedTree(home, 'v1.0.0', V1_SHA, { olderSpine: true }), { tag: 'v1.0.0', latest: false });
+    const r = runUpdate(home, ['--to', 'v1.0.0', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const said = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => l.includes('--private-node'));
+    expect(said, 'exactly one line says the staged build cannot take the flag').toHaveLength(1);
+    expect(said[0]).toMatch(/staged|release|build/i);
+    expect(spineArgv(home)).toHaveLength(1);
+    expect(spineArgv(home)[0]).not.toContain('--private-node');
+    expect(readDotNode(join(home, 'ccrc'))).toBeNull();
+    expect(npmRan(home)).toEqual([]);
+  }, scaled(120_000));
+
+  itLinux('--detach carries the flag to the detached run', () => {
+    // RED on main: `--private-node` is refused before the re-exec.
+    const home = freshUpdateBox('ccrc-update-pn-detach-');
+    plantOldBox(home, { version: 'v1.0.0' });
+    const tree = stubTree(home, { version: 'v2.0.0' });
+    packRelease(home, tree, { tag: 'v2.0.0' });
+    const r = runUpdate(home, ['--detach', '--to', 'v2.0.0', '--private-node']);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const argv = readFileSync(join(home, 'systemd-run-argv'), 'utf8').trim();
+    expect(argv).toMatch(/ccrc-detach update --to v2\.0\.0 .*--private-node( |$)/);
+  }, scaled(60_000));
+});
+
+describe('ccrc update: which Node a new tree runs', () => {
+  it('the same major at or above the floor keeps the tree\'s Node: .node unchanged, nothing fetched, and a converged box is not moved by the derived flag', () => {
+    // RED on main: no `.node` is carried to the new tree at all (the new tree runs the system Node).
+    const { home } = boxOnPrivateNode('ccrc-update-pn-keep-', { pin: false });
+    packRelease(home, stagedTree(home, 'v2.0.0', V2_SHA, { recordArgv: true }), { tag: 'v2.0.0' });
+    const r = runUpdate(home, [], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const v2 = join(home, 'ccrc-versions', 'v2.0.0');
+    expect(readDotNode(v2)).toBe(PN_OLD_VERSION);
+    expect(storeVersions(home), 'a Node was fetched or placed').toEqual([PN_OLD_VERSION]);
+    // The spine's argv carries the flag the tree's own `.node` implies.
+    expect(spineArgv(home)).toHaveLength(1);
+    expect(spineArgv(home)[0]).toMatch(/(^| )--private-node( |$)/);
+    expect(npmRan(home).every((c) => c.node === PN_OLD_VERSION)).toBe(true);
+    // A derived opt-in is not an explicit flag: the converged box stays where it is.
+    const again = runUpdate(home, [], { ...NO_DIST });
+    expect(again.code, `stderr: ${again.stderr}\nstdout: ${again.stdout}`).toBe(0);
+    expect(spineArgv(home), 'the derived flag implied --force').toHaveLength(1);
+  }, scaled(240_000));
+
+  for (const form of ['verified', 'unsigned'] as const) {
+    it(`a raised floor moves the new tree to the pin; a rollback returns to the old tree's Node and its spine runs on it, whatever the caller's CCRC_NODE (${form} flip-back form, review carry F4)`, () => {
+      // RED on main: the new tree has no `.node`; and the kept tree's spine inherits the caller's CCRC_NODE.
+      const { home, v1 } = boxOnPrivateNode(`ccrc-update-pn-roll-${form}-`, { pin: true, newer: true });
+      packRelease(home, stagedTree(home, 'v2.0.0', V2_SHA, { floor: RAISED_FLOOR }), { tag: 'v2.0.0' });
+      const up = runUpdate(home, [], { ...NO_DIST });
+      expect(up.code, `stderr: ${up.stderr}\nstdout: ${up.stdout}`).toBe(0);
+      const v2 = join(home, 'ccrc-versions', 'v2.0.0');
+      expect(readDotNode(v2), 'a raised floor did not move the tree to the pin').toBe(PN_PIN_VERSION);
+      expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
+      const built = npmRan(home).filter((c) => c.cwd.includes('/v2.0.0/'));
+      expect(built.length, 'npm ci of the new tree never ran on the private Node').toBeGreaterThan(0);
+      expect(built.every((c) => c.node === PN_PIN_VERSION), JSON.stringify(built)).toBe(true);
+      // The rollback, from a shell whose environment names a NEWER Node.
+      if (form === 'unsigned') writeFileSync(join(v1, '.ccrc-installed'), `${V1_SHA}\nunsigned\n`);
+      rmSync(join(home, 'private-node-ran'), { force: true });
+      const back = rollbackRun(home, [], { ...NO_DIST, ...newerEnv(home) });
+      expect(back.code, `stderr: ${back.stderr}\nstdout: ${back.stdout}`).toBe(0);
+      expect(linkOf(home)).toBe(v1);
+      expect(readDotNode(join(home, 'ccrc')), 'the rollback did not return to the old tree\'s Node').toBe(PN_OLD_VERSION);
+      const ga = genAccounts(home);
+      expect(ga.length, `the kept tree's spine never ran its accounts generator through a private Node\n${nodeRan(home).join('\n')}`).toBeGreaterThan(0);
+      expect(ga.every((l) => l.startsWith(`${PN_OLD_VERSION} `)), `the kept spine ran on another Node:\n${ga.join('\n')}`).toBe(true);
+      expect(storeVersions(home), 'a Node was fetched').toEqual([PN_OLD_VERSION, PN_PIN_VERSION]);
+    }, scaled(360_000));
+  }
+
+  it('the health gate\'s restore returns to the old tree\'s Node with no download, and its spine runs on it', () => {
+    // RED on main: as the rollback case, for the automatic restore's flip back.
+    const { home, v1 } = boxOnPrivateNode('ccrc-update-pn-gate-', { pin: true, newer: true });
+    packRelease(home, stagedTree(home, 'v2.0.0', V2_SHA, { floor: RAISED_FLOOR }), { tag: 'v2.0.0' });
+    writeFileSync(join(home, 'fixture-health-deny'), 'v2.0.0\n');
+    const r = runUpdate(home, [], { ...NO_DIST, ...newerEnv(home) });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(4);
+    expect(r.stdout).toContain('update: arm 1: v1.0.0 is kept at $HOME/ccrc-versions/v1.0.0 — flipping back to it (no download)');
+    expect(linkOf(home)).toBe(v1);
+    expect(readDotNode(join(home, 'ccrc'))).toBe(PN_OLD_VERSION);
+    const urls = localUrls(home);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.filter((u) => !u.startsWith(`local://${home}/releases/latest/download/`)), 'a download beyond the update\'s own').toEqual([]);
+    expect(storeVersions(home), 'a Node was fetched').toEqual([PN_OLD_VERSION, PN_PIN_VERSION]);
+    // The staged spine's early steps run on the caller's Node (a CCRC_NODE already in the environment wins, and the tree's
+    // own Node is chosen at its `_inst_tree`, after the accounts step). The restore's spine is the kept tree's own: its
+    // accounts generator, the last one that ran, runs on the old tree's Node, not the caller's.
+    const ga = genAccounts(home);
+    expect(ga.length, nodeRan(home).join('\n')).toBeGreaterThan(1);
+    expect(ga[ga.length - 1], `the restore's spine did not run on the old tree's Node:\n${ga.join('\n')}`).toMatch(new RegExp(`^${PN_OLD_VERSION.replaceAll('.', '\\.')} `));
+  }, scaled(300_000));
+});
+
+describe('ccrc versions --prune and the install arm of the GC keep every Node a kept tree names', () => {
+  const REMOVED = '22.18.0'; // named by a tree the prune removes
+  const NAMELESS = '22.17.2'; // named by no tree at all
+
+  /** v3 (pointed at), v2 (previous) and v1 (prunable), each with its own `.node` and its Node in the store, plus a Node no
+   *  tree names. A tree's `.node` goes in BEFORE its digest is re-recorded, so every tree still reads kept. */
+  function prunableBox(prefix: string): string {
+    const home = freshUpdateBox(prefix);
+    const named: Array<[string, string]> = [['v3.0.0', PN_PIN_VERSION], ['v2.0.0', PN_OLD_VERSION], ['v1.0.0', REMOVED]];
+    named.forEach(([n, node], i) => {
+      const root = installVersionedTree(home, n, { link: i === 0, stamp: { sha: 'b'.repeat(40), version: n } });
+      writeDotNode(root, node);
+      keepDigest(root, home);
+    });
+    for (const v of [PN_PIN_VERSION, PN_OLD_VERSION, REMOVED, NAMELESS]) plantPrivateNode(home, v);
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'previous'), `v2.0.0\n${'c'.repeat(40)}\n`);
+    writeFileSync(join(home, 'fixture-unit-state'), 'inactive\n');
+    return home;
+  }
+
+  const KEPT = [PN_OLD_VERSION, PN_PIN_VERSION].sort();
+
+  it('`versions --prune` removes a Node no kept tree names, and the Node of a tree it removes, and keeps the rest', () => {
+    // RED on main: `--prune` removes trees only; the store keeps every Node forever.
+    const home = prunableBox('ccrc-versions-pn-prune-');
+    const env = { ...updateEnv(home), CCRC_VERSIONS_KEEP: '0' };
+    replantDoctorStubs(home);
+    const r = spawnSync(BASH, [join(REPO, 'ccd', 'ccrc'), 'versions', '--prune'], { env, encoding: 'utf8' });
+    expect(r.status, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(readdirSync(join(home, 'ccrc-versions')).sort(), 'the prune removed the wrong trees').toEqual(['v2.0.0', 'v3.0.0']);
+    expect(storeVersions(home)).toEqual(KEPT);
+  });
+
+  it('the install arm of the automatic GC does the same', () => {
+    // RED on main: as above, through `_ver_gc install auto`.
+    const home = prunableBox('ccrc-versions-pn-gc-');
+    const a: Result = sourcedCcrc(home, 'CCRC_VERSIONS_KEEP=0; _ver_gc install auto; echo "rc=$?"');
+    expect(a.stdout, a.stderr).toContain('rc=0');
+    expect(readdirSync(join(home, 'ccrc-versions')).sort()).toEqual(['v2.0.0', 'v3.0.0']);
+    expect(storeVersions(home)).toEqual(KEPT);
+  });
+});
