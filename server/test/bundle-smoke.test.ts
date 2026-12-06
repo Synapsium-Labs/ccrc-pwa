@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -132,7 +133,8 @@ function run(f: Fixture = {}, waits: { health: number; agent: number } = { healt
   const { tarball, rec } = buildBundle(f);
   const tmp = mkTmp('ccrc-bundle-smoke-tmp-');
   const home = mkTmp('ccrc-bundle-smoke-home-');
-  const r = spawnSync(BASH, [SMOKE, tarball], {
+  // A group of its own (#896): a timeout kills the server and agent the script started, not only the script.
+  const r = spawnSyncGroup(BASH, [SMOKE, tarball], {
     encoding: 'utf8', timeout: 60_000, cwd: home,
     env: {
       PATH: process.env.PATH ?? '', HOME: home, TMPDIR: tmp, CCRC_LEAK_PROBE: 'leaked',
