@@ -33,16 +33,21 @@ export interface ListedFile {
   readonly bytes: number;
   /** Its SHA-256 (hex), or where it is pinned: Mermaid's is the reader library manifest's entry. */
   readonly digest: { readonly sha256: string } | { readonly from: 'reader-library-manifest'; readonly path: string };
+  /** A module only: how many bytes longer the build writes it than `bytes`, once its relative imports are rewritten to the
+   *  map names of the files they name (a `data:` module cannot resolve a relative one). Absent: none. The frame's cap reads it
+   *  (`frameCap.ts`); the "cap terms" case in `pwa/test/mockup-policy.test.ts` runs the real build over every listed module
+   *  and pins each row's written length to `bytes` plus this, so a row whose text grows with no field goes red. */
+  readonly rewriteGrowth?: number;
 }
 
 const THREE = '0.185.1';
-const threeBuild = (name: string, mapName: string, bytes: number, sha256: string): ListedFile => ({
+const threeBuild = (name: string, mapName: string, bytes: number, sha256: string, rewriteGrowth?: number): ListedFile => ({
   library: 'three', version: THREE, file: `build/${name}.min.js`, spellings: [`build/${name}.js`, `build/${name}.min.js`],
-  kind: 'module', mapName, bytes, digest: { sha256 },
+  kind: 'module', mapName, bytes, digest: { sha256 }, ...(rewriteGrowth === undefined ? {} : { rewriteGrowth }),
 });
-const threeAddon = (file: string, bytes: number, sha256: string): ListedFile => ({
+const threeAddon = (file: string, bytes: number, sha256: string, rewriteGrowth?: number): ListedFile => ({
   library: 'three', version: THREE, file: `examples/jsm/${file}`, spellings: [`examples/jsm/${file}`],
-  kind: 'module', mapName: `three/addons/${file}`, bytes, digest: { sha256 },
+  kind: 'module', mapName: `three/addons/${file}`, bytes, digest: { sha256 }, ...(rewriteGrowth === undefined ? {} : { rewriteGrowth }),
 });
 
 /** Mermaid's address (the plan's call): the package's documented ES module file, `dist/mermaid.esm.min.mjs`, and its
@@ -53,11 +58,13 @@ const MERMAID_MAP_NAME = 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/merma
  *  entry declares a provenance record the registry does not serve, so the install's signature check refuses it). */
 export const LISTED_FILES: readonly ListedFile[] = [
   threeBuild('three.core', 'three/build/three.core.min.js', 385_386, '05b2609338c76cd65daf74f3ac515bc9a5045e1b3b33edc07d8c9bd55250fa90'),
-  threeBuild('three.module', 'three', 365_552, '86bcee248b64f44bcfc23c331ae74619061957d59cab040171dcb6fb5900beb6'),
-  threeBuild('three.webgpu', 'three/webgpu', 667_861, '9deb9cc8943f215f77c27b2cc86bacb83dbd5ab92ef8a7e172437a9e2dff819c'),
+  // Two imports of `./three.core.min.js` each, written as `three/build/three.core.min.js`: ten bytes longer apiece.
+  threeBuild('three.module', 'three', 365_552, '86bcee248b64f44bcfc23c331ae74619061957d59cab040171dcb6fb5900beb6', 20),
+  threeBuild('three.webgpu', 'three/webgpu', 667_861, '9deb9cc8943f215f77c27b2cc86bacb83dbd5ab92ef8a7e172437a9e2dff819c', 20),
   threeBuild('three.tsl', 'three/tsl', 23_676, '93e864a9adf5eea21fe35ac7fe69403bdd35ad7dc8e393248ee214ba3a815a65'),
   threeAddon('controls/OrbitControls.js', 40_504, 'faabb4e8dfd9235ee4a9fd7c9a3d75f90f1689dbd4944bd6fd32117dacec5f93'),
-  threeAddon('loaders/GLTFLoader.js', 114_959, '97642d720f16cc9a0c9844934198e4d0c023bea8e89576d0f7545d03b2d103d2'),
+  // `../utils/BufferGeometryUtils.js` and `../utils/SkeletonUtils.js`, written as `three/addons/utils/…`: ten bytes longer each.
+  threeAddon('loaders/GLTFLoader.js', 114_959, '97642d720f16cc9a0c9844934198e4d0c023bea8e89576d0f7545d03b2d103d2', 20),
   threeAddon('utils/BufferGeometryUtils.js', 37_621, '5c552223a9309883743b80538d6e9cdb45e3227f30d3ec56fb2c39b46e78d595'),
   threeAddon('utils/SkeletonUtils.js', 11_535, 'b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f'),
   {

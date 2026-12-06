@@ -16,6 +16,7 @@ import type { RangeLoader } from '../src/docs/range/readRange';
 import { DOCS_VIEW_TEXT, MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence, kib, mockupVerdictSentence } from '../src/docs/docsText';
 import { loaderOverBudget, loaderUnfit, originsOf } from '../src/docs/mockup/census';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
+import { LISTED_FILES } from '../src/docs/mockup/libraries';
 import {
   buildMockupSrcdoc, extractMockupRefs, loadMockupAssets, mockupAssetReader, planMockupPage, type MockupBuild, type MockupExtract,
 } from '../src/docs/mockup/load';
@@ -853,25 +854,32 @@ describe('X2 P6.2 fix round 1 (review 4066)', () => {
     expect(count(r.page, JS_PREFIX)).toBe(4);
   });
 
-  it('a page within the budget whose modules pass the page cap is told why, not framed with a script silently not loaded (A1)', async () => {
+  it('a page within the budget whose modules and listed libraries pass the page cap is told why, not framed with a script silently not loaded (A1)', async () => {
+    // LIB.7: the cap holds the listed files once, so the asset budget alone no longer passes it. The page writes its three
+    // modules twice each over (each a page `src`, b and c imported too: about 11 M characters), then names every listed file
+    // once, which the cap's listed term holds only beside the page part's own budget; so a listed use is the cut.
     const big = 2 * MIB - 50_000;
     const files: Files = {
       'a.js': sizedModule("import './b.js';\n", big),
       'b.js': sizedModule("import './c.js';\n", big),
       'c.js': sizedModule('export default 1;\n', MOCKUP_MAX_ASSET_BYTES - 2 * big - 1000),
     };
-    const html = '<!doctype html><html><head><script type="module" src="a.js"></script><script type="module" src="b.js"></script><script type="module" src="c.js"></script></head><body></body></html>';
+    const listed = LISTED_FILES.map((f) => `https://cdn.jsdelivr.net/npm/${f.library}@${f.version}/${f.spellings[f.spellings.length - 1]}`);
+    const html = '<!doctype html><html><head><script type="module" src="a.js"></script><script type="module" src="b.js"></script><script type="module" src="c.js"></script>'
+      + `<script type="module">${listed.map((a) => `import '${a}';`).join('')}</script></head><body></body></html>`;
     const r = await run(html, files);
     expect(r.loaded.reservedBytes).toBeLessThanOrEqual(MOCKUP_MAX_ASSET_BYTES);
     expect(r.build.ok).toBe(true);
-    expect(verdictOf(r, 'a.js')).toMatchObject({ v: 'inline' });
-    expect(verdictOf(r, 'b.js')).toEqual({ v: 'skipped', why: 'over-budget' });
+    for (const m of ['a.js', 'b.js', 'c.js']) expect(verdictOf(r, m)).toMatchObject({ v: 'inline' });
+    expect(r.build.ok && r.build.plan.rows.some((row) => listed.includes(row.ref.raw) && row.verdict.v === 'skipped' && row.verdict.why === 'over-budget')).toBe(true);
     expect(loaderOverBudget(r.loaded.rows)).toBe(false);
     expect(loaderUnfit(r.loaded.rows, r.plan.rows)).toBe('page');
     // The view: with scripts run it says why and does not frame; Stop scripts takes it back to the static frame.
     const v = renderView(html, files);
-    fireEvent.click(await screen.findByRole('button', { name: MOCKUP_TEXT.runScripts }));
-    expect(await screen.findByText(fillSentence(MOCKUP_TEXT.overPageCap, { chars: MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US') }))).toBeTruthy();
+    // The view reads and checks the listed files (about 7 MB) before it offers Run scripts: a longer wait than the default.
+    const slow = { timeout: 30_000 };
+    fireEvent.click(await screen.findByRole('button', { name: MOCKUP_TEXT.runScripts }, slow));
+    expect(await screen.findByText(fillSentence(MOCKUP_TEXT.overPageCap, { chars: MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US') }), {}, slow)).toBeTruthy();
     expect(v.container.querySelector('iframe')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: MOCKUP_TEXT.stopScripts }));
     expect(await screen.findByRole('button', { name: MOCKUP_TEXT.runScripts })).toBeTruthy();

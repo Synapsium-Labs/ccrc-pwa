@@ -1685,7 +1685,7 @@ The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), 
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
 defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
 review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-9464 and, in its first review round,
-D-9466.
+D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1885,3 +1885,22 @@ D-9466.
   itself removed: for a console that is the page's only writer, no more than the keys the server keeps for the page (at
   most a page's 1 000); a second writer that removes keys this console set leaves them in it (the coordinator tickets that
   bound). It is copied once a settle.
+- **D-9485** (LIB-2, wave 110; measured through the real builder, the coordinator's rulings of 2026-12-06) — Task LIB.7's
+  listed-files term: for a module, `` `data:text/javascript;base64,`.length + 4 * ceil(bytes / 3) `` plus its import map
+  entry as `scriptJson` writes it; for a classic script, its text and its `<script>` tags; summed over `LISTED_FILES`.
+  Instead: the term is what the builder charges for each listed file named once, by a static import (a module) or a
+  `<script src>` (a classic script). A module's entry holds its text as written: the builder rewrites a relative import of
+  another listed file to that file's map name, so three.module, three.webgpu and GLTFLoader are each written 20 bytes
+  longer than installed, which a new optional field of the list's row, `rewriteGrowth`, records (absent: none) and the
+  "cap terms" case pins against the real builder for every module. Mermaid is two entries, the console's front module under
+  its map name and the checked build under `#mockup/mermaid-build`. The map name written at each import's site and the
+  import map element, once, are charged too. A classic script is charged its text, with no tags, for which its bytes are an
+  upper bound (D3's text is 3 characters shorter than its bytes). The builder's term is 7 686 219 characters against the
+  formula's 7 685 271: 948 more (the rewrite 80, the three.js map names at the sites 203, Mermaid's front module, map
+  name at its site and second entry 651, the map element 48, less the classic tags 34; per file in LIB-2's note,
+  `docs/superpowers/programs/native-docs-reader/lib2-render-budget.md`).
+- **D-9486** (LIB-2, wave 110; measured through the real builder, the coordinator's ruling of 2026-12-06) — Task LIB.7's
+  helper term, `MEMORY_HELPER_CHARS`, and the "cap terms" formula that adds it. Instead: the builder charges the helper's
+  text and its own script element's tags (`'<script></script>'.length`, 17), so the term is `MEMORY_HELPER_CHARS` plus
+  `frameCap.ts#MEMORY_HELPER_TAG_CHARS`, and the case measures the builder's charge for the helper (a page built with each
+  seedless opening less the page built with none) against that sum.

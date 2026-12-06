@@ -3,14 +3,21 @@
 // 5.6.6; rows M5.10, M5.11, M5.21, M5.EX3). Placeholders only (`a.example`, `cdn.example`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_MAX_DOC_BYTES, type DocPin, type DocsEntry } from '../../shared/docs';
-import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
-import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
+import { PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES, type PageMemorySeed } from '../../shared/pageMemory';
+import {
+  LISTED_FILES_CHARS, MEMORY_HELPER_TAG_CHARS, MOCKUP_MAX_SRCDOC_CHARS, listedFileChars,
+} from '../src/docs/mockup/frameCap';
+import { LISTED_FILES, type ListedFile } from '../src/docs/mockup/libraries';
+import { MOCKUP_LISTED_READER, buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
+import { MEMORY_HELPER_CHARS, MEMORY_SEED_MAX_CHARS, memoryHelperScript } from '../src/docs/mockup/memoryHelper';
+import type { KeepOpening, MemoryOpening } from '../src/docs/mockup/memoryWire';
+import { MOCKUP_MERMAID_BUILD_KEY, MOCKUP_MERMAID_FRONT, scriptJson } from '../src/docs/mockup/modules';
 import { parseMockupOrigin, SCRIPT_TEXT_ORIGIN_MAX, scriptTextOrigins } from '../src/docs/mockup/origins';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_SANDBOX_SCRIPTED,
-  MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp, mockupCspWithThree,
+  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_PAGE_SRCDOC_CHARS,
+  MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp, mockupCspWithThree,
 } from '../src/docs/mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext } from '../src/docs/mockup/ports';
 import { COMMIT_A, SERVED, entry, holder, treeOk } from './docsFixtures';
@@ -778,43 +785,116 @@ describe('buildMockupSrcdoc: the output cap (D-8662)', () => {
   });
 });
 
-describe('MOCKUP_MAX_SRCDOC_CHARS: derived from the spec\'s worst case (D-8662)', () => {
+describe('MOCKUP_PAGE_SRCDOC_CHARS: derived from the spec\'s worst case (D-8662)', () => {
   it('is the worst case the spec states, built from the existing constants, and at most E4\'s measured render ceiling', () => {
     const longestPrefix = Math.max(...Object.values(MOCKUP_ASSET_MIME).map((r) => `data:${r.mime};base64,`.length));
-    expect(MOCKUP_MAX_SRCDOC_CHARS).toBe(
+    expect(MOCKUP_PAGE_SRCDOC_CHARS).toBe(
       DOCS_MAX_DOC_BYTES + 4 * Math.ceil(MOCKUP_MAX_ASSET_BYTES / 3) + MOCKUP_MAX_ASSETS * longestPrefix
       + metaFor(MOCKUP_CSP).length + MOCKUP_CLICK_GUARD.length + '<!doctype html>'.length,
     );
-    expect(MOCKUP_MAX_SRCDOC_CHARS).toBeLessThanOrEqual(11_200_000);
+    expect(MOCKUP_PAGE_SRCDOC_CHARS).toBeLessThanOrEqual(11_200_000);
     expect(MOCKUP_MAX_SRCDOC_CHARS).toBeGreaterThan(DOCS_MAX_DOC_BYTES);
   });
+});
+
+describe('the frame\'s cap carries its terms (interactive pages plan, LIB.7)', () => {
+  const MAX = Number.MAX_SAFE_INTEGER;
+  const FLOOR: PageMemorySeed = { nonce: 'f'.repeat(32), epoch: MAX, revision: MAX, values: [] };
+  const keep = (seed: PageMemorySeed): KeepOpening => ({
+    mode: 'keep', target: { kind: 'folder', label: '', section: '', path: '' }, place: { kind: 'folder' }, seed,
+  });
+  /** A listed file's address as a page writes it: jsDelivr, at the listed version, by its last spelling. */
+  const addressOf = (f: ListedFile): string => `https://cdn.jsdelivr.net/npm/${f.library}@${f.version}/${f.spellings[f.spellings.length - 1]}`;
+  const DATA_PREFIX = 'data:text/javascript;base64,';
+
+  it('cap terms: the page part, the helper with its element, the listed files, a full seed and the longer meta, each recomputed from the table, the real writers and the two policy builders', async () => {
+    // The helper, as the real build writes it: the page built with each seedless opening less the page built with none.
+    const bare = '<!doctype html><html><head></head><body><p>x</p></body></html>';
+    const { doc: helperDoc, assets: helperAssets } = await prepare(bare, {});
+    const lengthWith = (memory?: MemoryOpening): number => {
+      const b = buildMockupSrcdoc(helperDoc, helperAssets, [], true, memory);
+      if (!b.ok) throw new Error('the helper build was refused');
+      return b.page.length;
+    };
+    const helper = Math.max(
+      lengthWith({ mode: 'none' }), lengthWith(keep(FLOOR)), lengthWith({ mode: 'read-only', seed: FLOOR }),
+    ) - lengthWith();
+    // The seed, from M2a's writer: one entry's own characters at the largest revision, times the key limit, and six for each
+    // byte of the page limit.
+    const entry = memoryHelperScript(keep({ ...FLOOR, values: [['', '', MAX], ['', '', MAX]] })).length
+      - memoryHelperScript(keep({ ...FLOOR, values: [['', '', MAX]] })).length;
+    const seed = PAGE_MEMORY_MAX_KEYS * entry + 6 * PAGE_MEMORY_MAX_PAGE_BYTES;
+
+    // The listed files, as the real build writes them from the real reader's checked texts: one page naming each once.
+    const classic = LISTED_FILES.filter((f) => f.kind === 'classic');
+    const modules = LISTED_FILES.filter((f) => f.kind === 'module');
+    const html = `<!doctype html><html><head>${classic.map((f) => `<script src="${addressOf(f)}"></script>`).join('')}</head><body>`
+      + `<script type="module">${modules.map((f) => `import '${addressOf(f)}';`).join('')}</script></body></html>`;
+    const { doc, assets } = await prepare(html, {});
+    const built = buildMockupSrcdoc(doc, assets, [], true);
+    if (!built.ok) throw new Error('the listed build was refused');
+    expect(built.plan.rows.map((r) => r.verdict.v)).toEqual(LISTED_FILES.map(() => 'listed'));
+    const out = new DOMParser().parseFromString(built.page, 'text/html');
+    const mapEl = out.querySelector('script[type=importmap]')!;
+    const map = JSON.parse(mapEl.textContent!) as { imports: Record<string, string> };
+    expect(Object.keys(map.imports).sort()).toEqual([...modules.map((f) => f.mapName!), MOCKUP_MERMAID_BUILD_KEY].sort());
+    /** One entry as the build charges it, from the written map. */
+    const written = (key: string): number => scriptJson(key).length + 1 + scriptJson(map.imports[key]!).length + 1;
+    let listed = `<script type="importmap">${scriptJson({ imports: {} })}</script>`.length;
+    for (const f of modules) {
+      // Its entry and its map name at the import's site; Mermaid's checked build once more under its own key.
+      listed += written(f.mapName!) + f.mapName!.length + (f.library === 'mermaid' ? written(MOCKUP_MERMAID_BUILD_KEY) : 0);
+      expect(listedFileChars(f), f.file).toBe(written(f.mapName!) + f.mapName!.length + (f.library === 'mermaid' ? written(MOCKUP_MERMAID_BUILD_KEY) : 0));
+      // The rewrite's growth: every module's written text against its bytes and the list's field (absent: none), so a row
+      // whose text grows with no field goes red. Mermaid's front module is the console's own text; its build is checked below.
+      const writtenBytes = atob(map.imports[f.mapName!]!.slice(DATA_PREFIX.length)).length;
+      if (f.library === 'mermaid') expect(writtenBytes).toBe(MOCKUP_MERMAID_FRONT.length);
+      else {
+        expect((await MOCKUP_LISTED_READER.text(f)).length, f.file).toBe(f.bytes); // ASCII: its characters are its bytes
+        expect(writtenBytes, f.file).toBe(f.bytes + (f.rewriteGrowth ?? 0));
+      }
+    }
+    expect(atob(map.imports[MOCKUP_MERMAID_BUILD_KEY]!.slice(DATA_PREFIX.length)).length).toBe(LISTED_FILES.find((f) => f.library === 'mermaid')!.bytes);
+    for (const f of classic) {
+      // The build charges a classic script's text, which it writes as its element's text: its bytes are an upper bound.
+      const text = await MOCKUP_LISTED_READER.text(f);
+      expect([...out.querySelectorAll('script:not([src])')].some((s) => s.textContent === text), f.file).toBe(true);
+      expect(text.length, f.file).toBeLessThanOrEqual(f.bytes);
+      expect(listedFileChars(f), f.file).toBe(f.bytes);
+      listed += f.bytes;
+    }
+    expect(LISTED_FILES_CHARS).toBe(listed);
+
+    // The meta's correction, from the two policy builders, counted once as the difference.
+    const meta = metaFor(mockupCspWithThree([])).length - metaFor(MOCKUP_CSP).length;
+    expect(meta).toBeGreaterThan(0);
+
+    expect(helper).toBe(MEMORY_HELPER_CHARS + MEMORY_HELPER_TAG_CHARS);
+    expect(seed).toBe(MEMORY_SEED_MAX_CHARS);
+    expect(MOCKUP_MAX_SRCDOC_CHARS).toBe(MOCKUP_PAGE_SRCDOC_CHARS + helper + listed + seed + meta);
+  }, 120_000);
 });
 
 describe('buildMockupSrcdoc: the page alone against the cap (D-8662, ruled)', () => {
   const CAP = MOCKUP_MAX_SRCDOC_CHARS;
   const comment = (chars: number): string => `<!--${'x'.repeat(Math.max(0, chars - 7))}-->`;
 
-  it('a double-quote-heavy attribute page whose serialization alone passes the cap is refused, with its length and every loaded use skipped', async () => {
-    // Each `"` in an attribute serializes as `&quot;`: a page under the 2 MiB source limit can pass the cap by itself.
+  it('a double-quote-heavy attribute page whose serialization alone passes the page part is admitted: the grown cap holds any page of the source limit, every byte serialized as six characters (LIB.7)', async () => {
+    // Each `"` in an attribute serializes as `&quot;`: a page under the 2 MiB source limit passes the page part by itself.
     const html = `<!doctype html><html><body><img src="a.png"><p title='${'"'.repeat(1_900_000)}'>x</p></body></html>`;
     expect(html.length).toBeLessThanOrEqual(DOCS_MAX_DOC_BYTES);
     const { doc, assets, reads } = await prepare(html, { 'a.png': new Uint8Array(100).fill(1) });
     expect(reads).toEqual(['a.png']);
     const built = buildMockupSrcdoc(doc, assets, [], false);
-    expect(built.ok).toBe(false);
-    if (built.ok) return;
-    expect(built.why).toBe('too-large');
-    expect(built.cap).toBe(CAP);
-    expect(built.chars).toBeGreaterThan(CAP);
-    expect('srcdoc' in built).toBe(false);
-    expect(built.plan.context).toBe(assets.plan.context);
-    expect(built.plan.reservedBytes).toBe(assets.plan.reservedBytes);
-    const loaded = built.plan.rows.filter((r) => r.ref.raw === 'a.png');
-    expect(loaded).toHaveLength(1);
-    expect(loaded[0]!.verdict).toEqual({ v: 'skipped', why: 'over-budget' });
-    expect(loaded[0]!.size).toEqual({ kind: 'listed', bytes: 100 });
-    expect(built.plan.rows.some((r) => r.verdict.v === 'inline')).toBe(false); // nothing was inlined
-    process.stdout.write(`C1-T7 too-large row: source ${html.length} chars -> serialization ${built.chars} chars (cap ${CAP})\n`);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.page.length).toBeGreaterThan(MOCKUP_PAGE_SRCDOC_CHARS);
+    expect(built.page.length).toBeLessThanOrEqual(CAP);
+    // No serialization grows a byte past six characters (`&quot;`), so with the longest prefix no page alone reaches the cap:
+    // the page-alone refusal is unreachable at this cap.
+    const prefix = metaFor(mockupCspWithThree([])).length + MOCKUP_CLICK_GUARD.length + '<!doctype html>'.length;
+    expect(prefix + 6 * DOCS_MAX_DOC_BYTES).toBeLessThan(CAP);
+    process.stdout.write(`LIB.7 double-quote row: source ${html.length} chars -> built ${built.page.length} chars (page part ${MOCKUP_PAGE_SRCDOC_CHARS}, cap ${CAP})\n`);
   });
 
   it('a page whose serialization is exactly at the cap, with no assets, is admitted; one character more is refused', async () => {
