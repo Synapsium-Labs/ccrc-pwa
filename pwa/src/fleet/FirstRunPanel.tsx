@@ -74,7 +74,17 @@ export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
 /** `/setup`: the panel whatever `everRan` says. */
 export function SetupRoute(): ReactNode {
   const read = useFirstRun();
-  if (read.kind === 'loading') return <p className="shell-placeholder-copy" role="status">{FIRST_RUN_TEXT.loading}</p>;
-  if (read.kind !== 'ready') return <p className="shell-placeholder-copy">{FIRST_RUN_TEXT.unavailable}</p>;
-  return <FirstRunPanel wire={read.wire} />;
+  // One page wrapper in every state, opening with the page's own h1 (the shell asks every routed page to say where you are).
+  return (
+    <div className="setup-page">
+      <h1 className="setup-title">{FIRST_RUN_TEXT.pageTitle}</h1>
+      {read.kind === 'loading' ? (
+        <p className="shell-placeholder-copy" role="status">{FIRST_RUN_TEXT.loading}</p>
+      ) : read.kind !== 'ready' ? (
+        <p className="shell-placeholder-copy">{FIRST_RUN_TEXT.unavailable}</p>
+      ) : (
+        <FirstRunPanel wire={read.wire} />
+      )}
+    </div>
+  );
 }

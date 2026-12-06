@@ -449,6 +449,17 @@
   max-width: 280px;
   margin-top: var(--sp-2);
 }
+/* The `/setup` page: one wrapper in every state, headed by its own h1 (like `.digest-title`). */
+.setup-page {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+.setup-page .setup-title {
+  font: var(--weight-medium) var(--fs-base) / var(--lh-tight) var(--family-mono);
+  color: var(--ink-primary);
+  margin: 0;
+}
 /* The three first-run steps (effortless install wave 10): a plain list, left-aligned inside the centred card. */
 .first-run-steps {
   list-style: none;

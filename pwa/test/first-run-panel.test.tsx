@@ -112,6 +112,21 @@ describe('SetupRoute', () => {
     mount(<SetupRoute />);
     expect(await screen.findByText(FIRST_RUN_TEXT.heading)).toBeInTheDocument();
   });
+  it('heads the page with its own h1 in the loading, ready and unavailable states', async () => {
+    vi.spyOn(api, 'setup').mockReturnValueOnce(new Promise(() => {}));
+    mount(<SetupRoute />);
+    expect(screen.getByRole('heading', { level: 1, name: FIRST_RUN_TEXT.pageTitle })).toBeInTheDocument();
+    cleanup();
+    vi.spyOn(api, 'setup').mockResolvedValue(wire());
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.heading)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: FIRST_RUN_TEXT.pageTitle })).toBeInTheDocument();
+    cleanup();
+    vi.spyOn(api, 'setup').mockResolvedValue({ absent: true });
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.unavailable)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: FIRST_RUN_TEXT.pageTitle })).toBeInTheDocument();
+  });
   it('says the server cannot answer when the read is absent or fails', async () => {
     vi.spyOn(api, 'setup').mockResolvedValue({ absent: true });
     mount(<SetupRoute />);

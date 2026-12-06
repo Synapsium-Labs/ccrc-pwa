@@ -5,6 +5,7 @@ import type { FirstRunStep, FirstRunWire } from '../../../shared/firstRun';
 export const FIRST_RUN_TEXT = {
   heading: 'Overlord is installed.',
   setupTitle: 'Set up',
+  pageTitle: 'Set up this box',
   claudeTitle: 'Sign in to Claude',
   projectTitle: 'Add a project',
   sessionTitle: 'Start your first session',
