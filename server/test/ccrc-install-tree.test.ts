@@ -733,10 +733,20 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     const r = runInstall(home);
     expect(r.code, r.stderr).toBe(0);
     expect(existsSync(dotCcrc(home, 'sized.env')), 'an update of a never-sized box wrote sized.env').toBe(false);
-    expect(r.stdout).toMatch(/^install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits$/m);
-    // No printed line names a verb that does not work yet.
-    expect(r.stdout + r.stderr).not.toContain('sizing apply');
+    // Wave 3 (review 5152 F1): the line names the verb that shows the derived values and the one that adopts them, both of
+    // which exist now (`ccd/ccrc-sizing`), and never a re-run, which would not size this box.
+    expect(r.stdout).toMatch(/^install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits \('(ccrc|overlord) sizing' shows what sizing would set, and '(ccrc|overlord) sizing apply' adopts it\)$/m);
     expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
+  });
+
+  // Review 5152 M12: a server box reads none of the sized settings (`BOX_SETTINGS_TABLE` marks every sized key fleet and
+  // both), so even its first install writes no sized.env.
+  itInstalls(1)('a fresh server-role install writes no sized.env, and says why', () => {
+    const home = freshBox('ccrc-install-sizing-server-');
+    const r = runInstall(home, ['install', '--role', 'server']);
+    expect(r.code, r.stderr).toBe(0);
+    expect(existsSync(dotCcrc(home, 'sized.env')), 'a server box was sized').toBe(false);
+    expect(r.stdout).toMatch(/^install: sizing: not sized — a server box reads none of the sized settings$/m);
   });
 
   // One case per sign of `INST_FRESH`'s three: the box carries only that one, and a sign dropped from the decision reads
@@ -752,15 +762,20 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
   });
 
-  itInstalls(1)('a box with only the tree (`~/ccrc`) gains no sized.env', () => {
+  // Review 5152 F3's second case: a first install from a checkout cloned to `~/ccrc` itself is never fresh, so its line
+  // must name the verb that sizes the box, not an install re-run that never would.
+  itInstalls(1)('a box with only the tree (`~/ccrc`, here a git clone) gains no sized.env, and is told how to adopt it', () => {
     const home = freshBox('ccrc-install-sizing-tree-only-');
     mkdirSync(join(home, 'ccrc'));
+    writeFileSync(join(home, 'ccrc', 'README.md'), 'a checkout\n');
+    gitInit(join(home, 'ccrc'));
+    expect(existsSync(join(home, 'ccrc', '.git'))).toBe(true);
     expect(existsSync(dotCcrc(home, 'installed'))).toBe(false);
     expect(existsSync(dotCcrc(home, 'build.json'))).toBe(false);
     const r = runInstall(home);
     expect(r.code, r.stderr).toBe(0);
     expect(existsSync(dotCcrc(home, 'sized.env')), 'a box with a tree was read as fresh').toBe(false);
-    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+    expect(r.stdout).toMatch(/^install: sizing: not sized — .*'(ccrc|overlord) sizing apply' adopts it\)$/m);
   });
 
   itInstalls(2)('a deploy.sh-style box (the stamp and the tree, no `installed`) gains no sized.env', () => {
@@ -799,11 +814,12 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     const r = runInstall(home);
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
-    // The line names the op's exit code (3 says the machine could not be measured).
-    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(exit (\d+(: .+)?)\)/m);
-    expect(r.stderr).toMatch(/^install: sizing: could not write .* — this box keeps the limits it had$/m);
+    // Review 5167 A4: exactly the op's write failure, exit 1, after its own line, so this case cannot pass on a machine the
+    // op could not measure (exit 3, where no temp file is ever made and the no-temp-file check below would prove nothing).
+    expect(r.stderr).toMatch(/^sizing-op: could not write .*sized\.env: /m);
+    // Review 5152 F3: the remedy is the verb, because a re-run install no longer sees a first install.
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*sized\.env \(exit 1\) — this box keeps the limits it had; once the cause is fixed, run '(ccrc|overlord) sizing apply'$/m);
     expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
-    expect(r.stdout + r.stderr).not.toContain('sizing apply');
     expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
     // The op created its temp file before the rename failed, and removed it: nothing is left beside the target.
     expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);
@@ -830,9 +846,8 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     const r = runInstall(home, ['install'], { CCRC_NODE: stub });
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
-    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(the op exited 0 and wrote nothing\) — this box keeps the limits it had$/m);
+    expect(r.stderr).toMatch(/^install: sizing: could not write .*\(the op exited 0 and wrote nothing\) — this box keeps the limits it had; once the cause is fixed, run '(ccrc|overlord) sizing apply'$/m);
     expect(r.stdout).not.toMatch(/install: sizing: (written|rewritten)/);
-    expect(r.stdout + r.stderr).not.toContain('sizing apply');
     expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
   });
 
@@ -846,10 +861,13 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(src).toMatch(/^BOX_INSTALLED_FILE="\$HOME\/\.ccrc\/installed"$/m);
     expect(src).toMatch(/^BOX_STAMP_FILE="\$HOME\/\.ccrc\/build\.json"$/m);
     expect(src).toMatch(/^BOX_TREE_DIR="\$HOME\/ccrc"$/m);
-    // The Node call is spelled once, exactly (a later wave's census matches it).
-    const fn = /_inst_sizing\(\) \{([\s\S]*?)\n\}/.exec(src);
-    expect(fn, 'ccd/ccrc has no _inst_sizing').toBeTruthy();
-    expect(fn![1]).toContain('"${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs"');
+    // The Node call is spelled once, exactly (a later wave's census matches it), in the one writer `_inst_sizing` and
+    // `sizing apply` share (wave 3), and nowhere else in ccd/ccrc.
+    const fn = /_sizing_write\(\) \{([\s\S]*?)\n\}/.exec(src);
+    expect(fn, 'ccd/ccrc has no _sizing_write').toBeTruthy();
+    expect(fn![1]).toContain('"${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write');
+    expect(src.split('deploy/sizing-op.mjs" write').length - 1).toBe(1);
+    expect(/_inst_sizing\(\) \{([\s\S]*?)\n\}/.exec(src)![1]).toContain('_sizing_write');
   });
 });
 

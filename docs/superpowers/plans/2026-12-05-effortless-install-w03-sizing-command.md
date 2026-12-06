@@ -60,3 +60,14 @@ collision.
 - [ ] **Step 4: Run** `ccrc-sizing`, `approvalguard*`, `account-deny`, `install-session-hooks`, and every suite that reads
   `CLAUDE.md` (find them with `grep -l CLAUDE.md server/test/*.ts`). Commit. The pull request body names `ccd/ccrc` and
   `ccd/install-session-hooks.sh` as Go core collisions, and `ccd/ccrc` as a Windows port collision.
+
+## Deviations found
+
+- **D-9467** (`sizing-verb-own-file`) — the Files list puts `cmd_sizing` in `ccd/ccrc`; the verb lives in its own file,
+  `ccd/ccrc-sizing`, with one dispatch line in `ccd/ccrc`, as wave 9 placed `ccrc setup` in `ccd/ccrc-setup`. `ccd/ccrc` is
+  growth-listed at 40 code lines a change, and the verb with this wave's carried fixes to `_inst_sizing`, `_ccrc_knob` and
+  `_slice_limit_ok` does not fit. The file sources `ccd/ccrc` and `ccd/ccrc-doctor-checks` for its helpers. So the classifier
+  gains a second row, for a direct run of the script with `apply` (wave 9's D-9454 shape), and the install fixture tree lists
+  the new file. The session hook's own deny arm (`ccd/session-hook.sh`, held by another programme's worker) has no row for
+  either form: `apply` refuses inside a session (`CLAUDECODE`) by itself, and the child deny file names the verb. The task
+  note `docs/superpowers/programs/effortless-install/sizing-2.md` records the rest.

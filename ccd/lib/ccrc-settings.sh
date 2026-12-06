@@ -284,7 +284,7 @@ _box_unit_env_shell() {   # <KEY>
 
 _ccrc_knob() {   # <KEY> <default> [file]
   local key="$1" f="$BOX_ENV_FILE" g=0 why=""
-  KNOB=""; KNOB_FROM=""; KNOB_WHY=""
+  KNOB=""; KNOB_FROM=""; KNOB_WHY=""; KNOB_REFUSER=""
   case " ${CCRC_SETTINGS[*]} " in *" $key "*) ;; *) KNOB_WHY="$key is not one of ccrc's settings (CCRC_SETTINGS), so it is never read from a file"; return 1 ;; esac
   [ "${3:-}" = file ] || [ "${KNOB_FILE_ONLY:-}" = 1 ] || KNOB="${!key:-}"
   if [ -n "$KNOB" ]; then KNOB_FROM=environment
@@ -295,7 +295,9 @@ _ccrc_knob() {   # <KEY> <default> [file]
     # setting receives (review 839; the deadline's `min` and `max` name it as the file instead, D-6602). Never the empty
     # spelling, `CCRC_EXPOSURE_FILE=`: the model's own refusal of an undecidable ccrc.env compares its source with that path.
     if [ "$g" = 1 ] || { [ "$g" = 4 ] && [ "${CCD_OS:-linux}" = darwin ] && [ "$key" = CCRC_BACKUP_DATA_KEEP ]; }; then CCRC_EXPOSURE_FILE="$f/." _box_unit_env "$key" 2>/dev/null; case $? in 0) KNOB="$BUE_VAL"; if [ -n "$KNOB" ]; then KNOB_FROM=file; elif [ "$BUE_NAMED" = 1 ]; then KNOB_FROM=empty; fi ;; *) why="${BUE_WHY:-$f could not be scanned}" ;; esac; fi
-    [ -z "$why" ] || { KNOB=""; KNOB_WHY="$key cannot be measured: ${why/#"$HOME"/\~}"; return 1; }
+    # KNOB_REFUSER: the file a refusal names (review 5152 M6), which doctor's sized-file checks read in place of the sentence.
+    # shellcheck disable=SC2034
+    [ -z "$why" ] || { KNOB=""; KNOB_REFUSER="$f"; KNOB_WHY="$key cannot be measured: ${why/#"$HOME"/\~}"; return 1; }
   fi
   # D-8166: a fleet-host test box key the file does not name reads the overlay, by this same function with the overlay as the file
   # (so its scan and model are ccrc.env's, and a sentence it cannot decide names the overlay). Never from the overlay's own call.
@@ -308,7 +310,8 @@ _ccrc_knob() {   # <KEY> <default> [file]
   # never writes one, and `empty` would read as ccrc.env's). Never from the sized file's own call.
   if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_SIZED_FILE" ] && [[ " ${SIZED_KEYS[*]} " == *" $key "* ]]; then
     BOX_ENV_FILE="$CCRC_SIZED_FILE" _ccrc_knob "$key" "$2" file; g=$?
-    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
+    # shellcheck disable=SC2034   # KNOB_REFUSER, as above
+    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_REFUSER="$CCRC_SIZED_FILE"; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
     return "$g"
   fi
   [ -n "$KNOB" ] || { KNOB="$2"; KNOB_FROM="${KNOB_FROM:-default}"; }
@@ -412,5 +415,8 @@ _slice_limit_ok() {   # <MemoryMax|MemorySwapMax> <value>
   esac
   [[ "$2" =~ ^([1-9][0-9]{0,15})([KMGTPE]?)$ ]] || return 1
   case "${BASH_REMATCH[2]}" in '') sh=0 ;; K) sh=10 ;; M) sh=20 ;; G) sh=30 ;; T) sh=40 ;; P) sh=50 ;; *) sh=60 ;; esac
-  [ "$sh" -ge "$floor" ] || [ "${BASH_REMATCH[1]}" -ge "$((1 << (floor - sh)))" ]
+  [ "$sh" -ge "$floor" ] || [ "${BASH_REMATCH[1]}" -ge "$((1 << (floor - sh)))" ] || return 1
+  # THE CEILING (review 5152 M11): the byte count must stay below 2^63, which systemd's 64-bit field holds; a size past it
+  # (`9999999999999999G`) failed the scope sweep's whole set-property on every tick. n < 2^(63 - shift), so no product.
+  [ "$sh" -eq 0 ] || [ "${BASH_REMATCH[1]}" -lt "$((1 << (63 - sh)))" ]
 }

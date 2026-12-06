@@ -1144,7 +1144,8 @@ _check_services() {
 # ── scopes ────────────────────────────────────────────────────────────────
 # IS A PANE SCOPE CURRENTLY STRANGLING ITS OWN SESSION?
 #
-# `ccd-cap-scopes` caps every tmux pane scope at MemoryHigh=8G/MemoryMax=12G,
+# `ccd-cap-scopes` caps every tmux pane scope at its pane-scope settings (MemoryHigh=8G/MemoryMax=12G
+# by default; the environment, then ccrc.env, then sized.env, then the default, as every setting reads),
 # and it is right to: an uncapped scope once hit 24G and stalled the fleet for
 # 25 minutes (that script's own header). But `MemoryHigh` THROTTLES rather than
 # kills, so a scope living between high and max is put into reclaim and left
@@ -11714,8 +11715,9 @@ _check_box-settings() {
     BUE_FIX=""; BEW_CAUSE=""
     if ! _ccrc_knob "$k" "" file; then
       # The sized layer (`~/.ccrc/sized.env`, effortless install wave 2) is ccrc-owned, and the `sizing` check owns it: a refusal
-      # that names it is no fault of ccrc.env, so it is neither a WARN here nor a ccrc.env remedy.
-      case "$KNOB_WHY" in *"sized.env"*) continue ;; esac
+      # that it made (the reader's KNOB_REFUSER, never a match on its sentence: review 5152 M6) is no fault of ccrc.env, so it
+      # is neither a WARN here nor a ccrc.env remedy.
+      [ "${KNOB_REFUSER:-}" != "$CCRC_SIZED_FILE" ] || continue
       why+="${why:+; }$KNOB_WHY"
       if [ -n "$BUE_FIX" ] && { [ "${CCD_OS:-linux}" = darwin ] || [ -n "$BEW_CAUSE" ]; }; then
         case "$fix" in *"$BUE_FIX"*) ;; *) fix+="${fix:+; }$BUE_FIX" ;; esac
@@ -13096,10 +13098,10 @@ _check_second-names() {
 # each key by its literal name, in `SIZED_KEYS`' order, with the built-in default its reader passes to `_ccrc_knob` (the
 # doctor test holds the two equal). Four verdicts: `sized (<n> values from sized.env)` when the file exists and every key reads (n counts the keys
 # the file supplies, the ones a ccrc.env pin does not beat); WARN `sized.env unreadable` when the file exists and a key
-# refuses (the remedy is to move the file aside, which returns the box to the built-in limits); on a box with no sized.env,
-# PASS `not sized: this box uses the built-in limits; <n> values would differ if it were sized` or `not sized: this box
-# uses the built-in limits, and sizing would not differ from them`, from the decider's own derive text. Until wave 3 adds
-# `sizing apply`, no printed line names it (fix round 1, call 3754); wave 3 restores the plan's words. When the derive
+# refuses (the remedy is `sizing apply`, which writes the file afresh; review 5167 A3 says why moving it aside is not); on
+# a box with no sized.env, PASS `not sized: <n> values would change; run <ccrc> sizing apply` or `not sized, nothing would
+# change`, from the decider's own derive text: the plan's words, which wave 3 restored once its verb existed (review 5152
+# F1). A box that records CCRC_ROLE=server SKIPs: it reads none of the sized settings (review 5152 M12). When the derive
 # cannot run, PASS `not sized; what sizing would change could not be measured: <why>` (controller ruling R3: a box that was
 # never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: sizing
 # writes sized.env, which ccrc.env beats. A refusal that does not name sized.env is the `box-settings` check's, so it SKIPs
@@ -13108,8 +13110,8 @@ _check_second-names() {
 # cgroups there). The derive text is read line by line (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
 # These functions sit just before the model-advance checks, whose functions are pinned as the last five in this file.
 # <KEY> <default> <_ccrc_knob's rc> -> records one key's reading in DRS_KEYS, DRS_DEFS, DRS_VALS and DRS_FROMS (`refused` for a
-# key the reader refused, with DRS_BAD_SIZED set when the refusal names sized.env and DRS_BAD_OTHER holding the first other
-# one); nothing on macOS for the five memory keys.
+# key the reader refused, with DRS_BAD_SIZED set when the reader's KNOB_REFUSER is the sized file, never by matching its
+# sentence (review 5152 M6), and DRS_BAD_OTHER holding the first other one); nothing on macOS for the five memory keys.
 _dr_sizing_got() {
   local k="$1" def="$2" rc="$3"
   case "${CCD_OS:-linux}:$k" in darwin:CCRC_SESSION_SLICE_*|darwin:CCRC_PANE_SCOPE_*) return 0 ;; esac   # no cgroups on macOS
@@ -13117,7 +13119,7 @@ _dr_sizing_got() {
   if [ "$rc" -eq 0 ]; then DRS_VALS+=("$KNOB"); DRS_FROMS+=("$KNOB_FROM")
   else
     DRS_VALS+=(""); DRS_FROMS+=(refused)
-    case "$KNOB_WHY" in *"sized.env"*) DRS_BAD_SIZED=1 ;; *) [ -n "$DRS_BAD_OTHER" ] || DRS_BAD_OTHER="$KNOB_WHY" ;; esac
+    if [ "${KNOB_REFUSER:-}" = "$CCRC_SIZED_FILE" ]; then DRS_BAD_SIZED=1; else [ -n "$DRS_BAD_OTHER" ] || DRS_BAD_OTHER="$KNOB_WHY"; fi
   fi
   return 0
 }
@@ -13151,6 +13153,8 @@ _check_sizing() {
   local file="$CCRC_SIZED_FILE" k i n
   local have=0 bad_sized=0 bad_other="" nsized=0 nchange=0 text="" derive="" drc=0 why="" rc=0
   local -a keys=() vals=() froms=()
+  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && [ "$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)" = server ] \
+    && { _dr_skip sizing "this box records CCRC_ROLE=server, which reads none of the sized settings"; return 3; }
   if [ -e "$file" ] || [ -L "$file" ]; then have=1; fi
   _dr_sizing_reads
   keys=("${DRS_KEYS[@]}"); vals=("${DRS_VALS[@]}"); froms=("${DRS_FROMS[@]}")
@@ -13163,7 +13167,7 @@ _check_sizing() {
   for ((i = 0; i < n; i++)); do [ "${froms[$i]}" = sized ] && nsized=$((nsized + 1)); done
 
   if [ "$bad_sized" -eq 1 ]; then
-    _dr_warn sizing "sized.env unreadable" "move $(_upd_redact "${file/#"$HOME"/\~}") aside; the box then uses the built-in limits for the settings it sized; until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
+    _dr_warn sizing "sized.env unreadable" "run $DR_CCRC sizing apply, which writes $(_upd_redact "${file/#"$HOME"/\~}") afresh from this machine and re-renders the units that read it (anything there that is not a regular file must be moved aside first). Moving the file aside alone is not the fix: the session slice's drop-in and the graph sweep's unit keep their installed values until the next install, and a box with no sized.env reads as never sized, so no update sizes it again. Until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
   elif [ "$have" -eq 1 ]; then
     _dr_pass sizing "sized ($nsized values from sized.env)"; rc=$?
   else
@@ -13184,8 +13188,8 @@ _check_sizing() {
         # Only a key nothing pins moves: ccrc.env (and the environment) beat sized.env, so `sizing apply` leaves them be.
         [ "${froms[$i]}" = default ] && [ "$DRS_VAL" != "${vals[$i]}" ] && nchange=$((nchange + 1))
       done
-      if [ "$nchange" -gt 0 ]; then _dr_pass sizing "not sized: this box uses the built-in limits; $nchange values would differ if it were sized"; rc=$?
-      else _dr_pass sizing "not sized: this box uses the built-in limits, and sizing would not differ from them"; rc=$?; fi
+      if [ "$nchange" -gt 0 ]; then _dr_pass sizing "not sized: $nchange values would change; run $DR_CCRC sizing apply"; rc=$?
+      else _dr_pass sizing "not sized, nothing would change"; rc=$?; fi
     fi
   fi
 

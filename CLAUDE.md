@@ -223,6 +223,12 @@ real values: `deploy/reference-fleet.md` (gitignored).
   terminal. It refuses inside a Claude Code session (`CLAUDECODE` set), without a terminal and inside a `cc-*` pane
   (`_ccrc_operator_only`, `ccd/ccrc`): **speed bumps, not walls** (`env -u CLAUDECODE` defeats the first). Never run
   it from a session, and never against the live host from a test.
+- **Adopting the machine's sizing with `ccrc sizing apply` or `overlord sizing apply` is the OPERATOR's, never a
+  session's** (effortless install wave 3, spec 2026-12-05 §2.6): it writes `~/.ccrc/sized.env` from the machine,
+  re-renders the session slice's drop-in and the graph unit, and reloads systemd, so the box's memory limits move. It
+  refuses inside a Claude Code session, without a terminal and inside a `cc-*` pane (`_ccrc_operator_only`): speed
+  bumps, not walls. The classifier's forbidden row, the child deny file and its bash twin name it under both names.
+  Bare `ccrc sizing`, which only reads, stays open to every session.
 
 ## Build / test / deploy
 **No root `package.json`, no root runner.** FIVE packages, each `"type":"module"`, run cd'd in:
