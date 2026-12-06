@@ -1,0 +1,17 @@
+#!/bin/sh
+# ccrc-node: the one Node a unit's ExecStart names. Runs the private Node the tree's .node file names when that Node is
+# on disk, and `env node` otherwise. It never changes PATH and never reads CCRC_NODE (the resolver in
+# lib/private-node.sh owns that rule for shell callers).
+v=
+if [ -r "$HOME/ccrc/.node" ]; then
+  IFS= read -r v < "$HOME/ccrc/.node" || true
+fi
+case "$v" in
+  '' | *[!0-9.]* | .* | *.) ;;
+  *)
+    if [ -x "$HOME/.ccrc/node/$v/bin/node" ]; then
+      exec "$HOME/.ccrc/node/$v/bin/node" "$@"
+    fi
+    ;;
+esac
+exec /usr/bin/env node "$@"
