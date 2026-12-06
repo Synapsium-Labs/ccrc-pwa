@@ -5441,6 +5441,29 @@ export const MIGRATIONS: readonly string[] = [
   `
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
   `,
+
+  // ── 164: user_version 163 -> 164 ──────────────────────────────────────────
+  // The stale arm's activity read, `CoordStore.childStaleActivity`, run per held child on every reclaim pass (#4434):
+  // measured on a live file of 53k mails and 53k deliveries, its `mail_deliveries WHERE toId = ?` SCANNED the table
+  // (115 ms a child), and its `mail WHERE fromId = ? OR toId = ?` walked all of `mail_by_at` for a child with no mail.
+  // Four PARTIAL indexes, one per MAX the read now takes, each `WHERE <column> > 0`, a term only that read states, so no
+  // other statement can plan on them. Not plain `toId`/`fromId` indexes: entry 15's measurement stands (an index led by
+  // `toId` takes over the outstanding-delivery reads from `mail_deliveries_due`, about 0.01 ms to 14 ms), and a plain
+  // `mail(fromId, at)` re-planned 19 of 78 mail statements the suites prepare, `runId = ? AND fromId = ?` among them,
+  // onto it. Not `IS NOT NULL`: `mail.at` is NOT NULL, so the planner drops that term and never matches the index; and
+  // every range on `deliveredAt` implies it. `stall-store.test.ts` pins the outstanding reads on `mail_deliveries_due`;
+  // `child-reclaim-stale.test.ts` pins these four plans. Write cost: one b-tree insert per mail row into each mail index,
+  // and one into a delivery index when that row is first stamped delivered or acked. `IF NOT EXISTS`, entry 15's reason.
+  // NEW INDEXES only: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, and its
+  // statements plan as before. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts; RE-MEASURE (it must print 163 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE INDEX IF NOT EXISTS mail_activity_from ON mail(fromId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_activity_to ON mail(toId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_delivered ON mail_deliveries(toId, deliveredAt) WHERE deliveredAt > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_acked ON mail_deliveries(toId, ackedAt) WHERE ackedAt > 0;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

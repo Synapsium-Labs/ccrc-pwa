@@ -150,7 +150,8 @@ describe('the store: three states per group, default shadow', () => {
     // with face_settings, dropped below), the start consent's two tables (155), the start lane's counts (156), the name
     // pool's two tables (157), the ask list's four class columns with the ask-class row (158), the adaptive cap's
     // table (159), the item's effect (160), the start lane's failed item (161) and page memory's two tables (162, Docs
-    // interactive pages M1; the index goes with them, dropped first) and the research seed (163).
+    // interactive pages M1; the index goes with them, dropped first) and the research seed (163). 164's four activity
+    // indexes (#4434) stay: its `IF NOT EXISTS` replays over them.
     fresh.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     fresh.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     fresh.exec('DROP TABLE adaptive_cap_state;');

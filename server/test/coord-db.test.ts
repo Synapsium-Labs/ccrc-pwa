@@ -92,7 +92,10 @@ describe('openCoordDb', () => {
     // D-5914 adds the third, `mail_deliveries_by_revived`: a PARTIAL index holding heirs only, which serves
     // `HAS_HEIR_SQL`'s `EXISTS` lookup (pinned by EXPLAIN in its own describe below) and costs a write to rows that
     // are heirs, never to the ordinary queue.
-    expect(indexNames).toEqual(['mail_deliveries_by_mail', 'mail_deliveries_by_revived', 'mail_deliveries_due']);
+    // #4434 adds two more PARTIAL ones, `WHERE deliveredAt > 0` and `WHERE ackedAt > 0`, which only the stale arm's
+    // activity read states (its plans pinned in `child-reclaim-stale.test.ts`); a row enters each once, when first stamped.
+    expect(indexNames).toEqual(['mail_deliveries_activity_acked', 'mail_deliveries_activity_delivered',
+      'mail_deliveries_by_mail', 'mail_deliveries_by_revived', 'mail_deliveries_due']);
     db.close();
   });
 
@@ -822,9 +825,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[159] (operator_items.effect, delegated rulings PR 2),
     // and MIGRATIONS[160] (overlord_autostart.failedItemId, the start lane's one failed item, auto-start PR 3),
     // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
-    // and MIGRATIONS[162] (the overlord-research row, seeded shadow, W2r PR 3).
-    expect(COORD_SCHEMA_VERSION).toBe(163);
-    expect(MIGRATIONS.length).toBe(163);
+    // and MIGRATIONS[162] (the overlord-research row, seeded shadow, W2r PR 3),
+    // and MIGRATIONS[163] (the stale arm's four partial activity indexes on mail and mail_deliveries, #4434).
+    expect(COORD_SCHEMA_VERSION).toBe(164);
+    expect(MIGRATIONS.length).toBe(164);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1029,8 +1033,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[159] (the item's effect, delegated rulings PR 2),
     // and MIGRATIONS[160] (the start lane's failed item, auto-start PR 3),
     // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
-    // and MIGRATIONS[162] (the research seed, W2r PR 3); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(163);
+    // and MIGRATIONS[162] (the research seed, W2r PR 3),
+    // and MIGRATIONS[163] (the stale arm's activity indexes, #4434); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(164);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -3456,6 +3461,48 @@ describe('coord.db: the overlord-research lane-arm row (Overlord W2r PR 3; spec 
     const db = openCoordDb(p);
     expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
     expect(db.prepare("SELECT choice, updatedAt FROM lane_arm_settings WHERE lane = 'overlord-research'").get()).toEqual({ choice: 'live', updatedAt: 9 });
+    db.close();
+  });
+});
+
+describe('coord.db: the stale arm\'s activity indexes (#4434)', () => {
+  const SLOT = MIGRATIONS.findIndex((m) => m.includes('mail_deliveries_activity_acked')) + 1;
+  const NAMES = ['mail_activity_from', 'mail_activity_to', 'mail_deliveries_activity_acked', 'mail_deliveries_activity_delivered'];
+  const indexes = (db: DatabaseSync): string[] =>
+    (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${NAMES.map(() => '?').join(', ')}) ORDER BY name`)
+      .all(...NAMES) as { name: string }[]).map((r) => r.name);
+
+  it('FOUR PARTIAL INDEXES at 164, nothing else', () => {
+    expect(SLOT).toBe(164);
+    const stmts = MIGRATIONS[SLOT - 1]!.split(';').map((x) => x.trim()).filter((x) => x !== '');
+    expect(stmts).toHaveLength(4);
+    for (const q of stmts) expect(q).toMatch(/^CREATE INDEX IF NOT EXISTS \w+ ON mail(_deliveries)?\((toId|fromId), \w+\)/);
+    for (const q of stmts) expect(q).toMatch(/ WHERE \w+ > 0$/);
+  });
+
+  it('a fresh file holds all four', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    expect(indexes(db)).toEqual(NAMES);
+    db.close();
+  });
+
+  it('reaches a database ALREADY at the version before it, holding mail: the four land and every row is as it was', () => {
+    const p = dbPathIn(mkTmp('ccrc-coord-'));
+    mkdirSync(path.dirname(p), { recursive: true });
+    const raw = new DatabaseSync(p);
+    tx(raw, () => {
+      for (let v = 0; v < SLOT - 1; v++) raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${SLOT - 1}`);
+      raw.exec("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body, artifacts) VALUES (5, 'demo-a', 'u', 'coordinator', NULL, 'status', 's', 'b', '[]')");
+      raw.exec("INSERT INTO mail_deliveries (mailId, toId, state, envelope, deliveredAt, ackedAt) VALUES (1, 'demo-b', 'acked', 'e', 6, 7)");
+    });
+    expect(indexes(raw)).toEqual([]);
+    raw.close();
+    const db = openCoordDb(p);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    expect(indexes(db)).toEqual(NAMES);
+    expect(db.prepare('SELECT at, fromId, toId FROM mail').all()).toEqual([{ at: 5, fromId: 'demo-a', toId: 'coordinator' }]);
+    expect(db.prepare('SELECT toId, deliveredAt, ackedAt FROM mail_deliveries').all()).toEqual([{ toId: 'demo-b', deliveredAt: 6, ackedAt: 7 }]);
     db.close();
   });
 });
