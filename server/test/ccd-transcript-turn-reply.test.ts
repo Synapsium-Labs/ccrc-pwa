@@ -634,8 +634,9 @@ for (const jq of jqBinaries()) {
 
 // COLLABORATION G (design 2026-12-01 §2.2 and §6.1; plan 2026-12-04 Task 5): `turn_end_report`, the session hook's read at a child's
 // main-thread Stop, over the same window `turn_reply` reads, in the hook's own shape (`tail -c` into `jq -Rsr`). It answers two lines:
-// `<entryUuid|-> <tools|-> <plumb|->`, then the `turn-end` body. Three words, never folded; the counts by the §6.1 grammar, every
-// form §8.1 X2 leaves open counted as work (Q3); the turn bounded by the arm's own key first (Q1: the X5 constraint).
+// `<entryUuid|-> <tools|-> <plumb|->`, then the `turn-end` body. Three words, never folded; the counts by the §6.1 grammar, whose
+// forms §8.1 X2 left open (Q3 counted them as work) X2 has since settled as the plumbing grammar's table
+// (`server/test/fixtures/plumbing-grammar/cases.json`); the turn bounded by the arm's own key first (Q1: the X5 constraint).
 const TE_PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)';
 const bash = (command: string): Rec => ({ type: 'tool_use', id: `tu${seq++}`, name: 'Bash', input: { command } });
 type TurnEnd = { head: string; body: Rec };

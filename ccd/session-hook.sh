@@ -3500,7 +3500,7 @@ _hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut,
   [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
   [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
   TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
-  # shellcheck disable=SC2034  # tet_word is a seam for the produced clock (#4355 reads it); nothing in this file does
+  # tet_word is read by `_hook_turn_mark`, which hands it to the marker program as `$tword` (the produced clock's `producedAt`)
   k=${out#*\"word\":\"} tet_word=${k%%\"*}
   return 0
 }
@@ -3897,20 +3897,25 @@ fi
 # (`TOOL_NAME_MAX`, 128), so the line stays inside the reader's 4096 bytes; `loop-reset` drops it when `$ltool` is its tool, else
 # writes nothing. `tools` and `plumb` (G, §6.1): a child's done line only, and only when measured (absent, never 0).
 # `producedAt` (Collaboration 6.1 A, X6): a CHILD's line only (`$child`), by four steps: SET to `$at` on a done with no `tools` or
-# `tools > 0` and on a failed, except a done with no `tools` whose turn-end read answered `nothing` (`$tword`, the turn-end
-# wave's `tet_word`: a repeated or early Stop with nothing after the key), which carries; CARRY the previous `v:1` line's own value (a time or `none`) for ANY session id, on every other kind,
-# `clear` too; STATE `none` when there is no previous line at all; else ABSENT (an unreadable or older-hook line is never written over).
+# `tools > 0`, on a failed, and on a `working` written over a SAME-session `working` line (an interrupted turn: an interrupt
+# fires no Stop, so that turn never set the field, and the next turn's start is the earliest time the hook can measure after
+# it, which keeps the produced start from moving BACKWARD; only a prompt submit writes such a line, a tool event leaves a
+# working line alone), except a done with no `tools` whose turn-end read answered `nothing` (`$tword`, the turn-end read's
+# `tet_word`: a repeated or early Stop with nothing after the key), which carries; CARRY the previous `v:1` line's own value (a
+# time or `none`) for ANY session id, on every other kind, `clear` too; STATE `none` when the marker file is ABSENT (`$mabs`, one
+# builtin test in `_hook_turn_mark`: a file that exists but is unreadable or empty is no measurement of "no work yet"); else
+# ABSENT (an unreadable or older-hook line is never written over).
 # It sits before the counts, so the done line's last three keys stay `tools`, `plumb`, `toolsCut`.
 TURN_MARK_PROGRAM='
 def csv: split(",") | map(select(length > 0));
 def fitk: reduce .[] as $k (""; if (length + (if length > 0 then 1 else 0 end) + ($k|length)) <= 200 then (if length > 0 then . + "," + $k else $k end) else . end);
 def fiti: .[0:8] | join(",");
-($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb | ($ARGS.named.cut // "") as $cut | ($ARGS.named.child // "") as $child | ($ARGS.named.tword // "") as $tword
+($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb | ($ARGS.named.cut // "") as $cut | ($ARGS.named.child // "") as $child | ($ARGS.named.tword // "") as $tword | ($ARGS.named.mabs // "") as $mabs
 | ($prev | try fromjson catch null) as $raw
 | (if ($raw | type) == "object" and $raw.v == 1 then $raw else null end) as $p
 | ($p != null and $p.sessionId == $sid) as $same
 | (if $p != null and ($p.producedAt == "none" or ($p.producedAt | type) == "number") then $p.producedAt else null end) as $pa
-| (if $child != "1" then {} elif $pa != null then {producedAt: $pa} elif $prev == "" then {producedAt: "none"} else {} end) as $pf
+| (if $child != "1" then {} elif $pa != null then {producedAt: $pa} elif $prev == "" and $mabs == "1" then {producedAt: "none"} else {} end) as $pf
 | ({v: 1, sessionId: $sid, state: "done", event: $ev, at: $at,
    turnAt: (if $same then $p.turnAt else null end),
    stopAt: (if $same then $p.stopAt else null end),
@@ -3927,6 +3932,7 @@ def fiti: .[0:8] | join(",");
    + (if $same and ($p.loop | type) == "object" then {loop: $p.loop} else {} end)
    + $pf) as $b
 | if $kind == "working" then $b + {state: "working", turnAt: $at, lostBg: 0, lostKinds: "", lostIds: ""}
+    + (if $child == "1" and $same and $p.state == "working" then {producedAt: $at} else {} end)
   elif $kind == "done" then $b + {stopAt: $at, bg: $bg, bgKinds: ($bgk | csv | unique | fitk), bgIds: ($bgi | csv | fiti), crons: $crons, failAts: []}
     + (if $child == "1" and (($tools == "" and $tword != "nothing") or ($tools != "" and ($tools | tonumber) > 0)) then {producedAt: $at} else {} end)
     + (if $tools == "" then {} else {tools: ($tools | tonumber), plumb: ($plumb | tonumber)} + (if $cut == "1" then {toolsCut: true} else {} end) end)
@@ -3942,15 +3948,16 @@ def fiti: .[0:8] | join(",");
   elif $kind == "clear" then {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at, turnAt: null, stopAt: null, bg: -1, bgKinds: "", bgIds: "", err: null, restartAt: null, lostBg: 0, lostKinds: "", lostIds: "", crons: -1, failAts: []} + $pf
   else empty end'
 _hook_turn_mark() {   # <kind: working|done|failed|restart|clear|loop|loop-reset> -> 0 written (the line in tmout); 1 not written (never fatal)
-  local kind="$1" mf="$REG/$id.turn.json" prev="" out child=""
+  local kind="$1" mf="$REG/$id.turn.json" prev="" out child="" mabs=""
   [[ -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] && child=1   # `producedAt` is a child's field only (X6); the done path's own test, one builtin, no fork
+  [[ ! -e "$mf" && ! -L "$mf" ]] && mabs=1   # `none` is written only over an ABSENT marker file, never over one that exists and read empty (F15)
   [[ "$bg" =~ ^-?[0-9]+$ ]] || bg=-1
   [[ "$crons" =~ ^-?[0-9]+$ ]] || crons=-1
   [[ "${tet_tools:-}" =~ ^[0-9]{1,9}$ && "${tet_plumb:-}" =~ ^[0-9]{1,9}$ ]] || tet_tools="" tet_plumb="" tet_cut=""
   { IFS= read -r prev < "$mf"; } 2>/dev/null   # braces: a missing file's redirection error stays silent (D-1691)
   out=$(jq -cn --arg prev "$prev" --arg kind "$kind" --arg sid "$msid" --arg ev "$event" --argjson at "$hts" \
     --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" \
-    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" --arg cut "${tet_cut:-}" --arg child "$child" --arg tword "${tet_word:-}" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
+    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" --arg cut "${tet_cut:-}" --arg child "$child" --arg tword "${tet_word:-}" --arg mabs "$mabs" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
   [[ -n "$out" ]] || return 1
   tmout=$out
   _hook_write_atomic "$mf" "turn-$hts" "$out"

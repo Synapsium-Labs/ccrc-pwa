@@ -210,6 +210,85 @@ describe('X6: a child\'s turn marker states producedAt', () => {
     expect(marker()['producedAt']).toBe('none');
   });
 
+  // F3 (review 5125): an interrupt fires no Stop, so the interrupted turn never sets producedAt, and the server sees it only
+  // while the marker still shows the old `working` line. The next turn's `working` line replaces that one: carrying the OLD
+  // value would move the produced start BACKWARD. A `working` over a same-session `working` (only a prompt submit can write
+  // one: a tool event leaves a working line alone) therefore sets producedAt to its own turn start.
+  describe('an interrupted turn: a working line over a same-session working line', () => {
+    it('sets producedAt to the new turn\'s start, so the produced start only moves forward', () => {
+      child();
+      seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800, stopAt: 700, producedAt: SEEDED });
+      run(prompt());
+      const m = marker();
+      expect(m).toMatchObject({ state: 'working' });
+      expect(m['producedAt'], 'the new turn\'s own start').toBe(m['turnAt']);
+      expect(m['producedAt']).not.toBe(SEEDED);
+      expect(Number(m['producedAt'])).toBeGreaterThan(SEEDED);
+    });
+    it('a fresh child that was interrupted before any work also moves forward, from none to the new turn\'s start', () => {
+      child();
+      seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800, stopAt: null, producedAt: 'none' });
+      run(prompt());
+      expect(marker()['producedAt']).toBe(marker()['turnAt']);
+    });
+    it('a working line over a done line still carries', () => {
+      child();
+      seed({ state: 'done', producedAt: SEEDED });
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working', producedAt: SEEDED });
+    });
+    it('a working line over a failed line still carries', () => {
+      child();
+      seed({ state: 'failed', err: 'server_error', producedAt: SEEDED });
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working', producedAt: SEEDED });
+    });
+    it('a working line over another session\'s working line still carries (only a same-session working is an interrupt)', () => {
+      child();
+      seed({ state: 'working', sessionId: UUID2, producedAt: SEEDED });
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working', sessionId: UUID, producedAt: SEEDED });
+    });
+    it('a tool event over the working line writes nothing, so the interrupted turn\'s line is the one the server sees', () => {
+      child();
+      seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800, producedAt: SEEDED });
+      const before = fs.readFileSync(markerPath(), 'utf8');
+      run({ ...common, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'toolu_02', tool_input: { command: 'ls' } });
+      expect(fs.readFileSync(markerPath(), 'utf8')).toBe(before);
+    });
+    it('a plain row\'s working-over-working line gains no producedAt', () => {
+      seed({ state: 'working', event: 'UserPromptSubmit', turnAt: 800 });
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working' });
+      expect(keys()).not.toContain('producedAt');
+    });
+  });
+
+  // F15 (review 5125): `none` is a MEASURED "no work yet", so it is written only when the marker file is ABSENT. A file that
+  // exists but cannot be read (or is empty) reads as an empty previous line, and that is not a measurement.
+  describe('a marker file that exists but states nothing is never written over with none', () => {
+    it('a missing file on a child states none', () => {
+      child();
+      run(prompt());
+      expect(marker()['producedAt']).toBe('none');
+    });
+    it.skipIf(process.getuid?.() === 0)('an unreadable file (mode 000) on a child states no producedAt', () => {
+      child();
+      seed({ producedAt: SEEDED });
+      fs.chmodSync(markerPath(), 0o000);
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working' });
+      expect(keys()).not.toContain('producedAt');
+    });
+    it('an empty file on a child states no producedAt', () => {
+      child();
+      fs.writeFileSync(markerPath(), '');
+      run(prompt());
+      expect(marker()).toMatchObject({ state: 'working' });
+      expect(keys()).not.toContain('producedAt');
+    });
+  });
+
   describe('a previous line that states nothing', () => {
     const cases: Array<[string, () => void]> = [
       ['does not parse', () => seed({}, 'not json at all')],
@@ -253,11 +332,23 @@ describe('X6: a child\'s turn marker states producedAt', () => {
       for (const s of seen) expect(s).not.toContain('producedAt');
       expect(JSON.parse(seen[1]!)).not.toHaveProperty('tools');   // a plain row writes no counts either
     });
-    it('a plain row\'s existing producedAt is neither dropped nor set by a Stop it did not write', () => {
+    it('a plain row never carries producedAt: a seeded value is dropped by the next Stop, not kept and not set', () => {
       seed({ producedAt: SEEDED });
       transcript(WORK());
       run(stop());
-      expect(marker()['producedAt'], 'not set to the stop time').not.toBe(marker()['stopAt']);
+      expect(marker()['producedAt'], 'the field is absent on a plain row').toBeUndefined();
+      expect(keys()).not.toContain('producedAt');
+    });
+    it('a `.child` that is a SYMLINK is not a child row: no producedAt is written (the hook tests -f and ! -L)', () => {
+      fs.writeFileSync(reg('child-target'), '11\n');
+      fs.symlinkSync(reg('child-target'), reg(`${ID}.child`));
+      run(prompt());   // a real child's first line would state none
+      expect(marker()).toMatchObject({ state: 'working' });
+      expect(keys()).not.toContain('producedAt');
+      transcript(WORK());
+      run(stop());   // a real child's work Stop would set it
+      expect(marker()).toMatchObject({ state: 'done' });
+      expect(keys()).not.toContain('producedAt');
     });
   });
 
@@ -280,10 +371,11 @@ describe('X6: a child\'s turn marker states producedAt', () => {
   }
 });
 
-// The seam with the turn-end wave (its review 5076 F4): that wave sets the shell word `tet_word` before the done line, and
-// `nothing` (a repeated or early Stop with nothing after its key) writes no counts. Such a Stop is not an unmeasured turn,
-// so it CARRIES producedAt; `start-not-in-tail` (also no counts) still SETS it (D-9384). Nothing on this branch sets the
-// word yet, so the marker program is run here by itself, cut from the hook's own text.
+// The seam with the turn-end wave (its review 5076 F4): the hook's turn-end read (`_hook_turn_end_read`) sets the shell word
+// `tet_word` before the done line, and `nothing` (a repeated or early Stop with nothing after its key) writes no counts. Such
+// a Stop is not an unmeasured turn, so it CARRIES producedAt; `start-not-in-tail` (also no counts) still SETS it (D-9384).
+// The first block runs the marker program by itself, cut from the hook's own text, to pin its three words; the second runs
+// the real hook, so the `--arg tword` wiring in `_hook_turn_mark` is pinned too (review 5125 F7).
 describe('the turn-end seam: a done with no counts whose read answered nothing carries producedAt', () => {
   const src = fs.readFileSync(HOOK, 'utf8');
   const program = src.slice(src.indexOf("TURN_MARK_PROGRAM='") + "TURN_MARK_PROGRAM='".length, src.indexOf("'\n_hook_turn_mark()"));
@@ -300,4 +392,24 @@ describe('the turn-end seam: a done with no counts whose read answered nothing c
   it('nothing: carries the previous producedAt', () => { expect(mark('nothing')['producedAt']).toBe(50); });
   it('start-not-in-tail: sets it to the stop time', () => { expect(mark('start-not-in-tail')['producedAt']).toBe(200); });
   it('no word (an older turn-end read, or none ran): sets it, the safe direction', () => { expect(mark('')['producedAt']).toBe(200); });
+});
+
+describe('the turn-end seam through the real hook: a repeated child Stop carries producedAt (review 5125 F7)', () => {
+  it('a second Stop with nothing after the key keeps the first Stop\'s producedAt, and its stopAt moves', () => {
+    child();
+    run(prompt());
+    transcript(WORK());
+    run(stop());
+    const first = marker();
+    expect(first).toMatchObject({ state: 'done', tools: 1 });
+    expect(first['producedAt']).toBe(first['stopAt']);
+    // The same transcript again: the key (the turn's last assistant row) now has nothing after it.
+    run(stop());
+    const second = marker();
+    expect(second['state']).toBe('done');
+    expect(keys(), 'a read that answered nothing writes no counts').not.toContain('tools');
+    expect(Number(second['stopAt'])).toBeGreaterThan(Number(first['stopAt']));
+    expect(second['producedAt'], 'carried, not the new stop time').toBe(first['producedAt']);
+    expect(second['producedAt']).not.toBe(second['stopAt']);
+  });
 });
