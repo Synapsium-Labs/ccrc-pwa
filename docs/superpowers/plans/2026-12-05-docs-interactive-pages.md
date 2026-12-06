@@ -1843,10 +1843,13 @@ D-9466.
     entry and its content stay flat, and only the numbers it piles up (each answered when the key settles) say how much
     the hold stands for. Counting the numbers against the entries bound was refused (the coordinator's ruling of
     2026-12-06): a page that changes the same 1 000 keys a flush, with a write slow for a few ticks, would meet
-    `too-fast`. Its horizon, from a fresh mount: with 1 000 keys changed a flush and the write unanswered throughout, the
-    first `too-fast` comes at flush 151 to 194, 75 to 97 s in. The helper's save number counts up through a mount and is
-    weighed by its digits, so later in a mount the horizon is nearer (the third review: with 7-digit numbers, about
-    8 minutes into a mount, about flush 150; with 8 digits about 131; with 10 digits about 105, 52 s). Repeated one-digit
+    `too-fast`. Its horizon, for a page that changes 1 000 keys a flush while a write does not answer, counted in flushes
+    from the one whose batch that write carries (from a fresh mount, the page's first flush): from a fresh mount the first
+    `too-fast` comes at flush 194, 97 s in. The helper's save number counts up through a mount and is weighed by its
+    digits, so a write that stalls later in a mount meets it sooner, counted the same way: at its 184th flush after 50
+    flushes have landed, at flush 151 (75 s) with 7-digit numbers (about 8 minutes into a mount), 133 with 8 digits and
+    106 (53 s) with 10 (measured on the port in the fourth fix round; the fourth review's figures for a fresh mount and
+    for a stall after 50 flushes are the same). Repeated one-digit
     numbers hold about 1.05 million list cells at the bound (the second review measured about 39 MB and 57 to 78 ms).
   What a page meets. A page that only changes the values of keys it holds: the pending set holds at most its 1 000 keys
   and one page limit of content, and the queued parts, being the rest of one cut (a tick sends every queued part before it
@@ -1862,8 +1865,9 @@ D-9466.
   put the first refusal 2.5 s into a write of 2 s or more and 3.5 s into one of 0.6 to 1 s, never for a write of half a
   second or less. The third review's page holds 50 keys of 800 bytes from a pool of 1 000 names, with values that fill
   the page, and swaps all 50 each flush: through a first write unanswered for 20 flushes and a slow second one, the
-  content bound refuses it from about 18 s in (flush 37 counted from the page's first flush; the review counted 36), at
-  about 1 000 entries. Any fixed figure refuses rotation at some moment; a larger one only moves
+  content bound refuses it from about 18 s in (flush 37 counted from the page's first flush; the review counted 36), when
+  the hold stands at 920 entries and 1 046 940 bytes of content, rising to 1 023 entries (the pool's 1 000 names and the
+  23 queued); the entries bound is never near. Any fixed figure refuses rotation at some moment; a larger one only moves
   the moment and lets a misbehaving page hold more, so the figures stay (the coordinator's rulings on the second and third
   reviews), and the coordinator tickets the double count of a key standing in a queued part.
   None of the three figures is derived from what one flush can send: the helper can post more than the batch cap in one

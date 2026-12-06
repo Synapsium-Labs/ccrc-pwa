@@ -272,10 +272,11 @@ pending set holds, and the third round's section below replaces them with what t
   into a write of 2 s or more and 3.5 s into one of 0.6 to 1 s, never for a write of half a second or less, and it stays
   refused while it rotates faster than the hold drains. Any fixed bound refuses such a page at some moment: a larger figure
   only moves the moment and lets a misbehaving page hold more.
-- The numbers bound's horizon, as the review worked it out, from a fresh mount: with 1 000 keys changed a flush and the
-  write unanswered throughout, the first `too-fast` comes at flush 151 to 194, 75 to 97 s in (later in a mount it is
-  nearer: see the third round). A number is weighed by its digits, so repeated one-digit numbers hold about 1.05 million
-  list cells at the bound (the review's figures: about 39 MB, 57 to 78 ms).
+- The numbers bound's horizon, from a fresh mount: with 1 000 keys changed a flush and the write unanswered from the
+  page's first flush, the first `too-fast` comes at flush 194, 97 s in (later in a mount it is nearer: see the fourth
+  round, which corrects the "flush 151 to 194" this bullet and the third round's section said). A number is weighed by its
+  digits, so repeated one-digit numbers hold about 1.05 million list cells at the bound (the review's figures: about
+  39 MB, 57 to 78 ms).
 
 The proof is a port case with rotating names: the write is unanswered, and each flush removes the generation before and
 sets 1 000 new names, for seven generations. Measured: generations 0 to 3 fill the hold to 4 000 keys (each removal lands
@@ -402,13 +403,14 @@ request body, to say what the hold counts.
 - **A page that removes keys and makes others**, with fresh names or with names that come round again from a pool, adds an
   entry and the key text of every name it passes through until those land. It is taken until 4 000 entries or four page
   limits of key and value text are held, whichever comes first (with long names the content bound comes first: the
-  review's 800-byte names refused at about 1 330 keys), then each save that would add an entry is refused `too-fast` by
+  review's page of 800-byte names is refused by it from flush 37, when the hold stands at 920 entries and 1 046 940 bytes
+  of content, as the proof below measures), then each save that would add an entry is refused `too-fast` by
   its own number, while the saves already held still land.
 - **The content bound's edge** is a removal of any key the pending set does not hold, an old name standing in a queued
   part included: the removal keeps that key's bytes in the hold.
-- **The numbers horizon** (flush 151 to 194, 75 to 97 s) holds from a fresh mount. The helper's save number counts up
-  through a mount and each is weighed by its digits, so later in a mount it is nearer: the review's figures are about
-  flush 150 with 7-digit numbers (about 8 minutes into a mount), about 131 with 8 digits, and about 105 (52 s) with 10.
+- **The numbers horizon**, from a fresh mount, is flush 194 (97 s): the fourth round's section gives it measured, with
+  one origin, and the figures for a write that stalls later in a mount (this bullet said "flush 151 to 194"; 151 is the
+  figure for 7-digit numbers, which a fresh mount does not reach).
 
 ### The proof
 
@@ -419,8 +421,10 @@ and its write, the first write is unanswered through flush 20 and answered befor
 changes and queues 23 sets; the second write is unanswered through flush 60; later writes answer at once; 80 flushes.
 Measured: the first refusal comes at flush 37 counted from the page's first flush, about 18 s in (the review counted 36;
 its refusals by flush, 3, 14, 32 and so on to 494 in all, are a running total of the same series as here, 3, 11, 18, then
-22 a flush, 494 in all, one flush later in the numbering). The batches never carry more than 977 changes, so the entries
-bound is never near: it is the content bound. The bar hears `too-fast` once; each refused save is answered `too-fast` by its
+22 a flush, 494 in all, one flush later in the numbering). At the first refusal the hold stands at 920 entries and
+1 046 940 bytes of content, and it rises to 1 023 entries (the pool's 1 000 names and the 23 queued) and 1 048 310 bytes
+(measured in the fourth round, with the tallies read at each refusal; the fourth review's figures are the same). The
+batches never carry more than 977 changes, so the entries bound is never near: it is the content bound. The bar hears `too-fast` once; each refused save is answered `too-fast` by its
 own number, once; when the writes answer every taken number is told `saved` once, and the told numbers are 0 to 7 950, each
 once. The case goes red with the content bound removed.
 
@@ -460,8 +464,8 @@ mount. Not met: the values-only control is never refused.
   by a not-accepted answer and once by a results array of another length, settles as one `answers` message whose rows are
   the part's in sent order, each with all its numbers. A `refuseAll` that posts one message a row reds both.
 - The comment on the port owner's note branch says what goes through the first-note set: `too-fast`, from either side,
-  and the worker's own words; `not-accepted` from a refused batch and the server's words after an answer reach the bar
-  each time.
+  and the worker's own words; the refuse-all path (a part refused whole) and the answer path (the server's words) never
+  ask the set and reach the bar every time (worded so in the fourth round, F3).
 
 ### Mutation rows added or changed in fix round 3
 
@@ -477,9 +481,58 @@ the second round measured them.
 | the note branch's add to the first-note set dropped (new) | - | 1 (the other-order bar case) |
 | `refuseAll` posting one message a row (new) | - | 2 (both refuse-all cases) |
 
+## Fix round 4
+
+The fourth review (run 5177) read the third round's delta and found it held: the two source files differ in comments
+only, the stop rule is met on no arm, the quarter claim holds (the review built the worst page it could, 573 352 bytes of
+body, one part), the four mutation rows reproduce and no case is weakened. It found two figures wrong. Nothing in this
+round changes a source code line, an assertion or a case: it changes words, one comment in each of two files and one
+timeout.
+
+- **F1, the third review's page at its first refusal.** The third round's section said its 800-byte names were "refused at
+  about 1 330 keys", which cannot be (1 330 such names are over the content bound), and D-9466 said "about 1 000 entries".
+  Measured on the port case, with the hold's tallies read at each refusal by a line put in for the run and taken out
+  after: at the first refusal (flush 37) the hold stands at 920 entries and 1 046 940 bytes of content, rising to 1 023
+  entries and 1 048 310 bytes. It is the content bound that refuses. D-9466, this note's round 3 section and its proof a,
+  and the pull request body now give those figures.
+- **F2, the numbers horizon.** "Flush 151 to 194 from a fresh mount" was wrong: 151 is not reachable from a fresh mount.
+  Measured on the port, a page that changes 1 000 keys a flush while a write does not answer, counted in flushes from the
+  one whose batch that write carries (from a fresh mount, the page's first flush; a flush is half a second):
+
+  | Where the stall begins | Save numbers | First `too-fast` |
+  |---|---|---|
+  | a fresh mount | from 0 | flush 194 (97 s) |
+  | after 50 flushes have landed | from 50 000 | flush 184 |
+  | about 8 minutes into a mount | 7 digits | flush 151 (75 s) |
+  | about 80 minutes into a mount | 8 digits | flush 133 |
+  | much later | 10 digits | flush 106 (53 s) |
+
+  The fresh-mount figure is the same whether the stalled write carries the first flush or one save before it. The fourth
+  review's figures (194, and 234 counted from the mount for a stall after 50 flushes) agree. D-9466, this note (round 2's
+  bullet and round 3's) and the pull request body now give the fresh-mount figure as one figure, and the others as figures
+  for a write that stalls later. The error was on the safe side: nothing is refused before the horizon the documents gave.
+- **F3.** The port owner's note-branch comment named `not-accepted` as a word outside the first-note set, but the worker
+  notes it for a save it refuses itself. It now says which two paths never ask the set and reach the bar every time: the
+  refuse-all path (a part refused whole) and the answer path (the server's words).
+- **F4.** The values-only control's comment said "far above 1 001" where the case holds 1 002 entries; it now gives 1 002
+  against the entries bound's half, and says its content sum leaves out the two queued keys (8 bytes).
+- **F5.** The within-limit wire case has its mutation row (below).
+- **F6.** The port case that re-saves one held key 131 077 times ran 5.1 to 5.5 s on a loaded box against the runner's
+  default of 5 s. It has an explicit timeout of 20 s; nothing else in it changes.
+
+### Mutation row added in fix round 4
+
+Measured in the worktree on this round's code, the mutant alone and put back with the editing tool, the source then
+checked to match the commit. Baseline wire 99.
+
+| Mutation | Wire | Port |
+|---|---|---|
+| the cut's body limit halved in `cutAtBodyLimit` (new) | 5 (the within-limit case, the values-only recount case, and three cases of the cut at the body limit) | not run |
+
 ## Deviation numbers
 
 Issued for this wave: D-9462, D-9463 and D-9464, each defined once in the plan's "Deviations found", and D-9466 for its
 first review round, defined there too, corrected in the second (what each figure is and what a page meets at it, and
 the seen map's bound) and in the third (what the hold counts, what a page that only changes values and a page that
-rotates its keys each meet, the numbers horizon from a fresh mount, and what the seen map holds). None is unused.
+rotates its keys each meet, the numbers horizon from a fresh mount, and what the seen map holds) and in the fourth (what
+the third review's page holds at its first refusal, and the numbers horizon measured from one origin). None is unused.
