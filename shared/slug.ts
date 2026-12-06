@@ -205,7 +205,7 @@ export const isNameRefusal = (v: unknown): v is NameRefusal =>
  * `auto` is a REQUEST, not an absence: an empty field means "draw me one", and
  * the route must then omit the argv token entirely rather than send `''`.
  * `['ws-add','demo','']` reaches ccd, fails `[[ -n "$slug" ]]`, passes
- * `[[ -z "$slug" ]]` (`cmd_ws_add`), draws a random adjective-noun and
+ * `[[ -z "$slug" ]]` (`cmd_ws_add`), draws a random adjective-noun-tail and
  * exits 0 — so the route would answer 200 for a workspace nobody named.
  */
 export type SlugAsk =

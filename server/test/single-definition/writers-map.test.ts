@@ -800,6 +800,9 @@ describe(TOMB_PIN, () => {
     expect([...new Set(sites().map((s) => s.fn))].sort()).toEqual([
       '_attic_project', '_ws_expire_locked', '_ws_expire_resume_eval', '_ws_reap_eval', '_ws_reap_locked', '_ws_reap_tail',
       '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail',
+      // A generated slug's leftover check: whether an earlier session of the id left its tombstone (plan
+      // 2026-12-02-unique-session-names.md). An existence test, a read.
+      '_ws_slug_leftover',
       ...TOMB_WRITERS,
     ]);
   });
