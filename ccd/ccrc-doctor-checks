@@ -13147,9 +13147,8 @@ _dr_sizing_line() {
 }
 _check_sizing() {
   local file="$CCRC_SIZED_FILE" k i n
-  local have=0 bad_sized=0 bad_other="" nsized=0 nchange=0 text="" derive="" drc=0 why="" rc=0 apply
+  local have=0 bad_sized=0 bad_other="" nsized=0 nchange=0 text="" derive="" drc=0 why="" rc=0
   local -a keys=() vals=() froms=()
-  apply="$DR_CCRC sizing apply"
   if [ -e "$file" ] || [ -L "$file" ]; then have=1; fi
   _dr_sizing_reads
   keys=("${DRS_KEYS[@]}"); vals=("${DRS_VALS[@]}"); froms=("${DRS_FROMS[@]}")
@@ -13162,7 +13161,7 @@ _check_sizing() {
   for ((i = 0; i < n; i++)); do [ "${froms[$i]}" = sized ] && nsized=$((nsized + 1)); done
 
   if [ "$bad_sized" -eq 1 ]; then
-    _dr_warn sizing "sized.env unreadable" "run $apply to rewrite $(_upd_redact "${file/#"$HOME"/\~}") from this machine; until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
+    _dr_warn sizing "sized.env unreadable" "move $(_upd_redact "${file/#"$HOME"/\~}") aside; the box then uses the built-in limits for the settings it sized; until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
   elif [ "$have" -eq 1 ]; then
     _dr_pass sizing "sized ($nsized values from sized.env)"; rc=$?
   else
@@ -13183,8 +13182,8 @@ _check_sizing() {
         # Only a key nothing pins moves: ccrc.env (and the environment) beat sized.env, so `sizing apply` leaves them be.
         [ "${froms[$i]}" = default ] && [ "$DRS_VAL" != "${vals[$i]}" ] && nchange=$((nchange + 1))
       done
-      if [ "$nchange" -gt 0 ]; then _dr_pass sizing "not sized: $nchange values would change; run $apply"; rc=$?
-      else _dr_pass sizing "not sized, nothing would change"; rc=$?; fi
+      if [ "$nchange" -gt 0 ]; then _dr_pass sizing "not sized: this box uses the built-in limits; $nchange values would differ if it were sized"; rc=$?
+      else _dr_pass sizing "not sized: this box uses the built-in limits, and sizing would not differ from them"; rc=$?; fi
     fi
   fi
 
@@ -13199,8 +13198,7 @@ _check_sizing() {
       sized) _dr_sizing_line "$k" "$text" || :; term="${DRS_TERM:-derived from this machine}" ;;
       file|empty) term="pinned in ccrc.env" ;;
       environment) term="set in the environment" ;;
-      *) term="built-in default"
-         if [ -n "$derive" ] && _dr_sizing_line "$k" "$derive" && [ "$DRS_VAL" = "${vals[$i]}" ]; then term="${DRS_TERM:-derived from this machine}"; fi ;;
+      *) term="built-in default" ;;
     esac
     # Redact only what an operator typed (a ccrc.env pin, the environment): a default and what the decider wrote are ours, and
     # the check runs on every doctor pass, where a subshell per line is time the whole run pays.

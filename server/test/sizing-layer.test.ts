@@ -81,8 +81,14 @@ describe.each(READERS)('the sized layer, read through %s', (_name, reader) => {
     expect(ask(box(`${key}=4\n`, `${key}=3\n`), knob(key, '2', 'file'), { [key]: '9' })).toBe('0|4|file|');
   });
 
-  it('a named-empty value in sized.env reads the default as empty', () => {
-    expect(ask(box(null, `${PANE}=\n`), knob(PANE, '12G'))).toBe('0|12G|empty|');
+  it('an empty `KEY=` line in sized.env refuses the key and names sized.env, never reading as ccrc.env\'s empty', () => {
+    const [rc, v, from, why] = ask(box(null, `${PANE}=\n`), knob(PANE, '12G')).split('|');
+    expect([rc, v, from]).toEqual(['1', '', '']);
+    expect(why).toBe(`${PANE} cannot be measured: ~/.ccrc/sized.env names it with no value`);
+    // ccrc.env's own empty line is unchanged: the default, as empty.
+    expect(ask(box(`${PANE}=\n`, null), knob(PANE, '12G'))).toBe('0|12G|empty|');
+    // another key of the same file is not refused
+    expect(ask(box(null, `${PANE}=\n`), knob('CCRC_GRAPH_BUDGET', '4'))).toBe('0|4|default|');
   });
 
   it('a key outside SIZED_KEYS is never read from sized.env', () => {

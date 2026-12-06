@@ -18482,7 +18482,7 @@ _inst_sizing() {
   if [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
   elif [ "$INST_FRESH" = 1 ]; then why=written
   else
-    echo "install: sizing: not sized — this box was never sized, so none was written ($NAME_CCRC sizing apply adopts it)"
+    echo "install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits"
     return 0
   fi
   mkdir -p "$HOME/.ccrc" 2>/dev/null || :
@@ -18493,7 +18493,7 @@ _inst_sizing() {
   fi
   local reason="exit $rc"
   [ "$rc" -ne 3 ] || reason="exit 3: the machine could not be measured"
-  echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had; re-run: $NAME_CCRC install" >&2
+  echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had" >&2
   INST_DEGRADED+=(sizing)
   return 0
 }
@@ -24448,10 +24448,11 @@ _ccrc_knob() {   # <KEY> <default> [file]
   fi
   # Effortless install wave 2: a SIZED_KEYS key neither the environment nor ccrc.env named reads the sized file, by this same function
   # with that file as the file (so a line it cannot decide refuses the key and names `~/.ccrc/sized.env`), then says `sized` for a value.
-  # `default` and `empty` pass through, and a refusal (rc 1) is returned as it came. Never from the sized file's own call.
+  # `default` passes through, a refusal (rc 1) is returned as it came, and an empty `KEY=` line is refused too (the sizing op
+  # never writes one, and `empty` would read as ccrc.env's). Never from the sized file's own call.
   if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_SIZED_FILE" ] && [[ " ${SIZED_KEYS[*]} " == *" $key "* ]]; then
     BOX_ENV_FILE="$CCRC_SIZED_FILE" _ccrc_knob "$key" "$2" file; g=$?
-    [ "$g" -ne 0 ] || [ "$KNOB_FROM" != file ] || KNOB_FROM=sized
+    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
     return "$g"
   fi
   [ -n "$KNOB" ] || { KNOB="$2"; KNOB_FROM="${KNOB_FROM:-default}"; }

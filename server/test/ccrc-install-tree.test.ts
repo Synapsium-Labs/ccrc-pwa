@@ -733,7 +733,10 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     const r = runInstall(home);
     expect(r.code, r.stderr).toBe(0);
     expect(existsSync(dotCcrc(home, 'sized.env')), 'an update of a never-sized box wrote sized.env').toBe(false);
-    expect(r.stdout).toMatch(/^install: sizing: .*not sized/m);
+    expect(r.stdout).toMatch(/^install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits$/m);
+    // No printed line names a verb that does not work yet.
+    expect(r.stdout + r.stderr).not.toContain('sizing apply');
+    expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
   });
 
   // One case per sign of `INST_FRESH`'s three: the box carries only that one, and a sign dropped from the decision reads
@@ -798,6 +801,9 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
     // The line names the op's exit code (3 says the machine could not be measured).
     expect(r.stderr).toMatch(/^install: sizing: could not write .*\(exit (\d+(: .+)?)\)/m);
+    expect(r.stderr).toMatch(/^install: sizing: could not write .* — this box keeps the limits it had$/m);
+    expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
+    expect(r.stdout + r.stderr).not.toContain('sizing apply');
     expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
     // The op created its temp file before the rename failed, and removed it: nothing is left beside the target.
     expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);

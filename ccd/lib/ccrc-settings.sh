@@ -304,10 +304,11 @@ _ccrc_knob() {   # <KEY> <default> [file]
   fi
   # Effortless install wave 2: a SIZED_KEYS key neither the environment nor ccrc.env named reads the sized file, by this same function
   # with that file as the file (so a line it cannot decide refuses the key and names `~/.ccrc/sized.env`), then says `sized` for a value.
-  # `default` and `empty` pass through, and a refusal (rc 1) is returned as it came. Never from the sized file's own call.
+  # `default` passes through, a refusal (rc 1) is returned as it came, and an empty `KEY=` line is refused too (the sizing op
+  # never writes one, and `empty` would read as ccrc.env's). Never from the sized file's own call.
   if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_SIZED_FILE" ] && [[ " ${SIZED_KEYS[*]} " == *" $key "* ]]; then
     BOX_ENV_FILE="$CCRC_SIZED_FILE" _ccrc_knob "$key" "$2" file; g=$?
-    [ "$g" -ne 0 ] || [ "$KNOB_FROM" != file ] || KNOB_FROM=sized
+    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
     return "$g"
   fi
   [ -n "$KNOB" ] || { KNOB="$2"; KNOB_FROM="${KNOB_FROM:-default}"; }
