@@ -147,27 +147,169 @@ _pn_fetch() {
   printf '%s\n' "$v"
 }
 
+# THE STORE. Every private Node lives at `$HOME/.ccrc/node/<ver>/` (a nodejs.org tree: bin/node, bin/npm, …), and the
+# only record of which one a tree runs is that tree's `.node` file, one line `X.Y.Z`. `~/ccrc` is the current tree, so
+# `~/ccrc/.node` names the Node the box runs now, and a flip of `~/ccrc` changes the Node with the tree.
+
+# _pn_tree_node <tree>: the version <tree>/.node names, when it is one line `X.Y.Z`; nothing and rc 1 otherwise (no
+# file, empty, malformed). The one reader of a `.node` file. It does not say whether that Node is on disk.
+_pn_tree_node() {
+  local v=""
+  [ -f "${1:-}/.node" ] && [ -r "$1/.node" ] || return 1
+  IFS= read -r v < "$1/.node" || true
+  _pn_semver "$v" || return 1
+  printf '%s\n' "$v"
+}
+
+# _pn_on_disk <ver>: rc 0 when the store holds that version's runnable node.
+_pn_on_disk() { _pn_semver "${1:-}" && [ -x "$HOME/.ccrc/node/$1/bin/node" ]; }
+
+# _pn_use <ver>: point CCRC_NODE and CCRC_NODE_PATH_PREFIX at that private Node (exported). The caller checked it is on disk.
+_pn_use() {
+  CCRC_NODE="$HOME/.ccrc/node/$1/bin/node"
+  CCRC_NODE_PATH_PREFIX="$HOME/.ccrc/node/$1/bin:"
+  export CCRC_NODE CCRC_NODE_PATH_PREFIX
+}
+
 # _pn_resolve: set and export CCRC_NODE and CCRC_NODE_PATH_PREFIX. A non-empty CCRC_NODE in the environment is kept.
 # Otherwise the tree's `$HOME/ccrc/.node` names a version, and when $HOME/.ccrc/node/<ver>/bin/node is executable that
 # is the node; any other state (no file, empty, malformed, a Node not on disk) is plain `node` and an empty prefix.
 _pn_resolve() {
-  local v="" d
+  local v=""
   if [ -n "${CCRC_NODE:-}" ]; then
     CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX:-}"
     export CCRC_NODE CCRC_NODE_PATH_PREFIX
     return 0
   fi
-  if [ -r "$HOME/ccrc/.node" ]; then
-    IFS= read -r v < "$HOME/ccrc/.node" || true
-  fi
-  d="$HOME/.ccrc/node/$v/bin"
-  if _pn_semver "$v" && [ -x "$d/node" ]; then
-    CCRC_NODE="$d/node"
-    CCRC_NODE_PATH_PREFIX="$d:"
+  v=$(_pn_tree_node "$HOME/ccrc") || v=""
+  if _pn_on_disk "$v"; then
+    _pn_use "$v"
   else
     CCRC_NODE=node
     CCRC_NODE_PATH_PREFIX=
+    export CCRC_NODE CCRC_NODE_PATH_PREFIX
   fi
-  export CCRC_NODE CCRC_NODE_PATH_PREFIX
   return 0
+}
+
+# _pn_floor <package.json>: the Node floor a tree declares (`engines.node`, `>=X.Y.Z`), as plain X.Y.Z. The one reader of
+# the floor for the private Node: the caller reads it once and passes it to `_pn_target`. Nothing and rc 1 when it
+# cannot be read or is not that shape.
+_pn_floor() {
+  local f
+  f=$(jq -r '.engines.node // empty' "${1:-}" 2>/dev/null) || return 1
+  f="${f#>=}"
+  _pn_semver "$f" || return 1
+  printf '%s\n' "$f"
+}
+
+# _pn_write_node <tree> <ver>: write <tree>/.node atomically. The temporary name sits under the `.ccrc-*` names the
+# version digest leaves out, so a run that dies between the write and the rename never leaves a digested file; one
+# rename then puts it in place. rc 1 (nothing left behind) on any failure, or when something other than a file holds
+# the name.
+_pn_write_node() {
+  local tree="${1:-}" v="${2:-}" tmp
+  _pn_semver "$v" && [ -d "$tree" ] || return 1
+  if [ -L "$tree/.node" ] || { [ -e "$tree/.node" ] && [ ! -f "$tree/.node" ]; }; then return 1; fi
+  tmp="$tree/.ccrc-node.tmp.$$"
+  if { printf '%s\n' "$v" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$tree/.node"; } 2>/dev/null; then return 0; fi
+  rm -f "$tmp" 2>/dev/null
+  return 1
+}
+
+# _pn_preflight <tree>: for a run that will place the private Node (INST_PRIVATE_NODE=yes), make sure the Node it starts
+# with runs, BEFORE the install's first step needs one: when CCRC_NODE does not, fetch <tree>'s pinned Node into the
+# store and use it, so a box with no Node on PATH at all installs. Nothing for a box that is not opting in, or whose
+# Node runs. PN_WHY and rc 1 on a failed fetch.
+_pn_preflight() {
+  local pin="${1:-}/deploy/node-pin.conf" v
+  PN_WHY=
+  [ "${INST_PRIVATE_NODE:-no}" = yes ] || return 0
+  if command -v "${CCRC_NODE:-node}" >/dev/null 2>&1; then return 0; fi
+  v=$(_pn_fetch "$pin" "$HOME/.ccrc/node") || { PN_WHY="no Node runs on this box and the private Node could not be fetched (the line above says why)"; return 1; }
+  _pn_use "$v"
+}
+
+# _pn_inst_tree <dest> <kept-rc>: the install's private-Node step, inside `_inst_tree` before its modules are built and
+# before the flip (effortless install wave 5). It reads INST_PRIVATE_NODE (decided once by the verb), VER_CURRENT and
+# BOX_VERSIONS_ROOT, and is the one writer of INST_PN_FROM and INST_PN_TARGET.
+# - A tree `_ver_kept` keeps (<kept-rc> 0) keeps its own `.node`: the Node that tree last ran. Nothing is computed.
+# - A box not opting in: a `.node` a copy left behind in <dest> is removed, so the tree runs the system Node as it did.
+# - Opting in: INST_PN_FROM is the outgoing tree's Node (empty when there is none, or when it is not on disk), and
+#   INST_PN_TARGET is `_pn_target` of it against <dest>'s pin and floor, computed once. The target is fetched when the
+#   store lacks it, <dest>/.node is written, and CCRC_NODE and CCRC_NODE_PATH_PREFIX point at it for the rest of the
+#   run, so the modules are built on the Node the tree will run.
+# PN_WHY and rc 1 on any failure; the caller refuses with it.
+_pn_inst_tree() {
+  local dest="${1:-}" kept="${2:-9}" floor pin
+  INST_PN_FROM=
+  INST_PN_TARGET=
+  PN_WHY=
+  [ "$kept" = 0 ] && return 0
+  if [ "${INST_PRIVATE_NODE:-no}" != yes ]; then
+    if [ -f "$dest/.node" ] || [ -L "$dest/.node" ]; then
+      rm -f -- "$dest/.node" || { PN_WHY="could not remove the stale $dest/.node"; return 1; }
+    fi
+    return 0
+  fi
+  pin="$dest/deploy/node-pin.conf"
+  if [ -n "${VER_CURRENT:-}" ]; then
+    INST_PN_FROM=$(_pn_tree_node "${BOX_VERSIONS_ROOT:-$HOME/ccrc-versions}/$VER_CURRENT") || INST_PN_FROM=
+    _pn_on_disk "$INST_PN_FROM" || INST_PN_FROM=
+  fi
+  floor=$(_pn_floor "$dest/server/package.json") || { PN_WHY="$dest/server/package.json declares no Node floor (engines.node >=X.Y.Z)"; return 1; }
+  INST_PN_TARGET=$(_pn_target "$INST_PN_FROM" "$pin" "$floor") || { PN_WHY="$pin pins no Node version this run can read"; return 1; }
+  if ! _pn_on_disk "$INST_PN_TARGET"; then
+    _pn_fetch "$pin" "$HOME/.ccrc/node" >/dev/null || { PN_WHY="the private Node $INST_PN_TARGET could not be fetched (the line above says why)"; return 1; }
+    _pn_on_disk "$INST_PN_TARGET" || { PN_WHY="the private Node $INST_PN_TARGET is not in the store after its fetch"; return 1; }
+  fi
+  _pn_write_node "$dest" "$INST_PN_TARGET" || { PN_WHY="could not write $dest/.node"; return 1; }
+  _pn_use "$INST_PN_TARGET"
+}
+
+# _pn_prune <versions-root>: remove each `$HOME/.ccrc/node/<ver>` that no tree under <versions-root> names in its
+# `.node`, and never the current tree's (`~/ccrc/.node`). It runs after a pruner removed the trees it removes, so what
+# remains is what is kept. Prints one line per Node removed; rc 1 when one could not be removed.
+_pn_prune() {
+  local vroot="${1:-}" d v t keep rc=0
+  [ -d "$HOME/.ccrc/node" ] || return 0
+  for d in "$HOME/.ccrc/node"/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    v="${d##*/}"
+    _pn_semver "$v" || continue
+    keep=0
+    [ "$(_pn_tree_node "$HOME/ccrc" 2>/dev/null)" = "$v" ] && keep=1
+    for t in "$vroot"/*; do
+      [ "$keep" = 1 ] && break
+      [ "$(_pn_tree_node "$t" 2>/dev/null)" = "$v" ] && keep=1
+    done
+    [ "$keep" = 1 ] && continue
+    if rm -rf -- "$d"; then echo "private Node $v removed: no kept tree names it"; else rc=1; fi
+  done
+  return "$rc"
+}
+
+# _pn_verdict <tree> <floor>: what doctor says of the Node <tree> runs. Prints `private <ver>` or `system <ver>` (the
+# version `node --version` answers, or `unknown`), rc 0; rc 1 with PN_WHY when <tree>'s `.node` names a Node not on disk,
+# or a private Node below <floor> or of another major than <tree>'s pin. A `.node` that does not parse fails too.
+_pn_verdict() {
+  local tree="${1:-}" floor="${2:-}" v want sv cmp
+  PN_WHY=
+  if [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; then
+    v=$(_pn_tree_node "$tree") || { PN_WHY="$tree/.node does not name a Node version (one line X.Y.Z)"; return 1; }
+    _pn_on_disk "$v" || { PN_WHY="$tree/.node names Node $v, which is not on disk at ~/.ccrc/node/$v — 'ccrc update --private-node --force' fetches it"; return 1; }
+    want=$(_pn_pin "$tree/deploy/node-pin.conf" CCRC_NODE_VERSION) || want=""
+    if [ -n "$want" ] && [ "${v%%.*}" != "${want%%.*}" ]; then
+      PN_WHY="the private Node $v is of another major than this tree's pin ($want)"; return 1
+    fi
+    if _pn_semver "$floor"; then
+      cmp=$(_pn_vercmp "$v" "$floor") || cmp=""
+      [ "$cmp" != lt ] || { PN_WHY="the private Node $v is below this tree's floor ($floor)"; return 1; }
+    fi
+    printf 'private %s\n' "$v"
+    return 0
+  fi
+  sv=$("${CCRC_NODE:-node}" --version 2>/dev/null) || sv=""
+  sv="${sv#v}"
+  printf 'system %s\n' "${sv:-unknown}"
 }

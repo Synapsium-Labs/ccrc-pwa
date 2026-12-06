@@ -1,17 +1,25 @@
 #!/bin/sh
-# ccrc-node: the one Node a unit's ExecStart names. Runs the private Node the tree's .node file names when that Node is
-# on disk, and `env node` otherwise. It never changes PATH and never reads CCRC_NODE (the resolver in
-# lib/private-node.sh owns that rule for shell callers).
+# ccrc-node: the one Node a unit's ExecStart, the plist, the kit's tool server and the session hook name. Runs the private
+# Node the tree's .node file names when that Node is on disk, and `env node` otherwise. It never changes PATH and never
+# reads CCRC_NODE (the resolver in lib/private-node.sh owns that rule for shell callers). Installed at
+# ~/.local/libexec/ccrc/ccrc-node; it reads ~/ccrc/.node on every run, so a flip of ~/ccrc is seen at the next call.
+#
+# `ccrc-node --ccrc-which` runs no Node: it prints the node it would run and exits 0, or exits 1 when there is none (no
+# private Node on disk and no node on PATH). It is the presence probe for a caller that reaches Node through this shim,
+# because the shim itself exists on a box with no Node at all.
 v=
 if [ -r "$HOME/ccrc/.node" ]; then
   IFS= read -r v < "$HOME/ccrc/.node" || true
 fi
+pn=
 case "$v" in
   '' | *[!0-9.]* | .* | *.) ;;
-  *)
-    if [ -x "$HOME/.ccrc/node/$v/bin/node" ]; then
-      exec "$HOME/.ccrc/node/$v/bin/node" "$@"
-    fi
-    ;;
+  *) [ -x "$HOME/.ccrc/node/$v/bin/node" ] && pn="$HOME/.ccrc/node/$v/bin/node" ;;
 esac
+if [ "${1:-}" = --ccrc-which ]; then
+  if [ -n "$pn" ]; then printf '%s\n' "$pn"; exit 0; fi
+  command -v node || exit 1
+  exit 0
+fi
+[ -n "$pn" ] && exec "$pn" "$@"
 exec /usr/bin/env node "$@"
