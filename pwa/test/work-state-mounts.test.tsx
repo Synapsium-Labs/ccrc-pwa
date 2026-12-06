@@ -8,6 +8,7 @@ import type { FleetSession, RunRecordAnswer, RunSpend, RunSummary } from '../../
 import { ApiError, api, createApi } from '../src/lib/api';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { RunDetailScreen } from '../src/screens/RunDetailScreen';
+import { WORK_STATE_WORDS } from '../src/session/workStateWords';
 import { createSessionStore } from '../src/stores/session';
 import { createFleetStore } from '../src/stores/fleet';
 import { fleetSession } from './fleetFixture';
@@ -27,9 +28,9 @@ vi.mock('react-virtuoso', async () => {
 const ID = 'project-a-quiet-basin';
 const RUN = 410;
 const GOAL = 'ship the mounts case';
-const view = (runId: number | null): unknown => ({
-  sessionId: ID, run: runId === null ? null : { id: runId, program: 'programme-a', wave: 2 }, printable: true, thread: { kind: 'none' },
-  state: { goal: GOAL, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: 1, unreadable: 0 },
+const view = (runId: number | null, goal: string | null = GOAL): unknown => ({
+  sessionId: ID, run: runId === null ? null : { id: runId, program: 'programme-a', wave: 2, closed: false }, printable: goal !== null, thread: { kind: 'none' },
+  state: { goal, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: goal === null ? null : 1, unreadable: 0 },
 });
 const fakeSocket = (): WebSocket =>
   ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket;
@@ -97,5 +98,13 @@ describe('the run page mounts the card, for its own run', () => {
     await open(run());
     await screen.findByText(`This session now works run ${RUN + 1} (programme-a, wave 2), so its work state is not shown for run ${RUN}.`);
     expect(screen.queryByText(GOAL)).toBeNull();
+  });
+
+  it('a worker that keeps no state for this run: the page still draws the card, with its empty line (review 5147 F8: mode always)', async () => {
+    const read = vi.spyOn(api, 'workState').mockResolvedValue(view(RUN, null));
+    const container = await open(run());
+    await screen.findByText(WORK_STATE_WORDS.empty);
+    expect(read).toHaveBeenCalledWith(ID);
+    expect(container.querySelector(`[data-work-state="${ID}"]`)).not.toBeNull();
   });
 });

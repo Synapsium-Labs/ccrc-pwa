@@ -27,10 +27,16 @@ export const WORK_STATE_WORDS = {
 } as const;
 
 /** The run page's line when the session's state is not this run's (fix round 1, F3): a new wave is a new run and starts
- *  empty, so wave N's page never shows wave N+1's state as its own. `null` when the state is this run's. */
+ *  empty, so wave N's page never shows wave N+1's state as its own. `null` when the state is this run's. A run that has
+ *  closed is never the one the session "now works" (review 5147 F4); an older server's answer, with no `closed`, is named
+ *  the latest run, which is true either way. */
 export function otherRunLine(run: WorkStateView['run'], pageRunId: number): string | null {
   if (run !== null && run.id === pageRunId) return null;
-  const now = run === null ? 'This session works no run now' : `This session now works run ${run.id} (${run.program}, wave ${run.wave})`;
+  const named = run === null ? '' : `run ${run.id} (${run.program}, wave ${run.wave})`;
+  const now = run === null ? 'This session works no run now'
+    : run.closed === true ? `This session's latest run, ${named}, has closed`
+    : run.closed === false ? `This session now works ${named}`
+    : `This session's latest run is ${named}`;
   return `${now}, so its work state is not shown for run ${pageRunId}.`;
 }
 
@@ -51,8 +57,9 @@ export function readWorkState(json: unknown): WorkStateRead {
   if (typeof printable !== 'boolean') return failed('no printable flag');
   let runOut: WorkStateView['run'];
   if (run === null) runOut = null;
-  else if (isRecord(run) && isCount(run.id) && typeof run.program === 'string' && isCount(run.wave)) {
-    runOut = { id: run.id, program: run.program, wave: run.wave };
+  else if (isRecord(run) && isCount(run.id) && typeof run.program === 'string' && isCount(run.wave)
+    && (run.closed === undefined || typeof run.closed === 'boolean')) {
+    runOut = { id: run.id, program: run.program, wave: run.wave, ...(typeof run.closed === 'boolean' ? { closed: run.closed } : {}) };
   } else return failed('the run is unreadable');
   if (!isRecord(state)) return failed('no state');
   const goal = textOrNull(state.goal);

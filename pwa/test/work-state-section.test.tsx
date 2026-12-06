@@ -73,6 +73,8 @@ describe('the work-state card', () => {
     const { container } = render(<WorkStateSection sessionId="s1" mode="always" />);
     await screen.findByText('tests <i>first</i>');
     expect(screen.getByText('tests <i>first</i>').tagName).toBe('BLOCKQUOTE');
+    // Review 5147 F6: the quote carries no marker nothing reads; the reason is found by its label and its text.
+    expect(Object.keys(screen.getByText('tests <i>first</i>').dataset)).toEqual([]);
     expect(screen.getByText(W.reasonLabel)).toBeTruthy();
     expect(screen.getByText(/Phase: building/).textContent).not.toContain('tests');
     expect(container.querySelector('i')).toBeNull();
@@ -86,7 +88,14 @@ describe('the work-state card', () => {
   });
 
   describe('on the run page, only that run\'s state (fix round 1, F3)', () => {
-    const onRun = (id: number | null): unknown => ({ ...(body() as object), run: id === null ? null : { id, program: 'prog-a', wave: id - 400 } });
+    const onRun = (id: number | null, closed = false): unknown => ({ ...(body() as object), run: id === null ? null : { id, program: 'prog-a', wave: id - 400, closed } });
+    it('a later run that has closed is not called the run the session works now (review 5147 F4)', async () => {
+      spy(onRun(411, true));
+      render(<WorkStateSection sessionId="s1" mode="always" runId={410} />);
+      await screen.findByText('This session\'s latest run, run 411 (prog-a, wave 11), has closed, so its work state is not shown for run 410.');
+      expect(screen.queryByText(/now works/)).toBeNull();
+      expect(screen.queryByText('ship the card')).toBeNull();
+    });
     it('the state of the page\'s own run is shown', async () => {
       spy(onRun(410));
       render(<WorkStateSection sessionId="s1" mode="always" runId={410} />);

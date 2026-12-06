@@ -65,8 +65,24 @@ describe('the lines', () => {
 
   it('says when the session\'s state is another run\'s, and nothing when it is this run\'s (F3)', () => {
     expect(otherRunLine({ id: 7, program: 'p', wave: 2 }, 7)).toBeNull();
-    expect(otherRunLine({ id: 8, program: 'p', wave: 3 }, 7)).toBe('This session now works run 8 (p, wave 3), so its work state is not shown for run 7.');
+    expect(otherRunLine({ id: 7, program: 'p', wave: 2, closed: true }, 7)).toBeNull();
+    expect(otherRunLine({ id: 8, program: 'p', wave: 3, closed: false }, 7)).toBe('This session now works run 8 (p, wave 3), so its work state is not shown for run 7.');
     expect(otherRunLine(null, 7)).toBe('This session works no run now, so its work state is not shown for run 7.');
+  });
+
+  it('never says a session "now works" a run that has closed (review 5147 F4); an older server\'s answer names the latest run', () => {
+    expect(otherRunLine({ id: 8, program: 'p', wave: 3, closed: true }, 7)).toBe('This session\'s latest run, run 8 (p, wave 3), has closed, so its work state is not shown for run 7.');
+    expect(otherRunLine({ id: 8, program: 'p', wave: 3 }, 7)).toBe('This session\'s latest run is run 8 (p, wave 3), so its work state is not shown for run 7.');
+  });
+
+  it('reads the run\'s closed flag when it is a boolean, leaves it out when the server sent none, and refuses any other value', () => {
+    for (const closed of [true, false]) {
+      const r = readWorkState(body({ run: { id: 7, program: 'p', wave: 2, closed } }));
+      expect(r.kind === 'read' && r.view.run).toEqual({ id: 7, program: 'p', wave: 2, closed });
+    }
+    const older = readWorkState(body({ run: { id: 7, program: 'p', wave: 2 } }));
+    expect(older.kind === 'read' && older.view.run).toEqual({ id: 7, program: 'p', wave: 2 });
+    expect(readWorkState(body({ run: { id: 7, program: 'p', wave: 2, closed: 'yes' } })).kind).toBe('failed');
   });
 
   it('says nothing without a phase and counts unreadable entries', () => {
