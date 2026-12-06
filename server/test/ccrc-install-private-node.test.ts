@@ -15,7 +15,7 @@ import {
   freshBox, runInstall, pathWithout, treeRoot, versionDir, itInstalls, installBudgetMs, realPath, read, unitDir,
 } from './ccrc-installFixture.js';
 import {
-  PN_PIN_VERSION, NO_DIST, plantPrivateNode, ensurePnFiles, npmRan, readDotNode, writeDotNode, nodeDir,
+  PN_PIN_VERSION, NO_DIST, plantPrivateNode, ensurePnFiles, nodeRan, npmRan, readDotNode, writeDotNode, nodeDir,
 } from './privateNodeFixture.js';
 
 /** A release-shaped stamp in the fixture checkout, so a run names its version directory (`v7.7.7`) instead of a random
@@ -69,6 +69,13 @@ describe('ccrc install --private-node: a box with no Node on PATH', () => {
     expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
     // Nothing was fetched: the Node was already in the store and the dist URL answers nothing.
     expect(existsSync(nodeDir(home, PN_PIN_VERSION))).toBe(true);
+    // The sizing step (wave 2) ran its op on the private Node, so a first install with no Node on PATH is still sized
+    // (wave 2's review, M5: CCRC_NODE had no writer, and the op degraded with exit 127).
+    const sizing = nodeRan(home).filter((l) => l.includes('sizing-op.mjs'));
+    expect(sizing.length, `the sizing op never ran on a private Node\n${nodeRan(home).join('\n')}`).toBeGreaterThan(0);
+    expect(sizing.every((l) => l.startsWith(`${PN_PIN_VERSION} `)), sizing.join('\n')).toBe(true);
+    expect(r.stdout).toMatch(/^install: sizing: written \S+ from this machine$/m);
+    expect(r.stderr).not.toContain('install: sizing: could not write');
     // The shim is placed, executable by everyone who may run a unit.
     expect(statSync(SHIM(home)).mode & 0o777).toBe(0o755);
     // The installed unit names the shim, never `env node` (green on main for the unit's text: the shipped unit already

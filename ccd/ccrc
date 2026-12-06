@@ -20022,7 +20022,7 @@ _inst_bins() {   # what has to be ON PATH: ccrc's own executables, and the launc
   _inst_atomic "$tree/ccd/lib/ccrc-settings.sh" "$HOME/.local/libexec/ccrc/ccrc-settings.sh" 644
   echo "install: lib: ccrc-settings.sh (the settings reader the ccd-* sweeps source) in \$HOME/.local/libexec/ccrc"
   _inst_atomic "$tree/ccd/ccrc-node" "$HOME/.local/libexec/ccrc/ccrc-node" 755   # the units' Node (wave 5): ~/ccrc/.node's, else PATH's
-  echo "install: lib: ccrc-node (the Node shim every unit, the plist, the kit and the session hook run) in \$HOME/.local/libexec/ccrc"
+  echo "install: shim: ccrc-node (the Node shim every unit, the plist, the kit and the session hook run) in \$HOME/.local/libexec/ccrc"
   # `ccd-cap-scopes` FINDS UNCAPPED tmux pane CGROUP SCOPES and caps them.
   # macOS has neither cgroups nor scopes, and `_inst_units`' Darwin arm
   # installs no timer to run it — so placing the binary there would put a file

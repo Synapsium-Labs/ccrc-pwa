@@ -826,7 +826,9 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
   itInstalls(1)('an op that exits 0 and writes nothing degrades the step and prints no written line', () => {
     const home = freshBox('ccrc-install-sizing-silent-op-');
     const stub = join(home, 'silent-node');
-    writeFileSync(stub, '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    // Silent for the sizing op only: every other Node call of the install runs through CCRC_NODE too (effortless install
+    // wave 5), so the stub hands the rest to the real Node.
+    writeFileSync(stub, `#!/usr/bin/env bash\ncase "\${1:-}" in */sizing-op.mjs) exit 0 ;; esac\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
     const r = runInstall(home, ['install'], { CCRC_NODE: stub });
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^install: done — converged with \d+ degraded steps? \(.*\bsizing\b/m);
