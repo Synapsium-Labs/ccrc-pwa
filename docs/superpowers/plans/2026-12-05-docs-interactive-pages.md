@@ -1684,7 +1684,8 @@ Each row is measured red and restored from a saved copy, with the failing count 
 The ten rows of design §7.3, numbered in the table's order (D-9366 to D-9375), one departure this plan found in its
 first review round (D-9376) and one in its second (D-9377). Every number of the block issued to this wave is now
 defined. Each build wave defines the numbers issued for it: M1's carries (wave 107) define D-9433 to D-9436, and their
-review's carries (wave 108) D-9456 and D-9457.
+review's carries (wave 108) D-9456 and D-9457, and M2a (wave 109) D-9462 to D-9464 and, in its first review round,
+D-9466.
 
 - **D-9366** (design §7.3 row 1; LIB-1) — the decision of 2026-10-13, share-export decision 2. It said: "Vendoring a
   diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
@@ -1791,3 +1792,92 @@ review's carries (wave 108) D-9456 and D-9457.
   stale batch sent again is refused the same way and changes nothing about the page, and its id never makes the same
   changes sent at the page's epoch read as a retry. A batch refused for its place (step 3) is still recorded. Design §6.3
   steps 1 and 7 amended to match.
+- **D-9462** (M2a, wave 109; the brief's corrections 1, 3 and 4) — Task M2a.1's interfaces: `cutAtBodyLimit(set, seen)`
+  answering `PageMemoryBatch['changes'][]`, `sortAnswer` answering one of three words, `answersByN` matched against "the
+  batch's changes", and `parseFrameMessage(data, nonce, ready)`. Instead: `cutAtBodyLimit(set, seen, frame)` answers the
+  parts as `PendingSave[]`, measured as the whole body the server reads (the envelope with the batch's epoch and place,
+  each change and its comma), and `changesOf(part, seen)` writes a part's changes, so `answersByN(part, answer)` matches
+  an answer's rows to the changes of the part that was SENT, in that part's order, never against the coalesced set, and
+  answers `'mismatch'` for rows of another length; `sortAnswer` answers `{kind: 'verdict', answer}`, `{kind:
+  'not-accepted'}` or `{kind: 'retry', reason}`, so the bar's reason is decided once, in the wire; `parseFrameMessage`
+  takes the count of ports a message carried; and the wire gains `saveVerdict` (the console's own per-key answer to a
+  key the key rule refuses, a value that is not JSON or is too deep, `not-accepted`, and one over the value limit,
+  `value-too-large`, never batched; the coordinator's ruling of 2026-12-06), `seenAfter`, `tickStep`, `firstNote`,
+  `batchIdOf`, `KeepOpening` and `ConsoleOp`. Every limit of the design is read from `shared/pageMemory.ts`; the wire
+  defines bounds of its own, which no design limit names: `SAVE_NUMBER_LIMIT`, the parse's bound on a save's number
+  (2^31, so a number stays a small integer), and the hold's three bounds of D-9466, each derived from the shared
+  constants.
+- **D-9463** (M2a, wave 109) — Task M2a.2's `MemoryPortDeps`, `{write: typeof writePageMemory, now, random, spawn: () =>
+  Worker}`. Instead: `{write, random, spawn: () => MemoryPortWorker}`, with no `now`: nothing on the main thread reads a
+  clock (the worker keeps its own for the rate span, and the timers are the platform's), and `MemoryPortWorker` is the
+  part of a `Worker` the owner uses, so a test stands a fake in. `memoryPortDeps()` answers the real ones, and
+  `MockupFrame` calls it.
+- **D-9464** (M2a, wave 109; measured in the real browser, the coordinator's ruling of 2026-12-06) — Task M2a.4's row "a
+  navigated frame never acts": "a frame that navigates before its first `load` receives no port, and its saves land
+  nowhere". Instead: a frame that reloads itself before its first `load` fires one `load`, for the rebuilt copy, so the
+  `hello` reaches that copy and its save lands, for the mounted page only; the port owner cannot tell the two copies
+  apart from outside the frame, and no source change is made. The authority is design §8's row T9, "another document
+  receives the port", whose walls are the shell's policy (no outside document in the frame), the `hello` on the first
+  load only with a second load closing the port, and the page key being the console's, so a port in any hands writes only
+  the opening page's own memory; the nonce is a cheap check against a stray first message, never a wall, as the page's
+  own scripts can read it. The browser row is replaced by T9's rows: the reload, a self-built document with a wrong nonce
+  (nothing lands), one carrying the page's own nonce (whatever lands names the mounted page only), an outside address
+  (no outside document holds the port) and `about:blank` (nothing lands).
+- **D-9466** (M2a, wave 109, its first review round; review run 5141's F1, the coordinator's ruling of 2026-12-06) — the
+  plan and the design name no bound on what the console holds of the saves its worker admitted: the worker's rate limit
+  bounds messages per window, not what the port owner keeps, so a page posting on the port itself, with fresh keys and
+  large values, while a batch keeps retrying (the server down, the sign-in expired) grew the pending set without limit.
+  Instead: what the port owner holds outside the one batch in flight, the pending set and the queued parts together, is
+  bounded by three running tallies, each defined once in `memoryWire.ts` and derived from `shared/pageMemory.ts`:
+  What the hold counts: one entry, with its key's bytes, for each name saved or removed since the pending set was last
+  cut, and one more for each name standing in a queued part; a set adds its value's JSON text. A key standing in a queued
+  part that is saved or removed again is two entries. A key the pending set holds, saved again or removed, adds no entry:
+  that is true of the pending set only. The verdict sees the pending set's entry for the key and no other.
+  - held entries, at most `MEMORY_HOLD_MAX_CHANGES = 2 * PAGE_MEMORY_MAX_CHANGES` (4 000), twice the batch cap;
+  - content bytes (each held entry's key and, for a set, its value's JSON text, in UTF-8), at most `MEMORY_HOLD_MAX_BYTES
+    = 4 * PAGE_MEMORY_MAX_PAGE_BYTES` (1 MiB), four page limits. Its edge is a removal of any key the pending set does not
+    hold, an old name standing in a queued part included: the removal keeps that key's bytes in the hold;
+  - save-number bytes (each held save number counted as the bytes of its decimal text), at most
+    `MEMORY_HOLD_MAX_NUMBER_BYTES`, the same figure as the content bound and kept apart. The reason for the third: a page
+    posting on the port itself can save one held key again at the rate the worker admits while the write stalls; its
+    entry and its content stay flat, and only the numbers it piles up (each answered when the key settles) say how much
+    the hold stands for. Counting the numbers against the entries bound was refused (the coordinator's ruling of
+    2026-12-06): a page that changes the same 1 000 keys a flush, with a write slow for a few ticks, would meet
+    `too-fast`. Its horizon, from a fresh mount: with 1 000 keys changed a flush and the write unanswered throughout, the
+    first `too-fast` comes at flush 151 to 194, 75 to 97 s in. The helper's save number counts up through a mount and is
+    weighed by its digits, so later in a mount the horizon is nearer (the third review: with 7-digit numbers, about
+    8 minutes into a mount, about flush 150; with 8 digits about 131; with 10 digits about 105, 52 s). Repeated one-digit
+    numbers hold about 1.05 million list cells at the bound (the second review measured about 39 MB and 57 to 78 ms).
+  What a page meets. A page that only changes the values of keys it holds: the pending set holds at most its 1 000 keys
+  and one page limit of content, and the queued parts, being the rest of one cut (a tick sends every queued part before it
+  cuts the pending set again), at most the same, so the hold stays at or under half of each bound however long a write is
+  out. Within the page limit no part is queued for such a page at all: a content byte is at most two bytes of the body, so
+  one page is at most about 570 000 bytes of body, under the body limit, and it holds at most a quarter of each bound. A
+  page that removes keys and makes others, with fresh names or with names that come round again from a pool, adds
+  an entry and the key text of every name it passes through until those land: it is taken until 4 000 entries or four
+  page limits of key and value text are held, whichever comes first (with long names the content bound comes first), then
+  each save that would add an entry is refused `too-fast` by its own number until the hold drains, while the saves
+  already held still land. The heaviest page the helper allows with short names (each flush removes its 1 000 keys and
+  sets 1 000 new names) meets the entries bound within a few flushes of one slow write: the second review's simulations
+  put the first refusal 2.5 s into a write of 2 s or more and 3.5 s into one of 0.6 to 1 s, never for a write of half a
+  second or less. The third review's page holds 50 keys of 800 bytes from a pool of 1 000 names, with values that fill
+  the page, and swaps all 50 each flush: through a first write unanswered for 20 flushes and a slow second one, the
+  content bound refuses it from about 18 s in (flush 37 counted from the page's first flush; the review counted 36), at
+  about 1 000 entries. Any fixed figure refuses rotation at some moment; a larger one only moves
+  the moment and lets a misbehaving page hold more, so the figures stay (the coordinator's rulings on the second and third
+  reviews), and the coordinator tickets the double count of a key standing in a queued part.
+  None of the three figures is derived from what one flush can send: the helper can post more than the batch cap in one
+  flush (a removal of a key the visit does not hold, and names made and removed inside one flush), which the coordinator
+  tickets on the helper's side.
+  The verdict is the wire's `holdVerdict`, pure, over the three tallies: a save onto a held key replaces its value and adds
+  its number, taken when its content and its number fit; a save onto a new key also needs its entry to fit; a refused save
+  changes no tally and is answered `too-fast` by its own number, the saves already held untouched and still landing, and a
+  part that goes into flight takes its entries, content and numbers out of the hold. A save costs the console's thread the
+  same however many numbers are held: the owner keeps one map and sets one entry a save, an entry's numbers are a list that
+  shares its tail, and the tallies run (each entry carries its own counts), so nothing is copied or walked per save; a
+  settle is one message to the worker, which tells each number on its own thread. The port owner acts on the verdict and
+  decides nothing; the bar hears `too-fast` once a mount, whichever side refuses first. The revision map the console keeps
+  of each key it has seen forgets a key when its removal lands, so it holds the keys this visit saw land and has not
+  itself removed: for a console that is the page's only writer, no more than the keys the server keeps for the page (at
+  most a page's 1 000); a second writer that removes keys this console set leaves them in it (the coordinator tickets that
+  bound). It is copied once a settle.

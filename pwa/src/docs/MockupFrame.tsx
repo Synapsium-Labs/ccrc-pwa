@@ -11,8 +11,14 @@
 //     frame without the meta (the leaf's render boundary shows the throw);
 //   - the first `load` is the page; any later one means the document navigated, and `onNavigated` runs once. The
 //     caller then unmounts the frame and never remounts it by itself.
-// There is no `postMessage`, no `MessageChannel` and no message listener here or anywhere in `pwa/src/docs`.
-import { useRef, type ReactNode } from 'react';
+//   - an optional `memory` opening (interactive pages M2a.3) opens the page's one port, once, when the element is mounted, and
+//     closes it on unmount; nothing else here changes with it.
+// There is no `postMessage`, no `MessageChannel` and no message listener in this file. The one port of a scripted opening is
+// opened by `mockup/memoryPort.ts` and held by `mockup/memoryPortWorker.ts` (D-9367, D-9369), and there is still no window
+// message listener anywhere in `pwa/src`.
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memoryPortDeps, openMemoryPort } from './mockup/memoryPort';
+import type { KeepOpening } from './mockup/memoryWire';
 import { MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC } from './mockup/policy';
 
 declare module 'react' {
@@ -29,6 +35,8 @@ export interface MockupFrameProps {
   readonly scripted: boolean;
   readonly title: string;
   onNavigated(): void;
+  /** A scripted opening that keeps the page's memory: the frame opens the one port for it on mount. Absent: no port. */
+  readonly memory?: KeepOpening;
 }
 
 /** The props object, built here so the `srcdoc` name stays in this one file (clause W8a). */
@@ -50,6 +58,17 @@ function cspOfPage(page: string): string {
 
 export function MockupFrame(p: MockupFrameProps): ReactNode {
   const loads = useRef(0);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  // A layout effect, not an effect: it runs in the commit that mounts the element, before the browser can start the srcdoc's
+  // first `load`, so `openMemoryPort` (which alone decides "first load", review 5050's A6) is listening for it. It runs once:
+  // an opening is the frame's for its life, and a page that navigates ends the port itself.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: the opening and the element are fixed for the frame's life
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (frame === null || p.memory === undefined) return undefined;
+    const port = openMemoryPort(frame, p.memory, memoryPortDeps());
+    return () => port.close();
+  }, []);
   const csp = cspOfPage(p.srcdoc);
   const onLoad = (): void => {
     loads.current += 1;
@@ -57,6 +76,7 @@ export function MockupFrame(p: MockupFrameProps): ReactNode {
   };
   return (
     <iframe
+      ref={frameRef}
       className="docs-mockup-frame"
       title={p.title}
       sandbox={p.scripted ? MOCKUP_SANDBOX_SCRIPTED : MOCKUP_SANDBOX_STATIC}
