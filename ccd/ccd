@@ -3675,6 +3675,15 @@ _compact_lock_vanished() {   # <id> -> 0 iff an ABSENT canonical is a LATER disa
   return 0
 }
 
+_compact_lock_flock() {   # <wait-seconds> <fd> -> flock's rc: a wait of 0 is a try (`-n`), any other `-w <wait>`
+  # THE ONE FLOCK CALL OF THE COMPACTION LOCK (macOS legs H, wave 342). Homebrew's flock, the one a macOS box has, refuses
+  # `-w 0` as a usage error (EX_USAGE) without trying the lock, so a zero wait spelled `-w 0` refused the free lock every
+  # time there (the restart manifest's generation read, ccd-inflight on the Mac); util-linux takes either spelling as a
+  # try. And Homebrew's flock exits 1 at exit when its stdout is closed, after taking the lock, so flock's stdout goes to
+  # /dev/null here and a caller whose stdout is closed is not told its free lock is contended. Stderr stays the caller's.
+  if [[ "$1" == 0 ]]; then flock -n "$2" >/dev/null; else flock -w "$1" "$2" >/dev/null; fi
+}
+
 _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 mechanism absent
   local id="$1" wait="$2" lock="$REG/.$1.compactions.lock" al="" fd="" tries=0 src=""
   COMPACT_LOCK_FD=""
@@ -3795,7 +3804,7 @@ _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 m
   { exec {fd}<>"$al"; } 2>/dev/null || { rm -f "$al" 2>/dev/null; return 1; }
   rm -f "$al" 2>/dev/null || true
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  _compact_lock_flock "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   COMPACT_LOCK_FD="$fd"
   return 0

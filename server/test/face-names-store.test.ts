@@ -77,7 +77,7 @@ describe('the rows', () => {
 });
 
 describe('the migration entry: a new table and one nullable column, nothing else', () => {
-  it('one entry creates face_names and adds nameCardEndedAt, at the end of the list today', () => {
+  it('one entry creates face_names and adds nameCardEndedAt', () => {
     expect(SLOT, 'no MIGRATIONS entry creates face_names').toBeGreaterThan(0);
     expect(MIGRATIONS.filter((m) => CREATE.test(m))).toHaveLength(1);
     expect(MIGRATIONS[SLOT - 1]!.trim()).toMatch(

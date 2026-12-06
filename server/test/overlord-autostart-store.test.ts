@@ -74,9 +74,12 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo 163 (the work state's table, collaboration section 3) FIRST, before every older undo; its `work-state` row is an
-    // INSERT OR IGNORE and may stay. Then 162 (page memory's two tables, Docs interactive pages M1); their index goes with them.
+    // Undo 164 (the work state's table, collaboration section 3) FIRST, before every older undo; its `work-state` row is an
+    // INSERT OR IGNORE and may stay.
     first.exec('DROP TABLE work_state_entries');
+    // Undo the research seed (163, W2r PR 3) so its shadow row is restored by the reopen.
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    // Undo page memory's two tables (162, Docs interactive pages M1) next; their index goes with them.
     first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
@@ -86,9 +89,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec('DROP TABLE adaptive_cap_state');
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 163 (161 is the failed item's column,
-    // auto-start PR 3, dropped above with the counts; 162 is page memory's two tables and 163 the work state's table, both
-    // dropped first).
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156 through 164 (161 is the failed item's column,
+    // auto-start PR 3, dropped above with the counts; 162, 163 and 164 are undone above).
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');

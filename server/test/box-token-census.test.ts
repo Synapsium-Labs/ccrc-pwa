@@ -161,6 +161,9 @@ const OVERLORD_READER_LANES = lanesIn(OVERLORD_READER_SRC);
  *  each behind the Overlord gate, and nothing else. */
 const OVERLORD_NAME_POOL_SRC = read('server/src/coord/overlordNamePoolRoutes.ts');
 const OVERLORD_NAME_POOL_LANES = lanesIn(OVERLORD_NAME_POOL_SRC);
+// The research ask door (Overlord W2r PR 3, C93, C95): one box-token lane in a routes file of its own.
+const OVERLORD_RESEARCH_SRC = read('server/src/coord/overlordResearchRoutes.ts');
+const OVERLORD_RESEARCH_LANES = lanesIn(OVERLORD_RESEARCH_SRC);
 /** The Overlord's act read and its Seen door (Overlord W2, act reads A), a routes file of its own: the read is its one box-token
  *  lane (a dual-credential read, IN EXEMPT) and the Seen door is the operator's, behind the account gate: `ACT_DOORS`. */
 const ACT_SRC = read('server/src/coord/overlordActRoutes.ts');
@@ -175,10 +178,10 @@ const DOC_COMMENT_COORD_LANES = lanesIn(DOC_COMMENT_COORD_SRC);
  *  `onRequest`; both IN EXEMPT, and nothing else is registered there. */
 const WORK_STATE_SRC = read('server/src/continuity/workStateRoutes.ts');
 const WORK_STATE_LANES = lanesIn(WORK_STATE_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...OVERLORD_READER_LANES, ...OVERLORD_NAME_POOL_LANES, ...OVERLORD_RESEARCH_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES, ...WORK_STATE_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -450,10 +453,13 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The name pool's two doors (delegated rulings PR 13): GET /api/overlord/name-pool/:askId and POST /api/overlord/name-pool,
   // box-token lanes in the name pool routes file: one hundred and twenty-four machine lanes, one hundred and twenty-seven in all.
   'one hundred and twenty-six', 'one hundred and twenty-seven',
+  // The research ask door (Overlord W2r PR 3): POST /api/overlord/research, a box-token lane in the research routes file: one
+  // hundred and twenty-five machine lanes, one hundred and twenty-eight in all.
+  'one hundred and twenty-eight',
   // The work state's two doors (collaboration section 3): POST /api/sessions/:id/work-state, a box-token lane, and GET
   // /api/sessions/:id/work-state, an exempt-but-authenticated read, both in the work state routes file: one hundred and
-  // twenty-six machine lanes, one hundred and twenty-nine in all.
-  'one hundred and twenty-eight', 'one hundred and twenty-nine'];
+  // twenty-seven machine lanes, one hundred and thirty in all.
+  'one hundred and twenty-nine', 'one hundred and thirty'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -648,6 +654,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect(registrationsIn(OVERLORD_NAME_POOL_SRC).map((r) => r.key), 'coord/overlordNamePoolRoutes.ts registers a route that is not a box-token lane')
       .toEqual(OVERLORD_NAME_POOL_LANES);
     for (const k of OVERLORD_NAME_POOL_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
+    // …and the research ask door's one (Overlord W2r PR 3), the only route its file registers, EXEMPT and box-token gated.
+    expect(OVERLORD_RESEARCH_LANES, 'coord/overlordResearchRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['POST /api/overlord/research']);
+    expect(registrationsIn(OVERLORD_RESEARCH_SRC).map((r) => r.key), 'coord/overlordResearchRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(OVERLORD_RESEARCH_LANES);
+    for (const k of OVERLORD_RESEARCH_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
     // …and the coordinator's request doors' four (Overlord W2 coordinator doors).
     expect(REQUEST_LANES, 'coord/requestRoutes.ts lost a box-token lane, or gained a door with no census row')
       .toEqual(['POST /api/requests/:id/ack', 'POST /api/requests/:id/decline', 'POST /api/requests/:id/blocked', 'POST /api/requests/:id/failed']);
@@ -685,7 +697,7 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect(registrationsIn(WORK_STATE_SRC).map((r) => r.key), 'continuity/workStateRoutes.ts registers a route that is not a box-token lane')
       .toEqual(WORK_STATE_LANES);
     for (const k of WORK_STATE_LANES) expect(GATE_SRC.indexOf(`  ['${k}',`), `${k} is not EXEMPT`).toBeGreaterThan(-1);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + OVERLORD_READER_LANES.length + OVERLORD_NAME_POOL_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length + WORK_STATE_LANES.length);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + OVERLORD_READER_LANES.length + OVERLORD_NAME_POOL_LANES.length + OVERLORD_RESEARCH_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length + WORK_STATE_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -1746,8 +1758,8 @@ describe('comments on a document section: the reader doors are session-gated, no
 // (the read, the save, the revision, the list and the clear) and the three folder twins. Each is session-gated by the
 // dark-allowed form the rank door uses, NOT EXEMPT, and consults no box token, so the census is the comment reader
 // doors': every registration the file holds is a door in `PAGE_MEMORY_DOORS`, in both directions, and the file is no lane
-// source. They join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves. The root instructions' sentence
-// naming the eight lands in a rules-only change of its own, and the case that pins it rides a later server wave.
+// source. They join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves. CLAUDE.md's box-token bullet
+// names the eight by verb and path (wave 106), which the last case below pins in both directions (wave 107).
 describe('pages that remember: the eight doors are session-gated, no box token (spec 2026-12-04 §6.2)', () => {
   const PM_SRC = read('server/src/coord/pageMemoryRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
@@ -1778,6 +1790,19 @@ describe('pages that remember: the eight doors are session-gated, no box token (
     expect(anchor, "the project read's registration line is not found — re-point this control at it").toBeDefined();
     const planted = PM_SRC.replace(anchor!, `${anchor!}\n    requireMailToken(req, reply);`);
     expect(lanesIn(planted)).toEqual(['GET /api/docs-page-memory']);
+  });
+
+  it("CLAUDE.md's box-token bullet names every page memory door by its backticked verb and path, in both directions", () => {
+    // The comment doors' pin, over page memory's eight: found in the bullet by their path (every route of the file has
+    // `docs-page-memory` in it), and compared with the hand-kept list, which the first case holds to the file.
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **').replace(/\s+/g, ' ');
+    const named = bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) [^` ]*\/docs-page-memory[^` ]*`/g) ?? [];
+    expect([...new Set(named)].sort(), 'the bullet names a page memory door that no file registers, or leaves one out')
+      .toEqual(PAGE_MEMORY_DOORS.map((k) => `\`${k}\``).sort());
+    // The rule that protects people: a page's values stay out of logs, the feed, notices and pushes.
+    expect(bullet, "the bullet lost the sentence that keeps a page's values out of logs, the feed, notices and pushes")
+      .toContain("A page's values never reach a log line, a feed row, a notice or a push.");
   });
 });
 

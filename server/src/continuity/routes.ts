@@ -11,10 +11,12 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SHAPE_ONLY_MASKER, type SecretMasker } from '../accounts/mask.js';
 import type { AttributionRead } from '../coord/openRun.js';
+import type { TurnMarkRead } from '../coord/stall.js';
 import type { CoordStore } from '../coord/store.js';
+import { turnReportAct } from '../coord/turnReportTx.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
 import { refuseRoute } from '../refuse.js';
-import { REG_GENERATION_SHAPE, shapeProgramSlug } from '../../../shared/api.js';
+import { REG_GENERATION_SHAPE, shapeProgramSlug, type ChildMark } from '../../../shared/api.js';
 import { CARD_BUDGET_TOKENS, isAnchorForm, type AnchorForm, type Fact } from '../../../shared/continuity-card.js';
 import {
   PROBE_ROUND_MAX, RENEWAL_MODES, RENEWAL_MODE_DEFAULT, isNoteKeyKind, isNoteKind, isRenewalMode, noteKeyText, type ContinuityReadDoor,
@@ -31,7 +33,7 @@ import { CARD_REFUSALS, NOTE_REFUSALS, PROBE_REFUSALS, START_LOADS_REFUSALS } fr
 import { laneArmRowViewOf } from '../coord/laneArm.js';
 import { shadowSizeLogger, sizeWords } from './shadowSizeLog.js';
 import { anchorAnswer, anchorGeneration, renderAnchor, type AnchorGenRow, type AnchorStart } from './anchor.js';
-import { cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
+import { CARD_REGISTRY_UNREAD, cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
 import { gatherCardFacts, sessionRoleRead, type CardFactsDeps, type CardMessagesPort } from './cardFacts.js';
 import {
   RENEW_REQUESTS_CURSOR, effectiveGeneration, newestMintedStartOf, sessionLiveGeneration, startByNonce, type TimerRow,
@@ -159,6 +161,10 @@ export interface ContinuityRouteDeps {
    *  before. Absent (a server built without it, a test of another door): every start door answers `unavailable`, as for an
    *  absent store (slug gate-dep-optional-fails-closed). */
   gate?: (req: FastifyRequest, reply: FastifyReply, key: string, claim: GateClaim) => Promise<GateRun>;
+  /** The turn-end arm's marker read (collaboration section 2, D-9421): `readTurnMarkMeasured` over the box's IO and the registry
+   *  dir, composed in `server.ts`. Optional: absent (a server built without it, a test of another door) it answers
+   *  `{ ok: false, reason: 'unmeasured' }`, so the verdict is the quiet `unmeasured`, never a send. */
+  turnMark?: (id: string, uuid: string) => Promise<TurnMarkRead>;
   /** The card's registry reads (`gatherCardFacts`' ports other than the store); the timer set door's role read reuses them. */
   cardRegistry: Omit<CardFactsDeps, 'coord'>;
   /** The private store's text-free reads, resolved per request: a `miss` note's key, and the Overlord card's unsettled list (the
@@ -471,8 +477,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
    * (Overlord W1 chat, PR B) is the designated session's at its current term only (403 `not-the-overlord`, an unreadable
    * designation 502 `unmeasured`), masked, recorded once by `recordReply` (a resend is `replay: true`; the same entry with other
    * text 409 `conflict`; a store refusal its own word), then its response row; 200 `{ ok, replyId, replay }`, even when the
-   * response row could not be written (the boot pass inserts it). A `turn-end` (collaboration G) is answered 200 `{ ok }` with
-   * no act. Every other kind is
+   * response row could not be written (the boot pass inserts it). A `turn-end` (collaboration section 2) runs the turn report's
+   * verdict over one transaction (`turnReportAct`) and answers 200 `{ ok, verdict }`, the verdict's word only (`send`, `shadow`, or
+   * the quiet reason); it stores no report row, and a failed act is 502 `unmeasured`. Every other kind is
    * one `insertHookReport` row, 200 `{ ok, id }`. A failed write is 502 `unmeasured`. The witness key is a call digest of a
    * tool's input, so no line this door logs names one, and a reply is the Overlord's words, so no line names its text.
    */
@@ -532,10 +539,36 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       }
       return reply.code(200).send({ ok: true, replyId: recorded.value.id, replay: recorded.value.replay });
     }
-    // A child's turn end (collaboration G, design 2026-12-01 §2.2, §8): taken and answered with no act. No row, no verdict, no
-    // observation, no log line, and no store is read; section 2 brings the verdict behind this same arm.
-    if (report.kind === 'turn-end') return reply.code(200).send({ ok: true });
     const coord = deps.coord;
+    if (report.kind === 'turn-end') {
+      // A child's turn end (collaboration section 2, design 2026-12-01 §2.2, §2.5): read the registry mark and the turn marker,
+      // run the verdict and its act in one transaction, then (shadow only, once recorded) write the feed line. The report is
+      // never stored; no answer, detail, feed line or log line below names its text.
+      if (coord === undefined) return refuseRoute(reply, 'unavailable');
+      let childMark: ChildMark;
+      try {
+        const m = await deps.cardRegistry.childMark(id);
+        childMark = m === CARD_REGISTRY_UNREAD ? { kind: 'unreadable' } : m;
+      } catch { childMark = { kind: 'unreadable' }; }
+      let marker: TurnMarkRead;
+      try { marker = deps.turnMark === undefined ? { ok: false, reason: 'unmeasured' } : await deps.turnMark(id, uuid); }
+      catch { marker = { ok: false, reason: 'unmeasured' }; }
+      const masker = deps.masker ?? SHAPE_ONLY_MASKER;
+      let acted: ReturnType<typeof turnReportAct>;
+      try { acted = turnReportAct(coord, { report, workerId: id, mark: childMark, marker, at: deps.wall() }, (t) => masker.maskText(t)); } catch (e) {
+        // The error's code or name only, never its message: a masker or a write that fails may echo the reply it was given.
+        const code = e instanceof Error ? (e as { code?: unknown }).code : undefined;
+        const why = typeof code === 'string' ? code : e instanceof Error ? e.name : typeof e;
+        console.warn(`ccrc-server: turn report: ${id}'s turn end was not acted on (${why})`);
+        return refuseRoute(reply, 'unmeasured', { detail: 'the turn report could not be acted on' });
+      }
+      if (acted.verdict.act === 'shadow' && acted.observation?.recorded === true && acted.runId !== null) {
+        deps.notice?.({ kind: 'coord', sessionId: id, title: 'turn report (shadow)', runId: acted.runId,
+          body: `would have sent a turn report for run #${acted.runId} from ${id} to ${acted.coordinatorId ?? 'no coordinator'}` },
+        'record-only', { dedupeKey: `turn-report-shadow:${acted.runId}:${report.stopAt}`, degraded: 'turn report shadow line written, feed archive degraded' });
+      }
+      return reply.code(200).send({ ok: true, verdict: acted.verdict.act === 'quiet' ? acted.verdict.why : acted.verdict.act });
+    }
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
     const stored = insertHookReport(coord.db, id, report, deps.wall());
     if (!stored.ok) return refuseRoute(reply, 'unmeasured', { detail: 'continuity_hook_reports could not be written' });

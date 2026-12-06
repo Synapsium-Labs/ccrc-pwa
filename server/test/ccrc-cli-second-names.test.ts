@@ -7,20 +7,23 @@
 // had them on `main`, before the helper moved into `ccd/ccrc` so that doctor and the CLI call one copy.
 //
 // Fixture HOMEs only. The PATH is the fixture's own `tools` directory, holding links to the runner's node and jq (the
-// account and models verbs probe for both before the messages these cases read), then the two system directories:
-// nothing from the real HOME, and no reliance on where a runner image keeps node.
+// account and models verbs probe for both before the messages these cases read) and to the runner's bash, then the two
+// system directories: nothing from the real HOME, and no reliance on where a runner image keeps node. The bash link
+// stands where an installed box has its own: the product needs a bash of 4.4 or later ahead of `/bin` (the install
+// checks it), and a Mac's `/bin/bash` is 3.2, so a bare `bash` the product runs (deploy's remote ask) must not find it.
 import { describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { BASH, CCRC_SRC, REPO, realPath, shq } from './ccrc-doctorFixture.js';
+import { IS_DARWIN } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
 const DECIDER = join(REPO, 'ccd', 'ccrc-second-names');
 const SYS_PATH = '/usr/bin:/bin';
-const TOOLS = ['node', 'jq'].map((t) => [t, realPath(t)] as const);
+const TOOLS = ['node', 'jq', 'bash'].map((t) => [t, realPath(t)] as const);
 
 /** A fixture HOME whose `.local/bin` holds the named first names, each a small script. */
 function box(prefix: string, olds: readonly string[] = ['ccrc', 'ccd', 'ccrc-api']): { home: string; bin: string } {
@@ -30,7 +33,7 @@ function box(prefix: string, olds: readonly string[] = ['ccrc', 'ccd', 'ccrc-api
   for (const o of olds) writeFileSync(join(bin, o), `#!/bin/sh\necho ${o}\n`, { mode: 0o755 });
   return { home, bin };
 }
-/** `<home>/tools`, made once per HOME: a link to the runner's own node and jq. */
+/** `<home>/tools`, made once per HOME: a link to the runner's own node, jq and bash. */
 function tools(home: string): string {
   const t = join(home, 'tools');
   if (!existsSync(t)) {
@@ -327,7 +330,9 @@ const VERBS: ReadonlyArray<{ verb: string; run: (home: string, src?: string) => 
   { verb: 'update', run: (h, s) => ccrcWithout(h, 'curl', ['update', '--check'], s), code: 1, says: (n) => `curl is required by '${n} update --check' but is not on PATH` },
   { verb: 'rollout', run: (h, s) => ccrcWithout(h, 'ssh', ['rollout'], s), code: 2, says: (n) => `rollout: ssh is required by '${n} rollout' but is not on PATH` },
   { verb: 'uninstall', run: (h, s) => ccrcWithout(h, 'node', ['uninstall'], s), code: 1, says: (n) => `node is required by '${n} uninstall' but is not on PATH` },
-  { verb: 'channel', run: (h, s) => ccrc(h, ['channel'], s), code: 1, says: (n) => `no control plane on this box — '${n} update' follows stable` },
+  // A Mac is never centrally managed, and the verb says so in its own words (`cmd_channel`'s macos arm).
+  { verb: 'channel', run: (h, s) => ccrc(h, ['channel'], s), code: 1,
+    says: (n) => `no control plane on this box${IS_DARWIN ? ' (macOS: not centrally managed)' : ''} — '${n} update' follows stable` },
   { verb: 'versions', run: (h, s) => { mkdirSync(join(h, 'ccrc'), { recursive: true }); return ccrc(h, ['versions'], s); }, code: 0,
     says: (n) => `versions: $HOME/ccrc is a directory — not versioned yet; the next ${n} install or update migrates it` },
 ];

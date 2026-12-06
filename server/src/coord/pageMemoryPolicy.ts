@@ -1,40 +1,164 @@
 // L1 policy, context Coordination (C5): page memory's decisions (design
 // `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` §5.3, §6.1, §6.3; plan M1.3). No I/O and no clock.
 //
-// One home for each decision of a write (the wave note's decisions A to L bind where they differ from the plan):
-//   * `batchIdOk`, `parseBatch`  the shape of a batch, before any read: the id, the epoch, the place, the changes, each key
-//                                by the key rule, each value as JSON within the value rule's shape. A failure is `bad-batch`
-//                                and its `detail` is a fixed phrase that names the field and never a key, a value or any
-//                                body text;
+// One home for each decision of a write:
+//   * `batchIdOk`, `parseBatch`  the shape of a batch, before any read: the id, the epoch, the place, at most
+//                                `PAGE_MEMORY_MAX_CHANGES` changes, each key by the key rule, each value as JSON within the
+//                                value rule's shape. A failure is `bad-batch` and its `detail` is a fixed phrase that names the
+//                                field and never a key, a value or any body text;
 //   * `placeVerdict`             §5.3's server half: whether the place the page was served from fits its view and its row;
 //   * `verdictOfBatch`           §6.3's seven steps in order (epoch, retried, place, seen, removals, values, record), key by
 //                                key, with the answer AND what the row records: `landed`, the `anchor` or `defaultRef` to
 //                                set, and the whole new `recentBatches` list. The store (L3) applies the verdict as given and
 //                                never decides, and never rebuilds an answer;
-//   * `parsePageQuery`, `parseClearBody`, `folderPlaceOf`, `asksFolders`, `listAnswer`, `wholeBatchAnswer`
-//                                the doors' decisions (plan M1.4): the query and the clear body before any read, where a folder
-//                                label stands in the folder list, what the list shows and marks, and the answer for a label the
-//                                list no longer holds. Every refusal phrase is fixed and quotes nothing of the request.
+//   * `readRecentBatches`        what a row's stored `recentBatches` text means: the kept answers, in the shape this file
+//                                writes or the shape the first build wrote, or nothing readable;
+//   * `parsePageQuery`, `parseClearBody`, `projectPageKey`, `clearFormOf`, `folderPageKey`, `folderWriteStep`,
+//     `asksFolders`, `listAnswer`
+//                                the doors' decisions (plan M1.4): the query and the clear body before any read, the page key
+//                                and the clear a project means, where a folder label stands in the folder list and what a
+//                                folder door does about it, and what the list shows and marks. Every refusal phrase is fixed
+//                                and quotes nothing of the request.
 // A key the masker would alter (`looksSecret(key)`) is answered with the keyless row at every step and is never applied, so
 // no text of it reaches an answer or a stored `recentBatches`. Every limit is read from `shared/pageMemory.ts`, once.
+import { createHash } from 'node:crypto';
 import {
   DOCS_FOLDER_LABEL_RE, isDocsBareRef, isDocsCommit, isDocsProject, isDocsQualifiedRef, isDocsRelPath, isDocsSection,
   type DocsFolderListRow,
 } from '../../../shared/docs.js';
 import {
-  DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_RECENT_BATCHES,
-  admitPageMemoryKey, admitPageMemoryValue, branchView, pageMemoryUtf8Bytes,
+  DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_BATCH_ID_RE, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_KEYS, PAGE_MEMORY_MAX_PAGE_BYTES,
+  PAGE_MEMORY_RECENT_BATCHES, PAGE_MEMORY_WHY, admitPageMemoryKey, admitPageMemoryValue, branchView, folderScope, pageMemoryUtf8Bytes,
   type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryClear, type PageMemoryList, type PageMemoryListRow,
   type PageMemoryPlace, type PageMemoryResult, type PageMemoryWhy,
 } from '../../../shared/pageMemory.js';
 
-/** One remembered batch on a page's row: its id and the answer it was given, so a retry of it is answered the same,
- *  removals included (design §6.1, the `recentBatches` column; §6.3 step 2). A key refused as secret-looking is in `answer`
- *  as the keyless row, so no stored batch holds its text (the coordinator's ruling of 2026-12-05 on review 5052's F1). */
+// ===== The kept answers (design §6.1, the `recentBatches` column; §6.3 step 2, amended 2026-12-05; D-9433) =====
+
+/** One remembered batch on a page's row: what is needed to answer a retry of it the same, removals included, and to tell a
+ *  retry from another body sent under the same id. It keeps no key text: `codes` holds one letter per change, in the batch's
+ *  order (`KEPT_CODE`), and a retry's answer is rebuilt from it with the retry's own keys, which are the first send's keys
+ *  because the digest matched. `digest` is the first 16 hex characters of the SHA-256 of the batch's place and changes
+ *  (`batchDigest`), so a reused id is told apart except with chance 2^-64; it is null on an answer the first build kept, which
+ *  kept no digest, and such a retry is told by its number of changes. `revision` and `prev` are the answer's. */
 export interface PageMemoryRecentBatch {
   readonly id: string;
-  readonly answer: PageMemoryAnswer;
+  readonly digest: string | null;
+  readonly revision: number;
+  readonly prev: number;
+  readonly codes: string;
 }
+
+/** The letter a kept answer holds for each result: a removal answered ok (rev 0), a set that landed (rev = the answer's
+ *  revision), the keyless row, and one letter per `why`. A record over `PageMemoryWhy`, so a new word does not compile until
+ *  it has a letter; `page-memory-batch.test.ts` pins that the letters are distinct. Never reorder or reuse a letter: a kept
+ *  answer outlives a deploy. */
+const KEPT_REMOVED = 'r';
+const KEPT_SET = 's';
+const KEPT_KEYLESS = 'k';
+const KEPT_WHY: Readonly<Record<PageMemoryWhy, string>> = {
+  'value-too-large': 'v', 'page-full': 'p', 'project-full': 'j', 'box-full': 'b', 'too-fast': 't', 'looks-secret': 'l',
+  'changed-elsewhere': 'c', 'cleared-elsewhere': 'e', 'not-kept-here': 'n', 'no-memory-here': 'h', 'not-accepted': 'a',
+};
+/** Every letter a kept answer may hold, for the tests' distinctness pin and the reader. */
+export const KEPT_CODE_LETTERS: readonly string[] = [KEPT_REMOVED, KEPT_SET, KEPT_KEYLESS, ...PAGE_MEMORY_WHY.map((w) => KEPT_WHY[w])];
+const WHY_OF_LETTER: ReadonlyMap<string, PageMemoryWhy> = new Map(PAGE_MEMORY_WHY.map((w) => [KEPT_WHY[w], w]));
+/** The digest's length in hex characters (64 bits). */
+const KEPT_DIGEST_HEX = 16;
+const KEPT_DIGEST_RE = /^[0-9a-f]{16}$/;
+
+/** One kept answer, built in one place so the bound below measures the very shape `recorded` writes. */
+const keptRow = (id: string, digest: string | null, revision: number, prev: number, codes: string): PageMemoryRecentBatch =>
+  ({ id, digest, revision, prev, codes });
+
+/** The most UTF-8 bytes one kept answer's JSON text can take: a 32-character id, a digest, the largest revision and prev a
+ *  row can hold, and one ASCII letter per change of the largest batch. Derived from the shape and the bounds, never typed. */
+export const PAGE_MEMORY_KEPT_BATCH_MAX_BYTES =
+  JSON.stringify(keptRow('0'.repeat(32), '0'.repeat(KEPT_DIGEST_HEX), Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, '')).length
+  + PAGE_MEMORY_MAX_CHANGES;
+/** The most UTF-8 bytes a row's whole `recentBatches` column can take once this build has written it: the brackets, the
+ *  newest `PAGE_MEMORY_RECENT_BATCHES` kept answers at their largest, and the commas between them (design §4.2, amended
+ *  2026-12-05; D-9433). About 17 KB, so a read or a write parses and rewrites at most that. */
+export const PAGE_MEMORY_MAX_KEPT_BYTES = 2 + PAGE_MEMORY_RECENT_BATCHES * PAGE_MEMORY_KEPT_BATCH_MAX_BYTES + (PAGE_MEMORY_RECENT_BATCHES - 1);
+
+/** A batch's digest: its place and its changes, as one canonical text, hashed. The id is left out (it is what is compared
+ *  against), and the epoch is too: a clear empties the kept answers, so every kept answer is of the row's own epoch. */
+export function batchDigest(batch: PageMemoryBatch): string {
+  const p = batch.place;
+  const place = p.kind === 'default' ? [p.kind, p.servedRef, p.servedVia] : p.kind === 'branch' ? [p.kind, p.servedAt ?? null] : [p.kind];
+  const changes = batch.changes.map((c) => [c.key, c.value ?? null, c.seenRev]);
+  return createHash('sha256').update(JSON.stringify([place, changes])).digest('hex').slice(0, KEPT_DIGEST_HEX);
+}
+
+/** The letter for one result of an answer this file built. */
+function codeOf(r: PageMemoryResult): string {
+  if (!('key' in r)) return KEPT_KEYLESS;
+  if (r.ok) return r.rev === 0 ? KEPT_REMOVED : KEPT_SET;
+  return KEPT_WHY[r.why];
+}
+
+/** The letter for one result of an answer the first build kept, read from JSON: null when it is no result that build wrote. */
+function codeOfStored(r: unknown): string | null {
+  if (!isRecord(r)) return null;
+  if (!('key' in r)) return r.ok === false && r.why === 'looks-secret' ? KEPT_KEYLESS : null;
+  if (typeof r.key !== 'string') return null;
+  if (r.ok === true) return isCount(r.rev) ? (r.rev === 0 ? KEPT_REMOVED : KEPT_SET) : null;
+  return r.ok === false && typeof r.why === 'string' && (PAGE_MEMORY_WHY as readonly string[]).includes(r.why) ? KEPT_WHY[r.why as PageMemoryWhy] : null;
+}
+
+/** One stored kept answer: this build's shape, or the first build's `{id, answer}` (whose keys are dropped here, so the next
+ *  write of the row stores this shape), or null for anything else. */
+function keptOf(e: unknown): PageMemoryRecentBatch | null {
+  if (!isRecord(e) || !batchIdOk(e.id)) return null;
+  const id = e.id as string;
+  if ('codes' in e) {
+    if (!hasKeys(e, ['id', 'digest', 'revision', 'prev', 'codes'])) return null;
+    if (!(e.digest === null || (typeof e.digest === 'string' && KEPT_DIGEST_RE.test(e.digest)))) return null;
+    if (!isCount(e.revision) || !isCount(e.prev) || typeof e.codes !== 'string' || e.codes.length > PAGE_MEMORY_MAX_CHANGES) return null;
+    for (const c of e.codes) if (!KEPT_CODE_LETTERS.includes(c)) return null;
+    return keptRow(id, e.digest as string | null, e.revision, e.prev, e.codes);
+  }
+  if (!hasKeys(e, ['id', 'answer']) || !isRecord(e.answer)) return null;
+  const a = e.answer;
+  if (!isCount(a.revision) || !isCount(a.prev) || !Array.isArray(a.results)) return null;
+  const codes: string[] = [];
+  for (const r of a.results as readonly unknown[]) {
+    const c = codeOfStored(r);
+    if (c === null) return null;
+    codes.push(c);
+  }
+  return keptRow(id, null, a.revision, a.prev, codes.join(''));
+}
+
+/** What a row's stored `recentBatches`, parsed from its JSON text, means: the kept answers, or null when any part of it is
+ *  not a kept answer of either shape. The store throws on null: an unreadable list read as "nothing remembered" would let a
+ *  retried batch be applied twice (design §6.3 step 2). */
+export function readRecentBatches(parsed: unknown): PageMemoryRecentBatch[] | null {
+  if (!Array.isArray(parsed)) return null;
+  const out: PageMemoryRecentBatch[] = [];
+  for (const e of parsed as readonly unknown[]) {
+    const k = keptOf(e);
+    if (k === null) return null;
+    out.push(k);
+  }
+  return out;
+}
+
+/** A retry's answer, rebuilt from its kept answer in the retry's order, with the retry's keys (design §6.3 step 2). */
+function answerOfKept(kept: PageMemoryRecentBatch, batch: PageMemoryBatch): PageMemoryAnswer {
+  const results = [...kept.codes].map((c, i): PageMemoryResult => {
+    const key = batch.changes[i]!.key;
+    if (c === KEPT_KEYLESS) return KEYLESS;
+    if (c === KEPT_REMOVED) return { key, ok: true, rev: 0 };
+    if (c === KEPT_SET) return { key, ok: true, rev: kept.revision };
+    return { key, ok: false, why: WHY_OF_LETTER.get(c)! };
+  });
+  return { ok: true, revision: kept.revision, prev: kept.prev, results };
+}
+
+/** The `bad-batch` detail for an id sent before with another body: the client's fault, a fixed phrase (design §6.3 step 2,
+ *  amended 2026-12-05). */
+export const REUSED_ID_DETAIL = 'the id was sent before with another batch';
 
 /** A page's row as the store reads it (design §6.1). Declared here, in L1, because the batch verdict reads it and L1 imports
  *  no adapter; the store (L3) imports it from here. `anchor` and `defaultRef` are null when empty. The plan's sketch also
@@ -61,8 +185,11 @@ export interface PageMemorySet {
 }
 
 /** A batch's verdict (design §6.3), which the store applies as given and never re-decides:
- *  - `retried`: a retried batch (step 2); its stored answer verbatim, nothing applied and nothing recorded. (The plan's
- *    sketch called it `answered-before`; a one-word kind keeps it out of the coordination directory's kebab-code census.)
+ *  - `retried`: a retried batch (step 2), the same body under a kept id; its answer rebuilt from the kept answer in the
+ *    batch's order, nothing applied and nothing recorded. (The plan's sketch called it `answered-before`; a one-word kind
+ *    keeps it out of the coordination directory's kebab-code census.)
+ *  - `reused`: a kept id sent with another body (step 2, amended 2026-12-05): the client's fault, which the door answers
+ *    400 `bad-batch` with `detail`; nothing is applied, recorded or logged, and the store is never asked.
  *  - `apply`: the answer (one result per change, in the batch's order), the removals that land, then the sets that land, and
  *    what the row records in the same transaction (step 7): `landed` says whether anything landed (the revision rises by one
  *    and `savedAt` moves only then; a missing row is created only then, at revision 0 and epoch 0, before the batch raises
@@ -71,6 +198,7 @@ export interface PageMemorySet {
  *    `PAGE_MEMORY_RECENT_BATCHES` kept. The store writes `recentBatches` only on a row that exists after the batch. */
 export type BatchVerdict =
   | { readonly kind: 'retried'; readonly answer: PageMemoryAnswer }
+  | { readonly kind: 'reused'; readonly detail: string }
   | {
     readonly kind: 'apply';
     readonly answer: PageMemoryAnswer;
@@ -81,6 +209,8 @@ export type BatchVerdict =
     readonly defaultRef: string | null;
     readonly recentBatches: readonly PageMemoryRecentBatch[];
   };
+/** The verdicts the store applies: every kind but `reused`, which the door refuses before the store is asked. */
+export type AppliedVerdict = Exclude<BatchVerdict, { readonly kind: 'reused' }>;
 
 // ===== The shape of a batch (design §6.3; plan M1.3) =====
 
@@ -103,10 +233,12 @@ function hasKeys(o: Record<string, unknown>, required: readonly string[], option
 }
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
-/** Read the write's body (design §6.3, decision F of the wave note): exactly `{id, epoch, place, changes}`, each part of its
- *  shape, every key admitted by the key rule, no key twice, and every value a string of JSON the value rule's SHAPE admits (a
- *  nesting past the bound is the frame's helper's refusal, so a batch carrying one is malformed). The value's SIZE is not
- *  judged here: a value over the limit is a verdict for its own key (step 6), not a refusal of the batch. Never throws. */
+/** Read the write's body (design §6.3): exactly `{id, epoch, place, changes}`, each part of its shape, at most
+ *  `PAGE_MEMORY_MAX_CHANGES` changes (D-9433), every key admitted by the key rule, no key twice, and every value a string of
+ *  JSON the value rule's SHAPE admits. A key the key rule refuses, or a value nested past the bound, refuses the WHOLE batch
+ *  `bad-batch`, not that key alone: the frame's helper refuses both before it posts, so a batch carrying one did not come from
+ *  it (the plan named only a malformed id here; D-9435). The value's SIZE is not judged here: a value over the limit is a
+ *  verdict for its own key (step 6), not a refusal of the batch. Never throws. */
 export function parseBatch(body: unknown): ParsedBatch {
   if (!isRecord(body) || !hasKeys(body, ['id', 'epoch', 'place', 'changes'])) return bad('the body is not exactly id, epoch, place and changes');
   if (!batchIdOk(body.id)) return bad('the id is not 32 lowercase hex characters');
@@ -114,6 +246,7 @@ export function parseBatch(body: unknown): ParsedBatch {
   const place = parsePlace(body.place);
   if (place === null) return bad('the place is not one of the three forms, or one of its fields is wrong');
   if (!Array.isArray(body.changes) || body.changes.length === 0) return bad('the changes are not a non-empty list');
+  if (body.changes.length > PAGE_MEMORY_MAX_CHANGES) return bad('the changes are more than one batch may hold');
   const changes: PageMemoryChange[] = [];
   const seen = new Set<string>();
   for (const c of body.changes as readonly unknown[]) {
@@ -153,7 +286,7 @@ function parsePlace(p: unknown): PageMemoryPlace | null {
   return null;
 }
 
-// ===== Where the page was served from (design §5.3, "On the wire"; decision C) =====
+// ===== Where the page was served from (design §5.3, "On the wire") =====
 
 /** The only `via`s that may name the default view's ref: an origin's. A local `main` or `master` (`default:local-main`,
  *  `default:local-master`), and any word not listed, never do (design §5.3: "Only an origin `via` may set it"). */
@@ -194,19 +327,25 @@ export function verdictOfBatch(
   room: { readonly project: number; readonly box: number }, looksSecret: (text: string) => boolean,
 ): BatchVerdict {
   const revision = page?.revision ?? 0;
+  const digest = batchDigest(batch);
   const secretKey = batch.changes.map((c) => looksSecret(c.key));
   /** An answer in which nothing lands: every key `why`, except a secret-looking key's keyless row. */
   const refuseAll = (why: PageMemoryWhy): BatchVerdict => {
     const refused = batch.changes.map((c, i): PageMemoryResult => (secretKey[i] ? KEYLESS : { key: c.key, ok: false, why }));
-    return recorded(page, batch, { ok: true, revision, prev: revision, results: refused }, { removals: [], sets: [], anchor: null, defaultRef: null });
+    return recorded(page, batch.id, digest, { ok: true, revision, prev: revision, results: refused }, { removals: [], sets: [], anchor: null, defaultRef: null });
   };
 
   // 1. Epoch: a batch of another epoch is refused whole (a page with no row has epoch 0).
   if (batch.epoch !== (page?.epoch ?? 0)) return refuseAll('cleared-elsewhere');
 
-  // 2. Retried: an id the row remembers is answered with its stored answer, and nothing is applied or recorded.
+  // 2. Retried: an id the row remembers, with the same body, is answered as it was, rebuilt from the kept answer in the
+  //    batch's order, and nothing is applied or recorded. The same id with another body is `reused`, the client's fault. A
+  //    kept answer of the first build has no digest: there, the same number of changes is the same batch.
   const before = page?.recentBatches.find((r) => r.id === batch.id);
-  if (before !== undefined) return { kind: 'retried', answer: before.answer };
+  if (before !== undefined) {
+    const same = before.digest === null ? before.codes.length === batch.changes.length : before.digest === digest;
+    return same ? { kind: 'retried', answer: answerOfKept(before, batch) } : { kind: 'reused', detail: REUSED_ID_DETAIL };
+  }
 
   // 3. Place: a batch served from a place the row does not hold is refused whole.
   if (placeVerdict(view, page, batch.place) === 'no-memory-here') return refuseAll('no-memory-here');
@@ -280,22 +419,25 @@ export function verdictOfBatch(
   const anchor = landed && place.kind === 'branch' && (page === null || page.anchor === null) ? place.servedAt ?? null : null;
   const defaultRef = landed && place.kind === 'default' && (page === null || page.defaultRef === null) ? place.servedRef : null;
   return recorded(
-    page, batch, { ok: true, revision: landed ? newRevision : revision, prev: revision, results: results as PageMemoryResult[] },
+    page, batch.id, digest, { ok: true, revision: landed ? newRevision : revision, prev: revision, results: results as PageMemoryResult[] },
     { removals, sets, anchor, defaultRef },
   );
 }
 
-/** The keyless row a secret-looking key is answered with, wherever the batch is decided (decision I). */
+/** The keyless row a secret-looking key is answered with, wherever the batch is decided: the one row, with no `key`
+ *  property at all, so no text of the key reaches an answer or a kept answer (review 5052's F1). */
 export const KEYLESS: PageMemoryResult = { ok: false, why: 'looks-secret' };
 
-/** Build the `apply` verdict: the answer, what lands, and the row's new `recentBatches` (this batch's id and answer appended,
+/** Build the `apply` verdict: the answer, what lands, and the row's new `recentBatches` (this batch's kept answer appended,
  *  only the newest `PAGE_MEMORY_RECENT_BATCHES` kept: this function owns "keep eight", and the store writes the list as
- *  given and never rebuilds an answer). `landed` is whether anything lands, from the same two lists. */
+ *  given and never rebuilds an answer). The kept answer holds the id, the digest, the revisions and one letter per result,
+ *  never a key. `landed` is whether anything lands, from the same two lists. */
 function recorded(
-  page: PageRow | null, batch: PageMemoryBatch, answer: PageMemoryAnswer,
+  page: PageRow | null, id: string, digest: string, answer: PageMemoryAnswer,
   lands: { removals: readonly string[]; sets: readonly PageMemorySet[]; anchor: string | null; defaultRef: string | null },
 ): BatchVerdict {
-  const recentBatches = [...(page?.recentBatches ?? []), { id: batch.id, answer }].slice(-PAGE_MEMORY_RECENT_BATCHES);
+  const kept = keptRow(id, digest, answer.revision, answer.prev, answer.results.map(codeOf).join(''));
+  const recentBatches = [...(page?.recentBatches ?? []), kept].slice(-PAGE_MEMORY_RECENT_BATCHES);
   return { kind: 'apply', answer, ...lands, landed: lands.removals.length > 0 || lands.sets.length > 0, recentBatches };
 }
 
@@ -367,15 +509,77 @@ export function parseClearBody(body: unknown): ParsedClear {
   return { ok: false, detail: 'the body is not exactly one of handles, project and all' };
 }
 
+/** A page's key, by structure: the store's `PageKey`, declared here because L1 imports no adapter (design §5.1). */
+export interface PageKeyFact {
+  readonly scope: string;
+  readonly view: string;
+  readonly section: string;
+  readonly path: string;
+}
+
+/** The page key a project door's query names: the project is the page's scope (design §5.1). */
+export function projectPageKey(q: ProjectPageQuery): PageKeyFact {
+  return { scope: q.project, view: q.view, section: q.section, path: q.path };
+}
+
+/** Which pages a clear takes, by structure (the store's `ClearForm`): some by handle, every page of one scope, or all. */
+export type ClearFact = { readonly handles: readonly string[] } | { readonly scope: string } | { readonly all: true };
+
+/** The clear a parsed body means: a project's pages are the pages of that scope. */
+export function clearFormOf(form: PageMemoryClear): ClearFact {
+  return 'project' in form ? { scope: form.project } : form;
+}
+
+/** Is a folder list row a usable place: read, and with a path? The one test of it (review 5086's N7): a row that is not is
+ *  a folder that may still be registered, so it is never read as a label the list does not hold. */
+export function usableFolderRow(row: DocsFolderListRow): row is DocsFolderListRow & { readonly state: 'ok'; readonly path: string } {
+  return row.state === 'ok' && row.path !== null;
+}
+
+/** The first 16 hex characters of the SHA-256 of a folder's registered path (design §5.1): the scope's digest. It stays in
+ *  the server and the store's scope text; no answer carries it. */
+function folderDigest(path: string): string {
+  return createHash('sha256').update(path).digest('hex').slice(0, 16);
+}
+
 /** Where a folder label stands in the folder list (design §5.1; review 5050's N24): registered at a path, no longer in the list,
- *  or present but not measured (an unreadable row, or one with no path: the folder may still be registered, so it is never
- *  read as a label that is not held). */
+ *  or present but not measured (a row `usableFolderRow` refuses). */
 export type FolderPlace = { readonly kind: 'held'; readonly path: string } | { readonly kind: 'not-held' } | { readonly kind: 'unmeasured' };
 
 export function folderPlaceOf(rows: readonly DocsFolderListRow[], label: string): FolderPlace {
   const row = rows.find((r) => r.label === label);
   if (row === undefined) return { kind: 'not-held' };
-  return row.state === 'ok' && row.path !== null ? { kind: 'held', path: row.path } : { kind: 'unmeasured' };
+  return usableFolderRow(row) ? { kind: 'held', path: row.path } : { kind: 'unmeasured' };
+}
+
+/** A folder door's page key, or ruling b's refusal, decided in this one place for every folder door (review 5086's N8): a
+ *  label the folder list does not hold is `no-memory-here`; a list that could not be read (`rows` null) or a label's row that
+ *  is not usable is `folder-unmeasured`. A held label's scope is `folder:<label>@<digest16>` of its registered path. */
+export type FolderPageKey =
+  | { readonly ok: true; readonly key: PageKeyFact }
+  | { readonly ok: false; readonly refusal: 'no-memory-here' | 'folder-unmeasured' };
+
+export function folderPageKey(rows: readonly DocsFolderListRow[] | null, q: FolderPageQuery): FolderPageKey {
+  if (rows === null) return { ok: false, refusal: 'folder-unmeasured' };
+  const place = folderPlaceOf(rows, q.label);
+  if (place.kind === 'held') return { ok: true, key: { scope: folderScope(q.label, folderDigest(place.path)), view: q.view, section: q.section, path: q.path } };
+  return { ok: false, refusal: place.kind === 'not-held' ? 'no-memory-here' : 'folder-unmeasured' };
+}
+
+/** What the folder write does (design §6.3 for a folder page; ruling b): write at the held label's page; refuse
+ *  `folder-unmeasured`; or, for a label the list no longer holds, answer every key `no-memory-here` and store nothing. */
+export type FolderWriteStep =
+  | { readonly kind: 'write'; readonly key: PageKeyFact }
+  | { readonly kind: 'refuse'; readonly refusal: 'folder-unmeasured' }
+  | { readonly kind: 'answer'; readonly answer: PageMemoryAnswer };
+
+export function folderWriteStep(
+  rows: readonly DocsFolderListRow[] | null, q: FolderPageQuery, batch: PageMemoryBatch, looksSecret: (text: string) => boolean,
+): FolderWriteStep {
+  const at = folderPageKey(rows, q);
+  if (at.ok) return { kind: 'write', key: at.key };
+  if (at.refusal === 'folder-unmeasured') return { kind: 'refuse', refusal: at.refusal };
+  return { kind: 'answer', answer: wholeBatchAnswer(batch, at.refusal, looksSecret) };
 }
 
 /** A stored page as the list reads it: the store's `PageListRow`, declared here by structure because L1 imports no adapter. */
@@ -390,10 +594,10 @@ export interface PageListFact {
   readonly savedAt: number | null;
 }
 
-/** What the door learnt of the folder list for the list answer: each held label's digest, or that it could not be read, or
- *  that it was not asked (while dark, or when no row is a folder's). */
+/** What the door learnt of the folder list for the list answer: its rows, or that it could not be read, or that it was not
+ *  asked (while dark, or when no row is a folder's). */
 export type ListFolders =
-  | { readonly kind: 'read'; readonly digestOf: ReadonlyMap<string, string> }
+  | { readonly kind: 'read'; readonly rows: readonly DocsFolderListRow[] }
   | { readonly kind: 'unmeasured' }
   | { readonly kind: 'not-asked' };
 
@@ -407,9 +611,16 @@ export function asksFolders(rows: readonly PageListFact[], dark: boolean): boole
 /** The settings list (design §6.2). A scope that starts `folder:` names an outside folder by label: its row carries `label`, and
  *  `earlierFolder` when the folder list holds that label and its current digest is not the scope's (a label the list no
  *  longer holds is not marked); any other scope is a project's. A row never carries the scope's text, a digest or a path.
- *  While dark the folder rows are dropped and counted in `folderPages`; armed with the folder list unmeasured the rows stay
- *  unmarked and `foldersUnchecked` says so. */
+ *  While dark the folder rows are dropped and counted in `folderPages`. Armed, a folder list that could not be read, or a
+ *  label's row in it that is not usable (`usableFolderRow`), leaves that label's rows unmarked and sets `foldersUnchecked`
+ *  (ruling c, and the coordinator's ruling on review 5086's N7): absence means "checked, or not needed", never "unreadable". */
 export function listAnswer(rows: readonly PageListFact[], dark: boolean, folders: ListFolders): PageMemoryList {
+  const digestOf = new Map<string, string>();
+  const unusable = new Set<string>();
+  if (folders.kind === 'read') {
+    for (const f of folders.rows) if (usableFolderRow(f)) digestOf.set(f.label, folderDigest(f.path)); else unusable.add(f.label);
+  }
+  let unchecked = folders.kind === 'unmeasured';
   const out: PageMemoryListRow[] = [];
   let folderPages = 0;
   for (const r of rows) {
@@ -419,17 +630,18 @@ export function listAnswer(rows: readonly PageListFact[], dark: boolean, folders
     const rest = r.scope.slice(FOLDER_SCOPE_PREFIX.length);
     const at = rest.lastIndexOf('@');
     const label = at < 0 ? rest : rest.slice(0, at);
-    const now = folders.kind === 'read' ? folders.digestOf.get(label) : undefined;
+    if (unusable.has(label)) unchecked = true;
+    const now = digestOf.get(label);
     const earlier = now !== undefined && now !== rest.slice(at + 1);
     out.push({ handle: r.handle, label, ...(earlier ? { earlierFolder: true } : {}), ...common });
   }
   return {
-    ok: true, rows: out, ...(dark ? { folderPages } : {}), ...(!dark && folders.kind === 'unmeasured' ? { foldersUnchecked: true as const } : {}),
+    ok: true, rows: out, ...(dark ? { folderPages } : {}), ...(!dark && unchecked ? { foldersUnchecked: true as const } : {}),
   };
 }
 
 /** A batch for a folder label the list no longer holds: nothing is recorded (there is no page to record on), every key is
- *  answered `no-memory-here` at its place, and a key the masker would change keeps the keyless row (decision I). */
+ *  answered `no-memory-here` at its place, and a key the masker would change keeps the keyless row. */
 export function wholeBatchAnswer(batch: PageMemoryBatch, why: 'no-memory-here', looksSecret: (text: string) => boolean): PageMemoryAnswer {
   return {
     ok: true, revision: 0, prev: 0,

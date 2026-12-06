@@ -1650,6 +1650,10 @@ export const MAIL_CHILD_RECLAIMED_ERROR = 'child workspace reclaimed';
  *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`; the park keeps its own reason beside it. No apostrophe. */
 export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not re-sent';
 
+/** D-9423: a newer turn report on the run rejects a still-`queued` older one (`supersedeTurnReports`). A decision, not
+ *  abandonment, so it joins `DELIBERATE_CANCEL_ERRORS_SQL`. No apostrophe. */
+export const MAIL_TURN_REPORT_SUPERSEDED_ERROR = 'turn report superseded';
+
 /** The five parks that are DECISIONS rather than abandonment — a run closing
  *  (`closeRun`), a chair changing hands (`reclaimProgram`), an occupant
  *  changing (`bindSession`), a child workspace reclaimed
@@ -1662,7 +1666,7 @@ export const MAIL_RECIPIENT_BACK_CLOSED_ERROR = 'recipient came back, mail not r
  *  must never be added, because those are exactly the rows that predicate
  *  exists to keep visible. */
 const DELIBERATE_CANCEL_ERRORS_SQL =
-  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}')`;
+  `('${MAIL_RUN_CLOSED_ERROR}','${MAIL_RECLAIM_CANCELLED_ERROR}','${MAIL_REBIND_SUPERSEDED_ERROR}','${MAIL_CHILD_RECLAIMED_ERROR}','${MAIL_RECIPIENT_BACK_CLOSED_ERROR}','${MAIL_TURN_REPORT_SUPERSEDED_ERROR}')`;
 
 /** D-5914 (spec 2026-10-20 §3.2, #125): THE ONE "this park has an heir" fragment. A delivery some later delivery
  *  names as its parent (`revivedFrom`, migration 40) is not abandoned: its heir carries the attention now, and counts
@@ -4086,6 +4090,31 @@ export class CoordStore {
       "state = 'rejected', rejectCode = 'undeliverable', lastError = ?", [MAIL_RUN_CLOSED_ERROR], 'outstanding',
       `mailId IN (SELECT id FROM mail WHERE runId = ?)${held.length === 0 ? '' : ` AND id NOT IN (${placeholders(held.length)})`}`,
       [runId, ...held]) };
+  }
+
+  /** D-9423: every still-`queued` turn report on `runId` but `keepMailId`, rejected `MAIL_TURN_REPORT_SUPERSEDED_ERROR`.
+   *  Keyed on the run, not the worker; a `delivered` report is never touched (`state = 'queued'`). */
+  supersedeTurnReports(runId: number, keepMailId: number): DeliveryBulkWrite {
+    return { changed: this.writeDeliveries(
+      "state = 'rejected', rejectCode = 'undeliverable', lastError = ?", [MAIL_TURN_REPORT_SUPERSEDED_ERROR], 'outstanding',
+      "state = 'queued' AND mailId IN (SELECT id FROM mail WHERE runId = ? AND fromId = 'operator' AND subject = 'turn-report' AND id <> ?)",
+      [runId, keepMailId]) };
+  }
+
+  /** How many of the run's turn reports still wait `queued`: what the next send supersedes. */
+  queuedTurnReports(runId: number): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE m.runId = ? AND m.fromId = 'operator' " +
+      "AND m.subject = 'turn-report' AND d.state = 'queued'").get(runId) as { n: number }).n);
+  }
+
+  /** The run's turn reports superseded since the newest one that reached the coordinator or parked for another reason. */
+  turnReportsSupersededSince(runId: number): number {
+    const mine = "m.runId = ? AND m.fromId = 'operator' AND m.subject = 'turn-report'";
+    return Number((this.db.prepare(
+      `SELECT COUNT(*) AS n FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.lastError = ? AND d.state = 'rejected' ` +
+      `AND m.id > COALESCE((SELECT MAX(m.id) FROM mail m JOIN mail_deliveries d ON d.mailId = m.id WHERE ${mine} AND d.state <> 'queued' ` +
+      "AND COALESCE(d.lastError, '') <> ?), 0)",
+    ).get(runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR, runId, MAIL_TURN_REPORT_SUPERSEDED_ERROR) as { n: number }).n);
   }
 
   /** The ids of this run's outstanding deliveries that the fixed-line table holds until acked (`heldDeliveryIdsOf`). */

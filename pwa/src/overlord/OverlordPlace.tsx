@@ -15,9 +15,17 @@
 //   thread scrolls inside it and its composer sits under the newest messages.
 //
 // Start, Open, Rebind, Restart and the ladder's rungs and Clear are drawn in Settings › The Overlord, never here
-// (`overlord-place.test.tsx`'s census). So the place keeps no step-up: Pause, its one door, asks none, and its ladder doors are
-// called with no step-up (`useLadderDoors(null)`). `RestoreBanner` keeps its own, as its plan says. A rung that cannot be read
-// keeps the place and Pause (the home plan, `home-unmeasured-rules`).
+// (`overlord-place.test.tsx`'s census). Pause, its one door, asks no step-up, and its ladder doors are called with none
+// (`useLadderDoors(null)`). The place keeps the screen's ONE step-up (auto-start PR 4, F3; the hook's one-instance rule): it
+// mounts `useStepUp` once and hands the handle to `RestoreBanner` and to the consent's prompt, neither of which mounts one, and it
+// draws that handle's step once (`ConfirmItsYou`), so the two parts never draw two (`hostDrawsStep` on both). A rung
+// that cannot be read keeps the place and Pause (the home plan, `home-unmeasured-rules`).
+//
+// THE START LINE AND THE PROMPT (auto-start PR 4, Tasks 9 and 10): in the notes slot, `StartLine` draws the one line the start
+// lane's cause decides (with Try again on a stop only), and, while the consent reads `unconfirmed`, `ConsentPrompt` holds the
+// confirm. The place reads the Shadow lanes card (`GET /api/coord/lane-arm`) only while one of them needs it (`laneArmKeyOf`, L1:
+// the consent unconfirmed, or a wait on the baseline or the lanes), again when that key changes and when the page comes back to
+// the front (`useLaneArmRead`).
 //
 // It is drawn only under `overlord-v1`: `OverlordRoute` replaces the address with the Fleet's otherwise (plan question 9).
 //
@@ -26,26 +34,42 @@
 //
 // It decides nothing: every part reads the store or its own read and asks its L1 words module.
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { PageScaffold } from '@overlord/ui';
-import { useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
+import { PageScaffold, useNow } from '@overlord/ui';
+import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
+import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
+import { useConsent, useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
 import { ActHeadLiveLine } from './ActHeadLine';
 import { CapacityLine } from './CapacityLine';
 import { ChatPart } from './ChatPart';
+import { useLaneArmRead, useSignInRead } from './ConsentConfirm';
 import { FacePart } from './FacePart';
+import { laneArmKeyOf, startOfReadiness } from './startLine';
+import { StartLine } from './StartLinePart';
 import { THRONE_WORDS, placeWordOf } from './placeWords';
 import { PortfolioStrip } from './PortfolioStrip';
 import { ReadinessPart } from './ReadinessPart';
 import { RestoreBanner } from './RestoreBanner';
 import { SincePart } from './SincePart';
-import { LatchHolds, NameCard, ReportsPanel, StartNote, StoppedNote, ThroneGear } from './ThroneParts';
+import { ConsentPrompt, LatchHolds, NameCard, ReportsPanel, StartNote, StoppedNote, ThroneGear } from './ThroneParts';
 import { speakerName } from '../fleet/characterWords';
 import { useCharacter, useCharacterNames } from '../lib/character';
 import { useLadderDoors } from './useLadderDoors';
 import { useOverlordSessionStream } from './useOverlordSessionStream';
 import './overlord.css';
 
-export function OverlordPlace(): ReactNode {
+const NO_STEP_UP_DEPS: StepUpDeps = {};
+/** The place acts first and shows the step on `step-up-required` (`useStepUp`'s rule): the door is the authority. */
+const ASSUME_FRESH = Infinity;
+/** The page clock for the start line's next slot and the baseline wait. */
+const CLOCK_MS = 30_000;
+
+export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDeps?: StepUpDeps } = {}): ReactNode {
   const state = useDesignationState();
+  const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
+  const laneArm = useLaneArmRead(laneArmKeyOf(useConsent(), startOfReadiness(useOverlordStore((s) => s.readiness))));
+  // The console's sign-in, read once on mount and when the page comes back to the front: the prompt and the start line ask it.
+  const signIn = useSignInRead();
+  const now = useNow(CLOCK_MS, true);
   const designation = useOverlordStore((s) => s.designation);
   const readiness = useReadiness();
   // The header names the character as the operator named it (delegated rulings PR 1), or by its label.
@@ -69,13 +93,16 @@ export function OverlordPlace(): ReactNode {
           <ThroneGear />
         </header>
         <div className="ov-throne-notes" data-throne-slot="notes">
-          <StoppedNote />
+          <StartLine laneArm={laneArm} signIn={signIn} now={now} />
+          <ConsentPrompt stepUp={stepUp} laneArm={laneArm} signIn={signIn} now={now} />
+          <StoppedNote signIn={signIn} />
           <LatchHolds />
-          <StartNote />
+          <StartNote signIn={signIn} />
           <NameCard />
         </div>
         <div className="ov-throne-banners" data-throne-slot="banners">
-          <RestoreBanner />
+          <ConfirmItsYou stepUp={stepUp} subject={THRONE_WORDS.stepSubject} />
+          <RestoreBanner stepUp={stepUp} hostDrawsStep />
           <ActHeadLiveLine />
         </div>
         <div className="ov-throne-body" data-throne-slot="body">

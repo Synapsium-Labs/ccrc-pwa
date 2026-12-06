@@ -103,18 +103,24 @@ of those three sources, never per tool call.
 **`startup`:** it never asks, and its two medians differ only by noise. That spread was about 40 ms in either
 direction on this box.
 
-## 7. The provisional migration slot
+## 7. The migration slot
 
-The migration is entry 163. It was 162 until #4364 landed with page memory's two tables at 162; this branch absorbed
-that merge (its probe conflicted) and renumbered the entry, its comment and the counts by position. The rewind hunks were
-re-packeted to their holders (the kit-flows and linear-hierarchy waves asked for this). #4276 is still open: whichever of
-it and this branch lands later renumbers again.
+The migration is entry 164. It was written as 162, moved to 163 when #4364 landed with page memory's two tables at
+162, and moved to 164 when #4276 landed with the research seed at 163. The coordinator ruled that #4276 keeps 163
+and this branch takes the next free slot. Each move came from one absorption of main (the first because the probe
+conflicted, the second on the coordinator's conflict-sync) and renumbered the entry, its comment and the counts by
+position. The rewind hunks were re-packeted to their holders each time (the kit-flows and linear-hierarchy waves asked
+for this). The produced clock (run 5069) takes 165 after this branch lands.
+
+The second absorption also took #4359's `turn-report` row on the Shadow lanes card. The card lists the rows in the
+order they landed: `turn-report` (unseeded, `absent`), `overlord-research` (seeded `shadow`), then `work-state`
+(seeded `shadow`).
 
 ## 8. Follow-ups
 
 - **`collab-turn-end-phase-line` (D-9409):** the turn report names the phase through `phaseOf`, after this wave and the
   turn-end wave both land.
 - **A prune sweep for `work_state_entries` (D-9399).**
-- **Lane-count words:** these are shared with #4276 and with the page-memory doors' wave. Whichever lands second
-  recounts the README's machine-lane line, the gate's route and lane counts and the auth-gate route count, keeping every
-  lane.
+- **Lane-count words:** these were shared with #4276 and with the page-memory doors' wave. Both have landed, and this
+  branch recounted from both trees: 406 HTTP routes and 409 in all, 142 exempt and 264 gated, 48 files that register
+  routes, 127 box-token machine lanes and 130 in all.

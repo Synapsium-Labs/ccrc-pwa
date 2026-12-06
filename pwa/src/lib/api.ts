@@ -65,6 +65,7 @@ import type { TestboxAdminFields, TestboxAdminSub } from '../../../shared/testbo
 import type { ProjectAddAnswer, ProjectAddBody } from '../../../shared/projectAdd';
 import type { LinkingWriteBody, ProjectLinkingWire } from '../../../shared/linking';
 import type { DesignateBody, DesignationView, OverlordModelClass, RebindSaw } from '../../../shared/overlord-designation';
+import type { ConsentAnswer, ConsentDoorBody, StartNowConsent } from '../../../shared/overlord-consent';
 import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
 import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
@@ -390,7 +391,8 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     fleetHealth: () => getJson<FleetHealth>('/api/fleet/health'),
     /** The Overlord's reads (Overlord W1 home, Task 2), each read only by `stores/overlord.ts`: the designation row, the ladder,
      *  and `GET /health`'s capability words (an older server's body has no `caps`). */
-    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null }>('/api/overlord/designation', opts),
+    /** `consent` (auto-start PR 4, D-9424) is additive: an older server sends none, and the store reads that as "not served". */
+    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null; readonly consent?: ConsentAnswer }>('/api/overlord/designation', opts),
     overlordLadder: (opts?: ReadOpts) => getJsonOrAbsent<LadderWire>('/api/overlord/ladder', opts),
     serverCaps: (opts?: ReadOpts) => getJson<{ readonly caps?: readonly string[] }>('/health', opts),
     /** The readiness word (Overlord W1 home B, Task 4), read only by `stores/overlord.ts`: `ReadinessWire` as served, `absent` on
@@ -408,7 +410,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     clearLatch: (cause: string) => postJson<{ readonly changed: boolean }>(`/api/overlord/latches/${encodeURIComponent(cause)}/clear`),
     /** Start, Rebind and Restart (home B, Task 5). Designate and Rebind ask the step-up; Restart does not. */
     overlordDesignate: (body: DesignateBody) =>
-      postJson<{ readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[] }>('/api/overlord/designate', body),
+      postJson<{
+        readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[];
+        readonly consent?: StartNowConsent;
+      }>('/api/overlord/designate', body),
     overlordRebind: (force: boolean, saw?: RebindSaw) => postJson<{ readonly sessionId: string; readonly deadlineAt: number }>('/api/overlord/rebind', { force, ...saw }),
     overlordRestart: () => postJson<{ readonly sessionId: string }>('/api/overlord/restart'),
     /** Settings › Overlord (home C): Retire, the model class and the account set (each door asks its own step-up), the backstop
@@ -416,6 +421,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     overlordRetire: async () => (await request('/api/overlord/designate', { method: 'DELETE' })).json() as Promise<unknown>,
     overlordModel: (model: OverlordModelClass) => postJson<unknown>('/api/overlord/model', { model }),
     overlordAccountSet: (accountPools: PoolSet) => postJson<unknown>('/api/overlord/account-set', { accountPools }),
+    /** The start consent's door (auto-start PR 4): `on` with its values (the door asks the step-up), `off`, or Try again (neither
+     *  asks one). A refusal rejects with its `ApiError`; the answer is `unknown`, read by `overlord/consentWords.ts`. */
+    overlordAutoStart: (body: ConsentDoorBody) => postJson<unknown>('/api/overlord/auto-start', body),
     renewalBackstop: () => getJsonOrAbsent<unknown>('/api/continuity/renewal-backstop'),
     setRenewalBackstop: (body: { readonly hour: number; readonly zone: string }) => postJson<unknown>('/api/continuity/renewal-backstop', body),
     accountHolds: () => getJsonOrAbsent<unknown>('/api/continuity/account-holds'),

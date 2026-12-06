@@ -19,6 +19,18 @@ import { describe, it, type TestFunction } from 'vitest';
 export const IS_DARWIN = process.platform === 'darwin';
 export const IS_LINUX = process.platform === 'linux';
 
+/** The keys the Mac's runtime adds to a child's environment by itself, after exec: CoreFoundation sets
+ *  `__CF_USER_TEXT_ENCODING` as a process starts when it is absent, so a child handed an environment built by name still
+ *  records it (measured on the macOS legs, issues #3607 and #3738). This is the shared list: a test that pins the exact
+ *  key set of an environment the product builds reads it through `withoutMacRuntimeEnv`, which drops these keys on a
+ *  Mac only, so any other extra key is still red there; Linux adds none and is pinned exactly. A new key the Mac is
+ *  measured adding is a row here, never a new filter. (Three older server tests still keep a local copy of the key:
+ *  testbox-wrapper, history-replay and ccd-child-reclaim-entry.) */
+export const MAC_RUNTIME_ENV_KEYS: readonly string[] = ['__CF_USER_TEXT_ENCODING'];
+/** `keys` less the keys the Mac's runtime adds (on a Mac only; on Linux, `keys` unchanged). */
+export const withoutMacRuntimeEnv = (keys: readonly string[]): string[] =>
+  keys.filter((k) => !(IS_DARWIN && MAC_RUNTIME_ENV_KEYS.includes(k)));
+
 /** A describe whose subject is systemd's own behaviour. */
 export const describeLinux = describe.skipIf(IS_DARWIN);
 /** A describe whose subject is launchd's own behaviour. */
