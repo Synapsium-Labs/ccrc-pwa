@@ -39,8 +39,9 @@
 #              Prints one line saying which (D-6501) and writes `release=false`,
 #              or `release=true` with `tag=<tag>`, as the job's outputs; the
 #              publish job runs only on `release=true` (D-6658). A change to
-#              this script or to the workflow releases without comparing
-#              (D-6409). release-artifact.sh's `record` then hands the
+#              this script, to the workflow, to the bundle smoke or to the Node
+#              pin releases without comparing (D-6409, JUDGES below).
+#              release-artifact.sh's `record` then hands the
 #              tarball's digest on, and the tarball and SHA256SUMS are uploaded.
 #   receive  — the publish job, in its own fresh checkout, before the attest
 #              step. Trusts nothing the build job wrote: refuse a dirty tree, an
@@ -59,7 +60,9 @@
 #              naming EVERY asset (the tarball, SHA256SUMS, and the three
 #              install bundles and install.sh with their attestations: the
 #              second statement, $CCRC_ASSETS_BUNDLE_PATH, is copied to each
-#              `<asset>.sigstore.json`) `--prerelease --notes-file`, delete the
+#              `<asset>.sigstore.json`), after release-artifact.sh's `check` has
+#              re-hashed all five against SHA256SUMS (the tarball's line 1
+#              included); `--prerelease --notes-file`, delete the
 #              tag again if the publish never completes. A skip, or an
 #              already-tagged HEAD, exits 0 having done nothing; an undecided
 #              build is refused.
@@ -117,9 +120,16 @@ fi
 [ -n "$OUT_DIR" ] || OUT_DIR="$ROOT/release-out"
 STATE="$OUT_DIR/release-main.state"
 SHAPE='^v[0-9]+\.[0-9]+\.[0-9]+$'
-# The two files that judge a comparison (D-6409): the workflow that runs it and
-# the script that holds it.
-JUDGES=(.github/workflows/release-main.yml deploy/release-main.sh)
+# The files that judge a comparison (D-6409): the workflow that runs it and the
+# script that holds it, and, since the install bundles, the two inputs of the
+# bundle legs that only a release proves: the smoke every bundle runs
+# (.github/ci/bundle-smoke.sh) and the Node pin every bundle is built against
+# (deploy/node-pin.conf). The smoke is not in the platform-free tarball, so a fix
+# to it alone would compare equal and cut no release, leaving that fix unproved
+# until some other shipped change merged. The pin does ride that tarball under
+# deploy/, so a change to it differs anyway; it is named here so that a release
+# for it does not rest on what the tarball happens to carry.
+JUDGES=(.github/workflows/release-main.yml deploy/release-main.sh .github/ci/bundle-smoke.sh deploy/node-pin.conf)
 
 # One line per outcome (D-6395, D-6501): printed, and appended to the job
 # summary when there is one. A summary that cannot be written never fails the
@@ -548,32 +558,22 @@ publish() {
   [ -f "$bundle" ] \
     || die "no provenance bundle at $bundle — the attest step must run between compare and publish (CCRC_BUNDLE_PATH names its output); refusing to publish an unattested release; nothing was pushed"
 
-  # THE INSTALL BUNDLES (design 2026-12-05 §4): the publish job's compose step
+  # THE INSTALL BUNDLES (the wave-4 plan, docs/superpowers/plans/2026-12-05-effortless-install-w04-release-bundles.md,
+  # "Interfaces"; design 2026-12-05 §2.3 for the bundles themselves): the publish job's compose step
   # left the three platform bundles and install.sh beside the tarball and grew
   # SHA256SUMS from its one line to five (line 1 untouched, so every older
   # updater still reads the tarball there). Their attestation is ONE statement
   # naming all four, from the second attest step ($CCRC_ASSETS_BUNDLE_PATH),
   # copied to each asset's own `<asset>.sigstore.json`. Every check runs before
-  # the first copy and before any push: SHA256SUMS must be exactly the five
-  # lines in order, each asset present and hashing to its line.
-  local -a names=("ccrc-$tag-darwin-arm64.tar.gz" "ccrc-$tag-linux-amd64.tar.gz" "ccrc-$tag-linux-arm64.tar.gz" install.sh)
-  local -a want=("ccrc-$tag.tar.gz" "${names[@]}") rest=()
-  local -a sha=(sha256sum)
-  [ "$(uname -s 2>/dev/null)" = Darwin ] && sha=(shasum -a 256)
-  local content line digest actual i=0 n
-  local bad="SHA256SUMS is not the five composed lines (the platform-free build, three bundles, install.sh) — compose did not run, or ran twice; nothing was pushed"
-  content="$(cat -- "$sums"; printf x)"; content="${content%x}"
-  [ "$(printf '%s' "$content" | wc -l | tr -d ' ')" = 5 ] && [ "${content: -1}" = $'\n' ] || die "$bad"
-  while IFS= read -r line; do
-    digest="${line:0:64}"
-    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] && [ "$line" = "$digest  ${want[$i]}" ] || die "$bad"
-    if [ "$i" -gt 0 ]; then
-      [ -f "$OUT_DIR/${want[$i]}" ] || die "${want[$i]} is missing from $OUT_DIR — compose did not leave it; nothing was pushed"
-      actual="$("${sha[@]}" "$OUT_DIR/${want[$i]}")" || die "could not hash ${want[$i]}; nothing was pushed"
-      [ "${actual%% *}" = "$digest" ] || die "${want[$i]} does not match its SHA256SUMS line — a release must not name a file its line does not describe; nothing was pushed"
-    fi
-    i=$((i + 1))
-  done < <(printf '%s' "$content")
+  # the first copy and before any push, and it is release-artifact.sh's `check`,
+  # the one final check the hand-cut workflow's publish runs too: SHA256SUMS must
+  # be exactly the five lines in order, each of the five files present and
+  # hashing to its line, the platform-free tarball's line 1 included, so a
+  # tarball changed after the build job measured it is refused here.
+  local -a names=("ccrc-$tag-darwin-arm64.tar.gz" "ccrc-$tag-linux-amd64.tar.gz" "ccrc-$tag-linux-arm64.tar.gz" install.sh) rest=()
+  local n
+  bash "$ROOT/deploy/release-artifact.sh" check --tag "$tag" --dir "$OUT_DIR" \
+    || die "the release's SHA256SUMS and assets in $OUT_DIR did not check; nothing was pushed"
   [ -n "${CCRC_ASSETS_BUNDLE_PATH:-}" ] \
     || die "CCRC_ASSETS_BUNDLE_PATH is unset — the second attest step must run after compose; refusing to publish unattested bundles; nothing was pushed"
   [ -f "$CCRC_ASSETS_BUNDLE_PATH" ] \
@@ -611,9 +611,10 @@ publish() {
   trap cleanup EXIT
 
   # Every asset NAMED, not globbed: a glob's order follows the locale's
-  # collation, and the test pins the argv. The order is design §4's: tarball,
-  # SHA256SUMS, the tarball's attestation, then for SHA256SUMS lines 2-5 the
-  # asset and its attestation. `--prerelease` trailing:
+  # collation, and the test pins the argv. The order is the wave-4 plan's (its
+  # "Interfaces" fix the five lines; no design section orders the eleven assets):
+  # tarball, SHA256SUMS, the tarball's attestation, then for SHA256SUMS lines
+  # 2-5 the asset and its attestation. `--prerelease` trailing:
   # this release is born on `dev` (decision 2); release-stable.sh promotes it.
   # `--notes-file` last: the body is the file the notes step wrote (D-5548).
   gh release create "$tag" "$tarball" "$sums" "$bundle" "${rest[@]}" --verify-tag --prerelease --notes-file "$notes"

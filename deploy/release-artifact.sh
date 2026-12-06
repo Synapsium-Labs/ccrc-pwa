@@ -33,31 +33,46 @@
 # as nine files, not two: each bundle job runs `record --platform <p>` on its own
 # runner and uploads the bundle, its `.sha256` and its `.recorded` (the digest
 # line it measured). A matrix job cannot hand per-leg step outputs to the next
-# job, so the recorded digests ride their own artifact beside the bundles:
+# job, so the recorded digests ride their own artifact beside the bundles. The
+# publish job downloads the three artifacts BY EXACT NAME, each into its own
+# directory, so a fourth artifact, or one carrying another platform's files,
+# cannot merge into them unseen:
 #
 #   record --platform — a bundle job. Checks the one bundle, its `.sha256`, its
 #            build.json (as for the tarball) and its bundle.json (the builder's
 #            one-line shape, this platform, the pin's Node version and major, a
 #            positive integer napi, `core` null); writes <name>.recorded; no
 #            step output. Reads inside the tarball, where the build ran.
-#   verify --bundles — the publish job. Checks that --in holds exactly the nine
-#            files, each a regular file, that each `.recorded` is one exact line,
-#            that each bundle hashes to it and that the `.sha256` agrees; then
-#            copies the three bundles into --out. It never opens a bundle. What
-#            it proves is the TRANSFER and the record's own checks: the recorded
-#            digest is the artifact's own text, so it cannot prove the build.
+#   verify --bundles — the publish job. Checks that --in holds exactly the three
+#            platform directories (darwin-arm64, linux-amd64, linux-arm64) and
+#            nothing else, that each holds exactly its own three files (the
+#            bundle, `.sha256`, `.recorded`), each a regular file, that each
+#            `.recorded` is one exact line, that each bundle hashes to it and
+#            that the `.sha256` agrees; then copies the three bundles into
+#            --out. It never opens a bundle. What it proves is the TRANSFER and
+#            the record's own checks: the recorded digest is the artifact's own
+#            text, so it cannot prove the build.
 #   compose — the publish job, after both verifies. Copies the checkout's
 #            install.sh into --dir and rewrites SHA256SUMS as five lines: the
 #            tarball's own line, byte-identical, then the three bundles
 #            (darwin-arm64, linux-amd64, linux-arm64), then install.sh. Refuses
 #            a missing, an unexpected or a duplicate one; a refusal leaves
 #            SHA256SUMS as it was.
+#   check  — the publish job's last word before anything is pushed or uploaded
+#            (release-main.sh's publish and the hand-cut workflow's publish both
+#            run it). SHA256SUMS in --dir must be exactly the five composed
+#            lines, and each of the five files must be a regular file hashing to
+#            its line, line 1's tarball included. It never opens a tarball.
+#
+# The write side (verify, verify --bundles, compose, check) never opens a
+# tarball and never calls a helper that does: a source pin follows the call
+# graph from each of them (server/test/release-artifact.test.ts, W26-A6).
 set -euo pipefail
 
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/release-artifact.sh record --tag <tag> --dir <dir> [--platform <darwin-arm64|linux-amd64|linux-arm64>] | verify --tag <tag> (--digest <hex> | --bundles) --in <dir> --out <dir> | compose --tag <tag> --dir <dir> — record: in the build job, check ccrc-<tag>.tar.gz, its SHA256SUMS and its build.json, and hand the digest on as a step output; with --platform, check one bundle ccrc-<tag>-<platform>.tar.gz, its .sha256, build.json and bundle.json, and write its .recorded line; verify: in the publish job, check the downloaded artifact against that digest without opening it, then copy it into --out; with --bundles, check the nine files of the three bundles (the transfer and the record's checks, not the build) and copy the three bundles into --out; compose: in the publish job, add install.sh and the three bundles' lines to SHA256SUMS"; }
+usage() { echo "usage: bash deploy/release-artifact.sh record --tag <tag> --dir <dir> [--platform <darwin-arm64|linux-amd64|linux-arm64>] | verify --tag <tag> (--digest <hex> | --bundles) --in <dir> --out <dir> | compose --tag <tag> --dir <dir> | check --tag <tag> --dir <dir> — record: in the build job, check ccrc-<tag>.tar.gz, its SHA256SUMS and its build.json, and hand the digest on as a step output; with --platform, check one bundle ccrc-<tag>-<platform>.tar.gz, its .sha256, build.json and bundle.json, and write its .recorded line; verify: in the publish job, check the downloaded artifact against that digest without opening it, then copy it into --out; with --bundles, check that --in holds exactly the three platform directories (darwin-arm64, linux-amd64, linux-arm64), each holding exactly its bundle, .sha256 and .recorded (the transfer and the record's checks, not the build), and copy the three bundles into --out; compose: in the publish job, add install.sh and the three bundles' lines to SHA256SUMS; check: in the publish job, before anything is pushed, check that SHA256SUMS is exactly the five composed lines and that the tarball, the three bundles and install.sh each hash to theirs"; }
 die() { echo "release-artifact.sh: $*" >&2; exit 1; }
 bad_usage() { echo "release-artifact.sh: $*" >&2; usage >&2; exit 2; }
 
@@ -261,37 +276,47 @@ verify_bundles() {
   [[ "$tag" =~ $SHAPE ]] || die "$tag is not a release tag"
   for p in "${PLATFORMS[@]}"; do
     name="ccrc-$tag-$p.tar.gz"
-    expect+=("$name" "$name.recorded" "$name.sha256")
     # The attest step signs these by exact name; one already in --out would be published by no release.
     [ ! -e "$out/$name" ] && [ ! -L "$out/$name" ] || die "$out already holds $name — the copy needs a directory without it"
   done
   if [ -e "$out" ] && [ "$out" -ef "$in" ]; then die "$out is the bundles' artifact directory — the copy needs a directory of its own"; fi
 
-  # Exactly the nine names, each a regular file and not a symlink (as verify's pair: the set is space-joined, so the
-  # regular-file check is what refuses a single file whose name holds a space or a newline).
-  want="$(printf '%s\n' "${expect[@]}" | LC_ALL=C sort | paste -sd' ' -)"
+  # The publish job downloads each platform's artifact by exact name into <in>/<platform>/ (the workflows): --in holds
+  # exactly those three directories, so a fourth artifact, or a stray file, is refused here rather than merged. As in
+  # verify, the set is space-joined, so the directory and regular-file checks are what refuse a single entry whose name
+  # holds a space or a newline, and a symlink for either.
+  want="${PLATFORMS[*]}"
   names="$(names_in "$in" '*')"
-  [ "$names" = "$want" ] || die "the bundles' artifact holds ${names:-nothing} — expected exactly $want"
-  for f in "${expect[@]}"; do
-    [ ! -L "$in/$f" ] || die "$f in the bundles' artifact is not a regular file"
-    [ -f "$in/$f" ] || die "$f in the bundles' artifact is not a regular file"
+  [ "$names" = "$want" ] || die "the bundles' artifact holds ${names:-nothing} — expected exactly the three directories $want"
+  for p in "${PLATFORMS[@]}"; do
+    [ ! -L "$in/$p" ] && [ -d "$in/$p" ] || die "$p in the bundles' artifact is not a directory"
+    name="ccrc-$tag-$p.tar.gz"
+    expect=("$name" "$name.recorded" "$name.sha256")
+    # Exactly its own three files, each a regular file and not a symlink: another platform's file in here is refused.
+    want="$(printf '%s\n' "${expect[@]}" | LC_ALL=C sort | paste -sd' ' -)"
+    names="$(names_in "$in/$p" '*')"
+    [ "$names" = "$want" ] || die "$p/ in the bundles' artifact holds ${names:-nothing} — expected exactly $want"
+    for f in "${expect[@]}"; do
+      [ ! -L "$in/$p/$f" ] || die "$p/$f in the bundles' artifact is not a regular file"
+      [ -f "$in/$p/$f" ] || die "$p/$f in the bundles' artifact is not a regular file"
+    done
   done
 
   for p in "${PLATFORMS[@]}"; do
     name="ccrc-$tag-$p.tar.gz"
     # The record is one exact line; the trailing x keeps the final newline through the command substitution.
-    line="$(cat -- "$in/$name.recorded"; printf x)"; line="${line%x}"
+    line="$(cat -- "$in/$p/$name.recorded"; printf x)"; line="${line%x}"
     re="^([0-9a-f]{64})  ${name//./\\.}"$'\n''$'
     [[ "$line" =~ $re ]] || die "$name.recorded is not exactly one line for $name"
-    rc=0; digest="$(digest_of "$in/$name")" || rc=$?
+    rc=0; digest="$(digest_of "$in/$p/$name")" || rc=$?
     [ "$rc" -eq 0 ] || die "could not hash $name"
     [ "$digest" = "${BASH_REMATCH[1]}" ] || die "$name hashes to $digest, not the ${BASH_REMATCH[1]} its bundle job recorded"
-    cmp -s -- "$in/$name.recorded" "$in/$name.sha256" || die "$name.sha256 differs from $name.recorded"
+    cmp -s -- "$in/$p/$name.recorded" "$in/$p/$name.sha256" || die "$name.sha256 differs from $name.recorded"
   done
 
   # Every check has passed: the first write into --out.
   mkdir -p -- "$out"
-  for p in "${PLATFORMS[@]}"; do cp -- "$in/ccrc-$tag-$p.tar.gz" "$out/ccrc-$tag-$p.tar.gz"; done
+  for p in "${PLATFORMS[@]}"; do cp -- "$in/$p/ccrc-$tag-$p.tar.gz" "$out/ccrc-$tag-$p.tar.gz"; done
   echo "release-artifact.sh: verified ${#PLATFORMS[@]} bundles at $tag: each hashes to its recorded line and its .sha256 agrees (the transfer and the record's checks, not the build); the bundles were not opened"
 }
 
@@ -351,6 +376,46 @@ compose() {
   echo "release-artifact.sh: composed SHA256SUMS for $tag: the tarball, ${#PLATFORMS[@]} bundles and install.sh"
 }
 
+# ── check ────────────────────────────────────────────────────────────────
+# The one final check on what a release will name, run by every publish path just before its first push or upload.
+# It reads no tarball: SHA256SUMS as text, and each file as opaque bytes for its digest.
+check_release() {
+  local tag="$1" dir="$2" p content line digest i=0 f bad
+  local -a want=() lines=()
+  [[ "$tag" =~ $SHAPE ]] || die "$tag is not a release tag"
+  want=("ccrc-$tag.tar.gz")
+  for p in "${PLATFORMS[@]}"; do want+=("ccrc-$tag-$p.tar.gz"); done
+  want+=(install.sh)
+  bad="SHA256SUMS is not the five composed lines in $dir (the platform-free build, three bundles, install.sh) — compose did not run, or ran twice, or a line was changed"
+
+  [ -f "$dir/SHA256SUMS" ] && [ ! -L "$dir/SHA256SUMS" ] || die "no SHA256SUMS in $dir as a regular file"
+  # Exactly five lines, in order, each `<64 hex>  <name>`, the last newline-terminated, nothing after it; the trailing x
+  # keeps the final newline through the command substitution.
+  content="$(cat -- "$dir/SHA256SUMS"; printf x)"; content="${content%x}"
+  # A command substitution drops NUL bytes, so a file with one would read as five valid lines: its byte count must be
+  # the text's.
+  [ "$(wc -c < "$dir/SHA256SUMS" | tr -d ' ')" = "$(printf '%s' "$content" | wc -c | tr -d ' ')" ] || die "$bad"
+  [ "${content: -1}" = $'\n' ] || die "$bad"
+  while IFS= read -r line; do lines+=("$line"); done <<< "${content%$'\n'}"
+  [ "${#lines[@]}" -eq "${#want[@]}" ] || die "$bad"
+  for line in "${lines[@]}"; do
+    digest="${line:0:64}"
+    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] && [ "$line" = "$digest  ${want[$i]}" ] || die "$bad"
+    i=$((i + 1))
+  done
+
+  # Then every file against its own line, line 1's tarball with the rest: a tarball changed after compose, or a file that
+  # compose never left, is a release naming bytes its line does not describe. Digests are plain assignments, so a failed hash ends the run.
+  i=0
+  for f in "${want[@]}"; do
+    [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ] || die "$f is missing from $dir (or is not a regular file) — compose did not leave it"
+    digest="$(need_digest "$dir/$f")"
+    [ "$digest" = "${lines[$i]:0:64}" ] || die "$f does not match its SHA256SUMS line — a release must not name a file its line does not describe"
+    i=$((i + 1))
+  done
+  echo "release-artifact.sh: checked $tag: SHA256SUMS is the five composed lines and the tarball, ${#PLATFORMS[@]} bundles and install.sh each hash to theirs; no tarball was opened"
+}
+
 # ── arguments ────────────────────────────────────────────────────────────
 VERB=""
 TAG="" DIR="" DIGEST="" IN="" OUT="" PLATFORM=""
@@ -359,7 +424,7 @@ HAVE=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    record|verify|compose)
+    record|verify|compose|check)
       [ -z "$VERB" ] || bad_usage "one verb, not two: $VERB and $1"
       VERB="$1"; shift ;;
     --bundles) BUNDLES=1; HAVE="$HAVE--bundles "; shift ;;
@@ -384,8 +449,8 @@ case "$VERB" in
     else
       want=(--tag --digest --in --out)
     fi ;;
-  compose) want=(--tag --dir) ;;
-  *) bad_usage "a verb is required: record, verify or compose" ;;
+  compose|check) want=(--tag --dir) ;;
+  *) bad_usage "a verb is required: record, verify, compose or check" ;;
 esac
 for flag in --tag --dir --digest --in --out --platform --bundles; do
   case " ${want[*]} " in
@@ -406,4 +471,5 @@ case "$VERB" in
   record) if [ -n "$PLATFORM" ]; then record_bundle "$TAG" "$DIR" "$PLATFORM"; else record "$TAG" "$DIR"; fi ;;
   verify) if [ "$BUNDLES" -eq 1 ]; then verify_bundles "$TAG" "$IN" "$OUT"; else verify "$TAG" "$DIGEST" "$IN" "$OUT"; fi ;;
   compose) compose "$TAG" "$DIR" ;;
+  check) check_release "$TAG" "$DIR" ;;
 esac

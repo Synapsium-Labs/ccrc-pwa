@@ -280,7 +280,7 @@ function plantAssetsBundle(home: string): string {
   writeFileSync(p, '{"fixture":"sigstore bundle over the assets"}\n');
   return p;
 }
-/** `gh release create`'s asset arguments, design §4's order: the tarball, SHA256SUMS, the tarball's
+/** `gh release create`'s asset arguments, in the wave-4 plan's order (no design section fixes it): the tarball, SHA256SUMS, the tarball's
  *  attestation, then each of SHA256SUMS lines 2-5 followed by its attestation. */
 const ELEVEN = (dir: string, tag: string): string => [
   `${dir}/ccrc-${tag}.tar.gz`, `${dir}/SHA256SUMS`, `${dir}/ccrc-${tag}.tar.gz.sigstore.json`,
@@ -382,7 +382,7 @@ describe('release-main.sh: refusals before anything is written', () => {
   });
 });
 
-describe('release-main.sh: prepare (tag locally, build), compare, then publish (push, three artifacts, --prerelease)', () => {
+describe('release-main.sh: prepare (tag locally, build), compare, then publish (push, eleven assets, --prerelease)', () => {
   it.each([
     [['v0.0.1'], 'v0.0.2'],
     [['v1.9.9', 'v1.9.10'], 'v1.9.11'],
@@ -416,7 +416,7 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     expect(q.code, q.told).toBe(0);
     expect(originTags(home)).toContain(next);
     expect(readFileSync(join(home, 'origin-pushes'), 'utf8')).toBe(`refs/tags/${next}\n`);
-    // All eleven assets NAMED in design §4's order, the flags trailing (the stub records `$*` as one line).
+    // All eleven assets NAMED in the wave-4 plan's order, the flags trailing (the stub records `$*` as one line).
     expect(releaseCreates(home)).toEqual([`release create ${next} ${ELEVEN(out, next)} --verify-tag --prerelease --notes-file ${out}/release-notes.txt`]);
     // D-5548: the body says what changed since the previous release tag.
     // The fixture's commits after `prev`, newest first: the merge, then each
@@ -544,7 +544,7 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
   });
 });
 
-// ── the install bundles (effortless-install W4, design §4) ────────────────────
+// ── the install bundles (effortless-install W4, the wave-4 plan's Interfaces) ──
 // publish is the write job's last arm: by then the compose step has left the
 // four assets and a five-line SHA256SUMS beside the tarball, and the second
 // attest step's one statement is $CCRC_ASSETS_BUNDLE_PATH.
@@ -569,7 +569,7 @@ describe('release-main.sh: publish — the install bundles ride the release (W4)
     expect(git(root, 'tag', '--points-at', 'HEAD')).toBe('v0.0.2');
   }
 
-  it('W4-P1: copies the second bundle to each asset\'s .sigstore.json, and names the eleven assets to gh in design §4\'s order', () => {
+  it('W4-P1: copies the second bundle to each asset\'s .sigstore.json, and names the eleven assets to gh in the wave-4 plan\'s order', () => {
     const { home, root, out } = composed('ccrc-relmain-w4p1-');
     const env = plantBundles(home);
     const q = run(root, home, ['publish', '--out', out], 0, env);
@@ -626,6 +626,34 @@ describe('release-main.sh: publish — the install bundles ride the release (W4)
     const { home, root, out } = composed('ccrc-relmain-w4p6-');
     writeFileSync(join(out, 'ccrc-v0.0.2-darwin-arm64.tar.gz'), 'swapped after compose\n');
     refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /ccrc-v0\.0\.2-darwin-arm64\.tar\.gz does not match its SHA256SUMS line/);
+  });
+
+  // F10: publish re-hashes every one of the five against its line, line 1's tarball included, through
+  // release-artifact.sh's one `check` (the hand-cut workflow's publish runs the same verb).
+  it('W4-P7: a platform-free tarball whose bytes no longer match line 1 refuses — nothing pushed, no gh call', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p7-');
+    const tarball = join(out, 'ccrc-v0.0.2.tar.gz');
+    writeFileSync(tarball, `${readFileSync(tarball, 'latin1')}swapped after the build job measured it\n`, 'latin1');
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /ccrc-v0\.0\.2\.tar\.gz does not match its SHA256SUMS line/);
+  });
+
+  it('W4-P8: install.sh changed after compose refuses', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p8-');
+    writeFileSync(join(out, 'install.sh'), 'swapped after compose\n');
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /install\.sh does not match its SHA256SUMS line/);
+  });
+
+  it.each([
+    ['a sixth line (compose ran twice)', (l: string[]) => `${l.join('\n')}\n${l[4]}\n`],
+    ['no trailing newline', (l: string[]) => l.join('\n')],
+    ['a blank line between', (l: string[]) => `${l[0]}\n\n${l.slice(1).join('\n')}\n`],
+    ['an uppercase digest', (l: string[]) => `${[l[0]!.slice(0, 64).toUpperCase() + l[0]!.slice(64), ...l.slice(1)].join('\n')}\n`],
+    ['two spaces turned into one', (l: string[]) => `${[l[0]!.replace('  ', ' '), ...l.slice(1)].join('\n')}\n`],
+  ])('W4-P9: a SHA256SUMS with %s is not the five composed lines', (_n, spoil) => {
+    const { home, root, out } = composed('ccrc-relmain-w4p9-');
+    const lines = readFileSync(join(out, 'SHA256SUMS'), 'utf8').split('\n').filter((l) => l !== '');
+    writeFileSync(join(out, 'SHA256SUMS'), spoil(lines));
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /SHA256SUMS is not the five composed lines/);
   });
 });
 
@@ -686,7 +714,9 @@ describe('release-main.sh: compare — a build identical to the newest release H
     ['W25-C3: a mode-only change', 'c3', (r) => chmodSync(join(r, 'ccd', 'ccrc'), 0o644), undefined, 1, 'ccd/ccrc'],
     // The two targets are the same length, so a link whose target is dropped
     // from the fingerprint shows through the target and not through the size.
-    ['W25-C4: a symlink\'s target change (targets of equal length)', 'c4', (r) => { unlinkSync(join(r, 'ccd', 'link')); symlinkSync('ccrd', join(r, 'ccd', 'link')); }, (r) => { writeFileSync(join(r, 'ccd', 'ccrd'), 'x\n'); symlinkSync('ccrc', join(r, 'ccd', 'link')); }, 1, 'ccd/link'],
+    // Since the builder's MANIFEST covers a tree's links (MANIFEST.links, wave 4 fix round 1), a retargeted link
+    // differs in three entries, the first in the C order being MANIFEST.links; the link itself is still among them.
+    ['W25-C4: a symlink\'s target change (targets of equal length)', 'c4', (r) => { unlinkSync(join(r, 'ccd', 'link')); symlinkSync('ccrd', join(r, 'ccd', 'link')); }, (r) => { writeFileSync(join(r, 'ccd', 'ccrd'), 'x\n'); symlinkSync('ccrc', join(r, 'ccd', 'link')); }, 3, 'MANIFEST.links'],
     ['W25-C5: an added entry', 'c5', put('ccd/added'), undefined, 2, 'ccd/added'],
     ['W25-C6: a removed entry', 'c6', (r) => rmSync(join(r, 'ccd', 'extra')), put('ccd/extra'), 2, 'ccd/extra'],
   ];
@@ -902,6 +932,22 @@ describe('release-main.sh: compare — a build identical to the newest release H
     expect(p.code, p.told).toBe(0);
     expect(c.code, c.told).toBe(0);
     expect(c.stdout).toBe(`${L.cant('v0.0.1..HEAD changes "deploy/release-main.sh", which judges this comparison', 'v0.0.2')}\n`);
+    expect(ghReads(home)).toEqual([]);
+  });
+
+  // F3: the bundle legs' two inputs are proved only by a release, so a fix to either must cut one.
+  it.each([
+    ['the bundle smoke', '.github/ci/bundle-smoke.sh'],
+    ['the Node pin', 'deploy/node-pin.conf'],
+  ])('W4-J1: a change to %s releases whatever the build says, and gh is never asked', (_name, rel) => {
+    const home = mkTmp('ccrc-relmain-w4j1-');
+    const root = fixture(home, { tags: ['v0.0.1'], merge: put(rel, '# a later fix\n'), assets: ['v0.0.1'] });
+    const out = join(home, 'out');
+    const { p, c } = pipeline(root, home, out);
+    expect(p.code, p.told).toBe(0);
+    expect(c.code, c.told).toBe(0);
+    expect(c.stdout).toBe(`${L.cant(`v0.0.1..HEAD changes "${rel}", which judges this comparison`, 'v0.0.2')}\n`);
+    expect(stateOf(out)).toMatch(/^built true\n/);
     expect(ghReads(home)).toEqual([]);
   });
 
@@ -1198,7 +1244,7 @@ describe('release-main.sh: compare — a build identical to the newest release H
     writeFileSync(join(home, 'asset-home', file), `${body}\n`);
   }
 
-  it('W25-C29: a link retargeted between two byte-identical shipped files releases, and the line names the link (the walk never follows a link)', () => {
+  it('W25-C29: a link retargeted between two byte-identical shipped files releases, with 3 differing entries (MANIFEST, MANIFEST.links and the link) and MANIFEST.links named first (the walk never follows a link)', () => {
     const home = mkTmp('ccrc-relmain-w25c29-');
     const twins = (r: string): void => {
       writeFileSync(join(r, 'ccd', 'twin-a'), 'same bytes\n');
@@ -1211,7 +1257,8 @@ describe('release-main.sh: compare — a build identical to the newest release H
     const { p, c } = pipeline(root, home, out);
     expect(p.code, p.told).toBe(0);
     expect(c.code, c.told).toBe(0);
-    expect(c.stdout).toBe(`${L.differs('v0.0.1', 1, 'ccd/twin-link', 'v0.0.2')}\n`);
+    // Three entries since MANIFEST covers links (wave 4 fix round 1), the first in the C order being MANIFEST.links.
+    expect(c.stdout).toBe(`${L.differs('v0.0.1', 3, 'MANIFEST.links', 'v0.0.2')}\n`);
     expect(stateOf(out)).toMatch(/^built true\n/);
   });
 
@@ -1630,10 +1677,10 @@ describe('release-main.sh: source pins', () => {
     expect(body).not.toContain('GH_TOKEN');
     expect(body).not.toContain('judge');
   });
-  it('W25-P4: the two files that judge a comparison are spelled once, in JUDGES, and the diff reads that array', () => {
+  it('W25-P4: the files that judge a comparison are spelled once, in JUDGES, and the diff reads that array', () => {
     const s = src();
     expect(s.match(/\.github\/workflows\/release-main\.yml/g) ?? []).toHaveLength(1);
-    expect(s).toContain('JUDGES=(.github/workflows/release-main.yml deploy/release-main.sh)');
+    expect(s).toContain('JUDGES=(.github/workflows/release-main.yml deploy/release-main.sh .github/ci/bundle-smoke.sh deploy/node-pin.conf)');
     expect(s.match(/\bJUDGES=/g) ?? []).toHaveLength(1);
   });
   it('W25-P5: the version sort is spelled once, in newest, which derive_tags and the base both use', () => {

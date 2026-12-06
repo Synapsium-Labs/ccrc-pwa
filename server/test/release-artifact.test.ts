@@ -6,17 +6,19 @@
 // token: it checks the downloaded artifact against that digest and against
 // its own SHA256SUMS without opening the tarball, and only then copies it
 // where the attest step and the publish read it. The bundles' hand-over
-// (effortless install, wave 4) adds `record --platform`, `verify --bundles` and
-// `compose`: nine files cross, the recorded digests riding their own artifact,
-// so `verify --bundles` proves the transfer and the record's checks, not the
-// build. Fixture: a two-commit repo
+// (effortless install, wave 4) adds `record --platform`, `verify --bundles`,
+// `compose` and `check`: nine files cross, one directory per platform (the
+// publish job downloads the three artifacts by exact name), the recorded
+// digests riding their own artifact, so `verify --bundles` proves the transfer
+// and the record's checks, not the build; `check` is the one final look at the
+// composed SHA256SUMS before anything is pushed. Fixture: a two-commit repo
 // with the script copied in, and tarballs made with the system tar from a
 // directory holding a build.json in the builder's shape and a MANIFEST.
 // Never touches the network.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -529,32 +531,52 @@ describe('release-artifact.sh: record --platform, in a bundle job', () => {
     const r = recordBundle(root, dir, 'linux-x64');
     expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
   });
+
+  // F8: `pin_version`'s failure path. The bundle itself is well-formed in every row, so the refusal is the pin's alone;
+  // without it the run would go on with an empty pin and fail later, on another message.
+  it.each([
+    ['no pin file at all', null, (root: string) => `could not read ${root}/deploy/node-pin.conf`],
+    ['an empty pin file', '', () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+    ['no CCRC_NODE_VERSION line', 'CCRC_NODE_SHA256_linux_x64=' + '0'.repeat(64) + '\n', () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+    ['two CCRC_NODE_VERSION lines', `CCRC_NODE_VERSION=${PIN_VERSION}\nCCRC_NODE_VERSION=${PIN_VERSION}\n`, () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+    ['a version that is not X.Y.Z (two parts)', 'CCRC_NODE_VERSION=22.16\n', () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+    ['a version with a v prefix', `CCRC_NODE_VERSION=v${PIN_VERSION}\n`, () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+    ['a version with a suffix', `CCRC_NODE_VERSION=${PIN_VERSION}-rc1\n`, () => 'deploy/node-pin.conf has no single CCRC_NODE_VERSION=X.Y.Z line'],
+  ])('B8: %s is refused by the pin, and nothing is recorded', (_label, pin, reason) => {
+    const home = mkTmp('ccrc-relart-');
+    const { root, head } = repo(home);
+    const { dir, name } = bundle(home, 'release-out', 'linux-amd64', { build: buildJson(head, TAG), json: bundleJson('linux-amd64'), recorded: false });
+    const file = join(root, 'deploy', 'node-pin.conf');
+    if (pin === null) unlinkSync(file); else writeFileSync(file, pin);
+    expectRefused(recordBundle(root, dir, 'linux-amd64'), reason(root));
+    expect(existsSync(join(dir, `${name}.recorded`))).toBe(false);
+  });
 });
 
-/** The three platforms' nine files in `<home>/downloaded`. */
-function nineFiles(home: string, head: string): { dir: string; digests: Record<string, string> } {
+/** The three platforms' nine files as the publish job downloads them by exact artifact name: one directory each,
+ *  `<home>/downloaded/<platform>/`. `dir` is `<home>/downloaded`; `at(p)` is a platform's own directory. */
+function nineFiles(home: string, head: string): { dir: string; at: (p: string) => string; digests: Record<string, string> } {
   const digests: Record<string, string> = {};
-  let dir = join(home, 'downloaded');
+  const dir = join(home, 'downloaded');
   for (const p of PLATFORMS) {
-    const b = bundle(home, 'downloaded', p, { build: buildJson(head, TAG), json: bundleJson(p) });
-    dir = b.dir; digests[p] = b.digest;
+    digests[p] = bundle(home, join('downloaded', p), p, { build: buildJson(head, TAG), json: bundleJson(p) }).digest;
   }
-  return { dir, digests };
+  return { dir, at: (p: string) => join(dir, p), digests };
 }
 const verifyBundles = (root: string, inDir: string, out: string, extra: string[] = []) =>
   run(root, ['verify', '--bundles', '--tag', TAG, '--in', inDir, '--out', out, ...extra]);
 
 describe('release-artifact.sh: verify --bundles, in the publish job', () => {
-  it('V1: the nine files pass and exactly the three bundles are copied into --out, byte-identical', () => {
+  it('V1: the three directories of three files pass and exactly the three bundles are copied into --out, byte-identical', () => {
     const home = mkTmp('ccrc-relart-');
     const { root, head } = repo(home);
-    const { dir, digests } = nineFiles(home, head);
+    const { dir, at, digests } = nineFiles(home, head);
     const out = join(home, 'release-out');
     const r = verifyBundles(root, dir, out);
     expect(r.status, r.stderr).toBe(0);
     expect(readdirSync(out).sort()).toEqual(PLATFORMS.map((p) => bundleName(p)));
     for (const p of PLATFORMS) {
-      expect(readFileSync(join(out, bundleName(p))).equals(readFileSync(join(dir, bundleName(p))))).toBe(true);
+      expect(readFileSync(join(out, bundleName(p))).equals(readFileSync(join(at(p), bundleName(p))))).toBe(true);
       expect(sha256(join(out, bundleName(p)))).toBe(digests[p]);
     }
   });
@@ -572,12 +594,12 @@ describe('release-artifact.sh: verify --bundles, in the publish job', () => {
     expect(readdirSync(out)).toHaveLength(5);
   });
 
-  const refuse = (label: string, mutate: (dir: string, home: string) => void, reason: RegExp | string, plantOut = false) =>
+  const refuse = (label: string, mutate: (dir: string, home: string, at: (p: string) => string) => void, reason: RegExp | string, plantOut = false) =>
     it(`V2: ${label} is refused, and --out is left untouched`, () => {
       const home = mkTmp('ccrc-relart-');
       const { root, head } = repo(home);
-      const { dir } = nineFiles(home, head);
-      mutate(dir, home);
+      const { dir, at } = nineFiles(home, head);
+      mutate(dir, home, at);
       const out = join(home, 'release-out');
       if (plantOut) { mkdirSync(out); writeFileSync(join(out, bundleName('linux-amd64')), 'stale\n'); }
       const r = verifyBundles(root, dir, out);
@@ -586,32 +608,63 @@ describe('release-artifact.sh: verify --bundles, in the publish job', () => {
       if (plantOut) expect(readdirSync(out)).toEqual([bundleName('linux-amd64')]); else expectNothingWritten(out);
     });
 
+  const DIRS = `the three directories ${PLATFORMS.join(' ')}`;
+  const own = (p: string): string => [bundleName(p), `${bundleName(p)}.recorded`, `${bundleName(p)}.sha256`].join(' ');
+  // The platform directory layer: --in holds exactly the three directories.
+  refuse('an extra directory in --in', (dir) => mkdirSync(join(dir, 'stray')), `holds ${PLATFORMS.join(' ')} stray — expected exactly ${DIRS}`);
+  refuse('an extra file in --in', (dir) => writeFileSync(join(dir, 'stray'), 'x\n'), `holds ${PLATFORMS.join(' ')} stray — expected exactly ${DIRS}`);
+  refuse('a platform directory missing', (dir) => rmSync(join(dir, 'linux-arm64'), { recursive: true }), `holds darwin-arm64 linux-amd64 — expected exactly ${DIRS}`);
+  refuse('the flat layout (the nine files directly in --in)', (dir, _h, at) => {
+    for (const p of PLATFORMS) {
+      for (const f of readdirSync(at(p))) renameSync(join(at(p), f), join(dir, f));
+      rmdirSync(at(p));
+    }
+  }, /holds .*ccrc-v0\.0\.9-.* — expected exactly the three directories/);
+  refuse('a platform directory that is a symlink', (dir, home, at) => {
+    mkdirSync(join(home, 'elsewhere'));
+    renameSync(at('linux-amd64'), join(home, 'elsewhere', 'linux-amd64'));
+    symlinkSync(join(home, 'elsewhere', 'linux-amd64'), at('linux-amd64'));
+  }, "linux-amd64 in the bundles' artifact is not a directory");
+  refuse('a platform that is a file, not a directory', (_d, _h, at) => {
+    rmSync(at('linux-amd64'), { recursive: true });
+    writeFileSync(at('linux-amd64'), 'x\n');
+  }, "linux-amd64 in the bundles' artifact is not a directory");
+  // Inside a platform directory: exactly its own three files.
   for (const ext of ['', '.sha256', '.recorded']) {
-    refuse(`a missing ${bundleName('linux-arm64')}${ext}`, (dir) => unlinkSync(join(dir, bundleName('linux-arm64') + ext)), /holds .* — expected exactly/);
+    refuse(`a missing ${bundleName('linux-arm64')}${ext}`, (_d, _h, at) => unlinkSync(join(at('linux-arm64'), bundleName('linux-arm64') + ext)), /linux-arm64\/ in the bundles' artifact holds .* — expected exactly/);
   }
-  refuse('an extra file', (dir) => writeFileSync(join(dir, 'extra'), 'x\n'), /holds .*extra.* — expected exactly/);
-  refuse('a bundle that is a symlink', (dir, home) => {
+  refuse('an extra file in a platform directory', (_d, _h, at) => writeFileSync(join(at('linux-amd64'), 'extra'), 'x\n'),
+    `linux-amd64/ in the bundles' artifact holds ${own('linux-amd64')} extra — expected exactly ${own('linux-amd64')}`);
+  refuse('a file of another platform inside a platform directory', (_d, _h, at) => {
+    copyFileSync(join(at('linux-arm64'), bundleName('linux-arm64')), join(at('linux-amd64'), bundleName('linux-arm64')));
+  }, `linux-amd64/ in the bundles' artifact holds ${bundleName('linux-amd64')} ${bundleName('linux-amd64')}.recorded ${bundleName('linux-amd64')}.sha256 ${bundleName('linux-arm64')} — expected exactly ${own('linux-amd64')}`);
+  refuse('a platform directory holding another platform\'s three files', (_d, _h, at) => {
+    for (const f of readdirSync(at('linux-arm64'))) copyFileSync(join(at('linux-arm64'), f), join(at('linux-amd64'), f));
+    for (const f of readdirSync(at('linux-amd64'))) if (f.includes('linux-amd64')) unlinkSync(join(at('linux-amd64'), f));
+  }, /linux-amd64\/ in the bundles' artifact holds ccrc-v0\.0\.9-linux-arm64\.tar\.gz .* — expected exactly/);
+  refuse('a subdirectory inside a platform directory', (_d, _h, at) => mkdirSync(join(at('darwin-arm64'), 'nested')), /darwin-arm64\/ in the bundles' artifact holds .*nested.* — expected exactly/);
+  refuse('a bundle that is a symlink', (_d, home, at) => {
     const n = bundleName('linux-amd64');
     mkdirSync(join(home, 'elsewhere'));
-    copyFileSync(join(dir, n), join(home, 'elsewhere', n));
-    unlinkSync(join(dir, n));
-    symlinkSync(join(home, 'elsewhere', n), join(dir, n));
-  }, `${bundleName('linux-amd64')} in the bundles' artifact is not a regular file`);
-  refuse('a .recorded that is a symlink', (dir, home) => {
+    copyFileSync(join(at('linux-amd64'), n), join(home, 'elsewhere', n));
+    unlinkSync(join(at('linux-amd64'), n));
+    symlinkSync(join(home, 'elsewhere', n), join(at('linux-amd64'), n));
+  }, `linux-amd64/${bundleName('linux-amd64')} in the bundles' artifact is not a regular file`);
+  refuse('a .recorded that is a symlink', (_d, home, at) => {
     const n = `${bundleName('linux-amd64')}.recorded`;
     mkdirSync(join(home, 'elsewhere'));
-    copyFileSync(join(dir, n), join(home, 'elsewhere', n));
-    unlinkSync(join(dir, n));
-    symlinkSync(join(home, 'elsewhere', n), join(dir, n));
-  }, `${bundleName('linux-amd64')}.recorded in the bundles' artifact is not a regular file`);
-  refuse('a bundle whose digest differs from its recorded line', (dir) => {
-    writeFileSync(join(dir, bundleName('linux-arm64')), 'tampered after the record\n');
+    copyFileSync(join(at('linux-amd64'), n), join(home, 'elsewhere', n));
+    unlinkSync(join(at('linux-amd64'), n));
+    symlinkSync(join(home, 'elsewhere', n), join(at('linux-amd64'), n));
+  }, `linux-amd64/${bundleName('linux-amd64')}.recorded in the bundles' artifact is not a regular file`);
+  refuse('a bundle whose digest differs from its recorded line', (_d, _h, at) => {
+    writeFileSync(join(at('linux-arm64'), bundleName('linux-arm64')), 'tampered after the record\n');
   }, `${bundleName('linux-arm64')} hashes to `);
-  refuse('a .sha256 that differs from the .recorded', (dir) => {
-    writeFileSync(join(dir, `${bundleName('darwin-arm64')}.sha256`), `${'0'.repeat(64)}  ${bundleName('darwin-arm64')}\n`);
+  refuse('a .sha256 that differs from the .recorded', (_d, _h, at) => {
+    writeFileSync(join(at('darwin-arm64'), `${bundleName('darwin-arm64')}.sha256`), `${'0'.repeat(64)}  ${bundleName('darwin-arm64')}\n`);
   }, `${bundleName('darwin-arm64')}.sha256 differs from ${bundleName('darwin-arm64')}.recorded`);
-  refuse('a .recorded that is not one exact line', (dir) => {
-    writeFileSync(join(dir, `${bundleName('linux-amd64')}.recorded`), 'garbage\n');
+  refuse('a .recorded that is not one exact line', (_d, _h, at) => {
+    writeFileSync(join(at('linux-amd64'), `${bundleName('linux-amd64')}.recorded`), 'garbage\n');
   }, `${bundleName('linux-amd64')}.recorded is not exactly one line`);
   refuse('an --out already holding a bundle name', () => {}, `already holds ${bundleName('linux-amd64')}`, true);
 
@@ -702,6 +755,139 @@ describe('release-artifact.sh: compose, in the publish job', () => {
     writeFileSync(join(dir, 'SHA256SUMS'), sumsLine('0'.repeat(64), NAME));
     expectRefused(compose(root, dir), `SHA256SUMS is not exactly one line for ${NAME}`);
     expect(readFileSync(join(dir, 'SHA256SUMS'), 'utf8')).toBe(sumsLine('0'.repeat(64), NAME));
+  });
+});
+
+// F10: `check` is the one final check every publish path runs before its first push or upload.
+describe('release-artifact.sh: check, the final look before a publish', () => {
+  const check = (root: string, dir: string, tag = TAG) => run(root, ['check', '--tag', tag, '--dir', dir]);
+  const FIVE = [NAME, ...PLATFORMS.map((p) => bundleName(p)), 'install.sh'];
+  /** What a composed SHA256SUMS is for the files now in `dir`: five lines, each file's own digest. */
+  const sumsFor = (dir: string): string => FIVE.map((n) => sumsLine(sha256(join(dir, n)), n)).join('');
+  /** The publish job's `dir` after compose, and the checkout beside it. */
+  function composed(home: string): { root: string; dir: string } {
+    const { root, head } = repo(home);
+    const { dir } = composeDir(home, head);
+    const c = compose(root, dir);
+    expect(c.status, c.stderr).toBe(0);
+    return { root, dir };
+  }
+  const snapshot = (dir: string): string => readdirSync(dir).sort().map((n) => `${n}:${sha256(join(dir, n))}`).join('\n');
+  const FIVE_LINES = 'is not the five composed lines';
+
+  it('K1: a composed directory passes, and nothing in it is written', () => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    const before = snapshot(dir);
+    const r = check(root, dir);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`checked ${TAG}`);
+    expect(snapshot(dir)).toBe(before);
+    expect(readFileSync(join(dir, 'SHA256SUMS'), 'utf8')).toBe(sumsFor(dir));
+  });
+
+  it.each([
+    ['the platform-free tarball (line 1)', NAME],
+    ['a bundle', bundleName('linux-arm64')],
+    ['install.sh', 'install.sh'],
+  ])('K2: %s changed after compose is refused — a release must not name a file its line does not describe', (_label, victim) => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    writeFileSync(join(dir, victim), `${readFileSync(join(dir, victim), 'latin1')}changed after compose\n`, 'latin1');
+    expectRefused(check(root, dir), `${victim} does not match its SHA256SUMS line`);
+  });
+
+  it.each([
+    ['the platform-free tarball', NAME],
+    ['a bundle', bundleName('darwin-arm64')],
+    ['install.sh', 'install.sh'],
+  ])('K3: %s missing, as a directory, or as a symlink to a good copy is refused', (_label, victim) => {
+    const home = mkTmp('ccrc-relart-');
+    const { root, dir } = composed(home);
+    const good = join(home, 'elsewhere');
+    copyFileSync(join(dir, victim), good);
+    unlinkSync(join(dir, victim));
+    expectRefused(check(root, dir), `${victim} is missing from ${dir}`);
+    mkdirSync(join(dir, victim));
+    expectRefused(check(root, dir), `${victim} is missing from ${dir}`);
+    rmdirSync(join(dir, victim));
+    symlinkSync(good, join(dir, victim));
+    expectRefused(check(root, dir), `${victim} is missing from ${dir}`);
+  });
+
+  it.each([
+    ['a sixth line (compose ran twice)', (d: string) => `${sumsFor(d)}${sumsLine(sha256(join(d, 'install.sh')), 'install.sh')}`],
+    ['only line 1 (compose never ran)', (d: string) => sumsFor(d).split('\n')[0]! + '\n'],
+    ['no trailing newline', (d: string) => sumsFor(d).slice(0, -1)],
+    ['a blank line after line 1', (d: string) => sumsFor(d).replace('\n', '\n\n')],
+    ['CRLF line ends', (d: string) => sumsFor(d).replace(/\n/g, '\r\n')],
+    ['an uppercase digest', (d: string) => { const t = sumsFor(d); return t.slice(0, 64).toUpperCase() + t.slice(64); }],
+    ['one space between digest and name', (d: string) => sumsFor(d).replace('  ', ' ')],
+    ['the bundles in the wrong order', (d: string) => { const l = sumsFor(d).split('\n'); return `${[l[0], l[2], l[1], l[3], l[4]].join('\n')}\n`; }],
+    ['install.sh before the bundles', (d: string) => { const l = sumsFor(d).split('\n'); return `${[l[0], l[4], l[1], l[2], l[3]].join('\n')}\n`; }],
+    ['a line for another name', (d: string) => sumsFor(d).replace('install.sh', 'install.txt')],
+    ['an empty file', () => ''],
+  ])('K4: a SHA256SUMS with %s is not the five composed lines', (_label, spoil) => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    writeFileSync(join(dir, 'SHA256SUMS'), spoil(dir));
+    expectRefused(check(root, dir), `SHA256SUMS ${FIVE_LINES} in ${dir}`);
+  });
+
+  it.each([
+    ['after the last newline', (t: string) => Buffer.concat([Buffer.from(t), Buffer.from([0])])],
+    ['at the start of line 3 (the lines read as valid once it is dropped)', (t: string) => {
+      const at = t.split('\n').slice(0, 2).join('\n').length + 1;
+      return Buffer.concat([Buffer.from(t.slice(0, at)), Buffer.from([0]), Buffer.from(t.slice(at))]);
+    }],
+  ])('K4: a SHA256SUMS with a NUL byte %s is not the five composed lines', (_label, spoil) => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    writeFileSync(join(dir, 'SHA256SUMS'), spoil(sumsFor(dir)));
+    expectRefused(check(root, dir), `SHA256SUMS ${FIVE_LINES} in ${dir}`);
+  });
+
+  it('K4: a digest that is well-formed but not the file\'s is a mismatch, named by its file', () => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    writeFileSync(join(dir, 'SHA256SUMS'), sumsFor(dir).replace(/^[0-9a-f]{64}/, '0'.repeat(64)));
+    expectRefused(check(root, dir), `${NAME} does not match its SHA256SUMS line`);
+  });
+
+  it('K5: SHA256SUMS missing, or a symlink to a good copy, is refused', () => {
+    const home = mkTmp('ccrc-relart-');
+    const { root, dir } = composed(home);
+    copyFileSync(join(dir, 'SHA256SUMS'), join(home, 'good-sums'));
+    unlinkSync(join(dir, 'SHA256SUMS'));
+    expectRefused(check(root, dir), `no SHA256SUMS in ${dir}`);
+    symlinkSync(join(home, 'good-sums'), join(dir, 'SHA256SUMS'));
+    expectRefused(check(root, dir), `no SHA256SUMS in ${dir}`);
+  });
+
+  it('K6: it never opens a tarball — five files that are not gzip at all pass when their lines say so', () => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    for (const n of FIVE.slice(0, 4)) writeFileSync(join(dir, n), randomBytes(64 * 1024));
+    writeFileSync(join(dir, 'SHA256SUMS'), sumsFor(dir));
+    const r = check(root, dir);
+    expect(r.status, r.stderr).toBe(0);
+  });
+
+  it('K7: files beside the five (the attestations the publish copies in) are not its business', () => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    writeFileSync(join(dir, `${NAME}.sigstore.json`), '{}\n');
+    expect(check(root, dir).status).toBe(0);
+  });
+
+  it.each([['vnext'], ['v1.2']])('K8: --tag %s is refused as not a release tag', (tag) => {
+    const { root, dir } = composed(mkTmp('ccrc-relart-'));
+    expectRefused(check(root, dir, tag), `${tag} is not a release tag`);
+  });
+
+  it.each([
+    ['without --dir', ['check', '--tag', TAG]],
+    ['without --tag', ['check', '--dir', 'x']],
+    ['with --platform', ['check', '--tag', TAG, '--dir', 'x', '--platform', 'linux-amd64']],
+    ['with --digest', ['check', '--tag', TAG, '--dir', 'x', '--digest', '0'.repeat(64)]],
+    ['with --out', ['check', '--tag', TAG, '--dir', 'x', '--out', 'y']],
+  ])('K9: check %s exits 2 (usage)', (_label, args) => {
+    const { root } = repo(mkTmp('ccrc-relart-'));
+    const r = run(root, args);
+    expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
   });
 });
 
@@ -815,11 +1001,86 @@ describe('release-artifact.sh: source pins', () => {
     expect(code(body)).toContain(calls[0]);
   });
 
-  it('W26-A6: only the record side reads inside a tarball: read_member is called by record and record_bundle, never by the write side', () => {
-    expect(fn('record') + fn('record_bundle')).toContain('read_member');
-    for (const f of ['verify', 'verify_bundles', 'compose']) {
-      expect(fn(f).length, `${f}'s body was not found`).toBeGreaterThan(200);
-      expect(fn(f), f).not.toContain('read_member');
+  /** A call of `name`: it stands where a command does (the start of a line, or after `;`, `&`, `|`, `(`, `{`, `!`, a
+   *  backtick, `$(`, then, do or else, with an optional command/eval/exec/xargs/time before it), so a message that says
+   *  "the build's record" is not a call of `record`, and a `$(read_member …)`, a backtick one or a bare
+   *  `check_build_json …` is. It errs toward red: a quoted string that holds `; tar y` reads as a call (comment lines
+   *  are the only text it sets aside), so such a message in a write-side function fails here and gets reworded. */
+  const calls = (name: string): RegExp =>
+    new RegExp(`(?:^|[;&|({!\`]|\\$\\(|\\b(?:then|do|else)\\b)[ \\t]*(?:(?:command|eval|exec|xargs|time)[ \\t]+)?${name}(?![\\w.-])`, 'm');
+  /** Every function the file defines, name -> comment-free body: a multi-line one runs to the `}` in column 0, a
+   *  one-line one is its own line. A definition in any spelling (`name() {`, `function name {`, `function name() {`)
+   *  parses; and the number parsed must equal the number of definition-looking lines (any indentation), so a
+   *  definition the parser cannot read (an indented one, an odd spelling) fails here and cannot hide a reader. */
+  const functions = (): Map<string, string> => {
+    const defs = new Map<string, string>();
+    const lines = src().split('\n');
+    let parsed = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^(?:function\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\))?|([A-Za-z_][A-Za-z0-9_]*)\s*\(\))\s*\{(.*)$/.exec(lines[i]!);
+      if (m === null) continue;
+      parsed++;
+      const name = (m[1] ?? m[2])!;
+      const rest = m[3]!;
+      if (/\}\s*$/.test(rest) && rest.trim() !== '') { defs.set(name, code(rest)); continue; }
+      const body: string[] = [rest];
+      for (i++; i < lines.length && lines[i] !== '}'; i++) body.push(lines[i]!);
+      defs.set(name, code(body.join('\n')));
+    }
+    const looking = lines.filter((l) => /^\s*(?:function\s+[A-Za-z_]\w*|[A-Za-z_]\w*\s*\(\))/.test(l)).length;
+    expect(parsed, 'a function definition the parser did not read').toBe(looking);
+    expect(defs.size, 'a function defined twice').toBe(parsed);
+    return defs;
+  };
+  /** What no write-side function may run: an unpacker of any name (the reader set stays exact, on `tar` and its callers). */
+  const UNPACKERS = ['tar', 'gtar', 'bsdtar', 'gzip', 'gunzip', 'zcat', 'unzip'];
+  /** The functions `from` reaches, itself included, through calls by name. */
+  const reachable = (defs: Map<string, string>, from: string): Set<string> => {
+    const seen = new Set<string>([from]);
+    const todo = [from];
+    while (todo.length > 0) {
+      const body = defs.get(todo.pop()!) ?? '';
+      for (const name of defs.keys()) if (!seen.has(name) && calls(name).test(body)) { seen.add(name); todo.push(name); }
+    }
+    return seen;
+  };
+  /** The record side's helpers: everything that opens a tarball (a tar, or a call to one that does), computed from the
+   *  file, plus the pin reader, which the write side has no business with either (F2, F8). */
+  const readers = (defs: Map<string, string>): Set<string> => {
+    const out = new Set<string>(['read_member', 'check_build_json', 'pin_version']);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [name, body] of defs) {
+        // The two record verbs read by design, and a write-side verb that came to read is the finding, not a helper.
+        if (out.has(name) || name === 'record' || name === 'record_bundle' || WRITE_SIDE.includes(name)) continue;
+        if (calls('tar').test(body) || [...out].some((r) => calls(r).test(body))) { out.add(name); grew = true; }
+      }
+    }
+    return out;
+  };
+  const WRITE_SIDE = ['verify', 'verify_bundles', 'compose', 'check_release'];
+
+  it('W26-A6: the parser sees the functions it is pinned on, and the record side reads where the write side does not', () => {
+    const defs = functions();
+    for (const f of [...WRITE_SIDE, 'record', 'record_bundle', 'read_member', 'check_build_json', 'pin_version', 'digest_of', 'need_digest', 'names_in']) {
+      expect((defs.get(f) ?? '').length, `${f}'s body was not found`).toBeGreaterThan(20);
+    }
+    expect(defs.size).toBeGreaterThanOrEqual(15);
+    expect(reachable(defs, 'record_bundle')).toContain('read_member');
+    expect(reachable(defs, 'record_bundle')).toContain('pin_version');
+    expect(reachable(defs, 'record')).toContain('check_build_json');
+    expect([...readers(defs)].sort()).toEqual(['check_build_json', 'pin_version', 'read_member']);
+  });
+
+  it('W26-A6: only the record side reads inside a tarball: no function a write-side verb reaches opens one or calls a helper that does', () => {
+    const defs = functions();
+    const bad = readers(defs);
+    for (const verb of WRITE_SIDE) {
+      for (const f of reachable(defs, verb)) {
+        expect(bad.has(f), `${verb} reaches ${f}, a record-side helper`).toBe(false);
+        for (const u of UNPACKERS) expect(calls(u).test(defs.get(f) ?? ''), `${verb} reaches ${f}, which runs ${u}`).toBe(false);
+        for (const r of bad) expect(calls(r).test(defs.get(f) ?? ''), `${verb} reaches ${f}, which calls ${r}`).toBe(false);
+      }
     }
   });
 
