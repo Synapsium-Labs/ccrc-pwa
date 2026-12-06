@@ -114,3 +114,19 @@ export function firstRunOf(f: FirstRunFacts): FirstRunWire;   // everRan = fleet
     ask, with the measured line.
 - [ ] **Step 5: Implement**, then run the policy, route and panel suites, `app`, `fleet-screen*`, `ccrc-doctor-*`,
   the `rings` suites, `box-token-census` and `typecheck-tests`. Commit.
+
+## Deviations found
+
+Each wave defines its own issued number here, and the programme's ledger pull request records it afterwards
+(coordinator's ruling, call 3835).
+
+- **D-9471** (`armed-step-1-keeps-the-command`) — while console sign-in is armed, step 1 still shows `claudeCommand`,
+  and adds the link to the Accounts screen beside it. The Interfaces above say "instead of" the command. Found by the
+  wave's final review:
+  - step 1's state is read only from the setup record, which only the terminal finish writes, so a sign-in on the
+    Accounts screen never marks it done;
+  - that screen's sign-in refuses the default first account and refuses on macOS, so with the command hidden the
+    armed step could offer only a door that refuses, which spec §2.7 rules out ("never a dead button").
+
+  Residual for a later wave: step 1 also reads a measured signed-in account. The task note
+  `docs/superpowers/programs/effortless-install/finish-2.md` cites this entry.

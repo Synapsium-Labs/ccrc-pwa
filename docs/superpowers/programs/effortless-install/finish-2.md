@@ -126,8 +126,9 @@ this note edits nothing else.
     box has.
   - A failed start read logs once per request.
   - The install's macOS linger line in `ccd/ccrc` still says doctor reports it.
-- **Deviation defined here**, for the coordinator's ledger pull request to copy into the index's "Deviations found"
-  section:
+- **Deviation:** defined in this wave's plan file, in its `## Deviations found` section (coordinator's ruling, call
+  3835: each wave defines its own issued number there, because `deviation-refs` reds on any tracked number above the
+  plans' definition high-water), for the coordinator's ledger pull request to record. Cited here:
 
   - **D-9471** (`armed-step-1-keeps-the-command`). The plan's Interfaces say that while sign-in is armed, step 1 links
     the Accounts screen *instead of* showing the command. The build shows the command in both states, and adds the
