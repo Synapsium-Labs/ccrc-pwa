@@ -403,16 +403,22 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       await seed(a0);
       await a0.close(); app = undefined;
       live();
-      const pendingRow = { term: 1, pending: { sessionId: ID, kind: 'start' } } as unknown as DesignationView;
+      const pendingRow = { term: 1, pending: { sessionId: ID, kind: 'designate' } } as unknown as DesignationView;
       const a = await open(designated({ kind: 'not-designated', row: pendingRow }));
       expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', carded: true });
     });
-    it('another session designated, or the designation unreadable: the text (the slot errs toward one more copy, never none)', async () => {
+    it('another session designated, a start pending on another session, or the designation unreadable: the text (the slot errs toward one more copy, never none)', async () => {
       const a0 = await open();
       await seed(a0);
       await a0.close(); app = undefined;
       live();
-      for (const d of [{ kind: 'designated', sessionId: OTHER, term: 1, row: VIEW }, { kind: 'unmeasured', why: 'boom' }] as DesignationRead[]) {
+      const pendingElsewhere = { term: 1, pending: { sessionId: OTHER, kind: 'designate' } } as unknown as DesignationView;
+      for (const d of [
+        { kind: 'designated', sessionId: OTHER, term: 1, row: VIEW },
+        { kind: 'not-designated', row: pendingElsewhere },
+        { kind: 'designated', sessionId: COORD, term: 1, row: pendingElsewhere },
+        { kind: 'unmeasured', why: 'boom' },
+      ] as DesignationRead[]) {
         const a = await open(designated(d));
         const r = (await hook(a)).json();
         expect(r.text.startsWith('ccrc-work-state: '), JSON.stringify(d)).toBe(true);
