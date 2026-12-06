@@ -188,7 +188,10 @@
 .pw-map .pw-docs-word { margin: 0; font-weight: var(--weight-medium); }
 .pw-map .pw-docs-rows { display: grid; gap: 0; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .pw-map .pw-docs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
-.pw-map .pw-docs-link { display: inline-flex; align-items: center; min-height: var(--tap-min); min-width: 0; overflow-wrap: anywhere; }
-.pw-map .pw-docs-note,
-.pw-map .pw-docs-all { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+/* The titles and See all are ghost anchors (`GHOST_ANCHOR`), at their own width, starting at the left, and wrapping a long
+   title over lines that do not touch. */
+.pw-map .pw-docs-link { width: auto; min-width: 0; min-height: var(--tap-min); justify-content: flex-start; padding-inline: var(--sp-2);
+  text-align: start; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.pw-map .pw-docs-all { justify-self: start; font-size: var(--fs-meta); }
+.pw-map .pw-docs-note { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .pw-map .pw-docs-note { color: var(--ink-secondary); }

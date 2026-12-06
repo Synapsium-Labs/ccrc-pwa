@@ -2,8 +2,8 @@
 // card of programme work map WM4, D-8823, spec 2026-11-16 §5), in a real Chrome over the production build, at 360, 390, 800, 1280,
 // 1470 and 1920, in both skins and both themes. `test/programme-screen.test.tsx` and `test/work-map-tab.test.tsx` hold the page's
 // behaviour in jsdom (what it reads, keeps, folds and links); this file holds what only an engine can say:
-//   * the order: the header, then the tabs, then the one panel; in the Work map tab the goals panel first, the Docs reader's
-//     later slot empty and taking no room, then the tree;
+//   * the order: the header, then the tabs, then the one panel; in the Work map tab the goals panel first, the documents slot
+//     holding the key documents panel folded to its one head (wave 239), then the tree;
 //   * a ticket row's layout follows the tab's card width, not the viewport's (D-8806 `layout-by-the-cards-width`): one column
 //     under a 26rem card (360 and 390), two (status | title, the facts under the title) from 26rem, three (status, title, facts)
 //     from 43rem; the card is the page's width now, so 800 and every desk width reach the three-column step. Measured as the
@@ -302,12 +302,17 @@ describe('the programme page with its Work map tab, per width, skin and theme (w
             expect(m.headings.phases, `${at}: three phase headings`).toBe(3);
             expect(m.headings.foldInEach, `${at}: each phase heading holds its fold`).toBe(true);
 
-            // The page's order: the header, the tabs, the panel; in the Work map tab the goals panel, the empty slot, the tree.
+            // The page's order: the header, the tabs, the panel; in the Work map tab the goals panel, the documents slot holding the
+            // key documents panel folded (wave 239: one fold head, the tap floor tall), the tree.
             expect(m.tabs.top, `${at}: the tabs are not under the header`).toBeGreaterThanOrEqual(m.head.bottom - 0.5);
             expect(m.panel.top, `${at}: the panel is not under the tabs`).toBeGreaterThanOrEqual(m.tabs.bottom - 0.5);
             expect(m.tree.top, `${at}: the tree is not under the goals panel`).toBeGreaterThanOrEqual(m.goals.bottom - 0.5);
-            expect(m.slotHidden, `${at}: the Docs reader's slot is drawn and empty`).toBe(true);
-            expect(m.slot?.height, `${at}: the empty slot takes no room`).toBe(0);
+            expect(m.slotHidden, `${at}: the documents slot is drawn`).toBe(false);
+            expect(m.slot, `${at}: the documents slot`).not.toBeNull();
+            expect(m.slot!.top, `${at}: the documents slot is under the goals panel`).toBeGreaterThanOrEqual(m.goals.bottom - 0.5);
+            expect(m.slot!.bottom, `${at}: the documents slot is above the tree`).toBeLessThanOrEqual(m.tree.top + 0.5);
+            expect(m.slot!.height, `${at}: the folded panel is one head`).toBeGreaterThanOrEqual(44);
+            expect(m.slot!.height, `${at}: the folded panel is one head`).toBeLessThan(2 * 44);
             assertRowLayout(m, at, width);
             // The head: the programme icon before the title on the title's own line, sized to its text, and no kicker word.
             expect(m.icon.kicker, `${at}: the head still draws its kicker`).toBe(false);

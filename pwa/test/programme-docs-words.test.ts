@@ -13,6 +13,8 @@
 //   P8 `docsPanelView` orders the groups by name, not by the helper's first entry: "groups in the helper's order"
 //   P9 `docsPanelView` builds See all's address itself: "See all is the supplied address exactly"
 //   P10 `documentsWords` says "1 documents": "the count words, singular included"
+//   P11 `keyDocsCoordinator` takes the first run, not the newest: "is the claimant of the programme's newest run"
+//   P12 `docRowFact` says nothing for `nowhere`: "says where only a branch has it, and that no branch has it"
 import { describe, expect, it } from 'vitest';
 import type { ProgrammeKeyDoc, ProgrammeKeyDocs } from '../../shared/docs';
 import {

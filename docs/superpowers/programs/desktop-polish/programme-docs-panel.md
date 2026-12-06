@@ -8,6 +8,9 @@ map's own notes are [`programme-work-map.md`](programme-work-map.md) and [`progr
 ## State
 
 - 2026-12-06: brief acked; this plan written; building red first.
+- 2026-12-06: built. The words and the panel tests were written first and measured red (the modules missing), then the
+  modules; 27 mutants, all killed (below); the browser leg green. The guard's display entry was carried here as a peer
+  packet its holder agreed to, unchanged.
 
 ## What it is
 
@@ -27,6 +30,7 @@ changes.
 | `pwa/src/ledgers/ProgrammeScreen.tsx` | L4 | Calls the read hook once on mount and again on Refresh (its existing `epoch`), and hands the panel to the tab. |
 | `pwa/src/ledgers/programmeWork.css` | | Small layout rules for the panel, existing tokens and existing inks only. |
 | the single-definition guard's display list | test | One entry for the panel file, with its reason (a peer packet to its holder; no rule widened). |
+| the control census | test | One VARIANT row for the panel's anchors (a peer packet to its holder). |
 
 ## Decisions (mine, as the brief allows)
 
@@ -34,9 +38,10 @@ changes.
   count on arrival. So one read when the screen mounts (or the programme or its project changes), one more on Refresh, none on
   a tab switch, no polling. A Refresh keeps the last answer drawn until the new one arrives.
 - **The project.** The programme's home project (`homeProjectOf`, the one the goals' spec link uses); else the project of the
-  programme's coordinator session (the programmes row's `claimedBy`, found in the sessions frame), which is this screen's
-  nearest "session's own project"; else nothing is asked and the panel says so in words. While the runs frame has not arrived,
-  the panel reads as reading.
+  programme's coordinator session (the claimant of its newest run that names one, else the programmes row's `claimedBy`,
+  found in the sessions frame), which is this screen's nearest "session's own project"; else nothing is asked and the panel
+  says so in words. While the runs frame has not arrived (and, with no home project, the sessions frame), the panel reads as
+  reading.
 - **The ask again.** Only a `programme-elsewhere` failure whose body names a project (a non-empty string) is asked again, once,
   in that project. Whatever the second answer is, it is shown; there is never a third read. An elsewhere failure that names no
   project is shown as failed.
@@ -47,7 +52,9 @@ changes.
 - **Groups.** Group words in the order the helper's first entry of each group gives, each group's entries in the helper's
   order, so the most important document comes first.
 - **A row.** The title as a link (through the screen's existing Docs navigation, `useTabLink`, so a plain click opens the Docs
-  drawer as the goals' Spec link does), its date when it has one, and one fact for two `where` words: "only on branch NAME"
+  drawer as the goals' Spec link does), built as the ghost button on an anchor (`GHOST_ANCHOR`) because it stands alone in its
+  row, as the Work map's run pills and the picker rows are; See all is built the same way. Their `href` is written out on the
+  anchor, so the control census counts them, its date when it has one, and one fact for two `where` words: "only on branch NAME"
   for `branch`, and "not on any branch" for `nowhere`, whose row is plain text, not a link.
 - **See all** uses the helper's `seeAll` exactly as given, on an ok answer only (the failed arm carries none), the empty state
   included.
@@ -59,15 +66,19 @@ changes.
 | Reading (no answer yet) | Documents, "reading" | "Reading the programme's documents." |
 | No project to ask | Documents | "No run names this programme's project yet, so its documents cannot be listed." |
 | Ok with keys | Documents, "N documents" | groups and rows, then "See all N documents" |
-| Ok, keys empty, `unmeasured` | Documents, "N documents" | "The key documents could not be read just now; Refresh may find them." then See all |
+| Ok, keys empty, `unmeasured` | Documents, "N documents" | "The key documents could not be read just now. Refresh may find them." then See all |
 | Ok, keys empty, any other `keyFrom` (`none`, and `heading` or `fallback` that came back empty) | Documents, "N documents" | "No document is marked as key for this programme." then See all |
-| Failed or a client case | Documents, "not read" | one sentence per word (below), never the empty state |
+| Failed or a client case | Documents, "not read" | one sentence per word (below), never the empty state, no See all |
 
 Failed words, by `programmeWordOf`: `unauthenticated` "Sign in to read this programme's documents."; `link-failed` "The
 server could not be reached, so the documents are not shown."; `no-programme-route` "This server cannot list a programme's
 documents yet."; `programme-elsewhere` "This programme's documents are in another project, which could not be read.";
-`unknown-programme` "The Docs reader has no record of this programme."; any other word "The programme's documents could not
-be read just now." (the word itself rides a `data-word` attribute for a test, never the words shown).
+`no-such-programme` "The Docs reader has no record of this programme."; `no-ledger` "This programme has no ledger to list its
+documents from."; any other word "The programme's documents could not be read just now." (the word itself rides a
+`data-word` attribute for a test, never the words shown). "N documents" uses "1 document" for one.
+
+A row: the title (a link, or plain text when it has no address), its date when its file name has one, and one fact for two
+`where` words: "Only on branch NAME" and "Not on any branch".
 
 ## Tests (red first)
 
@@ -88,6 +99,71 @@ be read just now." (the word itself rides a `data-word` attribute for a test, ne
 - **The guard**: the display entry, measured red without it (the panel file names the helper and calls the read).
 
 Each guard is measured red when its rule is removed, by a mutant, recorded below.
+
+## Mutants
+
+Run in a scratch clone of the branch (never the work tree), one exact replacement at a time, each against the test files that
+own the code, through the fleet's test wrapper; a mutant counts as killed only when a test fails in files that all loaded. 27
+mutants, 27 killed, none survived, no load errors. The first pass killed 26: the slug check in the read hook survived because the
+case only covered a late answer, which the effect's cleanup already drops; the case now also proves an answer held for one
+programme is not drawn under the next while that one is read, and the mutant is killed.
+
+| Id | The break | Red in |
+|---|---|---|
+| P1 | no coordinator fallback for the project | the project choice |
+| P2 | any failure asked again | the ask again |
+| P3 | an elsewhere naming no project asked again | the ask again |
+| P4 | a third read allowed | the ask again, never a third |
+| P5 | empty keys under `heading` drawn as a list | the empty state (words and panel) |
+| P6 | unmeasured said in none's words | unmeasured and none apart |
+| P7 | a failed read drawn as empty | failed never empty (words and panel) |
+| P8 | groups sorted by name | groups in the helper's order (words and panel) |
+| P9 | See all's address rebuilt | See all exactly as supplied (words, panel, drawer opener) |
+| P10 | "1 documents" | the count words |
+| P11 | the coordinator from an unsorted run | the newest run's claimant |
+| P12 | no fact for a row on no branch | the plain row and its reason |
+| Q1 | open by default | folded by default (panel and screen) |
+| Q2 | a fold memory of its own | the Work map's fold memory, read back |
+| Q3 | a read on every render | one read on mount |
+| Q4 | no read on Refresh | again on a new epoch (hook and screen) |
+| Q5 | no ask again | asks again once |
+| Q6 | a third read | never a third read |
+| Q7 | a client case shaped as empty | a client case never empty |
+| Q8 | a row with no address drawn as a link | a plain row |
+| Q9 | links past the screen's Docs navigation | the drawer opener (panel and screen) |
+| Q10 | an answer held for another programme drawn | never drawn under the next programme |
+| Q11 | a read with no project | nothing asked with no project |
+| S1 | the screen skips the coordinator's project | the coordinator project case |
+| S2 | the screen hands no panel | the panel's place and reads |
+| S3 | the screen's Refresh not passed | Refresh reads once more |
+| W1 | the slot always hidden | the panel's place |
+
+The control census row was measured the same way: with the anchors and without the row, the census reds on the panel's one
+key alone; with the row, it is green. A first build drew See all as a text link alone in its paragraph, which the tap-target
+rule refuses (a link standing alone is a control), so it and the titles became ghost anchors.
+
+The guard's display entry was measured the same way: without it, the single-definition guard reds on the panel file alone
+(its import of the reader's list words, the helper, the answer type and the read), and on no other file of the screen.
+
+## Measured in the browser
+
+Chrome over the production build, neutral fixtures, the Docs reader's reads answered by the test's route:
+
+- At 390, 900 and 1280 px in Refined and Instrument (light), for each of keys, empty, unmeasured, failed and the elsewhere retry
+  (30 cases): folded on arrival with its count; under the goals panel and above the tree's heading; the head at the tap floor;
+  no sideways scroll folded or open; nothing wider than its box with a 120-character unbroken title and branch name; every
+  document link and See all at the tap floor and inside the panel; the tree's width and a ticket row's tracks the same with the
+  panel open as folded; the reads one (two for the elsewhere retry, the second in the project the failure names).
+- The keyboard, in both skins at 1280: the head is one stop, Enter opens and folds it with the focus kept on it, the links
+  follow in the helper's order and then See all, each with a visible focus mark, and Shift+Tab walks back to the head.
+- The compact drawer at 390, in both skins: See all opens the programme's list over the screen (the address stays), with the
+  breadcrumb ("project-a", "programmes") above the list's proper title ("Prog a"), and the ledger's file name never repeated;
+  a key document opens with its file name shown at most once. Nothing of the drawer's head was added or changed.
+- The Work map's own browser file changed one contract only: the documents slot is no longer empty, it holds the folded panel,
+  one head tall, between the goals panel and the tree. Every other measurement in the twelve browser files that open the
+  programme screen is unchanged: 334 of 336 cases green on the branch. The two red were the Runs & claims tab's 200-run timing
+  case ("a Show more draws", 270 and 386 ms against a 250 ms bound) at a box load of about 14 to 17; the same file on a clean
+  checkout of `main` at the same load was red the same way (308 ms), so it is the load, not this change.
 
 ## Deviations
 

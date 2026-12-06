@@ -12,6 +12,8 @@
 //   Q7 a client case is drawn as the empty state: "a client case is never drawn empty"
 //   Q8 a row with no address is drawn as a link: "a null address is a plain row"
 //   Q9 the links bypass the screen's Docs navigation: "a plain click opens through the drawer opener"
+//   Q10 the hook draws an answer held for another programme: "an answer for another programme is never drawn under this one"
+//   Q11 the hook reads with no project: "asks nothing until the runs are heard, then nothing with no project to ask in"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import {
@@ -137,7 +139,13 @@ describe('the read hook', () => {
     const { result, rerender } = hook(reader, { project: 'project-a' });
     rerender({ project: 'project-a', ready: true, epoch: 0, slug: 'prog-b' });
     expect(reader.mock.calls).toEqual([['project-a', 'prog-a'], ['project-a', 'prog-b']]);
+    // A late answer for the programme left behind is dropped.
     await act(async () => { releases[0]!(ok([SPEC])); });
+    expect(result.current.s).toBe('reading');
+    // And an answer held for one programme is not drawn under the next while the next is read.
+    await act(async () => { releases[1]!(ok([SPEC])); });
+    expect(result.current.s).toBe('shown');
+    rerender({ project: 'project-a', ready: true, epoch: 0, slug: 'prog-c' });
     expect(result.current.s).toBe('reading');
   });
 });

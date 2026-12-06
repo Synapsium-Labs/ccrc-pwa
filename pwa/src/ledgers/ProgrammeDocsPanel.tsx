@@ -15,11 +15,12 @@
 // Folded by default. The fold head is the tree's `FoldHead`; the links go through `useTabLink`, the screen's Docs navigation,
 // so a plain click opens the screen's Docs drawer as the goals' Spec link does.
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
-import { TextLink } from '@overlord/ui';
+import { cn } from '@overlord/ui';
 import { programmeKeyDocs } from '../../../shared/docs';
 import type { DocsProgrammeAnswer } from '../docs/failures';
 import { programmeWordOf } from '../docs/programmeList';
 import { api } from '../lib/api';
+import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { useTabLink } from '../lib/useTabLink';
 import { askAgainIn, docRowFact, docsPanelView, type KeyDocsRead } from './programmeDocsWords';
 import { FoldHead } from './WorkMapTab';
@@ -94,6 +95,7 @@ export function ProgrammeDocsPanel({ slug, read }: { slug: string; read: KeyDocs
   const link = useTabLink();
   const regionId = useId();
   const body = view.body;
+  const seeAll = view.seeAll === null ? null : { label: view.seeAll.label, ...link(view.seeAll.href) };
   return (
     <section className="pw-docs" data-docs={body.kind === 'list' ? 'list' : body.state}>
       <h2 className="pw-docs-head">
@@ -113,10 +115,13 @@ export function ProgrammeDocsPanel({ slug, read }: { slug: string; read: KeyDocs
               <ul className="pw-docs-rows">
                 {g.docs.map((d) => {
                   const fact = docRowFact(d.where);
+                  const to = d.href === null ? null : link(d.href);
                   return (
                     <li key={`${d.section}/${d.path}`} className="pw-docs-row" data-doc={`${d.section}/${d.path}`}>
-                      {d.href === null ? <span className="pw-title">{d.title}</span>
-                        : <TextLink {...link(d.href)} className="pw-docs-link">{d.title}</TextLink>}
+                      {/* A link that stands alone is a control: `buttonVariants` on an anchor (`GHOST_ANCHOR`), never a bare
+                          TextLink; the same for See all below. Its `href` is written out, so the control census counts it. */}
+                      {to === null ? <span className="pw-title">{d.title}</span>
+                        : <a href={to.href} onClick={to.onClick} className={cn(GHOST_ANCHOR, 'pw-docs-link')}>{d.title}</a>}
                       {d.date !== null && <span className="pw-kind">{d.date}</span>}
                       {fact !== null && <span className="pw-kind">{fact}</span>}
                     </li>
@@ -125,8 +130,10 @@ export function ProgrammeDocsPanel({ slug, read }: { slug: string; read: KeyDocs
               </ul>
             </div>
           ))}
-          {view.seeAll !== null && (
-            <p className="pw-docs-all"><TextLink {...link(view.seeAll.href)} className="pw-docs-link">{view.seeAll.label}</TextLink></p>
+          {seeAll !== null && (
+            <a href={seeAll.href} onClick={seeAll.onClick} className={cn(GHOST_ANCHOR, 'pw-docs-link', 'pw-docs-all')}>
+              {seeAll.label}
+            </a>
           )}
         </div>
       )}
