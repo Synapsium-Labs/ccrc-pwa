@@ -9,6 +9,7 @@ import { expect } from 'vitest';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import { GRANT_COVERS_SET, MAY_ACT_SET } from './mayActSets.js';
 import { ASK_POLICY_SET, MAY_ACT_W2_SET, STRENGTH_SET } from './mayActW2Sets.js';
+import { ENTRUST_MUTANT_SETS } from './entrustSets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const CATALOGUE_TS = path.join(ROOT, 'shared/overlord.ts');
@@ -306,4 +307,5 @@ export const ACT_CATALOGUE_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/coord/overlordMayActW2.ts#mayActW2': MAY_ACT_W2_SET as MutantSet<never>,
   'server/src/coord/overlordPolicyAsk.ts#askPolicy': ASK_POLICY_SET as MutantSet<never>,
   'shared/overlord-identity.ts#strengthAtLeast': STRENGTH_SET as MutantSet<never>,
+  ...ENTRUST_MUTANT_SETS,
 };

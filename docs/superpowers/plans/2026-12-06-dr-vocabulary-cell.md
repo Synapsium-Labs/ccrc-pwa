@@ -380,6 +380,11 @@ here in the commit that first uses it.
   one. `rule-entrusted` has no cover of its own, and the decider offers it no grant, command or request candidate: a ruling
   rests on class none, a stated entry or the open entrustment only. The opposite pin holds as well: the `entrusted`
   candidate is never offered to any other act kind.
+- **D-9481** (reader-places-typed-over-every-reader, Q3). The spec names the cell's refusing readers as a list
+  (`askOrAct`, arming and the grants lane), none of which is a `LadderReader` yet. `ENTRUST_READER_PLACES` is a table typed
+  over every `LadderReader`, each placed `refuses` or `passes`, so a reader W3 adds does not compile until it is placed, and
+  `ENTRUST_REFUSING_READERS` is derived from it. `launch-profile-unmet` is placed `passes`, because the gate's step 6 refuses
+  it for every door before any decider. The list is empty today, and the D7 case runs over a synthetic table.
 
 Plan slip, no number: Task 1 said `dr-stated-none-effect.test.ts`'s `ITEM_EFFECTS` pin would stay green unchanged. Its
 excluded list is written by hand, so it names `rule-entrusted` too (claimed and edited, one word).
