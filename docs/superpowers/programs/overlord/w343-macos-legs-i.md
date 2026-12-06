@@ -1,0 +1,66 @@
+# Wave 343, macOS legs I: the last reds before the stable promotion
+
+Plan: `docs/superpowers/plans/2026-12-04-macos-legs-green.md` (its "second measurement" rules: no file in two PRs, a
+red-first test for a product defect, never a darwin skip, a timeout raised only with a measured reason). Base: main
+`8c54e7df77`. The measurement is macos.yml run 47581060500 on main `2ec0bc9003`, read once from its failed-job logs. No
+deviation number was allocated for this wave; the one product defect below is `D-TBD-testbox-lock-copy` until the
+coordinator mints one.
+
+## What the third measurement showed, row by row
+
+| Row | Mac | Linux | Verdict | Change |
+|---|---|---|---|---|
+| test-macos 5/12, the step's 45 minutes | the shard was still finishing files one second before the cut (`collect-latch` passed at 00:00:36, the cut at 00:00:37); the ccd-prstate lines are from 23:31, half an hour earlier | n/a | capacity, not a hang | `macosFull` plans up to 16 shards |
+| testbox-box-update, "an updater ended in mid-drain" | `expected 1 to be +0` on the lock: the request was withdrawn, the lock still held | green, but red with a slow `systemctl list-units` | **product defect** | the exit chain unlocks the open file with `flock -u` |
+| ccrc-update-kept, "arm 1 whose own gate fails hands arm 2 the NEW tree" | ran to its end in 63.6 s, past its 60 (its sibling "arm 1 whose own gate fails points ~/ccrc back" took 44.8 s there) | 42.8 s | slow, not a hang | the suite's Darwin deadline (D-8398) |
+| ccrc-update-flip-backups, P4 | ran to its end in 70.1 s, past its 60 (P1 2.1 s, P3 1.9 s, P18 43.8 s) | 33.2 s | slow, not a hang | the suite's Darwin deadline (D-8398) |
+| artifacts-content, "no response writes into a body under way" | cut at its 90 s (its siblings 26 ms) | 0.1 s | **a hang, cause unmeasured** | the wait is bounded and names the server's state |
+
+The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7. About 452
+in all, a mean of 37.7, and the longest 1.2 times the mean. The plan job did pack by the Mac's own times (the
+`testtimes-macos` artifact of run 47472632919), so the spread is what a packed plan leaves.
+
+## The lock (D-TBD-testbox-lock-copy)
+
+`deploy/testbox/bin/box-update` takes the box's update lock on a descriptor every child it starts inherits. The drain's
+`sleep` already ran with the descriptor closed, but any other call in flight when the updater is ended (the drain's
+`systemctl list-units`, a report write) outlives it and keeps a copy, so the lock stays held until that call ends. The Mac
+is slow enough to catch one. The new case makes the window on any box: a `list-units` slowed to 4 seconds, the updater
+ended one second into it.
+
+The fix is one exit arm, `_tbu_release`, added the moment the lock is taken. It withdraws the drain request (the lease that
+was its own arm before) and then runs `flock -u` on the descriptor. `flock -u` unlocks the open file itself, which every
+copy shares, so no process the updater started keeps the lock once it is gone. The request goes first, so a next updater
+that takes the lock never has its own request removed. flock's stdout goes to /dev/null (Homebrew's flock and a closed
+stdout, wave 342).
+
+## The artifacts hang, as far as Linux could take it
+
+The case writes a 768 KiB first half and holds the rest, then sends bytes Node cannot parse (a chunk extension past its
+limit) on the same socket, and waits for the server to close it. Linux's loopback takes the whole first half at once
+(the server socket reads `wrote 788400` at the send), so the server is never under backpressure when the bad bytes come.
+A Mac's smaller loopback buffers would leave the server waiting for a drain, and Node's HTTP server pauses reading a
+socket whose writer needs a drain when the next request's head arrives. Six Linux variants (the bad bytes in pieces,
+the client reading in slow bursts, the client stopped while the head arrived, the rest sent only after the drain) all
+closed, in 24 ms to 4 s, so that theory does not yet explain a wait that never ends. Nothing in the product is changed
+for it.
+
+What changed is the test: the wait for the close is bounded at 10 s (30 s on darwin by the D-8398 factor), and a
+connection still open then fails with the server socket's state at the send and at the bound: paused for backpressure,
+needs a drain, bytes queued, written and read, destroyed. No assertion changed. The next Mac run that meets the hang names
+its cause in that line; a fix is a wave of its own, cut from it.
+
+## Mutation rows
+
+| Mutant | Expected | Measured |
+|---|---|---|
+| `_tbu_release` without its `flock -u` line | the slow-call case reds on the lock | red, `expected 1 to be +0` (the Mac's own words) |
+| the release arm never added | both mid-drain cases red on the request | red, `expected true to be false`, twice |
+| the bad bytes never sent (artifacts) | the bounded wait fails with the state, not a hang | red at 10.1 s, the message naming the state |
+| `macosFull.max` back at 12 | the PROFILES pin, the 16-shard case and the measured-spread case red | not run as a mutant; the measured-spread case asserts inside itself that a 12-shard plan passes the 45-minute step at the measured spread |
+
+## Not changed, for the ledger
+
+- The artifacts hang's cause is unmeasured; the bounded case is the instrument.
+- Wall clock: 16 shards over the organisation's five macOS slots is about four waves of about 30 minutes, near the two
+  hours 12 shards took (23:11 to 01:04 on run 47581060500).
