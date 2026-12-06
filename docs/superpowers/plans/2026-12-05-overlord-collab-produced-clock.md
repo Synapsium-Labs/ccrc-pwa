@@ -45,8 +45,9 @@ folded in below; each fix names its finding (C1 to C14, M1 to M4), and the build
   1's ladder has no tool counts and is untouched. Shadow's false-ring search alone looks past the gate, while a
   would-ring line waits for its answer (fix round 2, review 5134 F2).
 - **The safe direction** (G's Q3, kept): any input the produced clock cannot measure makes it answer `unmeasured`, and
-  the verdict then uses today's clock for that pass. The produced clock can only restart too often; it never rings a
-  worker on a fact it did not read.
+  the verdict then uses today's clock for that pass. The produced clock can only restart too often, with one recorded
+  exception: a working turn the plumbing grammar misreads as plumbing (its open feeder spellings, review 5146 F2)
+  restarts nothing, so a first check can come sooner, a mail only. It never rings a worker on a fact it did not read.
 - **No overloaded null** (C12 ruling): the marker states `producedAt` explicitly, a time or `none`. Absence means only an
   older hook (or an unreadable value), which answers `unmeasured`.
 - `producedAt` is written only on a child's line (`$REG/<id>.child`), so every non-child marker line is byte-identical to
@@ -181,7 +182,7 @@ the holes were new with this grammar, the rest stood on `main`, and one of those
 | A client variable | assigned a client path by an earlier segment, and not assigned again since | after any later assignment of the same name to anything else |
 | A prefix assignment | `NAME=value` before the head, as today | one of thirteen names, as a prefix or in a segment that only assigns: `BASH_ENV`, `ENV`, `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `GCONV_PATH`, `HOME`, `CURL_HOME`, `XDG_CONFIG_HOME`, `SHELLOPTS`, `PS4`, `IFS` (the client is a bash script that calls the HTTP tool, and each changes what it sources, loads, runs or reads as config; `LD_AUDIT`, `GCONV_PATH` and `HOME` joined in fix round 1, F8, and `CURL_HOME` and `XDG_CONFIG_HOME` in fix round 2, review 5134 F9); or a word whose name part is quoted (`"x"=1` is a command, not an assignment) |
 | A heredoc delimiter (fix round 1) | a plain, quoted or `-` word | a `$` in it (`<<$'EOF'`: bash reads `EOF`, F6), a backslash, or a CR right after it (bash keeps it in the word, F8) |
-| A feeder's words (fix rounds 1 and 2) | `printf` or `echo` with no `-v` word and no `$` in its first word | `printf -v …`, whose subscript can run a substitution (F8); a first word holding a `$`, bare, braced or quoted, which bash expands before the builtin reads its options (`o=-v; printf "$o" …`, review 5134 F4) |
+| A feeder's words (fix rounds 1 and 2) | `printf` or `echo` with no `-v` word and no `$` in its first word | `printf -v …`, whose subscript can run a substitution (F8); a first word holding a `$`, bare, braced or quoted, which bash expands before the builtin reads its options (`o=-v; printf "$o" …`, review 5134 F4). OPEN, to fix before the row is armed Live (review 5146 F2): a brace word that expands to `-v` and a backslash-newline inside the option word still read as plumbing |
 | A client variable in an assign-only segment (fix round 1) | not assigned again before the substitution | assigned again before a substitution in the same segment (bash assigns left to right, F5) |
 
 Three rules complete the substitution row (C4, C5):
@@ -370,10 +371,14 @@ L0 only; `stall.ts` imports nothing of it, so there is no cycle (C7). Test `serv
   `ringed` is the would-ring line's presence on this episode key (`hasNotice`); `r1Sent` is
   `rungDoneAt(input, 'quiet', 1, key) !== null`, asked on the line's own key (fix round 2 pins that move, review 5134
   F1). It needs no stored time (C9): every production before the would-ring pass was in that pass's reads, so a produced
-  clock no longer due, with r1 not sent, means the worker produced after the line, before today's r1 (or a later r1's
-  floor, which a move of the key preceded). Where the start falls back instead (a restart line over an interrupted turn,
-  or a clear, which starts a new session; review 5134 F3), the clock reads due and no false ring is written: that path
-  can undercount, never invent one.
+  clock no longer due, with r1 not sent, means the worker produced after the line, before today's r1, or that a
+  re-activation or a later r1's floor moved the start. Those two are no production, so they are known overcounts, to fix
+  before the row is armed Live (review 5146 F1): a re-activation with no worker mail and no tip move since the line (a
+  coordinator advancing the run on its own reading, or re-submitting an older claim), and a coordinator's `wait:` mail
+  that moved the key, after which today's r1 is done on the new key while the produced start reads unmeasured, and that
+  r1's floor makes the old key's clock read not due. Where the start falls back instead (a restart line over an
+  interrupted turn, or a clear, which starts a new session; review 5134 F3), the clock reads due and no false ring is
+  written: that path undercounts.
 - `producedNotices(run: StallRunRow, key: number, now: number, leadMs: number)`: `{ wouldRing, falseRing }`, each
   `{ title, body, dedupeKey }`, keyed `stall-produced:<run>:<key>` and `stall-produced-false:<run>:<key>`. Ids, times and
   spans only (`stallInt`, `stallUtc`, `stallSpan`): never a command, a subject or transcript text (C9).
@@ -457,7 +462,8 @@ rewind fixture without its drop (that fixture's replay).
 - **`producedLane.ts#producedPass(deps, store, input, tick, now): { input: StallInput; verdict: StallVerdict }`**, which
   `judgeStall` calls where it calls `stallVerdict` today, and whose `input` it keeps for `applyStall` and the coordinator
   re-measure:
-  1. `producedConsulted` is false and the row is live: `{ input, verdict: stallVerdict(input, now) }`, no read. (The row
+  1. `producedConsulted` is false and the row is live: `{ input, verdict: stallVerdict(input, now) }`, with no tip or
+     registry read; the lane row itself is read on every pass over a readable marker, one `coord.db` read. (The row
      has two choices, `shadow` and `live`; a row that is absent or unreadable is not live, `laneArmRowViewOf`, so it runs
      as shadow.) In shadow, first the pending line (fix round 2, review 5134 F2): the newest key of `producedRingKeys`
      that holds a would-ring line, when its false-ring key has no line. An unconsulted run with no pending line, or with
@@ -582,6 +588,8 @@ Issued by the allocator on 2026-12-05 for this plan's departures; each is define
   (Task 1's mutation table).
 - **D-9465** — `r1-floors-the-produced-start` (review 5125 F2, call 3705; issued with fix round 2, call 3724): spec 6.1
   restarts the produced clock only on output, and a stall-check reply does not restart it. Here the produced start is also
-  floored at the newest quiet r1 the watch recorded on the run, so a check answered only by a re stall-check working reply
-  is followed by the next r1 one back-off after that check, as today's clock does from the reply. The floor is no
-  production and restarts nothing a later check would not.
+  floored at the newest quiet r1 the watch has done on the run's stall subject: a live row, or a shadow row only while
+  that rung's delivery is still shadow (`rungDoneAt`, D-3572; fix round 2, review 5134 F6). So a check answered only by
+  a `re stall-check:` working reply is followed by the next r1 one back-off after that check, as today's clock does from
+  the reply. The floor is no production and restarts nothing a later check would not; as a false-ring start it can
+  overcount, as `producedFalseRing` records (review 5146 F1).

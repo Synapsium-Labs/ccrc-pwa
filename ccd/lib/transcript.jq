@@ -589,7 +589,8 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     `plumbing_list.verbs`, or a segment that only assigns (rule 5); a call is `plumb` only when every segment is (rule 6).
 #     THE FORMS §8.1 X2 SETTLED (Collaboration 6.1 A Task 1, D-9392; the fixture `server/test/fixtures/plumbing-grammar/cases.json` is
 #     the table, each plumbing row with its work twin), all in the safe direction (the stall clock can only restart too often, never
-#     ring a busy worker; whatever the scanner cannot read makes the whole call `tools`):
+#     ring a busy worker; whatever the scanner cannot read makes the whole call `tools`), except the open feeder spellings below
+#     (review 5146 F2: a brace word or a backslash-newline that bash turns into `-v`), which read a working call as plumbing:
 #       * A HEREDOC (`<<W`, `<<-W`, `<<'W'`, `<<"W"`) is plumbing only when the call holds exactly one, its own segment is plumbing,
 #         and its body is terminated. The body is the lines AFTER the opener's line up to the first line equal to the delimiter
 #         (`<<-` strips leading tabs). The rest of the opener's line is read as segments as before, so `<<EOF && make all` and
@@ -602,6 +603,8 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #         segment is a plumbing client call. Each segment records the separator that ended it and whether it holds a redirection.
 #         A word after the head starting with `-v` (review 5125 F8: `printf -v` evaluates a subscript) and a first word after the
 #         head that holds a `$` (review 5134 F4: bash expands it before the builtin reads its options) make the feeder work.
+#         OPEN (review 5146 F2): a brace word that expands to `-v` and a backslash-newline inside the option word, which bash
+#         deletes before printf reads its options, still read as plumbing.
 #       * A CLIENT VARIABLE ASSIGNED AGAIN before a substitution in the same segment is work (review 5125 F5, `tt_rebound`), and so is
 #         a prefix or assign-only assignment of a name on `tt_envbad`'s list (the shell's and the loader's startup names, HOME, and
 #         the HTTP tool's config homes).
@@ -750,6 +753,7 @@ def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
 # F8: `printf -v name` evaluates a subscript in `name`, which can run a substitution held in quotes: any word after the head
 # that starts with `-v` makes the feeder work. Review 5134 F4: so does a first word after the head that holds a `$`, bare,
 # braced or quoted (words are stored with their quotes removed), since bash expands it before the builtin reads its options.
+# Still open (review 5146 F2): a brace word and a backslash-newline that bash turns into `-v` pass both tests.
 def tt_feeds($s; $nx; $vs; $l): $s.sep == "|" and ($s.red | not) and ([$s.ws[] | select(tt_mark)] == []) and (tt_envbad($s.ws) | not)
   and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"]))
     and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []) and (($s.ws[$h + 1] // "") | contains("$") | not))

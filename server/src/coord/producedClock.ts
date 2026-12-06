@@ -19,7 +19,9 @@ import {
  * production, and only keeps first checks one back-off apart.
  *
  * The safe direction: any input it cannot measure answers `unmeasured`, never a zero, and the verdict then keeps today's
- * clock for that pass. This clock can only restart too often; it never rings a worker on a fact it did not read.
+ * clock for that pass. This clock can only restart too often, with one recorded exception: a working turn the plumbing grammar
+ * misreads as plumbing (its open `printf` feeder spellings, review 5146 F2, which the note records) restarts nothing, so a
+ * first check can come sooner, a mail only. It never rings a worker on a fact it did not read.
  *
  * `producedConsulted` is the one gate on the verdict: live passes nothing where the marker ladder does not decide r1, or
  * where the ball is the coordinator's. Shadow's false-ring search alone looks past it, and only while a would-ring line
@@ -116,9 +118,13 @@ export function producedRingKeys(input: StallInput): number[] {
  *  `producedRingKeys` that holds one: the produced clock was due while today's was not), r1 has not been sent on that key,
  *  and the produced clock is no longer due: the worker produced after the line and before today's r1, so it was not stuck.
  *  It needs no stored time: every production before the line was in that pass's reads, so the clock reads not due again
- *  only after a later production, or under the floor of a later r1 (D-9465), which a move of the key preceded. Where the start falls back instead (a restart line written over an interrupted turn carries
- *  the older `producedAt`; a clear starts a new session), the clock reads due and no false ring is written: that path can
- *  undercount, never invent one.
+ *  only after a later production, a re-activation, or under the floor of a later r1 (D-9465). Two paths write the line
+ *  although the worker produced nothing, known overcounts to fix before the row is armed Live (review 5146 F1): a
+ *  re-activation with no worker mail and no tip move since the line (a coordinator advancing the run on its own reading,
+ *  or re-submitting an older claim), and a coordinator's `wait:` mail that moved the key, after which today's r1 is done
+ *  on the new key while the produced start reads unmeasured, and that r1's floor makes the old key's clock read not due.
+ *  Where the start falls back instead (a restart line written over an interrupted turn carries the older `producedAt`; a
+ *  clear starts a new session), the clock reads due and no false ring is written: that path undercounts.
  *  `ringed` is the line's presence (`hasNotice`); `r1Sent` is `rungDoneAt(input, 'quiet', 1, key) !== null`. */
 export function producedFalseRing(f: { readonly ringed: boolean; readonly r1Sent: boolean; readonly producedFrom: number;
   readonly quietMs: number; readonly now: number }): boolean {

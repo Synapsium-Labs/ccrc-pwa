@@ -30,7 +30,9 @@ after it, `printf -v` as a feeder, and a client variable assigned again before a
 fix round 2 a feeder whose first word after its head holds a `$` (`o=-v; printf "$o" …`); any other redirection,
 and a command longer than `tt_max` (8192). The forms the grammar still counts as work keep their cases in
 `ccd-transcript-turn-reply.test.ts`. An adversarial review found eight holes in the first round; the fix round closed all eight.
-Review 5134 found two more (F4, F9), and fix round 2 closed both. Carried residuals, unchanged by either round: a bare CR is a
+Review 5134 found two more (F4, F9). Fix round 2 closed F9 and the `$` spelling of F4; F4's class is still OPEN for two
+more spellings (review 5146 F2), to fix before the row is armed Live: a brace word that expands to `-v`, and a
+backslash-newline inside the option word, which bash deletes before printf reads its options. Carried residuals, unchanged by either round: a bare CR is a
 word break to the grammar but a word character to bash (a count error in the turn-end report, R3); an unquoted client
 variable is word-split by bash and not by the grammar (C7); and a feeder's first word that is an unquoted glob matching a
 file named `-v` (it needs that file planted first, by an earlier call that counts as work).
@@ -85,9 +87,11 @@ floor fix round 1 built.
   restarts the clock, once per interrupt; the hook cannot see the interrupt's moment, so no code changed. The plan's Q9
   row, D-9385, this note, the hook comment, the hook test's comment and titles, and `producedFalseRing`'s comment now say
   what holds: within one session, an interrupt restarts the clock at most once, in the safe direction, and across a
-  restart or a clear the start can fall back (the false-ring check then undercounts, never invents a line).
+  restart or a clear the start can fall back (the false-ring check then undercounts). It can also overcount, by two paths
+  review 5146 F1 found (below).
 - **F4:** a `printf` or `echo` feeder whose first word after its head holds a `$` is work (three spellings and an echo,
-  one row each, and a plumbing twin with the variable after the format).
+  one row each, and a plumbing twin with the variable after the format). Open: the brace and backslash-newline spellings
+  (review 5146 F2).
 - **F6:** the floor reads "was r1 done" through `rungDoneAt`, its one owner, per key: a shadow r1 floors only while the
   rung's delivery is still shadow, so once the watch is armed the pending r1 goes at once on both clocks.
 - **F7:** `producedRingKeys` walks back every move of the key: the worker's mail, a coordinator's `wait:` mail and the
@@ -99,14 +103,34 @@ floor fix round 1 built.
 - **Nits:** R5, a dangling link in the marker's place, now has a hook case. S7: the grammar's header block names the
   rebind, the feeder and the environment refusals.
 
+## Review 5146 (call 3740): accepted for shadow, two findings block Live
+
+The coordinator accepted fix round 2 for shadow at d610eb25b7. Nothing below changes a verdict or sends anything in
+shadow; both important findings bear on the Live arming evidence, and are to be fixed before the row is armed Live.
+
+- **F1, an overcount:** the false-ring line can be written although the worker produced nothing, by two paths. A
+  re-activation with no worker mail and no tip move since the would-ring line (a coordinator advancing the run on its own
+  reading, or re-submitting an older claim) puts the produced start at the re-activation, so the clock reads not due on
+  the line's key. And a coordinator's `wait:` mail can move the key, after which today's r1 is done on the new key while
+  the produced start reads unmeasured, and that r1's floor (D-9465) makes the old key's clock read not due. One invented
+  line costs a week of the "no false rings" evidence. The texts that said the check never invents a line now name both.
+- **F2, open grammar spellings:** a brace word that expands to `-v`, and a backslash-newline inside the option word, still
+  read as plumbing (see X2 above). The safe-direction sentences in the plan, the clock's header and the grammar's header
+  now name this as their one exception.
+- **Texts corrected in the land-sync push (text only):** the three "never invents a line" texts, F2 recorded as open,
+  D-9465's wording (an r1 the watch has done, through `rungDoneAt`, not one it recorded; the reply phrase repaired), and
+  the read counts (F7).
+
 ## Cost (§6.4)
 
 - **The lane:** no tip read and no registry read unless the clock is consulted (a quiet run worker with the ball, a
   readable marker), or, in shadow, while a would-ring line waits for its answer (fix round 2, F2). Every shadow pass over a
-  readable marker now asks the lane row and up to `PRODUCED_RING_KEYS_MAX` (8) feed-archive keys, `coord.db` reads only. A
-  run that reads its tip costs up to three ref reads (`readBranchTip`: the loose ref file, one read, else
-  `packed-refs`) and one `coord.db` row; the branch comes from the tick's own registry rows (`doneBranchFrom`), never a
-  read of its own. Pinned by the counting IO in `stall-produced-lane.test.ts`.
+  readable marker now reads the lane row, then up to `PRODUCED_RING_KEYS_MAX` (8) would-ring keys in the feed archive
+  and, when a line is found, its false-ring key: up to 9 archive reads, 10 counting `raise`'s own check, all `coord.db`
+  reads. A live pass reads the lane row too, before it returns for a run the clock does not consult. A run that reads its
+  tip costs up to three ref reads (`readBranchTip`: the loose ref file, one read, else `packed-refs`) and one `coord.db`
+  row; the branch comes from the tick's own registry rows (`doneBranchFrom`), never a read of its own. The counting IO in
+  `stall-produced-lane.test.ts` pins the tip and registry reads; no test counts the `coord.db` reads (review 5146 F7).
 - **The hook:** one builtin file test (`$REG/<id>.child`) and some jq text, no new fork. 40 Stops, `CCRC_PERF=1`, same box,
   load 15 to 20: main's hook a child row at median 169 to 286 ms, a plain row 80 to 119 ms; this branch's a child row at
   111 to 283 ms, a plain row 75 to 139 ms. The spread is the load; no run shows this branch slower than main's.
