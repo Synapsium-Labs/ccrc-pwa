@@ -15,6 +15,11 @@ for it.
 | ccrc-update-kept, "arm 1 whose own gate fails hands arm 2 the NEW tree" | ran to its end in 63.6 s, past its 60 (its sibling "arm 1 whose own gate fails points ~/ccrc back" took 44.8 s there) | 42.8 s | slow, not a hang | the suite's Darwin deadline (D-8398) |
 | ccrc-update-flip-backups, P4 | ran to its end in 70.1 s, past its 60 (P1 2.1 s, P3 1.9 s, P18 43.8 s) | 33.2 s | slow, not a hang | the suite's Darwin deadline (D-8398) |
 | artifacts-content, "no response writes into a body under way" | cut at its 90 s (its siblings 26 ms) | 0.1 s | **a hang, cause unmeasured** | the wait is bounded and names the server's state |
+| typecheck-tests, the server tests' compile and the `--listFiles` exclusion case | ran to their end in 135.5 s and 154.9 s, past their 120 (this wave's Mac run 47604201830) | green | slow, not a hang | the suite's Darwin deadline (D-8398) |
+
+The sixth row was missed by the first read. On run 47581060500 the same two cases were red. They were in shard 5, whose
+45-minute cut came before the failure summary printed, and the shard's per-file line (`12 tests | 2 failed`) was read
+only as part of the cut. This wave's own Mac run, with shard 5 finishing in 35.7 minutes, printed them.
 
 The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7. About 452
 in all, a mean of 37.7, and the longest 1.2 times the mean. The plan job did pack by the Mac's own times (the
