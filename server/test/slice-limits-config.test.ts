@@ -233,6 +233,15 @@ describe('_inst_slice_limits renders the template from the box\'s config (D-7296
     expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' (from ~/.ccrc/ccrc.env) is not a size the session slice takes for MemorySwapMax (a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0) — the session slice keeps MemorySwapMax=6G (the default)");
   });
 
+  it('garbage from sized.env says that file, never the environment', () => {
+    const home = box(['CCRC_ROLE=fleet']);
+    writeFileSync(join(home, '.ccrc', 'sized.env'), 'CCRC_SESSION_SLICE_SWAP_MAX=6GB\n');
+    const r = runFunction(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain("WARN: CCRC_SESSION_SLICE_SWAP_MAX='6GB' (from ~/.ccrc/sized.env) is not a size the session slice takes for MemorySwapMax");
+    expect(r.stderr).not.toContain('from the environment');
+  });
+
   it('a ccrc.env line the settings reader refuses keeps the default and warns with the reader\'s own reason', () => {
     const home = box(['export CCRC_SESSION_SLICE_MEMORY_MAX=48G']);
     const r = runFunction(home);

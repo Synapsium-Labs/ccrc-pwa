@@ -444,8 +444,9 @@ describe('Box settings card: families (D17)', () => {
   });
 
   it('F7: the is-set words (the spec\'s presence, D12), and a value on an is-set row on the wire is never shown', () => {
-    const words: Array<[BoxSettingRowV2['key'], 'file' | 'empty' | 'default' | 'environment', string]> = [
+    const words: Array<[BoxSettingRowV2['key'], 'file' | 'sized' | 'empty' | 'default' | 'environment', string]> = [
       ['CCRC_GRAPH_STORE', 'file', 'set in ccrc.env'],
+      ['CCRC_GRAPH_STORE', 'sized', 'derived from this machine (sized.env)'],
       ['CCRC_GRAPH_STORE', 'empty', 'set to empty, from ccrc.env; the default applies'],
       ['CCRC_GRAPH_STORE', 'default', 'not set'],
       ['CCRC_GRAPH_STORE', 'environment', 'set in the environment'],

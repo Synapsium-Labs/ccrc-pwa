@@ -191,6 +191,11 @@ describe('ccrc settings: the 61 settings by display class, and where each came f
     const d = json(home);
     expect(rowOf(d, 'CCRC_TEST_HEAVY_SLOTS')).toEqual({ key: 'CCRC_TEST_HEAVY_SLOTS', state: 'ok', value: '3', from: 'sized' });
     expect(rowOf(d, 'CCRC_SWEEP_BATCH')).toEqual({ key: 'CCRC_SWEEP_BATCH', state: 'ok', value: '7', from: 'file' });
+    // The human form names the file in an operator's words, never the token's own spelling.
+    const human = settings(home);
+    expect(human.code, human.stderr).toBe(0);
+    expect(human.stdout).toMatch(/^CCRC_TEST_HEAVY_SLOTS +3 {2}\(sized\.env, ok\)$/m);
+    expect(human.stdout).toMatch(/^CCRC_SWEEP_BATCH +7 {2}\(ccrc\.env, ok\)$/m);
   });
 
   it('reads each source as itself: environment, file, empty and default', () => {

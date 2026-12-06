@@ -19659,7 +19659,7 @@ _slice_limit() {   # <knob rc> <KEY> <directive> <default> <dest>
   if [ "$1" -eq 0 ] && _slice_limit_ok "$3" "$KNOB"; then SLICE_LIMIT="$KNOB"; return 0; fi
   if SLICE_LIMIT="$(_slice_installed "$5" "$3")"; then which="the value installed at $5"; else SLICE_LIMIT="$4"; fi
   [ "$1" -eq 0 ] || { echo "$PROG: WARN: $KNOB_WHY — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2; return 0; }
-  [ "$KNOB_FROM" != file ] || from="~/${BOX_ENV_FILE#"$HOME/"}"
+  case "$KNOB_FROM" in file) from="~/${BOX_ENV_FILE#"$HOME/"}" ;; sized) from="~/${CCRC_SIZED_FILE#"$HOME/"}" ;; esac
   echo "$PROG: WARN: $2='$KNOB' (from $from) is not a size the session slice takes for $3 ($(_slice_limit_says "$3")) — the session slice keeps $3=$SLICE_LIMIT ($which)" >&2
 }
 
