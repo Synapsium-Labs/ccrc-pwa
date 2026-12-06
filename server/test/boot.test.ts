@@ -205,8 +205,9 @@ const HANG_GUARD_MS = platformDeadline(20_000);
  *  check 1 below passed: every ccd call was still running, so the Mac boot is slow there, never a hang. On darwin the
  *  bound is 24 s; Linux keeps 8 s. So on darwin this bound does not catch an await under about 22 s that kills
  *  nothing. Check 1 keeps its strength on both: a boot that outlasts the caps read's own 10 s timeout finds that call
- *  killed (the sleep control below measures it), so of those awaits, the ones darwin misses are the ones that end
- *  before that timeout. */
+ *  killed (the sleep control below measures it), so of the awaits after the caps read starts, the ones darwin misses
+ *  are the ones that end before that timeout. An await before the caps read starts delays the read itself, so no call
+ *  is killed and the bound alone sees it: on darwin the gap there is up to about 22 s. */
 const HUNG_BOOT_BOUND_MS = platformDeadline(8_000);
 
 /** What the hung-ccd row judges, as a list of failures (empty means boot did not wait). Shared by the real row and

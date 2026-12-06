@@ -540,7 +540,12 @@ _tbu_busy_units() {   # -> TBU_BUSY, the run, prepare and install units active n
 # close would leave the lock held until that call ended. macOS measured it (the mid-drain case's `expected 1 to be +0`
 # on the lock), where such a call is slow enough to be caught; a slow call on Linux shows the same. flock's stdout goes
 # to /dev/null: Homebrew's flock turns a closed stdout into exit 1.
+# Because that unlock frees the lock for every copy, this shell's descendants are ended first (the watcher's own
+# `_tbu_kill_tree`): an updater signalled alone (its pid, not its unit's cgroup) would otherwise leave a writer, a stage
+# copy or a dependency install, running with the lock free, writing into the next act's stage. The TERM is sent, not
+# awaited, so the unlock is still what frees a copy a call that is ending holds.
 _tbu_release() {
+  _tbu_kill_tree TERM "$$" "$BASHPID"
   [ -z "$TBU_REQ" ] || rm -f -- "$TBU_REQ"
   [ -z "$UPD_LOCK_FD" ] || flock -u "$UPD_LOCK_FD" >/dev/null 2>&1 || :
 }

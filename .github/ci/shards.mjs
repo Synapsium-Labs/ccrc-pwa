@@ -68,8 +68,9 @@ export const PROFILES = {
   // past the 55-minute timeout and five were cancelled. About 850 macOS minutes over 12 shards at 2 workers is about
   // 35 minutes a shard. `scale` now applies only to a file the Mac has no time for: planMacosShards packs by the
   // `testtimes-macos` artifact where it has one. 16 since macos.yml run 47581060500 (2026-12-05), the first packed by
-  // those times: its 12 Test steps ran 21.1 to 40.9 minutes and one was cut at its 45, about 452 minutes in all, so 12
-  // shards average about 38 minutes and an uneven one passes 45. Over 16 they average about 28.
+  // those times: its 12 Test steps ran 21.1 to 40.9 minutes and one was cut at its 45, 432.4 minutes in all, so 12
+  // shards average about 36 minutes and the longest ran 1.254 times that, past 45. Over 16 they average about 27, and
+  // at that spread the longest about 34.
   macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
   // `budgetMs`: what ONE trace shard may be planned to take. The job's own timeout is 60 minutes; a refresh plans to
   // 45 and defers the rest (planTraceBatch), because a shard that hits the timeout is cancelled, leaves no records,

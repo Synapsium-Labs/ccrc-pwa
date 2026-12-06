@@ -138,8 +138,8 @@ jobs:
   # were cut at 55; about 850 macOS minutes over 12 shards is about 35 minutes
   # each. Up to 16 since run 47581060500 (2026-12-05), the first packed by the
   # Mac's own times: its 12 Test steps ran 21 to 41 minutes and one was cut at
-  # its 45, about 452 minutes in all, so 12 averaged about 38 and 16 average
-  # about 28. 16 is more than the organisation's 5-job macOS cap, so the daily
+  # its 45, 432.4 minutes in all, so 12 averaged about 36 and the longest ran
+  # 1.254 times that; 16 average about 27, the longest about 34. 16 is more than the organisation's 5-job macOS cap, so the daily
   # run's shards and `probe-macos` queue for slots (about four waves): a job's
   # timeout counts from its start, never its wait, so the queue costs
   # wall-clock only, and the daily run starts at 03:17 UTC.
@@ -191,6 +191,9 @@ jobs:
       - uses: ./.github/actions/server-deps
         with:
           platform: macos
+      - name: Runner memory
+        run: |
+          echo "runner memory: $(( $(sysctl -n hw.memsize) / 1048576 )) MiB; the Test step's heap ceiling is 4096 MiB a node"
       # The file-times reporter records each file's whole wall time, as
       # ci.yml's server-shard does, for the next macOS plan (D-9360). It
       # rewrites its file after every finished file, and the step's deadline is
@@ -205,9 +208,6 @@ jobs:
       # 47604201830 and 47628446721). Nothing else in this step sets a heap. It is a ceiling, not an allocation: the two
       # workers stay well under it except for that one file. The step before it prints the runner's memory, so each run
       # records what the ceiling sits under.
-      - name: Runner memory
-        run: |
-          echo "runner memory: $(( $(sysctl -n hw.memsize) / 1048576 )) MiB; the Test step's heap ceiling is 4096 MiB a node"
       - name: Test
         working-directory: server
         timeout-minutes: 45

@@ -533,7 +533,7 @@ describe('the drain (spec §2.5, D-8907)', () => {
     expect(active(b, 'ccrc-testbox.service')).toBe(true);
   }, 240_000);
 
-  it('an updater ended while a call of its drain still runs: the call outlives it, and the lock is free all the same', async () => {
+  it('an updater ended while a call of its drain still runs: the lock is free all the same', async () => {
     // The macOS legs measured this case's sibling red (`expected 1 to be +0` on the lock): a slower box's call into the
     // system manager is still running when the updater is ended, and that process holds a copy of the lock's descriptor.
     // A slow `list-units` makes the same window on any box: the updater is ended while the drain's measurement runs.
@@ -552,7 +552,47 @@ describe('the drain (spec §2.5, D-8907)', () => {
       expect(installedTag(b)).toBe(BOOT_TAG);
     } finally {
       writeFileSync(b.slow, '');
-      await new Promise((r) => setTimeout(r, 4000));   // the call it left running ends before the next case
+      await new Promise((r) => setTimeout(r, 4000));   // a call it left running ends before the next case
+    }
+  }, 240_000);
+
+  it('an updater signalled alone while a call of its writes still runs: that call is ended before the lock is free', async () => {
+    // The lock's release unlocks the open file, so it frees the lock for every copy of the descriptor. A writer the
+    // updater started (here the drain request's write, slowed) must not outlive it with the lock free, or it writes
+    // into the next act's files: the release ends this shell's descendants first. On main's close-only release the
+    // writer kept the lock held instead, and a next updater deferred; either is safe, a free lock beside a live writer
+    // is not. Without the release's kill this case is red.
+    const late = path.join(b.root, 'run', 'ccrc-testbox-drain', 'request.tbu-new');
+    const procs = (): string[] => spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' }).stdout.split('\n');
+    const writer = (): boolean => procs().some((l) => l.includes(late));
+    writeFileSync(b.slow, '4 install -m 0644 -o root -g root\n');
+    try {
+      const p = prepare(b, s.tree, T2, { answer: false, lines: ['drain\t60'] });
+      const child = spawn('bash', p.argv, { env: p.env, stdio: 'ignore' });
+      const ended = new Promise<void>((r) => child.on('close', () => r()));
+      for (let i = 0; i < 400 && !writer(); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(writer(), procs().filter((l) => l.includes(b.root)).join('\n')).toBe(true);
+      child.kill('SIGTERM');   // the updater's own pid alone, as a unit's cgroup kill would not
+      await ended;
+      const free = spawnSync('flock', ['-n', path.join(b.root, 'run', 'ccrc-testbox-update', 'lock'), 'true']).status === 0;
+      for (let i = 0; i < 10 && writer(); i++) await new Promise((r) => setTimeout(r, 100));
+      const live = writer();
+      // A free lock beside a live writer is the defect; a held lock (main's) or an ended writer (this release) is not.
+      expect({ free, live }).not.toEqual({ free: true, live: true });
+      if (free) {
+        await new Promise((r) => setTimeout(r, 4500));   // past the slowed write: an orphan would have written by now
+        expect(existsSync(late)).toBe(false);
+      } else {
+        // main's close-only release: the writer's copy keeps the lock, so a next updater defers (exit 3), nothing changed.
+        const next = await update(b, s.tree, T2, { answer: false });
+        expect(next.code, next.stderr).toBe(3);
+        expect(next.stderr).toContain('another update holds the box\'s update lock');
+      }
+      expect(installedTag(b)).toBe(BOOT_TAG);
+    } finally {
+      writeFileSync(b.slow, '');
+      for (let i = 0; i < 60 && writer(); i++) await new Promise((r) => setTimeout(r, 100));   // a writer left running ends first
+      rmSync(late, { force: true });
     }
   }, 240_000);
 

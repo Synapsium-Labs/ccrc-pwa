@@ -124,14 +124,15 @@ The heaviest files on the Mac:
   the row and its red-first case are in `docs/superpowers/programs/overlord/w343-macos-legs-i.md`.
 - **D-9459 (2026-12-06)** — the hung-boot bound's Darwin deadline. `boot.test.ts`'s wall-clock bound on a boot against a
   hung `ccd` (`HUNG_BOOT_BOUND_MS`, 8 s) failed two of this wave's three Mac runs, at 8084 ms and 8203 ms (6988 ms in
-  the third), while its hang check, every `ccd` call still running when `/health` answers, passed each time: slow, not a
+  the second), while its hang check, every `ccd` call still running when `/health` answers, passed each time: slow, not a
   hang. The bound and the wait before it (`HANG_GUARD_MS`) take the D-8398 Darwin deadline, so darwin reads 24 s and
   60 s, and Linux keeps 8 s and 20 s. The control that proves the bound goes red becomes an awaited sleep 2 s past the
   bound in force, because the old race with a 10 s sleep ends at the caps read's own 10 s timeout, under darwin's bound.
   The hang check is unchanged on every platform. The gap, in plain words: on darwin the bound does not catch an await
   under about 22 s that kills nothing. The hang check still catches such an await once the boot outlasts the caps
-  read's own 10 s timeout, so what darwin misses is one that ends before it. The spare number issued with it was not
-  used and is returned.
+  read's own 10 s timeout, so what darwin misses is one that ends before it. An await before the caps read starts
+  delays the read itself, so nothing is killed and the bound alone sees it: on darwin the gap there is up to about 22 s.
+  The spare number issued with it was not used.
 
 ## Tasks
 

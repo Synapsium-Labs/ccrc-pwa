@@ -123,14 +123,19 @@ describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-
   });
 
   // macos.yml run 47581060500 (2026-12-05), the first plan packed by the Mac's own times: its 12 Test steps ran 37.0,
-  // 31.7, 38.8, 36.2, 45.2 (cut at the step's 45), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3 and 34.7 minutes, about 452 in all,
-  // and the longest step ran 1.2 times the mean. Packed by those times, every shard's mean share at that spread must
-  // stay inside the step's 45 minutes: at 12 it does not (the measured cut), at 16 it does.
+  // 31.7, 38.8, 36.2, 45.2 (cut at the step's 45), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3 and 34.7 minutes, 432.4 in all, and
+  // the longest step ran 1.254 times the mean; both are derived below from the twelve. Packed by those times, every
+  // shard's mean share at that spread must stay inside the step's 45 minutes: at 12 it does not (the measured cut, by
+  // 0.44 percent), at 16 it does (about 33.9 minutes).
   it('the measured macOS suite, packed by its own times, keeps every shard inside the Test step at the measured spread', () => {
     const STEP_MS = 45 * 60_000;
-    const SPREAD = 1.2;
+    const STEPS_MIN = [37.0, 31.7, 38.8, 36.2, 45.2, 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7];
+    const TOTAL_MIN = STEPS_MIN.reduce((a, b) => a + b, 0);
+    const SPREAD = Math.max(...STEPS_MIN) / (TOTAL_MIN / STEPS_MIN.length);
+    expect(TOTAL_MIN).toBeCloseTo(432.4, 6);
+    expect(SPREAD).toBeCloseTo(1.254, 3);
     const macFiles = Array.from({ length: 1500 }, (_, i) => `server/test/n${String(i).padStart(4, '0')}.test.ts`);
-    const macos = Object.fromEntries(macFiles.map((f) => [f, (452 * 60_000 * 2) / 1500]));   // 452 wall minutes at 2 workers
+    const macos = Object.fromEntries(macFiles.map((f) => [f, (TOTAL_MIN * 60_000 * 2) / 1500]));   // the wall minutes at 2 workers
     const plan = planMacosShards(macFiles, null, macos, PROFILES.macosFull);
     const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers));
     expect(longest * SPREAD).toBeLessThan(STEP_MS);

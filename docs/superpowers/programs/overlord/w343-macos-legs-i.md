@@ -21,8 +21,9 @@ The sixth row was missed by the first read. On run 47581060500 the same two case
 45-minute cut came before the failure summary printed, and the shard's per-file line (`12 tests | 2 failed`) was read
 only as part of the cut. This wave's own Mac run, with shard 5 finishing in 35.7 minutes, printed them.
 
-The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7. About 452
-in all, a mean of 37.7, and the longest 1.2 times the mean. The plan job did pack by the Mac's own times (the
+The Test step of each shard (minutes): 37.0, 31.7, 38.8, 36.2, 45.2 (cut), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7. 432.4
+in all, a mean of 36.0, and the longest 1.254 times the mean (the first round wrote 452 and 1.2, two errors that cancel;
+the review re-added the twelve, and the ci-shards case now derives both from them). The plan job did pack by the Mac's own times (the
 `testtimes-macos` artifact of run 47472632919), so the spread is what a packed plan leaves.
 
 ## The second round: what the wave's second Mac run showed
@@ -66,7 +67,9 @@ alone, with no failure from the bound. The control is now an awaited sleep that 
 
 The hang check is unchanged on every platform. The gap, in plain words: on darwin the bound does not catch an await
 under about 22 s that kills nothing. The hang check still sees any boot that outlasts the caps read's 10 s timeout (the
-bound-removed row above failed on it too), so what darwin misses is such an await that ends before that timeout.
+bound-removed row above failed on it too), so what darwin misses is such an await that ends before that timeout. An
+await before the caps read starts delays the read itself, so no call is killed and the bound alone sees it: on darwin
+the gap there is up to about 22 s (the review's F3).
 
 ## The lock (D-9458)
 
@@ -81,6 +84,15 @@ was its own arm before) and then runs `flock -u` on the descriptor. `flock -u` u
 copy shares, so no process the updater started keeps the lock once it is gone. The request goes first, so a next updater
 that takes the lock never has its own request removed. flock's stdout goes to /dev/null (Homebrew's flock and a closed
 stdout, wave 342).
+
+The review (F1) found the other side of that unlock: it frees the lock for every copy, so an updater whose own pid is
+signalled alone (not its unit's cgroup) could leave a writer it started, a stage copy or a dependency install, running
+with the lock free, writing into the next act's stage. On main that writer's copy kept the lock held, and a next updater
+deferred. `_tbu_release` now ends this shell's descendants first, with the watcher's own `_tbu_kill_tree` (TERM, sent
+and not awaited, so the unlock still frees a copy a dying call holds). The new case slows the drain request's write and
+signals the updater while it runs. Measured: red without the kill (`{ free: true, live: true }`, the lock free beside
+the live writer); green with it, the writer gone and nothing written late; and green on main's close-only release, by
+the other arm (the lock held, a next updater deferred, exit 3), where the drain's read-only case is red as before.
 
 ## The artifacts hang, as far as Linux could take it
 
@@ -104,6 +116,7 @@ its cause in that line; a fix is a wave of its own, cut from it.
 |---|---|---|
 | `_tbu_release` without its `flock -u` line | the slow-call case reds on the lock | red, `expected 1 to be +0` (the Mac's own words) |
 | the release arm never added | both mid-drain cases red on the request | red, `expected true to be false`, twice |
+| `_tbu_release` without its `_tbu_kill_tree` line (review F1) | the signalled-alone case reds: the lock free beside a live writer | red, `expected { free: true, live: true } to not deeply equal` that |
 | the bad bytes never sent (artifacts) | the bounded wait fails with the state, not a hang | red at 10.1 s, the message naming the state |
 | `macosFull.max` back at 12 | the PROFILES pin, the 16-shard case and the measured-spread case red | not run as a mutant; the measured-spread case asserts inside itself that a 12-shard plan passes the 45-minute step at the measured spread |
 
