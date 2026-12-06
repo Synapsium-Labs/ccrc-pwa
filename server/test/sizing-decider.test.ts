@@ -3,7 +3,7 @@
 // measures the machine and prints or writes the answer.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -207,7 +207,6 @@ describe('deploy/sizing-op.mjs', () => {
     expect(readFileSync(target, 'utf8')).toBe(run('derive').stdout);
     expect(statSync(target).mode & 0o777).toBe(0o644);
     expect(readdirSync(dir)).toEqual(['sized.env']);
-    expect(existsSync(`${target}.tmp.${process.pid}`)).toBe(false);
   });
 
   it.each([[[]], [['frobnicate']], [['derive', '--bogus']], [['write']], [['write', 'a', 'b']]] as [string[]][])(

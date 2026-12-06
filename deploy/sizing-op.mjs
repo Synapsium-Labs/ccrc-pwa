@@ -10,7 +10,7 @@
 // (memory, cores, `SwapTotal` of /proc/meminfo, 0 swap on macOS) and writes.
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { deriveSizing, sizedEnvText } from '../shared/sizing.mjs';
 
 const USAGE = 'usage: sizing-op.mjs derive [--json] | sizing-op.mjs write <path>';
@@ -47,7 +47,7 @@ function main(argv) {
     const target = rest[0];
     const s = deriveSizing(measure());
     if (s.kind !== 'measured') return fail(3, 'sizing-op: the machine could not be measured (memory, cores or swap unreadable)');
-    const tmp = join(dirname(target), `${target.split('/').pop()}.tmp.${process.pid}`);
+    const tmp = join(dirname(target), `${basename(target)}.tmp.${process.pid}`);
     try {
       writeFileSync(tmp, sizedEnvText(s), { mode: 0o644 });
       chmodSync(tmp, 0o644);
