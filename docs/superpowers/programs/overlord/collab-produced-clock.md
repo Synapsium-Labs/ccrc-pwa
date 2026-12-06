@@ -15,18 +15,25 @@ else: the timer hold, r2, r3 and the delegate holds keep today's inputs (C6).
 ## X2, settled as a table
 
 The plumbing grammar (`turn_tools` in `ccd/lib/transcript.jq`) is pinned by `server/test/fixtures/plumbing-grammar/cases.json`,
-165 rows (118 before fix round 1, which added 47 and changed none), each plumbing form beside a work twin, run against
+174 rows (118 before fix round 1, which added 47; fix round 2 added 9; neither changed a row), each plumbing form beside a work twin, run against
 every jq the machine has (`ccd-plumbing-grammar.test.ts`). The test box has one, jq 1.8.1; the grammar uses no builtin
-newer than jq 1.6, but 1.6 itself is unmeasured here.
+newer than jq 1.6, but 1.6 itself is unmeasured here. CI's runner has jq 1.7 (review 5134 read it in a shard's log), so the
+grammar runs on 1.7 and 1.8.1.
 Settled as plumbing: a heredoc or here-string body to a client call (quoted, unquoted, `<<-`), a `printf` or `echo` piped
-into the client, one level of `NAME=$(<client call>)`, and the redirections `>&1`, `>&2` and `>/dev/null`. Settled as work:
+into the client, one level of `NAME=$(<client call>)`, and the redirections `>&1`, `>&2`, `>/dev/null`, `2>/dev/null` and
+`&>/dev/null`. Settled as work:
 a single `&`, an unquoted `#`, every other substitution, a backtick, `$'…'`, a parameter expansion that can run code, a
 backslash-newline in a heredoc delimiter or an unquoted body, a client variable reassigned, a quoted name before `=`, a prefix
 or assign-only assignment of `BASH_ENV`, `ENV`, `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `GCONV_PATH`, `HOME`,
-`SHELLOPTS`, `PS4` or `IFS`, and from fix round 1 a `$` in a heredoc delimiter or a CR right after it, `printf -v` as a
-feeder, and a client variable assigned again before a substitution in the same segment; any other redirection,
+`CURL_HOME`, `XDG_CONFIG_HOME`, `SHELLOPTS`, `PS4` or `IFS`, from fix round 1 a `$` in a heredoc delimiter or a CR right
+after it, `printf -v` as a feeder, and a client variable assigned again before a substitution in the same segment, and from
+fix round 2 a feeder whose first word after its head holds a `$` (`o=-v; printf "$o" …`); any other redirection,
 and a command longer than `tt_max` (8192). The forms the grammar still counts as work keep their cases in
 `ccd-transcript-turn-reply.test.ts`. An adversarial review found eight holes in the first round; the fix round closed all eight.
+Review 5134 found two more (F4, F9), and fix round 2 closed both. Carried residuals, unchanged by either round: a bare CR is a
+word break to the grammar but a word character to bash (a count error in the turn-end report, R3); an unquoted client
+variable is word-split by bash and not by the grammar (C7); and a feeder's first word that is an unquoted glob matching a
+file named `-v` (it needs that file planted first, by an earlier call that counts as work).
 
 ## X6, two writers and the word `none`
 
@@ -46,25 +53,58 @@ D-9384 `unmeasured-turn-restarts-the-clock`, D-9385 `interrupted-turn-restarts-t
 `failed-turn-restarts-the-clock`, D-9390 `plumbing-grammar-jq-only`, D-9391 `produced-clock-moves-r1-only`, D-9392
 `x2-forms-settled-as-table`. Each is defined in the plan's `## Deviations found`. Fix round 1 (call 3705) adds D-9461
 `spec-9-test-means-departed`: hand-made mutants, `mkTmp` fixture HOMEs instead of `makeCcdHarness`, and the plan's own
-perf case instead of the hook cost suite.
+perf case instead of the hook cost suite. Fix round 2 (call 3724) adds D-9465 `r1-floors-the-produced-start`, for the
+floor fix round 1 built.
 
 ## Fix round 1 (review 5125, call 3705)
 
 - **F1:** the false-ring line is found by the episode it rang in (`producedRingKeys`), so a worker that resumes by a mail
   that is not a stall-check reply gets its line; before, the mail moved the key and the line was looked for under the new
-  one, so the shadow feed undercounted false rings.
+  one. That fixed one shape of the undercount; fix round 2 closed the two it left (F2 and F7 below).
 - **F2:** the newest quiet r1 floors the produced start (`producedLastCheckAt`), so in live a check answered only by a
   plumbing `working` reply draws its next r1 one back-off later, not on the next sweep. This floor is a rule the spec does
-  not name; it is the coordinator's ruling (call 3705), with no departure number of its own.
-- **F3:** an interrupted turn's restart survives the next turn (the hook sets `producedAt` at the next prompt's start), so
-  the produced start never moves backward.
+  not name: D-9465 `r1-floors-the-produced-start`, issued in fix round 2.
+- **F3:** the hook sets `producedAt` at the next prompt's start when that prompt's `working` line replaces a same-session
+  `working` line. As narrowed in fix round 2: within one session, an interrupt restarts the clock at most once, in the
+  safe direction; across a restart or a clear (a new session) the start can fall back (D-9385).
 - **F9:** the false-ring line names no lead. **F11:** a lane case pins the tip read's catch. **F15:** `none` is written only
   over an absent marker file.
+
+## Fix round 2 (review 5134, call 3724)
+
+- **F1:** two lane cases pin that "was r1 sent" is asked on the would-ring line's own key: today's r1 on that key, then the
+  worker answers by a status mail or by a stall-check reply, which moves the key; no false-ring line is written. Asking the
+  current key instead reds both.
+- **F2:** shadow's false-ring search runs on every pass after a would-ring line, whoever holds the ball, so a worker that
+  resumes with a wave-done or a question (which hand the ball to the coordinator) still gets its line. An unconsulted run
+  reads its tip only while such a line waits, unanswered and with today's r1 not done on its key. Residual: an
+  `awaiting-review` run is no stall candidate, so if the coordinator moves the run before the next sweep after the
+  wave-done, the line waits; a fix round brings the run back and the walk-back over the re-activation finds it then, but a
+  run accepted and closed loses it.
+- **F3, F5:** narrowed, not chased. The prompt after an interrupt is usually a delivered mail nudge, so here inbound mail
+  restarts the clock, once per interrupt; the hook cannot see the interrupt's moment, so no code changed. The plan's Q9
+  row, D-9385, this note, the hook comment, the hook test's comment and titles, and `producedFalseRing`'s comment now say
+  what holds: within one session, an interrupt restarts the clock at most once, in the safe direction, and across a
+  restart or a clear the start can fall back (the false-ring check then undercounts, never invents a line).
+- **F4:** a `printf` or `echo` feeder whose first word after its head holds a `$` is work (three spellings and an echo,
+  one row each, and a plumbing twin with the variable after the format).
+- **F6:** the floor reads "was r1 done" through `rungDoneAt`, its one owner, per key: a shadow r1 floors only while the
+  rung's delivery is still shadow, so once the watch is armed the pending r1 goes at once on both clocks.
+- **F7:** `producedRingKeys` walks back every move of the key: the worker's mail, a coordinator's `wait:` mail and the
+  re-activation. Residual: eight or more moves between two sweeps lose the line (`PRODUCED_RING_KEYS_MAX`).
+- **F8:** the floor's unit case carries a shadow row while the watch is in shadow, and the same row once it is armed.
+- **F9:** `CURL_HOME` and `XDG_CONFIG_HOME` join the environment list, as a prefix and assign-only, one row each.
+- **F10:** the plan names the three names fix round 1 added and the `&>/dev/null` form. **F11:** the plan's files table has
+  a row for the writers map and claim 9686. **F12:** the clock's module header names the floor and the interrupt.
+- **Nits:** R5, a dangling link in the marker's place, now has a hook case. S7: the grammar's header block names the
+  rebind, the feeder and the environment refusals.
 
 ## Cost (§6.4)
 
 - **The lane:** no tip read and no registry read unless the clock is consulted (a quiet run worker with the ball, a
-  readable marker). A consulted run costs up to three ref reads (`readBranchTip`: the loose ref file, one read, else
+  readable marker), or, in shadow, while a would-ring line waits for its answer (fix round 2, F2). Every shadow pass over a
+  readable marker now asks the lane row and up to `PRODUCED_RING_KEYS_MAX` (8) feed-archive keys, `coord.db` reads only. A
+  run that reads its tip costs up to three ref reads (`readBranchTip`: the loose ref file, one read, else
   `packed-refs`) and one `coord.db` row; the branch comes from the tick's own registry rows (`doneBranchFrom`), never a
   read of its own. Pinned by the counting IO in `stall-produced-lane.test.ts`.
 - **The hook:** one builtin file test (`$REG/<id>.child`) and some jq text, no new fork. 40 Stops, `CCRC_PERF=1`, same box,
@@ -106,6 +146,10 @@ perf case instead of the hook cost suite.
   prefix (11) and in the feeder (the piped row); the backslash-delimiter branch removed (its row); the `tword` argument
   removed from the hook (the repeated-Stop case); the `.child` symlink test removed (the symlink case); the tip read's catch
   removed (both F11 lane cases). F5, F6, F8, F1, F2, F3, F9 and F15 were red against 36db65fe57 before their fixes.
+- **Fix round 2** (each seen red, reverted): the lane asking "was r1 sent" on the current key instead of the line's (both F1
+  cases); the floor counting live rows only (the F8 shadow row); the `$` test in `tt_feeds` removed (the four F4 rows); the
+  two names taken off the environment list (the four F9 rows); the hook's `! -L` arm of the absent-file test dropped (a new
+  dangling-link case, review 5134 R5). F2, F6, F7, F4 and F9 were red against d6f61a2828 before their fixes.
 - **Task 1, fix round** (8): backslash-newline test removed, dash past the first character, `tt_pe` always false, `$'` test
   removed, reassignment keeping the name, write flag ignored, quoted-name flag off, prefix check removed: killed.
 - **Task 2** (9): set on zero tools, carry only for the same session, write on a non-child, drop on clear, `none` over an
