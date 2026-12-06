@@ -334,3 +334,23 @@ commit that removes the row, before the panel takes the focus), so it was taken 
 - The armed growth check on the committed tip: no file over its cap. Its suite was 100 of 100 at a load of 9; a first run
   at a load of 21 timed out its end-to-end case at the 20-second bound, and the base passed it at a load of 16.
 - The ledger guard against `origin/main`: passed by the head commit's `Ledger-Edit` trailer, and the layout check passed.
+
+**A miss, and its fix** (the coordinator's licence of one more push). The pull request's fast run on `49c7315312` was red
+in one case: the whole-tree guard over the browser files, which requires every file that serves the app to assign the
+shared build to `dist` and serve that variable. The new act focus file served `sharedDist()` directly: the same
+directory, in a form the guard does not accept. That guard was not in this round's local set, so the miss is mine. The
+fix is those two lines in that file, and nothing else changes in that commit. On the committed tree:
+
+- The guard: 21 of 21 (before the fix, 20 of 21 on `49c7315312`).
+- The act focus file alone: 18 of 18.
+- The PWA's 50 test files that list files from the tree (every test that reads a directory and names browser or test
+  files, and the browser leg's guard): 44 files green, 3787 cases passed. No check of a file's form failed. The other
+  reds were the box's load, and no bound was changed:
+  - Five cases timed out at their 5-second bound, each parsing the whole source tree: the accounts reader, the palette's
+    words, the desk top bar's routes, the markdown purity scan and the markup census's "reads markup at all".
+  - The reader build file timed out its child build.
+  - Alone, the markdown purity scan and the reader build passed (46 of 46, 9 of 9). The other four still timed out
+    between 5.2 and 17 seconds, at a load of 6 to 19.
+  - The palette's words case and the markup census timed out the same way on `49c7315312`, run in turn with this tip at
+    the same load.
+  - None of the six reads the browser folder, and all six passed in the fast run on `49c7315312`.
