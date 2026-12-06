@@ -162,7 +162,19 @@ describe("the ids are W2's door table's", () => {
       'toggle-reader-mode',
       // X2 P5.1 (D-9180): one per reader layout, last; offered only where the Layout row would be drawn.
       'reader-layout-default', 'reader-layout-classic', 'reader-layout-editorial', 'reader-layout-review', 'reader-layout-guided',
+      // Effortless install wave 10: the first-run steps' page, the console's help door to `/setup`.
+      'open-setup',
     ].sort());
+  });
+
+  it('the help door to the first-run steps follows Show shortcuts, in Help, and opens /setup (effortless install wave 10)', () => {
+    const all = baseCommands();
+    const door = all[all.findIndex((c) => c.id === 'show-shortcuts') + 1]!;
+    expect([door.id, door.title, door.group]).toEqual(['open-setup', 'Set up this box', 'Help']);
+    expect(matchRoute('/setup')?.route.id, 'the door opens a path the route table does not route').toBe('setup');
+    const went: string[] = [];
+    void door.run({ navigate: (p: string) => { went.push(p); } } as unknown as Parameters<typeof door.run>[0]);
+    expect(went).toEqual(['/setup']);
   });
 });
 
@@ -270,7 +282,9 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
       && id !== 'toggle-reader-mode'
       // The reader layouts' five commands (D-9180) are read without the same way: their `when` keeps them off every other screen, and
       // their place (last) and titles are pinned in reader-mode-commands.test.ts.
-      && !id.startsWith('reader-layout-'));
+      && !id.startsWith('reader-layout-')
+      // Effortless install wave 10's help door to `/setup` the same way; its place (after Show shortcuts) is pinned in its own case.
+      && id !== 'open-setup');
     // Desktop-polish PL5a adds `go-waiting` (a top route's door); the table is read without it, and its own place is below.
     // The Flows screen (flows design 2026-11-19 §9) adds `go-flows` the same way; its own place is below.
     const rankedBefore = (q: string): string[] => ranked(q).filter((id) => id !== 'go-waiting' && id !== 'go-flows');

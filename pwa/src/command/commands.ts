@@ -256,6 +256,15 @@ export function baseCommands(): Command[] {
       run: (ctx) => ctx.openShortcuts(),
     },
     {
+      // The first-run steps' page (effortless install wave 10, spec §2.7), the console's help door to it: the Fleet draws the
+      // panel until a session has run, and after that this is how a person gets back to it. Here, before reader mode's key
+      // and the reader layouts, which keep their places at the end.
+      id: 'open-setup',
+      title: 'Set up this box',
+      group: 'Help',
+      run: (ctx) => ctx.navigate('/setup'),
+    },
+    {
       // Reader mode's key (X6 XR1.5, spec 2026-11-20 3.1 and 3.2), last, so every earlier command keeps its place. The
       // Docs screen sets a handle while it is mounted and this reads it at the moment of the act. A single key skips `when`
       // (`useShortcuts`), so the run checks for itself: `r` on any other screen, or on a Docs page that offers nothing and
