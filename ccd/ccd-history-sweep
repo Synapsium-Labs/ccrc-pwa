@@ -44,6 +44,7 @@ umask 077
 # (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library runs PATH's, as before. history's `.mjs`
 # files spawn their Node children by `process.execPath`, so they all run on this one.
 _pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+# shellcheck disable=SC1090  # the library is found at run time: beside this file, else the installed copy
 { . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
 
 op=""

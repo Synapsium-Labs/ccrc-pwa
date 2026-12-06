@@ -2752,7 +2752,7 @@ already running).
             for later stages. A first install arms the cleanup lanes
             (--cleanup=shadow leaves them in shadow; a re-install never)
             [--private-node] runs the tree on the pinned Node in ~/.ccrc/node
-  update   fetch a published release and move this box onto it: verify the
+  update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to
             ~/ccrc-backups/<ts>/, then re-run the install spine from the
@@ -18100,7 +18100,8 @@ cmd_install() {
   # that varies a step's behaviour is stated once, here, before any step runs.
   INST_ROLE="$role"
   # THE PRIVATE NODE, decided once (effortless install wave 5): the flag, or the running tree already runs one.
-  INST_PRIVATE_NODE=no; { [ "$pn" = yes ] || [ -e "$HOME/ccrc/.node" ]; } && INST_PRIVATE_NODE=yes
+  # shellcheck disable=SC2034  # read by ccd/lib/private-node.sh (`_pn_preflight`, `_pn_inst_tree`), sourced at run time
+  { INST_PRIVATE_NODE=no; { [ "$pn" = yes ] || [ -e "$HOME/ccrc/.node" ]; } && INST_PRIVATE_NODE=yes; }
   # THE FIRST-INSTALL DECISION, once, here and before any step writes (`_inst_sizing` reads it; effortless install wave 2).
   # Fresh = none of the three signs a placed box carries: the completed-install record, the build stamp and the tree.
   # `-e || -L` for each, so a dangling link counts as present. A box `deploy.sh` placed has the stamp and the tree but

@@ -9,7 +9,11 @@
 #
 # The pin is `deploy/node-pin.conf`: plain KEY=value lines read with grep and sed, never sourced.
 # Bash 3.2 subset (macOS): no associative arrays, no namerefs, no mapfile, no case-folding expansions.
+#
+# Its one region's pointer line, `# @ccd-lib:privatenode`, sits in ccd/ccd just above the resolver's one call, so the
+# lint ratchet reads this file as part of ccd's one program.
 
+# @ccd-lib:privatenode
 # _pn_platform: the release platform of this box in Go's names, from uname. Nothing and rc 1 for any other.
 _pn_platform() {
   local s m
@@ -57,8 +61,8 @@ _pn_semver() {
 # _pn_vercmp <a> <b>: lt, eq or gt, numerically per field. rc 1 on a malformed version. Shell only, as _pn_semver.
 _pn_vercmp() {
   _pn_semver "${1:-}" && _pn_semver "${2:-}" || return 1
-  local a="$1." b="$2." i x y
-  for i in 1 2 3; do
+  local a="$1." b="$2." x y
+  for _ in 1 2 3; do
     x=$((10#${a%%.*}))
     y=$((10#${b%%.*}))
     a=${a#*.}
@@ -245,11 +249,11 @@ _pn_preflight() {
 #   run, so the modules are built on the Node the tree will run.
 # PN_WHY and rc 1 on any failure; the caller refuses with it.
 _pn_inst_tree() {
-  local dest="${1:-}" kept="${2:-9}" floor pin
+  local dest="${1:-}" kept_rc="${2:-9}" floor pin
   INST_PN_FROM=
   INST_PN_TARGET=
   PN_WHY=
-  [ "$kept" = 0 ] && return 0
+  [ "$kept_rc" = 0 ] && return 0
   if [ "${INST_PRIVATE_NODE:-no}" != yes ]; then
     if [ -f "$dest/.node" ] || [ -L "$dest/.node" ]; then
       rm -f -- "$dest/.node" || { PN_WHY="could not remove the stale $dest/.node"; return 1; }
@@ -298,6 +302,7 @@ _pn_prune() {
 # _pn_verdict <tree> <floor>: what doctor says of the Node <tree> runs. Prints `private <ver>` or `system <ver>` (the
 # version `node --version` answers, or `unknown`), rc 0; rc 1 with PN_WHY when <tree>'s `.node` names a Node not on disk,
 # or a private Node below <floor> or of another major than <tree>'s pin. A `.node` that does not parse fails too.
+# shellcheck disable=SC2034  # PN_WHY is this library's refusal reason: its callers print it, and nothing here reads it
 _pn_verdict() {
   local tree="${1:-}" floor="${2:-}" v want sv cmp
   PN_WHY=

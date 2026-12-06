@@ -137,6 +137,7 @@ if [ -z "${CCRC_HERE:-}" ]; then
 fi
 # The Node the checks run: `ccrc` resolved and exported it before sourcing this
 # file; a test that sources the file alone resolves it here, the same way.
+# shellcheck disable=SC2034  # the fallback sets both names, as the resolver does, so a set -u caller finds the prefix set
 [ -n "${CCRC_NODE:-}" ] || { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
   || { CCRC_NODE=node; CCRC_NODE_PATH_PREFIX=; }
 

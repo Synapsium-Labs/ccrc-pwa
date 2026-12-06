@@ -52396,6 +52396,7 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   for __ccd_i in "${!__ccd_lib_srcs[@]}"; do eval "${__ccd_lib_srcs[$__ccd_i]}"; done
 }
 _ccd_lib_load || { [[ "${BASH_SOURCE[0]}" == "${0}" ]] && exit 125; return 125; }
+# @ccd-lib:privatenode — the private Node's pin reader, verified fetch, target rule and resolver (effortless install wave 5) live in ccd/lib/private-node.sh
 # The box's Node, resolved once for every Node call in ccd and in ccd/lib/door.sh, which ccd sources: `_pn_resolve`
 # (ccd/lib/private-node.sh) sets and exports CCRC_NODE and CCRC_NODE_PATH_PREFIX.
 _pn_resolve

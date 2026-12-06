@@ -131,12 +131,13 @@ describe('_pn_semver and _pn_vercmp need no outside tool (the resolver runs them
   it('answer with an empty PATH', () => {
     const r = run([
       'PATH=/nonexistent',
-      'for v in 22.1.3 0.0.0 22.1 22.1.3.4 a.b.c 22..1 .22.1 22.1. ""; do _pn_semver "$v" && echo "yes $v" || echo "no $v"; done',
+      // A four-part version is written in a private range (10.x), which the topology guard reads as no public address.
+      'for v in 22.1.3 0.0.0 22.1 10.1.3.4 a.b.c 22..1 .22.1 22.1. ""; do _pn_semver "$v" && echo "yes $v" || echo "no $v"; done',
       '_pn_vercmp 22.10.0 22.9.9; _pn_vercmp 1.2.3 1.2.3; _pn_vercmp 01.2.3 1.10.0; _pn_vercmp 22.1.3 22.1.4',
     ].join('\n'));
     expect(r.stderr).toBe('');
     expect(r.stdout.trim().split('\n')).toEqual([
-      'yes 22.1.3', 'yes 0.0.0', 'no 22.1', 'no 22.1.3.4', 'no a.b.c', 'no 22..1', 'no .22.1', 'no 22.1.', 'no ',
+      'yes 22.1.3', 'yes 0.0.0', 'no 22.1', 'no 10.1.3.4', 'no a.b.c', 'no 22..1', 'no .22.1', 'no 22.1.', 'no ',
       'gt', 'eq', 'lt', 'lt',
     ]);
   });
@@ -464,7 +465,7 @@ describe('_pn_tree_node', () => {
     }
   });
   it('answers nothing and rc 1 for an absent file, a directory, and a malformed or empty one', () => {
-    const cases: Array<string | null> = [null, '', '\n', 'abc\n', '1.2\n', 'v22.1.2\n', '22.1.2.3\n', '22.x.1\n'];
+    const cases: Array<string | null> = [null, '', '\n', 'abc\n', '1.2\n', 'v22.1.2\n', '10.1.2.3\n', '22.x.1\n'];   // a four-part one in a private range (topology guard)
     for (const c of cases) {
       const r = read(c);
       expect(r.status, JSON.stringify(c)).toBe(1);
