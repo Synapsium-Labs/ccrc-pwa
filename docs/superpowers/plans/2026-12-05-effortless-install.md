@@ -116,7 +116,7 @@ These facts drive the plan's choices. Function names are in `ccd/ccrc` unless an
 | Provenance | `deploy/verify-provenance.mjs` checks the subject name `ccrc-${tag}.tar.gz` (`subjectFailure`). It filters the subjects, so a multi-subject bundle passes. The updater runs the INSTALLED tree's verifier. |
 | Attest glob | Both release workflows attest `release-out/ccrc-*.tar.gz`. That glob would also match bundles, so wave 4 narrows it to the exact tarball name. |
 | Runners | Linux jobs run on `ubuntu-24.04`. macOS jobs run on `macos-latest`, measured as Apple silicon. No workflow uses `ubuntu-24.04-arm` yet. |
-| Node in units | Every unit, plist and bash call site resolves `node` through `PATH` (`/usr/bin/env node`, or bare `node` at about 47 places in `ccd/ccrc`). There is no recorded Node path anywhere. |
+| Node in units | Every unit, plist and bash call site resolves `node` through `PATH` (`/usr/bin/env node`, or bare `node` at about 40 places in `ccd/ccrc`). There is no recorded Node path anywhere. |
 | Env layering | `_ccrc_knob` reads the environment, then `ccrc.env`, then the default, and reports `KNOB_FROM`. The test-box overlay (`TB_OVERLAY_KEYS`, `~/.ccrc/testbox.env`) is the existing precedent for a file read below `ccrc.env`. Box-wide test keys are file-only (`TBOXWIDE` in `ccd/ccrc-test`). |
 | Sizing readers | Slice limits are rendered by `_inst_slice_limits` into `app-claude-session.slice.d/limits.conf`. Pane-scope values are hard-coded in `ccd/ccd-cap-scopes` (`MemoryHigh=8G MemoryMax=12G MemorySwapMax=2G`) with no knob. Heavy slots come from `_test_knobs`, graph values from `_graph_knobs` (the budget is rendered into the graph unit) and the sweep batch from `_upd_sweep_knobs`. |
 | Run cap | `server/src/coord/caps.ts#deriveCap` is L1. Its slice limit comes from the agent's cgroup read (`agent/src/pressure.ts`), never from `CCRC_SESSION_SLICE_MEMORY_MAX`. |
@@ -185,7 +185,7 @@ plan lands.*
 
 | Pair | Shared file | How it is kept safe |
 |---|---|---|
-| 2 and 5 | `ccd/ccrc` (`CCRC_INST_SPINE`; `ccrc-install-versioned.test.ts`'s order pin) | Different steps (`_inst_sizing` after `_inst_env`, `_inst_node` before `_inst_tree`). The second to land merges `origin/main` under clause 16's conflict trigger. |
+| 2 and 5 | `ccd/ccrc` (`CCRC_INST_SPINE`; `ccrc-install-versioned.test.ts`'s order pin) | Different steps (`_inst_sizing` after `_inst_env`, `_inst_private_node` before `_inst_tree`). The second to land merges `origin/main` under clause 16's conflict trigger. |
 | 3 and 9 | `ccd/ccrc`'s verb table and help; `server/src/coord/approvalguard.ts`'s forbidden row; `shared/api.ts`'s child deny | One-line additions each. The second to land absorbs. |
 | 4 and 6 | `ccd/ccrc-update-fetch` tests | Wave 4 changes no updater code; it only adds a fixture `SHA256SUMS` with extra lines to prove the old reader still takes line 1. |
 | 7 and 8 | `install.sh` | Sequential (8 after 7). |
@@ -371,9 +371,9 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - Refused with `CLAUDECODE=1`.
   - A pinned key in `ccrc.env` keeps its value and `from file`.
 - [ ] **Step 3: Implement `cmd_sizing`**, the verb row and the forbidden rows.
-  - Add a `must-refuse` fixture line for `ccrc sizing apply` and `overlord sizing apply`, and a `must-allow` line for bare
-    `ccrc sizing`, in the classifier's fixtures.
-  - Mutation: delete the forbidden row and the fixture test goes red.
+  - In `approvalguard.test.ts`, add refusal cases for `ccrc sizing apply` and `overlord sizing apply`. Add an allowed case
+    for bare `ccrc sizing` there too, and in `server/test/fixtures/account-deny/must-allow.json`.
+  - Mutation: delete the forbidden row and the refusal cases go red.
 - [ ] **Step 4: Run** `ccrc-sizing`, `approvalguard*`, `account-deny`, and every suite that reads `CLAUDE.md` (find them with
   `grep -l CLAUDE.md server/test/*.ts`). Commit.
 
@@ -490,14 +490,14 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - `ccd/ccrc`:
     - `CCRC_NODE` resolved once near the top, and every bare `node` call site changed to `"$CCRC_NODE"`;
     - `cmd_install`'s probe;
-    - a new spine step `_inst_node` before `_inst_tree`;
+    - a new spine step `_inst_private_node` before `_inst_tree`;
     - `_inst_bins` places the shim and the library;
     - `cmd_update --private-node`;
     - rollback's Node flip, and `versions` prune keeping a Node a kept tree needs;
     - `_inst_plist_server`;
     - `_inst_units` renders the shim path where units name it.
   - `ccd/ccd`: its two `command -v node` probes.
-  - `ccd/session-hook.sh`: the approval verify call.
+  - `ccd/session-hook.sh`: the approval verify call and the compact helper's calls.
   - `ccd/ccd-history-sweep`.
   - `deploy/ccrc.service`, `deploy/ccrc-agent.service` and `deploy/systemd/ccd-quiz-weekly.service`: `ExecStart` names
     `%h/.local/libexec/ccrc/ccrc-node`.
@@ -532,7 +532,7 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
     - It checks the pin's sha256 and refuses a mismatch by name.
     - It extracts, renames to `<root>/<ver>`, and returns 0. It is idempotent when `<root>/<ver>` already exists.
   - `_pn_flip <root> <ver>`: atomically points `<root>/current` at `<ver>`.
-- `_inst_node` (spine):
+- `_inst_private_node` (spine):
   - When `~/.ccrc/node/current` exists, the box is a private-Node box: it fetches the staged tree's pin version and flips
     `current` with the tree flip (D-9446).
   - It writes the version to `~/ccrc-versions/<tag>/.node`.
@@ -551,7 +551,7 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - What counts: a word-boundary `node ` command head, `/usr/bin/env node`, or `"command": "node"`. Shebang lines are
     exempt.
   - Mutation: plant one bare `node -e` in a scratch copy and it goes red.
-  - It fails on `main` today with about 50 sites, which is the list the wave works through.
+  - It fails on `main` today with every bare site (about 40 in `ccd/ccrc`, plus `ccd/ccd`, the session hook, the units and the kit file), which is the list the wave works through.
 - [ ] **Step 2: Red tests — the fetcher and the shim** (`private-node.test.ts`). A fixture "dist" directory served by
   `CCRC_NODE_DIST_URL=file://…` (or a local `python3 -m http.server`, whichever `curl` in the fixture supports) holds a tiny
   `node` tarball.
@@ -571,7 +571,7 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - Prune keeps a needed Node.
   - Doctor shows `private` or `system`.
 - [ ] **Step 4: Implement** the shim, the library, `CCRC_NODE`, and the call-site sweep in your own main thread, file by file,
-  through the Edit tool: it is mechanical, and step 1's census is its checklist. Then implement `_inst_node`, the flag,
+  through the Edit tool: it is mechanical, and step 1's census is its checklist. Then implement `_inst_private_node`, the flag,
   rollback and prune, the units, the plist, the kit file and `deploy.sh`.
 - [ ] **Step 5: Run** `node-callsites`, `private-node`, the `ccrc-install-*` family, `install-census`, `units-limitcore`,
   `darwin-role-plist`, `ccrc-doctor-core`, `session-hook` (the approval-verify call) and `typecheck-tests`. Commit.
@@ -597,7 +597,8 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
     - `ccrc-update-kept.test.ts`.
 
 **Interfaces.**
-- `_upd_pick_asset` reads `UPD_SUMS_FILE` and sets `UPD_TARNAME` and `UPD_TARSUM`. It picks
+- `_upd_pick_asset` reads the `SHA256SUMS` file `_upd_resolve` already downloads into `$UPD_STAGE` (named once, as a new
+  `UPD_SUMS_FILE`) and sets `UPD_TARNAME` and `UPD_TARSUM`. It picks
   `ccrc-<UPD_VERSION>-<plat>.tar.gz` when all of these hold:
   - the box is a private-Node box;
   - `_pn_platform` names a bundle platform;
@@ -760,7 +761,8 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
     - `shared/api.ts`: `ACCOUNT_DENY_RULES` and `childDenyRules` gain `setup` under both names;
     - `ccd/session-hook.sh`'s account arm;
     - `server/src/coord/approvalguard.ts`;
-    - `server/test/fixtures/account-deny/` (`must-refuse` lines);
+    - the refusal cases in `account-deny.test.ts`, `session-hook-account-deny.test.ts` and `approvalguard.test.ts` (no
+      `must-refuse` fixture file exists; the cases live in the tests);
     - `CLAUDE.md`'s account bullet names `setup`.
 - Create:
   - `server/test/ccrc-setup.test.ts`;
@@ -837,9 +839,11 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - **Interruption.** Ctrl-C after the project step leaves a record with the project. A re-run starts at the session.
   - **Projects root.** `_inst_dirs` creates it.
 - [ ] **Step 2: Red tests — the guards.**
-  - `must-refuse` lines for `ccrc setup` and `overlord setup` (with and without flags) in the account deny fixtures.
-  - The session hook's account arm refuses them.
-  - Mutation: drop the row and the fixture goes red.
+  - Refusal cases for `ccrc setup` and `overlord setup`, with and without flags, in:
+    - `account-deny.test.ts` (the deny rules);
+    - `session-hook-account-deny.test.ts` (the hook's account arm);
+    - `approvalguard.test.ts` (the classifier).
+  - Mutation: drop the row and those cases go red.
 - [ ] **Step 3: Implement**, run `ccrc-setup`, `account-deny`, `session-hook-account-deny`, `approvalguard*` and the install
   family. Commit.
 
@@ -859,7 +863,9 @@ On the large box (128 GiB installed, about 125 GiB reported, 16 cores), this kee
   - `server/src/continuity/continuityStore.ts` (one read, `anyStart(): boolean`);
   - `pwa/src/screens/FleetScreen.tsx` (draws the panel in place of the `.first-run` section while `everRan` is false);
   - `pwa/src/lib/routes.ts` and `pwa/src/app.tsx` (a `/setup` route drawing the panel, linked from the console's help);
-  - `ccd/ccrc-doctor-checks` (`_check_gh_auth`'s three FAIL branches become WARNs with remedy `overlord setup --github`);
+  - `ccd/ccrc-doctor-checks`: `_check_gh_auth`'s four FAIL branches become WARNs.
+    - `gh` missing, not signed in and no `repo` scope each take the remedy `overlord setup --github`.
+    - The `gh auth status` timeout says it could not measure, with the same remedy.
   - tests: `ccrc-doctor-core.test.ts`, `fleet-screen*.test.tsx` and `app.test.tsx`.
 
 **Interfaces.**

@@ -10,14 +10,15 @@ this note edits nothing else.
   - add `bundles-2` (the updater picks its own bundle; nothing builds on the box) to the bundles epic;
   - add `bootstrap-3` (the private Node, its shim and its fetcher) to the bootstrap epic;
   - narrow `bundles-1`'s title to the release side.
-- **Deviations defined** (from the programme's block D-9446 to D-9455):
+- **Deviations defined** (the first five numbers of the programme's block):
   - D-9446 `private-node-follows-the-pin`
   - D-9447 `large-box-slice-not-kept`
   - D-9448 `box-wide-keys-stay-file-only`
   - D-9449 `first-account-is-the-seeded-row`
   - D-9450 `macos-proof-not-a-clean-machine`
 
-  D-9451 to D-9455 stay unused.
+  The block's other five numbers stay unused. This note does not spell them, because any mention of a number raises the
+  ledger's floor.
 - **Open choices for the coordinator's yes:** five, listed in the plan's "Open choices" section. They are the large box's
   slice rule, the ticket split, the first account, `gh` without the `repo` scope, and where the proof runs.
 - **Go core collisions to name in pull request bodies:**
