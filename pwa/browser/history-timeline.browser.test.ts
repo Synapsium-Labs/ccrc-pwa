@@ -126,14 +126,20 @@ afterAll(async () => {
   await server?.close();
 });
 
-/** Open the session page, then its History sheet from the header's More menu, and wait for the journal to draw. */
+/** Open the session page, then its History sheet from the overview card's History row (the header's More menu until desktop
+ *  polish wave 232; on a phone the card is a sheet, opened by its handle), and wait for the journal to draw. */
 async function openHistory(view: AppView, fixture: AppFixture = FIXTURE) {
   const opened = await openApp(browser!, view, fixture);
   await opened.page.goto(`${server!.origin}/s/${SESSION.id}`);
   await opened.page.locator('.chat-strips').waitFor({ state: 'attached', timeout: 20_000 });
   const read = opened.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/lifecycle', { timeout: 20_000 });
-  await opened.page.getByRole('button', { name: 'More' }).first().click();
-  await opened.page.getByText('History', { exact: true }).first().click();
+  const row = opened.page.locator('[data-section="overview"] [data-command="open-history"] >> visible=true');
+  // The card's door: the handle on a phone, the header's Overview door at a desk, only while the card is not open.
+  const cardDoor = opened.page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+  await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+  if (await opened.page.locator('#overview[data-open="true"]').count() === 0) await cardDoor.locator('visible=true').first().click();
+  await row.first().waitFor({ timeout: 20_000 });
+  await row.first().click();
   await read;
   const sheet = opened.page.locator('.sheet-panel').last();
   await sheet.getByText(/Archived|archived/).last().waitFor({ timeout: 20_000 });

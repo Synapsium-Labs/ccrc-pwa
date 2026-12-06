@@ -473,3 +473,57 @@ describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 39
     }
   }, 60_000);
 });
+
+// Desktop polish wave 232 (spec §2.8): on a phone the Overview section's Browser tools row is a real switch, at the 44 px tap
+// floor both ways, named by its row; its closing rows (Move to another account, Archive) follow it, each at the floor, Archive in
+// the danger tone; nothing scrolls sideways; and the header draws no More door. A tap on the row's name reaches the switch
+// (its `<label>`): measured as the hit target of the name's centre being the label, which the browser forwards.
+describe.each(SKINS)('the Overview section\'s switch and closing rows on a phone in %s (wave 232)', (skin) => {
+  for (const theme of THEMES) {
+    it(`${theme} at 390: a named switch and the closing rows, each at the tap floor, no sideways scroll`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme, width: 390 });
+      try {
+        expect(await page.locator('.chat-head .keycap--more').count(), 'no More door').toBe(0);
+        await page.locator(HANDLE).tap();
+        await page.waitForSelector(`${SHEET} [data-section="overview"]`);
+        await page.waitForTimeout(500);
+        const m = await page.evaluate((sheet) => {
+          const section = document.querySelector<HTMLElement>(`${sheet} [data-section="overview"]`)!;
+          const box = (el: Element | null) => {
+            if (el === null) return null;
+            const r = el.getBoundingClientRect();
+            return { w: r.width, h: r.height, right: r.right };
+          };
+          const sw = section.querySelector<HTMLElement>('[role="switch"]');
+          const label = sw === null ? null : section.querySelector<HTMLLabelElement>(`label[for="${sw.id}"]`);
+          const lr = label?.getBoundingClientRect();
+          const hit = lr === undefined ? null : document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
+          return {
+            sw: box(sw), name: sw?.getAttribute('aria-label') ?? null, checked: sw?.getAttribute('aria-checked') ?? null,
+            labelHit: label !== null && hit !== null && label.contains(hit),
+            rows: ['session-swap', 'session-archive'].map((c) => ({ c, b: box(section.querySelector(`[data-command="${c}"]`)) })),
+            danger: section.querySelector('[data-command="session-archive"]')?.classList.contains('insp-link--danger') ?? false,
+            sectionRight: section.getBoundingClientRect().right,
+            side: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }, SHEET);
+        expect(m.sw, 'the switch is drawn').not.toBeNull();
+        expect(m.name).toBe('Browser tools');
+        expect(['true', 'false']).toContain(m.checked);
+        expect(m.sw!.h, 'the switch at the tap floor, tall').toBeGreaterThanOrEqual(44 - 0.5);
+        expect(m.sw!.w, 'the switch at the tap floor, wide').toBeGreaterThanOrEqual(44 - 0.5);
+        expect(m.sw!.right, 'inside the section').toBeLessThanOrEqual(m.sectionRight + 0.5);
+        expect(m.labelHit, 'the row\'s name takes its own tap').toBe(true);
+        for (const { c, b } of m.rows) {
+          expect(b, `${c} is drawn`).not.toBeNull();
+          expect(b!.h, `${c} at the tap floor`).toBeGreaterThanOrEqual(44 - 0.5);
+        }
+        expect(m.danger, 'Archive in the danger tone').toBe(true);
+        expect(m.side, 'no sideways page scroll').toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});

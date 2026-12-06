@@ -81,11 +81,12 @@ const fakeSocket = (): WebSocket =>
 const fleetSession = (patch: Partial<FleetSession> = {}): FleetSession =>
   baseSession({
     id: ID, project: 'ProjectC', workdir: '/root/projects/ProjectC',
-    // Non-null model/effort — the card's model/effort chips only render at
-    // all once one of model/branch/effort/ultracode is truthy (`SessionHeader`'s
-    // `hasMeta`), and the `queued` badge for a field rides that field's own
-    // chip. `Sonnet 5`/`medium`, deliberately neither of the values these
-    // tests pick, so a tap is a real change to read back.
+    // Non-null model/effort — the card's model and effort chips are drawn for
+    // any fleet row (wave 231 fix round, F3; the meta rule, `hasMeta`, gates
+    // only the branch chip), with an unread word when nothing is read, and the
+    // `queued` badge for a field rides that field's own chip. `Sonnet 5`/`medium`,
+    // deliberately neither of the values these tests pick, so a tap is a real
+    // change to read back.
     model: 'Sonnet 5', effort: 'medium',
     ...patch,
   });
@@ -121,10 +122,12 @@ const renderScreen = (patch: Partial<FleetSession> = {}): { store: SessionStore;
  *  opened by the foot handle the first time a case reads it (open, the sheet hides the rest of the page from the picker
  *  doors, so the cases open it only to read). */
 const sessionSection = (): HTMLElement => {
-  if (screen.queryByRole('dialog', { name: 'Overview' }) === null) {
-    fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
-  }
-  return screen.getByRole('dialog', { name: 'Overview' }).querySelector<HTMLElement>('section[data-section="session"]')!;
+  // Read through the DOM, not the accessibility tree: since wave 232 a picker opens from the card's own chip, over the
+  // card's sheet, which hides that sheet from the tree while the picker is up.
+  const inSheet = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"] section[data-section="session"]');
+  if (inSheet() === null) fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+  expect(screen.getByRole('dialog', { name: 'Overview', hidden: true })).toBeInTheDocument();
+  return inSheet()!;
 };
 /** The asks the Session chips' pending marks show: "queued" for a local write before any routing record, and since wave 231
  *  (the Routing section gone) the routing line's own words for a field asked and not read back ("asked effort high"). A
@@ -141,21 +144,18 @@ const updateLive = (fleet: FleetStore, patch: Partial<FleetSession>): void => {
   act(() => { fleet.setState({ sessions: [fleetSession(patch)] }); });
 };
 
-/** A case that read the card and then taps a picker door shuts the sheet first: open, it hides the header's More door. */
-const closeCard = (): void => {
-  if (screen.queryByRole('dialog', { name: 'Overview' }) !== null) fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-};
+/** The pickers open from the card's Session section's model and effort chips (since desktop polish wave 231; the header's
+ *  ⋯ menu that also opened them is gone since wave 232). The chip is a command door, so the picker opens over the card's
+ *  sheet, as a tap on the chip does in the app. */
+const chip = (command: 'session-model' | 'session-effort'): HTMLElement =>
+  sessionSection().querySelector<HTMLElement>(`[data-command="${command}"]`)!;
 
 const openEffortSheet = (): void => {
-  closeCard();
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(screen.getByRole('button', { name: /Change effort/ }));
+  fireEvent.click(chip('session-effort'));
 };
 
 const openModelSheet = (): void => {
-  closeCard();
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(screen.getByRole('button', { name: /Change model/ }));
+  fireEvent.click(chip('session-model'));
 };
 
 describe('session pickers write the routing record', () => {
@@ -339,6 +339,20 @@ describe('the routing record on the wire drives the pickers directly (routing sl
     const high = screen.getByRole('button', { name: /^High/ });
     expect(high.className).toContain('opt--selected');
     expect(high.textContent).toContain('inert on this lane');
+  });
+
+  // Wave 232, carry F5 of the card trim review (the coordinator's ruling), through the screen: with no effort read and the
+  // lane setting it, the effort door says the lane's word, as the Routing section's effort door did, and says it once (no
+  // mark repeating it). RED FIRST: the door read "Effort: set effort, set by the lane, change".
+  it('an unread effort the lane sets: the effort door says "set by the lane", once', () => {
+    renderScreen({
+      effort: null,
+      route: { fields: { effort: 'high' }, degraded: null, inert: ['effort'], unreadable: [] },
+    });
+    expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual([]);
+    const door = screen.getByRole('button', { name: 'Effort: set by the lane, change' });
+    expect(door.closest('[data-section="session"]')).not.toBeNull();
   });
 
   // Wave 231 review fix round (A2): the routing record's unreadable field, through the screen, says "routing could not be
@@ -862,6 +876,11 @@ describe("a managed Codex lane's pickers follow its roster kind (re-plan R1, D-8
     const readLanded = async (): Promise<void> => {
       openModelSheet();
       await screen.findByRole('button', { name: /Gamma 6\.1/ });
+      // The picker opened from the card's chip and took the card's sheet's place (wave 232); shut it, so the marks are
+      // read in the card again.
+      const open = screen.getAllByTestId('sheet-overlay').length;
+      fireEvent.click(screen.getAllByTestId('sheet-overlay').at(-1)!);
+      await waitFor(() => expect(screen.queryAllByTestId('sheet-overlay').length).toBeLessThan(open));
     };
 
     it('a class asked on a managed Codex lane shows queued while the pane runs another class', async () => {

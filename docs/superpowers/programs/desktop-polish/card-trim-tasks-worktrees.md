@@ -24,8 +24,10 @@ stored `routing` and `lane` fold to nothing).
 Measured on the tree: every word the Routing section drew has a home on the Session chips. The first build said "nothing is
 lost", and the review found it was not so (review 4878, F3): the model and effort chips were drawn only while a live pane had
 read something, so a dead session's card, and one whose pane had read nothing, lost both doors, their unread words and their
-marks, and a mark with no model was a bare word, not a door. Since the fix round the card draws both doors whenever the
-session has a fleet row, as Routing drew its line for any row.
+marks; a mark with no model was a bare word, not a door; and a live pane that had read an effort or a branch but no model,
+with no mark, drew no model chip at all. Since the fix round the card draws both doors whenever the session has a fleet row,
+as Routing drew its line for any row. (The third case's sentence and its case came in the next wave, browser switch and
+more, from the second review's F7.)
 
 | Routing drew | Now |
 |---|---|

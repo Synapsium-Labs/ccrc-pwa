@@ -96,7 +96,7 @@ async function openSession(view: AppView, id: string) {
   await opened.page.goto(`${server!.origin}/s/${id}`);
   // The status (from the fleet frame) and the doors: since wave D the header's one line, and the chips are the card's.
   await opened.page.waitForSelector('.chat-head .status-line', { timeout: 20_000 });
-  await opened.page.waitForSelector('.chat-head .keycap--more', { timeout: 20_000 });
+  await opened.page.waitForSelector('.chat-head .keycap--term', { timeout: 20_000 });
   await opened.page.waitForTimeout(500); // the first paint's transitions and the fleet frame settle
   return opened;
 }
@@ -164,7 +164,7 @@ describe('no chip text is ellipsized, in the header or in the overview card; the
 
 describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   for (const view of views([900, 1280, 1920])) {
-    it(`Terminal and More show their words, and there is no PR door (${named(view)})`, async () => {
+    it(`Terminal shows its word, and there is no More door and no PR door (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view, WS.id);
       try {
         const m = await page.evaluate(() => {
@@ -172,17 +172,20 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
             const w = document.querySelector<HTMLElement>(`.chat-head ${sel} .keycap-word`);
             return { text: w?.innerText ?? '', width: Math.round(w?.getBoundingClientRect().width ?? 0) };
           };
-          const labels = ['.keycap--term', '.keycap--more'].map((s) => document.querySelector(`.chat-head ${s}`)?.getAttribute('aria-label'));
-          return { term: word('.keycap--term'), more: word('.keycap--more'), pr: document.querySelectorAll('.chat-head .keycap--pr').length, labels };
+          return {
+            term: word('.keycap--term'), label: document.querySelector('.chat-head .keycap--term')?.getAttribute('aria-label'),
+            more: document.querySelectorAll('.chat-head .keycap--more, .chat-head [aria-label="More"]').length,
+            pr: document.querySelectorAll('.chat-head .keycap--pr').length,
+          };
         });
         expect(m.term.text, 'Terminal').toBe('Terminal');
-        expect(m.more.text, 'More').toBe('More');
-        // The header's PR door is gone (desktop polish wave 229); the card's PR section shows the PR.
+        expect(m.term.width).toBeGreaterThan(0);
+        // The header's ⋯ menu is gone at every width (desktop polish wave 232): each of its acts has a home on the page.
+        expect(m.more, 'no More door in the header').toBe(0);
+        // The header's PR door is gone (desktop polish wave 229); the command palette opens the PR sheet (wave 232).
         expect(m.pr, 'no PR door in the header').toBe(0);
-        for (const w of [m.term, m.more]) expect(w.width).toBeGreaterThan(0);
-        // The accessible names stay what they were.
-        expect(m.labels[0]).toBe('Terminal');
-        expect(m.labels[1]).toBe('More');
+        // The accessible name stays what it was.
+        expect(m.label).toBe('Terminal');
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -191,18 +194,24 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   }
 
   for (const view of views([360, 390, 899])) {
-    it(`below 900 the doors are glyphs, each at least 44 px (${named(view)})`, async () => {
+    it(`below 900 the doors are glyphs, each at least 44 px, each keeping its accessible name (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view, WS.id);
       try {
         const m = await page.evaluate(() => {
-          const caps = ['.keycap--term', '.keycap--more'].map((s) => document.querySelector<HTMLElement>(`.chat-head ${s}`)!);
+          const caps = [...document.querySelectorAll<HTMLElement>('.chat-head .keycap')].filter((c) => c.getClientRects().length > 0);
           return {
             shown: [...document.querySelectorAll<HTMLElement>('.chat-head .keycap-word')].filter((w) => w.getClientRects().length > 0).length,
             sizes: caps.map((c) => [Math.round(c.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().height)]),
-            titles: caps.map((c) => c.getAttribute('title')),
+            // The Terminal door's hover words, as the More door's were checked beside it before wave 232.
+            titles: caps.filter((c) => c.classList.contains('keycap--term')).map((c) => c.getAttribute('title')),
+            names: caps.map((c) => c.getAttribute('aria-label')),
           };
         });
         expect(m.shown, 'no door word is drawn').toBe(0);
+        // The ⋯ door is gone (desktop polish wave 232): every glyph door left keeps its accessible name, Terminal among them.
+        expect(m.names, 'Terminal is drawn').toContain('Terminal');
+        expect(m.names, 'no More door').not.toContain('More');
+        for (const n of m.names) expect(n, 'each glyph door is named').toBeTruthy();
         for (const [w, h] of m.sizes) {
           expect(w).toBeGreaterThanOrEqual(44);
           expect(h).toBeGreaterThanOrEqual(44);
@@ -218,11 +227,12 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
 
 // CARRY G4 (desktop polish wave 231, the header wave's review): the title's button is one line of `--fs-base` at
 // `--lh-tight`, about 18.75 px tall. On a coarse pointer its hit area grows, not the drawn header: equal padding and negative
-// margin on the heading (the box that clips the title) and on the button, up by the 4 px row gap to the doors row (Instrument
-// below 900 px; Refined has more room above) and down into the header's 12 px bottom padding. Measured at 390 in both skins
-// and palettes against the same page with those four declarations taken away: the closed header is no taller, the title's
-// box is about 16 px taller and a tap just under its drawn line lands on it, and every door above still takes its own tap.
-// RED FIRST: without the rule the box is the drawn line's height.
+// margin on the button alone (review fix round 2 moved them off the heading, which clips only sideways there), up by the 4 px
+// row gap to the doors row (Instrument below 900 px; Refined has more room above) and down into the header's bottom padding.
+// Measured at 390 in both skins and palettes against the same page with the button's two declarations taken away: the closed
+// header is no taller, the title's box is about 16 px taller and a tap just under its drawn line lands on it, where no status
+// wrapped under the title covers that point (wave 232: the status takes its own taps, the case after this one), and every
+// door above still takes its own tap. RED FIRST: without the rule the box is the drawn line's height.
 describe("the title's hit area on a phone grows, not the header (carry G4)", () => {
   for (const view of views([390])) {
     it(`taller than the drawn title, the closed header no taller, the doors still reachable (${named(view)})`, async () => {
@@ -231,7 +241,7 @@ describe("the title's hit area on a phone grows, not the header (carry G4)", () 
         const m = await page.evaluate(() => {
           const head = document.querySelector<HTMLElement>('.chat-head')!;
           const title = head.querySelector<HTMLElement>('.chat-title-text')!;
-          const doors = [...head.querySelectorAll<HTMLElement>('.chat-back, .keycap--term, .keycap--more, [data-command="toggle-overview"]')]
+          const doors = [...head.querySelectorAll<HTMLElement>('.chat-back, .keycap--term, [data-command="toggle-overview"]')]
             .filter((d) => d.getClientRects().length > 0);
           const reach = doors.map((d) => {
             const r = d.getBoundingClientRect();
@@ -239,15 +249,26 @@ describe("the title's hit area on a phone grows, not the header (carry G4)", () 
             return { door: d.className, mid: hit(r.top + r.height / 2), bottom: hit(r.bottom - 1) };
           });
           const tr = title.getBoundingClientRect();
-          const under = document.elementFromPoint(tr.left + 4, tr.bottom - 2);
+          // Just under the drawn line (the heading's own box, which clips only sideways), at a point no status covers: a status
+          // wrapped under the title takes its own taps (review 4935 F1, the case below), so the title's reach is measured in
+          // the row gap above it, or beside it.
+          const y = head.querySelector<HTMLElement>('.chat-title')!.getBoundingClientRect().bottom + 2;
+          const sr = head.querySelector<HTMLElement>('.chat-status')?.getBoundingClientRect() ?? null;
+          const covered = (x: number): boolean => sr !== null && x >= sr.left - 1 && x <= sr.right + 1 && y >= sr.top - 1 && y <= sr.bottom + 1;
+          const xs = [tr.left + 4, tr.left + tr.width / 2, tr.right - 4].filter((x) => !covered(x));
+          const under = xs.length === 0 ? null : document.elementFromPoint(xs[0]!, y);
           const now = { head: head.getBoundingClientRect().height, hit: tr.height };
           const off = document.createElement('style');
-          off.textContent = '.chat-title, .chat-title > .chat-title-text { padding-block: 0 !important; margin-block: 0 !important; }';
+          off.textContent = '.chat-title > .chat-title-text { padding-block: 0 !important; margin-block: 0 !important; }';
           document.head.append(off);
           const drawn = { head: head.getBoundingClientRect().height, hit: title.getBoundingClientRect().height };
           off.remove();
-          return { coarse: matchMedia('(pointer: coarse)').matches, now, drawn, reach, underTitle: under !== null && title.contains(under) };
+          return {
+            coarse: matchMedia('(pointer: coarse)').matches, now, drawn, reach, uncovered: xs.length,
+            underTitle: under !== null && title.contains(under),
+          };
         });
+        expect(m.uncovered, 'CONTROL: some point just under the drawn line is no status\'s').toBeGreaterThan(0);
         expect(m.coarse, 'a phone has a coarse pointer').toBe(true);
         expect(m.drawn.hit, 'the drawn title is one short line').toBeLessThan(20);
         expect(Math.abs(m.now.head - m.drawn.head), 'the closed header is no taller').toBeLessThan(0.5);
@@ -255,6 +276,59 @@ describe("the title's hit area on a phone grows, not the header (carry G4)", () 
         expect(m.underTitle, 'a tap just under the drawn line lands on the title').toBe(true);
         expect(m.reach.length, 'the doors row is measured').toBeGreaterThan(0);
         for (const r of m.reach) expect([r.door, r.mid, r.bottom]).toEqual([r.door, true, true]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+// CARRY F1 AND F2 OF REVIEW 4935 (desktop polish wave 232): where the title's row is too narrow for the title and the status,
+// the status wraps under the title (`.chat-title-wrap`), inside the reach of the title's grown hit area (the case above). The
+// status is not a control, but it is what is drawn there, so it takes its own taps: on a coarse pointer it paints above the
+// title's button (chat.css). Measured on a phone in both skins and palettes: the title's text is replaced in place by longer
+// names until the status sits on a row of its own, then every row of the status's top 8 px (the button's reach below the
+// drawn line is 12 px, the row gap 4) is hit-tested where the status and the title button overlap. RED FIRST: without
+// the rule, some of those taps land on the title button in both skins, at both widths and in both palettes.
+describe('a status wrapped under the title takes its own taps on a phone (review 4935 F1, F2)', () => {
+  for (const view of views([360, 390])) {
+    it(`the status's top rows reach the status, not the title (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view, WS_DESK.id);
+      try {
+        const m = await page.evaluate(() => {
+          const head = document.querySelector<HTMLElement>('.chat-head')!;
+          const title = head.querySelector<HTMLElement>('.chat-title')!;
+          const nameEl = title.querySelector<HTMLElement>('.chat-title-text')!;
+          const status = head.querySelector<HTMLElement>('.chat-status');
+          // The name's first text node, wherever it sits (a renamed session's title is a typed label, a span inside the button).
+          const nameNode = document.createTreeWalker(nameEl, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
+          if (status === null || nameNode === null) return { wrapped: false, len: -1, overlap: false, misses: [] as string[], probed: 0 };
+          const WORDS = 'garden stone silver harbor morning cedars quiet river nimble copper lantern meadow willow granite amber falcon ';
+          let len = 0;
+          const below = (): boolean => status.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 0.5;
+          while (!below() && len < 130) { len += 1; nameNode.data = WORDS.repeat(2).slice(0, len).trimEnd() || 'a'; }
+          if (!below()) return { wrapped: false, len, overlap: false, misses: [] as string[], probed: 0 };
+          const sr = status.getBoundingClientRect();
+          const tr = nameEl.getBoundingClientRect();
+          // Instrument's crumb can sit to the left of the title button. Probe where both boxes actually reach.
+          const left = Math.max(sr.left, tr.left);
+          const right = Math.min(sr.right, tr.right);
+          const overlap = right > left + 1 && tr.bottom > sr.top + 1;
+          const x = left + Math.min(4, (right - left) / 2);
+          const misses: string[] = [];
+          let probed = 0;
+          for (let dy = 0.5; dy < Math.min(8, sr.height); dy += 1) {
+            const at = document.elementFromPoint(x, sr.top + dy);
+            probed += 1;
+            if (at === null || !status.contains(at)) misses.push(`${dy}px: ${at === null ? 'nothing' : `${at.tagName}.${at.className}`}`);
+          }
+          return { wrapped: true, len, overlap, misses, probed };
+        });
+        expect(m.wrapped, `the status wraps under a name of ${m.len} characters`).toBe(true);
+        expect(m.overlap, 'CONTROL: the sampled status overlaps the title button').toBe(true);
+        expect(m.probed, 'the status\'s top rows are probed').toBeGreaterThanOrEqual(7);
+        expect(m.misses, 'every probed row of the status is the status\'s').toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

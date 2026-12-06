@@ -1,6 +1,6 @@
 /* The inspector's shared sections (W2 Task S8, D-5474). Structure only: layout, spacing and type on tokens. No rule
-   here declares a colour: the headings, the notes and the rows take the ink of the column they sit in, the chips and
-   the PR cap keep `chat.css`'s rules and the meter its own, so nothing here is a new contrast identity. */
+   here declares a colour: the headings, the notes and the rows take the ink of the column they sit in, the chips
+   keep `chat.css`'s rules and the meter its own, so nothing here is a new contrast identity. */
 .insp-section {
   display: grid;
   gap: var(--sp-2);
@@ -57,9 +57,4 @@
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
-}
-/* The PR section's Check or Retry (a PR with no number, desktop polish wave 229): a word shorter than a thumb, so the door
-   keeps the 44 px floor across as well as down. */
-.insp-pr .insp-link {
-  min-width: var(--tap-min);
 }

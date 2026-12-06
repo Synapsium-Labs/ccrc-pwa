@@ -329,14 +329,20 @@
   color: var(--ink-primary);
 }
 .overview .sess-worktree .sess-worktree-name:focus-visible { outline-offset: -2px; }
-/* The warnings a touch screen cannot hover for, small, after the name: `inferred`, and until when the worktree is kept. */
+/* The warnings a touch screen cannot hover for, small, after the name: `inferred`, and until when the worktree is kept. A long
+   one ("kept, until a date that could not be read") shrinks and wraps inside the row under heavy text zoom in a narrow sheet,
+   never past it sideways (review 4902 F10, wave 232). */
 .overview .sess-worktree .sess-worktree-mark {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-2xs);
   color: var(--ink-secondary);
 }
-/* The opened details: their own line below the row, one word group a line, wrapped where a path must break. */
+/* The opened details: their own line below the row, one word group a line, wrapped where a path must break. They follow
+   the name in the markup, so they are read straight after it (review 4902 F4, wave 232), and `order` draws them last. */
 .overview .sess-worktree .sess-worktree-details:not([hidden]) {
+  order: 1;
   display: grid;
   flex: 1 0 100%;
   min-width: 0;
@@ -418,16 +424,69 @@
 .overview .helpers-strip .helper-open {
   border-radius: var(--r-md);
 }
+/* ARCHIVE'S DANGER TONE (desktop polish wave 232, spec §2.8): the ⋯ menu's danger ink, on the row and under the pointer and
+   the keyboard's highlight, each declared beside its ground (the page's at a desk, the sheet's on a phone). */
+.overview .insp-doors .insp-link--danger {
+  color: var(--status-dead-text);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-doors .insp-link--danger {
+  color: var(--status-dead-text);
+  background: var(--bg-sheet);
+}
+.overview .insp-doors .insp-link--danger:focus-visible {
+  color: var(--status-dead-text);
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .overview .insp-doors .insp-link--danger:not(:disabled):hover {
+    color: var(--status-dead-text);
+    background: var(--bg-hover);
+  }
+}
+/* THE BROWSER TOOLS SWITCH (desktop polish wave 232, spec §2.8): one row, the height of a door row, its icon and name, then
+   its state's word and the switch (`.acct-switch`, 44 px by hit area at every width) at the row's end; the name is the
+   switch's `<label>`, so a tap on it reaches the switch. The note under it is small and wraps. Inks beside their grounds. */
+.overview .insp-switch-row {
+  display: grid;
+  min-width: 0;
+}
+.overview .insp-switch-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+.overview .insp-switch-line .insp-row-label {
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+.overview .insp-switch-word,
+.overview .insp-switch-note {
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-switch-word,
+.overview--sheet .insp-switch-note {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.overview .insp-switch-word {
+  flex: none;
+  font-size: var(--fs-meta);
+}
+.overview .insp-switch-note {
+  min-width: 0;
+  padding-bottom: var(--sp-1);
+  font-size: var(--fs-2xs);
+  overflow-wrap: anywhere;
+}
 .overview .insp-row-label {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.overview .insp-pr {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
 }
 
 /* A list row is one line, cut with an ellipsis; its full text is in the row's `title` (hover) and in the DOM (a screen
