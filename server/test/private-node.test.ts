@@ -702,6 +702,20 @@ describe('_pn_prune', () => {
     ]);
     expect(readdirSync(b.store).sort()).toEqual(['22.1.1', '22.2.2']);
   });
+  it('prints each line after the pruner\'s lead, and names a Node it could not remove (rc 1)', () => {
+    const b = box();
+    chmodSync(b.store, 0o555);   // the store's entries cannot be removed
+    try {
+      const r = run(`_pn_prune "${b.vroot}" "update: versions:"`, { HOME: b.home });
+      expect(r.status).toBe(1);
+      expect(r.stdout.split('\n').filter(Boolean).sort()).toEqual([
+        'update: versions: private Node 22.3.3 could not be removed from $HOME/.ccrc/node; the next prune tries again',
+        'update: versions: private Node 22.4.4 could not be removed from $HOME/.ccrc/node; the next prune tries again',
+      ]);
+    } finally { chmodSync(b.store, 0o755); }
+    const r2 = run(`_pn_prune "${b.vroot}" "update: versions:"`, { HOME: b.home });
+    expect(r2.stdout).toContain('update: versions: private Node 22.3.3 removed: no kept tree names it');
+  });
   it('keeps the version ~/ccrc/.node names even though no versions-root tree names it', () => {
     const b = box();
     run(`_pn_prune "${b.vroot}"`, { HOME: b.home });

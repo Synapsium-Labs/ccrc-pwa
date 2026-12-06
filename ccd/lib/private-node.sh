@@ -267,11 +267,12 @@ _pn_inst_tree() {
   _pn_use "$INST_PN_TARGET"
 }
 
-# _pn_prune <versions-root>: remove each `$HOME/.ccrc/node/<ver>` that no tree under <versions-root> names in its
-# `.node`, and never the current tree's (`~/ccrc/.node`). It runs after a pruner removed the trees it removes, so what
-# remains is what is kept. Prints one line per Node removed; rc 1 when one could not be removed.
+# _pn_prune <versions-root> [<lead>]: remove each `$HOME/.ccrc/node/<ver>` that no tree under <versions-root> names in
+# its `.node`, and never the current tree's (`~/ccrc/.node`). It runs after a pruner removed the trees it removes, so
+# what remains is what is kept. Prints one line per Node removed or not removable, each after <lead> when one is given
+# (the pruner's own `<verb>: versions:`); rc 1 when one could not be removed.
 _pn_prune() {
-  local vroot="${1:-}" d v t keep rc=0
+  local vroot="${1:-}" lead="${2:+$2 }" d v t keep rc=0
   [ -d "$HOME/.ccrc/node" ] || return 0
   for d in "$HOME/.ccrc/node"/*; do
     [ -d "$d" ] && [ ! -L "$d" ] || continue
@@ -284,7 +285,8 @@ _pn_prune() {
       [ "$(_pn_tree_node "$t" 2>/dev/null)" = "$v" ] && keep=1
     done
     [ "$keep" = 1 ] && continue
-    if rm -rf -- "$d"; then echo "private Node $v removed: no kept tree names it"; else rc=1; fi
+    if rm -rf -- "$d"; then echo "${lead}private Node $v removed: no kept tree names it"
+    else echo "${lead}private Node $v could not be removed from \$HOME/.ccrc/node; the next prune tries again"; rc=1; fi
   done
   return "$rc"
 }
