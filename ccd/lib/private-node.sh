@@ -105,6 +105,11 @@ _pn_fetch() {
     || { echo "private node: refused: the pin names no digest for $nplat" >&2; return 1; }
   [ -n "$root" ] || { echo "private node: refused: no install root" >&2; return 1; }
   if [ -x "$root/$v/bin/node" ]; then printf '%s\n' "$v"; return 0; fi
+  # Something else at <root>/<ver> (no runnable bin/node): a rename would move the new Node INSIDE it, so refuse by name.
+  if [ -e "$root/$v" ] || [ -L "$root/$v" ]; then
+    echo "private node: refused: $root/$v exists but holds no runnable bin/node; move it aside and run again" >&2
+    return 1
+  fi
   mkdir -p "$root" || { echo "private node: refused: cannot make $root" >&2; return 1; }
   for stale in "$root/$v".partial.*; do
     [ -e "$stale" ] && rm -rf "$stale"

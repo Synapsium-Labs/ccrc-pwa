@@ -96,6 +96,16 @@ describe('_pn_fetch', () => {
     expect(r.stdout.trim()).toBe(VER);
   });
 
+  it('refuses by name when <root>/<ver> stands without a runnable node, and leaves it as it was', () => {
+    const f = fixture();
+    mkdirSync(path.join(f.root, VER, 'lib'), { recursive: true });
+    const r = run(`_pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^private node: refused: .* exists but holds no runnable bin\/node/);
+    expect(readdirSync(path.join(f.root, VER))).toEqual(['lib']);
+    expect(leftovers(f.root).filter((e) => e.includes('.partial.'))).toEqual([]);
+  });
+
   it('refuses by name when the download fails, and places nothing', () => {
     const f = fixture();
     const r = run(`_pn_fetch "${f.pin}" "${f.root}"`, { ...f.env, CCRC_NODE_DIST_URL: `file://${f.dist}-gone` });
