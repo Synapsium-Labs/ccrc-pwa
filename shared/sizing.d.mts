@@ -6,7 +6,8 @@ export const PANE_BUILT_INS: Readonly<{ CCRC_PANE_SCOPE_MEMORY_HIGH: '8G'; CCRC_
   CCRC_PANE_SCOPE_SWAP_MAX: '2G' }>;
 export type SizedKey = (typeof SIZED_KEYS)[number];
 export interface SizingMachine { memTotalBytes: number; cores: number; swapTotalBytes: number; os: 'linux' | 'darwin' }
-/** value is a systemd size ("14G", "512M", "0") or a count ("2"); null = not applicable on this OS. term says why. */
+/** value is a systemd size ("14G", "512M", "0") or a count ("2"); null = not written, so the built-in default stays
+ *  (not applicable on this OS, or the formula gives less than the floor). term says why. */
 export interface SizedValue { value: string | null; term: string }
 export type Sizing =
   | { kind: 'measured'; machine: SizingMachine; values: Record<SizedKey, SizedValue> }
