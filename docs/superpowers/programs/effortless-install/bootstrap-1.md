@@ -141,3 +141,13 @@ the five departures. What changed, each measured red against a mutant where it a
   starting from 0 instead reds them), the 3 GiB boundary (`-le` reds it), and the `id -un` fallback (dropping it reds
   it), with its no-`id` case.
 - **A5** rides wave 8's brief (above).
+
+## Fix round 2 (CodeQL's incomplete-escaping alert)
+
+CodeQL raised a high alert, "Incomplete string escaping or encoding", on the `-h` case in `install-bootstrap.test.ts`: it
+escaped only the brackets of each flag before building a pattern from it. The case now finds each flag's line by
+plain-text comparison, which needs no escaping. The only other instance of the pattern in the files this branch changes,
+the node floor case in `install-sh.test.ts` (it escaped only the floor's dots), matches its whole line the same way. Both
+split on the line ends a multiline `^` uses, so the same inputs pass and fail as before: 115 crafted outputs give the
+same verdict under the old and new checks. A usage text with no description after `--release [tag]` reds the `-h` case,
+and a changed floor sentence reds the floor case, before and after the change.
