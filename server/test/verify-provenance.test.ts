@@ -592,6 +592,86 @@ describe('verify-provenance.mjs: the gh backend under a recording stub', () => {
     expect(r.stderr).toMatch(/but the blob's is [0-9a-f]{64} - not the bytes the workflow built/);
   });
 
+  // The install bundles (effortless-install W4): one attestation statement
+  // names the three platform bundles and install.sh, so `--subject` picks the
+  // one name the blob must be. The gh stub prints the statement as gh
+  // verified it, which is how a multi-subject statement reaches the verifier
+  // without a real signed one.
+  describe('--subject names which subject of a multi-subject statement the blob is', () => {
+    const TAG = mainMeta.tag;
+    const BUNDLES = ['darwin-arm64', 'linux-amd64', 'linux-arm64'].map((p) => `ccrc-${TAG}-${p}.tar.gz`);
+    const multi = (home: string, blobAs: string): void => writeVerified(home, [
+      ...BUNDLES.map((name, i) => ({ name, sha256: name === blobAs ? BLOB_SHA256 : String(i + 1).repeat(64) })),
+      { name: 'install.sh', sha256: blobAs === 'install.sh' ? BLOB_SHA256 : '9'.repeat(64) },
+    ]);
+    const call = (home: string, bin: string, extra: string[]): Result =>
+      verify(['--backend', 'gh', '--bundle', join(FIX, 'release-main.sigstore.json'), '--blob', blobFile(home), '--tag', TAG, '--owner', OWNER, '--repo', REPO_NAME, ...extra], { HOME: home }, bin);
+
+    it('a bundle name passes against the four-subject statement when its digest is the blob\'s', () => {
+      const home = mkTmp('ccrc-verify-subj1-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, ['--subject', BUNDLES[1]!]);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout).toContain(`verified ${BUNDLES[1]} sha256:${BLOB_SHA256} as `);
+    });
+
+    it('install.sh passes the same way', () => {
+      const home = mkTmp('ccrc-verify-subj2-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, 'install.sh');
+      const r = call(home, bin, ['--subject', 'install.sh']);
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout).toContain(`verified install.sh sha256:${BLOB_SHA256} as `);
+    });
+
+    it('the digest is bound to the named subject, not to any subject in the statement', () => {
+      const home = mkTmp('ccrc-verify-subj3-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[0]!); // the blob's digest belongs to the darwin bundle
+      const r = call(home, bin, ['--subject', BUNDLES[2]!]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/but the blob's is [0-9a-f]{64} - not the bytes the workflow built/);
+    });
+
+    it.each([
+      ['a bundle name under another tag', 'ccrc-v9.9.9-linux-amd64.tar.gz'],
+      ['an unknown platform suffix', `ccrc-${TAG}-linux-riscv64.tar.gz`],
+      ['a bundle\'s attestation file name', `ccrc-${TAG}-linux-amd64.tar.gz.sigstore.json`],
+      ['a path', '../install.sh'],
+      ['another file', 'SHA256SUMS'],
+      ['an empty name', ''],
+    ])('%s is a usage refusal — nothing is verified', (_n, subject) => {
+      const home = mkTmp('ccrc-verify-subj4-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, ['--subject', subject]);
+      expect(r.code).toBe(2);
+      expect(existsSync(join(home, 'gh-argv')), 'gh was never asked').toBe(false);
+    });
+
+    it('--subject needs a value', () => {
+      expect(verify([...mainArgs(), '--subject']).code).toBe(2);
+    });
+
+    it('without --subject the subject is still ccrc-<tag>.tar.gz: a statement naming only the bundles refuses', () => {
+      const home = mkTmp('ccrc-verify-subj5-');
+      const bin = plantGh(home, ids(TAG));
+      multi(home, BUNDLES[1]!);
+      const r = call(home, bin, []);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(new RegExp(`not ccrc-${TAG.replace(/\./g, '\\.')}\\.tar\\.gz`));
+    });
+
+    it('the platform-free tarball is still an accepted --subject, and the sigstore backend takes the flag too', () => {
+      const r = verify([...mainArgs(), '--subject', `ccrc-${TAG}.tar.gz`]);
+      expect(r.code, r.stderr).toBe(0);
+      const other = verify([...mainArgs(), '--subject', BUNDLES[0]!]);
+      expect(other.code).toBe(1);
+      expect(other.stderr).toContain(`not ${BUNDLES[0]}`);
+    });
+  });
+
   it('unparseable --format json output is refused (D-3133)', () => {
     const home = mkTmp('ccrc-verify-gh7-');
     const bin = join(home, 'bin'); mkdirSync(bin, { recursive: true });

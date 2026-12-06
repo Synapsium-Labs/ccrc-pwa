@@ -56,7 +56,10 @@
 #              attest step's bundle ($CCRC_BUNDLE_PATH) to the name every `ccrc
 #              update` fetches, refuse without it, write the notes
 #              (release-notes.mjs, D-5548), push the tag, `gh release create`
-#              naming ALL THREE artifacts `--prerelease --notes-file`, delete the
+#              naming EVERY asset (the tarball, SHA256SUMS, and the three
+#              install bundles and install.sh with their attestations: the
+#              second statement, $CCRC_ASSETS_BUNDLE_PATH, is copied to each
+#              `<asset>.sigstore.json`) `--prerelease --notes-file`, delete the
 #              tag again if the publish never completes. A skip, or an
 #              already-tagged HEAD, exits 0 having done nothing; an undecided
 #              build is refused.
@@ -79,7 +82,7 @@ set -euo pipefail
 HERE="${BASH_SOURCE[0]}"; [[ "$HERE" == */* ]] || HERE="./$HERE"
 ROOT="$(cd "${HERE%/*}/.." && pwd)"
 
-usage() { echo "usage: bash deploy/release-main.sh prepare|compare|publish [--out <dir>] | receive --in <dir> --tag <tag> --digest <hex> [--out <dir>] — prepare (build job): on a clean, untagged HEAD derive the next vX.Y.Z patch tag, tag LOCALLY, build the candidate with build-release.sh; compare (build job): set the candidate against the newest release HEAD contains and decide whether this merge releases; receive (publish job): re-derive the tag, verify the build's artifact in --in against --digest, tag LOCALLY; publish (publish job): push the tag and publish tarball + SHA256SUMS + provenance bundle (\$CCRC_BUNDLE_PATH) as a prerelease"; }
+usage() { echo "usage: bash deploy/release-main.sh prepare|compare|publish [--out <dir>] | receive --in <dir> --tag <tag> --digest <hex> [--out <dir>] — prepare (build job): on a clean, untagged HEAD derive the next vX.Y.Z patch tag, tag LOCALLY, build the candidate with build-release.sh; compare (build job): set the candidate against the newest release HEAD contains and decide whether this merge releases; receive (publish job): re-derive the tag, verify the build's artifact in --in against --digest, tag LOCALLY; publish (publish job): push the tag and publish tarball + SHA256SUMS + provenance bundle (\$CCRC_BUNDLE_PATH) + the three install bundles and install.sh with theirs (\$CCRC_ASSETS_BUNDLE_PATH) as a prerelease"; }
 die() { echo "release-main.sh: $*" >&2; exit 1; }
 
 ARM=""
@@ -357,8 +360,12 @@ judge() {
     LINE="could not compare ($base carries no ccrc-$base.tar.gz and SHA256SUMS); releasing $tag"; return 0
   fi
 
-  # The tarball must match the one line of its own SHA256SUMS.
-  sums="$(cat -- "$d/asset/SHA256SUMS"; printf x)"; sums="${sums%x}"
+  # The tarball must match LINE 1 of its own SHA256SUMS. Only line 1: a release
+  # carrying the install bundles has five lines (the bundles' and install.sh's
+  # follow), but line 1 stays the platform-free tarball's forever, so every
+  # older updater reads it there, and the comparison is on that tarball alone.
+  # A first line that is anything else, or has no newline, is malformed.
+  sums="$(head -n1 -- "$d/asset/SHA256SUMS"; printf x)"; sums="${sums%x}"
   digest="${sums:0:64}"
   if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || [ "$sums" != "$digest  ccrc-$base.tar.gz"$'\n' ]; then
     LINE="could not compare ($base's SHA256SUMS is malformed); releasing $tag"; return 0
@@ -541,6 +548,41 @@ publish() {
   [ -f "$bundle" ] \
     || die "no provenance bundle at $bundle — the attest step must run between compare and publish (CCRC_BUNDLE_PATH names its output); refusing to publish an unattested release; nothing was pushed"
 
+  # THE INSTALL BUNDLES (design 2026-12-05 §4): the publish job's compose step
+  # left the three platform bundles and install.sh beside the tarball and grew
+  # SHA256SUMS from its one line to five (line 1 untouched, so every older
+  # updater still reads the tarball there). Their attestation is ONE statement
+  # naming all four, from the second attest step ($CCRC_ASSETS_BUNDLE_PATH),
+  # copied to each asset's own `<asset>.sigstore.json`. Every check runs before
+  # the first copy and before any push: SHA256SUMS must be exactly the five
+  # lines in order, each asset present and hashing to its line.
+  local -a names=("ccrc-$tag-darwin-arm64.tar.gz" "ccrc-$tag-linux-amd64.tar.gz" "ccrc-$tag-linux-arm64.tar.gz" install.sh)
+  local -a want=("ccrc-$tag.tar.gz" "${names[@]}") rest=()
+  local -a sha=(sha256sum)
+  [ "$(uname -s 2>/dev/null)" = Darwin ] && sha=(shasum -a 256)
+  local content line digest actual i=0 n
+  local bad="SHA256SUMS is not the five composed lines (the platform-free build, three bundles, install.sh) — compose did not run, or ran twice; nothing was pushed"
+  content="$(cat -- "$sums"; printf x)"; content="${content%x}"
+  [ "$(printf '%s' "$content" | wc -l | tr -d ' ')" = 5 ] && [ "${content: -1}" = $'\n' ] || die "$bad"
+  while IFS= read -r line; do
+    digest="${line:0:64}"
+    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] && [ "$line" = "$digest  ${want[$i]}" ] || die "$bad"
+    if [ "$i" -gt 0 ]; then
+      [ -f "$OUT_DIR/${want[$i]}" ] || die "${want[$i]} is missing from $OUT_DIR — compose did not leave it; nothing was pushed"
+      actual="$("${sha[@]}" "$OUT_DIR/${want[$i]}")" || die "could not hash ${want[$i]}; nothing was pushed"
+      [ "${actual%% *}" = "$digest" ] || die "${want[$i]} does not match its SHA256SUMS line — a release must not name a file its line does not describe; nothing was pushed"
+    fi
+    i=$((i + 1))
+  done < <(printf '%s' "$content")
+  [ -n "${CCRC_ASSETS_BUNDLE_PATH:-}" ] \
+    || die "CCRC_ASSETS_BUNDLE_PATH is unset — the second attest step must run after compose; refusing to publish unattested bundles; nothing was pushed"
+  [ -f "$CCRC_ASSETS_BUNDLE_PATH" ] \
+    || die "CCRC_ASSETS_BUNDLE_PATH names no file: $CCRC_ASSETS_BUNDLE_PATH — the second attest step did not produce a bundle; nothing was pushed"
+  for n in "${names[@]}"; do
+    cp -- "$CCRC_ASSETS_BUNDLE_PATH" "$OUT_DIR/$n.sigstore.json"
+    rest+=("$OUT_DIR/$n" "$OUT_DIR/$n.sigstore.json")
+  done
+
   [ "$(git -C "$ROOT" tag --points-at HEAD | grep -E "$SHAPE" | head -n1)" = "$tag" ] \
     || die "HEAD no longer carries $tag — re-run prepare"
   if git -C "$ROOT" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
@@ -568,11 +610,13 @@ publish() {
   TAG_TO_CLEAN="$tag"
   trap cleanup EXIT
 
-  # All three artifacts NAMED, not globbed: a glob's order follows the
-  # locale's collation, and the test pins the argv. `--prerelease` trailing:
+  # Every asset NAMED, not globbed: a glob's order follows the locale's
+  # collation, and the test pins the argv. The order is design §4's: tarball,
+  # SHA256SUMS, the tarball's attestation, then for SHA256SUMS lines 2-5 the
+  # asset and its attestation. `--prerelease` trailing:
   # this release is born on `dev` (decision 2); release-stable.sh promotes it.
   # `--notes-file` last: the body is the file the notes step wrote (D-5548).
-  gh release create "$tag" "$tarball" "$sums" "$bundle" --verify-tag --prerelease --notes-file "$notes"
+  gh release create "$tag" "$tarball" "$sums" "$bundle" "${rest[@]}" --verify-tag --prerelease --notes-file "$notes"
   PUBLISHED=true
   echo "release-main.sh: published $tag as a prerelease (dev) — promotion to stable is a fast-forward push of this commit to the stable branch (deploy/release-stable.sh)"
 }

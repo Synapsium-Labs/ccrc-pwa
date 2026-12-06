@@ -41,6 +41,9 @@
 //              subject NAME and digest against the statements gh itself
 //              returned as verified, never against the bundle file's own.
 //
+// --subject <name> (optional): which subject of the statement the blob is
+// (see SUBJECT below). Without it the subject is `ccrc-<tag>.tar.gz`, as ever.
+//
 // --blob-sha256 exists for callers that already hold the digest (the test
 // fixtures are bundles + digests, not 3 MB tarballs); `ccrc update` always
 // passes --blob.
@@ -83,7 +86,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
 
 function usage(code) {
-  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--also-owner <owner> --also-repo <repo>] [--backend sigstore|gh] [--trusted-root <file>]\n');
+  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--also-owner <owner> --also-repo <repo>] [--backend sigstore|gh] [--trusted-root <file>] [--subject ccrc-<tag>[-<platform>].tar.gz|install.sh]\n');
   process.exit(code);
 }
 // D-6842: `why` can carry bytes a release host chose (node's JSON.parse error
@@ -117,6 +120,7 @@ for (let i = 0; i < argv.length; i += 1) {
     case '--also-repo': opt.alsoRepo = take(); break;
     case '--backend': opt.backend = take(); break;
     case '--trusted-root': opt.root = take(); break;
+    case '--subject': opt.subject = take(); break;
     case '-h': case '--help': usage(0); break;
     default: usage(2);
   }
@@ -135,7 +139,16 @@ if (backend !== 'sigstore' && backend !== 'gh') usage(2);
 if (backend === 'gh' && !opt.blob) usage(2);
 
 const rootPath = opt.root ?? process.env.CCRC_SIGSTORE_TRUSTED_ROOT ?? DEFAULT_ROOT;
-const expectSubject = `ccrc-${opt.tag}.tar.gz`;
+// The subject the blob must be. Default: the platform-free tarball, which is
+// what every updater asks for. `--subject` names one subject of a
+// multi-subject statement (the install bundles' attestation names the three
+// platform bundles and install.sh in one statement); it is an exact name for
+// THIS tag, never a pattern the caller supplies: another tag's bundle, an
+// unknown platform or any other name is a usage refusal before anything is
+// verified (the same tag binding as the default, design 2026-12-05 §5).
+const SUBJECT = new RegExp(`^(ccrc-${opt.tag.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}(-(linux-amd64|linux-arm64|darwin-arm64))?\\.tar\\.gz|install\\.sh)$`);
+if (opt.subject !== undefined && !SUBJECT.test(opt.subject)) usage(2);
+const expectSubject = opt.subject ?? `ccrc-${opt.tag}.tar.gz`;
 // The repository names, the first one first: the release source, then its
 // other name when one is given and differs.
 const repos = [`${opt.owner}/${opt.repo}`];

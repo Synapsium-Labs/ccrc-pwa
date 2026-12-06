@@ -239,7 +239,10 @@ function exitsWith(r: Result, code: number): void {
 function pipeline(root: string, home: string, out: string, gh: GhView = {}, env: NodeJS.ProcessEnv = {}): { p: Result; c: Result; q: Result } {
   const p = run(root, home, ['prepare', '--out', out], 0, env, gh);
   const c = run(root, home, ['compare', '--out', out], 0, env, gh);
-  const q = run(root, home, ['publish', '--out', out], 0, { CCRC_BUNDLE_PATH: plantBundle(home), ...env }, gh);
+  // The publish job composes the four assets before it publishes; a skipped build has nothing to compose.
+  const abs = path.resolve(root, out);
+  if (existsSync(join(abs, 'release-main.state')) && /^built true\n/.test(stateOf(abs))) composeAssets(abs);
+  const q = run(root, home, ['publish', '--out', out], 0, { ...plantBundles(home), ...env }, gh);
   return { p, c, q };
 }
 /** The publish job's checkout: a fresh clone of origin, so it holds origin's
@@ -269,6 +272,36 @@ function plantBundle(home: string): string {
   const p = join(home, 'attest-bundle.json');
   writeFileSync(p, '{"fixture":"sigstore bundle"}\n');
   return p;
+}
+/** The second attest step's output (the one statement over the three bundles
+ *  and install.sh): another file, so a copy of the wrong one is visible. */
+function plantAssetsBundle(home: string): string {
+  const p = join(home, 'attest-assets-bundle.json');
+  writeFileSync(p, '{"fixture":"sigstore bundle over the assets"}\n');
+  return p;
+}
+/** `gh release create`'s asset arguments, design §4's order: the tarball, SHA256SUMS, the tarball's
+ *  attestation, then each of SHA256SUMS lines 2-5 followed by its attestation. */
+const ELEVEN = (dir: string, tag: string): string => [
+  `${dir}/ccrc-${tag}.tar.gz`, `${dir}/SHA256SUMS`, `${dir}/ccrc-${tag}.tar.gz.sigstore.json`,
+  ...[...PLATFORMS.map((p) => `ccrc-${tag}-${p}.tar.gz`), 'install.sh'].flatMap((n) => [`${dir}/${n}`, `${dir}/${n}.sigstore.json`]),
+].join(' ');
+/** Both attest outputs, as publish reads them from its environment. */
+const plantBundles = (home: string): NodeJS.ProcessEnv =>
+  ({ CCRC_BUNDLE_PATH: plantBundle(home), CCRC_ASSETS_BUNDLE_PATH: plantAssetsBundle(home) });
+const PLATFORMS = ['darwin-arm64', 'linux-amd64', 'linux-arm64'];
+/** What the publish job's compose step leaves in `dir`: the three bundles and
+ *  install.sh beside the tarball, and SHA256SUMS grown from its one line to the
+ *  five (line 1 byte-identical). Opaque bytes; the tag is the state's. */
+function composeAssets(dir: string): void {
+  const tag = /^tag (\S+)$/m.exec(readFileSync(join(dir, 'release-main.state'), 'utf8'))![1]!;
+  let sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8');
+  const names = [...PLATFORMS.map((p) => `ccrc-${tag}-${p}.tar.gz`), 'install.sh'];
+  for (const name of names) {
+    writeFileSync(join(dir, name), `fixture bytes of ${name}\n`);
+    sums += `${sha256(join(dir, name))}  ${name}\n`;
+  }
+  writeFileSync(join(dir, 'SHA256SUMS'), sums);
 }
 const originTags = (home: string): string[] =>
   spawnStep('origin tag list', 'git', ['-C', join(home, 'origin.git'), 'tag']).stdout.split('\n').filter((l) => l !== '');
@@ -378,15 +411,13 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     expect(stateOf(out)).toBe(`built true\ntag ${next}\nhead ${sha}\n`);
     expect(existsSync(join(out, `ccrc-${next}.tar.gz`))).toBe(true);
     expect(existsSync(join(out, 'SHA256SUMS'))).toBe(true);
-    const bundle = plantBundle(home);
-    const q = run(root, home, ['publish', '--out', out], 0, { CCRC_BUNDLE_PATH: bundle });
+    composeAssets(out);
+    const q = run(root, home, ['publish', '--out', out], 0, plantBundles(home));
     expect(q.code, q.told).toBe(0);
     expect(originTags(home)).toContain(next);
     expect(readFileSync(join(home, 'origin-pushes'), 'utf8')).toBe(`refs/tags/${next}\n`);
-    // All three artifacts NAMED, the flag trailing (the stub records `$*` as one line).
-    expect(releaseCreates(home)).toEqual([
-      `release create ${next} ${out}/ccrc-${next}.tar.gz ${out}/SHA256SUMS ${out}/ccrc-${next}.tar.gz.sigstore.json --verify-tag --prerelease --notes-file ${out}/release-notes.txt`,
-    ]);
+    // All eleven assets NAMED in design §4's order, the flags trailing (the stub records `$*` as one line).
+    expect(releaseCreates(home)).toEqual([`release create ${next} ${ELEVEN(out, next)} --verify-tag --prerelease --notes-file ${out}/release-notes.txt`]);
     // D-5548: the body says what changed since the previous release tag.
     // The fixture's commits after `prev`, newest first: the merge, then each
     // later tag's own `release <t>` commit (a tag that is not release-shaped
@@ -406,7 +437,8 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     const out = join(home, 'out');
     exitsWith(run(root, home, ['prepare', '--out', out]), 0);
     exitsWith(run(root, home, ['compare', '--out', out]), 0);
-    const q = run(root, home, ['publish', '--out', out], 0, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(out);
+    const q = run(root, home, ['publish', '--out', out], 0, plantBundles(home));
     expect(q.code, q.told).toBe(0);
     expect(q.stderr).toMatch(/could not write the release notes for v0\.0\.2 — publishing with an empty body/);
     expect(readFileSync(join(out, 'release-notes.txt'), 'utf8')).toBe('');
@@ -422,7 +454,8 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     exitsWith(run(root, home, ['compare', '--out', out]), 0);
     // compare's own gh calls ran before any push; the record is rewritten by each call.
     expect(originTags(home)).toEqual(['v0.0.1']);
-    const q = run(root, home, ['publish', '--out', out], 0, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(out);
+    const q = run(root, home, ['publish', '--out', out], 0, plantBundles(home));
     expect(q.code, q.told).toBe(0);
     expect(readFileSync(join(home, 'origin-tags-at-gh'), 'utf8').split('\n')).toContain('v0.0.2');
   });
@@ -462,7 +495,8 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     const out = join(home, 'out');
     exitsWith(run(root, home, ['prepare', '--out', out]), 0);
     exitsWith(run(root, home, ['compare', '--out', out]), 0);
-    const q = run(root, home, ['publish', '--out', out], 1, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(out);
+    const q = run(root, home, ['publish', '--out', out], 1, plantBundles(home));
     expect(q.code, q.told).toBe(1);
     expect(q.stderr).toMatch(/deleting tag v0\.0\.2 from origin/);
     expect(originTags(home)).toEqual(['v0.0.1']);
@@ -507,6 +541,91 @@ describe('release-main.sh: prepare (tag locally, build), compare, then publish (
     exitsWith(run(root, home, []), 2);
     exitsWith(run(root, home, ['prepare', 'publish']), 2);
     exitsWith(run(root, home, ['compare', 'publish']), 2);
+  });
+});
+
+// ── the install bundles (effortless-install W4, design §4) ────────────────────
+// publish is the write job's last arm: by then the compose step has left the
+// four assets and a five-line SHA256SUMS beside the tarball, and the second
+// attest step's one statement is $CCRC_ASSETS_BUNDLE_PATH.
+describe('release-main.sh: publish — the install bundles ride the release (W4)', () => {
+  /** prepare + compare into `<home>/out`, then compose: what the publish job holds. */
+  function composed(prefix: string): { home: string; root: string; out: string } {
+    const home = mkTmp(prefix);
+    const root = fixture(home, { tags: ['v0.0.1'] });
+    const out = join(home, 'out');
+    exitsWith(run(root, home, ['prepare', '--out', out]), 0);
+    exitsWith(run(root, home, ['compare', '--out', out]), 0);
+    composeAssets(out);
+    return { home, root, out };
+  }
+  const ASSETS = (tag: string): string[] => [...PLATFORMS.map((p) => `ccrc-${tag}-${p}.tar.gz`), 'install.sh'];
+  /** A refusal: exit 1, the reason on stderr, and nothing pushed, no gh call, the local tag kept for a retry. */
+  function refused(home: string, root: string, q: Result, why: RegExp): void {
+    expect(q.code, q.told).toBe(1);
+    expect(q.stderr).toMatch(why);
+    expect(existsSync(join(home, 'origin-pushes'))).toBe(false);
+    expect(releaseCreates(home)).toEqual([]);
+    expect(git(root, 'tag', '--points-at', 'HEAD')).toBe('v0.0.2');
+  }
+
+  it('W4-P1: copies the second bundle to each asset\'s .sigstore.json, and names the eleven assets to gh in design §4\'s order', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p1-');
+    const env = plantBundles(home);
+    const q = run(root, home, ['publish', '--out', out], 0, env);
+    expect(q.code, q.told).toBe(0);
+    for (const name of ASSETS('v0.0.2')) {
+      expect(readFileSync(join(out, `${name}.sigstore.json`), 'utf8'), name).toBe(readFileSync(env.CCRC_ASSETS_BUNDLE_PATH!, 'utf8'));
+    }
+    // The tarball's own attestation stays the first step's file.
+    expect(readFileSync(join(out, 'ccrc-v0.0.2.tar.gz.sigstore.json'), 'utf8')).toBe(readFileSync(env.CCRC_BUNDLE_PATH!, 'utf8'));
+    expect(readFileSync(env.CCRC_BUNDLE_PATH!, 'utf8')).not.toBe(readFileSync(env.CCRC_ASSETS_BUNDLE_PATH!, 'utf8'));
+    expect(releaseCreates(home)).toEqual([`release create v0.0.2 ${ELEVEN(out, 'v0.0.2')} --verify-tag --prerelease --notes-file ${out}/release-notes.txt`]);
+    expect(releaseCreates(home)[0]!.split(' --verify-tag')[0]!.split(' ').slice(3)).toHaveLength(11);
+    expect(originTags(home)).toContain('v0.0.2');
+  });
+
+  it('W4-P2: SHA256SUMS still one line (compose never ran) refuses — nothing pushed, no gh call', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p2-');
+    const one = readFileSync(join(out, 'SHA256SUMS'), 'utf8').split('\n')[0]!;
+    writeFileSync(join(out, 'SHA256SUMS'), `${one}\n`);
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /SHA256SUMS is not the five composed lines/);
+  });
+
+  it.each([
+    ['a bundle tarball', (out: string) => rmSync(join(out, 'ccrc-v0.0.2-linux-arm64.tar.gz')), /ccrc-v0\.0\.2-linux-arm64\.tar\.gz is missing/],
+    ['install.sh', (out: string) => rmSync(join(out, 'install.sh')), /install\.sh is missing/],
+    ['install.sh as a directory', (out: string) => { rmSync(join(out, 'install.sh')); mkdirSync(join(out, 'install.sh')); }, /install\.sh is missing/],
+  ])('W4-P3: a missing asset (%s) refuses before anything is pushed', (_n, spoil, why) => {
+    const { home, root, out } = composed('ccrc-relmain-w4p3-');
+    spoil(out);
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), why);
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['empty', ''],
+    ['a file that does not exist', 'missing-assets-bundle.json'],
+  ])('W4-P4: CCRC_ASSETS_BUNDLE_PATH %s refuses — the assets would be unattested', (_n, value) => {
+    const { home, root, out } = composed('ccrc-relmain-w4p4-');
+    const env: NodeJS.ProcessEnv = { CCRC_BUNDLE_PATH: plantBundle(home) };
+    if (value !== undefined) env.CCRC_ASSETS_BUNDLE_PATH = value === '' ? '' : join(home, value);
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, env), /CCRC_ASSETS_BUNDLE_PATH/);
+    expect(existsSync(join(out, 'install.sh.sigstore.json'))).toBe(false);
+  });
+
+  it('W4-P5: a SHA256SUMS whose lines are not the composed ones in order refuses', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p5-');
+    const lines = readFileSync(join(out, 'SHA256SUMS'), 'utf8').split('\n').filter((l) => l !== '');
+    expect(lines).toHaveLength(5);
+    writeFileSync(join(out, 'SHA256SUMS'), `${[lines[0], lines[2], lines[1], lines[3], lines[4]].join('\n')}\n`);
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /SHA256SUMS is not the five composed lines/);
+  });
+
+  it('W4-P6: a SHA256SUMS digest that is not the asset\'s refuses — a release must not publish a line its file does not match', () => {
+    const { home, root, out } = composed('ccrc-relmain-w4p6-');
+    writeFileSync(join(out, 'ccrc-v0.0.2-darwin-arm64.tar.gz'), 'swapped after compose\n');
+    refused(home, root, run(root, home, ['publish', '--out', out], 0, plantBundles(home)), /ccrc-v0\.0\.2-darwin-arm64\.tar\.gz does not match its SHA256SUMS line/);
   });
 });
 
@@ -582,7 +701,8 @@ describe('release-main.sh: compare — a build identical to the newest release H
     expect(c.stdout).toBe(`${L.differs('v0.0.1', k, first, 'v0.0.2')}\n`);
     expect(readFileSync(join(home, 'output'), 'utf8')).toBe('release=true\ntag=v0.0.2\n');
     expect(stateOf(out)).toBe(`built true\ntag v0.0.2\nhead ${sha}\n`);
-    expect(tarballsIn(out)).toEqual(['ccrc-v0.0.2.tar.gz']);
+    // The tarball compare left, and the three bundles the pipeline's compose step added before publish.
+    expect(tarballsIn(out).sort()).toEqual(['ccrc-v0.0.2.tar.gz', ...PLATFORMS.map((pl) => `ccrc-v0.0.2-${pl}.tar.gz`)].sort());
     expect(q.code, q.told).toBe(0);
     expect(releaseCreates(home)).toHaveLength(1);
     expect(originTags(home)).toContain('v0.0.2');
@@ -673,9 +793,22 @@ describe('release-main.sh: compare — a build identical to the newest release H
     ['a missing tarball', (home: string) => rmSync(join(home, 'assets', 'v0.0.1', 'ccrc-v0.0.1.tar.gz')), 'v0.0.1 carries no ccrc-v0.0.1.tar.gz and SHA256SUMS'],
     ['a malformed SHA256SUMS', (home: string) => writeFileSync(join(home, 'assets', 'v0.0.1', 'SHA256SUMS'), 'junk\n'), "v0.0.1's SHA256SUMS is malformed"],
     ['a SHA256SUMS for another file name', (home: string) => writeFileSync(join(home, 'assets', 'v0.0.1', 'SHA256SUMS'), `${'a'.repeat(64)}  other.tar.gz\n`), "v0.0.1's SHA256SUMS is malformed"],
-    ['two lines in SHA256SUMS', (home: string) => {
+    // Only LINE 1 is read now (the install bundles' lines follow it), so the line must be the tarball's, first.
+    ['a bundle line first, the tarball\'s second', (home: string) => {
       const f = join(home, 'assets', 'v0.0.1', 'SHA256SUMS');
-      writeFileSync(f, `${readFileSync(f, 'utf8')}${readFileSync(f, 'utf8')}`);
+      writeFileSync(f, `${'b'.repeat(64)}  ccrc-v0.0.1-linux-amd64.tar.gz\n${readFileSync(f, 'utf8')}`);
+    }, "v0.0.1's SHA256SUMS is malformed"],
+    ['an install.sh line first, the tarball\'s second', (home: string) => {
+      const f = join(home, 'assets', 'v0.0.1', 'SHA256SUMS');
+      writeFileSync(f, `${'b'.repeat(64)}  install.sh\n${readFileSync(f, 'utf8')}`);
+    }, "v0.0.1's SHA256SUMS is malformed"],
+    ['a malformed first line followed by the tarball\'s line', (home: string) => {
+      const f = join(home, 'assets', 'v0.0.1', 'SHA256SUMS');
+      writeFileSync(f, `junk\n${readFileSync(f, 'utf8')}`);
+    }, "v0.0.1's SHA256SUMS is malformed"],
+    ['a first line ending in CRLF, then more lines', (home: string) => {
+      const f = join(home, 'assets', 'v0.0.1', 'SHA256SUMS');
+      writeFileSync(f, `${readFileSync(f, 'utf8').trimEnd()}\r\n${'b'.repeat(64)}  install.sh\n`);
     }, "v0.0.1's SHA256SUMS is malformed"],
     ['a checksum mismatch', (home: string) => writeFileSync(join(home, 'assets', 'v0.0.1', 'SHA256SUMS'), `${'0'.repeat(64)}  ccrc-v0.0.1.tar.gz\n`), "v0.0.1's tarball does not match its SHA256SUMS"],
   ])('W25-C12: %s releases', (_name, spoil, why) => {
@@ -688,6 +821,41 @@ describe('release-main.sh: compare — a build identical to the newest release H
     expect(c.code, c.told).toBe(0);
     expect(c.stdout).toBe(`${L.cant(why, 'v0.0.2')}\n`);
     expect(stateOf(out)).toMatch(/^built true\n/);
+  });
+
+  // The install bundles (effortless-install W4): a base release's SHA256SUMS
+  // is five lines, and line 1 is still the platform-free tarball, so the
+  // comparison reads that line and nothing else.
+  const fiveLines = (home: string): void => {
+    const f = join(home, 'assets', 'v0.0.1', 'SHA256SUMS');
+    const tail = [...PLATFORMS.map((pl) => `ccrc-v0.0.1-${pl}.tar.gz`), 'install.sh'].map((n, i) => `${String(i + 1).repeat(64)}  ${n}\n`).join('');
+    writeFileSync(f, `${readFileSync(f, 'utf8')}${tail}`);
+  };
+  it('W4-J1: a five-line base SHA256SUMS still compares the tarball alone — an identical build skips', () => {
+    const home = mkTmp('ccrc-relmain-w4j1-');
+    const root = fixture(home, { tags: ['v0.0.1'], merge: docsOnly, assets: ['v0.0.1'] });
+    fiveLines(home);
+    expect(readFileSync(join(home, 'assets', 'v0.0.1', 'SHA256SUMS'), 'utf8').split('\n')).toHaveLength(6);
+    const out = join(home, 'out');
+    const n = entriesIn(join(home, 'assets', 'v0.0.1', 'ccrc-v0.0.1.tar.gz'));
+    const { p, c } = pipeline(root, home, out, {}, { GITHUB_OUTPUT: join(home, 'output') });
+    expect(p.code, p.told).toBe(0);
+    expect(c.code, c.told).toBe(0);
+    expect(c.stdout).toBe(`${L.skip(n, 'v0.0.1')}\n`);
+    expect(readFileSync(join(home, 'output'), 'utf8')).toBe('release=false\n');
+    expect(git(root, 'tag', '--points-at', 'HEAD')).toBe('');
+  });
+
+  it('W4-J2: a five-line base SHA256SUMS and a build that differs releases, naming what differs', () => {
+    const home = mkTmp('ccrc-relmain-w4j2-');
+    const root = fixture(home, { tags: ['v0.0.1'], assets: ['v0.0.1'] });
+    fiveLines(home);
+    const out = join(home, 'out');
+    const { p, c } = pipeline(root, home, out, {}, { GITHUB_OUTPUT: join(home, 'output') });
+    expect(p.code, p.told).toBe(0);
+    expect(c.code, c.told).toBe(0);
+    expect(c.stdout).toMatch(/^differs from v0\.0\.1: \d+ entries, first "ccd\/ccrc"; releasing v0\.0\.2\n$/);
+    expect(readFileSync(join(home, 'output'), 'utf8')).toBe('release=true\ntag=v0.0.2\n');
   });
 
   it('W25-C13: a revert merge releases — its content equals an older release, not the newest one HEAD contains', () => {
@@ -1273,12 +1441,13 @@ describe('release-main.sh: receive — the publish job re-derives the tag and ve
     expect(sha256(join(clone, 'release-out', 'ccrc-v0.0.2.tar.gz'))).toBe(digest);
     expect(existsSync(join(home, 'gh-argv'))).toBe(false);
     expect(existsSync(join(home, 'origin-pushes'))).toBe(false);
-    const q = run(clone, home, ['publish', '--out', 'release-out'], 0, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(join(clone, 'release-out'));
+    const q = run(clone, home, ['publish', '--out', 'release-out'], 0, plantBundles(home));
     expect(q.code, q.told).toBe(0);
     expect(originTags(home)).toContain('v0.0.2');
     expect(readFileSync(join(home, 'origin-pushes'), 'utf8')).toBe('refs/tags/v0.0.2\n');
     expect(releaseCreates(home)).toEqual([
-      'release create v0.0.2 release-out/ccrc-v0.0.2.tar.gz release-out/SHA256SUMS release-out/ccrc-v0.0.2.tar.gz.sigstore.json --verify-tag --prerelease --notes-file release-out/release-notes.txt',
+      `release create v0.0.2 ${ELEVEN('release-out', 'v0.0.2')} --verify-tag --prerelease --notes-file release-out/release-notes.txt`,
     ]);
     expect(readFileSync(join(clone, 'release-out', 'release-notes.txt'), 'utf8')).toBe([
       'Changes since v0.0.1', '', 'Behind the scenes', '- The merge under release', '',
@@ -1396,7 +1565,8 @@ describe('release-main.sh: receive — the publish job re-derives the tag and ve
     const { handed, digest } = buildHalf(home);
     const first = publishClone(home);
     exitsWith(receive(first, home, handed, 'v0.0.2', digest), 0);
-    const q1 = run(first, home, ['publish', '--out', 'release-out'], 1, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(join(first, 'release-out'));
+    const q1 = run(first, home, ['publish', '--out', 'release-out'], 1, plantBundles(home));
     expect(q1.code, q1.told).toBe(1);
     expect(q1.stderr).toMatch(/deleting tag v0\.0\.2 from origin/);
     expect(originTags(home)).toEqual(['v0.0.1']);
@@ -1404,7 +1574,8 @@ describe('release-main.sh: receive — the publish job re-derives the tag and ve
     const r = receive(second, home, handed, 'v0.0.2', digest);
     expect(r.code, r.told).toBe(0);
     expect(r.stdout).toContain(RECEIVED('v0.0.2', digest));
-    const q2 = run(second, home, ['publish', '--out', 'release-out'], 0, { CCRC_BUNDLE_PATH: plantBundle(home) });
+    composeAssets(join(second, 'release-out'));
+    const q2 = run(second, home, ['publish', '--out', 'release-out'], 0, plantBundles(home));
     expect(q2.code, q2.told).toBe(0);
     expect(originTags(home).filter((t) => t === 'v0.0.2')).toEqual(['v0.0.2']);
     expect(releaseCreates(home)).toHaveLength(2);
@@ -1419,8 +1590,8 @@ describe('release-main.sh: source pins', () => {
   it('builds through build-release.sh and owns no second build path', () => {
     expect(src()).not.toMatch(/npm ci|npm run/);
   });
-  it('names all three artifacts to gh rather than globbing, and publishes a PRERELEASE (design §4, §18 rows 1 and 7)', () => {
-    expect(src()).toContain('"$tarball" "$sums" "$bundle" --verify-tag --prerelease');
+  it('names every asset to gh rather than globbing, and publishes a PRERELEASE (design §4, §18 rows 1 and 7)', () => {
+    expect(src()).toContain('"$tarball" "$sums" "$bundle" "${rest[@]}" --verify-tag --prerelease');
   });
   it('hands gh the notes as a FILE, written by release-notes.mjs — commit text never reaches a command line (D-5548)', () => {
     expect(src()).toContain('--verify-tag --prerelease --notes-file "$notes"');
