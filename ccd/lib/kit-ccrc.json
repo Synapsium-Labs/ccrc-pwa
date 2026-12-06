@@ -13,7 +13,7 @@
     "ccrc-mcp.mjs": "kit/ccrc-mcp.mjs"
   },
   "mcpServers": {
-    "ccrc": { "type": "stdio", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/ccrc-mcp.mjs"] }
+    "ccrc": { "type": "stdio", "command": "ccrc-node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/ccrc-mcp.mjs"] }
   },
   "settings": {
     "hooks": {

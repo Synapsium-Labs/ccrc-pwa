@@ -65,6 +65,10 @@ set +x   # FIRST LINE OF CODE, and it is a SECRETS control — see SECRETS below
 # derives its corpus from every shebang'd file in ccd/, so this file is scanned
 # from the moment it exists and is meant to stay in the OWNED half of that list.
 set -uo pipefail
+# THE BOX'S NODE (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library runs PATH's, as before.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
 
 REG="$HOME/.cc-sessions"
 ROSTER="$HOME/.ccrc/accounts.json"
@@ -236,7 +240,7 @@ command -v curl >/dev/null 2>&1 \
   || { _ah_say "curl is not on PATH — nothing was measured"; exit 1; }
 command -v jq >/dev/null 2>&1 \
   || { _ah_say "jq is not on PATH — nothing was measured"; exit 1; }
-command -v node >/dev/null 2>&1 \
+command -v "$CCRC_NODE" >/dev/null 2>&1 \
   || { _ah_say "node is not on PATH — the account roster cannot be validated; nothing was measured"; exit 1; }
 command -v flock >/dev/null 2>&1 \
   || { _ah_say "flock is not on PATH — nothing was measured"; exit 1; }
@@ -263,7 +267,7 @@ ROSTER_SNAPSHOT="$(mktemp "${TMPDIR:-/tmp}/ccrc-account-health.XXXXXX")" \
 trap 'rm -f -- "$ROSTER_SNAPSHOT"' EXIT
 cat -- "$ROSTER" > "$ROSTER_SNAPSHOT" \
   || { _ah_say 'the roster at $HOME/.ccrc/accounts.json could not be snapshotted — nothing was measured'; exit 1; }
-ROSTER_WHY="$(node "$ROSTER_CHECK" "$ROSTER_SNAPSHOT" 2>&1 >/dev/null)"; rc=$?
+ROSTER_WHY="$("$CCRC_NODE" "$ROSTER_CHECK" "$ROSTER_SNAPSHOT" 2>&1 >/dev/null)"; rc=$?
 if [ "$rc" -ne 0 ]; then
   ROSTER_WHY="${ROSTER_WHY#gen-accounts: "$ROSTER_SNAPSHOT": }"
   ROSTER_WHY="${ROSTER_WHY%%$'\n'*}"
