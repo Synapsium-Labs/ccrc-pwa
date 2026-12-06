@@ -659,7 +659,9 @@ def tt_pe($c; $i): if $c[$i + 1] == 91 then true
   elif $c[$i + 2] == 33 then true
   else tt_pn($c; (if $c[$i + 2] == 35 then $i + 3 else $i + 2 end)) as $e | $c[$e] as $f
     | $f == 91 or $f == 64 or ($f == 58 and (($c[$e + 1] | . == 45 or . == 61 or . == 43 or . == 63) | not)) end;
-def tt_envbad($ws): [$ws[] | select(tt_assign) | .[:index("=")] | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "SHELLOPTS", "PS4", "IFS"]))] != [];
+# F8: LD_AUDIT, GCONV_PATH and HOME join the list (the loader audits, converts and reads startup files from them).
+def tt_envbad($ws): [$ws[] | select(tt_assign) | .[:index("=")]
+  | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GCONV_PATH", "HOME", "SHELLOPTS", "PS4", "IFS"]))] != [];
 def tt_add($x): .w = ((.w // "") + ([$x] | implode));
 def tt_tabs: if startswith("\t") then .[1:] | tt_tabs else . end;
 def tt_bend: . as $b | ($b.line | if $b.strip then tt_tabs else . end) == $b.d;
@@ -672,16 +674,19 @@ def tt_close: if .pend != null then .bad = true
   else tt_es("") | (.subs | length) as $ix | .subs += [{segs: .segs}]
     | .q = .o.q | .w = ((.o.w // "") + "\u0001" + ($ix | tostring) + "\u0002") | .ws = .o.ws | .segs = .o.segs | .red = .o.red
     | .wr = .o.wr | .wq = .o.wq | .weq = .o.weq | .pend = .o.pend | .nest = false | .o = null end;
+# F6: an unquoted `$` in a delimiter (`<<$'EOF'`) is refused like a backslash: bash reads it as `EOF`, this reads `$EOF`.
+# F8: a CR right after the delimiter is refused: bash keeps it in the delimiter word, so the body ends at another line.
 def tt_hdw($x; $nx): .hdw.q as $hq | .hdw.n as $hn
   | (if $hq != 0 then (if $x == $hq then .hdw.q = 0 else .hdw.d += ([$x] | implode) end)
      elif $x == 39 or $x == 34 then .hdw.q = $x | .hdw.quoted = true | .hdw.started = true
      elif $x == 92 then .bad = true
+     elif $x == 36 then .bad = true
      elif ($x == 32 or $x == 9) and (.hdw.started | not) then .
      elif $x == 45 and $hn == 0 then .hdw.strip = true
      else .hdw.started = true | .hdw.d += ([$x] | implode) end)
   | .hdw.n += 1
   | if .bad or .hdw.q != 0 or (.hdw.started | not) or ($nx != -1 and ($nx | tt_dterm | not)) then .
-    elif .hdw.d == "" then .bad = true
+    elif .hdw.d == "" or $nx == 13 then .bad = true
     else .pend = .hdw | .hdn += 1 | .hdw = null end;
 def tt_segs: explode as $c | ($c | length) as $n
   | reduce range(0; $n) as $i ({q: 0, esc: false, skip: false, w: null, ws: [], segs: [], red: false, wr: false, wq: false, weq: false, pend: null, hdw: null, body: null,
@@ -722,6 +727,9 @@ def tt_segs: explode as $c | ($c | length) as $n
   | if .q != 0 or .esc or .nest or .hdw != null or .pend != null or .body != null then .bad = true else tt_es("") end
   | {segs, bad, subs};
 def tt_mark: contains("\u0001");
+# F5: bash assigns left to right, so a substitution is judged with the client variables as they stood at the segment's start only
+# when no word before it rebinds one of them: such a segment is work.
+def tt_rebound($ws; $vs): [range(0; $ws | length) as $k | select($ws[$k] | tt_mark) | $ws[:$k][] | select(tt_assign) | .[:index("=")] | select(tt_in($vs))] != [];
 def tt_whole: length > 2 and startswith("\u0001") and endswith("\u0002") and ([explode[] | select(. == 1)] | length) == 1;
 def tt_head($ws): [range(0; $ws | length) | select(($ws[.] | tt_assign) | not)] | .[0];
 def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
@@ -732,8 +740,11 @@ def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
        else ($hd | tt_in($l.names)) end) as $cl
     | ($ws[$h + 1] // "") as $a | ($ws[$h + 2] // "") as $b
     | $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) end;
+# F8: `printf -v name` evaluates a subscript in `name`, which can run a substitution held in quotes: any word after the head
+# that starts with `-v` makes the feeder work.
 def tt_feeds($s; $nx; $vs; $l): $s.sep == "|" and ($s.red | not) and ([$s.ws[] | select(tt_mark)] == []) and (tt_envbad($s.ws) | not)
-  and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"])))
+  and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"]))
+    and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []))
   and ($nx != null and tt_client($nx; $vs; $l));
 def tt_call($subs; $vars; $l):
   def tt_subok($vs): index("=") as $e | .[$e + 1:]
@@ -744,7 +755,7 @@ def tt_call($subs; $vars; $l):
         if (.ok | not) then .
         else .vars as $vs | $t.segs[$i] as $s | $s.ws as $ws | tt_head($ws) as $h
         | if $h == null then
-            (if $s.wr or tt_envbad($ws) or [$ws[] | select(tt_mark) | select(tt_subok($vs) | not)] != [] then .ok = false
+            (if $s.wr or tt_envbad($ws) or tt_rebound($ws; $vs) or [$ws[] | select(tt_mark) | select(tt_subok($vs) | not)] != [] then .ok = false
              else .vars = (reduce $ws[] as $w ($vs; ($w | index("=")) as $e | $w[:$e] as $nm
                | if ($w | tt_mark | not) and ($w[$e + 1:] | tt_base | tt_in($l.names)) then . + [$nm]
                  else map(select(. != $nm)) end)) end)
