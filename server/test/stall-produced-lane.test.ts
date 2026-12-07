@@ -582,7 +582,7 @@ describe('shadow changes nothing else (Task 7)', () => {
     }
   });
 
-  it('LANE_ARM_LANES gains exactly stall-produced against the merge base, last', () => {
+  it('LANE_ARM_LANES holds stall-produced once, last (the full list is pinned in continuity-generations-store)', () => {
     expect(LANE_ARM_LANES[LANE_ARM_LANES.length - 1]).toBe(STALL_PRODUCED_LANE);
     expect(LANE_ARM_LANES.filter((l) => l === STALL_PRODUCED_LANE)).toHaveLength(1);
     expect(LANE_ARM_LANES.slice(0, -1)).not.toContain(STALL_PRODUCED_LANE);
