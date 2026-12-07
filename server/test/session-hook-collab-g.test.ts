@@ -732,6 +732,15 @@ describe('the work-state slot prints the state', () => {
         }
       });
 
+      it('carded (the Overlord, whose card carries the state; review 5147 F3): the stdout is byte-identical to no answer', () => {
+        for (const source of ['resume', 'clear', 'compact']) {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start(source));
+          caps(); put('ws-body', JSON.stringify({ ok: true, part: 'work-state', carded: true }));
+          expect(run(start(source)), source).toBe(base);
+        }
+      });
+
       it('no cap word: the client is never asked', () => {
         put('ws-body', LIVE());
         for (const source of ['resume', 'clear', 'compact']) run(start(source));
@@ -871,9 +880,42 @@ describe('the work-state slot prints the state', () => {
       expect(all).not.toContain('```');
       expect(all).toContain('c'.repeat(4000));
     });
-    it('the worst room the door can meet still holds its whole text: standing, compact and anchor at their ceilings leave 2096 (F2)', () => {
-      const { all, ws } = emit([2400, 4000, 0, 1500, 2048]);
-      expect(ws.length).toBe(2048);
+    /** One of the hook's numeric constants, as bash itself evaluates its declaration (`CARD_TOTAL_MAX_CHARS` is an expression). */
+    const NUM = (name: string): number => {
+      const decl = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS'].map((x) => CONST(x)).join('\n');
+      const r = spawnSync('bash', ['-c', `${decl}\nprintf '%s' "$${name}"`], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } });
+      expect(r.stdout, name).toMatch(/^\d+$/);
+      return Number(r.stdout);
+    };
+    // THE WORST ROOM A START CAN MEET (review 5147 F1, F2), built from the hook's own constants, never literal lengths. The
+    // slot is asked only when no anchor was served this start, so the anchor's slot is empty there. A child draws no roster
+    // card. So the narrowest room is a non-child row on compact with no anchor served: the standing and compact cards at
+    // their ceilings and a roster card at the emitter's ceiling for it, 1548 characters at today's constants (a bound: the
+    // roster builder is asked for 64 fewer, so a real start meets at least 1612, review 5239 A6), under the door's 2048. A state
+    // longer than that prints the cut line there, which is fence-safe; the room stays above the floor, so the slot never
+    // goes silent for want of room. Raising a ceiling until the room falls under the floor is a red here, and the choice
+    // between that and reserving the slot's room comes back to a ruling (D-9404).
+    const worstRoom = (): number =>
+      NUM('HOOK_CONTEXT_MAX_CHARS') - 1 - (NUM('CARD_TOTAL_MAX_CHARS') + 1 + NUM('ROSTER_CARD_MAX_CHARS')) - 1;
+    it('the worst room (no anchor, standing, compact and roster at their ceilings) is the emitter\'s own: a state of that length prints whole, one more prints the cut line', () => {
+      const room = worstRoom();
+      const slots = (n: number): [number, number, number, number, number] =>
+        [NUM('CARD_MAX_CHARS'), NUM('COMPACT_CARD_MAX_CHARS'), NUM('ROSTER_CARD_MAX_CHARS'), 0, n];
+      const whole = emit(slots(room));
+      expect(whole.ws.length).toBe(room);
+      expect(whole.ws).not.toContain('cut to fit');
+      expect(whole.all.length).toBeLessThan(10_000);
+      expect(emit(slots(room + 1)).ws).toBe(WORK_STATE_CUT_LINE);
+    });
+    it('the worst room is above the slot\'s floor, so a full state there prints the cut line, never nothing; the note, the plan and D-9404 cite 1548', () => {
+      const room = worstRoom();
+      expect(room).toBeGreaterThanOrEqual(NUM('WORK_STATE_MIN_CHARS'));
+      expect(room).toBeLessThan(WORK_STATE_HOOK_MAX_BYTES);
+      expect(room, 'the task note, the plan and D-9404 cite this number: change them with it').toBe(1548);
+    });
+    it('a child (no roster card, no anchor) has room for the door\'s whole text with the standing and compact cards at their ceilings', () => {
+      const { all, ws } = emit([NUM('CARD_MAX_CHARS'), NUM('COMPACT_CARD_MAX_CHARS'), 0, 0, WORK_STATE_HOOK_MAX_BYTES]);
+      expect(ws.length).toBe(WORK_STATE_HOOK_MAX_BYTES);
       expect(ws).not.toContain('cut to fit');
       expect(all.length).toBeLessThan(10_000);
     });

@@ -150,6 +150,14 @@ export function workStatePrintable(state: WorkState, run: WorkStateRun): boolean
   return !(state.goal === null && state.phase === null && state.tried.length === 0 && state.artifacts.length === 0);
 }
 
+/** Whether the hook's slot leaves a printable state to the card (review 5147 F3). The Overlord, designated live or with its
+ *  start pending on this session, reads its card at every start (its skill's clause 16), and the card draws the state while
+ *  the row is Live, so the slot would be its second copy while `anchor-slot` is shadow. A designation that could not be read
+ *  prints: the slot errs toward one copy too many, never none. */
+export function workStateHookCarded(designation: 'none' | 'pending' | 'live' | 'unmeasured'): boolean {
+  return designation === 'pending' || designation === 'live';
+}
+
 function bodyOf(state: WorkState, thread: WorkStateView['thread']): string {
   const lines: string[] = [];
   if (state.goal !== null) lines.push(`goal: ${state.goal}`);

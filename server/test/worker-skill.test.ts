@@ -150,6 +150,16 @@ describe('the worker skill: clause 20, push once per round (operator ruling 2026
   });
 });
 
+// D-9484 (review 5147 F5): the note under the contract that says why clause 5 is not a style preference, as the work state's
+// round 1 shortened it ("a session gone quiet" became "a quiet session", "neither parent nor" became "no parent or") to fit clause 21 under the
+// size ratchet. The ratchet bounds only the file's size, so the note's words are pinned here.
+const CLAUSE_5_NOTE = '**Clause 5 is not a style preference:** prose in your pane reads as a\nquiet session, and reaches no parent or operator.';
+describe('the worker skill: the note on clause 5 (D-9484)', () => {
+  it('is pinned verbatim, once', () => {
+    expect(skill.split(CLAUSE_5_NOTE).length - 1).toBe(1);
+  });
+});
+
 describe('the worker skill: its contract', () => {
   // DR-25 (D-6637): the temp clause is its own pin beside the verbatim one, so a softened half reds by name.
   it('clause 18 keeps scratch out of a work tree and sends long output to a file or tail (D-6637)', () => {

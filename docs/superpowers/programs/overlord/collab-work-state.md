@@ -43,7 +43,8 @@ One writer: `appendWorkStateEntry`, called only by the POST door. One fold: `wor
     whose card carries the state. Otherwise it is asked on all three sources, plain rows on `compact` included.
   - Size (D-9402): the slot takes the room left under the 10,000-character spill, never more than 2048 characters. A
     text longer than the room prints the cut line alone (fix round 1, F2). Under 256 characters of room it prints
-    nothing.
+    nothing. The narrowest room a start can meet is 1548 characters at the emitter's ceiling for the roster card, and
+    1612 through the roster builder (section 11), so no real start prints nothing for want of room.
 
 ## 3. Departures
 
@@ -143,9 +144,12 @@ ledger should learn:
   So the slot is skipped exactly when this start served the anchor. That closes both of the review's cases: a plain row
   on compact while `anchor-slot` is still shadow, and a coordinator on resume or clear once both rows are Live. A child is
   never an anchor's reader, so it always gets the slot.
-- **The spill arithmetic (F2).** The door caps its text at 2048 bytes. The worst reachable room is a child on compact:
-  10000 - 1 - 1501 - 6401 - 1 = 2096, which is at least 2048. So the hook's own cut never fired on real output. It is
-  removed anyway: an over-long text now prints the cut line alone, and a test pins the 2096.
+- **The spill arithmetic (F2).** ~~The door caps its text at 2048 bytes. The worst reachable room is a child on compact:
+  10000 - 1 - 1501 - 6401 - 1 = 2096, which is at least 2048. So the hook's own cut never fired on real output.~~ That
+  was false (review 5147 F1, corrected in section 11): a child is never served the anchor and draws no roster card, so
+  the worst room is a non-child row's, 1548 characters at the emitter's ceiling and 1612 through the roster builder. The
+  hook's bash cut is removed anyway: an over-long text prints
+  the cut line alone.
 - **The clause-5 rewording (F8b).** The worker skill's note on clause 5 now reads "quiet session, and reaches no parent
   or operator". This saves 11 bytes, so the size cap's rise of 328 bytes (35559 to 35887) equals clause 21 exactly.
   Without the rewording the file would grow by 336 bytes and the ratchet would fail. The cap is not raised to cover
@@ -180,3 +184,45 @@ with `NO_TIMERS_ANSWER`. The section is unchanged: a failed read still says so o
 
 Both red files were reproduced locally before the fix, with the queue's ten failures and the same assertions, and pass
 after it.
+
+## 11. The review carries (wave 347)
+
+After #4357 merged, the open findings of reviews 5147, 5181 and 5172 went into one pull request.
+- **The worst room (5147 F1, F2).** The worst room is a non-child row on compact with no anchor served. Its standing,
+  compact and roster cards are at their ceilings. At the emitter's ceiling for the roster card (2048) that is
+  10000 - 1 - (6401 + 1 + 2048) - 1 = 1548 characters. 1548 is a bound: the hook asks the roster builder for at most
+  2048 - 64 = 1984 characters, so the room a real start meets is at least 10000 - 1 - (6401 + 1 + 1984) - 1 = 1612
+  (review 5239 A6). Either is under the door's 2048, so a full state on such a row prints the cut line, which is
+  fence-safe. Both are above the 256-character floor, so the slot never goes silent for want of room. No room is reserved (ruled, call 3844). Reaching
+  it needs a held coordinator with many claimed runs and a full compact card. The hook suite now builds the room from
+  the hook's own constants and pins three things: a state of that length prints whole and one more character prints
+  the cut line; the room stays at or above the floor, and at 1548, the number this note and D-9404 cite; and a child
+  has room for the door's whole text.
+- **The Overlord's second copy (5147 F3).** The door's hook form answers `carded` when the caller is the designated
+  Overlord, live or with its start pending on it, so its slot prints nothing; its card carries the state. For the
+  Overlord this holds in either order of arming, and after a renewal too, where no slot runs. A designation that cannot
+  be read prints the slot. D-9404 records it.
+- **A coordinator's two copies (5239 F1, fix round 1, call 3914).** The one-copy rule above is the Overlord's, not every
+  role's. A coordinator with a printable work state can be shown it twice on a resume or a clear while the `work-state`
+  and `continuity` rows are Live and `anchor-slot` is shadow: the start mints a generation, the continuity walk nudges it
+  to read its card, which draws the state, and the hook slot prints too, because no anchor was served. This predates
+  wave 347 and stays as a residual: both rows seed shadow, so on the shipped defaults a coordinator gets one copy, and
+  on compact, at startup and after a renewal it gets one. `carded` is not widened to coordinators, because with
+  `continuity` in shadow no card read follows and the coordinator would get no copy. The row's Live note names the case,
+  and D-9404 records it.
+- **A closed run's words (5147 F4).** The view's `run` carries `closed`. The run page says "This session's latest run,
+  run M (…), has closed" and never "now works" for a closed run. An answer without the flag (an older server) names it
+  the latest run.
+- **The clause-5 note (5147 F5).** `worker-skill.test.ts` pins it verbatim, D-9484.
+- **The dead attribute (5147 F6).** `data-work-reason` is gone, and the reason's quote is pinned to carry no data
+  attribute.
+- **The doors' order (5147 F7).** `continuity-notes-order.test.ts` logs every registry read and every measure of the
+  three note doors, and goes red on a registry read after the first measure. Each door's mutant (the await moved under a
+  measure) was measured red.
+- **The run page's mode (5147 F8).** A mount fixture with no goal pins the empty line on the run page.
+- **The stampless read (5181 F1).** A row with no generation file holds no key, so the GET answers the empty view (the
+  run it works and its thread note included), as the card already rules. A stamp that could not be read, or that changed
+  between its reads, stays 502 `unmeasured`. The POST stays 502 for all three, because a write needs a key.
+- **The harness tie (5181 F3).** `noWorkStateAnswer` `satisfies { ok: true } & WorkStateView`, so a new view field is a
+  compile error in the harness.
+- **The slot number (5172 N1).** The plan records 165.

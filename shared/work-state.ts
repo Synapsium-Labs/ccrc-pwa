@@ -66,23 +66,27 @@ export interface WorkState {
   unreadable: number;
 }
 
-/** The GET's JSON for the console and for the session's own read. `run` carries no plan path (no run row has one).
+/** The GET's JSON for the console and for the session's own read. `run` carries no plan path (no run row has one); its
+ *  `closed` says whether that run, the session's newest, has closed (review 5147 F4), so the console never says the session
+ *  "now works" it. This server always sends it; an older one sent none, and the console then names it the latest run.
  *  `thread` keeps "no thread note" apart from "the notes could not be read". */
 export interface WorkStateView {
   sessionId: string;
-  run: { id: number; program: string; wave: number } | null;
+  run: { id: number; program: string; wave: number; closed?: boolean } | null;
   state: WorkState;
   thread: { kind: 'none' } | { kind: 'note'; next: string; waitsOn: string } | { kind: 'unmeasured' };
   printable: boolean;
 }
 
-/** The hook's form of the read: the part it asked for, then one of dark (the row is shadow), empty, or the text. */
+/** The hook's form of the read: the part it asked for, then one of dark (the row is shadow), empty, carded (the session reads
+ *  its card at every start and the card carries the state, review 5147 F3), or the text. The hook prints only the text. */
 export const WORK_STATE_HOOK_PART = 'work-state';
 /** Every printed line of the slot starts with this prefix; the hook prints a text only when it has it. */
 export const WORK_STATE_PREFIX = 'ccrc-work-state: ';
 export type WorkStateHookAnswer =
   | { ok: true; part: typeof WORK_STATE_HOOK_PART; dark: true }
   | { ok: true; part: typeof WORK_STATE_HOOK_PART; empty: true }
+  | { ok: true; part: typeof WORK_STATE_HOOK_PART; carded: true }
   | { ok: true; part: typeof WORK_STATE_HOOK_PART; text: string };
 /** The line a clipped slot ends with. The hook's own copy is checked equal to this by a test. */
 export const WORK_STATE_CUT_LINE = "ccrc-work-state: cut to fit; the whole state is on the console's Work state card and in ccrc-api work-state show.";

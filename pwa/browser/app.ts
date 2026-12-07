@@ -12,6 +12,7 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from 'playwright-c
 import { inject } from 'vitest';
 import { SKIN_STORAGE_KEY, THEME_STORAGE_KEY, resolveTheme } from '@ccrc/ui';
 import type { FleetSession } from '../../shared/api';
+import type { WorkStateView } from '../../shared/work-state';
 import { fleetSession } from '../test/fleetFixture';
 import { CONSOLE_TAB_MARK } from '../src/lib/tabMark';
 import { DIST_KEY } from './dist';
@@ -77,10 +78,11 @@ const SESSION_TIMERS_PATH = /^\/api\/sessions\/[^/]+\/timers$/;
  *  this is the answer of a real session with nothing kept, which the quiet section draws as nothing. A row that wants
  *  another answer names the path. */
 export function noWorkStateAnswer(sessionId: string) {
+  // Tied to the view's type (review 5181 F3): a field `WorkStateView` gains is a compile error here, not a red browser leg.
   return {
     ok: true, sessionId, run: null, printable: false, thread: { kind: 'none' },
     state: { goal: null, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: null, unreadable: 0 },
-  } as const;
+  } satisfies { ok: true } & WorkStateView;
 }
 const SESSION_WORK_STATE_PATH = /^\/api\/sessions\/([^/]+)\/work-state$/;
 

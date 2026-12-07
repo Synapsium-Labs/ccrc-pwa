@@ -31,7 +31,7 @@ describe('the work-state Shadow lanes row', () => {
     const R = T.rows[WORK_STATE_LANE];
     expect(R.legend).toBe('Work state after a compaction');
     expect(R.shadowNote).toBe('Sessions can record their work state, and the server logs the size of what it would print after a compaction. Nothing is printed and no card changes.');
-    expect(R.liveNote).toBe('After a compaction, a resume or a clear, each session is shown its own work state: its goal, phase, rejected approaches and artifacts, cut to fit. A coordinator\'s card carries it too.');
+    expect(R.liveNote).toBe('After a compaction, a resume or a clear, each session is shown its own work state: its goal, phase, rejected approaches and artifacts, cut to fit. A coordinator\'s card carries it too, so while "Renew long-lived sessions" is Live and "Anchor at every start" is in shadow, a coordinator can be shown it twice after a resume or a clear.');
   });
 
   it('is seeded shadow on a fresh database', () => {

@@ -12,6 +12,7 @@ import { buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { testDeps } from './helpers.js';
 import { CARD_REGISTRY_UNREAD } from '../src/continuity/card.js';
 import type { ChildMark } from '../../shared/api.js';
+import type { DesignationRead, DesignationView } from '../../shared/overlord-designation.js';
 import { WORK_STATE_ARTIFACT_LABEL_MAX, WORK_STATE_HOOK_MAX_BYTES } from '../../shared/work-state.js';
 import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { storedRun } from './idGateFixture.js';
@@ -367,12 +368,110 @@ describe.each(['child', 'plain'] as Variant[])('the work-state doors, on a %s re
       env.signedIn = true;
       const view = (await get(a, null, ID, auth(null, true))).json();
       expect([view.run?.id, view.state.goal, view.printable]).toEqual([run, 'ship the door', false]);
+      expect(view.run?.closed, 'review 5147 F4: the console can tell a closed run from the one the session works').toBe(true);
+    });
+
+    it('an open run\'s console view says it is not closed (review 5147 F4)', async () => {
+      const a = await open();
+      const run = await seed(a);
+      env.signedIn = true;
+      const view = (await get(a, null, ID, auth(null, true))).json();
+      expect([view.run?.id, view.run?.closed]).toEqual([run, false]);
     });
 
     it('live and nothing written: empty', async () => {
       const a = await open();
       live();
       expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', empty: true });
+    });
+
+    // Review 5147 F3: the Overlord reads its card at every start (its skill's clause 16), and the card draws the state while
+    // the row is Live, so the slot would be its second copy while `anchor-slot` is still shadow. The door answers `carded`
+    // for the designated session, live or pending, and the hook prints nothing; one copy in either order of arming.
+    const designated = (d: DesignationRead): Partial<WorkStateRouteDeps> => ({ coord: Object.assign(Object.create(coord) as CoordStore, { designationRead: () => d }) });
+    const VIEW = { term: 1, pending: null } as unknown as DesignationView;
+    it('live, printable, and the session is the designated Overlord: carded, with no text', async () => {
+      const a0 = await open();
+      await seed(a0);
+      await a0.close(); app = undefined;
+      live();
+      const a = await open(designated({ kind: 'designated', sessionId: ID, term: 1, row: VIEW }));
+      expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', carded: true });
+    });
+    it('live, printable, and the Overlord\'s start is pending on this session: carded', async () => {
+      const a0 = await open();
+      await seed(a0);
+      await a0.close(); app = undefined;
+      live();
+      const pendingRow = { term: 1, pending: { sessionId: ID, kind: 'designate' } } as unknown as DesignationView;
+      const a = await open(designated({ kind: 'not-designated', row: pendingRow }));
+      expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', carded: true });
+    });
+    it('another session designated, a start pending on another session, or the designation unreadable: the text (the slot errs toward one more copy, never none)', async () => {
+      const a0 = await open();
+      await seed(a0);
+      await a0.close(); app = undefined;
+      live();
+      const pendingElsewhere = { term: 1, pending: { sessionId: OTHER, kind: 'designate' } } as unknown as DesignationView;
+      for (const d of [
+        { kind: 'designated', sessionId: OTHER, term: 1, row: VIEW },
+        { kind: 'not-designated', row: pendingElsewhere },
+        { kind: 'designated', sessionId: COORD, term: 1, row: pendingElsewhere },
+        { kind: 'unmeasured', why: 'boom' },
+      ] as DesignationRead[]) {
+        const a = await open(designated(d));
+        const r = (await hook(a)).json();
+        expect(r.text.startsWith('ccrc-work-state: '), JSON.stringify(d)).toBe(true);
+        await a.close(); app = undefined;
+      }
+    });
+    it('shadow, and the session is the Overlord: dark, and no size is logged (live, it would print nothing)', async () => {
+      const a0 = await open();
+      await seed(a0);
+      await a0.close(); app = undefined;
+      const a = await open(designated({ kind: 'designated', sessionId: ID, term: 1, row: VIEW }));
+      expect((await hook(a)).json()).toEqual({ ok: true, part: 'work-state', dark: true });
+      expect(shadowLines()).toEqual([]);
+    });
+  });
+
+  // Review 5181 F1: a row with no generation file holds no key, so nothing can ever have been stored for it. The read answers
+  // what is true, the empty view, as the card already rules (an absent incarnation draws no section); only a stamp that could
+  // not be read, or that changed between its two reads, is `unmeasured`. The write still needs a key, so the POST stays 502.
+  describe('GET: a row with no generation file (review 5181 F1)', () => {
+    const EMPTY = { goal: null, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: null, unreadable: 0 };
+    it('the token arm and the console read the empty view, with the run the session works', async () => {
+      const run = bind(); markFor(variant, ID, run);
+      env.stamps.set(ID, null);
+      const a = await open();
+      const token = await get(a, own);
+      expect(token.statusCode, token.body).toBe(200);
+      expect(token.json()).toMatchObject({ ok: true, sessionId: ID, state: EMPTY, printable: false });
+      expect(token.json().run?.id).toBe(run);
+      env.signedIn = true;
+      const console_ = await get(a, null, ID, auth(null, true));
+      expect([console_.statusCode, console_.json().state]).toEqual([200, EMPTY]);
+    });
+    it('the hook form: dark in shadow, empty when Live; no size is logged', async () => {
+      env.stamps.set(ID, null);
+      const a = await open();
+      expect((await get(a, { ...own, form: 'hook' })).json()).toEqual({ ok: true, part: 'work-state', dark: true });
+      live();
+      expect((await get(a, { ...own, form: 'hook' })).json()).toEqual({ ok: true, part: 'work-state', empty: true });
+      expect(shadowLines()).toEqual([]);
+    });
+    it('a stamp that could not be read, or that changed between its reads, stays 502 unmeasured', async () => {
+      for (const reason of ['unreadable', 'changing']) {
+        const a = await open({ setterStamp: async () => ({ kind: 'unmeasured', reason }) });
+        const r = await get(a, own);
+        expect([r.statusCode, r.json().error], reason).toEqual([502, 'unmeasured']);
+        await a.close(); app = undefined;
+      }
+    });
+    it('the write still needs a key: the POST stays 502 unmeasured and stores nothing', async () => {
+      env.stamps.set(ID, null);
+      const a = await open();
+      expect([(await post(a, { goal: 'g' })).statusCode, rows()]).toEqual([502, []]);
     });
   });
 

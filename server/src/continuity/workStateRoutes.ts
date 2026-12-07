@@ -26,6 +26,7 @@ import { MAIL_TOKEN_HEADER, TOKEN_DETAIL, checkMailToken, type BoxTokenHolder } 
 import { laneArmRowViewOf, type LaneArmRead } from '../coord/laneArm.js';
 import { incarnationOfMark } from '../coord/runWire.js';
 import { refuseRoute } from '../refuse.js';
+import { designationFactFrom, designationFactOf } from '../roleOf.js';
 import { WORK_STATE_LANE, type LaneArmLane } from '../../../shared/lane-arm.js';
 import {
   WORK_STATE_HOOK_MAX_BYTES, WORK_STATE_HOOK_PART, type WorkState, type WorkStateHookAnswer, type WorkStatePhase, type WorkStateView,
@@ -34,12 +35,12 @@ import type { ChildMark } from '../../../shared/api.js';
 import { CARD_REGISTRY_UNREAD } from './card.js';
 import { shadowSizeLogger, sizeWords } from './shadowSizeLog.js';
 import {
-  renderWorkState, workStateOf, workStatePrintable, workStateVerdict, type WorkStateFacts, type WorkStateRun,
+  renderWorkState, workStateHookCarded, workStateOf, workStatePrintable, workStateVerdict, type WorkStateFacts, type WorkStateRun,
 } from './workState.js';
 import { appendWorkStateEntry, workStateEntriesOf } from './workStateStore.js';
 
-/** The reads this door asks of the coordination store: the binding's, a run's, a session's live notes. */
-export type WorkStateCoord = Pick<CoordStore, 'bindingsOf' | 'run' | 'liveNotes'>;
+/** The reads this door asks of the coordination store: the binding's, a run's, a session's live notes, the designation. */
+export type WorkStateCoord = Pick<CoordStore, 'bindingsOf' | 'run' | 'liveNotes' | 'designationRead'>;
 
 export interface WorkStateRouteDeps {
   /** The coordination store, or undefined on a server without one (a test, a script): the doors answer `unavailable`. */
@@ -77,15 +78,18 @@ const keyRunOf = (b: Binding): number | null => (b.kind === 'none' ? null : b.id
 type Unmeasured = { ok: false; detail: string };
 const unmeasured = (detail: string): Unmeasured => ({ ok: false, detail });
 
-/** The registry's two reads, awaited once: the stamp and the child mark. */
-async function measureIdentity(deps: WorkStateRouteDeps, id: string): Promise<{ ok: true; incarnation: string; mark: ChildMark } | Unmeasured> {
+/** The registry's two reads, awaited once: the stamp and the child mark. `incarnation` is null when the row has no stamp at
+ *  all (the generation file measured absent): such a row holds no key, so nothing was ever stored for it, and the read says so
+ *  with the empty view while the write refuses (review 5181 F1). A stamp that could not be read, or that changed between its
+ *  two reads, is `unmeasured`: the two are never folded together. */
+async function measureIdentity(deps: WorkStateRouteDeps, id: string): Promise<{ ok: true; incarnation: string | null; mark: ChildMark } | Unmeasured> {
   let stamp: Awaited<ReturnType<WorkStateRouteDeps['setterStamp']>>;
   try { stamp = await deps.setterStamp(id); } catch { stamp = { kind: 'unmeasured', reason: 'unreadable' }; }
-  if (stamp.kind !== 'measured') return unmeasured('the session has no readable incarnation stamp, so it holds no work state key');
+  if (stamp.kind !== 'measured' && stamp.reason !== 'absent') return unmeasured('the session\'s incarnation stamp could not be read');
   let mark: ChildMark | typeof CARD_REGISTRY_UNREAD;
   try { mark = await deps.cardRegistry.childMark(id); } catch { mark = CARD_REGISTRY_UNREAD; }
   if (mark === CARD_REGISTRY_UNREAD) return unmeasured('the registry could not say whether the session is a child');
-  return { ok: true, incarnation: stamp.incarnation, mark };
+  return { ok: true, incarnation: stamp.kind === 'measured' ? stamp.incarnation : null, mark };
 }
 
 /** The session's binding: the card's own read (`bindingsOf(id).card(incarnation)`), synchronous. */
@@ -109,6 +113,17 @@ function runFacts(coord: WorkStateCoord, runId: number): { ok: true; facts: NonN
     return { ok: true, facts: { program: r.run.program, wave: r.run.wave } };
   } catch {
     return unmeasured(`run ${runId} could not be read`);
+  }
+}
+
+/** This session's place in the Overlord's designation, as the card's role read takes it (`designationFactOf`): none, pending,
+ *  live, or unmeasured when the designation could not be read. */
+function designationOf(coord: WorkStateCoord, id: string): 'none' | 'pending' | 'live' | 'unmeasured' {
+  try {
+    const f = designationFactFrom(coord.designationRead());
+    return f === 'unmeasured' ? 'unmeasured' : designationFactOf(id, f);
+  } catch {
+    return 'unmeasured';
   }
 }
 
@@ -154,11 +169,13 @@ export function registerWorkStateRoutes(app: FastifyInstance, deps: WorkStateRou
     if (coord === undefined || db === undefined) return refuseRoute(reply, 'unavailable');
     const who = await measureIdentity(deps, id);
     if (!who.ok) return refuseRoute(reply, 'unmeasured', { detail: who.detail });
+    const incarnation = who.incarnation;
+    if (incarnation === null) return refuseRoute(reply, 'unmeasured', { detail: 'the session has no incarnation stamp, so it holds no work state key' });
 
     // From here to the write nothing awaits, so no other request runs between a measure and its write.
     const bound = bindingOf(coord, id, who.mark);
     if (!bound.ok) return refuseRoute(reply, 'unmeasured', { detail: bound.detail });
-    const read = workStateEntriesOf(db, id, who.incarnation, keyRunOf(bound.binding));
+    const read = workStateEntriesOf(db, id, incarnation, keyRunOf(bound.binding));
     if (!read.ok) return refuseRoute(reply, 'unmeasured', { detail: read.detail });
     const current = workStateOf(read.entries, read.unreadable);
     const { byId: _byId, byUuid: _byUuid, ...write } = body;
@@ -167,7 +184,7 @@ export function registerWorkStateRoutes(app: FastifyInstance, deps: WorkStateRou
     const m = masker();
     const e = verdict.entry;
     const stored = appendWorkStateEntry(db, {
-      sessionId: id, incarnation: who.incarnation, runId: keyRunOf(bound.binding), at: deps.now(),
+      sessionId: id, incarnation, runId: keyRunOf(bound.binding), at: deps.now(),
       goal: e.goal === null ? null : m.maskText(e.goal),
       phase: e.phase === null ? null : (e.phase as WorkStatePhase),
       reason: e.reason === null ? null : m.maskText(e.reason),
@@ -227,7 +244,9 @@ export function registerWorkStateRoutes(app: FastifyInstance, deps: WorkStateRou
     const bound = bindingOf(coord, id, who.mark);
     if (!bound.ok) return refuseRoute(reply, 'unmeasured', { detail: bound.detail });
     const binding = bound.binding;
-    const read = workStateEntriesOf(db, id, who.incarnation, keyRunOf(binding));
+    // A row with no stamp holds no key: nothing is read, and its state is the empty fold (review 5181 F1).
+    const read = who.incarnation === null ? { ok: true as const, entries: [], unreadable: 0 }
+      : workStateEntriesOf(db, id, who.incarnation, keyRunOf(binding));
     if (!read.ok) return refuseRoute(reply, 'unmeasured', { detail: read.detail });
     const state: WorkState = workStateOf(read.entries, read.unreadable);
     let facts: WorkStateFacts = null;
@@ -242,22 +261,25 @@ export function registerWorkStateRoutes(app: FastifyInstance, deps: WorkStateRou
 
     if (hook) {
       const liveRow = laneArmRowViewOf(WORK_STATE_LANE, deps.laneArmSetting(WORK_STATE_LANE)).live;
+      // The Overlord's card carries its state (review 5147 F3), so its slot prints nothing, live or shadow.
+      const carded = printable && workStateHookCarded(designationOf(coord, id));
       if (!liveRow) {
         // The shadow record: the door renders what it would serve and logs the size, once per distinct text. It prints nothing.
-        if (printable) {
+        if (printable && !carded) {
           const text = renderWorkState(state, facts, thread, WORK_STATE_HOOK_MAX_BYTES);
           shadowLog(id, sha256(text), `the work state for ${id} is ${sizeWords(text)} (text ${sha256(text).slice(0, 12)}); not served`);
         }
         const dark: WorkStateHookAnswer = { ok: true, part: WORK_STATE_HOOK_PART, dark: true };
         return reply.code(200).send(dark);
       }
-      const answer: WorkStateHookAnswer = printable
-        ? { ok: true, part: WORK_STATE_HOOK_PART, text: renderWorkState(state, facts, thread, WORK_STATE_HOOK_MAX_BYTES) }
-        : { ok: true, part: WORK_STATE_HOOK_PART, empty: true };
+      const answer: WorkStateHookAnswer = !printable ? { ok: true, part: WORK_STATE_HOOK_PART, empty: true }
+        : carded ? { ok: true, part: WORK_STATE_HOOK_PART, carded: true }
+        : { ok: true, part: WORK_STATE_HOOK_PART, text: renderWorkState(state, facts, thread, WORK_STATE_HOOK_MAX_BYTES) };
       return reply.code(200).send(answer);
     }
     const view: WorkStateView = {
-      sessionId: id, run: facts === null || binding.kind === 'none' ? null : { id: binding.id, program: facts.program, wave: facts.wave },
+      sessionId: id,
+      run: facts === null || binding.kind === 'none' ? null : { id: binding.id, program: facts.program, wave: facts.wave, closed: binding.kind === 'closed' },
       state, thread, printable,
     };
     return reply.code(200).send({ ok: true, ...view });

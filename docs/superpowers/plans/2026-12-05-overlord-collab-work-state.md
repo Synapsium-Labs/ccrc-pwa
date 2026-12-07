@@ -77,7 +77,8 @@ review checks that each fix landed. The findings' tags (F1 to F15, N1 to N4) app
   `deps.setterStamp(id)` (`$REG/<id>.generation`, two agreeing reads) and the card's single `childReclaimGenerationRead`
   (`absent`, `unreadable` or a value).
 - The last migration is 161 (`overlord_autostart.failedItemId`). #4276 takes 162 first, so this wave's slot is
-  provisional and moves by one edit.
+  provisional and moves by one edit. **Landed at 165** (#4357, merged at 3b793a9179; the slot's history is in the task
+  note).
 - Shadow lanes rows: `LANE_ARM_LANES` ends `ask-class`, `cap-adaptive`. A row is a name, its words in `LANE_ARM_TEXT.rows`,
   its `LANE_ARM_SHADOW_LOGS` entry, and a seed row in a migration (#4244 is the pattern).
 - Refusal words: `too-large` answers 413, `not-owner` 403, `run-closed` 409, `bad-request` 400, `unmeasured` 502,
@@ -257,7 +258,7 @@ case). Map `bad-phase` to 422 (the refusal-status case).
 typed `laneArmSetting(lane: LaneArmLane)` (F8b).
 
 **Interfaces:**
-- Migration, one entry, provisional slot (162 on `main` at `2ecbd81407`, but #4276 takes 162 first; the entry's comment
+- Migration, one entry, provisional slot, landed at 165 (162 on `main` at `2ecbd81407`, but #4276 takes 162 first; the entry's comment
   carries the re-measure line). It is built to move by one edit: my new tests find the entry by its table name, never by
   a number, so moving it is the entry plus the count pins every migration bumps.
 
@@ -670,14 +671,14 @@ right has a test that was measured red against a mutant of that code.
 | # | Fix | Test, and how it was shown red |
 |---|---|---|
 | F1 | `_hook_work_state_uncarded` replaces the role rule: the slot is skipped only when this start served the anchor, on any source (D-9404, corrected). | `session-hook-collab-g`: "the card or the slot, never both and never neither", plus the plain row with an anchor. Red at the tip. |
-| F2 | An over-long text prints `WORK_STATE_CUT_LINE` alone and is never cut in bash, so the closing fence is never dropped. | `session-hook-collab-g`: a real `renderWorkState` text longer than the room (cut line, no fence), and a pin on the worst reachable room of 2096 characters. Red at the tip. |
+| F2 | An over-long text prints `WORK_STATE_CUT_LINE` alone and is never cut in bash, so the closing fence is never dropped. | `session-hook-collab-g`: a real `renderWorkState` text longer than the room (cut line, no fence), and a pin on the worst reachable room of 2096 characters. Red at the tip. **Corrected in wave 347 (review 5147 F1, F2):** 2096 was no reachable room (a child, which the case modelled, has no anchor and no roster card). The worst room is a non-child row on compact with no anchor served, its standing, compact and roster cards at their ceilings: 1548 characters at the emitter's ceiling for the roster card, 1612 through the roster builder, which asks for at most 1984 (fix round 1, review 5239 A6). The case now builds it from the hook's own constants, and a full state there prints the cut line, never nothing (D-9404). |
 | F3 | The run page passes `runId`, and the section draws only that run's state. When the session has moved on, it says which run the session works now (`otherRunLine`). | `work-state-words` (`otherRunLine`), `work-state-section` (own run, later run, no run) and `work-state-mounts` (the run page). Red at the tip. |
 | F4 | No code change: the wiring was right. | `work-state-server-wiring` (new, `buildServer`): in shadow the card draws no Work state section, it appears once the row is Live, and it is gone again in shadow. Red against `workStateLive: () => true`. |
 | F5 | The fold runs in the store's id order; the sort is removed. | `work-state-policy` (folds in the order given) and `work-state-store` (after a backward clock step, `phaseOf` and the fold agree). Red at the tip. |
 | F6 | A write of the same phase with no reason stores no phase, so the reason stays. | `work-state-policy` (a new describe) and `work-state-route` (the stored row is `null, null`). Red at the tip. |
 | F7 | The call site's comment now says the word is advertised from landing and the read runs in shadow, where the door answers `dark`. The tighter bound was optional and is not taken: the read shares the anchor's and roster's exposure. | Wording only. |
 | F8a | No code change. | `coordinator-skill`: the wave-steps section's first sentence and the step-1 pointer. Red against the pointer removed. |
-| F8b | The clause-5 rewording stands and is recorded in the task note, section 9. | None. The size ratchet already pins the bytes. |
+| F8b | The clause-5 rewording stands and is recorded in the task note, section 9. | None. The size ratchet already pins the bytes. **Corrected in wave 347 (review 5147 F5):** the ratchet bounds only the file's size, so it never pinned these words. `worker-skill.test.ts` now pins the note verbatim (D-9484). |
 | F9 | No code change. | Bad bodies added to `work-state-words`, a thread-note render to `work-state-section`, and in `work-state-mounts` one `createApi` path case and one mount per screen. Each of the six survivors was shown red as a mutant (below). |
 | F10 | No code change. | `work-state-route`: a token-shaped artifact label under 60 bytes is stored masked. `work-state-server-wiring`: the production masker masks a goal and a label. Red against an unmasked label and against `masker: undefined` in the wiring. |
 | F11 | The comment is now true. Each door reads the incarnation right after attribution, before its first measure, so no await sits between a measure and its write. The note POST reads it only when the note does not close. | Existing route suites, green. |
@@ -771,7 +772,23 @@ Issued at the go (call 3603) as one block, D-9393 to D-9410, allocated by this w
   (review 5129, F1):** the card returns only where the anchor was served (the `anchor-slot` row Live), and the hook cannot
   tell a plain row from a coordinator, so the rule above skipped plain rows on compact and doubled a coordinator's state on
   resume and clear once both rows were Live. The slot is now skipped exactly when this start served the anchor, on any of
-  the three sources; a child, never an anchor's reader, always gets it.
+  the three sources; a child, never an anchor's reader, always gets it. **Corrected again in wave 347 (review 5147 F1,
+  F3):** two side effects of that rule were written down nowhere. (1) The room: a non-child row on compact with no anchor
+  served also draws the roster card, so its slot's room is 1548 characters at the emitter's ceiling for the roster card
+  and 1612 through the roster builder, which asks for at most 1984 (fix round 1, review 5239 A6), not the door's 2048; a
+  state longer than that prints the cut line, fence-safe, and no room is reserved (ruled, call 3844). (2) The Overlord:
+  it reads its card at every start (its skill's clause 16), and the card draws the state whenever the `work-state` row is
+  Live, so while `anchor-slot` was still shadow it got the state twice. The door's hook form now answers `carded` for the
+  designated session (live, or its start pending on it), and the hook prints only a text, so the Overlord gets one copy
+  in either order of arming, and the card still carries the state after a renewal. A designation that cannot be read
+  prints the slot. **Corrected in fix round 1 of wave 347 (review 5239 F1, call 3914):** one copy holds for the Overlord,
+  not for every role. A coordinator with a printable work state can be shown it twice on a resume or a clear while the
+  `work-state` and `continuity` rows are Live and `anchor-slot` is shadow: the start mints a generation, the continuity
+  walk nudges the coordinator to read its card, which draws the state, and the hook slot prints too, because no anchor
+  was served. That doubling predates wave 347 and stays as a residual (call 3914). Both rows seed shadow, so on the
+  shipped defaults a coordinator gets one copy; on compact, at startup and after a renewal it gets one. `carded` is not
+  widened to coordinators: the hook cannot know a card read will follow, and with `continuity` in shadow none does, so a
+  coordinator would get no copy. The row's Live note names the case.
 - **D-9405** — `work-state-shadow-measured-by-hand`: the row's shadow log is null, as the anchor, ask-class and
   cap-adaptive rows' are; §9's three shadow measures are read by hand (the table, the log line, and the turn reports once
   section 2 lands) (N1).
@@ -792,3 +809,7 @@ Issued at the go (call 3603) as one block, D-9393 to D-9410, allocated by this w
   end the coordinator contract past the 16,750-byte restore budget, which only the operator may raise, so the rule is a
   short section of `ccd/coordinator-skill/references/wave-steps.md`, pointed to from step 1 (ruling A, the coordinator,
   mail 51788; issued at the build).
+- **D-9484** — `worker-skill-clause-5-note-shortened`: to fit clause 21 under the worker skill's size ratchet, fix round 1
+  shortened the note that says why clause 5 is not a style preference: "a session gone quiet" became "a quiet session"
+  and "neither parent nor" became "no parent or". The meaning is unchanged. `worker-skill.test.ts` pins the note's new words
+  verbatim, since the ratchet bounds only the file's size (wave 347, review 5147 F5; issued by call 3844).
