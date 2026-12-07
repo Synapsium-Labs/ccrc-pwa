@@ -66,7 +66,8 @@ function facts(body: Record<string, unknown>, over: Partial<OpenRunFacts> = {}):
     claimantListed: async () => ({ ok: true }),
     claimantProject: async () => ({ kind: 'measured', project: 'demo' }),
     sessionMark: async () => ({ kind: 'absent' }),
-    plan: () => ({ required: false, ended: false, phased: false, epics: [], ticket: () => null, tickets: () => [] }),
+    plan: () => ({ required: false, ended: false, phased: false, epics: [], ticket: () => null, tickets: () => [],
+      inFlight: () => [], parallelLimit: 3, limitsMode: 'off' }),
     otherLaneReads: NOT_DESIGNATED_READS,
     requestOwner: () => ({ kind: 'absent' }),
     openOwnership: () => 'admits',
@@ -79,7 +80,8 @@ const NOT_YOURS = { error: 'request-not-yours', detail: "request 7 is not this p
 
 /** D-8181: a stored plan with one epic listing waves 1 to 3, and tickets by key. */
 const planOf = (over: Partial<OpenRunPlanFacts> = {}, tickets: Record<string, ReturnType<OpenRunPlanFacts['ticket']>> = {}): ((s: string) => OpenRunPlanFacts) =>
-  () => ({ required: true, ended: false, phased: false, epics: [{ id: 5, waves: [1, 2, 3], state: 'planned' }], ticket: (k) => tickets[k] ?? null, tickets: () => [], ...over });
+  () => ({ required: true, ended: false, phased: false, epics: [{ id: 5, key: 'e5', waves: [1, 2, 3], state: 'planned' }], ticket: (k) => tickets[k] ?? null, tickets: () => [],
+    inFlight: () => [], parallelLimit: 3, limitsMode: 'off', ...over });
 const T = (over: Record<string, unknown> = {}) => ({ id: 9, epicId: 5, project: 'demo', state: 'open' as const, runId: null, ...over });
 
 const BAD_SLUG = 'a/b';

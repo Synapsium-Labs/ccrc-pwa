@@ -18,6 +18,10 @@ export function planFactsOf(plan: PlanStorePort, coord: CoordStore, slug: string
     phased: plan.phasesOf(slug).length > 0,
     tickets: (epicId) => stored.epics.find((e) => e.id === epicId)?.tickets ?? [],
     epics: stored.epics,
+    // Programme limits (spec 2026-12-07 §2.4).
+    inFlight: () => plan.epicsInFlight(slug),
+    parallelLimit: coord.programmeLimits(slug).parallelEpics,
+    limitsMode: coord.limitsMode(),
     ticket: (key) => {
       for (const e of stored.epics) {
         const t = e.tickets.find((x) => x.key === key);

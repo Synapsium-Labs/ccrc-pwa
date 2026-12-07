@@ -1644,13 +1644,22 @@ export function sessionsOfTicketedRuns(db: DatabaseSync): Set<string> {
   return new Set(rows.map((r) => r.sessionId));
 }
 
+/** Programme limits (spec 2026-12-07 §2.4): the epics of a programme with a work run in flight (not `done`, not `failed`), by
+ *  id. A ticket put back by a migration is no longer the run's, so its epic does not count. A `started` ticket with no run
+ *  in flight does not count either. */
+export function epicsInFlight(db: DatabaseSync, program: string): number[] {
+  return (db.prepare("SELECT DISTINCT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId "
+    + "WHERE r.program = ? AND r.kind = 'work' AND r.state NOT IN ('done', 'failed') AND t.putBackAt IS NULL ORDER BY t.epicId")
+    .all(program) as { epicId: number }[]).map((r) => r.epicId);
+}
+
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
   fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun, sessionsOfTicketedRuns,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
-  ticketById, ticketByKey, epicOfRun, runPlanFacts, foreignEpicByKey, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
+  ticketById, ticketByKey, epicOfRun, runPlanFacts, foreignEpicByKey, epicsInFlight, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
   bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings, autoTicketSetting, setAutoTicketDefault, seedAutoTicketSetting,
   hierarchyProjectsOf, setLinearOwnerForAll, latestProgrammeCoordinator, coordinatorIdsOf, programmeRowId, openOperatorActs,
   managedTeams, issueBound, driftMarkOf, setDriftMark, driftCursorsOf, setDriftCursor, graceBindingsOf, lastDriftEventOf, recordDrift, driftRestoresOf, lastDriftCommentAt, markDriftCommented, driftEventsOf,

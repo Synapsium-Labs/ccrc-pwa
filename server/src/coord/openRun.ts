@@ -2,6 +2,8 @@ import { isPositiveDecimalSafeInteger, isRegistryId, shapeProgramSlug } from '..
 import type { RunKind, RunRefuseCode, RunSummary } from '../../../shared/api.js';
 import { LINEAR_SYNC_PROGRAMME, type EpicState, type TicketState } from '../../../shared/plan.js';
 import { epicAdmitsRun, epicForOpen, runMustNameTicket, ticketIsHeld } from './planPolicy.js';
+import { epicParallelVerdict, modeActs } from './programmeLimits.js';
+import type { LimitWould, LimitsMode } from '../../../shared/programme-limits.js';
 import type { OpenRunTicket } from './planStore.js';
 import { decideOtherLane, type OtherLaneReads } from './otherLanes.js';
 import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
@@ -104,8 +106,13 @@ export interface OpenRunPlanFacts {
   required: boolean; ended: boolean;
   /** Programme work map WM1: the plan declares at least one phase; `tickets` lists one epic's tickets, as stored. */
   phased: boolean; tickets(epicId: number): readonly { key: string; state: TicketState; runId: number | null }[];
-  epics: readonly { id: number; waves: readonly number[]; state: EpicState }[];
+  epics: readonly { id: number; key: string; waves: readonly number[]; state: EpicState }[];
   ticket(key: string): { id: number; epicId: number; project: string; state: TicketState; runId: number | null } | null;
+  /** Programme limits (spec 2026-12-07 §2.4): the epics with a work run in flight, by id; the programme's `parallelEpics`;
+   *  and the limits mode. */
+  inFlight(): readonly number[];
+  parallelLimit: number;
+  limitsMode: LimitsMode;
 }
 
 /** The attribution refusals, each a `RouteRefusal` word the claim lanes
@@ -250,9 +257,13 @@ export interface OpenRunPlan {
   requestId: number | null;
 }
 
+/** A limit the open would break, read while the mode is `shadow` (or `on`, for a refusal): the route records it after the
+ *  open commits, stamped with its own clock. */
+export type OpenRunWould = Omit<LimitWould, 'at'>;
+
 export type OpenRunVerdict =
-  | { ok: true; home: HomeProjectVerdict; open: OpenRunPlan }
-  | { ok: false; refusal: OpenRunRefusal };
+  | { ok: true; home: HomeProjectVerdict; open: OpenRunPlan; would?: readonly OpenRunWould[] }
+  | { ok: false; refusal: OpenRunRefusal; would?: readonly OpenRunWould[] };
 
 /** The decider's working state: the facts, plus what earlier gates shaped. */
 interface Ctx {
@@ -266,6 +277,7 @@ interface Ctx {
   coordProject?: string;
   mark?: SessionMarkRead;
   ticket?: OpenRunTicket | null;
+  would: OpenRunWould[];
 }
 
 /** C48's two words at `overlordClaimant`, `error` words sent by `refuseRoute` (slug `overlord-run-refusal-is-an-error-word`). */
@@ -441,6 +453,21 @@ const GATES = [
     const ruled = epicForOpen(p.epics, wave, named === null ? null : named.epicId, typeof c.b.ticket === 'string');
     if ('refused' in ruled) return { refused: ruled.refused };
     const epicId = ruled.epicId;
+    // Programme limits (spec 2026-12-07 §2.4): at most `parallelEpics` epics with a work run in flight. A run in an epic
+    // already in flight always opens. `on` refuses; `shadow` opens and the route records the would-refusal; `off` decides nothing.
+    const acts = modeActs(p.limitsMode);
+    if (acts.record) {
+      const inFlight = p.inFlight();
+      const v = epicParallelVerdict({ epicId, inFlight, limit: p.parallelLimit });
+      if (!v.ok) {
+        const keyOf = (id: number) => p.epics.find((e) => e.id === id)?.key ?? `#${id}`;
+        c.would.push({ program: slug, door: 'run-open', code: 'epic-parallel-limit', subject: keyOf(epicId) });
+        if (acts.refuse) {
+          return { refused: 'epic-parallel-limit', detail: `epics in flight: ${v.inFlight.map(keyOf).join(', ')} (limit ${p.parallelLimit}); `
+            + 'finish or close one first, or open this run in one of them' };
+        }
+      }
+    }
     if (typeof c.b.ticket !== 'string') {
       // Programme work map WM1 (D-8727, spec §4.1 D10): a phased plan's run names its open declared ticket, after the wave's epic.
       if (runMustNameTicket(p.phased, p.tickets(epicId))) return { refused: 'ticket-required' };
@@ -556,11 +583,14 @@ export const OPEN_RUN_GATES: readonly (readonly [OpenRunGate, Gate])[] = GATES;
  * Decide an open (D-5384): the first gate that refuses answers, else the
  * shaped plan and the home verdict the route acts on after `openRun`.
  */
+/** Present only when a limit was broken, so a verdict with nothing to record keeps its shape. */
+const wouldOf = (c: Ctx): { would?: readonly OpenRunWould[] } => (c.would.length > 0 ? { would: c.would } : {});
+
 export async function openRunPreconditions(f: OpenRunFacts): Promise<OpenRunVerdict> {
-  const c: Ctx = { f, b: f.body };
+  const c: Ctx = { f, b: f.body, would: [] };
   for (const [gate, run] of OPEN_RUN_GATES) {
     const r = await run(c);
-    if (r !== undefined) return { ok: false, refusal: { gate, ...r } as OpenRunRefusal };
+    if (r !== undefined) return { ok: false, refusal: { gate, ...r } as OpenRunRefusal, ...wouldOf(c) };
   }
   const b = c.b, t = c.target, review = isReview(c);
   return {
@@ -580,5 +610,6 @@ export async function openRunPreconditions(f: OpenRunFacts): Promise<OpenRunVerd
       ticket: c.ticket ?? null,
       requestId: typeof b.requestId === 'number' ? b.requestId : null,
     },
+    ...wouldOf(c),
   };
 }

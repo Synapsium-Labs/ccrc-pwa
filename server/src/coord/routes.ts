@@ -1793,6 +1793,8 @@ export function registerCoordRoutes(
       requestOwner: (id) => { try { return coord.requestOwner(id); } catch { return 'unmeasured'; } },
       openOwnership: (p, by, uuid) => { try { return coord.openRunOwnershipAdmits(p, by, uuid) ? 'admits' : 'refuses'; } catch { return 'unmeasured'; } },
     });
+    // Programme limits (spec 2026-12-07 §2.4): a limit the open breaks is recorded, refused (`on`) or not (`shadow`).
+    for (const w of pre.would ?? []) coord.recordLimitWould({ ...w, at: Date.now() });
     if (!pre.ok) return sendOpenRunRefusal(reply, pre.refusal);
     const { open, home: homeVerdict } = pre;
     const { sessionId, claimedBy } = open;
