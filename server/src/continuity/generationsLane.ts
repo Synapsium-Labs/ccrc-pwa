@@ -112,7 +112,7 @@ import { expectedSurfaceOf, newestStartVerdict } from './sandboxCheck.js';
 import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
-  actsOfStep, beforeDeadline, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalPermit, renewOwed,
+  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalPermit, renewOwed,
   standingActs, type ItemAbout, type ItemStanding, type PermitWait, type RenewalAct,
 } from './renewalFeed.js';
 
@@ -829,9 +829,11 @@ export function cardReadFeed(coord: Pick<GenerationsCoord, 'cardReadOfStart'>, g
     const r = coord.cardReadOfStart(gen.startId);
     if (!r.ok) { failed.push(r.detail); continue; }
     if (r.read === null) continue;
-    // A read made at or after `carded`'s deadline is not fed: the deadline wins (m6).
-    if (!beforeDeadline(r.read.at, effectiveGeneration(gen, live).deadlineAt)) continue;
-    events.push({ gen, event: { kind: 'card-read', hashMatches: r.read.current }, card: { hash: r.read.hash, snapshotId: r.read.snapshotId } });
+    // A read made at or after `carded`'s deadline is not fed: the deadline wins (m6). The rule is `cardReadEventOf`'s, which the
+    // probe door shares (wave 351, F2).
+    const event = cardReadEventOf(r.read, effectiveGeneration(gen, live).deadlineAt);
+    if (event === null) continue;
+    events.push({ gen, event, card: { hash: r.read.hash, snapshotId: r.read.snapshotId } });
   }
   return { events, failed };
 }

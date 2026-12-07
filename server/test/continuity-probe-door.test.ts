@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import * as card from '../src/continuity/card.js';
 import * as door from '../src/continuity/probeDoor.js';
+import type { RoundSummary } from '../src/continuity/probeSchedule.js';
+import type { Reading } from '../src/continuity/renewalDue.js';
 import { bookOfCases, gradeAnswersCases, maskedQuestionCases, probePagesCases, snapshotFactsOfCases } from './sim/probeDoorSets.js';
 
 describe('maskedQuestion: masked once, graded masked', () => {
@@ -26,19 +28,23 @@ describe('snapshotFactsOf: a stored snapshot read back, a fact it cannot read un
 // Wave 350, the start probe race (a plain case, outside the simulator's sets).
 describe('noRoundAnswer: none open, or a start round about to open', () => {
   const READ = { current: true, at: 1_000 };
-  it('not yet while carded with a matching card read, or probing, with no start round past the failed ones; none otherwise', () => {
-    const word = (state: Exclude<door.NoRoundFacts['state'], 'carded'>, probeRounds: number, startRounds: number) =>
-      door.noRoundAnswer({ state, probeRounds, startRounds }).code;
+  /** A start round of the generation, answered at `answeredAt` with `verdict`, or still open (`answeredAt` null). */
+  const start = (n: number, answeredAt: number | null, verdict: 'passed' | 'failed' | null = answeredAt === null ? null : 'failed'): RoundSummary =>
+    ({ roundId: `r-${n}`, kind: 'start', askedAt: 500, answeredAt, verdict, depthTokens: null });
+  const at = (value: number | null): Reading<number | null> => ({ kind: 'measured', value });
+  const probing = (probeRounds: number, rounds: readonly RoundSummary[], cardReadAt: Reading<number | null> = at(null)) =>
+    door.noRoundAnswer({ state: 'probing', probeRounds, rounds, cardReadAt }).code;
+  it('not yet while carded with a matching card read, or probing with its start round due, and no start round past the failed ones; none otherwise', () => {
     const carded = (probeRounds: number, startRounds: number) =>
       door.noRoundAnswer({ state: 'carded', probeRounds, startRounds, deadlineAt: 50_000, cardRead: READ }).code;
     expect(carded(0, 0)).toBe('probe-not-yet-open');
     expect(carded(1, 1)).toBe('probe-not-yet-open');
     expect(carded(0, 1)).toBe('probe-none-open');
-    expect(word('probing', 0, 0)).toBe('probe-not-yet-open');
-    expect(word('probing', 1, 1)).toBe('probe-not-yet-open');
-    expect(word('probing', 0, 1)).toBe('probe-none-open');
-    expect(word('probing', 1, 2)).toBe('probe-none-open');
-    for (const s of ['active', 'degraded', 'draining', 'checkpointed', 'clearing', 'ended'] as const) expect(word(s, 0, 0), s).toBe('probe-none-open');
+    expect(probing(0, [])).toBe('probe-not-yet-open');
+    // A round answered that the lane has not fed yet: nothing is about to open.
+    expect(probing(0, [start(1, 2_000)])).toBe('probe-none-open');
+    expect(probing(1, [start(1, 2_000), start(2, 3_000)], at(4_000))).toBe('probe-none-open');
+    for (const s of ['active', 'degraded', 'draining', 'checkpointed', 'clearing', 'ended'] as const) expect(door.noRoundAnswer({ state: s }).code, s).toBe('probe-none-open');
     expect(door.noRoundAnswer(null)).toEqual({ kind: 'none', code: 'probe-none-open', detail: door.PROBE_NONE_OPEN_DETAIL });
     expect(door.noRoundAnswer({ state: 'carded', probeRounds: 0, startRounds: 0, deadlineAt: 50_000, cardRead: READ }))
       .toEqual({ kind: 'not-yet', code: 'probe-not-yet-open', detail: door.PROBE_NOT_YET_DETAIL });
@@ -55,5 +61,19 @@ describe('noRoundAnswer: none open, or a start round about to open', () => {
     expect(carded({ current: true, at: 50_000 })).toBe('probe-none-open');
     expect(carded({ current: true, at: 60_000 })).toBe('probe-none-open');
     expect(carded({ current: true, at: 60_000 }, null)).toBe('probe-not-yet-open');
+  });
+
+  // Wave 351 (A): after a failed start round the lane opens the next only once the card was read again after the failed one was
+  // answered (`startRoundOpens`, the lane's own rule), so the door says not yet only then. Before, it answered not yet on the
+  // counts alone, and a session that asked without re-reading waited out the client's bound for a round that was not coming.
+  it('probing after a failed start round is about to open the next only once the card was read again after that round was answered', () => {
+    const failed = [start(1, 2_000)];
+    expect(probing(1, failed)).toBe('probe-none-open');
+    expect(probing(1, failed, at(1_500))).toBe('probe-none-open');
+    expect(probing(1, failed, at(2_000))).toBe('probe-none-open');
+    expect(probing(1, failed, at(2_001))).toBe('probe-not-yet-open');
+    expect(probing(1, failed, { kind: 'unmeasured', why: 'stubbed' })).toBe('probe-none-open');
+    // A round still open is served by the door before it asks this; were one open, nothing would be about to open.
+    expect(probing(1, [...failed, start(2, null)], at(3_000))).toBe('probe-none-open');
   });
 });

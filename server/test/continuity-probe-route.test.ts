@@ -159,7 +159,10 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
   });
 
-  it('answers probe-not-yet-open after a failed first round, while the second waits for a card read, and none open at rest', async () => {
+  // Wave 351 (A): after a failed first round the lane opens the second only once the card was read again after the first was
+  // answered (`startRoundOpens`, probeSchedule.ts, the lane's own rule), so until that read the door answers none open, and a
+  // session that asks without re-reading is not held in the client's wait. A failed read of that card read is unmeasured.
+  it('after a failed first round, answers probe-none-open until the card is read again, then probe-not-yet-open, and none open at rest', async () => {
     app = await open();
     const g = mint();
     const r = round(g);
@@ -167,7 +170,20 @@ describe('the probe door: who may read and answer', () => {
     const now1 = c().liveGenerations() as { rows: GenRow[] };
     const g1 = now1.rows[0]!;
     expect(c().stepGeneration(g1.id, genExpectOf(g1), { state: 'probing', tries: 0, cls: null, renudged: false, probeRounds: 1, hostEnded: false, proven: false }, true, now(), { hash: 'a'.repeat(64), snapshotId: 'snap-1' }).changed).toBe(true);
+    const none = await get(app);
+    expect([none.statusCode, none.json().error, none.json().detail]).toEqual([409, 'probe-none-open', 'no probe round of yours is open']);
+    // A read at the instant the round was answered is not after it.
+    readCard();
+    expect((await get(app)).json().error).toBe('probe-none-open');
+    time.advance(1_000);
+    readCard();
     expect((await get(app)).json().error).toBe('probe-not-yet-open');
+    const store = c();
+    const cardReadOfStart = store.cardReadOfStart.bind(store);
+    store.cardReadOfStart = () => ({ ok: false, detail: 'continuity_card_reads read failed: stubbed' });
+    const unread = await get(app);
+    expect([unread.statusCode, unread.json().error, unread.json().detail]).toEqual([502, 'unmeasured', 'could not check: continuity_card_reads could not be read']);
+    store.cardReadOfStart = cardReadOfStart;
     const g2 = (c().liveGenerations() as { rows: GenRow[] }).rows[0]!;
     expect(c().stepGeneration(g2.id, genExpectOf(g2), { state: 'active', tries: 0, cls: null, renudged: false, probeRounds: 0, hostEnded: false, proven: true }, true, now()).changed).toBe(true);
     expect((await get(app)).json().error).toBe('probe-none-open');
@@ -211,22 +227,6 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-not-yet-open');
   });
 
-  // A read that fails is unmeasured (502), never folded into either word (review 5311 F1): each arm is measured red against
-  // the mutant that answers it as "no generation", which reads probe-none-open.
-  it('answers unmeasured (502) when the live generations, the live generation\'s probe rows or its card read cannot be read', async () => {
-    app = await open();
-    const g = mint();
-    readCard();
-    expect((await get(app)).json().error).toBe('probe-not-yet-open');
-    const store = c();
-    const liveGenerations = store.liveGenerations.bind(store);
-    const probeRows = store.probeRows.bind(store);
-    const cardReadOfStart = store.cardReadOfStart.bind(store);
-    const unmeasured = async (what: string): Promise<void> => {
-      const res = await get(app!);
-      expect([res.statusCode, res.json().error, res.json().detail]).toEqual([502, 'unmeasured', `could not check: ${what} could not be read`]);
-    };
-    // `openProbeRound` keeps its own read, so each stub fails only the door's no-round facts.
   // Wave 351 (F1): the route hands the decider the carded deadline (`deadlineAt: g.deadlineAt`). A full read of the current card
   // made at or after it is not fed (the deadline wins, m6), so the round is not about to open: measured red with the field
   // replaced by null.
@@ -243,6 +243,22 @@ describe('the probe door: who may read and answer', () => {
     expect((c().liveGenerations() as { rows: GenRow[] }).rows[0]).toMatchObject({ id: g.id, state: 'carded' });
   });
 
+  // A read that fails is unmeasured (502), never folded into either word (review 5311 F1): each arm is measured red against
+  // the mutant that answers it as "no generation", which reads probe-none-open.
+  it('answers unmeasured (502) when the live generations, the live generation\'s probe rows or its card read cannot be read', async () => {
+    app = await open();
+    const g = mint();
+    readCard();
+    expect((await get(app)).json().error).toBe('probe-not-yet-open');
+    const store = c();
+    const liveGenerations = store.liveGenerations.bind(store);
+    const probeRows = store.probeRows.bind(store);
+    const cardReadOfStart = store.cardReadOfStart.bind(store);
+    const unmeasured = async (what: string): Promise<void> => {
+      const res = await get(app!);
+      expect([res.statusCode, res.json().error, res.json().detail]).toEqual([502, 'unmeasured', `could not check: ${what} could not be read`]);
+    };
+    // `openProbeRound` keeps its own read, so each stub fails only the door's no-round facts.
     store.liveGenerations = () => ({ ok: false, detail: 'continuity_generations read failed: stubbed' });
     expect(store.openProbeRound(ID)).toEqual({ ok: true, rows: [] });
     await unmeasured('continuity_generations');

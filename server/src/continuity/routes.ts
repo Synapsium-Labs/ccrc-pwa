@@ -1389,10 +1389,12 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
 }
 
 /** The read door's facts for `noRoundAnswer` (wave 350): the caller's live generation, the newest of its that has not ended (as
- *  `openProbeRound` finds it; `sessionLiveGeneration`, the one lookup the prompt route and the Renew now door share), with its `state` column, its failed start rounds and how many start rounds it was asked; null
- *  when it has none. A `carded` one also carries its deadline and its card read (`cardReadOfStart`, the lane's own read;
- *  review 5311), read only in that state. A read that fails answers `unread` with what failed, so the door reports it rather
- *  than guessing. */
+ *  `openProbeRound` finds it; `sessionLiveGeneration`, the one lookup the prompt route and the Renew now door share), with its
+ *  `state` column; null when it has none. A `carded` one also carries its failed start rounds, how many start rounds it was
+ *  asked, its deadline and its card read (`cardReadOfStart`, the lane's own read; review 5311). A `probing` one carries its
+ *  failed start rounds, its rounds and, after a failed round, when its card was last read (`cardReadOfStart`'s `at`, as the
+ *  lane's `probeSchedule` reads it; wave 351, A). The card read is made only in those two cases. A read that fails answers
+ *  `unread` with what failed, so the door reports it rather than guessing. */
 function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' | 'cardReadOfStart'>, sessionId: string):
   { readonly kind: 'read'; readonly value: NoRoundFacts | null } | { readonly kind: 'unread'; readonly what: string } {
   const gens = coord.liveGenerations();
@@ -1401,14 +1403,24 @@ function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' 
   if (g === null) return { kind: 'read', value: null };
   const rows = coord.probeRows(g.id);
   if (!rows.ok) return { kind: 'unread', what: 'continuity_probes' };
-  const counts = { probeRounds: g.probeRounds, startRounds: roundsOf(rows.rows).filter((r) => r.kind === 'start').length };
-  if (g.state !== 'carded') return { kind: 'read', value: { ...counts, state: g.state } };
+  const rounds = roundsOf(rows.rows);
+  if (g.state === 'probing') {
+    // Before any failed round the rule asks no card read, so none is made (and none can fail).
+    if (g.probeRounds === 0) {
+      return { kind: 'read', value: { state: 'probing', probeRounds: 0, rounds, cardReadAt: { kind: 'unmeasured', why: 'not read: no failed start round to re-read after' } } };
+    }
+    const card = coord.cardReadOfStart(g.startId);
+    if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };
+    return { kind: 'read', value: { state: 'probing', probeRounds: g.probeRounds, rounds, cardReadAt: { kind: 'measured', value: card.read?.at ?? null } } };
+  }
+  if (g.state !== 'carded') return { kind: 'read', value: { state: g.state } };
   const card = coord.cardReadOfStart(g.startId);
   if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };
   const cardRead = card.read === null ? null : { current: card.read.current, at: card.read.at };
   return { kind: 'read', value: { ...counts, state: 'carded', deadlineAt: g.deadlineAt, cardRead } };
 }
 
+  const counts = { probeRounds: g.probeRounds, startRounds: rounds.filter((r) => r.kind === 'start').length };
 /** The settle step's acts (Task 9), on the serialiser: read the designation, the newest start with its report and the carry,
  *  and the workspace; ask `sandboxVerdict` and `sandboxSettle`; then `go-live` calls the designation's `live` writer, and
  *  `fail-pending` records `overlord-sandbox-unmet` with its stop owed and drains it (the profile digest cleared, then the

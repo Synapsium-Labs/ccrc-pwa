@@ -774,6 +774,22 @@ describe('the card read (the card piece, PR B, Task 5)', () => {
     expect(card(f.s)[0]).toMatchObject({ shadowState: 'carded', cardHash: null });
   });
 
+  // Wave 351 (F2): the lane and the probe door judge a card read by one rule, `cardReadEventOf`. A read made at or after the
+  // carded deadline is not fed (the deadline wins, m6): the pass degrades the generation rather than moving it to probing.
+  it('live: a matching read made at or after the carded deadline is not fed, and the deadline degrades the generation', () => {
+    const f = fixture();
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
+    f.start('startup', U1);
+    f.pass();
+    const g = live(f.s)[0]!;
+    expect(g).toMatchObject({ state: 'carded' });
+    f.t.advance(g.deadlineAt! - f.t.ports.clock.wall());
+    readCard(f, 'snap-1', HASH_A);
+    expect(f.pass()).toMatchObject({ cardRead: 0 });
+    expect(card(f.s)[0]).toMatchObject({ cardHash: null });
+    expect(live(f.s)[0]!.state).not.toBe('probing');
+  });
+
   it('a generation at rest is never fed a card read', () => {
     const f = fixture();
     f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
