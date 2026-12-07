@@ -494,7 +494,14 @@ export function refusalRows(part: readonly PendingSave[], why: PageMemoryWhy): r
 /** The revision the console has seen of each key after an answer: a landed set takes its row's revision, a landed removal
  *  forgets its key (the key is now absent, and `changesOf` reads an absent key as 0), and a refused key keeps its old value.
  *  So the map holds the keys this visit saw land and has not itself removed: for a console that is the page's only writer,
- *  no more than the keys the server holds; a key another writer removed stays in it (D-9466). A results array of another length leaves it unchanged. Answers a new map. */
+ *  no more than the keys the server holds; a key another writer removed stays in it (D-9466). A results array of another length leaves it unchanged. Answers a new map.
+ *  What it holds, with a second writer (D-9487): the seed's keys and every key a batch of this visit landed and this visit did
+ *  not itself remove. Another device's removal leaves its entry (this console never learns of it: a later save of that key
+ *  is refused `changed-elsewhere`, which keeps the entry), so the map grows past the keys the server holds, by keys removed
+ *  elsewhere, bounded only by the distinct keys this visit's own landed sets named. It is left unbounded on purpose: the
+ *  console cannot tell which entries another writer removed, and an entry dropped for a key the server still holds would send
+ *  a later save of it with seen revision 0, refused `changed-elsewhere`, so a save that should land would not. It is not one
+ *  of D-9466's three tallies, and lives as long as the port. */
 export function seenAfter(seen: ReadonlyMap<string, number>, part: readonly PendingSave[], answer: PageMemoryAnswer): Map<string, number> {
   const next = new Map(seen);
   if (answer.results.length !== part.length) return next;
