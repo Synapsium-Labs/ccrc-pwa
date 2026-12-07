@@ -5968,12 +5968,23 @@ fi
 # ` -execdir `, ` -ok `, ` -okdir `); the lead takes up to four redirection words (`RREDIR`: `>/tmp/log`, `> out`, `2>&1`),
 # `elif` and `until` as keywords, and `eval`, `coproc` and `doas` are wrappers (`RWRAP`; the setup script's row, `SETUPRUN`,
 # reads the same wrappers as the sizing script's). The flag run after the program and after `sizing` (`RFLAGS`) also takes a
-# redirection word of the lead's shape (`>/dev/null`, `2>&1`). A SHELL FED ON STDIN runs its input, so when some piece is a
-# shell with flags or redirection words only (`SHFED`: `echo '…' | bash 2>/dev/null`), or a piece cut without `(` and `)`
-# holds a shell word, `source` or `.` followed by a `<` (`SHIN`, `feedsin`: `bash <<< '…'`, `bash < <(printf '…')`,
-# `source <(echo '…')`), `feeds`, the
-# whole normed text is also tested with the row's match-anywhere regex (`SETUPANY`, `SIZEANY`, `SIZERUNANY`, `SETUPRUNANY`):
-# prose never pipes into a shell. One anchored test per piece and one anywhere test, so still linear.
+# redirection word of the lead's shape (`>/dev/null`, `2>&1`, and with a separate-word target, `> /dev/null`: `RDW`). A SHELL FED ON
+# STDIN runs its input, so when a segment after a `|` or `|&` is a shell with flags or redirection words only (`SHFED`, in
+# `fedpipe`: `echo '…' | bash 2>/dev/null`, `| bash > /dev/null`), or a piece cut without `(` and `)` holds a shell word, `source`
+# or `.`, its flags, and then, as the next word, a `<<<`, a `<(` or a `< <(` (`SHIN`, `feedsin`: `bash <<< '…'`, `bash<<<'…'`,
+# `bash < <(printf '…')`, `source <(echo '…')`), the whole normed text is also tested with the row's match-anywhere regex
+# (`SETUPANY`, `SIZEANY`, `SIZERUNANY`, `SETUPRUNANY`, whose edge `WBA` also takes a `<`, so the program right after a glued
+# here-string reads): prose never pipes into a shell. A pipe feeds only a shell that has text before the pipe on its line
+# (`fedpipe`: the segment before it ends with a non-blank on its last line), so a Markdown fence tagged bash, a table row
+# `| bash | yes |` (first cell), a backtick or a newline before the shell word feed nothing; and a plain `< file`, `bash < 5.1` and
+# `source <https://…>` are no feed (a file's content cannot be read, and prose names them; final fix 2 review, B2). One
+# anchored test per segment or piece and one anywhere test, so still linear. Named and left open (B3, B4): `bash -s -- x` (a
+# shell given positional words), and `printf '<verb>\n' | bash` (`norm` reads `\n` in quotes as `n`, so the text ends `…setupn`);
+# a Markdown table whose shell word is NOT the first cell (`| Shell | bash |`), which is read as a fed shell and refused (the
+# safe direction); a real fed shell anywhere in a text makes the WHOLE text anywhere-tested (`echo hi | bash; git commit -m 'adds
+# <prog> setup'` is refused, the safe direction); and the anywhere rows are `WBA <prog> \s+ (?:-\S+\s+)* verb`, whose unbounded
+# flag run is quadratic on `<prog> -=<prog> -=<prog> …` (`=` and `/` are word edges and flag characters), the shape the update and
+# account rows above have too (measured on main, not new in kind).
 # Residuals, an accident guard as every row here (the cost if wrong is a form that stays approvable, never a wrongly
 # forbidden one, except M1 and M5): (I1b) a quoted assignment value that holds whitespace before the program
 # (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
@@ -5989,8 +6000,13 @@ fi
 # `\<prog>`, also the safe direction. The classifier's `FORBIDDEN_PATTERNS` hold the same rows, in `class` mode too.
 # `fmatch` computes `lnorm` once, behind a quote-tolerant scan (`qi`) for `setup` or `sizing` (the four literals all hold one),
 # so a text that names neither costs one linear scan. `lnorm` is `norm` in four linear passes (backslash-newline out, a `$`
-# before a quote out, each `\x` read as `x` left to right, every quote out; two `split`/`join` passes for the literals and one
-# `explode`/`reduce`/`implode` pass for the other two), equal to `norm` for every input
+# before a quote out, each `\x` read as `x` left to right, every quote out; two `split`/`join` passes for the literals, then
+# for the escapes a `split` at `\\` (a left-to-right pairing of a run of backslashes, so no segment holds a backslash that is
+# not alone) with every remaining backslash removed per segment and the pairs joined back as one backslash, a lone trailing
+# backslash kept, and an `explode`/`map`/`implode` for the quotes, all dropped whatever the escapes did. Each pass EMITS,
+# none appends: the first version of the escape pass appended a code point per kept character, `.o += [$c]`, which copies
+# the array each time and was quadratic on plain text, final re-review B1; a `foreach` over every code point is linear but
+# costs 250 ms at 64 KB), equal to `norm` for every input
 # (`session-hook-atcmd-linear.test.ts` holds that). `norm` is a chain of `gsub`s, quadratic on match-dense text: the first
 # version of these rows ran it per row and took 4.5 s at 16 KB in `class` mode (final review C1). `norm` stays for the other rows.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
@@ -6176,33 +6192,33 @@ def hbt($sep; $head; $tail): any(split($sep; null)[];
 def BT: "(?![A-Za-z0-9_.-])";
 def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<c>[\\s\\S])"; .c) | gsub("[" + $q + "\"]"; "");
 def RREDIR: "(?:[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*" + SP + "+|" + SP + "+[^" + WS + "&<>]" + NS + "*" + SP + "+)){0,4}";
-def RLEAD: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
+def RLEAD0: SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
+def RLEAD: "^" + RLEAD0;
 def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
-def RFLAGS: "(?:(?:-" + NS + "+|[0-9]*(?:&>>?|[<>]{1,2}&?)[^" + WS + "&<>]" + NS + "*)" + SP + "+){0,32}";
+def RDW: "[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)";
+def RFLAGS: "(?:(?:-" + NS + "+|" + RDW + ")" + SP + "+){0,32}";
 def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + RFLAGS;
 def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
 def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
 def SIZERUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-setup" + BT;
-def SETUPANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
-def SIZEANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
-def SIZERUNANY: WB + "ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
-def SETUPRUNANY: WB + "ccrc-setup" + BT;
-def SHFED: RLEAD + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|[0-9]*(?:&>>?|[<>]{1,2}&?)[^" + WS + "&<>]" + NS + "*)){0,8}" + SP + "*$";
-def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?=" + SP + "|$)";
-def feeds: test(SHFED);
-def feedsin: ([match(SHIN)] | .[0]) as $m | $m != null and (.[$m.offset + $m.length:] | contains("<"));
+def WBA: "(?:^|" + SP + "|[;&|()`" + $q + "\"=/<])";
+def SETUPANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
+def SIZEANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUNANY: WBA + "ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
+def SETUPRUNANY: WBA + "ccrc-setup" + BT;
+def SHFED: "\\A" + RLEAD0 + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|" + RDW + ")){0,8}" + SP + "*(?=\\z|[\n;(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP + ")";
+def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*))){0,8}" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()";
+def WSH: WS | gsub("\n"; "");
+def fedpipe: split("\\|&?"; null) as $s | any(range(1; $s | length); . as $i | ($s[$i - 1] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$i] | test(SHFED)));
+def feedsin: test(SHIN);
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
 def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
-  | explode
-  | reduce .[] as $c ({o: [], e: false};
-      if .e then (if $c == 39 or $c == 34 then .e = false else .o += [$c] | .e = false end)
-      elif $c == 92 then .e = true
-      elif $c == 39 or $c == 34 then .
-      else .o += [$c] end)
-  | (if .e then .o + [92] else .o end)
-  | implode;
-def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or ((any($p[]; feeds) or any($n | split("[\n;|`]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; feedsin)) and ($n | test($any)))));
+  | split("\\\\") as $s | ($s | length) as $k
+  | (if $k == 0 then "" else ([range(0; $k) as $i | $s[$i] | split("\\") | join("")]
+      | .[$k - 1] += (if $s[$k - 1] | endswith("\\") then "\\" else "" end) | join("\\")) end)
+  | explode | map(select(. != 39 and . != 34)) | implode;
+def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or ((($n | fedpipe) or any($n | split("[\n;|`]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; feedsin)) and ($n | test($any)))));
 def fmatch:
   (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | (
   (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v

@@ -363,7 +363,11 @@ const runsWorktreePrune = (t: string): boolean => {
  *  separate one with a space. An assignment starts with a letter and a redirection with a digit, `<`, `>` or `&`. */
 const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s&<>]\S*\s+)){0,4}`;
 /** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two shell keywords, assignments, then redirections. */
-const RUN_LEAD = String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
+const RUN_LEAD0 = String.raw`\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
+const RUN_LEAD = `^${RUN_LEAD0}`;
+/** One redirection word as the flag runs read it: an optional descriptor, the operator and a target, fused or a separate word
+ *  (the lead's shape, `RUN_REDIR`, less its trailing space; the final fix 2 review, B3). */
+const RUN_RDW = String.raw`\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*)`;
 const ACCOUNT_OP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
 /** Cut as the hook's `SEG` cuts: never at the `&` of `>&` or `&>`, so `2>&1 node deploy/account-op.mjs` is read whole
@@ -378,11 +382,18 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  quoted verb word, a quoted program and the verb inside `$(…)` or a backtick still are. `lit` is a literal the text must
  *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
  *
- *  A SHELL FED ON STDIN runs its input (final review I1a), so when some piece is a shell with flags only (`SHELL_FED`:
- *  `echo '<prog> setup' | bash`, also `| bash 2>/dev/null`) or a piece, cut without `(` and `)`, holds a shell word, `source` or `.`
- *  followed by a `<` (`bash <<< '…'`, `bash < <(printf '…')`, `source <(echo '…')`), the whole normed
- *  text is also tested with the row's match-anywhere regex `any` (a word edge, the program, flags, the verb tail). Prose
- *  never pipes into a shell, so no prose row comes back. One anchored test per piece plus one anywhere test: still linear.
+ *  A SHELL FED ON STDIN runs its input (final review I1a), so when a segment after a `|` or `|&` is a shell with flags or
+ *  redirection words only (`SHELL_FED` in `fedPipe`: `echo '<prog> setup' | bash`, `| bash 2>/dev/null`, `| bash > /dev/null`) or
+ *  a piece, cut without `(` and `)`, holds a shell word, `source` or `.`, its flags and then, as the next word, a `<<<`, `<(` or
+ *  `< <(` (`bash <<< '…'`, `bash<<<'…'`, `bash < <(printf '…')`, `source <(echo '…')`), the whole normed text is also tested
+ *  with the row's match-anywhere regex `any` (a word edge that also takes `<`, the program, flags, the verb tail). A pipe feeds
+ *  only a shell with text before the pipe on its line, so a Markdown fence tagged bash, a table row `| bash | yes |`, and a
+ *  backtick or newline before the shell word feed nothing; a plain `< file`, `bash < 5.1` and `source <https://…>` are no feed
+ *  (final fix 2 review, B2). One anchored test per segment or piece plus one anywhere test: still linear.
+ *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
+ *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
+ *  anywhere making the whole text anywhere-tested (`echo hi | bash; git commit -m 'adds <prog> setup'` is refused, safe), and the
+ *  anywhere rows' unbounded flag run, quadratic on `<prog> -=<prog> -=<prog> …` as the update and account rows are.
  *
  *  Residuals, an accident guard as every row here (named in both copies; the cost if wrong is a form that stays approvable,
  *  never a wrongly forbidden one, except where said): a quoted assignment value that holds whitespace before the program
@@ -399,42 +410,51 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
 const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
 /** A word that runs its input as commands: a shell, `source`, or `.` as a command. */
-const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?=\s|$)`);
+/** A shell word, `source` or `.` as a command, then its flags (`-x`, an output redirection word) and a feed that begins the
+ *  next word: a here-string (`<<<`), a process substitution (`<(`) or an input redirected from one (`< <(`), glued to the
+ *  word or after blanks. A plain `< file` or a shell version bound (`bash < 5.1`) is no feed, nor is `source <https://…>`:
+ *  the file's content cannot be read, and prose names them (final fix 2 review, B2 and B3). */
+const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?:\s+(?:-[^\s<]*|\d*(?:&>>?|>{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*))){0,8}\s*(?:<<<|<\(|<\s*<\()`);
 /** The cut for the input-redirection reading: RUN_CUT without `(` and `)`, so `bash <(echo …)` stays one piece. */
 const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
-/** A piece (cut with `RUN_CUT_IN`) holding a shell word, `source` or `.` and, after its first occurrence, a `<`: a here-string,
- *  an input redirection or a process substitution feeds it (guards-fix-1, controller ruling). The hook's `feedsin` is the twin. */
-const feedsIn = (piece: string): boolean => {
-  const m = SHELL_IN.exec(piece);
-  return m !== null && piece.indexOf('<', m.index + m[0].length) >= 0;
-};
+/** A piece (cut with `RUN_CUT_IN`) that a shell word, `source` or `.` is fed in: the hook's `feedsin` is the twin. */
+const feedsIn = (piece: string): boolean => SHELL_IN.test(piece);
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
 const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
-/** A piece that is a shell and its flags or redirection words and nothing else (the program flag run's word shapes, disjoint by
- *  first character), so its input comes from the pipe before it: `echo '…' | bash 2>/dev/null`. */
-const SHELL_FED = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|\d*(?:&>>?|[<>]{1,2}&?)[^\s&<>]\S*)){0,8}\s*$`);
+/** What follows a pipe, up to the next cut, when it is a shell and its flags or redirection words and nothing else (the
+ *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
+ *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
+const SHELL_FED = new RegExp(`^${RUN_LEAD0}` + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|${RUN_RDW})){0,8}\s*(?=$|[\n;(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s)`);
+/** A shell fed by a pipe: some segment after a `|` or `|&` is a shell piece, and the segment before it has text on the last line
+ *  of it (a pipe with nothing before it on its line, a Markdown table row `| bash | yes |`, feeds nothing; final fix 2 review, B2).
+ *  A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */
+const fedPipe = (n: string): boolean => {
+  const segs = n.split(/\|&?/);
+  return segs.some((s, i) => i > 0 && /[^\s][^\S\n]*$/.test(segs[i - 1] as string) && SHELL_FED.test(s));
+};
 const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boolean => {
   const n = pruneNorm(t);
   if (!n.includes(lit)) return false;
   const pieces = n.split(RUN_CUT);
   return pieces.some((s) => re.test(s))
-    || ((pieces.some((s) => SHELL_FED.test(s)) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
+    || ((fedPipe(n) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
 };
 /** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
  *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a
  *  digit, `&`, `<` or `>`), a redirection target never starts with `&`, `<` or `>`, and `>&1` has one reading. */
-const RUN_FLAGS = String.raw`(?:(?:-\S+|\d*(?:&>>?|[<>]{1,2}&?)[^\s&<>]\S*)\s+){0,32}`;
+const RUN_FLAGS = String.raw`(?:(?:-\S+|${RUN_RDW})\s+){0,32}`;
 const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+${RUN_FLAGS}`;
 /** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
  *  after a shell or any wrapper (`RUN_WRAP`, as the sizing script's row; final review I2), by any path: `ccrc setup` without
  *  its verb row, which the hook's `fmatch` refuses the same way (`SETUPRUN`). A read of the script is not a run. */
 const SETUP_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-setup(?![\w.-])`);
 /** What each row reads over the whole normed text after a shell fed on stdin: the word edge, the program, flags, the tail. */
-const SETUP_ANY = new RegExp(`${WB}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*setup(?![\\w-])`);
-const SIZING_ANY = new RegExp(`${WB}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
-const SIZING_SCRIPT_ANY = new RegExp(`${WB}ccrc-sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
-const SETUP_SCRIPT_ANY = new RegExp(`${WB}ccrc-setup(?![\\w.-])`);
+const WBA = String.raw`(?:^|[\s;&|()\x60'"=/<])`;   // WB, and `<`: `bash<<<'…'` leaves the program right after it
+const SETUP_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*setup(?![\\w-])`);
+const SIZING_ANY = new RegExp(`${WBA}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
+const SIZING_SCRIPT_ANY = new RegExp(`${WBA}ccrc-sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
+const SETUP_SCRIPT_ANY = new RegExp(`${WBA}ccrc-setup(?![\\w.-])`);
 const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY);
 /** `ccrc setup` (the verb), `ccrc sizing apply` (and its variable form `ccrc sizing $X`, which a quoted or assembled word
  *  could hide) and a direct run of `ccd/ccrc-sizing` with `apply` or an expansion: each read at the command position, after

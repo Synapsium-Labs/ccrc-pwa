@@ -59,8 +59,16 @@ only, or a here-string) now tests the whole text with the row's match-anywhere r
 script's row reads the wrappers the sizing script's does (I2); a redirection word may stand among the program's words (M3); the
 classifier's account-script row cuts as the hook does (M4).
 
-A shell is also read as fed when it is the whole piece with flags or redirection words (`| bash 2>/dev/null`), or when a piece,
-cut without `(` and `)`, holds a shell word, `source` or `.` followed by a `<` (a here-string, `< file`, `<(…)`, `< <(…)`).
+A shell is read as fed in two shapes (final fix 2 narrowed both, re-review B2 and B3). A segment after a `|` or `|&` is a shell
+with flags or redirection words only (`| bash 2>/dev/null`, `| bash > /dev/null`, a separate-word target too), and the segment
+before the pipe has text on its last line: a Markdown fence tagged bash, a table row whose first cell is `bash`, a backtick, a
+newline or a `(` before the shell word feed nothing. Or a piece, cut without `(` and `)`, holds a shell word, `source` or `.`,
+its flags and then, as the next word, a `<<<`, a `<(` or a `< <(`, glued to the word or not (`bash<<<'…'`, `source<(…)`);
+`bash < 5.1`, `bash < file` and `source <https://…>` are no feed. The match-anywhere rows' word edge also takes a `<`, and the
+program flag run takes a redirection word with a separate target too (`<prog> > /dev/null setup`). The hook's `lnorm` emits
+(a `split` at the backslashes, per-segment removal, an `explode`/`map`/`implode` for the quotes) where its first version
+appended, which was quadratic on plain text (re-review B1); `session-hook-atcmd-linear.test.ts` pins 64 KB of quotes, of kept
+text and of kept escapes behind the four literals.
 
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
@@ -77,6 +85,15 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
 - **M2.** A backtick expansion in the sizing verb's slot (the backtick cuts the piece at `sizing `).
 - **M5.** Deny and account modes run `fmatch` over the text and over `norm` of it, so a doubled backslash before the program
   is normalised twice and refused where bash would run `\<prog>`; the safe direction.
+- **B3 (re-review), still open.** A shell given positional words (`echo '<prog> setup' | bash -s -- x`), and `printf '<verb>\n' |
+  bash` (`norm` reads `\n` inside single quotes as `n`, so the text ends `…setupn` and the verb's tail fails).
+- **B2 (re-review), still open, the safe direction.** A Markdown table whose shell word is not the first cell (`| Shell | bash |`)
+  is read as a fed shell and refused. A real fed shell anywhere in a text makes the whole text anywhere-tested, so
+  `echo hi | bash; git commit -m 'adds <prog> setup'` is refused.
+- **B4 (re-review), out of scope.** The match-anywhere rows, like the update and account rows before them, have an unbounded flag
+  run (`WBA <prog> \s+ (?:-\S+\s+)* verb`): `=` and `/` are word edges and flag characters, so `<prog> -=<prog> -=<prog> …` is
+  quadratic (measured on `main` too: the hook at the merge base took 2.3 s and 9.2 s in `class` mode at 16 and 32 KB). It wants its
+  own follow-up that bounds every such run, not this branch.
 - The two split-word corpus rows (`se'tu'p`, `a\pply`) were green on arrival; they do guard the quote-tolerant scan: narrowing it
   to a plain literal test turns `class` mode silent on the quoted form and reds the parity row.
 - **M6.** The corpus rows for a flag between `sizing` and `apply`, or before `sizing`, say what they pin: the script rejects that

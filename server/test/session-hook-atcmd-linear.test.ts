@@ -42,6 +42,7 @@ describe('lnorm is exactly norm (guards-fix-1, C1)', () => {
     '\\\'', '\\"', '\\\\\'', '\\\n\'', '\\\n"', '\'\\\n\'', 'a\\\nb', '\'"', '"\'', '\'\'', '""', '\'a\'"b"\\c', '$\'a\\\'b\'', '$"a\\"b"',
     'x $\'se\\\'tup\' y', 'ccrc se\'tu\'p', 'ccrc sizing a\\pply', '\\$\'', '\\\\$\'', '$\\\n\'', '\\$"x"', 'a\\', 'a\\\\', 'a\\\\\\',
     '\'\\\'\'', '"\\""', '$\'$\'$\'', '$$$\'\'', '\\\n\\\n\\\n', '\n\\\n\n', 'é\\é$\'é', '\u{1F600}\\\u{1F600}\'',
+    'a\\b\\\\c\\\\\\d\\\\\\\\e\\', '\\\\\\\\\\\\\\\\\\x\\y\\\\\\', 'ab '.repeat(40), '\\ '.repeat(40), '\\\\x'.repeat(40),
     "'\"".repeat(40), '\\x'.repeat(40), '$\''.repeat(40), '\\\n\''.repeat(40), '\\\\\\\''.repeat(30),
   ];
   const alphabet = ['\\', '\'', '"', '$', '\n', 'a', ' '];
@@ -83,7 +84,10 @@ describe('the setup and sizing rows cost no more on a quote-dense line naming al
     const dense = unit.repeat(Math.floor((kb * 1024 - head.length) / unit.length));
     return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `${head}${dense}` } });
   };
-  const COST_FLOOR_MS = { deny: 25, class: 100 } as const;
+  // The floors are 300 for deny (was 25) and 200 for class (was 100): the emitting `lnorm` itself costs about 90 CPU ms over the
+  // gate on 64 KB of kept text in class mode and about 180 in deny mode, which runs it twice, and the old floors left no margin
+  // under load. The quadratic form measured 4.9 to 33 s here, so the bounds still separate them by 15x or more.
+  const COST_FLOOR_MS = { deny: 300, class: 200 } as const;
   const run = (named: boolean, mode: 'deny' | 'class', kb: number, unit: string): number => {
     const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, program], payload(named, kb, unit));
     expect(r.status, r.stderr).toBe(0);

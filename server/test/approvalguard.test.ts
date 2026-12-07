@@ -200,6 +200,9 @@ describe('bounded cost (D-5299)', () => {
       for (const tail of ['', ' ccrc setup', ' ccrc sizing apply', ' ccrc-sizing apply', ' ccrc-setup']) lines.push(`${lits} ${big(u)}${tail}`);
     }
     lines.push(`${lits} ${big('\'"')}`, `${lits} ${big('\\x')}`, `${lits} ${big('bash <<< ')}`, `${lits} ${big('bash -x ')}`, `${lits} ${big('echo x | ')}bash`);
+    // final fix 2: the pipe-fed arm reads each segment after a `|` once (a run with no blank between pipes is one long word per
+    // segment), and the glued and separate-word redirection forms and `<<<` glued to a shell word are bounded runs too.
+    lines.push(...['|a', '| bash ', '|& ', '|a ', 'bash<<<', 'bash> x ', 'ccrc > ', 'echo x | bash > ', 'x |\n', '| bash\n'].flatMap((u) => [`${lits} ${big(u)}`, `${lits} ${big(u)} ccrc setup`]));
     const rows = FORBIDDEN_PATTERNS.filter((p) => /setup|sizing/.test(p.why));
     expect(rows.length, 'the four rows of the command-position reading').toBe(4);
     for (const p of rows) {
