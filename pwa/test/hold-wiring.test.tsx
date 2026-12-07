@@ -482,6 +482,57 @@ describe('rows put before the first: an older page (desktop polish wave 175)', (
       expect(lay.top).toBe(went);
     });
 
+    it('a reader who leaves the foot while the page settles is not taken back when the column settles again', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      const older = [...paged(12), ...events];
+      rerender(view(older, { ...NO_PAGING, edge: 'more', rows: 12 }));
+      reports(total());
+      // The reader wheels up while the page settles, and virtuoso reports they left the foot.
+      lay.scroller!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -40 }));
+      lay.scroller!.scrollTop = lay.top - 200;
+      frame();
+      atBottom(false);
+      expect(lay.toIndex, 'the reader wheeling up was taken back to the foot').toEqual([]);
+      // A skin switch settles the column again (`Column.resettle`) before the page's settle ends.
+      rerender(view(older, { ...NO_PAGING, edge: 'more', rows: 12 }, {}, { ...REFINED_SET }));
+      const went = lay.top;
+      settle();
+      expect(lay.toIndex, 'the settle took a reader who had left the foot back to it').toEqual([]);
+      expect(lay.top, 'the settle moved a reader who had left the foot').toBe(went);
+    });
+
+    // While the column settles, a move away from the foot with no input of the reader's is the list's doing, not theirs:
+    // the rule main applies when the list reports the foot left (since wave 175), and the older page's settle end applies
+    // it to a reader the list still marks at the foot. Once the list reports them away, or any input of theirs arrives,
+    // they are not taken back (the cases above).
+    it('during the column\'s settle, a reader still marked at the foot who is moved with no input is taken back at the page\'s settle end', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      rerender(view([...paged(12), ...events], { ...NO_PAGING, edge: 'more', rows: 12 }));
+      reports(total());
+      lay.scroller!.scrollTop = lay.top - 200; // no wheel, key, touch or pointer, and no report of leaving the foot
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      settle();
+      expect(lay.toIndex, 'the settle left a reader the list marks at the foot where the list moved them').toEqual([FOOT]);
+    });
+
+    it('during the column\'s settle, a reader moved with no input whom the list reports off the foot is put back at once, as on main', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      rerender(view([...paged(12), ...events], { ...NO_PAGING, edge: 'more', rows: 12 }));
+      reports(total());
+      lay.scroller!.scrollTop = lay.top - 200; // no wheel, key, touch or pointer
+      frame();
+      atBottom(false);
+      expect(lay.toIndex, 'the list\'s report of leaving the foot, while the column settles, did not put the reader back').toEqual([FOOT]);
+      settle();
+      // Two: the report put the reader back and kept them marked at the foot, so the page's settle end writes to the foot
+      // again. The second write repeats the first and changes nothing on the page.
+      expect(lay.toIndex).toEqual([FOOT, FOOT]);
+    });
+
     /** As the column opens: the list moves on its own, 27px up with no input event (virtuoso correcting its estimates),
      *  and the last row then measures 27px taller. Against the height before it the reader stands 27px off the foot,
      *  and the list is moving: `heightMove` alone answers `none`. */
@@ -500,7 +551,7 @@ describe('rows put before the first: an older page (desktop polish wave 175)', (
       expect(lay.toIndex, 'a reader at the foot was left short of it as the column opened').toContainEqual(FOOT);
     });
 
-    it('B: the write comes in the frame after the report, not in it (the coordinator\'s ruling 53698)', () => {
+    it('B: the write comes in the frame after the report, not in it', () => {
       atFoot();
       opening();
       expect(lay.toIndex, 'the list wrote to the foot inside the height report').toEqual([]);
@@ -579,6 +630,101 @@ describe('rows put before the first: an older page (desktop polish wave 175)', (
       frame();
       frame();
       expect(lay.toIndex, 'the wait wrote to the foot after the column had settled').toEqual([]);
+    });
+
+    it('B: a later report while the list waits for the page: one write to the foot, from the later report\'s frame', () => {
+      atFoot();
+      ahead();
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      reports(total() + 10); // the list reports again while it waits
+      pageCatchesUp();
+      const was = lay.top;
+      frame(); // the wait's frame, then the later report's
+      expect(lay.toIndex, 'the wait went on for a report a later one superseded').toEqual([FOOT]);
+      expect(lay.top, 'the earlier report\'s frame wrote the scroller').toBe(was);
+    });
+
+    it('B: two reports before their frame: one write to the foot, from the later report\'s frame', () => {
+      atFoot();
+      opening();
+      resize(rowsIn(lay.scroller!).length - 1, 3); // the last row measures again before the frame
+      const was = lay.top;
+      frame();
+      expect(lay.toIndex, 'the earlier report\'s frame asked as well as the later one\'s').toEqual([FOOT]);
+      expect(lay.top, 'the earlier report\'s frame wrote the scroller').toBe(was);
+    });
+
+    it('B: a page landing while the list waits for the page\'s height: no write to the foot until the page has settled', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      ahead();
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      reopen(rerender, events); // a page lands; the browser moves the scroller as its content changes
+      pageCatchesUp();
+      frame();
+      expect(lay.toIndex, 'the wait wrote to the foot while the page settled').toEqual([]);
+      settle();
+      expect(lay.toIndex, 'the settle did not take the reader to the foot, or the wait wrote as well').toEqual([FOOT]);
+    });
+
+    it('B: a wait that ends without a write reads the reader\'s place: a later change is held from there', () => {
+      atFoot();
+      ahead();
+      frame();
+      // While it waits, a row above the reader takes the height, with no report (the page catches up above them).
+      const above = rowsIn(lay.scroller!)[2]!.dataset.rowKey!;
+      lay.heights.set(above, heightOf(above) + 10);
+      clock += 1000; // the column settles: the wait ends, with no write
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      const was = lay.top;
+      clock += 300;
+      resize(1, 0); // a later change, with nothing above the reader moved by it
+      frame();
+      expect(lay.toIndex).toEqual([]);
+      expect(lay.top, 'the hold put back a move the wait\'s end had not read as the reader\'s place').toBe(was);
+    });
+
+    it('B: the reader\'s own touch while the list waits for the page ends the wait', () => {
+      atFoot();
+      ahead();
+      frame();
+      lay.scroller!.dispatchEvent(new Event('touchstart', { bubbles: true }));
+      pageCatchesUp();
+      frame();
+      expect(lay.toIndex, 'the wait took a reader who touched the list while it waited').toEqual([]);
+    });
+
+    it('B: the reader\'s own pointer while the list waits for the page ends the wait', () => {
+      atFoot();
+      ahead();
+      frame();
+      lay.scroller!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      pageCatchesUp();
+      frame();
+      expect(lay.toIndex, 'the wait took a reader who pressed a pointer on the list while it waited').toEqual([]);
+    });
+
+    it('a reader at the foot who closes the newest stretch follows a live row whose report comes before the close\'s frame', () => {
+      const events = session();
+      const { rerender } = atFoot(events);
+      clock += 1000; // the column has settled
+      const stretch = [...lay.scroller!.querySelectorAll<HTMLElement>('[aria-expanded]')].pop()!;
+      const row = stretch.closest<HTMLElement>('[data-row-key]')!.dataset.rowKey!;
+      fireEvent.click(stretch); // the tap
+      clock += 30;
+      // The close: the newest stretch shrinks, the browser clamps the scroller to the new foot, and the list reports.
+      lay.heights.set(row, heightOf(row) - 96);
+      lay.scroller!.scrollTop = total() - 600;
+      reports(total());
+      // A live row lands and the list reports it, before the close's frame (a slow frame under load).
+      clock += 75;
+      rerender(view([...events, { kind: 'assistant', uuid: 'live-after-close', ts: TS, text: 'A live row.' }]));
+      reports(total());
+      frame(); // the close's frame, then the live row's
+      expect(lay.toIndex, 'the live row was read as the tap\'s doing: the reader at the foot was not followed').toEqual([FOOT]);
     });
 
     it('B: once the column has settled, a height change is decided as before: the list moving is the reader\'s', () => {

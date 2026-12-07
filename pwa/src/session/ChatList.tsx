@@ -1214,9 +1214,11 @@ function ChatScroller({
     if (p.moved || (readerAt.current !== null && readerAt.current >= p.at)) {
       // The list moved, by the reader or not: a reader at the foot during the column's settle is taken back to it, anyone
       // else is left where it went (`footFollow.ts#footLeft`, desktop polish wave 237, fix round 1). A move is a move up:
-      // the foot was unmeasured when the rows came (`footTop`), so nothing says it was not.
+      // the foot was unmeasured when the rows came (`footTop`), so nothing says it was not. The reader is at the foot only
+      // if they were when the rows came and still are: one who left it since, by their own hand, is left where they went,
+      // whatever settles the column again before the page does.
       const left = footLeft({
-        pinned: p.pinned,
+        pinned: p.pinned && pinned.current,
         settling: column.settling(),
         movedUp: true,
         sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
@@ -1318,6 +1320,13 @@ function ChatScroller({
       sinceTap, sinceMove: lastMove.current === null ? null : at - lastMove.current,
       newItem, prepended: false,
     });
+    // A tap that shrank the list and left the reader at its foot did not move them off it (fix round 1, A1: a reader at
+    // the foot who closes the newest stretch): its window ends, so the next change at the foot is followed. A tap that
+    // grew the list (a row opening under the reader) keeps it: they are no longer at the foot, by their own doing. Ended
+    // here, in the report, and not in its frame: a live row's report can come before that frame, and would be read as the
+    // tap's (desktop polish wave 237, fix round 2). This report is still decided as the tap's (`move`, above).
+    if (sinceTap !== null && sinceTap < TAP_SETTLE_MS && before !== null && height < before
+      && el.scrollHeight - el.scrollTop - el.clientHeight <= (band ?? 0) + 1) lastTap.current = null;
     if (move === 'foot') {
       toFoot();
       return;
@@ -1338,11 +1347,6 @@ function ChatScroller({
       // move nor the measure says they left. Asked with `movedUp` set, so once the column has settled this answers `leave`
       // and the change is decided as before.
       if (ask === heightAsk.current && footInFrame(ask)) return;
-      // A tap that shrank the list and left the reader at its foot did not move them off it (fix round 1, A1: a reader at
-      // the foot who closes the newest stretch): its window ends, so the next change at the foot is followed. A tap that
-      // grew the list (a row opening under the reader) keeps it: they are no longer at the foot, by their own doing.
-      if (sinceTap !== null && sinceTap < TAP_SETTLE_MS && before !== null && height < before
-        && el.scrollHeight - el.scrollTop - el.clientHeight <= (band ?? 0) + 1) lastTap.current = null;
       if (move === 'hold') {
         const moved = (lastMove.current !== null && lastMove.current >= at) || Math.abs(el.scrollTop - from) >= 1;
         const shift = heldShift(el, moved);
