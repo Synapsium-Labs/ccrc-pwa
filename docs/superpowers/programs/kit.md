@@ -229,6 +229,12 @@ different files.
   expected `kit-shadow-refused` line, and each session reads running. Three more workers from other programmes launched
   the same way, and no `kit-live-refused` line has been written since 09:26Z. All three Kit launch rows now read Shadow
   until wave 24 lands.
+- 2026-12-07, run 4888 closed by the operator. Wave 15's work had landed: PR #4232 reads MERGED at its handoff commit.
+  At 19:27:49Z the operator closed the run, and it reads `failed`, with `closedBy` set to operator and no reason given.
+  Its worker workspace was then reclaimed, with nothing uncommitted left. The table still reads wave 15 as done, because
+  the run's state records how the run was closed, not what landed. The coordinator binding was still wedged after the
+  close. At about 19:30Z the server still answered that this session is not kit's coordinator, so no run is open and
+  wave 16 waits for the hand-over.
 
 ## Carried constraints
 
