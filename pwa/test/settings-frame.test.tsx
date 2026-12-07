@@ -505,8 +505,9 @@ describe('Settings › Overlord, only under overlord-v1', () => {
     const C = SETTINGS_CARDS.overlord;
     // W2 Settings: with their reads still in flight, the decision model draws its host card (the read's loading line) and not yet
     // its rows, and the private-name list draws its card; the rows card's title is held by `settings-decision-model`.
-    expect(titles).toEqual([C.designation.title, C.model.title, C.accountSet.title, C.backstop.title, C.retention.title, C.accounts.title,
-      C.decisionHost.title, C.privateNames.title]);
+    // Overlord wave 299: its session and the autonomy ladder, moved here from the Throne Room, follow the Overlord's own card.
+    expect(titles).toEqual([C.designation.title, C.session.title, C.ladder.title, C.model.title, C.accountSet.title, C.backstop.title,
+      C.retention.title, C.accounts.title, C.decisionHost.title, C.privateNames.title]);
     for (const h of screen.getAllByRole('heading', { level: 3 })) {
       const head = h.parentElement!;
       const scope = [...head.children].find((el) => el !== h && el.tagName === 'P');

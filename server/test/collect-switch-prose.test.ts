@@ -62,9 +62,11 @@ describe("the switch's prose is true (path-identity spec §5)", () => {
 
     const settings = flat(between('README, the Settings paragraph', README,
       '**Settings, the update line and release pushes', 'In remote mode the foot'));
-    const lead = 'Settings then has a further section, **Temp root collector**';
-    expect(settings.indexOf(lead), 'the section follows Stall watch')
-      .toBeGreaterThan(settings.indexOf('Settings then has a further section, **Stall watch**'));
+    const lead = 'Automation also carries a **Temp root collector** card';
+    const stallLead = "Settings' **Automation** section carries a **Stall watch** card";
+    expect(settings.indexOf(stallLead), 'the Stall watch card is named').toBeGreaterThan(-1);
+    expect(settings.indexOf(lead), 'the card follows Stall watch').toBeGreaterThan(settings.indexOf(stallLead));
+    expect(settings, "Pause all cleanup is the Cleanup pause card's").toContain("Automation's **Cleanup pause** card offers **Pause all cleanup**");
     expect(settings).toContain('(child-reclamation wave 10), read and written through `/api/coord/collect-lane` by a poll of its own.');
     expect(settings).toContain('It shows only what the server decided and counts nothing itself');
     expect(settings).toContain('**Pause all cleanup**, which stops child reclamation, archived-workspace expiry, the '

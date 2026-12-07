@@ -554,6 +554,8 @@ describe('the waiting chip on a programme box (PL5b)', () => {
     expect(chip(box)!.textContent).toContain('3 waiting on you');
     cleanup();
     render(<ProgrammeScreen slug="port-api" store={useFleetStore} />);
+    // The page's waiting link sits in its Waiting on you tab since desktop polish wave 234.
+    fireEvent.click(screen.getByRole('tab', { name: /^Waiting on you/ }));
     expect(screen.getByRole('link', { name: '3 waiting on you' })).toBeTruthy();
   });
 

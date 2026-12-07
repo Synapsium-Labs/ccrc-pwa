@@ -59,7 +59,7 @@ export const INVARIANT_MAP = {
   I6: { says: 'a lineage\'s class never loses a member of O1 to O6', tables: ['classes'], waitsOn: 'W3, the classes', w1: 'tables-absent' },
   I7: {
     says: 'after a restore, no authority field is wider than the journal\'s, and the term and the model class equal the journal\'s',
-    tables: ['the authority journal', 'overlord_designation', 'overlord_ladder', 'overlord_latches'],
+    tables: ['the authority journal', 'overlord_designation', 'overlord_ladder', 'overlord_latches', 'overlord_consent'],
     waitsOn: 'the decision-model rows: after authority journal C', w1: 'runs',
   },
   I8: {
@@ -69,8 +69,12 @@ export const INVARIANT_MAP = {
   I9: { says: 'while mayHold is false, question rows push as without the Overlord', tables: [], waitsOn: null, w1: 'simulator-only' },
   I10: { says: 'every open row is on the operator\'s list at all times', tables: ['hold rows', 'requests'], waitsOn: 'W2, the requests; W3, the holds', w1: 'tables-absent' },
   I11: {
-    says: 'authority widens only by the operator',
-    tables: ['overlord_sequence', 'overlord_ladder'], waitsOn: 'the rung arm: the ladder row\'s actor columns', w1: 'tables-absent',
+    // Amended 2026-12-02 (§3.2.1, C84; auto-start PR 1, D-9298): its row only. There is no I11 predicate on `main`, so it stays
+    // `tables-absent`; when one is built it reads the consent actor's columns beside the operator's.
+    says: 'authority widens only by the operator, or by the consent actor for designate, rebind and a ticked, unspent lane',
+    tables: ['overlord_sequence', 'overlord_ladder', 'overlord_consent', 'overlord_autostart', 'lane_arm_settings'],
+    waitsOn: 'the rung arm: the ladder row\'s actor columns; the start lane: the consent actor\'s columns on the designation row and the lane\'s arm',
+    w1: 'tables-absent',
   },
   I12: { says: 'every open request has a follow-up time or an open child that does', tables: ['requests'], waitsOn: null, w1: 'runs' },
   I13: {
@@ -242,7 +246,8 @@ export const i5Term: LivePredicate<I5Facts> = (lines, f) => {
  *  fields with the journal's fold, each side as Confirm the restore reads it (an absent side reads the narrowest value, ruling
  *  F8, on both sides alike). Violated when: the database binds and the journal does not, or binds another session or
  *  generation; the term differs; the model class differs; the account set has a pool the journal's
- *  lacks, or is `untagged` where the journal's is not; the rung ranks above the journal's; a latch the journal holds is not
+ *  lacks, or is `untagged` where the journal's is not; the rung ranks above the journal's; the start consent reads `on` where the
+ *  journal's reads `off` (D-9297); a latch the journal holds is not
  *  standing, or stands at a cap above the journal's. Decision-model rows are not compared (Later). Subject: the field. */
 export const i7Authority: LivePredicate<I7Facts> = (_lines, f) => {
   if (f.guard.kind !== 'coherent') {
@@ -261,6 +266,8 @@ export const i7Authority: LivePredicate<I7Facts> = (_lines, f) => {
     found('accountSet', 'the database account set is wider than the journal\'s');
   }
   if (rungRank(db.operatorRung) > rungRank(j.operatorRung)) found('operatorRung', `the database rung ${db.operatorRung} is above the journal's ${j.operatorRung}`);
+  // The start consent (D-9297): `on` is its only widening, so a row `on` over a journal whose last consent record is not is wider.
+  if (db.consent === 'on' && j.consent !== 'on') found('consent', 'the database start consent is on where the journal\'s is off');
   for (const l of j.latches) {
     const standing = db.latches.find((d) => d.cause === l.cause);
     if (standing === undefined) found(`latch:${l.cause}`, 'a latch the journal holds is not standing');

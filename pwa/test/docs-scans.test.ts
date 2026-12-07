@@ -171,7 +171,12 @@ describe("clause 1: no Docs file reads a draft's state (M4.T7, base form)", () =
 //   `import x = require('x')`) have these homes, exactly: `/host` in `docs/reader/bridge.ts`; `/render` in
 //   `lib/readerRenderJob.ts`; `/assets/…?raw` in `docs/reader/assets.ts`; `/frame` under `docs/reader/`; the bare
 //   package, `/enhance`, `/highlight`, `/conformance` and every other subpath nowhere.
-//   In `pwa/src/docs`: no `postMessage` call, no `MessageChannel` identifier, no `onmessage` member, no JSX `iframe`
+//   In `pwa/src/docs`: no `postMessage` call, no `MessageChannel` identifier, no `onmessage` member, no `onmessageerror`
+//   member, no `addEventListener('messageerror', …)` call (bare or member), no `BroadcastChannel` identifier, no
+//   `MessagePort` identifier (a type reference counts) and no `new Worker(…)` or `new SharedWorker(…)` (except the memory
+//   port's two files, `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts`, by exact path, for those eight
+//   arms only: the interactive pages plan's M2a.2, D-9370, and M2a's first review round; a `new Worker` inside a string, as the PDF
+//   frame's script text has one, is text and not a hit), no JSX `iframe`
 //   element or string holding `<iframe`, no `srcdoc` (any case) identifier, property name, JSX attribute or string, no
 //   `default-src 'none'` string (any case); except Export's two allowances, by exact path (A2b, M8.10): the `iframe`
 //   and `srcDoc` forms in `docs/export/buildExport.tsx`, and `default-src 'none'` in `docs/export/policy.ts`, the mockup
@@ -200,6 +205,9 @@ describe("clause 1: no Docs file reads a draft's state (M4.T7, base form)", () =
 //     name in `pwa/src`);
 //   - a `message` listener added through a variable holding the event name (`addEventListener(type, …)`), or an
 //     `onmessage` assigned through an alias of the global scope (`const w = window; w.onmessage = …`);
+//   - for the docs arms of M2a's first review round: a worker made through a member of the global scope
+//     (`new globalThis.Worker(…)`), an `onmessageerror` property in an object literal, and a `messageerror` listener
+//     whose event name is held in a variable;
 //   - a `postMessage` reached through `.call`, `.apply`, `.bind` or an alias (`const post = window.postMessage`);
 //   - an `iframe` made with `createElement('iframe')` or a computed tag, a `srcdoc` attribute set through
 //     `setAttribute` with a built name, and a `default-src` string assembled from pieces.
@@ -232,6 +240,12 @@ const LIBRARY_HOMES: ReadonlyArray<readonly [(sub: string) => boolean, (file: st
   // The print view's stylesheet (X2 P5.5): this one asset, exactly, in its one file; the print view mounts at `beforeprint` and cannot
   // wait for the frame assets' lazy loader. Before the general rule, which would otherwise claim it for `reader/assets.ts`.
   [(sub) => sub === '/assets/print.css?raw', (file) => file === 'src/docs/print/printSheet.ts'],
+  // The listed libraries (interactive pages plan, LIB-1): Mermaid's module build, written into a page that names it, and
+  // the reader library's manifest, whose entry pins that build's digest. The build in its own chunk's module only, the
+  // manifest in the libraries' loader file only, and both before the general rule, which would otherwise claim them for
+  // `reader/assets.ts`.
+  [(sub) => sub === '/assets/mermaid/mermaid.mjs?raw', (file) => file === 'src/docs/mockup/listed/listed-lib-mermaid.ts'],
+  [(sub) => sub === '/assets/assets.json?raw', (file) => file === 'src/docs/mockup/libraryAssets.ts'],
   [(sub) => /^\/assets\/.+\?raw$/.test(sub), (file) => file === 'src/docs/reader/assets.ts'],
   [(sub) => sub === '/frame', (file) => ['src/docs/reader/bridge.ts', 'src/docs/reader/assets.ts', 'src/docs/reader/labPolicy.ts', 'src/docs/reader/appearance.ts'].includes(file)],
 ];
@@ -240,6 +254,11 @@ const LIBRARY_HOMES: ReadonlyArray<readonly [(sub: string) => boolean, (file: st
 const inMessageScope = (file: string): boolean => file.startsWith('src/');
 /** The only files that may assign `window.onmessage` / `self.onmessage`: the parse workers' own entries. */
 const MESSAGE_ASSIGN_HOMES: readonly string[] = ['src/lib/markdownWorker.ts', 'src/lib/markdownHighlightWorker.ts'];
+/** The memory port's two files (interactive pages plan M2a.2, D-9370): the only files of `pwa/src/docs` that may call
+ *  `postMessage`, name `MessageChannel`, `BroadcastChannel` or `MessagePort`, touch an `onmessage` or `onmessageerror` member,
+ *  add a `messageerror` listener or start a `Worker` or `SharedWorker`, by exact path, never a folder or a prefix. The port
+ *  owner makes the channel and the worker and hands the channel's end to the page's frame; the worker stands on the other end. */
+const MEMORY_PORT_HOMES: readonly string[] = ['src/docs/mockup/memoryPort.ts', 'src/docs/mockup/memoryPortWorker.ts'];
 /** The only file with a value import of the render job: the worker entry (M8.21). */
 const renderJobValueHome = (file: string): boolean => file === 'src/lib/markdownWorker.ts';
 
@@ -340,10 +359,23 @@ function scanReaderFile(source: string, file: string): { hits: ReaderHit[]; uses
     if (inDocs) {
       if (ts.isCallExpression(n)) {
         const callee = unwrap(n.expression);
-        if ((ts.isIdentifier(callee) && callee.text === 'postMessage') || memberName(callee) === 'postMessage') hit(n, 'docs:postMessage');
+        if (((ts.isIdentifier(callee) && callee.text === 'postMessage') || memberName(callee) === 'postMessage') && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:postMessage');
       }
-      if (ts.isIdentifier(n) && n.text === 'MessageChannel') hit(n, 'docs:MessageChannel');
-      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && memberName(n) === 'onmessage') hit(n, 'docs:onmessage');
+      if (ts.isIdentifier(n) && n.text === 'MessageChannel' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:MessageChannel');
+      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && memberName(n) === 'onmessage' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:onmessage');
+      // The port's other ways to listen or to open a second channel, allowed in the same two files and nowhere else
+      // (design T9; fix round 1): a `messageerror` handler or listener, a `BroadcastChannel`, a `MessagePort`, a worker.
+      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && memberName(n) === 'onmessageerror' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:onmessageerror');
+      if (ts.isCallExpression(n) && n.arguments[0] !== undefined && isPlainString(n.arguments[0]) && n.arguments[0].text === 'messageerror') {
+        const callee = unwrap(n.expression);
+        if (((ts.isIdentifier(callee) && callee.text === 'addEventListener') || memberName(callee) === 'addEventListener') && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:messageerror-listener');
+      }
+      if (ts.isIdentifier(n) && n.text === 'BroadcastChannel' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:BroadcastChannel');
+      if (ts.isIdentifier(n) && n.text === 'MessagePort' && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:MessagePort');
+      if (ts.isNewExpression(n)) {
+        const callee = unwrap(n.expression);
+        if (ts.isIdentifier(callee) && (callee.text === 'Worker' || callee.text === 'SharedWorker') && !MEMORY_PORT_HOMES.includes(file)) hit(n, 'docs:Worker');
+      }
       if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && n.tagName.text === 'iframe'
         && !exportAllows('iframe', file)) hit(n, 'docs:iframe');
       // `srcdoc` in any case as a name: a JSX attribute, a member (`el.srcdoc =`), a property (`{ srcDoc: x }`).
@@ -459,6 +491,21 @@ describe('clause W8a: the reader library has its homes (M8.10 amended, M8.21)', 
     expect(names(readerScan(dir).hits, 'library:').sort()).toEqual([
       'src/docs/print/PrintView.tsx library:/assets', 'src/docs/print/printSheet.ts library:/assets',
     ]);
+  });
+
+  it('LIB-1 planted: Mermaid\'s module build and the reader manifest in any file but the libraries\' loader are red', () => {
+    const dir = treeCopy();
+    plant(dir, 'src/docs/MockupView.tsx',
+      "\nconst planted = () => import('@synapsium-labs/pinax-lib/assets/mermaid/mermaid.mjs?raw');\n"
+      + "const planted2 = () => import('@synapsium-labs/pinax-lib/assets/assets.json?raw');\nvoid planted; void planted2;\n");
+    expect(names(readerScan(dir).hits, 'library:')).toEqual([
+      'src/docs/MockupView.tsx library:/assets', 'src/docs/MockupView.tsx library:/assets',
+    ]);
+    // And their homes are real: each names its one, so the rows are not green for want of anything to see.
+    expect(readerScan(PWA).uses).toEqual(expect.arrayContaining([
+      'src/docs/mockup/listed/listed-lib-mermaid.ts @synapsium-labs/pinax-lib/assets/mermaid/mermaid.mjs?raw',
+      'src/docs/mockup/libraryAssets.ts @synapsium-labs/pinax-lib/assets/assets.json?raw',
+    ]));
   });
 
   it('M8.10: pwa/src/docs holds no port, frame or frame policy of its own', () => {
@@ -639,6 +686,58 @@ describe('clause W8a: the reader library has its homes (M8.10 amended, M8.21)', 
   it('M8.10 planted: an onmessage member in DocsLeaf is red', () => {
     expect(planted(LEAF, '\nexport const planted = (x: { onmessage: unknown }, f: () => void) => { x.onmessage = f; };\n'))
       .toEqual([`${LEAF} docs:onmessage`]);
+  });
+
+  // The memory port's two files (interactive pages plan M2a.2, D-9370): the three message arms allow exactly these two paths.
+  it('the two port files: a channel, a postMessage call and an onmessage assignment pass in them, and are one hit per arm in any other file', () => {
+    const lines = '\nexport const plantedChannel = () => new MessageChannel();\n'
+      + "export const plantedPost = (w: { postMessage(m: string): void }) => { w.postMessage('x'); };\n"
+      + 'export const plantedAssign = (x: { onmessage: unknown }, f: () => void) => { x.onmessage = f; };\n';
+    // The real tree has the two files and no `docs:` hit anywhere.
+    const real = readerScan(PWA);
+    expect(real.files).toEqual(expect.arrayContaining([...MEMORY_PORT_HOMES]));
+    expect(names(real.hits, 'docs:')).toEqual([]);
+    // Planted copies of the three forms in each of the two files still give no hit.
+    const home = treeCopy();
+    for (const rel of MEMORY_PORT_HOMES) plant(home, rel, lines);
+    expect(names(readerScan(home).hits, '')).toEqual([]);
+    // Anywhere else is red, one hit per arm: the mockup frame, the mockup loader and a new sibling of the port files.
+    for (const rel of ['src/docs/MockupFrame.tsx', 'src/docs/mockup/load.ts', 'src/docs/mockup/memoryPortSibling.ts']) {
+      expect(planted(rel, lines), rel).toEqual([`${rel} docs:MessageChannel`, `${rel} docs:postMessage`, `${rel} docs:onmessage`]);
+    }
+  });
+
+  // The same two files, for the five arms beside those three (fix round 1): a `messageerror` handler or listener, a
+  // `BroadcastChannel`, a `MessagePort` and a worker. In the port files they give no hit; anywhere else each is one hit.
+  it('the two port files: a messageerror handler and listener, a BroadcastChannel, a MessagePort and a worker pass in them, and are one hit per arm in any other file', () => {
+    const lines = '\nexport const plantedErrAssign = (x: { onmessageerror: unknown }, f: () => void) => { x.onmessageerror = f; };\n'
+      + "export const plantedErrListen = (p: { addEventListener(t: string, f: () => void): void }, f: () => void) => { p.addEventListener('messageerror', f); };\n"
+      + "export const plantedBroadcast = () => new BroadcastChannel('x');\n"
+      + 'export const plantedPortType = (p: MessagePort) => p;\n'
+      + "export const plantedWorker = () => new Worker('x');\n";
+    // The real tree has no `docs:` hit anywhere: `docs/pdf/pdfBoot.ts` names `new Worker` only inside its frame-side script
+    // text, a template string the syntax-tree arm does not read as code.
+    expect(names(readerScan(PWA).hits, 'docs:')).toEqual([]);
+    const home = treeCopy();
+    for (const rel of MEMORY_PORT_HOMES) plant(home, rel, lines);
+    expect(names(readerScan(home).hits, '')).toEqual([]);
+    for (const rel of ['src/docs/MockupFrame.tsx', 'src/docs/mockup/load.ts', 'src/docs/mockup/memoryPortSibling.ts']) {
+      expect(planted(rel, lines), rel).toEqual([
+        `${rel} docs:onmessageerror`, `${rel} docs:messageerror-listener`, `${rel} docs:BroadcastChannel`, `${rel} docs:MessagePort`, `${rel} docs:Worker`,
+      ]);
+    }
+  });
+
+  // The other spellings of the same arms: an element access, a bare `addEventListener`, a parenthesised or cast callee, a shared worker.
+  it('the messageerror and worker arms read the other spellings: an element access, a bare call, a cast callee and a SharedWorker', () => {
+    const lines = "\nexport const plantedElem = (x: Record<string, unknown>, f: () => void) => { x['onmessageerror'] = f; };\n"
+      + "export const plantedBare = (f: () => void) => { addEventListener('messageerror', f); };\n"
+      + "export const plantedCast = (f: () => void) => { (globalThis as unknown as { addEventListener(t: string, f: () => void): void }).addEventListener('messageerror', f); };\n"
+      + "export const plantedShared = () => new SharedWorker('x');\n"
+      + "export const plantedCastWorker = () => new (Worker as unknown as new (u: string) => unknown)('x');\n";
+    expect(planted(LEAF, lines)).toEqual([
+      `${LEAF} docs:onmessageerror`, `${LEAF} docs:messageerror-listener`, `${LEAF} docs:messageerror-listener`, `${LEAF} docs:Worker`, `${LEAF} docs:Worker`,
+    ]);
   });
 
   it('M8.10 planted: a srcdoc string in DocsLeaf is red', () => {

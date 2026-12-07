@@ -45,7 +45,12 @@ rather than merely imprecise. A dispatched run consumes one concurrency slot
 for as long as it stays active, and that is the only cap: there is no daily
 dispatch count, so a review or a warm resume costs nothing beyond its slot.
 The refusal's own numbers are the authority: `cap-concurrency` carries `limit`
-and `running`.
+and `running`. When the adaptive cap set that limit below the operator's
+setting, because two or more congestion signals agreed (memory pressure, an
+out-of-memory end, stalled workers, provider failures, a long test queue), the
+refusal also carries `source` (the word `adaptive`) and `signals`, the words
+that lowered it. Nothing is stopped: running workers keep working, and the admission wake
+still mails you when a slot frees, whichever cap set the limit.
 
 **`worker-busy` and `hookstate-unmeasurable` are not two words for one
 answer.** `worker-busy` is a MEASUREMENT: the server read the session's

@@ -24,7 +24,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readMap, FAILED_UNDER_TRACE } from './testmap.mjs';
 import { readChanges, liveTestFiles, unsafeTestPaths, gitExistsAt, selectTests, gitStaleChanges, selectIgnoringUncertainty, uncertainTests, vitestFollows, RULE_NAMES } from './select-tests.mjs';
-import { planShards, planTraceBatch, toMatrix, PROFILES, serverProfile } from './shards.mjs';
+import { planMacosShards, planShards, planTraceBatch, toMatrix, PROFILES, serverProfile } from './shards.mjs';
 import { queueScope } from './reach.mjs';
 
 /** @typedef {import('./testmap.mjs').TestMap} TestMap */
@@ -456,6 +456,17 @@ function main() {
       durations = null;
     }
   }
+  // The times the macOS shards recorded (`testtimes-macos`, D-9360). Absent or unreadable, the macOS plan is today's:
+  // the Linux times scaled by its profile.
+  let macosTimes = null;
+  if (opt['macos-times']) {
+    try {
+      const parsed = JSON.parse(readFileSync(opt['macos-times'], 'utf8'));
+      macosTimes = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      macosTimes = null;
+    }
+  }
 
   // A docs-only merge-queue group selects as a pull request does, from the queue's base (D-7868).
   const queueDocsOnly = event === 'merge_group' && queueGroupDocsOnly(repoDir, opt.base);
@@ -538,15 +549,15 @@ function main() {
   }
 
   // The macOS budget follows the EVENT: a pull request keeps to 2 shards even when it fell back to full (the
-  // organisation's 5 macOS slots are shared with every other PR); up to 8 only for the daily, dispatched or called
-  // full run (D-8265).
+  // organisation's 5 macOS slots are shared with every other PR); up to 20 only for the daily, dispatched or called
+  // full run (D-8265, D-9360, overlord waves 343 and 349).
   const macosProfile = event !== 'pull_request' && testsOut === 'full' ? PROFILES.macosFull : PROFILES.macosSelected;
 
   // A dispatch's `workers` input (2 or 4) plans the server shards at that many vitest workers; every other event
   // keeps PROFILES.linux (serverProfile). Resolved before anything is written, so a refused count writes no matrix.
   const linuxProfile = serverProfile(event, opt.workers);
   const serverPlan = planShards(testFileList, durations, linuxProfile);
-  const macosPlan = planShards(testFileList, durations, macosProfile);
+  const macosPlan = planMacosShards(testFileList, durations, macosTimes, macosProfile);
   // `durations ?? {}`, never null: trace-run.mjs takes an exact list and has
   // no --shard, so the trace plan must always be a real partition (LPT at
   // defaultMs when no duration is known), never the fallback that hands every

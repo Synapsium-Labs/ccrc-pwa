@@ -41,3 +41,9 @@
 
 /* A hook's warning line: the attention tone on its own ground. */
 .kit-warning { margin: 0; padding: var(--sp-1); border-radius: var(--r-md); font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--status-attention-tint); color: var(--status-attention-text); }
+
+/* The Services part (Kit W5): a small heading inside the packages card, the paste block and its field, and the sign-in link. Each ink
+   states its ground beside it. */
+.kit-subtitle { margin: 0; font-size: var(--fs-base); font-weight: var(--weight-medium); background: var(--bg-surface); color: var(--ink-primary); }
+.kit-paste { display: grid; gap: var(--sp-1); min-width: 0; }
+.kit-paste-field { min-height: var(--tap-min); min-width: 0; max-width: 100%; box-sizing: border-box; border: 1px solid var(--edge-strong); border-radius: var(--r-md); padding: 0 var(--sp-1); font-size: var(--fs-input); background: var(--bg-surface); color: var(--ink-primary); }

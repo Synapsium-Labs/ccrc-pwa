@@ -43,6 +43,13 @@ describe('measurePeer', () => {
     });
   }
 
+  // W2r PR 2 fix round 1 (F4) keys an address through `addressKeyOf`, which folds the mapped form in groups too: the hex
+  // spelling of mapped 127.0.0.1 is loopback, while the compatible form `::7f00:1` is no mapped address and stays not local.
+  it('reads the mapped loopback in groups as local, and the compatible form as not local', () => {
+    expect(measurePeer(sock('::ffff:7f00:1'), seams([table(agentRow(3000))]))).toEqual({ locality: 'local', uid: 3000 });
+    expect(measurePeer(sock('::7f00:1'), seams([table(agentRow(3000))]))).toEqual({ locality: 'not-local', uid: 'unmeasured' });
+  });
+
   it("reads one of this host's interface addresses as local, in either spelling", () => {
     expect(measurePeer(sock('192.0.2.10'), seams([table(agentRow(3000))]))).toEqual({ locality: 'local', uid: 3000 });
     expect(measurePeer(sock('::ffff:192.0.2.10'), seams([table(agentRow(3000))]))).toEqual({ locality: 'local', uid: 3000 });

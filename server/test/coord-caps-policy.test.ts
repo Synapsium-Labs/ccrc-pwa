@@ -14,6 +14,7 @@ import {
 } from '../src/coord/caps.js';
 import type { CoordCaps } from '../../shared/api.js';
 import { readCapNow } from '../../shared/runCap.js';
+import type { AdaptiveCapRead, AdaptiveState } from '../src/coord/adaptiveCap.js';
 import type { HostMachineReading } from '../../shared/pressure.js';
 
 const CURRENT: CoordCaps = { maxConcurrentWorkers: 3 };
@@ -308,6 +309,90 @@ describe('capNowOf (D-8920)', () => {
   });
 });
 
+// Collaboration spec 2026-12-01 section 5 (plan 2026-12-04 Task 6): `capNowOf` takes the adaptive row. The answer without
+// it is today's value, which is the CEILING; with it the cap is the effective cap only when the row is armed live.
+describe('capNowOf with the adaptive row', () => {
+  const GiB = 2 ** 30;
+  const HOST: HostMachineReading = { kind: 'measured', machine: { memTotalBytes: 64 * GiB, cores: 16, sessionMemLimit: 'none' } };
+  const NOW = 10_000_000;
+  const row = (over: Partial<AdaptiveState> = {}): AdaptiveState =>
+    ({ effective: 4, ceiling: 8, movedAt: NOW - 60_000, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: NOW - 60_000, lastRaiseAt: null, ...over });
+  const read = (r: AdaptiveState): AdaptiveCapRead => ({ kind: 'row', row: r });
+  const stored8: CoordCaps = { maxConcurrentWorkers: 8 };
+  // The lane's last pass a sample before `now` by default: a lane that lives (D-9364).
+  const withRow = (r: AdaptiveCapRead, armed: boolean, ceilingStored: CoordCaps = stored8, at = NOW, lanePassAt: number | null = NOW - 60_000) =>
+    capNowOf(ceilingStored, 'override', HOST, { read: r, armed, now: at, lanePassAt });
+
+  it('without the fourth argument the answer is today\'s value and carries no block', () => {
+    expect(capNowOf(stored8, 'override', HOST)).toEqual({ mode: 'override', cap: 8, derived: expect.objectContaining({ kind: 'measured' }) });
+    expect(capNowOf(stored8, 'override', HOST)).not.toHaveProperty('adaptive');
+  });
+
+  it('shadow answers the ceiling as the cap and carries the would-be effective cap in the block', () => {
+    const now = withRow(read(row()), false);
+    expect(now.cap).toBe(8);
+    expect(now.adaptive).toEqual({ mode: 'shadow', ceiling: 8, effective: 4, signals: ['memory', 'oom-end'], movedAt: NOW - 60_000 });
+  });
+
+  it('live answers the effective cap as the cap, with the ceiling in the block', () => {
+    const now = withRow(read(row()), true);
+    expect(now.cap).toBe(4);
+    expect(now.adaptive).toMatchObject({ mode: 'live', ceiling: 8, effective: 4 });
+  });
+
+  it('applies under the operator\'s override and under the derived cap alike (Q9): the ceiling is whichever stands', () => {
+    const auto = capNowOf(stored8, 'automatic', HOST, { read: read(row({ effective: 4, ceiling: 16 })), armed: true, now: NOW, lanePassAt: NOW });
+    expect(auto.mode).toBe('automatic');
+    expect(auto.cap).toBe(4);
+    expect(auto.adaptive).toMatchObject({ ceiling: 16, effective: 4 });
+  });
+
+  it('an unreadable row and an absent row answer the ceiling with no block, armed or not', () => {
+    for (const armed of [false, true]) {
+      for (const r of [{ kind: 'unreadable', detail: 'x' } as const, { kind: 'absent' } as const]) {
+        const now = withRow(r, armed);
+        expect(now.cap, `${r.kind} armed=${armed}`).toBe(8);
+        expect(now).not.toHaveProperty('adaptive');
+      }
+    }
+  });
+
+  it('a row whose last move is 2 hours old stands while the lane lives; a lane with no pass, or none for over 3 minutes, answers the ceiling with no block (D-9364)', () => {
+    expect(withRow(read(row({ movedAt: NOW - 2 * 3_600_000 })), true).cap).toBe(4);
+    for (const lanePassAt of [null, NOW - 3 * 60_000 - 1]) {
+      const now = withRow(read(row()), true, stored8, NOW, lanePassAt);
+      expect(now.cap, `lanePassAt ${lanePassAt}`).toBe(8);
+      expect(now).not.toHaveProperty('adaptive');
+    }
+  });
+
+  it('a ceiling lowered under the stored effective cap clamps to it', () => {
+    const now = withRow(read(row({ effective: 6, ceiling: 8 })), true, { maxConcurrentWorkers: 3 });
+    expect(now.cap).toBe(3);
+    expect(now.adaptive).toMatchObject({ ceiling: 3, effective: 3 });
+  });
+
+  it('a live adaptive move below the ceiling raises no automatic-cap notice, and the notice names the ceiling', () => {
+    const live = capNowOf({ maxConcurrentWorkers: 4 }, 'automatic', HOST, { read: read(row({ effective: 4, ceiling: 16 })), armed: true, now: NOW, lanePassAt: NOW });
+    expect(live.cap).toBe(4);
+    // The stored number equals the effective cap: comparing `now.cap` would read this as "no change" and a lower stored
+    // number as a change; the notice must compare the ceiling (16) against the stored number.
+    expect(capAutomaticNotice({ maxConcurrentWorkers: 4 }, 9, live)).toEqual({ body: 'workers 4 → automatic (16)', dedupeKey: 'run-cap:automatic:9:16' });
+    const ceilingEqualsStored = capNowOf({ maxConcurrentWorkers: 16 }, 'automatic', HOST, { read: read(row({ effective: 4, ceiling: 16 })), armed: true, now: NOW, lanePassAt: NOW });
+    expect(ceilingEqualsStored.cap).toBe(4);
+    expect(capAutomaticNotice({ maxConcurrentWorkers: 16 }, 9, ceilingEqualsStored), 'an adaptive cut is not an automatic-cap change').toBeNull();
+    const shadow = capNowOf({ maxConcurrentWorkers: 16 }, 'automatic', HOST, { read: read(row({ effective: 4, ceiling: 16 })), armed: false, now: NOW, lanePassAt: NOW });
+    expect(capAutomaticNotice({ maxConcurrentWorkers: 16 }, 9, shadow)).toBeNull();
+  });
+
+  it('every answer with a block round-trips through the console\'s one reader', () => {
+    for (const armed of [false, true]) {
+      const now = withRow(read(row()), armed);
+      expect(readCapNow({ capNow: now })).toEqual(now);
+    }
+  });
+});
+
 // D-8920: THE AUTOMATIC CAP'S OWN FEED RECORD. An automatic cap moves with no operator act, so the move
 // is recorded once: the stored number the box would otherwise run on, and the derived cap it runs on instead.
 describe('capAutomaticNotice (D-8920)', () => {
@@ -438,7 +523,10 @@ describe('caps.ts is the pure module its own docstring says it is', () => {
     const imports = [...code().matchAll(/^\s*import\b[^\n]*/gm)].map((m) => m[0]!);
     expect(imports.length, 'no imports found — the scan is over nothing')
       .toBeGreaterThan(0);
+    // One value import is allowed: `adaptiveInForce` from the adaptive cap's own L1 module (pure itself, and scanned so by
+    // `adaptive-cap-policy.test.ts`), a sibling of the same ring and not a lower ring.
     for (const line of imports) {
+      if (/from\s+'\.\/adaptiveCap\.js'/.test(line)) continue;
       expect(line, `caps.ts takes a VALUE import: ${line.trim()}`).toMatch(/^\s*import\s+type\b/);
     }
   });

@@ -12,7 +12,7 @@ import { ArtifactList } from '../src/docs/artifact/ArtifactList';
 import { ARTIFACT_REFUSAL_TEXT } from '../src/docs/artifact/artifactWords';
 import { ARTIFACT_LIST_FRESH_MS, ARTIFACT_LIST_TEXT, artifactUnlisted } from '../src/docs/artifact/listWords';
 import type { ArtifactAnswer, ArtifactDoors, ArtifactKnown } from '../src/docs/artifact/tier';
-import { ArtifactDoorsContext, resetArtifactsForTest, useArtifacts } from '../src/docs/artifact/useArtifacts';
+import { ArtifactDoorsContext, artifactPageKey, resetArtifactsForTest, useArtifactPageStay, useArtifacts } from '../src/docs/artifact/useArtifacts';
 import { DocsIndexView } from '../src/docs/DocsIndexView';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DOCS_HEAD_TEXT, DOCS_SLOT_SENTENCE, fillSentence } from '../src/docs/docsText';
@@ -230,6 +230,167 @@ describe('list: Revoke and Revoke all', () => {
     act(() => { everyone.click(); everyone.click(); });
     await waitFor(() => expect(screen.queryAllByRole('listitem')).toHaveLength(0));
     expect(all.revokeAll).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Native Docs reader wave 91, item 5: the desk's Page details panel mounts the list only while it is open, so a revoke under way
+// and a failed revoke's sentence live in the artifact store, keyed by the list's page, not in the list's own state.
+describe('list: a revoke under way outlives the list, and belongs to its page', () => {
+  const SCOPE_A = { project: 'demo', section: 'specs', path: 'm.html' } as const;
+  const SCOPE_B = { project: 'demo', section: 'specs', path: 'other.html' } as const;
+  /** Doors whose revoke waits for the test to answer it, then (on an ok answer) takes the row off the box as the real door does. */
+  function held(start: ArtifactRow[]) {
+    const base = fakeDoors(start);
+    let release!: (answer: ArtifactAnswer<ArtifactRevokeOk>) => void;
+    const gate = new Promise<ArtifactAnswer<ArtifactRevokeOk>>((resolve) => { release = resolve; });
+    const revoke = vi.fn(async (id: string): Promise<ArtifactAnswer<ArtifactRevokeOk>> => {
+      const answer = await gate;
+      return answer.s === 'ok' ? base.revoke(id) : answer;
+    });
+    return { ...base, doors: { ...base.doors, revoke }, revoke, release };
+  }
+  /** Lets the answer and the store's work after it run, with no list mounted to wait on. */
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+  const revokeAllButton = (): HTMLElement => screen.getByRole('button', { name: ARTIFACT_LIST_TEXT.revokeAllLabel });
+
+  it('a Revoke held while the list is unmounted: the list mounted again has Revoke and Revoke all disabled, and a tap sends nothing', async () => {
+    const f = held([A, B]);
+    const first = render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' }));
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    first.unmount();
+    render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    expect(revokeButtons()).toHaveLength(2);
+    for (const b of revokeButtons()) expect(b).toBeDisabled();
+    expect(revokeAllButton()).toBeDisabled();
+    fireEvent.click(revokeButtons()[0]!);
+    fireEvent.click(revokeAllButton());
+    expect(f.revoke).toHaveBeenCalledTimes(1);
+    expect(f.revokeAll).not.toHaveBeenCalled();
+    f.release(revoked(1));
+    await waitFor(() => expect(rowsShown()).toHaveLength(1));
+    for (const b of revokeButtons()) expect(b).toBeEnabled();
+  });
+
+  // A page's list, unmounted while the person stays on the page (the panel closed; the head holds the stay). Since review 4798 F6 the
+  // index's list holds its own stay, so unmounting it is leaving the index, and this case is a page's.
+  it('a Revoke that fails while the list is unmounted: the list mounted again says the failure in its status line', async () => {
+    const f = held([A, B]);
+    const first = render(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(revokeA());
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    first.rerender(within_(f.doors, <Stay at={KEY_A} />));
+    f.release({ s: 'unreachable' });
+    await settle();
+    first.rerender(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable);
+    expect(rowsShown()).toHaveLength(1);
+    for (const b of revokeButtons()) expect(b).toBeEnabled();
+    // A new Revoke on the page clears the sentence as it starts.
+    fireEvent.click(revokeA());
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
+  });
+
+  it('keyed by page: a Revoke held on one page leaves another page\'s list enabled, and its failure never shows on the other', async () => {
+    const f = held([A, B]);
+    render(within_(f.doors, <><ArtifactList scope={SCOPE_A} /><ArtifactList scope={SCOPE_B} /></>));
+    await waitFor(() => expect(rowsShown()).toHaveLength(2));
+    const [pageA, pageB] = screen.getAllByRole('region');
+    fireEvent.click(within(pageA!).getByRole('button', { name: 'Revoke specs/m.html (aaaaaaaa)' }));
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    expect(within(pageA!).getByRole('button', { name: 'Revoke specs/m.html (aaaaaaaa)' })).toBeDisabled();
+    expect(within(pageB!).getByRole('button', { name: 'Revoke specs/other.html (bbbbbbbb)' })).toBeEnabled();
+    expect(within(pageB!).getByRole('button', { name: ARTIFACT_LIST_TEXT.revokeAllLabel })).toBeEnabled();
+    expect(within(pageB!).getByRole('status').textContent).toBe('');
+    f.release({ s: 'unreachable' });
+    await waitFor(() => expect(within(pageA!).getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable));
+    expect(within(pageB!).getByRole('status').textContent).toBe('');
+    expect(within(pageB!).getByRole('button', { name: 'Revoke specs/other.html (bbbbbbbb)' })).toBeEnabled();
+  });
+
+  // Wave 91 fix round 1 (review 4775, the advisory on the failed Revoke's sentence): the sentence belongs to the person's stay on the
+  // page (`useArtifactPageStay`, which the Docs head holds). Closing and opening Page details is no leave; going to another page is.
+  function Stay(p: { readonly at: string | null }): ReactNode {
+    useArtifactPageStay(p.at);
+    return null;
+  }
+  const KEY_A = artifactPageKey(SCOPE_A.project, SCOPE_A.section, SCOPE_A.path);
+  const KEY_B = artifactPageKey(SCOPE_B.project, SCOPE_B.section, SCOPE_B.path);
+  const revokeA = (): HTMLElement => screen.getByRole('button', { name: 'Revoke specs/m.html (aaaaaaaa)' });
+
+  it('a failed Revoke\'s sentence outlives the list while the person stays on the page, and is forgotten when they leave it', async () => {
+    const f = held([A, B]);
+    const page = render(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(revokeA());
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    f.release({ s: 'unreachable' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable));
+    // Page details closed and opened again on the same page: the sentence is still said.
+    page.rerender(within_(f.doors, <Stay at={KEY_A} />));
+    page.rerender(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable);
+    // Another page, then back: the sentence is gone, and the rows are as the server lists them.
+    page.rerender(within_(f.doors, <Stay at={KEY_B} />));
+    page.rerender(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(revokeA()).toBeEnabled();
+  });
+
+  // Review 4798 F6 (the coordinator's ruling): the index's list is mounted for the whole stay on the Docs index, so it holds that
+  // stay itself. Leaving the index forgets its failed Revoke's sentence, as leaving a page does.
+  it("the index's list holds its stay: a failed Revoke's sentence is forgotten when the person leaves the index", async () => {
+    const f = held([A, B]);
+    const revokeOnIndex = (): HTMLElement => screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' });
+    const index = render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(revokeOnIndex());
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    f.release({ s: 'unreachable' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable));
+    // The index left (its list unmounted), then the index again.
+    index.rerender(within_(f.doors, <></>));
+    index.rerender(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(revokeOnIndex()).toBeEnabled();
+  });
+
+  it('a Revoke still under way when the page is left, and failing after: coming back says no sentence', async () => {
+    const f = held([A, B]);
+    const page = render(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(revokeA());
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    page.rerender(within_(f.doors, <Stay at={KEY_B} />));
+    f.release({ s: 'unreachable' });
+    await settle();
+    page.rerender(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
+    await screen.findAllByRole('listitem');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(revokeA()).toBeEnabled();
+  });
+
+  it('a Revoke that succeeds while the list is unmounted: the list mounted again no longer shows the row', async () => {
+    const f = held([A, B]);
+    const first = render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' }));
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    first.unmount();
+    f.release(revoked(1));
+    await settle();
+    render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    expect(rowsShown()).toHaveLength(1);
+    expect(rowsShown()[0]!.textContent).toContain('specs/other.html');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(revokeAllButton()).toBeEnabled();
   });
 });
 
@@ -512,6 +673,28 @@ describe('list: where it is drawn', () => {
     await waitFor(() => expect(within(region).queryAllByRole('button', { name: /^Revoke specs\// }).length).toBeGreaterThan(0));
     expect(within(region).getByRole('button', { name: 'Revoke specs/a.md (here0000)' })).toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: 'Revoke specs/b.md (there000)' })).toBeNull();
+  });
+
+  it('the Docs head holds the page\'s stay: a failed Revoke\'s sentence is gone after going to another page and back (wave 91 fix round 1)', async () => {
+    phone();
+    const failing = vi.fn(async (): Promise<ArtifactAnswer<ArtifactRevokeOk>> => ({ s: 'unreachable' }));
+    const { doors } = fakeDoors([rowOf('here0000-H', { path: 'a.md' })], { revoke: failing });
+    navigate('/docs/demo/specs/a.md');
+    const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md')] })) });
+    render(within_(doors, <Routed loaders={f.loaders} />));
+    const details = async (): Promise<HTMLElement> => {
+      fireEvent.click(await screen.findByRole('button', { name: /^Page details/ }));
+      return screen.getByRole('region', { name: DOCS_HEAD_TEXT.more });
+    };
+    let region = await details();
+    fireEvent.click(await within(region).findByRole('button', { name: 'Revoke specs/a.md (here0000)' }));
+    await waitFor(() => expect(within(region).getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable));
+    act(() => { navigate('/docs/demo/specs/b.md'); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revoke specs/a.md (here0000)' })).toBeNull());
+    act(() => { navigate('/docs/demo/specs/a.md'); });
+    region = await details();
+    await within(region).findByRole('button', { name: 'Revoke specs/a.md (here0000)' });
+    expect(within(region).getByRole('status').textContent).toBe('');
   });
 
   it('Page details shows no list when the page has no live row', async () => {

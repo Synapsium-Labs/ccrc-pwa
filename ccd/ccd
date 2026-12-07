@@ -434,7 +434,7 @@ _plat_epoch_ms() {   # -> epoch milliseconds, 13 digits
   local t; t=$(date +%s%3N 2>/dev/null)
   if [[ "$t" =~ ^[0-9]{13,}$ ]]; then printf '%s' "$t"; else printf '%s000' "$(date +%s)"; fi
 }
-_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
+_plat_workdirid_pane() { case "${1-}${2-}${3-}" in *[[:cntrl:]]*|*\'*) return 0 ;; esac; case "${2-}" in */*) return 0 ;; esac; [ -n "${1-}" ] && [ -n "${2-}" ] && [ -n "${3-}" ] || return 0; local s m x='\' a1 a2 a3; a1=${1//"$x"/"$x"0134} a2=${2//"$x"/"$x"0134} a3=${3//"$x"/"$x"0134}; if [ "$CCD_OS" = darwin ]; then s='stat -f %d:%i:%B .'; m='if [ -d "$f" ] && [ ! -L "$f" ]; then rm -f "$t"; exit 0; fi; [ -L "$f" ] && rm -f "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"'; else s='stat -c %d:%i:%W .'; m='mv -fT "$t" "$f" 2>/dev/null || rm -f "$t"'; fi; printf "/bin/sh -c '%s' ccd-workdirid '%s' '%s' '%s' 2>/dev/null && " 'REG=$(printf %b "$1") id=$(printf %b "$2") l=$(printf %b "$3"); p=$(pwd -P && echo .) || exit 0; p=${p%?.}; case $p in /*) ;; *) exit 0;; esac; case $p$l in *[[:cntrl:]]*) exit 0;; esac; s=$('"$s"' 2>/dev/null) || exit 0; d=${s%%:*} r=${s#*:}; n=${r%%:*} b=${r#*:}; case $d in ""|*[!0-9]*) exit 0;; esac; case $n in ""|*[!0-9]*) exit 0;; esac; case $b in 0|-1|-) b=-;; [1-9]*) case $b in *[!0-9]*) exit 0;; esac;; *) exit 0;; esac; a=$(date +%s%3N 2>/dev/null); case $a in ""|*[!0-9]*) a=$(date +%s 2>/dev/null)000;; esac; case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) exit 0;; esac; h=-; read -r h </etc/machine-id; case $h in *[!0-9a-f]*|"") h=-;; ????????????????????????????????) ;; *) h=-;; esac; t=$REG/.$id.workdirid.$$.tmp f=$REG/$id.workdirid; printf "v1\t%s:%s:%s\t%s\t%s\t%s\t%s" "$d" "$n" "$b" "$a" "$p" "$l" "$h" >"$t" || { rm -f "$t"; exit 0; }; '"$m"'; exit 0' "$a1" "$a2" "$a3"; return 0; }   # reg id logical -> the pane's brace-free entry-identity writer, or nothing (path-identity spec §4.3)
 # `cp --remove-destination` IS GNU. BSD's cp rejects the flag outright, and
 # the difference it names is not cosmetic: without it `cp` OPENS an existing
 # destination and writes through it, so a destination that is a HARDLINK to
@@ -808,16 +808,21 @@ unset CCD_TIMEOUT_CAPABILITY _CCD_TIMEOUT_PROVED_PATH
 # THE UNIT NAME IS THE INTERFACE. Every function below takes the systemd
 # spelling (`claude-session@<id>.service`, `ccrc.service`) because that is what
 # ~90 call sites across ccd and ccrc already say, and translating at this
-# boundary keeps the port out of all of them. `_svc_label` is the ONE place a
-# unit name becomes a launchd label.
-_svc_label() {   # <unit> -> the launchd label for it
-  local u="${1%.service}"
-  case "$u" in
-    claude-session@*) printf 'app.ccrc.session.%s' "${u#claude-session@}" ;;
-    *)                printf 'app.ccrc.%s' "$u" ;;
+# boundary keeps the port out of all of them. `_svc_label_to` is the ONE place a
+# unit name becomes a launchd label; `_svc_label` and both plist forms derive from it.
+# The two out-var forms fill a variable with builtins and fork nothing, so a supervise tick
+# can ask for a plist path at no cost (the darwin arm of `_pool_sync_installed` forked
+# two subshells per call, measured on the tick's fork budget).
+_svc_label_to() {   # <var> <unit> -> sets var to the launchd label for the unit, no fork
+  local __u="${2%.service}"
+  case "$__u" in
+    claude-session@*) printf -v "$1" 'app.ccrc.session.%s' "${__u#claude-session@}" ;;
+    *)                printf -v "$1" 'app.ccrc.%s' "$__u" ;;
   esac
 }
-_svc_plist() { printf '%s/Library/LaunchAgents/%s.plist' "$HOME" "$(_svc_label "$1")"; }
+_svc_label() { local __l; _svc_label_to __l "$1"; printf '%s' "$__l"; }   # <unit> -> the launchd label for it
+_svc_plist_to() { local __l; _svc_label_to __l "$2"; printf -v "$1" '%s/Library/LaunchAgents/%s.plist' "$HOME" "$__l"; }   # <var> <unit> -> sets var to its plist path, no fork
+_svc_plist() { local __p; _svc_plist_to __p "$1"; printf '%s' "$__p"; }   # <unit> -> its plist path
 # `$UID`, NOT `id -u`. It is a bash variable, so this costs no fork and — the
 # part that bit — needs nothing on PATH. The forking version wrote
 # `id: command not found` to stderr on every contained-PATH run, which is both
@@ -1813,6 +1818,31 @@ fi
 
 die() { echo "ccd: $*" >&2; exit 1; }
 
+# THE COMMAND NAMES A HINT PRINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a remedy that tells the
+# reader to run `ccd` or `ccrc` names its second name (`ovd`, `overlord`) only where the box's one decider proves it ours
+# (`ccrc-second-names name <old> <bin>`, verdict `ours`), and the old name on every other verdict, with no decider, or when
+# it fails, outlasts its bound or answers anything but one plain name. ccd never judges a name itself. `_ccd_names` asks at
+# most once a run, in the caller's own shell, and only on a path that prints a remedy. The decider is the file beside this
+# one only, as `_ccd_lib_load` finds the library: ccd names the box tree on no line of code (the versioned tree's audit,
+# row 7), so an installed body with no decider beside it prints the old names. The `ccd:` prefix, `usage: ccd …`, the
+# logs and every line the server parses keep the old name, and so does a sentence that names ccd as the program that
+# acts ("ccd will not …").
+CN_CCD=ccd CN_CCRC=ccrc CN_ASKED=""
+_ccd_proved_name() {   # <decider> <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n=$(_plat_timeout 2 "$BASH" "$1" name "$2" "$HOME/.local/bin" 2>/dev/null) || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$2" ;; *) printf '%s' "$n" ;; esac
+}
+_ccd_names() {   # -> CN_CCD and CN_CCRC, asked once a run; the old names stand when the decider gives none
+  [[ -z "$CN_ASKED" ]] || return 0
+  CN_ASKED=1
+  local self="${BASH_SOURCE[0]}" dir=.
+  [[ "$self" == */* ]] && dir="${self%/*}"
+  local sn="$dir/ccrc-second-names"
+  [[ -f "$sn" ]] || return 0
+  CN_CCD=$(_ccd_proved_name "$sn" ccd) CN_CCRC=$(_ccd_proved_name "$sn" ccrc)
+}
+
 # ── the account roster ──────────────────────────────────────────────────
 # Generated from ~/.ccrc/accounts.json by deploy/deploy.sh and by every
 # `ccrc install` run. Derived from HOME with NO env override, exactly as REG,
@@ -1872,7 +1902,7 @@ _roster_fp_to() {   # var -> var = the bytes of accounts.sh; rc 1 when there are
   [[ -n "$__rf_v" ]] && printf -v "$1" '%s' "$__rf_v"
 }
 [[ -e "$CCRC_ACCOUNTS_SH" ]] \
-  || die "no account roster at $CCRC_ACCOUNTS_SH — generate it from ~/.ccrc/accounts.json (deploy/deploy.sh, or \`ccrc install\`)"
+  || { _ccd_names; die "no account roster at $CCRC_ACCOUNTS_SH — generate it from ~/.ccrc/accounts.json (deploy/deploy.sh, or \`$CN_CCRC install\`)"; }
 # D-2377: `-e` and `-r` are not enough on their own — neither is false for a
 # FIFO or a character device, and `source` below opens BY NAME: `open(2)`
 # blocks FOREVER on a FIFO with no writer. This is not one verb's exposure —
@@ -1901,7 +1931,7 @@ _roster_fp_to() {   # var -> var = the bytes of accounts.sh; rc 1 when there are
 # `_check_routing`, which this wave edited. Pre-existing in both, and NOT
 # fixed here — disclosed so this paragraph is not read as having closed it.
 [[ -f "$CCRC_ACCOUNTS_SH" ]] \
-  || die "account roster $CCRC_ACCOUNTS_SH exists but is not a regular file — something else (a FIFO, a device node, a UNIX socket, or a directory) is sitting at that path; remove it, then regenerate: ccrc install. Regenerating it will not help until the path is clear."
+  || { _ccd_names; die "account roster $CCRC_ACCOUNTS_SH exists but is not a regular file — something else (a FIFO, a device node, a UNIX socket, or a directory) is sitting at that path; remove it, then regenerate: $CN_CCRC install. Regenerating it will not help until the path is clear."; }
 [[ -r "$CCRC_ACCOUNTS_SH" ]] \
   || die "account roster $CCRC_ACCOUNTS_SH exists but is not readable by $(id -un) — fix its permissions (it must be readable by the user ccd runs as; the deploy installs it 644). Regenerating it will not help."
 # The first `source` this file has ever carried, so there is no in-file
@@ -2484,8 +2514,8 @@ _account_still_rostered() {   # <wrapper> <what-still-stands>
   _wrapper_rostered_now "$w" || rc=$?
   case "$rc" in
     0) return 0 ;;
-    1) die "account '$w' is no longer in the roster — it was there when this ccd started, so a 'ccrc account remove' landed while this command was running. Read the roster with 'ccrc account roster', pick an account that is still in it, then retry. $stands" ;;
-    *) die "could not re-read $CCRC_ACCOUNTS_SH, so this command cannot prove account '$w' still exists — regenerate it: ccrc install. $stands" ;;
+    1) _ccd_names; die "account '$w' is no longer in the roster — it was there when this ccd started, so a 'ccrc account remove' landed while this command was running. Read the roster with '$CN_CCRC account roster', pick an account that is still in it, then retry. $stands" ;;
+    *) _ccd_names; die "could not re-read $CCRC_ACCOUNTS_SH, so this command cannot prove account '$w' still exists — regenerate it: $CN_CCRC install. $stands" ;;
   esac
 }
 # The placement half of the same question, and the general form of every rule
@@ -2592,13 +2622,16 @@ _org_rel() { local a b r; [[ "$1" == "$2" ]] && { echo same; return 0; }; a=$(_a
 # ARTIFACT that decision left on disk instead — the identical filesystem
 # fact `ccrc-doctor-checks`' `_check_services` reads to build its own
 # `installed` census (`CCRC_UNIT_DIR`/`_dr_unit_file`, doctor item 4's own
-# fix, same round). The darwin arm reuses `_svc_plist`/`_svc_label` (above)
-# rather than restating their translation; the linux arm matches
+# fix, same round). The darwin arm reuses `_svc_plist_to` (above) rather
+# than restating its translation, and fills a variable so the supervise tick
+# forks nothing here on either platform (a `$(_svc_plist …)` cost two forks a
+# call, two calls a tick on a set-side session: `ccd-tick-budget.test.ts`);
+# the linux arm matches
 # `_check_services`' own path because there is no `_svc_*` helper for a
 # plain systemd unit FILE's location (only for its ACTIVE state).
 _pool_sync_installed() {
   if [ "${CCD_OS:-linux}" = darwin ]; then
-    [ -f "$(_svc_plist ccd-pool-sync.timer)" ]
+    local p; _svc_plist_to p ccd-pool-sync.timer; [ -f "$p" ]
   else
     [ -f "$HOME/.config/systemd/user/ccd-pool-sync.timer" ]
   fi
@@ -3642,6 +3675,15 @@ _compact_lock_vanished() {   # <id> -> 0 iff an ABSENT canonical is a LATER disa
   return 0
 }
 
+_compact_lock_flock() {   # <wait-seconds> <fd> -> flock's rc: a wait of 0 is a try (`-n`), any other `-w <wait>`
+  # THE ONE FLOCK CALL OF THE COMPACTION LOCK (macOS legs H, wave 342). Homebrew's flock, the one a macOS box has, refuses
+  # `-w 0` as a usage error (EX_USAGE) without trying the lock, so a zero wait spelled `-w 0` refused the free lock every
+  # time there (the restart manifest's generation read, ccd-inflight on the Mac); util-linux takes either spelling as a
+  # try. And Homebrew's flock exits 1 at exit when its stdout is closed, after taking the lock, so flock's stdout goes to
+  # /dev/null here and a caller whose stdout is closed is not told its free lock is contended. Stderr stays the caller's.
+  if [[ "$1" == 0 ]]; then flock -n "$2" >/dev/null; else flock -w "$1" "$2" >/dev/null; fi
+}
+
 _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 mechanism absent
   local id="$1" wait="$2" lock="$REG/.$1.compactions.lock" al="" fd="" tries=0 src=""
   COMPACT_LOCK_FD=""
@@ -3762,7 +3804,7 @@ _compact_lock_acquire() {   # <id> <wait> -> 0 + COMPACT_LOCK_FD; 1 refused; 2 m
   { exec {fd}<>"$al"; } 2>/dev/null || { rm -f "$al" 2>/dev/null; return 1; }
   rm -f "$al" 2>/dev/null || true
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  _compact_lock_flock "$wait" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _compact_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   COMPACT_LOCK_FD="$fd"
   return 0
@@ -4134,7 +4176,7 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
   # to neither. 34 + 2 = 36, re-measured on the merged file rather than added
   # up — the same discipline this paragraph is about. The drawer wave then added
   # `stalenarrownote` and `swapnarrownote` (`_pane_narrow_note`'s per-site log
-  # floors): 38; #166's `child` made 39, D-3526's `carriednote` and `tdate` 41, the stall watch's `turn` 42, continuity's `rescuewait` 43, `typed` 44, `choicekept` 45, the route read-back's `readbackseen` 46, the background-job wait's `bgwait` 47 (#189), D-6180's stand-down lines `standdown`, `standdownaff` and `standdownprobe` 50, D-5941's `prbranch` 51, and D-8271's typing-check log floor `typerefuse` 52, the launch record's `deleg` 53 (D-8367), the fresh start's `fresh` 54 (overlord W1a), the manifest's `inflight` 55 (D-8374), the Overlord's compaction events `compactevents` and `compacteventsprev` 57, the start report's spool `startpending` 58 (overlord W1a), the anchor's owed mark `anchor-owed` 59 (overlord W1a), the loads report's `loadpending` and `loadlast` 61 (Overlord W1 sandbox), and the sleep markers `no-hibernate` and `no-roll` 63 (Overlord W1 ccd arms: `ccd keep-awake` is their one writer in the tree, and the glob takes them with the row), and the reply report's spool `replyspool` 64 (Overlord W1 chat PR B: the hook writes it without a lock under the loads report's rule, and the post-lock `rm` below takes it), and the reply report's last reported key `replykey` 65 (the same PR's fix round 1, review 4173 F1: written and taken the same way) — by addition, NOT a fresh census of
+  # floors): 38; #166's `child` made 39, D-3526's `carriednote` and `tdate` 41, the stall watch's `turn` 42, continuity's `rescuewait` 43, `typed` 44, `choicekept` 45, the route read-back's `readbackseen` 46, the background-job wait's `bgwait` 47 (#189), D-6180's stand-down lines `standdown`, `standdownaff` and `standdownprobe` 50, D-5941's `prbranch` 51, and D-8271's typing-check log floor `typerefuse` 52, the launch record's `deleg` 53 (D-8367), the fresh start's `fresh` 54 (overlord W1a), the manifest's `inflight` 55 (D-8374), the Overlord's compaction events `compactevents` and `compacteventsprev` 57, the start report's spool `startpending` 58 (overlord W1a), the anchor's owed mark `anchor-owed` 59 (overlord W1a), the loads report's `loadpending` and `loadlast` 61 (Overlord W1 sandbox), and the sleep markers `no-hibernate` and `no-roll` 63 (Overlord W1 ccd arms: `ccd keep-awake` is their one writer in the tree, and the glob takes them with the row), and the reply report's spool `replyspool` 64 (Overlord W1 chat PR B: the hook writes it without a lock under the loads report's rule, and the post-lock `rm` below takes it), and the reply report's last reported key `replykey` 65 (the same PR's fix round 1, review 4173 F1: written and taken the same way), and the turn-end report's last reported key `turnendkey` 66 (collaboration G: a child's main-thread Stop writes it as `replykey` is written, and it is taken the same way) — by addition, NOT a fresh census of
   # every per-session field, which this list still is not. `ROUTE_FIELDS` (`class`,
   # `effort`, `subagent`, `workflow`, `compact`, `degraded`, `inert`) and
   # `$REG/<id>.stalepress`/`.tscan` are all real per-session fields this list
@@ -4312,7 +4354,8 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
   # instead of a project directory name. Removed explicitly here, through `hf` and
   # never the glob loop's own variable (a second unlink through that one is a second
   # canonical write on the compaction card's allow-list), so the guard stays one rule.
-  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json" "$REG/kit/run/$id.instructions.md"; do rm -f "$hf" || _reg_purge_unremoved "$hf"; done
+  # The launch credential's value, `$REG/kit/cred/<id>`, goes with them (its digest record, `$id.launchcred`, is the glob's).
+  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json" "$REG/kit/run/$id.instructions.md" "$REG/kit/cred/$id"; do rm -f -- "$hf" || _reg_purge_unremoved "$hf"; done
   _usage_purge "$id"   # its three sidecar removals are tracked too — see its own header
   _door_purge "$id"   # the door process's directory, $REG/.door/<id>/ (ccd/lib/door.sh): its four named files and the empty directory
   rm -f "$REG/$id.reaping" || _reg_purge_unremoved "$REG/$id.reaping"
@@ -4334,10 +4377,10 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
     rm -f "$pf" || _reg_purge_unremoved "$pf"
   done
   # GENERATION LAST, after the archived/reaping tail and every private family, and OUTSIDE the loop above, which skips it: the row's authorization, so while it stands a hook holding it can still take the lock.
-  # `joined`, `joinedprev` and `deleg` (the launch record, D-8367: the hook appends it without a lock under the same two-sided rule), `startpending` (the start report's spool, Overlord W1a: the hook rewrites it without a lock under the same rule), `anchor-owed` (the anchor's owed mark, Overlord W1a: the owed prompt rewrites its try count without a lock under the same rule; review 2073 N2), and `loadpending` and `loadlast` (the loads report's spool and its last reported start, Overlord W1 sandbox: the hook writes both without a lock under the same rule), and `replyspool` and `replykey` (the reply report's spool and its last reported key, Overlord W1 chat PR B: the hook rewrites each whole, through a temp file and `mv`, without a lock under the same rule), ONCE MORE, AFTER IT, in ONE `rm` call on the same line, and the order is the point: session-hook.sh appends `$REG/$id.joined` on a SubagentStart WITHOUT this lock (and renames it whole to `joinedprev` past 128 lines), only while `generation` stands (it checks before the append and again after it, and removes both names if the row is gone), and the glob loop above passed the names tens of milliseconds before this line.
+  # `joined`, `joinedprev` and `deleg` (the launch record, D-8367: the hook appends it without a lock under the same two-sided rule), `startpending` (the start report's spool, Overlord W1a: the hook rewrites it without a lock under the same rule), `anchor-owed` (the anchor's owed mark, Overlord W1a: the owed prompt rewrites its try count without a lock under the same rule; review 2073 N2), and `loadpending` and `loadlast` (the loads report's spool and its last reported start, Overlord W1 sandbox: the hook writes both without a lock under the same rule), and `replyspool` and `replykey` (the reply report's spool and its last reported key, Overlord W1 chat PR B: the hook rewrites each whole, through a temp file and `mv`, without a lock under the same rule), and `turnendkey` (the turn-end report's last reported key, collaboration G: written the same way), ONCE MORE, AFTER IT, in ONE `rm` call on the same line, and the order is the point: session-hook.sh appends `$REG/$id.joined` on a SubagentStart WITHOUT this lock (and renames it whole to `joinedprev` past 128 lines), only while `generation` stands (it checks before the append and again after it, and removes both names if the row is gone), and the glob loop above passed the names tens of milliseconds before this line.
   # An append that lands before this line is taken by it; one that lands after `generation` has gone sees no row on its re-check and removes itself (every one of those writers' paths ends at that re-check, the loads report's wait path included: review 2135 F3). Placed earlier, it would leave a hook that still sees the row free to write behind it, and an orphaned dot-free field holds the slug for ever (`_ws_slug_free`'s any-field check; `ws-gc`, keyed on `.uuid`/`.workspace`, never clears it).
   # Its own literal paths and never the loop's `f` (the note beside the `hf` loop: a second unlink through that variable is a second canonical write on the compaction card's allow-list; neither name is on it). ONE call, so the purge's unlink count stays what `ccd-workspaces.test.ts` pins; a refusal names each path still standing. Line-neutral by construction, so no cited anchor below moves.
-  rm -f "$REG/$id.generation" || _reg_purge_unremoved "$REG/$id.generation"; rm -f "$REG/$id.joined" "$REG/$id.joinedprev" "$REG/$id.deleg" "$REG/$id.startpending" "$REG/$id.anchor-owed" "$REG/$id.loadpending" "$REG/$id.loadlast" "$REG/$id.replyspool" "$REG/$id.replykey" || { [[ -e "$REG/$id.joined" ]] && _reg_purge_unremoved "$REG/$id.joined"; [[ -e "$REG/$id.joinedprev" ]] && _reg_purge_unremoved "$REG/$id.joinedprev"; [[ -e "$REG/$id.deleg" ]] && _reg_purge_unremoved "$REG/$id.deleg"; [[ -e "$REG/$id.startpending" ]] && _reg_purge_unremoved "$REG/$id.startpending"; [[ -e "$REG/$id.anchor-owed" ]] && _reg_purge_unremoved "$REG/$id.anchor-owed"; [[ -e "$REG/$id.loadpending" ]] && _reg_purge_unremoved "$REG/$id.loadpending"; [[ -e "$REG/$id.loadlast" ]] && _reg_purge_unremoved "$REG/$id.loadlast"; [[ -e "$REG/$id.replyspool" ]] && _reg_purge_unremoved "$REG/$id.replyspool"; [[ -e "$REG/$id.replykey" ]] && _reg_purge_unremoved "$REG/$id.replykey"; }
+  rm -f "$REG/$id.generation" || _reg_purge_unremoved "$REG/$id.generation"; rm -f "$REG/$id.joined" "$REG/$id.joinedprev" "$REG/$id.deleg" "$REG/$id.startpending" "$REG/$id.anchor-owed" "$REG/$id.loadpending" "$REG/$id.loadlast" "$REG/$id.replyspool" "$REG/$id.replykey" "$REG/$id.turnendkey" || { [[ -e "$REG/$id.joined" ]] && _reg_purge_unremoved "$REG/$id.joined"; [[ -e "$REG/$id.joinedprev" ]] && _reg_purge_unremoved "$REG/$id.joinedprev"; [[ -e "$REG/$id.deleg" ]] && _reg_purge_unremoved "$REG/$id.deleg"; [[ -e "$REG/$id.startpending" ]] && _reg_purge_unremoved "$REG/$id.startpending"; [[ -e "$REG/$id.anchor-owed" ]] && _reg_purge_unremoved "$REG/$id.anchor-owed"; [[ -e "$REG/$id.loadpending" ]] && _reg_purge_unremoved "$REG/$id.loadpending"; [[ -e "$REG/$id.loadlast" ]] && _reg_purge_unremoved "$REG/$id.loadlast"; [[ -e "$REG/$id.replyspool" ]] && _reg_purge_unremoved "$REG/$id.replyspool"; [[ -e "$REG/$id.replykey" ]] && _reg_purge_unremoved "$REG/$id.replykey"; [[ -e "$REG/$id.turnendkey" ]] && _reg_purge_unremoved "$REG/$id.turnendkey"; }
   _compact_lock_release "$_pg_fd"
   return "$_pg_urc"
 }
@@ -7868,7 +7911,7 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   free=$(_ws_disk_free_gb "$WORKTREES_ROOT") \
     || die "could not read free space for $WORKTREES_ROOT"
   (( free >= CCD_DISK_FLOOR_GB )) \
-    || die "only ${free}G free on $WORKTREES_ROOT, floor is ${CCD_DISK_FLOOR_GB}G — reclaim space first: ccd ws-gc (archived workspaces are listed there and removed only on confirmation; pinned commits: ccd ws-attic --session <id>)"
+    || { _ccd_names; die "only ${free}G free on $WORKTREES_ROOT, floor is ${CCD_DISK_FLOOR_GB}G — reclaim space first: $CN_CCD ws-gc (archived workspaces are listed there and removed only on confirmation; pinned commits: $CN_CCD ws-attic --session <id>)"; }
 
   # Same reasoning as the disk floor above: _ws_least_loaded is a pure read
   # (no _account_ok candidate means no side effect), so picking the account
@@ -7949,7 +7992,8 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
     # edge, and this sentence sent the operator to tag an account that is
     # already tagged. The declared step is kept (it is still the edit that
     # starts the chain) with the step that ends it said after it.
-    die "no account available for placement${ppn:+ in pool $ppn} —${why}; enable one (rm $REG/<w>-disabled)${ppn:+, tag an account into pool $ppn in ~/.ccrc/accounts.json and redeploy the agent lane, then let the projection ($REG/pool-epoch) carry the same edge — that is what decides — or untag the project (ccd project-pool --project $project --clear)} and retry — nothing was touched"
+    _ccd_names
+    die "no account available for placement${ppn:+ in pool $ppn} —${why}; enable one (rm $REG/<w>-disabled)${ppn:+, tag an account into pool $ppn in ~/.ccrc/accounts.json and redeploy the agent lane, then let the projection ($REG/pool-epoch) carry the same edge — that is what decides — or untag the project ($CN_CCD project-pool --project $project --clear)} and retry — nothing was touched"
   fi
 
   # PER PROJECT, and it spans slug selection through the last registry write —
@@ -8173,15 +8217,15 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
     if [[ "$fresh_deg" == *$'\n'* ]]; then fresh_why="${fresh_deg#*$'\n'}"; fresh_deg="${fresh_deg%%$'\n'*}"; fi
   fi
   (( fresh_rc != 9 )) \
-    || die "$CCRC_ACCOUNTS_SH could not be re-read as an account projection, so this workspace cannot be placed on an account this box can still prove exists — regenerate it: ccrc install. The worktree $wt and the branch $branch EXIST and no registry row names them; adopt them once it is fixed with: ccd start <wrapper> $project $wt"
+    || { _ccd_names; die "$CCRC_ACCOUNTS_SH could not be re-read as an account projection, so this workspace cannot be placed on an account this box can still prove exists — regenerate it: $CN_CCRC install. The worktree $wt and the branch $branch EXIST and no registry row names them; adopt them once it is fixed with: $CN_CCD start <wrapper> $project $wt"; }
   # NAMES WHAT IS ALREADY ON DISK. Unlike the pre-flight refusal, this one
   # cannot leave the box as it found it: the worktree and the branch exist.
   # THE NAMED LANE'S OWN SENTENCE: the generic one below talks about "every lane this box knew", which is not what
   # happened to a lane the operator picked. Same EXISTS clause, same adoption remedy; no other account is offered.
   (( lc_gw )) && [[ -z "$fresh" ]] \
-    && die "--wrapper refused — ${fresh_why:-$lc_wrapper:no-longer-qualifies}; the account was named, so ccd will not place this workspace on another. The worktree $wt and the branch $branch EXIST and no registry row names them: fix the account or choose another, then adopt them with: ccd start <wrapper> $project $wt"
+    && { _ccd_names; die "--wrapper refused — ${fresh_why:-$lc_wrapper:no-longer-qualifies}; the account was named, so ccd will not place this workspace on another. The worktree $wt and the branch $branch EXIST and no registry row names them: fix the account or choose another, then adopt them with: $CN_CCD start <wrapper> $project $wt"; }
   [[ -n "$fresh" ]] \
-    || die "no account is available for placement any more${cls:+ for class $cls} — every lane this box knew at startup is now disabled, missing or gone from the roster${cls:+, or none of them still measures able to serve $cls and nor does the rung below it}. The worktree $wt and the branch $branch EXIST and no registry row names them: enable an account (rm $REG/<w>-disabled)${cls:+ or re-run without --route class=$cls}, then adopt them with: ccd start <wrapper> $project $wt"
+    || { _ccd_names; die "no account is available for placement any more${cls:+ for class $cls} — every lane this box knew at startup is now disabled, missing or gone from the roster${cls:+, or none of them still measures able to serve $cls and nor does the rung below it}. The worktree $wt and the branch $branch EXIST and no registry row names them: enable an account (rm $REG/<w>-disabled)${cls:+ or re-run without --route class=$cls}, then adopt them with: $CN_CCD start <wrapper> $project $wt"; }
   hw="$fresh"
   _reg_set "$id" wrapper "$hw";   _reg_set "$id" project "$project"
   _reg_set "$id" workdir "$wt";   _reg_set "$id" uuid "$uuid"; ( CDPATH= builtin cd -- "$wt" >/dev/null 2>&1 && eval "$(_plat_workdirid_pane "$REG" "$id" "$wt"):" ) || :
@@ -8572,8 +8616,9 @@ cmd_ws_rm() {   # id — tear a workspace down. Refuses anything it might destro
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     _lc_refuse destroy "$id" held \
-      "held: $_hold_reason — release first: ccd ws-release --session $id" verb ws-rm dec.reason "$reason"
+      "held: $_hold_reason — release first: $CN_CCD ws-release --session $id" verb ws-rm dec.reason "$reason"
   fi
   local main="$PROJECTS_ROOT/$project"
 
@@ -8797,8 +8842,9 @@ cmd_ws_rm() {   # id — tear a workspace down. Refuses anything it might destro
     # can run. The remedy spec §3.4 traces for THIS verb is the PATH and
     # nothing else: `ws-rm`'s re-run skips the dirty/foreign gates once
     # `[[ -d "$workdir" ]]` is false, so it has no second precondition to meet.
+    _ccd_names
     _lc_fail destroy "$id" "$lctx" purge-mechanism-absent \
-      "the workspace was torn down, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`ccd ws-rm $id\` from a PATH that resolves flock, mktemp and link" \
+      "the workspace was torn down, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`$CN_CCD ws-rm $id\` from a PATH that resolves flock, mktemp and link" \
       verb ws-rm dec.reason "$reason"
     echo "ccd: $id: torn down, registry NOT purged — the compaction lock mechanism is absent; see the lifecycle journal" >&2
     return 1
@@ -9042,8 +9088,9 @@ cmd_ws_rename() {   # ccd ws-rename --session <id> --branch <name> — rename a
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     printf '{"refused":"held","detail":%s,"paths":[]}\n' \
-      "$(_json_str "$_hold_reason — release first: ccd ws-release --session $id")"
+      "$(_json_str "$_hold_reason — release first: $CN_CCD ws-release --session $id")"
     return 0
   fi
 
@@ -9562,6 +9609,7 @@ EOF
   echo delegation-adopt   # D-8112: the delegation lane's adoption switch's writer, behind POST /api/coord/delegation-adopt
   echo keep-awake; echo keep-awake-v1   # the Overlord's sleep markers' writer (W1 ccd arms) and its token, one inode; the server reads the token with `capSupported`, never `verbSupported`
   echo docs-index
+  echo reg-lock-prune   # #4407: the registry's orphan lock files, dropped by ccd-tmp-sweep's pass
   echo path-users-v1; echo path-users   # `ccd path-users [--json] <path>…` (DR-7, D-6619): the read-only entry to the one holder probe; sent only behind this word
   echo lease-mark-v1; echo ws-lease-mark; echo lease-audit-v1; echo ws-lease-audit; echo lease-mark-lock-v1   # delegation broker wave 5: the lease carrier's one writer (PR1), its read-only audit (PR2), and the mark's orphan lock (PR6, D-8037), ccd/lib/delegation-lease.sh
   echo alias-launch-v1   # the model-class Anthropic arm's launch marker (`$REG/<id>.aliaslaunch`, D-8744): a spawn marks a fresh alias launch and the tick fills it, ccd/lib/model-aliases.sh
@@ -9569,6 +9617,8 @@ EOF
   echo orphan-lease-v1   # delegation broker wave 5 PR4: the orphan ladder's lease rung (`_dl_orphan_rung`, ccd/lib/delegation-lease.sh)
   echo docs-v1; echo delegation-events-v1   # delegation broker wave 3: the spool grammar and ccd-made spool directories (`_delegation_spool_dir`); the hook's registration is the doctor's to measure, not this token's
   echo docs-sections-v2   # native Docs reader W5b (rich-docs spec G1): SECTIONS in the Docs helper holds vision and promise; the server names either only behind this word
+  echo docs-sections-v3   # programme documents (spec 2026-12-03 section 3.1): SECTIONS holds programs, a listing names it only asked `--sections v3`, and the server names it only behind this word
+  echo docs-where; echo docs-where-v1   # Docs reader W88 (spec 2026-12-02 2.1): which branches carry one docs path; the token says it takes exactly the six-token argv, and the server sends it only behind the token
   echo docs-log; echo docs-log-v1   # native Docs reader W5b (rich-docs spec G4): the verb, and the token that says it takes exactly this argv; the server sends it only behind the token
   echo docs-show-range; echo docs-range-v1   # native Docs parity X2 P1.2 (spec 2026-11-18 section 4.3): one file read by range, a snapshot prepare then frames; the verb, and the token that says it takes exactly these four argv shapes; the server sends it only behind the token
   echo docs-folder; echo docs-folders-v1   # native Docs parity X2 P2.1 (spec 2026-11-18 section 4.1): the outside-folder registry verb, and the token that says this ccd takes its three shapes (--list, --add --path, --remove) and `docs-folder-read`, which P2.2 adds beside it; the server sends either only behind the token
@@ -10150,7 +10200,7 @@ cmd_account_pane() {   # ccd account-pane --id <id> [--method setup-token|openai
   # live name exits non-zero with `duplicate session`, which the `||` below
   # turns into a refusal rather than a second helper.
   ! tmux -L "$sock" -f /dev/null has-session -t "$(_tmux_at "$pane")" 2>/dev/null \
-    || die "auth-in-progress: $pane is already running (ccd account-pane --id $id --cancel to stop it)"
+    || { _ccd_names; die "auth-in-progress: $pane is already running ($CN_CCD account-pane --id $id --cancel to stop it)"; }
   # NOT `_tmux_new_session`, which places the SHARED server in its capped scope:
   # this server is the lane's own and ends with its one pane. `CCRC_AUTH_IN_PANE`
   # tells the helper it is the pane's copy, so it leaves the server to end with
@@ -10236,7 +10286,7 @@ cmd_route() {   # ccd route --session <id> --set <field>=<value> [--set ...] [--
     _route_valid "$f" "$v"; rc=$?
     case "$rc" in
       0) ;;
-      2) [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
+      2) _ccd_names; [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run $CN_CCRC install"; die "route: this box's roster projection carries no subagent class list — re-run $CN_CCRC install" ;;
       *) die "bad value for $f ($(_route_bytes "$v") bytes) — not in its vocabulary" ;;
     esac
     _route_fable_shell "$f" "$v" && die "fable-operator-only: a Claude Code session may not select class fable"
@@ -11017,7 +11067,7 @@ cmd_ws_archive() {   # ccd ws-archive --session <id> — fold a merged workspace
   # status read failed, worktreeBytes 0 from _ws_gc_bytes's '-' fallback,
   # ignoredDigest = sha256("") — and the output still said "nothing deleted".
   [[ -d "$workdir" ]] \
-    || die "worktree is gone: $workdir — cannot describe it for the archive record; see: ccd ws-attic --session $id"
+    || { _ccd_names; die "worktree is gone: $workdir — cannot describe it for the archive record; see: $CN_CCD ws-attic --session $id"; }
 
   local st
   st=$(_ws_status "$id") || die "status-unknown"
@@ -11679,8 +11729,8 @@ cmd_ws_restore() {   # ccd ws-restore --session <id> — undo an archive entirel
 
   [[ -f "$REG/$id.archived" ]]   || _lc_refuse restore "$id" not-archived "not archived: $id"; ! _ws_expire_breadcrumb_why "$id" >/dev/null || _lc_refuse restore "$id" in-progress "$(_ws_expire_breadcrumb_why "$id")"
   local workdir; workdir=$(_reg_get "$id" workdir)
-  [[ -d "$workdir" ]] || _lc_refuse restore "$id" worktree-missing \
-    "worktree is gone: $workdir — see: ccd ws-attic --session $id"
+  [[ -d "$workdir" ]] || { _ccd_names; _lc_refuse restore "$id" worktree-missing \
+    "worktree is gone: $workdir — see: $CN_CCD ws-attic --session $id"; }
   # ── R4-2 · SUPERSEDE, DO NOT ERASE ──────────────────────────────────────
   # INLINE AND INSIDE THE FLOCK REGION (opened by the `flock -n` above, closed by `exec {lfd}>&-` below), so
   # the values recorded are the ones being erased: a concurrent `ws-reap` holds
@@ -11964,7 +12014,8 @@ _pr_bind_facts() {   # id main [rows-head-branch] -> 0, the binding's shell-side
   # unmeasured, so this function is already saying "I did not measure that", and
   # the four pinned cases of that shape keep their behaviour untouched.
   if (( registered == 0 )) && [[ -n "$wthead" && -n "$tip" && "$wthead" != "$branch" ]]; then
-    echo "pr-state: the registry says $branch, git's worktree record for $workdir says $wthead — PR state not measured for $id (reconcile with: ccd ws-rename --session $id --branch $wthead)" >&2
+    _ccd_names
+    echo "pr-state: the registry says $branch, git's worktree record for $workdir says $wthead — PR state not measured for $id (reconcile with: $CN_CCD ws-rename --session $id --branch $wthead)" >&2
     # shellcheck disable=SC2100  # a hyphenated word assigned as a string, not arithmetic (D-8198)
     BIND_REFUSAL=branch-drift
     return 1
@@ -16246,6 +16297,54 @@ for line in children:
 ' "$f" 2>/dev/null
 }
 
+# ── PER-ID LOCK FILES WHOSE ROW IS GONE (#4407) ──────────────────────────
+# `$REG/.reap-<id>.lock`, `.prstate-<id>.lock`, `.shed-<id>.lock` and `.<id>.compactions.lock` are never unlinked by the
+# code that takes them (`_ws_reap_lock_run` argues why: unlinking a lock someone holds splits it over two inodes), so a
+# busy box kept one per id it ever saw: 12,224 of 13,710 on one box named no row, and the directory listing every tick
+# makes outran its budget. These remove such a file, and only when ALL of this holds, asked again at the unlink:
+#   - no registry file of the id stands (`_ws_slug_free`'s any-field rule, a private family included), so no session
+#     owns it — and a reused id makes its own lock again on its first open;
+#   - this process holds it (`flock -n` on a READ-ONLY descriptor, which creates nothing), so nobody else does;
+#   - the descriptor is still the inode at the name (`_compact_lock_same`), so nothing else is unlinked.
+# The residue, disclosed: a process that OPENED the file before the unlink and asks `flock` after our close locks the
+# unlinked inode while a later opener makes a new one. Every reap-lock and shed-lock taker asks `flock -n` and re-reads
+# the row under the lock, which is gone, and every compaction-lock taker re-checks the inode after its `flock` and
+# refuses; the PR sweep's `.prstate` lock (a blocking `flock`) is the one that can proceed, for an id with no row.
+_reg_lock_drop() {   # path id [dry] -> 0 removed (or, dry, would be); 1 kept. Prints nothing, never dies
+  local f="${1-}" id="${2-}" fd="" rc=1
+  [[ "$id" == ?*-?* && "$id" =~ ^[A-Za-z0-9._-]+$ && -f "$f" && ! -L "$f" ]] || return 1
+  _ws_slug_free "${id%%-*}" "${id#*-}" || return 1
+  command -v flock >/dev/null 2>&1 || return 1
+  { exec {fd}<"$f"; } 2>/dev/null || return 1
+  if flock -n "$fd" >/dev/null 2>&1 && _compact_lock_same "$fd" "$f" && _ws_slug_free "${id%%-*}" "${id#*-}"; then
+    if [[ -n "${3-}" ]]; then rc=0; else rm -f -- "$f" 2>/dev/null && rc=0; fi
+  fi
+  { exec {fd}<&-; } 2>/dev/null || :
+  return "$rc"
+}
+cmd_reg_lock_prune() {   # ccd reg-lock-prune [--dry-run] — drop per-id lock files whose id has no row, 7 days old or more
+  # The sweep's half (#4407): the ids a purge left before a reap dropped its own, and the ids `ws-rm`, `forget` and
+  # `ws-gc --prune` purge. Run by `ccd-tmp-sweep` once a pass. The age is the file's mtime, which an open never moves,
+  # so it says the lock is old, never that it is idle: idleness is `_reg_lock_drop`'s own `flock -n`.
+  local dry="" f n id removed=0 kept=0 said=removed
+  case "${1-}" in --dry-run) dry=1 ;; '') ;; *) die "usage: ccd reg-lock-prune [--dry-run]" ;; esac
+  (( $# <= 1 )) || die "usage: ccd reg-lock-prune [--dry-run]"
+  [[ -d "$REG" && ! -L "$REG" ]] || { echo "reg-lock-prune: no registry at $REG; nothing to do"; return 0; }
+  while IFS= read -r -d '' f; do
+    n="${f##*/}"
+    case "$n" in
+      .*.compactions.lock) id="${n#.}"; id="${id%.compactions.lock}" ;;
+      .reap-*.lock) id="${n#.reap-}"; id="${id%.lock}" ;;
+      .prstate-*.lock) id="${n#.prstate-}"; id="${id%.lock}" ;;
+      .shed-*.lock) id="${n#.shed-}"; id="${id%.lock}" ;;
+      *) continue ;;
+    esac
+    if _reg_lock_drop "$f" "$id" "$dry"; then removed=$(( removed + 1 )); else kept=$(( kept + 1 )); fi
+  done < <(find -P "$REG" -mindepth 1 -maxdepth 1 -type f -name '.*.lock' -mmin +10080 -print0 2>/dev/null)
+  [[ -z "$dry" ]] || said="dry run: would remove"
+  echo "reg-lock-prune: $said $removed lock file(s) of ids with no row; kept $kept (a row stands, held, or changed)"
+}
+
 _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run holding the shared reap lock (D-7076)
   # THE ONE REAP-LOCK RUNNER (D-7076; ARCH-45). `$REG/.reap-<id>.lock` serialises ws-reap, ws-reclaim, ws-expire and
   # ws-collect, and each of the four calls this function with its act and verb as literal words and its own in-progress
@@ -16295,7 +16394,7 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # and the price of a lock whose identity is an inode rather than a promise.
   # The BREADCRUMB remains the recovery record; this only serialises runs.
   local act="$1" verb="$2" id="$3" busy="$4"; shift 4
-  local lock="$REG/.reap-$id.lock" lfd rc=0
+  local lock="$REG/.reap-$id.lock" lfd rc=0 f
   # NOT a degraded mode. Without `flock` the serialisation is absent, not
   # weaker, so the destructive verb does not run — the same shape as the
   # `_json_str` probe above, and the same `die`. Pinned by `refuses to run the
@@ -16343,6 +16442,9 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # went back".
   "$@"; rc=$?
   exec {lfd}>&-
+  # A reap, reclaim or expiry that ends with no row: the id's lock files go now (#4407), each by `_reg_lock_drop`'s
+  # rule. Never a collection's: its id has no row by definition, and its next pass would only make the lock again.
+  [[ "$act" == collect ]] || for f in "$lock" "$REG/.prstate-$id.lock" "$REG/.shed-$id.lock" "$REG/.$id.compactions.lock"; do _reg_lock_drop "$f" "$id" || :; done
   return "$rc"
 }
 
@@ -16406,8 +16508,9 @@ cmd_ws_reap() {   # ccd ws-reap --expect <token> --session <id>
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     printf '{"refused":"held","detail":%s,"paths":[]}\n' \
-      "$(_json_str "$_hold_reason — release first: ccd ws-release --session $id")"
+      "$(_json_str "$_hold_reason — release first: $CN_CCD ws-release --session $id")"
     return 0
   fi
 
@@ -17948,7 +18051,7 @@ _ws_gc_reclaimable() {   # path -> 0 when the ignored set is readable and holds 
   done < <(printf '%s\0' "${REAP_IGNORED[@]}" | sort -z -t$'\t' -k1,1nr -k2,2nr)
   (( n > shown )) && _gc_row contents "  … and $(( n - shown )) more"
   (( REAP_SENSITIVE_FILTERED == 0 )) \
-    || _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see ccd ws-audit)"
+    || { _ccd_names; _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see $CN_CCD ws-audit)"; }
   return 0
 }
 
@@ -18263,7 +18366,7 @@ cmd_ws_gc() {   # [--prune | --fast]
   # its own checks, never by the size column, but refusing the pair keeps
   # that true by construction: the flag cannot change what a prune removes.
   (( ! (prune && GC_FAST) )) \
-    || die "ws-gc --fast is read-only and never combines with --prune; run ccd ws-gc --prune on its own"
+    || { _ccd_names; die "ws-gc --fast is read-only and never combines with --prune; run $CN_CCD ws-gc --prune on its own"; }
 
   local rows; rows=$(_ws_gc_scan)
   [[ -n "$rows" ]] || { echo "nothing to report — no worktrees found under $PROJECTS_ROOT"; return 0; }
@@ -18304,7 +18407,8 @@ cmd_ws_gc() {   # [--prune | --fast]
   local total='-' tf terr trc
   if (( GC_FAST )); then
     echo
-    echo "no total across $n worktree$( (( n == 1 )) || echo s ) — --fast skips sizing. Archived rows show the size their archive manifest recorded; every other size is unmeasured. Run ccd ws-gc without --fast for the figures."
+    _ccd_names
+    echo "no total across $n worktree$( (( n == 1 )) || echo s ) — --fast skips sizing. Archived rows show the size their archive manifest recorded; every other size is unmeasured. Run $CN_CCD ws-gc without --fast for the figures."
     return 0
   fi
   if (( ${#paths[@]} > 0 )); then
@@ -19704,7 +19808,8 @@ _limit_rescue_knob_to() {   # var KEY default -> var = the box setting KEY (envi
               else echo "ccd: warn: $2 must be $(_lr_says "$2") — read as $3" >&2; printf '%s' "$3"; fi
             else echo "ccd: warn: $KNOB_WHY — $2 read as $3" >&2; printf '%s' "$3"; fi ); then v="$out"
   else
-    echo "ccd: warn: the settings reader (ccrc-settings.sh) is missing or broken — $2 read as $3; 'ccrc update --force' places it" >&2
+    _ccd_names
+    echo "ccd: warn: the settings reader (ccrc-settings.sh) is missing or broken — $2 read as $3; '$CN_CCRC update --force' places it" >&2
     v="$3"
   fi
   _CCD_LR_KNOB[$2]="$v"
@@ -22477,8 +22582,8 @@ _lane_default_is_fable() {   # wrapper — 0 iff its settings.json default model
   # through ANTHROPIC_DEFAULT_<ALIAS>_MODEL. Anything unreadable answers no: this only ever picks Opus over Fable.
   local d; d=$(_ccrc_cfg_dir "$1") || return 1
   [[ -n "$d" && -r "$d/settings.json" ]] || return 1
-  command -v node >/dev/null 2>&1 || return 1
-  CCRC_DOCTOR_SETTINGS="$d/settings.json" node -e '
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || return 1
+  CCRC_DOCTOR_SETTINGS="$d/settings.json" "$CCRC_NODE" -e '
     let j; try { j = JSON.parse(require("fs").readFileSync(process.env.CCRC_DOCTOR_SETTINGS, "utf8")); } catch (e) { process.exit(3); }
     if (!j || typeof j !== "object" || Array.isArray(j)) process.exit(4);
     const env = j.env && typeof j.env === "object" && !Array.isArray(j.env) ? j.env : {};
@@ -22575,7 +22680,7 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     # place their account BEFORE they write the record, so a set on their `--route` would mint a session outside the set it
     # was handed. Only `ccd route --session` writes one, and it is `cmd_route`'s to accept, so this refusal is argv-only.
     # `mailhold` is refused here too (mid-turn mail spec §3.3): the projection lane is its one writer, never a mint.
-    [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && die "'$f' is written only by ccd route --session; nothing was touched"
+    [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && { _ccd_names; die "'$f' is written only by $CN_CCD route --session; nothing was touched"; }
     # `kit` (Kit W2, D-9193) is MINT-ONLY: only a call that creates the row names it (`ROUTE_ARGV_MINT=ws-add`, set by `ws-add`'s one
     # call above, and since Kit W3 by `start` and `enable` when `_kit_mint_ctx` says the call creates its row), so a
     # `start` or `enable` on a standing row cannot rewrite a kit after its mint; and never from a Claude Code session's shell
@@ -22601,7 +22706,7 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     _route_valid "$f" "$v"; rc=$?
     case "$rc" in
       0) ;;
-      2) [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
+      2) _ccd_names; [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run $CN_CCRC install"; die "route: this box's roster projection carries no subagent class list — re-run $CN_CCRC install" ;;
       *) die "bad value for $f ($(_route_bytes "$v") bytes) — not in its vocabulary; nothing was touched" ;;
     esac
     _route_fable_shell "$f" "$v" && die "fable-operator-only: a Claude Code session may not select class fable"
@@ -25517,6 +25622,10 @@ _ws_slug_git_state() {   # project slug -> one line + rc: 0 `free` | 1 `taken <w
 }
 
 _TMX_SDRUN_V=''   # `systemd-run --version`'s number (254 or later), or `unread`, for `_tmux_new_session` ('' = ask; D-8953)
+# NO PANE INHERITS THE RESOLVED NODE (effortless install wave 5): `_pn_resolve` exported `CCRC_NODE` and
+# `CCRC_NODE_PATH_PREFIX` into this process, and the tmux server a `new-session` creates keeps its creator's environment for
+# every pane it will ever start. A pane's ccd resolves afresh, so the placement below runs with both names unset and they are
+# put back at both exits, in this shell (not a subshell: a caller's `tmux` stand-in keeps the state it sets).
 _tmux_new_session() {   # argv for `tmux new-session` -> runs it, PLACING the server if this call creates it
   # Every session on this box is a child of ONE tmux server, and that server
   # lives in whichever cgroup happened to create it — so the unit file's
@@ -25553,7 +25662,14 @@ _tmux_new_session() {   # argv for `tmux new-session` -> runs it, PLACING the se
   # creates it. No lock, no scope, byte-for-byte the old behaviour. Every spawn
   # after the first takes this path, which is why the lock below costs nothing
   # on the hot path.
-  _tmx list-sessions >/dev/null 2>&1 && { _tmx new-session "$@"; return $?; }
+  local __pn_n_set="${CCRC_NODE+x}" __pn_n="${CCRC_NODE-}" __pn_p_set="${CCRC_NODE_PATH_PREFIX+x}" __pn_p="${CCRC_NODE_PATH_PREFIX-}" rc=0
+  unset CCRC_NODE CCRC_NODE_PATH_PREFIX
+  if _tmx list-sessions >/dev/null 2>&1; then
+    _tmx new-session "$@"; rc=$?
+    [[ -z "$__pn_n_set" ]] || export CCRC_NODE="$__pn_n"
+    [[ -z "$__pn_p_set" ]] || export CCRC_NODE_PATH_PREFIX="$__pn_p"
+    return $rc
+  fi
 
   # SLOW PATH — this call MAY create the server, and that is a race. Measured
   # on the fleet host 2026-08-18, second attempt: 17 supervisors start within
@@ -25658,6 +25774,8 @@ _tmux_new_session() {   # argv for `tmux new-session` -> runs it, PLACING the se
   # of one file in a process as strangers, so a leaked fd is a lock nothing
   # releases. `die` is exempt only because exiting closes it.
   [[ -n "$lfd" ]] && exec {lfd}>&-
+  [[ -z "$__pn_n_set" ]] || export CCRC_NODE="$__pn_n"
+  [[ -z "$__pn_p_set" ]] || export CCRC_NODE_PATH_PREFIX="$__pn_p"
   return $rc
 }
 
@@ -26383,7 +26501,8 @@ _browser_spawn_compose() {   # id launchflags -> sets BROWSER_SPAWN_FLAGS; write
   BROWSER_SPAWN_FLAGS="$flags"
   want=$(_route_get "$id" browser)
   if ! _browser_mcp_box; then
-    echo "ccd: warn: $id: the settings reader (ccrc-settings.sh) is missing or broken — spawning with the browser MCP servers its account enables; 'ccrc update --force' places it" >&2
+    _ccd_names
+    echo "ccd: warn: $id: the settings reader (ccrc-settings.sh) is missing or broken — spawning with the browser MCP servers its account enables; '$CN_CCRC update --force' places it" >&2
     _reg_set "$id" browsermcp on || true
     return 0
   fi
@@ -26657,7 +26776,7 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # the pane, and a refusal journals `kit-live-refused <id>: <word>[:<detail>]` and starts no pane: `ccrc-package-absent`,
 # `package-absent:<name>`, `lane-env-unreadable` (read again from the CURRENT wrapper's config directory: a swap moves the lane),
 # `kit-flags-conflict`, `home-instructions-unreadable` and `home-instructions-dropped:workdir-outside-home` (below),
-# `kit-settings-unmergeable` (the merge or the file write failed), then, on a later spawn, `kit-pin-mismatch`
+# `kit-settings-unmergeable` (the merge or the file write failed), `launch-credential-unwritten` (`_kit_cred_mint`), then, on a later spawn, `kit-pin-mismatch`
 # (entries off their digest, or a standing route that is not the pin; a missing route is none) and `kit-pin-unreadable`. A first
 # launch pins either way, with the word as its record, so every later spawn of that pin refuses the same word (K8), except a LANE word
 # (`KIT_LANE_WORDS`: `lane-env-unreadable`, `home-instructions-unreadable`, `kit-settings-unmergeable`, and the bare
@@ -26674,9 +26793,11 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # exists and the workdir is not under HOME. A profile that keeps its own setting sources (the Overlord's) takes neither: it never loads
 # a lane's instructions file today, so its kit launch does not either (review 4574 F1).
 KIT_STORE_DIR="$HOME/.ccrc/kit"
-KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
+KIT_REMOTE_HOSTS=" mcp.atlassian.com mcp.figma.com "   # the remote OAuth MCP services' hosts (`KIT_REMOTE_SERVICES`, shared/gateway.ts; held equal by kit-remote-hosts-parity.test.ts): the only hosts `kit-homes`' `mcpSignIns` ever names (`_kit_signins`), so a home's other MCP hosts never leave it
+KIT_SERVICE_ENTRIES=" ccrc-linear=builtin ccrc-atlassian=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
+KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable launch-credential-unwritten"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
-KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE, not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
+KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable launch-credential-unwritten"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE (or of the box at that moment: a credential write), not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
 _kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
   jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
     | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
@@ -26693,6 +26814,26 @@ _kit_refused() {   # id record -> journal one kit-live-refused line (the caller 
 }
 _kit_live_journal() {   # id digest -> one kit-live line, names and counts only (never a value of the lane env)
   echo "$(date '+%F %T') kit-live $1: ${KIT_LIVE_NOTE%%|*} (${2:0:12}); ${KIT_LIVE_NOTE#*|}" >> "$REG/swap.log"
+}
+# THE LAUNCH CREDENTIAL (Kit W4, spec §5): one random value per live launch, so a gateway call names one launch and not a name any
+# session can type. Attribution and an accident guard on one Unix user, not a wall: any process of that user can read another's files.
+# The value (32 bytes of /dev/urandom, base64url, no padding: 43 characters) goes to `$REG/kit/cred/<id>` (directory 0700, file 0600,
+# a temp file in that directory, then renamed), straight from the pipe: it is never a shell variable, an argument, or a journal line.
+# Then its sha256 goes to the record the server re-reads at each call: `$REG/<id>.launchcred` for a fleet launch, and
+# `$REG/kit/run/<id>.launchcred` with the route's `entries=` for a hand run (`kit-run`, which has no registry row). Each launch replaces
+# both whole, so a relaunch stops the old value at once. A failure leaves neither file: the caller refuses `launch-credential-unwritten`.
+# The `mkdir -p` and `mktemp` follow a link standing at `$REG/kit/cred` or `$REG/kit`, as the composer's do (`_kit_live_compose`).
+_kit_cred_mint() {   # id [entries] -> rc 0 iff a fresh value and its digest record both stand; rc 1 leaves neither. Entries: a hand run's
+  local id="$1" dir="$REG/kit/cred" rec="$REG/$1.launchcred" tmp="" dg now
+  [[ -z "${2-}" ]] || rec="$REG/kit/run/$id.launchcred"   # chosen by the caller, never by the id's shape: a project may be named `hand`
+  printf -v now '%(%s)T' -1
+  { (umask 077; mkdir -p "$dir") && chmod 700 "$dir" && tmp=$(umask 077; mktemp "$dir/.$id.XXXXXX") \
+    && head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$tmp" && LC_ALL=C grep -qxE '[A-Za-z0-9_-]{43}' "$tmp" \
+    && dg=$(_plat_sha256 "$tmp" | cut -d' ' -f1) && [[ "$dg" =~ ^[0-9a-f]{64}$ ]] && mv -f "$tmp" "$dir/$id" && tmp="" \
+    && if [[ -n "${2-}" ]]; then
+         tmp=$(umask 077; mktemp "$REG/kit/run/.$id.XXXXXX") && printf '%s' "v=1 digest=$dg at=$now entries=$2" > "$tmp" && mv -f "$tmp" "$rec"
+       else _reg_set "$id" launchcred "v=1 digest=$dg at=$now"; fi; } 2>/dev/null \
+    || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; rm -f -- "$dir/$id" "$rec" 2>/dev/null; return 1; }
 }
 _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live), KIT_DIGEST, KIT_LIST, KIT_CV; KIT_BAD = why a shadow pin does not hold; KIT_WHY = a live pin's refusal word (a pin too torn to say its mode is `live` here: it refuses)
   local id="$1" pin="" route="" rec role w d vrc=1 prc=1 rok=1
@@ -26757,7 +26898,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   dirs+=("$REG/kit/ccrc/$cv")
   IFS=, read -ra ents <<< "$5"
   for e in "${ents[@]}"; do
-    name="${e%%=*}"; [[ "$name" == ccrc ]] && continue
+    name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] && continue
     pkg="$KIT_STORE_DIR/$name/${e#*=}"
     [[ -d "$pkg" ]] || { KIT_WHY="package-absent:$name"; return 1; }
     dirs+=("$pkg")
@@ -26857,8 +26998,10 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
       return 0
     fi
     # A live pin decides every spawn: the record its first launch kept, then the package directories and the lane, read again here.
+    rm -f -- "$REG/kit/cred/$id" "$REG/$id.launchcred"   # the last launch's credential ends here, so a spawn refused below leaves none standing
     [[ -z "$KIT_WHY" ]] || { _kit_refused "$id" "$KIT_WHY"; return 1; }
     _kit_live_compose "$id" "$wrapper" "$3" "$KIT_CV" "$KIT_LIST" || { _kit_refused "$id" "$KIT_WHY"; return 1; }
+    _kit_cred_mint "$id" || { _kit_refused "$id" launch-credential-unwritten; return 1; }   # last, so a refused spawn mints nothing
     _kit_live_journal "$id" "$KIT_DIGEST"; return 0
   fi
   _reg_get_to route "$id" kit 2>/dev/null || route=""
@@ -26879,7 +27022,10 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
   { IFS= read -r cv < "$REG/kit/ccrc/current"; } 2>/dev/null || cv=""
   [[ "$cv" =~ ^[0-9a-f]{12}$ && -d "$REG/kit/ccrc/$cv" ]] || cv="-"
   if [[ "$mode" == live ]]; then
+    # The credential is minted once the compose passed and before the pin, so a failure is the pin's record like any other word
+    # (a lane word: the next spawn mints again); a pin that cannot be written takes the fresh pair back with it (below).
     _kit_live_compose "$id" "$wrapper" "$3" "$cv" "$list" || rec="$KIT_WHY"
+    [[ "$rec" != ok ]] || _kit_cred_mint "$id" || rec=launch-credential-unwritten
   else
     # SHADOW asks the live arm's own read-only rules (`_kit_live_compose … check`, A2: the one place they live) and records the word
     # a live launch WOULD refuse with; it composes nothing and refuses nothing. Only a launch that passes them has counts to name.
@@ -26888,14 +27034,14 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
     if [[ "$rec" == ok ]]; then
       dirs+=("$REG/kit/ccrc/$cv")
       hooks=$(jq -r '.hooks | if type == "object" then length else 0 end' "$REG/kit/ccrc/$cv/ccrc-launch-settings.json" 2>/dev/null) || hooks=0
-      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
+      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
       cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""
       [[ ! -e "$cfg/settings.json" && ! -L "$cfg/settings.json" ]] || envkeys=$(jq -r '(.env // {}) | length' "$cfg/settings.json" 2>/dev/null) || envkeys=0
     fi
   fi
   printf -v now '%(%s)T' -1
   _reg_set "$id" kitpin "v=1 mode=$mode role=$role digest=$digest entries=$list ccrc=$cv at=$now record=$rec" \
-    || { [[ "$mode" == live ]] && { _kit_refused "$id" kit-pin-unreadable; return 1; }; echo "$(date '+%F %T') kit-shadow-refused $id: the pin could not be written" >> "$REG/swap.log"; return 0; }
+    || { [[ "$mode" == live ]] && { rm -f -- "$REG/kit/cred/$id" "$REG/$id.launchcred"; _kit_refused "$id" kit-pin-unreadable; return 1; }; echo "$(date '+%F %T') kit-shadow-refused $id: the pin could not be written" >> "$REG/swap.log"; return 0; }
   if [[ "$mode" == live ]]; then
     [[ "$rec" == ok ]] || { _kit_refused "$id" "$rec"; return 1; }
     _kit_live_journal "$id" "$digest"; return 0
@@ -28423,7 +28569,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     # cmd_forget and cmd_ws_hold check theirs.
     [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad session id"
     [[ -f "$REG/$id.uuid" ]] \
-      || die "no registry for '$id' — a new session needs its account and project: ccd start <wrapper> <project> [workdir]"
+      || { _ccd_names; die "no registry for '$id' — a new session needs its account and project: $CN_CCD start <wrapper> <project> [workdir]"; }
   fi
 
   # THE REGISTRY WINS OVER THE ARGUMENT, FOR THE ACCOUNT ONLY (spec §3.4).
@@ -28437,7 +28583,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
   local regw; regw=$(_reg_get "$id" wrapper)
   if [[ -n "$regw" ]]; then
     [[ -z "$wrapper" || "$wrapper" == "$regw" ]] \
-      || echo "ccd: warn: $id lives on $regw, not $wrapper — starting it on $regw (to move it: ccd swap $id $wrapper)" >&2
+      || { _ccd_names; echo "ccd: warn: $id lives on $regw, not $wrapper — starting it on $regw (to move it: $CN_CCD swap $id $wrapper)" >&2; }
     wrapper="$regw"
   fi
   [[ -n "$wrapper" ]] || die "no wrapper recorded for '$id' and none given"
@@ -28547,7 +28693,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     [[ "$prc" -eq 2 ]] \
       && die "$(_pool_undecidable_why "$pside" "$pstate" "$project" "$wrapper" "$(_pool_set_sid "$pps" "$id")"); nothing was touched"
     [[ "$prc" -eq 1 && -z "$cross" ]] \
-      && die "pool-mismatch: $(_pool_mismatch_why "$wrapper" "$pstate" "$project" "$pps") — to cross on purpose: ccd start --cross-pool $wrapper $project"
+      && { _ccd_names; die "pool-mismatch: $(_pool_mismatch_why "$wrapper" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD start --cross-pool $wrapper $project"; }
   elif _pool_side_is_set "$pps"; then
     (( prc == 0 )) || _pool_set_start_warn "$id" "$wrapper" "$prc" "$pside" "$pstate" "$project" "$pps" >&2
   elif [[ "$prjrc" -eq 2 ]] && ! _pool_untaggable; then
@@ -28603,7 +28749,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     echo "already running: $id (find on claude.ai by name: $id)"; return 0
   fi
   # The launch profile (sandbox A2): a start its spawn would refuse (the digest, the workspace) refuses here, before it writes anything.
-  _profile_launch_ok "$id" || { _profile_refused "$id" "start: $PROFILE_DIGEST_WHY (the operator clears a stale digest: ccd route --session $id --set profiledigest=)"; return 1; }
+  _profile_launch_ok "$id" || { _ccd_names; _profile_refused "$id" "start: $PROFILE_DIGEST_WHY (the operator clears a stale digest: $CN_CCD route --session $id --set profiledigest=)"; return 1; }
   _kit_launch_ok "$id" "$wrapper" || { _kit_refused "$id" "$KIT_WHY"; return 1; }   # a live pin whose kit cannot launch here is not started (read only, as the profile's)
   # The kit is written only by the call that made the row (Kit W3): `_kit_mint_ctx` answered from `$REG/<id>.uuid`, and a `.uuid`
   # another call made since refuses HERE, before this verb writes any field or generation, reading the same file (review 4574 F7).
@@ -28792,7 +28938,7 @@ cmd_ensure() {   # id — idempotent; used by systemd. arg is the id directly.
   # a `local`, exactly like CCD_IN_UNIT below). Do not give this verb another
   # argument without asking what a hostile string does once it lands.
   local id="${1:?usage: ccd ensure <id>}"
-  [[ -f "$REG/$id.uuid" ]] || die "no registry for '$id' (run ccd start first)"
+  [[ -f "$REG/$id.uuid" ]] || { _ccd_names; die "no registry for '$id' (run $CN_CCD start first)"; }
   _ws_expire_refuse_return "$id" ensure   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   if _alive "$id"; then
     # A LIVE PANE IS NOT NECESSARILY A SUPERVISED ONE, and this early return used
@@ -29204,7 +29350,8 @@ _roster_reread_check() {   # [id] -> re-reads accounts.sh into this shell iff it
     declare -F _ccrc_cfg_dir _ccrc_label _ccrc_hue >/dev/null 2>&1 || exit 1
   ); then
     _CCD_ROSTER_REFUSED="x$fp"
-    echo "ccd: warn: ${who}account roster $CCRC_ACCOUNTS_SH changed and is refused: it must be a readable regular file that sources cleanly to a non-empty CCRC_ACCOUNTS, a CCRC_HOME_ABLE and _ccrc_cfg_dir/_ccrc_label/_ccrc_hue — keeping the roster this supervisor holds (${CCRC_ACCOUNTS[*]}); regenerate it: ccrc install" >&2
+    _ccd_names
+    echo "ccd: warn: ${who}account roster $CCRC_ACCOUNTS_SH changed and is refused: it must be a readable regular file that sources cleanly to a non-empty CCRC_ACCOUNTS, a CCRC_HOME_ABLE and _ccrc_cfg_dir/_ccrc_label/_ccrc_hue — keeping the roster this supervisor holds (${CCRC_ACCOUNTS[*]}); regenerate it: $CN_CCRC install" >&2
     return 0
   fi
   unset -v "${_CCD_ROSTER_VARS[@]}"; unset -f "${_CCD_ROSTER_FNS[@]}"
@@ -29255,7 +29402,8 @@ cmd_supervise() {   # systemd ExecStart: ensure then block until the session die
       if [ "$_sl_oldest" -gt 0 ] && [ $(( _sl_now - _sl_oldest )) -le "$SUPERVISE_START_LIMIT_S" ]; then
         printf '%s' "$_sl_now" > "$REG/$id.svcfailed" 2>/dev/null
         rm -f -- "$_sl_file" 2>/dev/null
-        echo "ccd: $id: start limit reached ($SUPERVISE_START_LIMIT_BURST starts in ${SUPERVISE_START_LIMIT_S}s) — giving up, this session is FAILED. Revive it with: ccd start $id" >&2
+        _ccd_names
+        echo "ccd: $id: start limit reached ($SUPERVISE_START_LIMIT_BURST starts in ${SUPERVISE_START_LIMIT_S}s) — giving up, this session is FAILED. Revive it with: $CN_CCD start $id" >&2
         _svc_launchctl bootout "$(_svc_domain)/$(_svc_label "claude-session@$id")" 2>/dev/null
         return 1
       fi
@@ -30385,7 +30533,7 @@ cmd_carry_dedupe() {   # [--apply] [--uuid U] [--min-age-hours H] [--identical-o
   command -v python3 >/dev/null 2>&1 || die "carry-dedupe needs python3"
   local a f id u w lib="${BASH_SOURCE[0]%/*}/lib/carry-dedupe.py"
   [[ -f "$lib" ]] || lib="$HOME/.cc-sessions/lib/carry-dedupe.py"
-  [[ -f "$lib" ]] || die "carry-dedupe: its program is not installed ($lib) — re-run ccrc install"
+  [[ -f "$lib" ]] || { _ccd_names; die "carry-dedupe: its program is not installed ($lib) — re-run $CN_CCRC install"; }
   {
     for a in "${CCRC_ACCOUNTS[@]}"; do printf 'A\t%s\t%s\n' "$a" "$(_cfg_dir "$a")"; done
     for f in "$REG"/*.uuid; do
@@ -30741,7 +30889,8 @@ _swap_refuse() {   # id cur target reason restart(0|1) — a swap that cannot ca
   if [[ -n "$hint" ]]; then
     echo "ccd: refusing to swap $id: $reason — it stays on $cur. $hint" >&2
   else
-    echo "ccd: refusing to swap $id: $reason — it stays on $cur. If there is genuinely nothing to carry: ccd swap --force $id $target" >&2
+    _ccd_names
+    echo "ccd: refusing to swap $id: $reason — it stays on $cur. If there is genuinely nothing to carry: $CN_CCD swap --force $id $target" >&2
   fi
   return 1
 }
@@ -32309,7 +32458,7 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   _ws_expire_refuse_return "$id" swap   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   # A HIBERNATED ROW IS NOT SWAPPED (D-5242): it has no pane to move, and a swap
   # would respawn it on another account behind the wake paths' budget.
-  [[ -e "$REG/$id.hibernated" ]] && die "hibernated: $id is asleep — wake it first (ccd ensure); nothing was touched"
+  [[ -e "$REG/$id.hibernated" ]] && { _ccd_names; die "hibernated: $id is asleep — wake it first ($CN_CCD ensure); nothing was touched"; }
   local cur; cur=$(_reg_get "$id" wrapper)
   [[ "$target" != "$cur" ]] || die "'$id' is already on $cur"
   [[ -x "$WRAPPER_DIR/$target" ]] || die "wrapper missing: $WRAPPER_DIR/$target"
@@ -32402,7 +32551,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
       # P-8, not a stale supervisor.
       [[ "${CCD_SWAP_AUTO:-}" == 1 ]] && _strand_mark "$id" "$cur" "$project" \
         "$target refused as a cross-pool crossing nobody asked for — likely a supervisor still running a pre-deploy ccd; the remedy is the claude-session@* unit sweep"
-      die "pool-mismatch: $(_pool_mismatch_why "$target" "$pstate" "$project" "$pps") — to cross on purpose: ccd swap --cross-pool $id $target"
+      _ccd_names
+      die "pool-mismatch: $(_pool_mismatch_why "$target" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD swap --cross-pool $id $target"
     fi
   fi
   # ── THE MANUAL GATE (D-5240) ─────────────────────────────────────────────
@@ -32432,8 +32582,9 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
         return 1
       fi
       [[ "$wrefuse" == session-busy ]] \
-        && die "session-busy: $id is working — a swap restarts it and loses the turn in progress and its background tasks; nothing was touched. To swap anyway: ccd swap --interrupt $id $target"
-      die "status-unknown: the status of $id could not be read, so a swap could lose a turn nobody measured; nothing was touched. --interrupt does not cover this — stop it first (ccd stop $id), then swap"
+        && { _ccd_names; die "session-busy: $id is working — a swap restarts it and loses the turn in progress and its background tasks; nothing was touched. To swap anyway: $CN_CCD swap --interrupt $id $target"; }
+      _ccd_names
+      die "status-unknown: the status of $id could not be read, so a swap could lose a turn nobody measured; nothing was touched. --interrupt does not cover this — stop it first ($CN_CCD stop $id), then swap"
     fi
   fi
   # Invoked from inside the session being swapped (Claude's own Bash tool)? The swap kills
@@ -32460,7 +32611,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
     # a failure that has nothing to do with carrying it.
     if ! _svc_run_detached bash -c "sleep 2; CCD_SWAP_DETACHED=1 exec '$HOME/.local/bin/ccd' swap ${force:+--force} ${cross:+--cross-pool} ${interrupt:+--interrupt} '$id' '$target' >>'$REG/swap.log' 2>&1"; then
       echo "$(date '+%F %T') detach FAILED for $id: $cur -> $target (systemd-run)" >> "$REG/swap.log"
-      echo "ccd: could not detach the swap of $id ($cur -> $target): systemd-run failed. Nothing was moved and this session is untouched — retry from OUTSIDE the session: ccd swap ${force:+--force }${cross:+--cross-pool }${interrupt:+--interrupt }$id $target" >&2
+      _ccd_names
+      echo "ccd: could not detach the swap of $id ($cur -> $target): systemd-run failed. Nothing was moved and this session is untouched — retry from OUTSIDE the session: $CN_CCD swap ${force:+--force }${cross:+--cross-pool }${interrupt:+--interrupt }$id $target" >&2
       return 1
     fi
     echo "detached: $id will restart under $target in a few seconds (this session dies with the swap — that's expected)"
@@ -32813,7 +32965,7 @@ cmd_prefer() {   # [--cross-pool] id wrapper — set a session's HOME account (a
   [[ "$prc" -eq 2 ]] \
     && die "$(_pool_undecidable_why "$pside" "$pstate" "$project" "$w" "$(_pool_set_sid "$pps" "$id")"); nothing was touched"
   [[ "$prc" -eq 1 && -z "$cross" ]] \
-    && die "pool-mismatch: $(_pool_mismatch_why "$w" "$pstate" "$project" "$pps") — to cross on purpose: ccd prefer --cross-pool $id $w"
+    && { _ccd_names; die "pool-mismatch: $(_pool_mismatch_why "$w" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD prefer --cross-pool $id $w"; }
   old=$(_home_for "$id")
   _reg_set "$id" home "$w"
   # AN EXPLICIT HOME SUPERSEDES A PIN (D-3099). The pin exists because `swap`
@@ -34020,7 +34172,8 @@ cmd_hibernate() {   # [--roll] [--surface <word>] [--actor <text>] [--reason <te
       # exit 5 a pane may still run the new conversation, and the registry must keep naming it (plan review 1896 m-B6).
       (( lc_fresh )) && { rm -f -- "$REG/$id.fresh"; [[ "$lc_pick" == "$lc_cur" ]] || { _reg_set "$id" wrapper "$lc_cur" && lc_w=", account back to $lc_cur" || lc_w=", account $lc_pick not put back"; }; [[ -z "$lc_u1" ]] || _reg_set "$id" uuid "$lc_u1" || true; }
       echo "$(date '+%F %T') hibernate $id: roll wake failed (rc $wrc), back to sleep$lc_w" >> "$REG/swap.log"
-      echo "ccd: roll-wake-failed — $id was hibernated and its wake exited $wrc; it was put back to sleep (hibernated, unit stopped), and mail, an open screen or ccd ensure wakes it" >&2
+      _ccd_names
+      echo "ccd: roll-wake-failed — $id was hibernated and its wake exited $wrc; it was put back to sleep (hibernated, unit stopped), and mail, an open screen or $CN_CCD ensure wakes it" >&2
       exit 4
     fi
     # NOT RESTORED: the marker could not be written again, or the unit could not be stopped again, so the row is not
@@ -34030,7 +34183,8 @@ cmd_hibernate() {   # [--roll] [--surface <word>] [--actor <text>] [--reason <te
     # The account follows the uuid (plan Task 7): a uuid still reading the old one gets the old `wrapper` back, one attempt.
     (( lc_fresh )) && [[ "$lc_pick" != "$lc_cur" ]] && _reg_get_to lc_rcpt "$id" uuid && [[ "$lc_rcpt" == "$lc_u1" ]] && { _reg_set "$id" wrapper "$lc_cur" && lc_w=", account back to $lc_cur"; }
     echo "$(date '+%F %T') hibernate $id: roll wake failed (rc $wrc), NOT restored: $lc_unrestored$lc_w" 2>/dev/null >> "$REG/swap.log" || true
-    echo "ccd: roll-wake-unrestored — $id was hibernated and its wake exited $wrc, and $lc_unrestored: $id may be neither running nor hibernated; check it (ccd ensure $id)" >&2
+    _ccd_names
+    echo "ccd: roll-wake-unrestored — $id was hibernated and its wake exited $wrc, and $lc_unrestored: $id may be neither running nor hibernated; check it ($CN_CCD ensure $id)" >&2
     exit 5
   fi
   (( lc_fresh )) && { _fresh_pick_settle "$id" "$lc_cur" "$lc_pick" "$lc_u2" "$FRESH_PICK_STEP"; _fresh_crossing_end "$id"; }   # proven: the receipt was read above (Overlord W1, C46, C56)
@@ -34095,8 +34249,8 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
   (( ws_rc != 2 )) || _lc_refuse forget "$id" workspace-unreadable \
     "$id: its workspace field could not be read, so ccrc cannot tell whether it is a workspace. Nothing was removed." dec.reason "$reason"
   [[ -z "$ws" ]] \
-    || _lc_refuse forget "$id" is-a-workspace \
-         "$id is a workspace — its removal is audited and confirmed: use the workspace sheet (ws-audit/ws-reap), or ccd ws-rm" dec.reason "$reason"
+    || { _ccd_names; _lc_refuse forget "$id" is-a-workspace \
+         "$id is a workspace — its removal is audited and confirmed: use the workspace sheet (ws-audit/ws-reap), or $CN_CCD ws-rm" dec.reason "$reason"; }
   # A hold is a program's declaration that it is mid-flight here. Same rung,
   # same polarity as ws-rm: `-e` not `-f`, present-but-unreadable refuses.
   if [[ -e "$REG/$id.hold" ]]; then
@@ -34109,15 +34263,16 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     _lc_refuse forget "$id" held \
-      "held: $_hold_reason — release first: ccd ws-release --session $id" dec.reason "$reason"
+      "held: $_hold_reason — release first: $CN_CCD ws-release --session $id" dec.reason "$reason"
   fi
   # A HIBERNATED ROW IS ASLEEP, NOT DEAD (D-5242): mail, a dispatch or an open
   # screen wakes it, so forgetting it would drop a session somebody can still
   # reach. `-e`: a marker that cannot be read still refuses. Its own journal
   # token (`hibernated-forget-refusal-token` (D-5423)).
-  [[ -e "$REG/$id.hibernated" ]] && _lc_refuse forget "$id" hibernated \
-    "hibernated: wake it (ccd ensure) or stop it (ccd stop) first — nothing was removed" dec.reason "$reason"
+  [[ -e "$REG/$id.hibernated" ]] && { _ccd_names; _lc_refuse forget "$id" hibernated \
+    "hibernated: wake it ($CN_CCD ensure) or stop it ($CN_CCD stop) first — nothing was removed" dec.reason "$reason"; }
   # Deadness is a precondition, not an effect: forget is for a row whose
   # session is already gone. Stopping a live one is `ccd stop`'s job, and
   # collapsing the two into one verb turns a cleanup into a kill.
@@ -34127,7 +34282,7 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
   # above warns about, by a route it did not consider. Same polarity as the
   # hold check: what cannot be read refuses (D-308).
   case "$(_session_verdict "$id")" in
-    live)    _lc_refuse forget "$id" session-live "$id is still running — stop it first: ccd stop $id" dec.reason "$reason" ;;
+    live)    _ccd_names; _lc_refuse forget "$id" session-live "$id is still running — stop it first: $CN_CCD stop $id" dec.reason "$reason" ;;
     unknown) _lc_refuse forget "$id" session-verdict-unknown "$id: cannot tell whether it is still running — the tmux server did not answer. Nothing was removed. Check with: tmux ls" dec.reason "$reason" ;;
   esac
   # The unit outlives the tmux session: enabled + dead is exactly the state
@@ -34160,8 +34315,9 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
     # `forget`'s own liveness precondition is `_session_verdict`, whose
     # `unknown` arm is an `_lc_refuse` that EMITS THEN DIES, so a re-run from a
     # flock-capable PATH still refuses unless a tmux server is answering.
+    _ccd_names
     _lc_fail forget "$id" "$lctx" purge-mechanism-absent \
-      "the session was unsupervised and its pane killed, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`ccd forget $id\` from a PATH that resolves flock, mktemp and link, and only while a tmux server is answering, because forget refuses outright on an unknown session verdict" \
+      "the session was unsupervised and its pane killed, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`$CN_CCD forget $id\` from a PATH that resolves flock, mktemp and link, and only while a tmux server is answering, because forget refuses outright on an unknown session verdict" \
       verb forget dec.reason "$reason"
     echo "ccd: $id: unsupervised and killed, registry NOT purged — the compaction lock mechanism is absent; see the lifecycle journal" >&2
     return 1
@@ -34203,9 +34359,14 @@ cmd_ls() {
   # STATE, not ALIVE: `no` was one word for three different facts — a session
   # somebody deliberately stopped, one that died with nothing watching it, and
   # a row that never had a session at all (§4.4). The column is 13 wide because
-  # `never-started` is 13 characters. Nothing parses this output — no server,
-  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list —
-  # so the rename costs no parser. The Codex trailer below is a different
+  # `never-started` is 13 characters. One caller parses this table: `ccrc setup`'s
+  # session step (ccd/ccrc-setup, `_setup_session`) reads the row whose first field is
+  # the session id and takes its THIRD field, STATE, as live when it is `running`;
+  # ccd offers no machine-readable read of one session's state. ccd-session-state.test.ts
+  # pins that column and word ("ccd ls: the table `ccrc setup` parses"), so a change to
+  # either is a red suite, not a session setup reports as not running. No server,
+  # agent or pwa caller shells `ccd ls`, and `cmd_menu` formats its own list. The
+  # Codex trailer below is a different
   # matter: its exact strings are pinned by ccd-limits.test.ts and
   # ccd-session-state.test.ts, which move with it when it changes.
   printf '%-28s %-12s %-13s %s\n' "ID" "WRAPPER" "STATE" "WORKDIR"
@@ -34477,7 +34638,7 @@ cmd_menu() {   # interactive picker → attach. The universal entry point for an
   shopt -s nullglob
   local files=("$REG"/*.uuid) ids=() f id i alive
   for f in "${files[@]}"; do ids+=("$(basename "$f" .uuid)"); done
-  if [[ ${#ids[@]} -eq 0 ]]; then echo "no sessions yet — create one with: ccd start <wrapper> <project>"; return 1; fi
+  if [[ ${#ids[@]} -eq 0 ]]; then _ccd_names; echo "no sessions yet — create one with: $CN_CCD start <wrapper> <project>"; return 1; fi
   echo "── ccd sessions ──"
   for i in "${!ids[@]}"; do
     id="${ids[$i]}"; alive="dead"; _alive "$id" && alive="live"
@@ -34942,8 +35103,10 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 
 # THE ENTRY FIELD'S ONE READER (path-identity spec §4.3 and §4.4). `$REG/<id>.workdirid` holds one line with no
 # trailing newline, in ONE grammar, whose single definition is the regex below:
-#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical>
-#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical>
+#   valid:   v1 TAB <dev>:<ino>:<btime or -> TAB <at_ms> TAB <physical> TAB <logical> [TAB <host>]
+#   pending: v1 TAB pending TAB <at_ms> TAB - TAB <logical> [TAB <host>]
+# <host> (#4394) is the writing box's `/etc/machine-id` (32 hex), or `-` where it has none; a line written before it
+# existed carries no such field, and both read as an unknown host (_WS_WDID_HOST ''), which releases nothing.
 # Every valid line comes from ONE composer, `_plat_workdirid_pane` (the platform block): the pane runs its fragment
 # after its `cd` and before its `exec`, and `start` and `ws-add` run it once to seed the row. <logical> is
 # byte-equal to the `.workdir` the writer was given, and <physical> is `pwd -P` of the directory `cd` reached. A
@@ -34970,15 +35133,15 @@ _ws_reclaim_record() {   # main path -> git's worktree record for path, read fro
 # (`workdirid-fifo-swap-after-type-check`).
 # IT LIVES IN C4, BESIDE THE ROWS RUNG (`_ws_reclaim_workdir_shared`), and mirrors `_reg_read_to`'s refusals
 # rather than calling into the registry's context, so the cross-context count does not move.
-_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+_WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
 _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:<btime|->", _WS_WDID_AT, _WS_WDID_PHYS);
   #                         1 `legacy-absent` | `legacy-link` | `legacy-unparseable` | `legacy-stale`; 2 `pending`, or
   #                         `unmeasured` (_WS_WDID_WHY: not a regular file, or could not be read). _WS_WDID_STATE always
   #                         names the answer. Clears every global first. Prints nothing, never dies, calls nothing in C1
   local LC_ALL=C id="${1-}" logical="${2-}" f body='' fd rc=0
   local -a m=()
-  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)$'
-  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''
+  local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)(\t([0-9a-f]{32}|-))?$'
+  _WS_WDID_STATE=''; _WS_WDID_WHY=''; _WS_WDID_IDENT=''; _WS_WDID_AT=''; _WS_WDID_PHYS=''; _WS_WDID_HOST=''
   f="$REG/$id.workdirid"
   [[ -e "$f" || -L "$f" ]] || { _WS_WDID_STATE=legacy-absent; return 1; }
   [[ ! -L "$f" ]] || { _WS_WDID_STATE=legacy-link; return 1; }
@@ -35000,8 +35163,13 @@ _ws_workdirid_read() {   # id logical -> 0 `valid` (_WS_WDID_IDENT "<dev>:<ino>:
   [[ "${m[7]}" == "$logical" ]] || { _WS_WDID_STATE=legacy-stale; return 1; }
   [[ "${m[1]}" != pending ]] || { _WS_WDID_STATE=pending; return 2; }
   _WS_WDID_IDENT="${m[2]}:${m[3]}:${m[4]}"; _WS_WDID_AT="${m[5]}"; _WS_WDID_PHYS="${m[6]}"
+  [[ "${m[9]-}" == - ]] || _WS_WDID_HOST="${m[9]-}"
   _WS_WDID_STATE=valid; return 0
 }
+# THIS BOX'S HOST, as the pane's writer records it (#4394): `/etc/machine-id`, minted per install, so a box a fleet
+# migration copied the registry onto answers another one. NOT `~/.ccrc/node-id`: a migration copies that file to the new
+# box on purpose (it is the agent's identity), so it never differs. '' when there is none (Darwin), which releases nothing.
+_ws_this_host() { local h=''; { IFS= read -r h < /etc/machine-id; } 2>/dev/null; [[ "$h" =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$h"; return 0; }   # -> 32 hex, or nothing
 
 # THE HOLDING ROWS, NAMED ONCE (cleanup un-wedge R2, spec 2026-11-04 §4.2). `_ws_reclaim_workdir_shared` keeps one
 # `id<TAB>word<TAB>workspace` line in _WS_HELD_BY for each OTHER row it put in a not-asked bucket (the word is the
@@ -35288,7 +35456,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   #       gone row: its recorded identity differs from its current one, and its
   #       recorded path does not stand with the recorded identity. Where it
   #       entered can no longer be placed, and that holds — save after a box
-  #       move: a recorded device this host does not mount, with the recorded
+  #       move: a recorded device this host does not mount, or a field another
+  #       host recorded (#4394), with the recorded
   #       path standing where the row's workdir resolves now, places the row by
   #       that path (the release's own comment says what it needs).
   # A BIRTH TIME THE WALK COULD NOT READ IS NEVER "NONE KEPT". `-` (a file
@@ -35372,8 +35541,8 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # The entry field's state for this ONE call (AND WHERE EACH ROW ENTERED, above); `efst` and `efid` are the
   # CURRENT row's field state and identity, from its field read to the end of that row's pass.
   local efst="" efid="" unpend="" unfield="" unrec="" nlegacy=0 npending=0 efbt0=-1
-  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand
-  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=()
+  local eff efx efy efk efn efr efr1 efp1 efhit efok eft0 efc0 efb efa efcur efrc efstand efme='' efmv
+  local -a efo=() efi=() efp=() efw=() efbp=() efbw=() wbt=() efh=()
   local -A efans=() efbt=() efaidx=()
   _WS_LEGACY_ROWS=""; _WS_PENDING_ROWS=""
   names=$(find -P "$REG" -mindepth 1 -maxdepth 1 -name '*.workdir' ! -name '.*' 2>/dev/null) \
@@ -35432,7 +35601,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
     _ws_workdirid_read "$o" "$w"
     efst="$_WS_WDID_STATE"
     case "$efst" in
-      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=("") ;;
+      valid) efid="$_WS_WDID_IDENT"; efo+=("$o"); efi+=("$efid"); efp+=("$_WS_WDID_PHYS"); efw+=(""); efh+=("$_WS_WDID_HOST") ;;
       pending) npending=$(( npending + 1 )) ;;   # held below, once its spelling is resolved (D-8954)
       legacy-*) nlegacy=$(( nlegacy + 1 )) ;;
       *) unfield+="${unfield:+, }$o"; _ws_held_by_put entry-unmeasured "$o" ;;
@@ -35607,7 +35776,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
         esac
       done <<< "${_WS_IDWALK_OUT-}"
     fi
-    eft0=""; efc0=""
+    eft0=""; efc0=""; efme=$(_ws_this_host)
     if (( efok )) && [[ "${efans[T0]-}" == ok\ * ]]; then
       eft0=ok; efy="${efans[T0]#ok }"; efb="${efbt[$efbt0]-un}"
       [[ "$efb" == un ]] || efc0=$(_ws_ident_compose "${efy%% *}" "$efb") || efc0=""
@@ -35672,11 +35841,18 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
             # rows only. A row that entered elsewhere on a device this host mounts (a tree copied within one
             # file system, or moved and replaced) still holds: a copy and a move are the same answer here.
             # Darwin asks no table, so it holds there.
-            if (( efstand == 0 )) && [[ "${efans[D$eff]-}" == absent && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
+            # OR THE FIELD NAMES ANOTHER HOST (#4394): two boxes can both root on a device of one number (md RAID's
+            # `md3`, 9:3), so the table says `mounted` and the rule above never fires. A field that records a host
+            # (`_WS_WDID_HOST`) other than this box's (`_ws_this_host`) entered on another box, whose device and inode
+            # name nothing here, so the device conjuncts (the table's and the targets') are not asked; every by-path
+            # conjunct still is. An unknown host on either side (an older line, a box with no machine-id) is never
+            # another host, so such a row keeps the rule above.
+            efmv=0; [[ -n "${efh[eff]-}" && -n "$efme" && "${efh[eff]}" != "$efme" ]] && efmv=1
+            if (( efstand == 0 )) && [[ ( "${efans[D$eff]-}" == absent || "$efmv" == 1 ) && "$efr" == ok\ * && "$efp1" == "${efw[eff]}" ]]; then
               efy="${efr#ok }"; efy="${efy%% *}"; efx="${efans[A$efa]#ok }"; efx="${efx%% *}"
               if [[ "$efy" == "$efx" ]]; then
                 efstand=3
-                for efk in T0 T1 T2; do
+                (( efmv )) || for efk in T0 T1 T2; do
                   efn="${efans[$efk]-}"; [[ "$efn" == ok\ * ]] || continue
                   efn="${efn#ok }"; efn="${efn%%:*}"
                   [[ "$efn" != "${efr1%%:*}" ]] || efstand=0
@@ -35700,7 +35876,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
     || _WS_SHARED_WHY="registry row(s) $unmine cannot be placed against this child: $id's own workdir $minewhy"
   [[ -z "$unread" ]] || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }could not read $unread"
   [[ -z "$unplaced" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unplaced name no plain absolute workdir, or one that resolves to a path opening with //, so ccd cannot place them against this child — stop and restart each (ccd start <id> stores a plain absolute workdir), restore a link whose target opens with // to its original target, or stop that session and purge its row; never replace a link to clear this"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unplaced name no plain absolute workdir, or one that resolves to a path opening with //, so ccd cannot place them against this child — stop and restart each ($CN_CCD start <id> stores a plain absolute workdir), restore a link whose target opens with // to its original target, or stop that session and purge its row; never replace a link to clear this"; }
   [[ -z "$unproc" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unproc name a workdir under /proc, or one reached through a link into /proc, which names whatever the reading process's own cwd or descriptors are, so ccd cannot place them against this child — stop each and start it again from a plain path, or purge its row"
   [[ -z "$unleaf" ]] \
@@ -35712,9 +35888,9 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   [[ -z "$unmount" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }a mount stands at or under $id's tree, or one of its file system's roots lies at or under it ($unmount), or the mount table could not place it, so ccd cannot prove which tree a removal would take — unmount it, or retry once it is gone"
   [[ -z "$unpend" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unpend began a spawn that never recorded where its pane entered (its entry identity is pending), so ccd cannot place them against this child — stop and start that session (ccd stop <id>, then ccd start <id>), or purge its row once its session has ended"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unpend began a spawn that never recorded where its pane entered (its entry identity is pending), so ccd cannot place them against this child — stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>), or purge its row once its session has ended"; }
   [[ -z "$unfield" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session (ccd stop <id>, then ccd start <id>)"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>)"; }
   [[ -z "$unrec" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child — stop each session and start it again, or purge the row once its session has ended"
   [[ -z "$_WS_SHARED_WHY" ]] || return 2
@@ -45736,7 +45912,7 @@ _docs_front() {   # verb -> 0 when python3 >= 3.8, node and the pinned redactor 
   python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 3)' </dev/null >/dev/null 2>&1 || rc=$?
   if (( rc != 0 )); then
     why=python-missing && (( rc == 3 )) && why=python-too-old
-  elif ! command -v node >/dev/null 2>&1; then
+  elif ! command -v "$CCRC_NODE" >/dev/null 2>&1; then
     why=node-missing
   else
     cli=$(_docs_redact_cli path) && mjs="${cli%/*}/redact.mjs"
@@ -45756,15 +45932,20 @@ _docs_front() {   # verb -> 0 when python3 >= 3.8, node and the pinned redactor 
   return 1
 }
 
-cmd_docs_index() {   # --all; every project under ccd's projects root, as one JSON line
-  [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd docs-index --all"
+# A listing's optional last pair, `--sections v3` (programme documents, spec 2026-12-03 section 3.1): without it a listing
+# names none of the helper's SECTIONS_V3, so a server that does not know the programmes section is never handed one.
+cmd_docs_index() {   # --all [--sections v3]; every project under ccd's projects root, as one JSON line
+  [[ "${1-}" == --all && ( $# -eq 1 || ( $# -eq 3 && "${2-}" == --sections && "${3-}" == v3 ) ) ]] \
+    || die "usage: ccd docs-index --all [--sections v3]"
   _docs_front docs-index || return 0
   _docs_py docs-index "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
 
-cmd_docs_tree() {   # --project P [--ref R]; one project's sections at one ref, with its drafts
-  [[ "${1-}" == --project && ( $# -eq 2 || ( $# -eq 4 && "${3-}" == --ref ) ) ]] \
-    || die "usage: ccd docs-tree --project P [--ref R]"
+cmd_docs_tree() {   # --project P [--ref R] [--sections v3]; one project's sections at one ref, with its drafts
+  local n=$#
+  [[ $# -ge 4 && "${*: -2:1}" == --sections && "${*: -1}" == v3 ]] && n=$((n - 2))
+  [[ "${1-}" == --project && ( $n -eq 2 || ( $n -eq 4 && "${3-}" == --ref ) ) ]] \
+    || die "usage: ccd docs-tree --project P [--ref R] [--sections v3]"
   _docs_front docs-tree || return 0
   _docs_py docs-tree "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
@@ -45802,6 +45983,16 @@ cmd_docs_log() {   # --project P --commit C --section S --path X; one doc's comm
     || die "usage: ccd docs-log --project P --commit C --section S --path X"
   _docs_front docs-log || return 0
   _docs_py docs-log "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
+}
+
+cmd_docs_where() {   # --project P --section S --path X; which branches carry one doc path (Docs reader W88, spec 2026-12-02 2.1)
+  # Exactly 6 tokens in this order, read by fixed index: no ref, no commit and no other flag can reach the helper, and a
+  # value is a value, never an option or a pathspec. The shape is refused here, and each value by the helper, both before
+  # any git call (and before discovery).
+  [[ $# -eq 6 && "${1-}" == --project && "${3-}" == --section && "${5-}" == --path ]] \
+    || die "usage: ccd docs-where --project P --section S --path X"
+  _docs_front docs-where || return 0
+  _docs_py docs-where "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
 
 # OFFSET LENGTH -> 0 iff OFFSET is 0 or a count and LENGTH is a count: a count is one to ten digits, no leading zero, under
@@ -45865,16 +46056,17 @@ _docs_folder_py() {   # verb tokens... -> the helper's one line, or the front's 
   _docs_py "$verb" "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "${#cfg[@]}" ${cfg[@]+"${cfg[@]}"} "$@" </dev/null
 }
 
-cmd_docs_folder_read() {   # --label L --op (tree | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)
+cmd_docs_folder_read() {   # --label L --op (tree [--sections v3] | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)
   # One read of a registered outside folder (X2 spec 2026-11-18 section 4.1 "Reading", section 4.3, plan P2.2). Four shapes,
-  # each exact in token count and flag order, and no other: tree 4 tokens, show 12, prepare 10, range 16. A second op, a
+  # each exact in token count and flag order, and no other: tree 4 tokens (6 with `--sections v3`, the listing tail
+  # `cmd_docs_index` names), show 12, prepare 10, range 16. A second op, a
   # repeated flag, a missing value or a number outside its grammar is `die` (rc 1, empty stdout, the server-bug class).
   # THE LABEL IS NOT CHECKED HERE: the helper owns its grammar and refuses bad-label before it resolves anything; this
   # front joins no path and touches no file. The numbers are checked as `cmd_docs_show` and `cmd_docs_show_range` check
   # theirs. The roster's config directories ride in argv exactly as `docs-folder`'s do (`_docs_folder_py`).
   local shape=bad
   if [[ "${1-}" == --label && "${3-}" == --op ]]; then
-    if [[ $# -eq 4 && "${4-}" == tree ]]; then
+    if [[ "${4-}" == tree && ( $# -eq 4 || ( $# -eq 6 && "${5-}" == --sections && "${6-}" == v3 ) ) ]]; then
       shape=ok
     elif [[ $# -eq 12 && "${4-}" == show && "${5-}" == --section && "${7-}" == --path && "${9-}" == --fingerprint \
             && "${11-}" == --max-bytes ]] && _docs_max_bytes_ok "${12}"; then
@@ -45888,7 +46080,7 @@ cmd_docs_folder_read() {   # --label L --op (tree | show --section S --path X --
     fi
   fi
   [[ "$shape" != bad ]] \
-    || die "usage: ccd docs-folder-read --label L --op (tree | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)"
+    || die "usage: ccd docs-folder-read --label L --op (tree [--sections v3] | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)"
   _docs_folder_py docs-folder-read "$@"
 }
 
@@ -45900,6 +46092,8 @@ cmd_kit_homes() {   # --all
   # event and the first 12 hex of the sha256 of its command string; ccd does not decide whose it is (the server compares).
   # `ccrcSkills` lists which of a home's skills are ccrc's own: those the installed ccrc package names (Kit W2, names only),
   # and `ccrcPackage` says what that package is (`_kit_ccrc_package`), once for the whole census.
+  # `mcpSignIns` (Kit W5) lists the remote MCP services a home is signed in to, as hosts on ccd's own list (`KIT_REMOTE_HOSTS`)
+  # only: `_kit_signins` is the one read here that opens a login file, and no token, other host or URL path leaves it.
   # Walks the roster as `_docs_folder_py` does. A part that is not there is `absent`, one that cannot be read `unreadable`,
   # one that read but is not the expected shape `malformed`; none stops another part or another home.
   [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
@@ -45955,21 +46149,34 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # the one write verb of the kit lane that is not server-composed. `ccrc run` asks the server for the route value
   # (`GET /api/kit/route`, `kitHandRouteOf`) and execs this in the person's own terminal. It composes the launch with the live
   # arm's own composer (`_kit_live_compose`, for a hand id `hand-<12 hex>` that has no registry row, the workdir passed in), so
-  # every rule and refusal is the fleet's; writes ONLY under `$REG/kit/run/` (the composer's 0600 files), and then execs the
-  # lane's launcher in the workdir with `--settings <that file> --setting-sources project,local` and one `--plugin-dir` per
-  # package, and no `--dangerously-skip-permissions`: the person answers their own prompts. No home is written (R7), and run
-  # by hand without this verb, Claude Code loads its home as before.
+  # every rule and refusal is the fleet's; writes ONLY under `$REG/kit/run/` (the composer's 0600 files) and `$REG/kit/cred/`
+  # (the launch credential, `_kit_cred_mint`: its value, and `$REG/kit/run/<hid>.launchcred` with the route's entries), and then runs
+  # the lane's launcher in the workdir with `--settings <that file> --setting-sources project,local` and one `--plugin-dir` per
+  # package, `CCRC_LAUNCH_ID=<hid>` in its environment (`ccrc-mcp` reads it), and no `--dangerously-skip-permissions`: the person
+  # answers their own prompts. No home is written (R7), and run by hand without this verb, Claude Code loads its home as before.
+  # THE LAUNCHER IS A CHILD, NOT AN EXEC, so the credential ends with the run: an EXIT trap removes exactly its two files, and the
+  # verb exits with the launcher's own status. The person's terminal behaves as under an exec: the child stays in this process
+  # group (no job control here, so the terminal's foreground group), its stdin is the terminal (an explicit `0<&0`, since an async
+  # command's default stdin is /dev/null), and it gets back the SIGINT and SIGQUIT an async command starts ignoring. It is async
+  # only so a SIGTERM or SIGHUP sent to this process alone reaches it: bash runs a trap only after a FOREGROUND child ends, so
+  # those two are forwarded while `wait` stands; a Ctrl-C reaches the whole group, the launcher with it, and is not forwarded (it
+  # would arrive twice). A SIGKILL of this process leaves the pair standing: the sweep below takes it after 8 days.
+  # IT NEEDS BASH 5.2 OR LATER, for `wait -p` on a named pid (the wait loop below): bash 5.1's `wait -p VAR pid` never sets
+  # VAR, so the loop would never end there. The box floor elsewhere is older, but a hand run is this verb's only caller, so
+  # below 5.2 it refuses `kit-run-bash-too-old` before it writes anything (`_kit_run_bash_ok`).
   # THE PERSON'S, NEVER A SESSION'S: it refuses inside a Claude Code session (`CLAUDECODE` set), as `ccrc auth` does, and a
   # dispatched child is refused it by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, shared/api.ts) and the hook's child arm. A
   # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
   # ITS OWN OLD FILES: a hand id has no registry row, so `_reg_purge` never sees its files. Before writing, it removes the
-  # REGULAR files in that one directory named `hand-<12 hex>.settings.json` or `hand-<12 hex>.instructions.md` (the composer's
-  # copy of a lane's own CLAUDE.md) whose age is at least 8 days (`-mtime +7` counts whole days). The sweep follows no link and
-  # removes none (`find -P -maxdepth 1 -type f`, and it skips a `$REG/kit/run` that is itself a link); the composer's write does
+  # REGULAR files in `$REG/kit/run` named `hand-<12 hex>.settings.json`, `hand-<12 hex>.instructions.md` (the composer's
+  # copy of a lane's own CLAUDE.md) or `hand-<12 hex>.launchcred`, and in `$REG/kit/cred` named `hand-<12 hex>` (a credential a
+  # killed run left), whose age is at least 8 days (`-mtime +7` counts whole days). The sweep follows no link and
+  # removes none (`find -P -maxdepth 1 -type f`, and it skips a directory that is itself a link); the composer's write does
   # not make that promise: its `mkdir -p` follows a link standing at `$REG/kit/run` or `$REG/kit`, which no session may write.
-  # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has. No launch
-  # credential yet (the gateway wave designs its server side).
+  # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has.
   [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"
+  _kit_run_bash_ok "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" \
+    || die "kit-run-bash-too-old: a hand run needs bash 5.2 or later (this is bash ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}); run it under bash 5.2 or later (first on PATH); nothing was written"
   local kit="" wrapper="" workdir="" cv="" hid="" f list="" run="$REG/kit/run"
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -45991,15 +46198,52 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   [[ "$cv" =~ ^[0-9a-f]{12}$ ]] || die "kit-run: ccrc-package-absent: no ccrc package is staged on this box; nothing was written"
   hid="hand-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
   [[ "$hid" =~ ^hand-[0-9a-f]{12}$ ]] || die "kit-run: no hand id could be made"
-  if [[ -d "$run" && ! -L "$run" ]]; then
+  local d re
+  for d in "$run" "$REG/kit/cred"; do
+    [[ -d "$d" && ! -L "$d" ]] || continue
+    re='^hand-[0-9a-f]{12}\.(settings\.json|instructions\.md|launchcred)$'; [[ "$d" == "$run" ]] || re='^hand-[0-9a-f]{12}$'
     while IFS= read -r -d '' f; do
-      [[ "${f##*/}" =~ ^hand-[0-9a-f]{12}\.(settings\.json|instructions\.md)$ ]] && rm -f -- "$f"
-    done < <(find -P "$run" -maxdepth 1 -type f -name 'hand-*' -mtime +7 -print0 2>/dev/null)
-  fi
+      [[ "${f##*/}" =~ $re ]] && rm -f -- "$f"
+    done < <(find -P "$d" -maxdepth 1 -type f -name 'hand-*' -mtime +7 -print0 2>/dev/null)
+  done
   _kit_live_compose "$hid" "$wrapper" "" "$cv" "$list" "" "$workdir" || die "kit-run: kit refused: $KIT_WHY; nothing was launched"
+  _kit_cred_mint "$hid" "$list" || die "kit-run: kit refused: launch-credential-unwritten; nothing was launched"
+  # The two literal paths, fixed into the trap now (the trap may run after this function's locals are gone).
+  trap "rm -f -- $(printf '%q %q' "$REG/kit/cred/$hid" "$run/$hid.launchcred")" EXIT
+  # The traps read KIT_RUN_PID and the wait loop reads KIT_RUN_DONE, so neither is ever a value from the person's
+  # environment (review 4683 B6): both are cleared before the traps are set.
+  unset KIT_RUN_PID KIT_RUN_DONE
+  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
+  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
+  trap ':' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
   cd -- "$workdir" || die "kit-run: cannot enter the workdir"
   # The flags are ccd's own composition, single-quoted for a shell command line as the spawn line splices them.
-  eval "exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS"
+  ( trap - INT QUIT; eval "CCRC_LAUNCH_ID=\$hid exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS" ) 0<&0 &
+  KIT_RUN_PID=$!
+  # The launcher's own status (review 4677 F4, 4683 B2, 4690 A1 to A3). `wait -p` names the job whose status it returns, so
+  # bash itself says whether a return is a status: KIT_RUN_DONE set is the launcher's status, which ends the loop, whatever its
+  # value (127 included); unset, the `wait` returned with no status (a trapped signal cut it short, 128+n, or bash's
+  # wait-interrupt flag, left set by a signal that came just after an earlier `wait` returned, made it return at once while
+  # the launcher still runs), and the loop waits again. A status bash saved for a launcher that ended meanwhile is returned by
+  # that next `wait`, with KIT_RUN_DONE set, in every mode. Unset with 127 is bash saying it holds no status for the launcher
+  # any more: a set KIT_RUN_DONE has always ended the loop first, so this is only a status bash dropped itself, which happens
+  # in every mode when a signal comes within a few ms of the launcher's exit: measured on bash 5.3 at about 1 run in 200 in
+  # the default mode under a timed TERM (and 3 and 4 of 200 under `bash --posix` and POSIXLY_CORRECT). The loop then ends with
+  # the last cut-short 128+n, the nearest status it has, never a spin, and the EXIT trap still removes the pair. The traps set
+  # no flag for the loop to read.
+  local rc=127 r
+  while :; do
+    unset KIT_RUN_DONE; wait -p KIT_RUN_DONE "$KIT_RUN_PID" 2>/dev/null; r=$?
+    [[ -z "${KIT_RUN_DONE-}" ]] || { rc=$r; break; }
+    [[ "$r" -ne 127 ]] || break
+    rc=$r
+  done
+  exit "$rc"
+}
+
+_kit_run_bash_ok() {   # major minor -> rc 0 for bash 5.2 or later (kit-run's `wait -p` on a pid), 1 below
+  [[ "${1-}" =~ ^[0-9]+$ && "${2-}" =~ ^[0-9]+$ ]] || return 1
+  (( 10#$1 > 5 || ( 10#$1 == 5 && 10#$2 >= 2 ) ))
 }
 
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)
@@ -46008,14 +46252,36 @@ _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cann
   return 1
 }
 
-_kit_json() {   # file default-json jq-program -> _KIT_ST (read|absent|unreadable|malformed) and _KIT_V (the program's one value, else the default)
+_kit_json() {   # file default-json jq-program [jq-option...] -> _KIT_ST (read|absent|unreadable|malformed) and _KIT_V (the program's one value, else the default)
   local f="$1"; _KIT_V="$2"
   _kit_present "$f"
   case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
   if [[ ! -f "$f" ]] || ! { : < "$f"; } 2>/dev/null; then _KIT_ST=unreadable; return 0; fi
   local out
-  # A file holds exactly ONE JSON document: none, or two (`{} {}`), is `malformed`, never two lines in the value.
-  if out=$(jq -cs 'if length == 1 then .[0] | ('"$3"') else error("one document") end' < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+  # A file holds exactly ONE JSON document: none, or two (`{} {}`), is `malformed`, never two lines in the value. Any argument
+  # after the program is a jq option given before it (`--arg name value`: ccd's own constants, never the file's text).
+  if out=$(jq -cs "${@:4}" 'if length == 1 then .[0] | ('"$3"') else error("one document") end' < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+}
+
+_kit_signins() {   # config-dir -> _KIT_ST and _KIT_V = the sorted hosts on `KIT_REMOTE_HOSTS` the home is signed in to (Kit W5 Task 9)
+  # THE ONE ccd READ THAT OPENS A LOGIN FILE: the home's `.credentials.json`, which Claude Code keeps inside the config directory
+  # (the default home's too, `$HOME/.claude/.credentials.json`; a Claude Code that keeps its login in a system keychain leaves no
+  # file, and the part reads `absent`). One jq program reads it and selects HOSTS and nothing else: an `mcpOAuth` entry counts only
+  # with a non-empty string `accessToken`, its `serverUrl` only as an `https://` URL whose authority is a bare host (an optional
+  # port; no userinfo), and the host only when it is on ccd's own remote-service list, matched whole inside the same program, so
+  # a host not on it never reaches bash. No token, refresh token, client id or secret, no other host and no URL path leaves the
+  # program, and jq's stderr is discarded (`_kit_json`), so a parse error cannot echo the file's text either. A file that is not
+  # one JSON object, an `mcpOAuth` that is not an object, or an entry that is not an object is `malformed` (an absent or null
+  # `mcpOAuth` is no sign-in, read). The list is held equal to `KIT_REMOTE_SERVICES`' hosts (shared/gateway.ts) by
+  # kit-remote-hosts-parity.test.ts. The regex is written with a numbered group: a named one would put a `>` in the body.
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$1/.credentials.json" '[]' '
+    if type == "object" then [ (.mcpOAuth // {}) | (if type == "object" then .[] else error("shape") end)
+      | (if type == "object" then . else error("shape") end)
+      | select((.accessToken | type) == "string" and .accessToken != "")
+      | .serverUrl | strings | match("^https://([A-Za-z0-9.-]+)(?::[0-9]+)?(?:/|$)").captures[0].string
+      | select(. as $h | $hosts | split(" ") | any(.[]; . == $h)) ] | unique
+    else error("shape") end' --arg hosts "$KIT_REMOTE_HOSTS"
 }
 
 _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its sub-directories, or the stems of its `*.md` files)
@@ -46135,7 +46401,8 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
 _kit_home_unread() {   # account detail -> the object of a home that could not be read, every part `unreadable`
   jq -nc --arg acct "$1" --arg detail "$2" '{account: $acct, state: "unreadable", detail: $detail,
     parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
-    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: []}'
+    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
+    mcpSignIns: {state: "unreadable", hosts: []}}'
 }
 
 _kit_ccrc_package() {   # -> _KIT_PKG: the installed ccrc package (Kit W2), {state: "read", version, skills} | {state: "absent"} | {state: "unreadable"}
@@ -46157,7 +46424,7 @@ _kit_ccrc_skills() {   # skills-json package-json -> the JSON list of a home's s
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
-  local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU vS vL vP vM vK vA vU
+  local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU sO vS vL vP vM vK vA vU vO
   if [[ -z "$dir" ]]; then detail="config-dir-unset"
   elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
   elif [[ -e "$dir" || -L "$dir" ]]; then detail="config-dir-unreadable"
@@ -46173,11 +46440,13 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   # The default home, `$HOME/.claude` (no config-dir override), keeps that file at `$HOME/.claude.json`, beside it.
   uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
   _kit_json "$uc" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else {} end) | if type == "object" then keys else error("shape") end else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
-  jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
-    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson C "$(_kit_ccrc_skills "$vK" "$_KIT_PKG")" \
+  _kit_signins "$dir"; sO="$_KIT_ST"; vO="$_KIT_V"
+  jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" --arg sO "$sO" \
+    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson O "$vO" --argjson C "$(_kit_ccrc_skills "$vK" "$_KIT_PKG")" \
     '{account: $acct, state: "read", detail: null,
       parts: {settings: $sS, settingsLocal: $sL, installedPlugins: $sP, marketplaces: $sM, skills: $sK, agents: $sA, userConfig: $sU},
-      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'
+      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks),
+      mcpSignIns: {state: $sO, hosts: $O}}'
 }
 
 _docs_py() {   # verb projects_root worktrees_root reg [verb argv...]; the Docs helper (spec 2026-10-01 §2)
@@ -46231,7 +46500,8 @@ HELPER_FAILED_DETAIL_MAX_BYTES = 512
 # declares, each compared with its TS twin by docs-parity.test.ts, in both
 # directions. Nothing but those literals and comments goes between the markers.
 # docs-parity: begin
-SECTIONS={'specs':'docs/superpowers/specs','plans':'docs/superpowers/plans','product-design':'docs/product-design','conventions':'docs/conventions','vision':'docs/vision','promise':'docs/promise'}
+SECTIONS={'specs':'docs/superpowers/specs','plans':'docs/superpowers/plans','product-design':'docs/product-design','conventions':'docs/conventions','vision':'docs/vision','promise':'docs/promise','programs':'docs/superpowers/programs'}
+SECTIONS_V3=('programs',)
 PROJECT_RE=r'[A-Za-z0-9_][A-Za-z0-9._-]{0,99}'
 BARE_REF_RE=r'(?!HEAD$)(?!refs/)(?!.*\.\.)(?!.*\.lock(?:/|$))(?!.*\.(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*'
 REF_MAX_CHARS=200
@@ -46259,6 +46529,10 @@ DOCS_LOG_MAX_ENTRIES=100
 DOCS_LOG_SUBJECT_MAX_CHARS=200
 DOCS_LOG_AUTHOR_MAX_CHARS=100
 DOCS_LOG_MAX_WIRE_BYTES=131072
+DOCS_WHERE_MAX_REFS=4000
+DOCS_WHERE_MAX_SIDES=16
+DOCS_WHERE_MAX_TOUCH=8
+DOCS_WHERE_MAX_LISTED=12
 DOCS_RANGE_FRAME_BYTES=524288
 DOCS_RANGE_MAX_BYTES=67108864
 DOCS_RANGE_PREPARE_BUDGET_MS=10000
@@ -46425,16 +46699,18 @@ def valid_rel_path(arg):
 # What every verb receives (the context), and one argument tuple per argv shape. Later sections read
 # these fields by name; the field order is pinned by a unit in ccd-docs-index.test.ts.
 Ctx = namedtuple('Ctx', ['verb', 'root', 'worktrees', 'reg', 't0'])
-IndexArgs = namedtuple('IndexArgs', [])
-TreeArgs = namedtuple('TreeArgs', ['project', 'ref'])
+IndexArgs = namedtuple('IndexArgs', ['v3'])
+TreeArgs = namedtuple('TreeArgs', ['project', 'ref', 'v3'])
 ShowCommittedArgs = namedtuple('ShowCommittedArgs', ['project', 'commit', 'ref', 'section', 'path', 'max_bytes'])
 ShowDraftArgs = namedtuple('ShowDraftArgs', ['project', 'branch', 'head', 'section', 'path', 'fp', 'max_bytes'])
 FetchArgs = namedtuple('FetchArgs', ['project', 'branch'])
 LogArgs = namedtuple('LogArgs', ['project', 'commit', 'section', 'path'])
+WhereArgs = namedtuple('WhereArgs', ['project', 'section', 'path'])
 
 SHOW_COMMITTED_FLAGS = ('--project', '--commit', '--ref', '--section', '--path', '--max-bytes')
 SHOW_DRAFT_FLAGS = ('--project', '--draft-branch', '--head', '--section', '--path', '--fingerprint', '--max-bytes')
 LOG_ARG_FLAGS = ('--project', '--commit', '--section', '--path')
+WHERE_ARG_FLAGS = ('--project', '--section', '--path')
 
 
 def _contract(ok, what):
@@ -46467,6 +46743,13 @@ def _one_or_two(rest, second):
     return _values(rest, ('--project',)) + [None]
 
 
+def _sections_tail(rest):
+    # A listing's optional last pair, `--sections v3`: (the tokens before it, whether it was there). See listed_sections.
+    if rest[-2:] == ['--sections', 'v3']:
+        return rest[:-2], True
+    return rest, False
+
+
 def read_args(verb, rest):
     """The verb's arguments, validated in argv order; the first refusal wins and raises its bad-* Fail.
 
@@ -46476,17 +46759,19 @@ def read_args(verb, rest):
     section). --max-bytes is the front's grammar: re-asserted, never refused."""
     rest = list(rest)
     if verb == 'docs-index':
-        _contract(rest == ['--all'], 'docs-index takes exactly --all')
-        return IndexArgs()
+        rest, v3 = _sections_tail(rest)
+        _contract(rest == ['--all'], 'docs-index takes exactly --all [--sections v3]')
+        return IndexArgs(v3)
     if verb == 'docs-folder':
         return folder_args(rest)   # the folder section's: the label first, then the path's shape
     if verb == 'docs-folder-read':
         return folder_read_args(rest)   # the folder read section's: the label first, then each value by its own word
     if verb == 'docs-tree':
+        rest, v3 = _sections_tail(rest)
         project, ref = _one_or_two(rest, '--ref')
         _refuse(valid_project(project), 'bad-project')
         _refuse(ref is None or valid_ref(ref), 'bad-ref')
-        return TreeArgs(project, ref)
+        return TreeArgs(project, ref, v3)
     if verb == 'docs-show' and len(rest) > 2 and rest[2] == '--commit':
         project, commit, ref, section, raw_path, max_bytes = _values(rest, SHOW_COMMITTED_FLAGS)
         _contract(valid_max_bytes(max_bytes), '--max-bytes outside its grammar')
@@ -46521,6 +46806,15 @@ def read_args(verb, rest):
         rel = valid_rel_path(raw_path)
         _refuse(rel is not None, 'bad-path')
         return LogArgs(project, commit, section, rel)
+    if verb == 'docs-where':
+        project, section, raw_path = _values(rest, WHERE_ARG_FLAGS)
+        _refuse(valid_project(project), 'bad-project')
+        _refuse(valid_section(section), 'bad-section')
+        rel = valid_rel_path(raw_path)
+        # A path beginning with a dash is refused for this verb alone: it is a value, but no option-shaped value
+        # ever reaches a later reader of it (spec 2026-12-02 2.1, "The argv boundary").
+        _refuse(rel is not None and not rel.startswith('-'), 'bad-path')
+        return WhereArgs(project, section, rel)
     if verb == 'docs-show-range':
         return range_args(rest)
     raise RuntimeError('docs argv contract: no argument reader for ' + repr(verb))
@@ -46553,8 +46847,8 @@ import time
 # both waits and 2 s of admission, purge and fsync between them. docs-folder-read: ONE row for its four ops, the longest
 # being a prepare (its copy budget DOCS_RANGE_PREPARE_BUDGET_MS and the cache's lock waits, as docs-show-range's), so 20 s;
 # a tree walk, a show and a frame end far inside it. docs-budget.test.ts holds both against the runner's rows.
-HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20}
-CALL_S={'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8}
+HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-where':8}
+CALL_S={'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8,'where':5}
 KILL_GRACE_S=2
 REDACT_BUDGET_MS=900
 GIT_STDOUT_CAP=16777216
@@ -46785,7 +47079,7 @@ class Sys(Sys):
             if 'redact.mjs' in src or 'import(' in src:
                 raise RedactorFailed('a relative import is left')
             env = dict((k, v) for k, v in os.environ.items() if not k.startswith(REDACT_ENV_DROP_PREFIX))
-            p = subprocess.Popen(['node', '--input-type=module', '-e', src, '--', self.redact_cli, '--profile', 'docs'],
+            p = subprocess.Popen([os.environ.get('CCRC_NODE') or 'node', '--input-type=module', '-e', src, '--', self.redact_cli, '--profile', 'docs'],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                  close_fds=True, start_new_session=True, cwd='/', env=env)
             _REDACT_LIVE.add(p)
@@ -46891,9 +47185,15 @@ LOG_CFLAGS = ('-c', 'log.showSignature=false', '-c', 'log.follow=false', '-c', '
               '-c', 'log.showRoot=true')
 LOG_ROW = ('log', '--no-show-signature', '--encoding=UTF-8', '--no-merges',
            '--format=%H%x00%P%x00%cI%x00%an%x00%s', '-z', '--name-only')
+# docs-where's two rows (W88). The batch's format is fixed and holds no colon, so the path rides stdin and never an argv;
+# the last-touch log is `log -1 --format=%ct --end-of-options <commit> -- <pathspec>` under LOG_CFLAGS and the leading
+# global switch WHERE_LITERAL, which makes the one pathspec a literal (`*` and `:(` match only themselves).
+WHERE_BATCH_ROW = ('cat-file', '--batch-check=%(objectmode) %(objecttype)')
+WHERE_LOG_HEAD = ('log', '-1', '--format=%ct')
+WHERE_LITERAL = '--literal-pathspecs'
 READ_ALLOW = (
     ('rev-parse',), ('symbolic-ref',), ('for-each-ref',), ('ls-tree',),
-    ('cat-file', '--batch-check'), ('cat-file', 'blob'),
+    ('cat-file', '--batch-check'), ('cat-file', 'blob'), WHERE_BATCH_ROW, WHERE_LOG_HEAD,
     ('worktree', 'list'), ('status',), ('ls-files',),
     ('merge-base', '--is-ancestor'), ('rev-list', '--left-right', '--count'),
     ('config', '--get'), ('config', '-z', '--get-regexp'),
@@ -46943,21 +47243,34 @@ def git_step(args):
 def git_argv(cwd, args, fetch=False):
     """The whole argv: the hardened prefix, the caller's -c pairs, -C <cwd>,
     then the subcommand. Raises GitRefused for anything off the allowlist."""
+    args = list(args)
+    literal = args[:1] == [WHERE_LITERAL]
+    if literal:
+        args = args[1:]
     cflags, sub = split_cflags(args)
     allow = FETCH_ALLOW if fetch else READ_ALLOW
     if not any(sub[:len(row)] == list(row) for row in allow):
         raise GitRefused('subcommand not allowed: ' + ' '.join(sub[:3]))
+    where_log = sub[:len(WHERE_LOG_HEAD)] == list(WHERE_LOG_HEAD)
+    if literal != where_log:
+        raise GitRefused(WHERE_LITERAL + ' belongs to docs-where\'s last-touch log, and that log to it')
     for a in sub:
         if a.startswith(NEVER_FLAGS):
             raise GitRefused('a flag the runner never passes: ' + a.split('=', 1)[0])
-    if sub[0] in OBJECT_NAME_VERBS and any(':' in a for a in sub[1:]):
+    # The last-touch log's one pathspec is a path, not an object name, so a colon in it is no <rev>:<path>.
+    named = sub[1:6] if where_log else sub[1:]
+    if sub[0] in OBJECT_NAME_VERBS and any(':' in a for a in named):
         raise GitRefused('no <rev>:<path> object names: ' + sub[0])
-    if sub[0] == 'log' and (tuple(cflags) != LOG_CFLAGS or len(sub) != len(LOG_ROW) + 4
+    if where_log:
+        if (tuple(cflags) != LOG_CFLAGS or len(sub) != len(WHERE_LOG_HEAD) + 4
+                or sub[-4] != '--end-of-options' or sub[-2] != '--'):
+            raise GitRefused('the last-touch log takes its fixed flags, one commit and one pathspec')
+    elif sub[0] == 'log' and (tuple(cflags) != LOG_CFLAGS or len(sub) != len(LOG_ROW) + 4
                             or sub[-4] != '--end-of-options' or sub[-2] != '--'
                             or sub[-1] not in SECTIONS.values()):
         raise GitRefused('log takes its fixed flags, one commit and one section path')
     prefix = FETCH_PREFIX if fetch else READ_PREFIX
-    return list(prefix) + cflags + ['-C', cwd] + sub
+    return list(prefix) + ([WHERE_LITERAL] if literal else []) + cflags + ['-C', cwd] + sub
 
 
 def read_env(ceiling):
@@ -47567,6 +47880,14 @@ LS_KIND_BY_MODE = {'100644': 'file', '100755': 'exec', '120000': 'symlink', '160
 LS_UNLISTED_REASONS = ('invalid-utf8', 'unsafe-char', 'too-long', 'too-deep')
 LS_OID_RE = re.compile(rb'[0-9a-f]{40}|[0-9a-f]{64}')
 LS_SECTION_BYTES = tuple((slug, sec.encode('ascii')) for slug, sec in SECTIONS.items())
+
+
+def listed_sections(v3):
+    """The sections a listing serves (programme documents, spec 2026-12-03 section 3.1), {slug: path} in SECTIONS order:
+    every one when asked `--sections v3`, else SECTIONS less SECTIONS_V3, for a server that does not know them. The one owner
+    of what docs-tree, docs-index and the folder tree list, count and walk for drafts; LS_SECTION_BYTES and
+    TREE_SECTION_ORDER stay SECTIONS', a superset that only matches and orders. A read that names one section takes any."""
+    return dict((slug, sec) for slug, sec in SECTIONS.items() if v3 or slug not in SECTIONS_V3)
 LS_ROWS_OF = {'docs-tree': 'entries', 'docs-index': 'projects', 'docs-folder-read': 'entries'}
 
 
@@ -47638,11 +47959,11 @@ def listing_admit(rel_bytes):
     return None, 'unsafe-char'
 
 
-def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
-    """The committed half of a tree answer, from ONE ls-tree at `commit`.
+def list_committed(repo, commit, dl, secs, stdout_cap=GIT_STDOUT_CAP):
+    """The committed half of a tree answer, from ONE ls-tree at `commit` of the listed sections `secs`.
 
     Returns (sections, entries, unlisted, blobs):
-    - sections: every one in SECTIONS, in its order, each {slug, path, state, count}.
+    - sections: every one in `secs`, in SECTIONS order, each {slug, path, state, count}.
       state is 'present' (records under it), 'absent' (nothing there at C:
       section 2 (h) 7, an ok answer, never an error) or 'not-a-directory'
       (the section path is itself a record: a symlink, a gitlink or a file).
@@ -47665,7 +47986,7 @@ def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
     any other non-zero exit is git-failed {step:'ls-tree', rc, stderrHead}.
     """
     argv = ['ls-tree', '-r', '-z', '--long', '--full-tree', '--end-of-options', commit, '--']
-    argv.extend(SECTIONS.values())
+    argv.extend(secs.values())
     s = docs_git(repo.path, argv, call_s=CALL_S['list'], dl=dl, ceiling=ceiling_of(repo.path),
                  soft=True, stdout_cap=stdout_cap)
     if s.timed_out:
@@ -47685,7 +48006,7 @@ def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
                 under[slug].append((path[len(sb) + 1:], LS_KIND_BY_MODE[mode], oid, size))
                 break
     sections, entries, blobs, by_reason = [], [], {}, {}
-    for slug, sec in SECTIONS.items():
+    for slug, sec in secs.items():
         if slug in is_record:
             state, rows = 'not-a-directory', []
         elif under[slug]:
@@ -47913,11 +48234,11 @@ def index_name(raw):
     return name if valid_project(name) else None
 
 
-def index_sections_on_disk(path):
-    """The sections a non-git directory holds as directories: one lstat each, in
-    SECTIONS order. A section that cannot be lstat'd is not there."""
+def index_sections_on_disk(path, secs):
+    """The listed sections (`secs`) a non-git directory holds as directories: one
+    lstat each, in SECTIONS order. A section that cannot be lstat'd is not there."""
     have = []
-    for slug, sec in SECTIONS.items():
+    for slug, sec in secs.items():
         try:
             st = SYS.lstat(os.path.join(path, sec))
         except OSError:
@@ -47927,8 +48248,8 @@ def index_sections_on_disk(path):
     return have
 
 
-def index_section_counts(repo, commit, dl):
-    """{slug: count or None} for every section at commit, from ONE
+def index_section_counts(repo, commit, dl, secs):
+    """{slug: count or None} for every listed section (`secs`) at commit, from ONE
     ls-tree --name-only, which never lazy-fetches. A count is what docs-tree
     would list there: the names under the section that listing_admit admits,
     so a section whose every name is refused counts 0. None means nothing is
@@ -47944,7 +48265,7 @@ def index_section_counts(repo, commit, dl):
     its project page's newest-first list uses too, in every section); a section
     with no admitted name has no key."""
     argv = ['ls-tree', '-r', '-z', '--name-only', '--full-tree', '--end-of-options', commit, '--']
-    argv.extend(SECTIONS.values())
+    argv.extend(secs.values())
     s = docs_git(repo.path, argv, call_s=CALL_S['index'], dl=dl, ceiling=ceiling_of(repo.path))
     if s.rc != 0:
         raise fail('git-failed', step='ls-tree', rc=s.rc, stderrHead=stderr_head(s.err))
@@ -47960,11 +48281,11 @@ def index_section_counts(repo, commit, dl):
                     names.setdefault(slug, []).append(rel)
                 break
     newest = dict((slug, sorted(names[slug], key=lambda r: r.encode('utf-16-be'), reverse=True)[:DOCS_INDEX_NEWEST_PER_SECTION])
-                  for slug in SECTIONS if slug in names)
-    return dict((slug, counts.get(slug)) for slug in SECTIONS), newest
+                  for slug in secs if slug in names)
+    return dict((slug, counts.get(slug)) for slug in secs), newest
 
 
-def index_failed_row(ctx, row, f):
+def index_failed_row(ctx, row, f, secs):
     """The row for a project whose discovery raised f, or None when the entry
     is not a project at all. Discovery's unknown-project is an entry that is
     not a directory by lstat (a file, a symlink, or one that vanished after
@@ -47975,7 +48296,7 @@ def index_failed_row(ctx, row, f):
     state = f.word if f.word in INDEX_ROW_STATES else 'repo-unreadable'
     row['state'] = state
     if state == 'not-a-git-repo':
-        row['sectionsOnDisk'] = index_sections_on_disk(os.path.join(ctx.root, row['project']))
+        row['sectionsOnDisk'] = index_sections_on_disk(os.path.join(ctx.root, row['project']), secs)
     elif state in ('linked-worktree', 'shared-repo'):
         owner = f.ctx.get('owner')
         row['owner'] = owner
@@ -47988,7 +48309,7 @@ def index_failed_row(ctx, row, f):
     return row
 
 
-def index_row(ctx, name, dl, now):
+def index_row(ctx, name, dl, now, secs):
     """One project's row (DocsIndexOk's projects[]), None (see
     index_failed_row), or INDEX_UNWALKED when the helper deadline ended on this
     project. Only a Fail is caught here; anything else is a defect and still
@@ -47999,7 +48320,7 @@ def index_row(ctx, name, dl, now):
     except Fail as f:
         if index_budget_spent(f, dl):
             return INDEX_UNWALKED
-        return index_failed_row(ctx, row, f)
+        return index_failed_row(ctx, row, f, secs)
     row['repoKey'] = repo.key
     try:
         row['github'] = github_of(origin_url(repo, dl))
@@ -48008,7 +48329,7 @@ def index_row(ctx, name, dl, now):
             row['state'] = 'no-default-branch'
             return row
         branch = ref_side(served)[0]
-        sections, newest = index_section_counts(repo, commit, dl)
+        sections, newest = index_section_counts(repo, commit, dl, secs)
     except Fail as f:
         if index_budget_spent(f, dl):
             return INDEX_UNWALKED
@@ -48037,12 +48358,13 @@ def index_duplicates(rows):
 
 
 def verb_index(ctx, a):
-    """docs-index --all: DocsIndexOk's body; run adds the envelope and sends
+    """docs-index --all [--sections v3]: DocsIndexOk's body; run adds the envelope and sends
     the line through guard_listing. An absent projects root, or one that is
     not a directory, is an empty index, which is what a fresh box has. A root
     that exists but cannot be listed raises, which run answers helper-failed.
     The walk stops when the helper deadline is spent: the projects it did not
     reach are counted in `unwalked` (only when above 0), never listed."""
+    secs = listed_sections(a.v3)
     dl = Deadline(HELPER_DEADLINE_S['docs-index'])
     body = {'unlisted': 0, 'duplicates': [], 'projects': []}
     try:
@@ -48064,7 +48386,7 @@ def verb_index(ctx, a):
         # Once the whole-helper deadline is spent the walk stops: no git call
         # is made, and a project it did not reach is counted, never listed as
         # a row and never labelled repo-unreadable for want of a measurement.
-        row = INDEX_UNWALKED if dl.left() <= 0 else index_row(ctx, name, dl, now)
+        row = INDEX_UNWALKED if dl.left() <= 0 else index_row(ctx, name, dl, now, secs)
         if row is INDEX_UNWALKED:
             unwalked += 1
         elif row is None:
@@ -48802,14 +49124,14 @@ def _draft_deleted(trust):
     return {'state': 'deleted', 'kind': 'absent', 'size': None, 'fp': None, 'trust': trust}
 
 
-def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdout_cap, budget):
-    """One attempt -> DraftPhase (main None), or None when a bracket disagreed
-    with H, which snapshot retries once."""
+def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, secs, call_s, stdout_cap, budget):
+    """One attempt over the listed sections `secs` -> DraftPhase (main None), or
+    None when a bracket disagreed with H, which snapshot retries once."""
     w = trusted.path
     bd = holder['branch']
     list_s = CALL_S['list'] if call_s is None else call_s
     ref_s = CALL_S['ref'] if call_s is None else call_s
-    paths = list(SECTIONS.values())
+    paths = list(secs.values())
 
     # 1. Filter neutralisers.
     cfg_sp = _draft_git('filter-config', w, DRAFT_FILTER_ARGS, dl, ref_s)
@@ -48951,7 +49273,7 @@ def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdo
     return DraftPhase(drafts, rows, unlisted, None)
 
 
-def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdout_cap=GIT_STDOUT_CAP,
+def snapshot(repo, trusted, holder, served_commit, blobs, dl, secs, call_s=None, stdout_cap=GIT_STDOUT_CAP,
              budget=DOCS_DRAFT_HASH_BUDGET):
     """The snapshot of one trusted holder W at record HEAD H -> DraftPhase, main
     None. `holder` is enumerate_drafts_holder's partial
@@ -48969,7 +49291,7 @@ def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdou
     w = trusted.path
     try:
         for _attempt in (1, 2):
-            got = _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdout_cap, budget)
+            got = _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, secs, call_s, stdout_cap, budget)
             if got is not None:
                 return got
         return DraftPhase({'state': 'unsettled', 'branch': bd, 'worktree': w}, {}, {}, None)
@@ -48986,7 +49308,7 @@ def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdou
                            'detail': os_head('spawn', x)}, {}, {}, None)
 
 
-def draft_phase(ctx, repo, bd, ref, blobs, dl, call_s=None, stdout_cap=GIT_STDOUT_CAP,
+def draft_phase(ctx, repo, bd, ref, blobs, dl, secs, call_s=None, stdout_cap=GIT_STDOUT_CAP,
                 budget=DOCS_DRAFT_HASH_BUDGET):
     """docs-tree's whole draft phase for branch `bd` against the served `ref`
     (only ref['commit'], C, is read) -> DraftPhase. `blobs` is
@@ -49006,7 +49328,7 @@ def draft_phase(ctx, repo, bd, ref, blobs, dl, call_s=None, stdout_cap=GIT_STDOU
     if e.trusted is None:
         return DraftPhase(e.facts, {}, {}, e.main)
     try:
-        ph = snapshot(repo, e.trusted, e.facts, ref['commit'], blobs, dl, call_s=call_s,
+        ph = snapshot(repo, e.trusted, e.facts, ref['commit'], blobs, dl, secs, call_s=call_s,
                       stdout_cap=stdout_cap, budget=budget)
     finally:
         SYS.close(e.trusted.fd)
@@ -49157,14 +49479,15 @@ def freshness(ctx, repo, ref, url):
 
 
 def verb_tree(ctx, a):
-    """docs-tree --project P [--ref R]: DocsTreeOk's body; run() adds the
+    """docs-tree --project P [--ref R] [--sections v3]: DocsTreeOk's body; run() adds the
     envelope and sends the line through guard_listing. A failure before the
     listing (unresolved-ref, ref-not-commit, no-default-branch) is the whole
     answer, so it carries no entries; the draft phase never fails the tree."""
+    secs = listed_sections(a.v3)
     dl = Deadline(HELPER_DEADLINE_S['docs-tree'])
     repo = discover(ctx, a.project, dl)
     ref = resolve(repo, a.ref, dl)
-    sections, entries, unlisted, blobs = list_committed(repo, ref['commit'], dl)
+    sections, entries, unlisted, blobs = list_committed(repo, ref['commit'], dl, secs)
     # The committed side's own reads come BEFORE the draft phase, or on a
     # tail it cannot spend, so a phase that runs out of time degrades the
     # drafts and never fails the tree (D-4164): origin_url here, and the
@@ -49176,7 +49499,7 @@ def verb_tree(ctx, a):
         # that will never be listed. drafts and mainCheckout never leave.
         return {'project': a.project, 'sections': sections, 'entries': entries,
                 'mainCheckout': None, 'drafts': None}
-    ph = draft_phase(ctx, repo, ref['name'], ref, blobs, dl.shortened(TREE_TAIL_RESERVE_S))
+    ph = draft_phase(ctx, repo, ref['name'], ref, blobs, dl.shortened(TREE_TAIL_RESERVE_S), secs)
     main_checkout = tree_main_checkout(repo, ph.main, dl)
     return {'project': a.project,
             'repo': {'key': repo.key, 'objectFormat': repo.object_format, 'shallow': repo.shallow},
@@ -49706,6 +50029,188 @@ def verb_log(ctx, a):
     # A full list is truncated too when a shallow walk read past a parentless record that touched the doc.
     truncated = len(entries) < DOCS_LOG_MAX_ENTRIES and (cut or repo.shallow) or skipped > 0
     return {'commit': a.commit, 'section': a.section, 'path': a.path, 'entries': entries, 'truncated': truncated}
+
+# docs-where (Docs reader W88, spec 2026-12-02 2.1): which branches of one project carry one docs path. It reuses the ref
+# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and adds no rule for the default view,
+# the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (two when the refs are cut;
+# the path on stdin, not argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under
+# literal pathspecs, date the last touch. Each git call gets CALL_S['where'] (5 s) inside the verb's 8 s deadline.
+WHERE_FER_FORMAT = FER_FORMAT + '%00%(committerdate:unix)%00%(*committerdate:unix)'
+WHERE_MODE_RE = re.compile(r'(100644|100755) blob')
+
+
+def where_refs(repo, dl):
+    """Every servable ref that peels to a commit, as (bare name, side, refname, commit, tip) tuples, newest tip first,
+    and the count of those the bare grammar drops. origin/HEAD and a ref that is no commit are left out, and so is a
+    name outside the bare grammar (counted, never listed). A tip is the committer date of the commit the ref peels to."""
+    r = ref_git(repo, ['for-each-ref', '--sort=-committerdate', '--format=' + WHERE_FER_FORMAT, '--end-of-options',
+                       REF_HEADS, REF_ORIGIN], dl, call_s=CALL_S['where'])
+    if r.rc != 0:
+        raise fail('git-failed', step='for-each-ref', rc=r.rc, stderrHead=stderr_head(r.err))
+    out, unaddressable = [], 0
+    for rec in r.out.split(b'\n'):
+        if not rec:
+            continue
+        parts = [p.decode('utf-8', 'surrogateescape') for p in rec.split(b'\x00')]
+        if len(parts) != 7:
+            raise fail('git-failed', step='for-each-ref', detail='a for-each-ref record with %d fields' % len(parts))
+        name, typ, oid, ptyp, poid, own, peeled = parts
+        if name == ORIGIN_HEAD:
+            continue
+        commit = usable_commit((typ, oid, ptyp, poid))
+        if commit is None:
+            continue
+        if name.startswith(REF_HEADS):
+            side, bare = 'local', name[len(REF_HEADS):]
+        elif name.startswith(REF_ORIGIN):
+            side, bare = 'origin', name[len(REF_ORIGIN):]
+        else:
+            continue
+        if not valid_bare_ref(bare):
+            unaddressable += 1
+            continue
+        stamp = own or peeled
+        out.append((bare, side, name, commit, int(stamp) if stamp.isdigit() else 0))
+    out.sort(key=lambda t: (-t[4], t[0], t[1]))
+    return out, unaddressable
+
+
+def where_carries(repo, commits, spec_path, dl):
+    """ONE `cat-file --batch-check='%(objectmode) %(objecttype)'`, its stdin one `<commit>:<spec_path>` line per commit
+    in `commits`; -> a list of booleans in the same order. A commit carries only when the object is a blob of mode 100644
+    or 100755, which is what the ref view lists; a symlink, a directory and a missing path do not. A git that refuses
+    the format, or answers another number of lines, is git-failed (unmeasured, never absent)."""
+    if '\n' in spec_path:
+        raise RuntimeError('docs argv contract: a newline reached the where batch')   # valid_rel_path refuses it
+    if not commits:
+        return []
+    stdin = ''.join(c + ':' + spec_path + '\n' for c in commits).encode('utf-8', 'surrogateescape')
+    r = docs_git(repo.path, ['cat-file', WHERE_BATCH_ROW[1]], call_s=CALL_S['where'], dl=dl,
+                 ceiling=ceiling_of(repo.path), stdin=stdin, soft=True)
+    if r.timed_out:
+        raise fail('git-timeout', step='cat-file')
+    if r.overflow:
+        raise fail('too-many-entries', bytes=len(r.out))
+    lines = r.out.decode('utf-8', 'replace').split('\n')
+    if lines[-1:] == ['']:
+        lines.pop()
+    if r.rc != 0 or len(lines) != len(commits):
+        raise fail('git-failed', step='cat-file', rc=r.rc, stderrHead=stderr_head(r.err),
+                   detail=None if r.rc != 0 else 'a cat-file batch answered %d lines for %d' % (len(lines), len(commits)))
+    return [WHERE_MODE_RE.fullmatch(line) is not None for line in lines]
+
+
+def where_touched(repo, commit, pathspec, dl):
+    """The committer time (Unix seconds) of the newest commit at or below `commit` that touched `pathspec`, from one
+    `log -1` under literal pathspecs, or None when the read could not be made or answered nothing usable."""
+    r = docs_git(repo.path, [WHERE_LITERAL] + list(LOG_CFLAGS) + list(WHERE_LOG_HEAD)
+                 + ['--end-of-options', commit, '--', pathspec],
+                 call_s=CALL_S['where'], dl=dl, ceiling=ceiling_of(repo.path), soft=True)
+    text = r.out.decode('ascii', 'replace').strip()
+    if r.timed_out or r.overflow or r.rc != 0 or not text.isdigit():
+        return None
+    return int(text)
+
+
+def verb_where(ctx, a):
+    """docs-where: DocsWhereOk's body. Discovery first, as every verb; then spec 2.1's steps 1 to 7. `refs` counts the
+    commit-peeling refs the bare grammar admits (so `checked < refs` is exactly the ref bound), and `unaddressable` the
+    ones it drops, beside it. A last-touch read that fails without running out is a null `touched` and `bounded`, as one
+    that runs out is: the carrier is still listed, only its order is the tip's. `counts.unmeasured` counts the two-sided
+    names whose relation could not be told (a shallow repository, a bound that ran out), and the answer is `bounded`. In a
+    shallow repository the local side is listed, as the ref view serves it there; in any other, the name is listed only
+    when both sides carry the path, since the ref view compares again. `shallow` says which of those reasons stood."""
+    dl = Deadline(HELPER_DEADLINE_S[ctx.verb])
+    repo = discover(ctx, a.project, dl)
+    spec_path = SECTIONS[a.section] + '/' + a.path
+    found, unaddressable = where_refs(repo, dl)
+    checked = found[:DOCS_WHERE_MAX_REFS]
+    bounded = len(checked) < len(found)
+    try:
+        d = resolve_default(repo, dl)
+    except Fail as f:
+        if f.word != 'no-default-branch':
+            raise
+        d = None
+    answers = where_carries(repo, ([d['commit']] if d is not None else []) + [t[3] for t in checked], spec_path, dl)
+    default_carries = bool(d is not None and answers[0])
+    if d is not None:
+        answers = answers[1:]
+    carries = dict(((t[2]), ans) for t, ans in zip(checked, answers))
+    found_ref = dict((t[2], (t[3], t[4])) for t in found)
+    counts = {'refs': len(found), 'checked': len(checked), 'unaddressable': unaddressable, 'sides': 0, 'touched': 0,
+              'unmeasured': 0}
+    default = None if d is None else {'served': d['served'], 'commit': d['commit'], 'carries': default_carries}
+    body = {'project': a.project, 'section': a.section, 'path': a.path, 'default': default,
+            'carriers': None, 'skipped': None, 'counts': counts, 'bounded': bounded, 'shallow': repo.shallow}
+    if default_carries:
+        body['skipped'] = 'default-carries'
+        return body
+    # One candidate per bare name; the two sides of a name are one, in tip order by the newer side.
+    by_name = collections.OrderedDict()
+    cand = set(t[0] for t in checked)
+    for bare, side, name, commit, tip in found:
+        if bare in cand:
+            by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    if bounded:
+        # Cut refs: ONE more batch reads the other sides of a candidate and its origin/<rest> arm targets.
+        want = collections.OrderedDict((t[2], t[3]) for t in found if t[0] in cand and t[2] not in carries)
+        for b, ss in by_name.items():
+            tg = REF_ORIGIN + b[len('origin/'):]
+            if b.startswith('origin/') and 'local' not in ss and tg in found_ref and tg not in carries:
+                want[tg] = found_ref[tg][0]
+        carries.update(zip(want, where_carries(repo, list(want.values()), spec_path, dl)))
+    held = []
+    cands = list(by_name.items())
+    for i, (bare, sides) in enumerate(cands):
+        if len(held) >= DOCS_WHERE_MAX_LISTED:
+            # A candidate left unexamined matters only when one of its sides carries the path.
+            if any(carries[s[0]] for _b, ss in cands[i:] for s in ss.values()):
+                bounded = True
+            break
+        target = REF_ORIGIN + bare[len('origin/'):] if bare.startswith('origin/') and 'local' not in sides else None
+        if target is not None and target in found_ref:
+            # resolve_bare's origin/ arm: with no local branch of the name, `origin/<rest>` serves
+            # refs/remotes/origin/<rest> when that peels to a commit, never refs/remotes/origin/origin/<rest>.
+            served = (target, found_ref[target][0], found_ref[target][1])
+        elif len(sides) == 1:
+            served = list(sides.values())[0]
+        else:
+            lside, oside = sides['local'], sides['origin']
+            if lside[1] == oside[1]:
+                served = lside
+            elif not (carries[lside[0]] or carries[oside[0]]):
+                continue   # no side carries it, so no check can change the answer
+            else:
+                if counts['sides'] >= DOCS_WHERE_MAX_SIDES:
+                    bounded = True
+                    continue   # only a name that needs a check is skipped; later names that need none are still read
+                counts['sides'] += 1
+                # resolve_bare's rule, read as it reads it: behind serves the origin side, anything else the local one.
+                rel = relation_of(repo, lside[1], oside[1], dl)
+                if rel == 'unmeasured':
+                    # The answer says it was not sure of this name. In a shallow repository the ref view cannot tell
+                    # either, so it serves the local side. Otherwise it compares again under its own deadline and may
+                    # serve origin's side, so the name is listed only when both sides carry: either side then opens.
+                    counts['unmeasured'] += 1
+                    bounded = True
+                    if not repo.shallow and not (carries[lside[0]] and carries[oside[0]]):
+                        continue
+                served = oside if rel == 'behind' else lside
+        if carries[served[0]]:
+            held.append({'name': bare, 'served': served[0], 'commit': served[1], 'tip': served[2], 'touched': None})
+    held.sort(key=lambda r: (-r['tip'], r['name']))
+    for row in held[:DOCS_WHERE_MAX_TOUCH]:
+        if dl.left() <= 0:
+            break
+        counts['touched'] += 1
+        row['touched'] = where_touched(repo, row['commit'], spec_path, dl)
+    if any(row['touched'] is None for row in held):
+        bounded = True
+    held.sort(key=lambda r: (r['touched'] is None, -(r['touched'] or 0), -r['tip'], r['name']))
+    body['carriers'] = held
+    body['bounded'] = bounded
+    return body
 
 # ===== docs: fetch =====
 # docs-fetch (spec 2026-10-01 section 2 (g) steps 1-9): ONE branch from origin
@@ -51125,7 +51630,7 @@ def verb_folder(ctx, a):
 # snapshots, so a prepare in flight during one commits afterwards; the identity is what stops that snapshot serving a frame
 # once the label names another directory.
 FolderReadArgs = namedtuple('FolderReadArgs', ['op', 'label', 'section', 'path', 'fp', 'max_bytes', 'pin', 'snapshot',
-                                               'offset', 'length', 'cfg_dirs'])
+                                               'offset', 'length', 'cfg_dirs', 'v3'], defaults=(False,))
 # What a leaf is walked from: a directory descriptor and the device a leaf must be on (walk_leaf's `trusted` reads these two).
 FolderRoot = namedtuple('FolderRoot', ['fd', 'dev', 'protected'], defaults=((),))
 FOLDER_READ_FLAGS = {'show': ('--section', '--path', '--fingerprint', '--max-bytes'),
@@ -51142,8 +51647,9 @@ def folder_read_args(rest):
     label, op = toks[1], toks[3]
     _refuse(valid_folder_label(label), 'bad-label')
     if op == 'tree':
-        _contract(len(toks) == 4, 'docs-folder-read: tree takes no other token')
-        return FolderReadArgs('tree', label, None, None, None, None, None, None, None, None, cfg_dirs)
+        rest, v3 = _sections_tail(toks[4:])
+        _contract(rest == [], 'docs-folder-read: tree takes no other token than --sections v3')
+        return FolderReadArgs('tree', label, None, None, None, None, None, None, None, None, cfg_dirs, v3)
     _contract(op in FOLDER_READ_FLAGS, 'docs-folder-read: the op is one of tree, show, prepare, range')
     vals = _values(toks[4:], FOLDER_READ_FLAGS[op])
     section = vals[0]
@@ -51417,12 +51923,12 @@ def folder_walk(w, slug, dfd, prefix):
 
 
 def folder_tree(a, dl, root, st):
-    """--op tree -> {label, entries, unlisted}: the six sections walked below the held descriptor `root.fd`, entries in
-    docs-tree's order (the section's place, then the path's bytes). `unlisted` is {count, byReason} in listing's reason
-    order. The protected set is the one admission measured (`root.protected`). No path of the folder is in it."""
+    """--op tree -> {label, entries, unlisted}: the listed sections (`listed_sections`) walked below the held descriptor
+    `root.fd`, entries in docs-tree's order (the section's place, then the path's bytes). `unlisted` is {count, byReason} in
+    listing's reason order. The protected set is the one admission measured (`root.protected`). No path of the folder is in it."""
     w = FolderWalk(st.st_dev, root.protected, dl)
     w.visited.add(folder_ids(st))
-    for slug in SECTIONS:
+    for slug in listed_sections(a.v3):
         sfd = folder_section_open(w, root.fd, slug)
         if sfd is None:
             continue
@@ -51529,7 +52035,7 @@ def guard_folder_read(obj, line):
 # ===== docs: entry =====
 # The verbs, by the name ccd's front passes first. A unit swaps one entry to
 # make run() reach a stand-in body.
-VERBS = {'docs-index': verb_index, 'docs-tree': verb_tree, 'docs-show': verb_show, 'docs-fetch': verb_fetch, 'docs-log': verb_log, 'docs-show-range': verb_show_range, 'docs-folder': verb_folder,
+VERBS = {'docs-index': verb_index, 'docs-tree': verb_tree, 'docs-show': verb_show, 'docs-fetch': verb_fetch, 'docs-log': verb_log, 'docs-where': verb_where, 'docs-show-range': verb_show_range, 'docs-folder': verb_folder,
          'docs-folder-read': verb_folder_read}
 
 # The verbs whose ok answer is a listing, bounded by guard_listing.
@@ -51756,7 +52262,8 @@ cmd_ws_title() {   # ccd ws-title --session <id> (--title <text> | --clear) — 
 # The fleet disk-retention verbs live in ccd/lib/disk-retention.sh, the train proof in ccd/lib/train-proof.sh, the delegation lease in
 # ccd/lib/delegation-lease.sh, the session's pool set (the Overlord's W1) in ccd/lib/pool-set.sh and the Overlord's ccd arms (its W1,
 # `ccd keep-awake` first) in ccd/lib/long-lived.sh, the door process's registry directory and program check (its W1) in
-# ccd/lib/door.sh and the model-class Anthropic arm's aliases reader (its A3) in ccd/lib/model-aliases.sh, all
+# ccd/lib/door.sh, the model-class Anthropic arm's aliases reader (its A3) in ccd/lib/model-aliases.sh and the private Node's
+# pin, fetch and resolver in ccd/lib/private-node.sh, all
 # installed beside this body and loaded HERE, once every function and variable they call exists; each pin below works as
 # this paragraph tells for the first. The first pin below names disk-retention.sh's SHA-256, and like the stamp on line 2 it is written AT
 # INSTALL TIME (D-6913, the ruling that gave the pin #1525's treatment): the committed line is the fixed placeholder
@@ -51791,6 +52298,8 @@ __CCD_LIB_LONGLIVED_SHA256=stamp-at-install
 __CCD_LIB_DOOR_SHA256=stamp-at-install
 # shellcheck disable=SC2100  # an install-time placeholder ccd-entry-install.py matches as this whole line, not arithmetic (D-8198)
 __CCD_LIB_ALIASES_SHA256=stamp-at-install
+# shellcheck disable=SC2100  # an install-time placeholder ccd-entry-install.py matches as this whole line, not arithmetic (D-8198)
+__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install
 # THE DOOR PROGRAM'S PIN: the SHA-256 of the door process program (`ccd/door-process.mjs`, installed by a later PR at
 # `~/.local/libexec/ccrc/door-process.mjs`), read only by `_door_prog_ok` in ccd/lib/door.sh; the entry installer renders it with the program.
 # shellcheck disable=SC2100  # an install-time placeholder ccd-entry-install.py matches as this whole line, not arithmetic (D-8198)
@@ -51809,15 +52318,16 @@ __CCD_REDACT_CLI_SHA256=stamp-at-install
 __CCD_LAYOUT=
 __CCD_HASH_CMD=()
 # @ccd-lib:aliases — the model-class Anthropic arm's aliases reader (its A3, spec 2026-10-13 §2.5) lives in ccd/lib/model-aliases.sh
-_ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof.sh's, ccd/lib/delegation-lease.sh's, ccd/lib/pool-set.sh's, ccd/lib/long-lived.sh's, ccd/lib/door.sh's and ccd/lib/model-aliases.sh's functions defined; else the refusal line on stderr and rc 1, nothing evaluated
+_ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof.sh's, ccd/lib/delegation-lease.sh's, ccd/lib/pool-set.sh's, ccd/lib/long-lived.sh's, ccd/lib/door.sh's, ccd/lib/model-aliases.sh's and ccd/lib/private-node.sh's functions defined; else the refusal line on stderr and rc 1, nothing evaluated
   local self="${BASH_SOURCE[0]}" dir=. f src sum __ccd_i
   [[ "$self" == */* ]] && dir="${self%/*}"
   # THE LIBRARIES, in load order, each beside its pin (D-7463): every file is read, and every digest checked, before ANY
   # file is evaluated, so one library that is not what was shipped refuses the start with none of the others run.
-  local -a __ccd_lib_files=("$dir/lib/disk-retention.sh" "$dir/lib/train-proof.sh" "$dir/lib/delegation-lease.sh" "$dir/lib/pool-set.sh" "$dir/lib/long-lived.sh" "$dir/lib/door.sh" "$dir/lib/model-aliases.sh") __ccd_lib_pins=("$__CCD_LIB_SHA256" "$__CCD_LIB_TRAIN_SHA256" "$__CCD_LIB_LEASE_SHA256" "$__CCD_LIB_POOLSET_SHA256" "$__CCD_LIB_LONGLIVED_SHA256" "$__CCD_LIB_DOOR_SHA256" "$__CCD_LIB_ALIASES_SHA256") __ccd_lib_srcs=()
+  local -a __ccd_lib_files=("$dir/lib/disk-retention.sh" "$dir/lib/train-proof.sh" "$dir/lib/delegation-lease.sh" "$dir/lib/pool-set.sh" "$dir/lib/long-lived.sh" "$dir/lib/door.sh" "$dir/lib/model-aliases.sh" "$dir/lib/private-node.sh") __ccd_lib_pins=("$__CCD_LIB_SHA256" "$__CCD_LIB_TRAIN_SHA256" "$__CCD_LIB_LEASE_SHA256" "$__CCD_LIB_POOLSET_SHA256" "$__CCD_LIB_LONGLIVED_SHA256" "$__CCD_LIB_DOOR_SHA256" "$__CCD_LIB_ALIASES_SHA256" "$__CCD_LIB_PRIVATENODE_SHA256") __ccd_lib_srcs=()
   for f in "${__ccd_lib_files[@]}"; do
     if [[ -L "$f" || ! -f "$f" || ! -r "$f" ]]; then
-      printf 'ccd: refused (lib-missing): %s is not a readable regular file — ccd and its library install together (re-run: ccrc update); nothing was run\n' "$f" >&2
+      _ccd_names
+      printf 'ccd: refused (lib-missing): %s is not a readable regular file — ccd and its library install together (re-run: %s update); nothing was run\n' "$f" "$CN_CCRC" >&2
       return 1
     fi
     src=$(<"$f") || { printf 'ccd: refused (lib-unreadable): %s could not be read; nothing was run\n' "$f" >&2; return 1; }
@@ -51828,7 +52338,7 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   # or a broken install (line 2 really stamped): the second refuses. Line 2 is read from this file, as bash already read it.
   # Only a body with EVERY pin a placeholder is a source checkout; any one pin left a placeholder beside a rendered one is a
   # broken install too.
-  if [[ "$__CCD_LIB_SHA256" == stamp-at-install && "$__CCD_LIB_TRAIN_SHA256" == stamp-at-install && "$__CCD_LIB_LEASE_SHA256" == stamp-at-install && "$__CCD_LIB_POOLSET_SHA256" == stamp-at-install && "$__CCD_LIB_LONGLIVED_SHA256" == stamp-at-install && "$__CCD_LIB_DOOR_SHA256" == stamp-at-install && "$__CCD_LIB_ALIASES_SHA256" == stamp-at-install ]]; then
+  if [[ "$__CCD_LIB_SHA256" == stamp-at-install && "$__CCD_LIB_TRAIN_SHA256" == stamp-at-install && "$__CCD_LIB_LEASE_SHA256" == stamp-at-install && "$__CCD_LIB_POOLSET_SHA256" == stamp-at-install && "$__CCD_LIB_LONGLIVED_SHA256" == stamp-at-install && "$__CCD_LIB_DOOR_SHA256" == stamp-at-install && "$__CCD_LIB_ALIASES_SHA256" == stamp-at-install && "$__CCD_LIB_PRIVATENODE_SHA256" == stamp-at-install ]]; then
     local l1='' l2=''
     { IFS= read -r l1 && IFS= read -r l2; } < "$self" 2>/dev/null || :
     if [[ "$l2" == '# ccrc:stamp-at-install'* ]]; then
@@ -51839,7 +52349,8 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   fi
   for __ccd_i in "${!__ccd_lib_files[@]}"; do
     [[ "${__ccd_lib_pins[$__ccd_i]}" == stamp-at-install ]] || continue
-    printf 'ccd: refused (lib-digest): this ccd is stamped as installed but its library pin was never rendered, so %s cannot be checked — a broken install (re-run: ccrc update); nothing was run\n' "${__ccd_lib_files[$__ccd_i]}" >&2
+    _ccd_names
+    printf 'ccd: refused (lib-digest): this ccd is stamped as installed but its library pin was never rendered, so %s cannot be checked — a broken install (re-run: %s update); nothing was run\n' "${__ccd_lib_files[$__ccd_i]}" "$CN_CCRC" >&2
     return 1
   done
   # THE HASHING TOOL FAILS CLOSED. The one `_plat_sha256` selects is used when it is on PATH; when it is not (a stripped PATH, as
@@ -51877,7 +52388,8 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
       return 1
     fi
     if [[ "${sum%% *}" != "${__ccd_lib_pins[$__ccd_i]}" ]]; then
-      printf 'ccd: refused (lib-digest): %s is not the library this ccd pins (%s) — a half-published install or an edited file (re-run: ccrc update); nothing was run\n' "$f" "${__ccd_lib_pins[$__ccd_i]}" >&2
+      _ccd_names
+      printf 'ccd: refused (lib-digest): %s is not the library this ccd pins (%s) — a half-published install or an edited file (re-run: %s update); nothing was run\n' "$f" "${__ccd_lib_pins[$__ccd_i]}" "$CN_CCRC" >&2
       return 1
     fi
   done
@@ -51886,6 +52398,10 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   for __ccd_i in "${!__ccd_lib_srcs[@]}"; do eval "${__ccd_lib_srcs[$__ccd_i]}"; done
 }
 _ccd_lib_load || { [[ "${BASH_SOURCE[0]}" == "${0}" ]] && exit 125; return 125; }
+# @ccd-lib:privatenode — the private Node's pin reader, verified fetch, target rule and resolver (effortless install wave 5) live in ccd/lib/private-node.sh
+# The box's Node, resolved once for every Node call in ccd and in ccd/lib/door.sh, which ccd sources: `_pn_resolve`
+# (ccd/lib/private-node.sh) sets and exports CCRC_NODE and CCRC_NODE_PATH_PREFIX.
+_pn_resolve
 
 # Guard so the script can be `source`d by tests without running a command.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
@@ -51915,6 +52431,7 @@ case "${1:-}" in
   ws-attic)   shift; cmd_ws_attic "$@" ;;
   ws-audit)   shift; cmd_ws_audit "$@" ;;
   path-users) shift; cmd_path_users "$@" ;;
+  reg-lock-prune) shift; cmd_reg_lock_prune "$@" ;;
   ws-reap)   shift; cmd_ws_reap "$@" ;;
   ws-reclaim) shift; cmd_ws_reclaim "$@" ;;
   ws-expire) shift; cmd_ws_expire "$@" ;;
@@ -51955,6 +52472,7 @@ case "${1:-}" in
   docs-show)  shift; cmd_docs_show "$@" ;;
   docs-fetch) shift; cmd_docs_fetch "$@" ;;
   docs-log)   shift; cmd_docs_log "$@" ;;
+  docs-where) shift; cmd_docs_where "$@" ;;
   docs-show-range) shift; cmd_docs_show_range "$@" ;;
   docs-folder) shift; cmd_docs_folder "$@" ;;
   docs-folder-read) shift; cmd_docs_folder_read "$@" ;;
@@ -51962,6 +52480,6 @@ case "${1:-}" in
   kit-launches) shift; cmd_kit_launches "$@" ;;
   kit-run) shift; cmd_kit_run "$@" ;;
   version)   shift; cmd_version "$@" ;;
-  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
+  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|reg-lock-prune|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
 esac
 fi

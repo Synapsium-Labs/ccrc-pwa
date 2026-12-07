@@ -134,8 +134,18 @@ The design builds on these facts. Each was read in the code on `main`, unless th
 This section is what the reader sees; the rest of the spec makes each line true.
 
 The action lives in the console, not in the rendered frame, because the frame may open no new channel to the host. Its
-one control is in the reader's **Page details**, as Print is; the head's action row, its tests and its budgets do not
-change.
+one control is in the reader's **Page details**, beside Print. SC4 put it there for the phone's heads (the compact row's
+panel and the one bar's). SC5 (native Docs reader wave 87) gives the desk row a Page details entry of its own: one icon,
+the row's last control at every width, never folded, opening a panel right under the row with Print, Layout, Comment and the
+document's artifacts (the row's links and the truth line are not repeated there). So a reader opened at 600 px or wider (the
+Docs page, a Docs tab and the session drawer) has Comment and Print too. The desk row's tests pin the entry, and the head's
+budgets do not move; at the row's last stage the icon's width comes off a name that is already cut, never below its floor.
+While the composer is open the browser's Back closes it and nothing else: the composer adds one history entry at the
+page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
+what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
+opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
+and the reader can change it); an accepted send clears it. When the composer asks the destination again and that ask fails,
+it offers **Check again**, so Send is never left off with no way on.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.
@@ -427,13 +437,15 @@ through `server/src/refuse.ts#refuseRoute`. Each takes three checks in order:
 | Door | Does |
 |---|---|
 | `GET /api/programmes/:slug/doc-comments?byId&byUuid` | Lists the programme's comments that are not answered or erased: ids, documents, pins, lines, states and times. No words and no label. |
-| `POST /api/doc-comments/:id/read` | Returns the record and its envelope, and stamps `readAt` on the first call. An erased comment returns its record with no words and an envelope that says it was erased. |
-| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. Once the erase has cleared an answered comment, no digest is left to compare, so any answer replays and the first one stands (the send's erased-key rule, §6; SC3, as built). |
+| `POST /api/doc-comments/:id/read` | Returns the record and its envelope, and stamps `readAt` on the first call. An erased comment returns its record with no words and an envelope that says it was erased; an erased comment never answered is not stamped Read. |
+| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. Once the erase has cleared an answered comment, no digest is left to compare, so any answer replays and the first one stands (the send's erased-key rule, §6; SC3, as built); an erased comment never answered refuses any answer `gone`. |
 
 The read is a `POST` because Read must mean the leading coordinator received the words. A comment that does not
 exist, that belongs to another programme, or that belongs to one the caller no longer leads answers
 `comment-not-yours`, with one detail for all three cases; the list door answers the same word for a slug the caller does
-not lead. `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
+not lead. An erased comment that was never answered (reachable when a programme ended, the retention passed, the erase ran
+and the programme was reopened) is read with no Read stamp, and an answer to it is refused with the existing word `gone`
+after the ownership check, writing and raising nothing (wave 92, D-9284). `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
 these doors. The operator still sees them, until the erase (§9); a Queued comment of an ended programme says "sent to A;
 the programme has ended", so the reader learns it without tapping Notify.
 
@@ -444,7 +456,7 @@ these files): no route file and no lane holds the handle.
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
 programme, the project, the commit, the repository path, the lines and the sign-in hash. The repository path (`path:`) is
 the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`. It is
-printed only for a path of Unicode letters and digits, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
+printed only for a path of Unicode letters and numbers, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
 the reference page's command is safe as written; a section the document grammar refuses, or any other path, never reaches
 the head, and its line says `(not a document path)`. The page then says to run no command built from the envelope (SC3
 review, as built). Below
@@ -476,7 +488,7 @@ into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
 - the reader's **Notify the coordinator now**. The reader sees "sent to A, now led by B" on a Queued comment.
   `POST /api/doc-comments/:id/renotify` queues one record-only notice to the current coordinator and replaces `sentTo`,
   `sentToUuid`, `mailId` and `notifiedAt`. It replays with no mail when the current session and uuid already equal
-  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read, and `not-found` for an unknown id. Its
+  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read or erased, and `not-found` for an unknown id. Its
   recipient words are the destination read's, decided over the comment's own programme; a binding that moves during its
   registry reading answers the send's `owner-changed` (SC3, as built).
 
@@ -486,10 +498,6 @@ holds it), so every programme a coordinator can lead can be listed (SC3 review, 
 **Residuals** (SC3 review; plan D-9234), with no behaviour change:
 - Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator has
   not seen. A second read returns the same words; Notify then answers `not-queued`.
-- An erased comment that was never answered is stamped Read by a read and takes an answer, with the operator's notice,
-  though its words are gone. It is reachable when a programme ended, the retention passed and the erase ran, and the
-  programme was then reopened. This section defines the erased case for an answered comment only; it is carried as a
-  follow-up.
 - The answer's notice is raised after the answer's transaction commits, so it is at most once: a crash between the two
   stores the answer and pushes nothing, and the replay raises none.
 - After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`). The
@@ -615,7 +623,8 @@ Each word joins `DOC_COMMENT_REFUSALS` in `shared/refusal.ts` (as `ARTIFACT_MINT
 first sends it. None enters `GENERIC_REFUSALS`, and `no-owner`, which already exists with another meaning, is not
 reused. Existing words keep their status: `no-coordinator`, `programme-ended`, `programme-unknown` and
 `programme-provisional` (409), `key-conflict` (409), `too-large` (413), `too-many` (429), `auth-off` (501),
-`unauthenticated` (401), `bad-request` (400), `not-found` (404) and `unavailable` (503).
+`unauthenticated` (401), `bad-request` (400), `not-found` (404), `gone` (404, the answer to an erased comment never
+answered, wave 92) and `unavailable` (503).
 
 | New word | Status | Wave |
 |---|---|---|

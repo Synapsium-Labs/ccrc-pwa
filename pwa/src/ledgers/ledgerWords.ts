@@ -326,6 +326,10 @@ export interface ProgrammeGroup {
   readonly waiting: number;
 }
 
+/** Whether an item blocks: open, and needed by "blocking". The one writer of that rule: the groups below order by it, and the
+ *  programme header's Waiting counter takes its danger tone from it (review 4952 C5). */
+export const isBlockingItem = (i: ItemView): boolean => i.state === 'open' && i.neededBy === 'blocking';
+
 /** The list grouped by programme: programmes with a blocking item first, then by slug, "Not in a programme" last. Within a
  *  group the open blocking items come first, then the sessions stopped on a usage limit (D-8123: a stopped session is the most
  *  urgent thing a session can ask), then the session questions, then the review caps that wait (`caps`: the runs `capWaiting`
@@ -342,15 +346,14 @@ export function groupByProgramme(
     const asks = questions.filter((q) => q.program === program).sort((a, b) => a.at - b.at || a.sessionId.localeCompare(b.sessionId));
     const stopped = limits.filter((l) => l.program === program);
     const capRuns = caps.filter((r) => r.program === program).sort((a, b) => a.id - b.id);
-    const isBlocking = (i: ItemView): boolean => i.state === 'open' && i.neededBy === 'blocking';
     const rows: Row[] = [
-      ...mine.filter(isBlocking).map((item): Row => ({ kind: 'item', item })),
+      ...mine.filter(isBlockingItem).map((item): Row => ({ kind: 'item', item })),
       ...stopped.map((limit): Row => ({ kind: 'limit', limit })),
       ...asks.map((question): Row => ({ kind: 'question', question })),
       ...capRuns.map((run): Row => ({ kind: 'cap', run })),
-      ...mine.filter((i) => !isBlocking(i)).map((item): Row => ({ kind: 'item', item })),
+      ...mine.filter((i) => !isBlockingItem(i)).map((item): Row => ({ kind: 'item', item })),
     ];
-    groups.push({ program, rows, blocking: mine.some(isBlocking), waiting: waitingTotal(mine, asks, stopped) + capRuns.length });
+    groups.push({ program, rows, blocking: mine.some(isBlockingItem), waiting: waitingTotal(mine, asks, stopped) + capRuns.length });
   }
   const key = (g: ProgrammeGroup): string => g.program ?? '￿';
   return groups.sort((a, b) => Number(b.blocking) - Number(a.blocking) || key(a).localeCompare(key(b)));

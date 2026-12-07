@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, seedAccountsSh, rosterWithFacts, type CcdHarness, toolAdjToken as adj, sessionTmpToken, sessionPanePath } from './ccdWsHelpers.js';
+import { makeCcdHarness, seedAccountsSh, rosterWithFacts, type CcdHarness, toolAdjToken as adj, sessionTmpToken, sessionPanePath, touchAtSh } from './ccdWsHelpers.js';
 import { paneFragment } from './worktreeIdentityFixture.js';   // path-identity W3 (R8): the pane's entry-identity writer, read from ccd's composer
 import { eventsOf, decOf } from './lifecycleHelpers.js';
 
@@ -327,7 +327,7 @@ describe('the settle holds a fresh stamp for a long-lived profile, and restores 
   });
   it('profile coordinator: a stamp older than the hold-down is restored at the settle, as today', () => {
     seed('myid'); h.sh('_reg_set myid class fable; _reg_set myid degraded opus; _reg_set myid profile coordinator');
-    h.sh(`touch -d @${now() - 3601} "$REG/myid.degraded"`);
+    h.sh(touchAtSh(now() - 3601, '"$REG/myid.degraded"'));
     sweep({ claude: 0.1 });
     restored('myid');
   });

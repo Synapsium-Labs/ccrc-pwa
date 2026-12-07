@@ -875,7 +875,7 @@ export function runInstall(home: string, args: string[] = ['install'],
   assertSpineFrontContained(env, home, { expectAbsent });
   assertNoRealTool(env, home);
   const ccrc = opts.from ?? ccrcIn(treeRoot(home));
-  if (args[0] === 'install') installerRuns++;
+  countInstallerRun(args);
   const r = opts.umask === undefined
     ? spawnSync(BASH, [ccrc, ...args], { env, encoding: 'utf8' })
     : spawnSync(BASH, ['-c', `umask ${opts.umask}; exec ${BASH} "$0" "$@"`,
@@ -924,15 +924,29 @@ export const installBudgetMs = (runs: number): number =>
   Math.max(platformDeadline(INSTALL_CASE_BASE_MS + runs * INSTALL_RUN_MS), SUITE_CASE_MS);
 /** Every `ccrc install` `runInstall` has spawned in this process; `itInstalls` reads it before and after a case. */
 let installerRuns = 0;
+/** The one writer of that count: a runner calls it with the argv it is about to spawn, and only the `install` verb counts
+ *  (a `version`, `doctor` or `update` run is a fraction of one). `runInstall` above calls it, and so does the copied
+ *  runner of `ccrc-install-graphify.test.ts`, which keeps its own environment (that file's header says why) but takes
+ *  its bound from `itInstalls` like the rest of the family: its two-install cases measured 19 to 20 s against the 20 s
+ *  default on the test box, where one install in that fixture is about 9.8 s (overlord wave 335). */
+export const countInstallerRun = (args: readonly string[]): void => {
+  if (args[0] === 'install') installerRuns++;
+};
+/** The two landing cases' bound (review 5250 F3, coordinator call 3904), passed to `itInstalls` as `atLeastMs`: at least
+ *  1.7 times their hosted figure. No hosted run measured them; their slowest fleet-box median is 21.3 s and hosted runners
+ *  take about 1.6 times as long, so 1.7 × 1.6 × 21.3 s ≈ 58 s, rounded up. The pin in `ccrc-install-tree.test.ts` holds
+ *  it there. */
+export const LANDING_TWO_INSTALL_MS = 60_000;
 /** `it` for a case that runs `ccrc install` exactly `runs` times: the bound is `installBudgetMs(runs)`, and the case
  *  ends by measuring the count, so a budget never goes stale silently. The body is synchronous, as these cases are.
- *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. */
-export const itInstalls = (runs: number, runner: (title: string, body: () => void, timeout?: number) => void = it) => (title: string, body: () => void): void => {
+ *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. `atLeastMs` (unscaled) raises one case's bound when its
+ *  own measured figure needs more than the count's formula gives; it never lowers it. */
+export const itInstalls = (runs: number, runner: (title: string, body: () => void, timeout?: number) => void = it, atLeastMs = 0) => (title: string, body: () => void): void => {
   runner(title, () => {
     const before = installerRuns;
     body();
     expect(installerRuns - before, 'the `ccrc install` runs the bound of this case is written from').toBe(runs);
-  }, installBudgetMs(runs));
+  }, Math.max(installBudgetMs(runs), platformDeadline(atLeastMs)));
 };
 
 /** The tool `_plat_sha256` runs on this platform (the platform layer's two arms). */
@@ -1309,7 +1323,10 @@ export function runInstallTty(home: string, args: string[], entries: string[]): 
       clearTimeout(timer);
       resolve({ code, stdout: out, stderr: '' });
     };
-    const timer = setTimeout(() => { p.kill(); finish(-1); }, scaled(19_000));
+    // A Darwin deadline (D-8398), measured: a whole fleet install on this pty ran past the 19 s guard on the Mac (cut at
+    // 19.2 s and 19.7 s, macos.yml run 47628446721, both runs still in doctor's checks; one install alone took 18 to 22 s
+    // there), so the guard fired and the case read the -1 below as the run's exit. Slow there, never a hang.
+    const timer = setTimeout(() => { p.kill(); finish(-1); }, platformDeadline(19_000));
     p.onData((d) => {
       out += d;
       // One entry per prompt SEEN, so a run that refuses before the second
@@ -1536,7 +1553,12 @@ export const lanesFn = (lanes: string[], rc = 0): string => (rc === 0
   ? `_codex_lanes() { ${lanes.length === 0 ? ':' : `printf '%s\\n' ${lanes.join(' ')}`}; }`
   : `_codex_lanes() { echo "ccrc codex: roster-invalid: fixture: the roster could not be read" >&2; return ${rc}; }`);
 
-export const DEGRADED_OUT = 'printf \'%s\\n\' ${INST_DEGRADED[@]+"${INST_DEGRADED[@]}"} > "$HOME/degraded"';
+/** The command names `cmd_install` asks once (`_ccrc_ask_names`) before any step prints, set to the old ones: a step cut
+ *  out of `ccd/ccrc` on its own under `set -u` reads them in its messages (rebrand phase 3 C2.4 PR B), as
+ *  `ccrc-codex-launcher`'s harness sets them for `_codex_deps`. */
+export const OLD_NAMES = 'NAME_CCRC=ccrc NAME_CCD=ccd';
+
+export const DEGRADED_OUT ='printf \'%s\\n\' ${INST_DEGRADED[@]+"${INST_DEGRADED[@]}"} > "$HOME/degraded"';
 
 export const LOCK_AFTER_OUT = 'printf \'%s\\n\' "${CX_LOCK_FD:-}" "${CX_LOCK_ID:-}" > "$HOME/lock-after"';
 
@@ -1612,6 +1634,7 @@ export function runRuntimeStep(c: {
   }
   return runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     `INST_ROLE=${c.role ?? 'both'}`,
     'INST_DEGRADED=()',
     lanesFn(c.lanes ?? ['codex-a'], c.lanesRc ?? 0),
@@ -1682,6 +1705,7 @@ export function runTiersStep(c: {
   const stopWords = Object.fromEntries((c.stopForeign ?? []).map((k) => [k, 'foreign']));
   return runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     `INST_ROLE=${c.role ?? 'both'}`,
     'INST_DEGRADED=()',
     // Review round 1, spec-2/mut-3: `0` silently means 90s by
@@ -1767,6 +1791,7 @@ export function runUsageStep(c: {
   mkdirSync(noShape);
   const r = runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     'PROG=ccrc',
     `INST_ROLE=${c.role ?? 'both'}`,
     `CCD_OS=${c.os ?? 'linux'}`,
@@ -1930,6 +1955,9 @@ export const FLEET_BOX_CLASSES: Readonly<Record<string, string>> = {
   // The Overlord W1 pool set B1 (plan Task 8): PASS at every stage, re-measured from both box-token cases' own failing
   // diff: a fresh box's registry holds no `<id>.poolset`, so no fact stands that needs a capability.
   "cap-floor": "PASS",
+  // #4395: PASS at every stage, re-measured from both box-token cases' own failing diff: the first install arms every
+  // cleanup lane, and the second install (the provisioned box's) creates and removes none.
+  "cleanup-lanes": "PASS",
   "cert": "SKIP",
   "codex": "SKIP",
   "config": "PASS",
@@ -1998,6 +2026,7 @@ export const FLEET_BOX_CLASSES: Readonly<Record<string, string>> = {
   // D-8388: SKIP at every stage: the fixture tree (TREE_FILES) ships no deploy/verify-provenance.mjs, so nothing in it
   // reads a Sigstore trusted root. A real tree places deploy/ whole and answers PASS or a WARN by the root's age.
   "sigstore-root": "SKIP",
+  "sizing": "PASS",   // effortless install wave 2: PASS at every stage, sized (the first install writes sized.env) or, where the derive cannot run, the R3 PASS
   "skills": "PASS",
   "snapshot-posture": "SKIP",
   // D-7298: PASS at every stage, re-measured from both box-token cases' own failing diff (the install

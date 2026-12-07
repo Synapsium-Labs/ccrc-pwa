@@ -1222,7 +1222,9 @@ describe('8. the closed scope census', () => {
       ['disposition', /disposition/i, ['pwa/src/fleet/delegationWords.ts']],
       // Delegation wave 5 PR10, fix round 1 (F5, D-8097): the door word `carrier-behind`, a key of the words module's refusal
       // table; no string the module makes public says it.
-      ['carrier', /\bcarrier\w*/i, ['pwa/src/fleet/AccountPoolSheet.tsx', 'pwa/src/fleet/delegationWords.ts']],
+      // Docs reader wave 88 (D-9269's verb): `branchFallback.ts` reads the docs-where answer's `carriers` field, the branches that
+      // carry a document's path. It is no part of the delegation broker; the screen names none of it.
+      ['carrier', /\bcarrier\w*/i, ['pwa/src/fleet/AccountPoolSheet.tsx', 'pwa/src/fleet/delegationWords.ts', 'pwa/src/docs/branchFallback.ts']],
       // `heldByRowsWords.ts` joined it with cleanup un-wedge R2 (D-8000): its one reader reads R2's `coord.cleanupHeldBy` wire
       // field, the cleanup lanes' held-by answer. It is no part of the delegation broker.
       ['cleanup', /\bcleanup[A-Z]\w*/, ['pwa/src/fleet/SessionMeta.tsx', 'pwa/src/fleet/heldByRowsWords.ts']],
@@ -1789,12 +1791,13 @@ describe('8. the closed scope census', () => {
   it('doctor is read-only: the `delegation-hooks` check runs only readers, and its fixer runs ONLY the shipped installer and the readers it names', () => {
     const checks = read('ccd/ccrc-doctor-checks');
     // THE CHECK: every command it runs, from a closed list of readers and verdict printers. Nothing here writes, execs a file or asks
-    // the service manager to change anything: `systemctl` is only ever `--user is-active`, and `command` only ever `-v node|jq`.
+    // the service manager to change anything: `systemctl` is only ever `--user is-active`, and `command` only ever `-v` of the
+    // resolved Node (`"$CCRC_NODE"`, effortless install wave 5) or jq.
     const READERS: CommandRules = {
       local: true, '[': true, read: true, return: true, continue: true, break: true, ':': true, echo: true,
       _box_env_value: true, _skills_roster_rows: true, _dh_events: true, _dr_join: true, _dr_skip: true, _dr_fail: true, _dr_warn: true, _dr_pass: true,
       _svc_is_active: true, _svc_status_hint: true,
-      command: (a) => a.length === 2 && a[0] === '-v' && (a[1] === 'node' || a[1] === 'jq'),
+      command: (a) => a.length === 2 && a[0] === '-v' && (a[1] === '"$CCRC_NODE"' || a[1] === 'jq'),
       jq: (a) => a[0] === '-rs' && !a.some((x) => /^(-i|--in-place)$/.test(x)),
       systemctl: (a) => a[0] === '--user' && a[1] === 'is-active',
     };
@@ -1804,7 +1807,7 @@ describe('8. the closed scope census', () => {
     expect(commandsOutside(shellBody(checks, '_dh_events'), { local: true, '[': true, read: true, return: true, printf: true }), '_dh_events').toEqual([]);
     expect(commandsOutside(shellBody(checks, '_dr_join'), { local: true, '[': true, printf: true }), '_dr_join').toEqual([]);
     expect(commandsOutside(shellBody(checks, '_skills_roster_rows'), {
-      node: (a) => a[0] === '-e' && !/writeFile|appendFile|rename|unlink|mkdir|rmSync|child_process|spawn|exec|process\.chdir/.test(a.join(' ')),
+      '"$CCRC_NODE"': (a) => a[0] === '-e' && !/writeFile|appendFile|rename|unlink|mkdir|rmSync|child_process|spawn|exec|process\.chdir/.test(a.join(' ')),
     }), '_skills_roster_rows').toEqual([]);
     expect(checks.match(/^_dr_(?:line|pass|warn|fail|skip)\(\) \{.*$/gm), 'the verdict printers, whole').toEqual([
       "_dr_line() { printf '%s %s: %s\\n' \"$1\" \"$2\" \"${3//$'\\n'/ }\"; }",

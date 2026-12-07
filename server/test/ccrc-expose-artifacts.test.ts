@@ -680,9 +680,29 @@ describe('ccrc expose artifacts: the arm', () => {
       const home = box('ccrc-art-hint-');
       mkdirSync(join(home, '.ccrc'), { recursive: true });
       // Wave 204 (review 3971 A4): the hint is said only where `ccrc auth off` would act, so the console's unit stands.
-      plantConsoleUnit(home);
+      // The run is forced to Linux (`runPiped`'s default), so the unit planted is systemd's on any host (overlord wave 330).
+      plantConsoleUnit(home, 'linux');
       writeFileSync(join(home, '.ccrc', 'ccrc.env'), authLines + extra);
       const r = runPiped(home, ['expose', 'byo']);
+      expect(r.code, r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/refusing to write .*already sets CCRC_ORIGIN CCRC_RP_ID CCRC_AUTH/);
+      expect(r.stderr.includes(hint), r.stderr).toBe(said);
+      expect(ccrcDirEntries(home)).toEqual(['ccrc.env']);
+    }
+  });
+
+  it('expose: the ccrc auth off hint is not said beside an artifact key, on Darwin too, where the console\'s unit is the launchd job', () => {
+    // The same lines and the same two answers as the case above, the run forced to Darwin: there `ccrc auth off` acts on
+    // the job `ccrc install` writes into ~/Library/LaunchAgents, so that job stands, and the hint follows it (overlord wave 330).
+    const authLines = '# ccrc auth on: sign-in at http://localhost:7788 (\'ccrc auth off\' removes these lines)\n'
+      + 'CCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\nCCRC_COOKIE_INSECURE=on\n';
+    const hint = 'These are the lines ccrc auth on writes: run ccrc auth off first';
+    for (const [extra, said] of [['', true], ['CCRC_ARTIFACT_PORT=7790\n', false]] as const) {
+      const home = box('ccrc-art-hint-mac-');
+      mkdirSync(join(home, '.ccrc'), { recursive: true });
+      plantConsoleUnit(home, 'darwin');
+      writeFileSync(join(home, '.ccrc', 'ccrc.env'), authLines + extra);
+      const r = runPiped(home, ['expose', 'byo'], { rec: 'ok', extra: FORCE_DARWIN });
       expect(r.code, r.stderr).toBe(1);
       expect(r.stderr).toMatch(/refusing to write .*already sets CCRC_ORIGIN CCRC_RP_ID CCRC_AUTH/);
       expect(r.stderr.includes(hint), r.stderr).toBe(said);

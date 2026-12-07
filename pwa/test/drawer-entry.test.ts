@@ -1,6 +1,7 @@
 // The drawer entry's decider (session drawer wave 2, Task 2.3; spec 2026-11-30 section 6.4): what the entry now shown
 // means to the session screen, read from the token alone. The decider is pure, so these cases are table rows.
 import { describe, expect, it } from 'vitest';
+import { COMPOSER_ENTRY_KEY, composerTokenOf, entryToken } from '../src/lib/historyPlaces';
 import { DRAWER_ENTRY_KEY, drawerEntryOnClose, drawerEntryOnLeave, drawerEntryOnPop, drawerTokenOf } from '../src/session/drawerEntry';
 
 describe('DRAWER_ENTRY_KEY', () => {
@@ -41,6 +42,31 @@ describe('drawerTokenOf', () => {
     expect(drawerTokenOf({ docsDrawer: null })).toBeNull();
     expect(drawerTokenOf({ docsDrawer: {} })).toBeNull();
     expect(drawerTokenOf({ docsDrawer: '' })).toBeNull();
+  });
+});
+
+// The generic reader the drawer's token reader delegates to (SC5.3: the composer's entry is read by the same rule).
+describe('entryToken', () => {
+  it('reads the string under any key by the drawer\'s rule', () => {
+    expect(entryToken({ docComment: 'c1' }, 'docComment')).toBe('c1');
+    expect(entryToken({ docsDrawer: 'd1', docComment: 'c1' }, 'docsDrawer')).toBe('d1');
+    expect(entryToken({ docsDrawer: 'd1' }, 'docComment')).toBeNull();
+  });
+
+  it('answers null for a non-object, an array, a non-string and an empty string', () => {
+    expect(entryToken(null, 'k')).toBeNull();
+    expect(entryToken(undefined, 'k')).toBeNull();
+    expect(entryToken('k', 'k')).toBeNull();
+    expect(entryToken(Object.assign(['x'], { k: 'x' }), 'k')).toBeNull();
+    expect(entryToken({ k: 5 }, 'k')).toBeNull();
+    expect(entryToken({ k: '' }, 'k')).toBeNull();
+  });
+
+  it('is what drawerTokenOf and composerTokenOf read through', () => {
+    const state = { docsDrawer: 'd1', docComment: 'c1' };
+    expect(drawerTokenOf(state)).toBe(entryToken(state, DRAWER_ENTRY_KEY));
+    expect(composerTokenOf(state)).toBe(entryToken(state, COMPOSER_ENTRY_KEY));
+    expect(composerTokenOf(state)).toBe('c1');
   });
 });
 

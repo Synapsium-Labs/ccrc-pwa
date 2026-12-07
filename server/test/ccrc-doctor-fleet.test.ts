@@ -991,7 +991,9 @@ describe('ccrc doctor: the output contract', () => {
     ] as const) {
       let verdicts = 0; let skips = 0;
       for (const l of runDoctor(h).stdout.split('\n')) {
-        if (!l || l.startsWith('  remedy: ') || l.startsWith('summary: ')) continue;
+        // A `  value:` or `  would change:` line is a note of the check above it (`_dr_note`, the `sizing` check), a
+        // continuation like its remedy, never a check of its own; the tally below does not count it.
+        if (!l || l.startsWith('  remedy: ') || l.startsWith('  value: ') || l.startsWith('  would change: ') || l.startsWith('summary: ')) continue;
         expect(l).toMatch(shape);
         if (l.startsWith('SKIP ')) skips++; else verdicts++;
       }
@@ -1000,6 +1002,21 @@ describe('ccrc doctor: the output contract', () => {
       expect(skips).toBe(wantSkips);
       expect(verdicts).toBe(tableNames().length - wantSkips);
     }
+  });
+
+  it('a `value:` or `would change:` line is a note of the check above it, never a check of its own (sizing)', () => {
+    const lines = runDoctor(healthy('ccrc-doctor-notes-')).stdout.split('\n');
+    const notes = lines.map((l, i) => [l, i] as const).filter(([l]) => /^ {2}(value|would change): /.test(l));
+    expect(notes.length, 'the healthy box must print sizing notes').toBeGreaterThan(0);
+    for (const [line, i] of notes) {
+      // Walk up through the other notes (and a remedy) to the verdict line that owns it: it is the sizing check's.
+      let j = i - 1;
+      while (j >= 0 && lines[j]!.startsWith('  ')) j--;
+      expect(lines[j], `the owner of: ${line}`).toMatch(/^(PASS|WARN) sizing: /);
+    }
+    // And it adds no verdict: the tally counts the line that begins `<VERDICT> <name>: ` and nothing indented.
+    const summary = /^summary: (\d+) checks \((\d+) skipped\), (\d+) verdicts/.exec(lines.find((l) => l.startsWith('summary: ')) ?? '')!;
+    expect(Number(summary[3])).toBe(lines.filter((l) => /^(PASS|WARN|FAIL) /.test(l)).length);
   });
 
   it('exits 1 when any check fails and 0 when every check passes or warns', () => {

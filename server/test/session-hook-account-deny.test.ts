@@ -140,6 +140,28 @@ describe('the account arm denies on every session (D-6202)', () => {
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
   });
 
+  it.each(CALLERS)('%s: the terminal finish, `ccrc setup` and `overlord setup`, is refused with and without its flags, quoted, path-qualified and as a `$VAR` program (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of [
+      'ccrc setup', 'overlord setup', 'ccrc setup --claude', 'overlord setup --github --yes', 'ccrc setup --project',
+      'ccrc setup --session', '"$HOME/.local/bin/ccrc" setup', "'overlord' setup --yes", 'cd x && ccrc setup',
+      'C=ccrc; $C setup --claude', 'O=overlord; ${O} setup',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a direct run of the setup script by any path is refused, a read of it is not (effortless install wave 9, D-9454)', (_c, id, extra) => {
+    for (const command of [
+      'bash ccd/ccrc-setup', './ccd/ccrc-setup --claude', 'bash ./ccd/ccrc-setup', 'bash /srv/home/ccrc/ccd/ccrc-setup --github',
+      'bash "$T/ccd/ccrc-setup"', 'cd x && FOO=1 ccrc-setup', 'exec bash ccrc-setup x',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).not.toBeNull();
+    for (const command of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'git diff -- ccd/ccrc-setup'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a setup word that is not the verb stays open (effortless install wave 9)', (_c, id, extra) => {
+    for (const command of ['npm run setup', './setup.sh', 'ccrc doctor', 'git log --grep setup', 'cat docs/setup.md'])
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
   it.each(CALLERS)('%s: the Linear slot store and the legacy key are refused in the quoted, `$HOME` and path forms, and by Read, Grep and Glob (D-7675)', (_c, id, extra) => {
     for (const command of [
       "cat '~/.ccrc/linear/x.key'", 'cat "~/.ccrc/linear/x.key"', 'cat $HOME/.ccrc/linear/x.key', 'cat "$HOME"/.ccrc/linear/x.key',
@@ -336,10 +358,28 @@ describe('the account arm denies on every session (D-6202)', () => {
       'mkdir -p /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1', 'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
     for (const [tool, input] of [
-      ['Read', { file_path: '~/.cc-sessions/kit/ccrc/x' }], ['Read', { file_path: '~/.cc-sessions/s-1.kitpin' }], ['Grep', { pattern: 'x', path: '~/.cc-sessions/kit' }],
+      // (a Grep of the kit directory itself also reads a launch's credential under it, so it is refused since Kit W4: the package's own directory stays open)
+      ['Read', { file_path: '~/.cc-sessions/kit/ccrc/x' }], ['Read', { file_path: '~/.cc-sessions/s-1.kitpin' }], ['Grep', { pattern: 'x', path: '~/.cc-sessions/kit/ccrc' }],
       ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md', content: 'y' }],
       ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin', content: 'y' }],
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
+  // Kit W4: a launch's credential digest record (`<id>.launchcred`) sits beside the pin and is ccd's alone to write, so every
+  // row that reads `.kitpin` reads it too (`AKIT`, `APKIT`, `AKREL`, `kitcomp`, `FKR`); a read of it stays open, as a pin's does.
+  it.each(CALLERS)('%s: a write of a launch\'s credential digest record is refused as a pin\'s is, and a read of it stays open (Kit W4)', (_c, id, extra) => {
+    const f = '~/.cc-sessions/s-1.launchcred';
+    for (const [tool, input] of [['Edit', { file_path: f, old_string: 'a', new_string: 'b' }], ['Write', { file_path: f, content: 'y' }],
+      ['MultiEdit', { file_path: f, edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${f}`).not.toBeNull();
+    for (const command of [
+      'echo x > ~/.cc-sessions/s-1.launchcred', 'cp a "$HOME/.cc-sessions/s-1.launchcred"', 'mv a /srv/home/.cc-sessions/s-1.launchcred',   // AKIT
+      'echo x > ~/.cc-sessions/*.launchcred', 'rm -f ~/.cc-sessions/s-*.launchcred',                                                       // kitcomp
+      'cd ~/.cc-sessions && echo x > s-1.launchcred', 'pushd ~/.cc-sessions && touch s-1.launchcred',                                       // AKREL
+      "find ~ -name '*.launchcred' -delete", "find / -name 's-1.launchcred' -exec rm {} \\;",                                              // FKR
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of ['cat ~/.cc-sessions/s-1.launchcred', 'ls ~/.cc-sessions/*.launchcred', 'echo x > ~/.cc-sessions/s-1.launchcred.bak',
+      "find ~ -name '*.launchcred'", 'cat ~/.cc-sessions/s-1.launchcred > /tmp/x']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    expect(fire(id, 'Read', { file_path: f }, extra)).toBeNull();
   });
 
   // The two holes of that arm, closed (Kit W2 PR B hardening): the temp-root exemption holds only for a word that is fully

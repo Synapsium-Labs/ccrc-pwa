@@ -198,7 +198,7 @@ describe('the manifest', () => {
 
   it('says what is KEPT — the transcript and the attic', async () => {
     open();
-    expect(await screen.findByText(/transcript, and .* pinned in the attic \(ccd ws-attic\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/transcript, and .* pinned in the attic \(ovd ws-attic\)/)).toBeInTheDocument();
   });
 
   /* ── F5: the "kept" row may not promise a count nobody has taken ──────────

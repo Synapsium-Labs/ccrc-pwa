@@ -4,8 +4,9 @@
 // census over the whole session panel (the header, and the overview card holding SessionDetails, its worktrees and the
 // Helpers section) finds no word of `LIVENESS_QUALIFIER` (its titles included) and no `unmeasured`, at a phone, a desk and
 // the rail's width, in both skins. Since wave D of the session overview card the header is one line and the details and
-// worktrees are the card's (Session section, always in full, no door): the census opens the card (the foot handle on a
-// phone, the header's Overview button at a desk) and reads the header and the card together.
+// worktrees are the card's (Session section, always in full, no door; since desktop polish wave 231 the worktrees are its
+// Worktrees section's, folded by default): the census opens the card (the foot handle on a phone, the header's Overview
+// button at a desk) and its Worktrees section with every row, and reads the header and the card together.
 //
 // RED FIRST: committed before the code, against origin/main, where SessionDetails still draws both disclosures and a worktree
 // row still says its liveness.
@@ -33,6 +34,9 @@ import { fleetSession } from './fleetFixture';
 import { activity, frame, lease } from './delegationFixture';
 import { SessionHeaderHost } from './sessionHost';
 import { OVERVIEW_ID } from '../src/inspector/overviewTarget';
+import { WorktreesSection } from '../src/inspector/WorktreesSection';
+import { setSectionFolded } from '../src/inspector/sectionFold';
+import { sessionHeaderView } from '../src/session/sessionHeaderView';
 
 // SessionScreen renders ChatList, and Virtuoso needs a real viewport jsdom does not have (the stand-in session-lifecycle uses).
 vi.mock('react-virtuoso', async () => {
@@ -101,6 +105,20 @@ function details(input: Record<string, unknown>, width = 1280): void {
   if (door !== null && door.getAttribute('aria-expanded') === 'false') fireEvent.click(door);
 }
 
+/** The overview card's Worktrees section over facts built from `input`, open (it is folded by default): since desktop polish
+ *  wave 231 (spec 2026-11-29 §2.8) the worktrees are its rows, not SessionDetails'. Returns the section. */
+function worktreesSection(input: Record<string, unknown>): HTMLElement {
+  stubWidth(1280);
+  setSectionFolded('worktrees', false);
+  const facts = sessionFacts(input as unknown as FactInput);
+  const view = sessionHeaderView({
+    session: facts.session, status: facts.session.status, statusUpdatedAt: null, now: facts.now, finePointer: true, repo: null,
+    programme: null, queuedField: null, facts, fallback: { title: 'coord-a', crumb: 'project-a', wrapper: facts.session.wrapper },
+  });
+  render(<><section id={OVERVIEW_ID}><WorktreesSection view={view} /></section><ToastHost /></>);
+  return document.querySelector<HTMLElement>('[data-section="worktrees"]')!;
+}
+
 describe('SessionDetails sheds the broker\'s lists (H3, §4.5)', () => {
   for (const width of [360, 1280]) {
     it(`H3-1 at ${width}: no subagent button or list, no N delegated chip, no title of it and no activity row`, () => {
@@ -114,7 +132,7 @@ describe('SessionDetails sheds the broker\'s lists (H3, §4.5)', () => {
       const texts = everything(region!);
       expect(texts.filter((t) => /subagent|\bdelegat|⑂|recorded entr|execution/i.test(t)), 'no count, chip, title or note of either').toEqual([]);
       expect(texts.filter((t) => /code-reviewer|explorer|entry \d/.test(t)), 'no name of a helper or an entry').toEqual([]);
-      expect(region!.querySelector('.sess-subagent-list, .sess-subagents, .sess-entries, .proj-work'), 'no list and no row').toBeNull();
+      expect(region!.querySelector('.sess-subagent-list, .sess-subagents, .sess-entries, .proj-work, .sess-worktree'), 'no list and no row').toBeNull();
     });
   }
 });
@@ -128,16 +146,16 @@ describe('a worktree row says its path, its disposition and its controls, and no
           canonicalPath: '/work/project-a/.claude/worktrees/agent-x', disposition: 'retained', expiresAt: '2026-11-28T10:00:00.000Z',
         })] }));
         const key = worktreeSidesKey('coord-a', w, [SELF]);
-        details({ session: { ...SELF, subagents: null, tasks: null }, now: NOW, worktrees: worktreesOf(w.leases, key) });
-        const section = document.querySelector<HTMLElement>('.sess-worktrees')!;
+        const section = worktreesSection({ session: { ...SELF, subagents: null, tasks: null }, now: NOW, worktrees: worktreesOf(w.leases, key) });
         expect(section, 'the section is drawn').not.toBeNull();
-        const rows = section.querySelectorAll<HTMLElement>('.proj-work');
+        const rows = section.querySelectorAll<HTMLElement>('.sess-worktree');
         expect(rows).toHaveLength(1);
         const row = rows[0]!;
         // Its path, its disposition and its controls.
         expect(row.textContent).toContain('/work/project-a/.claude/worktrees/agent-x');
         expect(row.textContent).toContain('worktree kept until 28 Nov');
-        expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
+        // The row's controls, in their own box: the row's name is a button too (wave 231 fix round, F1).
+        expect([...row.querySelectorAll('.proj-work-controls button')].map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
         // No liveness word, in the row's words, its title or its controls' names.
         expect(bannedIn(everything(row)), 'the row says no liveness word and no `unmeasured`').toEqual([]);
         // The presence not measured is said once, in the section's head, never on the row.
@@ -194,11 +212,19 @@ function panel(width: number, set = REFINED_SET): HTMLElement {
   act(() => navigate('/s/coord-a'));
   act(() => getSessionStore('coord-a').getState().apply({ type: 'workflows', workflows: [], ...HELPERS } as SessionStreamMsg));
   const r = render(<SkinSetProvider set={set}><CommandLayer openNewSession={() => {}} /><SessionScreen id="coord-a" store={store} fleet={fleet} /><ToastHost /></SkinSetProvider>);
-  // The Helpers head first (the strip under the transcript on a phone; the card's section at a desk is always open), then the
-  // card by its door, then the finished fold. A finished row is left closed, so no report is asked.
+  // The Helpers head first (the strip under the transcript on a phone), then the card by its door, then the card's Helpers
+  // section from its heading at a desk (it starts folded since desktop polish wave 221), then the finished fold. A finished
+  // row is left closed, so no report is asked.
   const strip = r.container.querySelector<HTMLElement>('.chat-strips .helpers-strip');
   if (strip !== null) fireEvent.click(within(strip).getByRole('button', { name: /^Helpers/ }));
   fireEvent.click(r.container.querySelector<HTMLElement>('.chat .overview-handle') ?? r.container.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']")!);
+  const cardHelpers = document.body.querySelector<HTMLElement>('#overview [data-section="helpers"] .insp-fold[aria-expanded="false"]');
+  if (cardHelpers !== null) fireEvent.click(cardHelpers);
+  // The card's Worktrees section (wave 231): opened from its heading (folded by default), then every row (See all).
+  const cardWorktrees = document.body.querySelector<HTMLElement>('#overview [data-section="worktrees"] .insp-fold[aria-expanded="false"]');
+  if (cardWorktrees !== null) fireEvent.click(cardWorktrees);
+  const allTrees = document.body.querySelector<HTMLElement>('#overview [data-section="worktrees"] .insp-more[aria-expanded="false"]');
+  if (allTrees !== null) fireEvent.click(allTrees);
   for (const b of document.body.querySelectorAll<HTMLElement>('.helpers-fold-toggle[aria-expanded="false"]')) fireEvent.click(b);
   expect(document.body.querySelectorAll('.helpers-fold-toggle[aria-expanded="true"]').length, 'the finished fold is open').toBeGreaterThan(0);
   return document.body;
@@ -215,7 +241,7 @@ describe('the word census over the whole session panel (H3, §4.4)', () => {
       // Positive controls: each part of the panel is drawn, so the census reads something.
       expect(root.querySelector('.chat-head'), 'the header').not.toBeNull();
       expect(root.querySelector('.sess-worktrees'), 'the worktrees section').not.toBeNull();
-      expect(root.querySelectorAll('.sess-worktrees .proj-work')).toHaveLength(LEASES.length);
+      expect(root.querySelectorAll('.sess-worktrees .sess-worktree')).toHaveLength(LEASES.length);
       expect(root.querySelector('[data-helper-row]'), 'a Helpers row').not.toBeNull();
       expect(root.textContent).toContain('Measure running one');
       const all = everything(root);
@@ -244,6 +270,7 @@ describe('the focus when the last worktree leaves with the row\'s other fact (re
       onInterrupt: vi.fn(), onOpenTerminal: vi.fn(), onBack: vi.fn(), onChangeModel: vi.fn(), onChangeEffort: vi.fn(),
       onMoveAccount: vi.fn(), onArchive: vi.fn(), onRestore: vi.fn(), onOpenHistory: vi.fn(), onReapWorkspace: vi.fn(),
     });
+    setSectionFolded('worktrees', false);
     const r = render(<SessionHeaderHost card {...props(bare, worktreesOf(w.leases, key))} />);
     const keep = screen.getByRole('button', { name: /^Keep worktree/ });
     act(() => keep.focus());
@@ -286,6 +313,7 @@ describe('the focus when a desk narrows to a phone (H3, review 2995 F2, review 4
       api: { prompt: async () => {} },
     });
     act(() => navigate('/s/coord-a'));
+    setSectionFolded('worktrees', false);
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id="coord-a" store={store} fleet={fleet} /></>);
     // The arrival's own focus (the composer's, one task after mount) settles first, as a reader's would.
     await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
@@ -334,9 +362,8 @@ describe('the worktrees head counts every tree whose presence was not measured (
         workspace: i < unmeasured ? 'unmeasured' : 'present', disposition: 'retained', expiresAt: null,
       })) }));
       const key = worktreeSidesKey('coord-a', w, [SELF]);
-      details({ session: { ...SELF, subagents: null, tasks: null }, now: NOW, worktrees: worktreesOf(w.leases, key) });
-      const section = document.querySelector<HTMLElement>('.sess-worktrees')!;
-      expect(section.querySelectorAll('.proj-work')).toHaveLength(4);
+      const section = worktreesSection({ session: { ...SELF, subagents: null, tasks: null }, now: NOW, worktrees: worktreesOf(w.leases, key) });
+      expect(section.querySelectorAll('.sess-worktree')).toHaveLength(4);
       expect((section.textContent ?? '').split(`presence on disk not measured for ${said}`).length - 1).toBe(1);
     });
   }

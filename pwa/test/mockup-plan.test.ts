@@ -9,6 +9,13 @@ import {
 } from '../src/docs/mockup/plan';
 import type { MockupAssetPlan, MockupContext, MockupRef, MockupRefVerdict } from '../src/docs/mockup/ports';
 import { pinFor } from '../src/docs/useDocsVisit';
+import { MOCKUP_VERDICT_SENTENCE } from '../src/docs/docsText';
+import { censusOf, originsOf } from '../src/docs/mockup/census';
+import { LISTED_FILES } from '../src/docs/mockup/libraries';
+import { planMockupPage, type MockupExtract } from '../src/docs/mockup/load';
+import { longestMapKey } from '../src/docs/mockup/modules';
+import { scriptTextOrigins } from '../src/docs/mockup/origins';
+import { parseMockup } from '../src/docs/mockup/parse';
 import { COMMIT_A, COMMIT_B, FP_1, SERVED, draftOf, entry, holder, treeOk } from './docsFixtures';
 
 const FP_2 = 'e'.repeat(64);
@@ -458,5 +465,124 @@ describe('extendMockupAssetPlan: nested admission within one attempt', () => {
     expect(next.rows[3]!.verdict).toEqual({ v: 'skipped', why: 'over-budget' });
     expect(next.rows[3]!.size).toBeNull();
     expect(next.reservedBytes).toBe(4 * MIB);
+  });
+});
+
+// Interactive pages plan, LIB.2 (design 2026-12-04 §3.2): a listed address is planned `listed`, outside the asset budget and
+// Load external's offer; anything else keeps today's path.
+describe('LIB.2: the planner and a listed address', () => {
+  const NO_EXTRACT: MockupExtract = { refs: [], unsupported: [], scriptTexts: [], dropped: [], apply: () => {} };
+  const routeOf = (section: string, path: string): string => `/route/${section}/${path}`;
+  /** Every spelling of every listed file, at both CDNs, as the kind of reference it is named by. */
+  const everyAddress = LISTED_FILES.flatMap((f) => f.spellings.flatMap((s) => [
+    { f, raw: `https://cdn.jsdelivr.net/npm/${f.library}@${f.version}/${s}` },
+    { f, raw: `https://unpkg.com/${f.library}@${f.version}/${s}` },
+  ]));
+
+  it('listed address: each listed address plans listed, admits nothing, reserves nothing, and is offered by no Load external', () => {
+    const refs = everyAddress.map(({ f, raw }) => ref(raw, { kind: f.kind === 'module' ? 'module' : 'script' }));
+    const plan = planMockupAssets(refs, committedCtx([]));
+    expect(plan.rows.map((r) => r.verdict)).toEqual(everyAddress.map(({ f }) => ({ v: 'listed', file: f })));
+    expect(plan.rows.every((r) => r.size === null)).toBe(true);
+    expect(plan.admitted.size).toBe(0);
+    expect(plan.reservedBytes).toBe(0);
+    expect(originsOf(plan.rows, [], 'console.example').offered).toEqual([]);
+    // The asset budget's counts are unchanged: a page with a listed address beside a full budget still admits all of it.
+    const { entries, names } = many(MOCKUP_MAX_ASSETS);
+    const full = planMockupAssets([ref(everyAddress[0]!.raw, { kind: 'module' }), ...names.map((n) => ref(n))], committedCtx(entries));
+    expect(full.admitted.size).toBe(MOCKUP_MAX_ASSETS);
+    expect(kinds(full)).toEqual(['listed', ...names.map(() => 'inline')]);
+  });
+
+  it('a listed address named as the other kind keeps today\'s path', () => {
+    const plan = planMockupAssets([
+      ref('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', { kind: 'module' }),
+      ref('https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js', { kind: 'script' }),
+      ref('https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js', { kind: 'image' }),
+    ], committedCtx([]));
+    expect(kinds(plan)).toEqual(['external', 'external', 'external']);
+  });
+
+  it('near miss: another version plans external with the ships line; a sibling file keeps the in-walls loader', () => {
+    const near = ref('https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js', { kind: 'module' });
+    const unpkg = ref('https://unpkg.com/mermaid@12.4.1/dist/mermaid.esm.min.mjs', { kind: 'module' });
+    const sibling = ref('three.module.js', { kind: 'module' });
+    const plan = planMockupAssets([near, unpkg, sibling], committedCtx([png('three.module.js', 100)]));
+    expect(verdicts(plan)).toEqual([
+      { v: 'external', origin: 'https://cdn.jsdelivr.net', via: 'src' },
+      { v: 'external', origin: 'https://unpkg.com', via: 'src' },
+      expect.objectContaining({ v: 'inline', kind: 'module' }),
+    ]);
+    const origins = originsOf(plan.rows, [], 'console.example');
+    const census = censusOf(plan.rows, NO_EXTRACT, [], origins, routeOf as never);
+    expect(census[0]!.sentence).toBe('on another site; blocked until Load external is chosen; the console ships three 0.185.1,');
+    expect(census[0]!.hint).toBe(true);
+    expect(census[1]!.sentence).toBe('on another site; blocked until Load external is chosen; the console ships mermaid 12.1.0,');
+    expect(census[2]!.sentence).toBe(MOCKUP_VERDICT_SENTENCE.inline);
+  });
+
+  /** The page through the extractor and the planner, as the viewer plans it. */
+  const planned = (html: string) => {
+    const parsed = parseMockup(html);
+    if (!parsed.ok) throw new Error('refused by the pre-scan');
+    return planMockupPage(parsed.doc, PAGE_BASE, committedCtx([]));
+  };
+  const DESIGN_MAP = '<script type="importmap">{ "imports": {\n'
+    + '  "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js",\n'
+    + '  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"\n} }</script>';
+
+  it('prefix form: the design\'s map plans three.js and the addon listed, and offers no Load external', () => {
+    const { plan, extract } = planned(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+</script></body></html>`);
+    expect(plan.importMapRefused).toBeUndefined();
+    const byRaw = (raw: string) => plan.rows.find((r) => r.ref.raw === raw)!;
+    const three = LISTED_FILES.find((f) => f.mapName === 'three')!;
+    const orbit = LISTED_FILES.find((f) => f.mapName === 'three/addons/controls/OrbitControls.js')!;
+    expect(byRaw('https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js').verdict).toEqual({ v: 'listed', file: three });
+    expect(byRaw('https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.js').verdict).toEqual({ v: 'listed', file: orbit });
+    const scriptOrigins = [...new Set(extract.scriptTexts.flatMap((t) => scriptTextOrigins(t)))];
+    expect(originsOf(plan.rows, scriptOrigins, 'console.example').offered).toEqual([]);
+    // The prefix entry itself is kept as written and named by its release.
+    const census = censusOf(plan.rows, extract, scriptOrigins, originsOf(plan.rows, scriptOrigins, 'console.example'), routeOf as never);
+    expect(census.find((r) => r.ref === 'https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/')).toMatchObject({
+      sentence: 'shipped with the console as three 0.185.1', state: 'kept', hint: false,
+    });
+  });
+
+  it('prefix form: an unlisted addon through the same prefix plans external, and is what Load external offers', () => {
+    const { plan } = planned(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+</script></body></html>`);
+    const row = plan.rows.find((r) => r.ref.raw === 'https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/loaders/FontLoader.js')!;
+    expect(row.verdict).toEqual({ v: 'external', origin: 'https://cdn.jsdelivr.net', via: 'src' });
+    expect(originsOf(plan.rows, [], 'console.example').offered.map((o) => o.origin)).toEqual(['https://cdn.jsdelivr.net']);
+  });
+
+  it('prefix form: with a shorter key that also matches, the import resolves through the longer one (longestMapKey)', () => {
+    const { plan } = planned(`<!doctype html><html><head><script type="importmap">{ "imports": {
+  "three/": "https://cdn.example/elsewhere/",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"
+} }</script></head><body><script type="module">import { OrbitControls } from 'three/addons/controls/OrbitControls.js';</script></body></html>`);
+    const orbit = plan.rows.find((r) => r.ref.spec === 'import')!;
+    expect(orbit.ref.raw).toBe('https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.js');
+    expect(orbit.verdict).toMatchObject({ v: 'listed' });
+    expect(longestMapKey(['three/', 'three/addons/'], 'three/addons/controls/OrbitControls.js')).toBe('three/addons/');
+    expect(longestMapKey(['three/addons/', 'three/'], 'three/addons/controls/OrbitControls.js')).toBe('three/addons/');
+    expect(longestMapKey(['three/', 'three'], 'three')).toBe('three');
+    expect(longestMapKey(['three/'], 'three')).toBeNull();
+    expect(longestMapKey(['a/'], 'b/c.js')).toBeNull();
+  });
+
+  it('an inline module importing a listed address by its URL plans it listed and leaves its origin out of the script-text census', () => {
+    const { plan, extract } = planned(`<!doctype html><html><head></head><body><script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs';
+const later = () => import('https://unpkg.com/mermaid@12.1.0/dist/mermaid.esm.mjs');
+import x from 'https://cdn.example/x.js';
+</script></body></html>`);
+    expect(plan.rows.map((r) => r.verdict.v)).toEqual(['listed', 'listed']);
+    expect(plan.rows[1]!.ref.dynamic).toBe(true);
+    expect(extract.scriptTexts.flatMap((t) => scriptTextOrigins(t))).toEqual(['https://cdn.example']);
   });
 });

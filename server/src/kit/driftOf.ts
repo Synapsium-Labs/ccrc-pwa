@@ -8,8 +8,9 @@ import { createHash } from 'node:crypto';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, type CcrcPackageState, type CensusHome, type CensusLine, type CensusPart, type DriftCcrcPackage, type DriftRow,
-  type DriftUnmeasured, type KitDecision, type KitLaunchView, type KitPinView, type LaunchCensusEntry,
+  type DriftUnmeasured, type KitDecision, type KitEntry, type KitLaunchView, type KitPinView, type LaunchCensusEntry,
 } from '../../../shared/kit.js';
+import { isGatewayServicePackage } from '../../../shared/gateway.js';
 import { LAUNCH_HOOK_COMMAND } from '../continuity/launchProfile.js';
 import { userSourceLoads } from './decideKit.js';
 import { kitPinComposeOf } from './kitRoute.js';
@@ -89,11 +90,13 @@ export function driftOf(
   if (decision.kind === 'refused') return unmeasured(`kit-refused:${decision.refusal}`);
 
   const entries = decision.kit.entries;
-  const kitNames = new Set(entries.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name));
+  // A gateway service's entry is built in like `ccrc`: ccd composes no plugin directory for it, so it is neither loaded nor missing.
+  const isPlugin = (e: KitEntry): boolean => !e.builtin && e.name !== KIT_CCRC_PACKAGE && !isGatewayServicePackage(e.name);
+  const kitNames = new Set(entries.filter(isPlugin).map((e) => e.name));
   // A live pin that composes launches its OWN entries and nothing from the home (`--plugin-dir` per package, `_kit_pin_read`'s
   // `KIT_LIST`), so what loads is the pin's kit, not the current layers' (D-9198): a layer changed since the mint shows as drift.
   const pinned = pin?.state === 'pinned' && launch?.state === 'composes' ? pin.pin.entries : undefined;
-  const loadsNow = pinned !== undefined ? sorted(pinned.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name))
+  const loadsNow = pinned !== undefined ? sorted(pinned.filter(isPlugin).map((e) => e.name))
     : loads ? sorted(home.installedPlugins.map((p) => p.key).filter((k) => home.enabledPlugins[k] === true)) : [];
   const loaded = new Set(loadsNow);
   const missing = sorted([...kitNames].filter((n) => !loaded.has(n)));

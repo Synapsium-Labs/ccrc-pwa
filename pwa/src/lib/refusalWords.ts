@@ -669,7 +669,8 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'programme-ended' | 'programme-unclaimed' | 'not-open' | 'duplicate' | 'programme-live' | 'use-secret-route'
   | 'not-a-secret-item' | 'bad-slot' | 'stored-not-ticked' | 'secret-not-one-line' | 'slot-busy' | 'secret-not-stored'
   | 'secrets-unreadable' | 'remove-failed' | 'secret-name-collides' | 'outside-doc-link' | 'bad-request' | 'too-large' | 'unknown-item' | 'not-big' | 'rank-changed' | 'goals-changed' | 'not-markable' | 'unknown-ask'
-  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable', string
+  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable'
+  | 'lane-already' | 'switch-item-open' | 'actor-not-entrusted', string
 >> = {
   'programme-ended': 'This programme has no open run, so no coordinator is waiting for this. Dismiss the item instead.',
   'programme-unclaimed': 'This programme has an open run, but no coordinator holds it, so nobody would see your tick. Abandon that run from the Runs screen first, or wait for a coordinator to take it.',
@@ -711,7 +712,24 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'pair-changed': 'This conflict changed since this screen read it, so your ruling was not saved. It has been read again: check it and rule again.',
   'pair-not-rulable': 'This pair is not a goal conflict that can be ruled, so nothing was saved. The list will update.',
   'pair-unreadable': 'This pair is stored in a form this server cannot read, so your ruling was not saved. It cannot be ruled from here until that is fixed.',
+  // Switch items (overlord wave 311): the two raise refusals are the coordinator's, said here in case one reaches the console;
+  // the third is the tap's, for a caller the switch is not entrusted to.
+  'lane-already': 'That Shadow lanes row already reads what the item asked for, so no switch item was raised.',
+  'switch-item-open': 'Another open item already asks to switch that Shadow lanes row, so a second one was not raised.',
+  'actor-not-entrusted': 'Only the operator, signed in to this console, can switch a Shadow lanes row from an item, so nothing was changed.',
 };
+
+/** The account gate's three refusals of a switch item's tap (`POST /api/items/:id/act`, overlord wave 311, review 4828 C), in
+ *  the operator's words: the gate sends these codes with no detail, so the card reads this table first and never shows a code.
+ *  Each refusal changed nothing. */
+export const SWITCH_ITEM_GATE_TEXT: Readonly<Record<'auth-off' | 'unauthenticated' | 'insecure-origin', string>> = {
+  'auth-off': 'Sign-in is off on this console, and a Shadow lanes row is switched from an item only by a signed-in operator. Nothing was changed.',
+  'unauthenticated': 'Your sign-in has lapsed, so nothing was changed. Sign in again, then tap it again.',
+  'insecure-origin': 'This console is not served over HTTPS, and a Shadow lanes row is switched from an item only over HTTPS. Nothing was changed.',
+};
+
+/** What a switch item's "Not now" says when the server did not answer: the item may or may not have closed. */
+export const SWITCH_ITEM_DECLINE_UNANSWERED = 'The server did not answer, so the item may or may not have closed. The list will update.';
 
 /**
  * The interrupt route's refusals (`InterruptRefusal`, each a 409 with zero keys pressed), in the one sentence the

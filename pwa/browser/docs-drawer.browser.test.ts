@@ -4,6 +4,12 @@
 // transform, no layout and no pointer capture, so the stops, the handle's drags, the history entry, the scroll of the session
 // behind and the frame's scroll are measured here and nowhere else.
 //
+// Two files (Overlord wave 349): vitest runs the cases of one file serially, and as one file the drawer's 180 cases took
+// 1,074 s in one full run, the floor of whichever browser shard held it. This file holds the groups below;
+// `docs-drawer-ways-in.browser.test.ts` holds build wave 3's ways in and Previous, the Docs page itself, a frame that takes
+// the focus while a sheet is open, the drawer's measures of itself and wave 93's chrome above the document. Both import their
+// fixture, rig and helpers from `docsDrawerRig.ts`. No case changed in the move.
+//
 // Views. The whole battery runs at 390 px in Refined (light) and at 1280 px in Instrument (light); the geometry cases (opening,
 // the stops, the scrim) also run in the other two pairings, so both widths are seen in both skins.
 //
@@ -17,91 +23,23 @@
 //  - Back and the closes: after each, `docsIdx` and the address are what they were before the open, the session is mounted, the
 //    forward entry carries the dead token, and Forward is stepped off. `history.length` is never read after a close.
 //  - The stops, the controls, the handle (mouse and touch), the document (selection, a touch scroll, the plain view), Escape and
-//    focus, Open in browser, the external-link sheet's layout, sign-in lost and regained, the browser's own clicks, and the Docs
-//    page itself (a same-page fragment link adds no entry, its href is the page's address plus the fragment).
-//  - Figures printed as `DRAWER-FIGURE` lines: the rest height, the expanded top, the height transition's overshoot, and
-//    whether the reader keeps its place when the frame's height changes (plan Task 2.0 Step 2).
+//    focus, Open in browser, the external-link sheet's layout, sign-in lost and regained, and the browser's own clicks.
+//  - Figures printed as `DRAWER-FIGURE` lines: the rest height and the expanded top.
 //
 // Names are neutral: the repository is public.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/docs-drawer.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser, type BrowserContext, type CDPSession, type Frame, type Locator, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
-import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
-import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
-import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
-import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { chromium, type Browser } from 'playwright-core';
+import { serveDist, sharedDist, type DistServer } from './app';
 import { resolveChrome } from './harness';
-
-const NOW = Date.now();
-const TS = new Date(NOW - 10 * 60_000).toISOString();
-const SID = 'project-a-one';
-const SESSION = {
-  id: SID, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workdir: '/w/project-a/one',
-  workspace: 'one', name: 'one', status: 'idle', statusUpdatedAt: null, limits: null, dialogPending: false,
-  version: null, model: null, effort: null, ultracode: false, branch: 'ws/one', ctxPct: null, paneCols: null,
-  tasks: null, pr: null, archivedAt: null, archivedBytes: null, held: null, hookState: null, askSummary: null,
-  subagents: null, background: null, withCoordinator: null, lastEnd: null, hibernatedAt: null, bucket: 'idle',
-  unmeasured: [], started: true, child: { kind: 'none' },
-};
-
-const SPEC = '2026-11-06-x-design.md';
-const SPEC_REF = `docs/superpowers/specs/${SPEC}`;
-/** The bare reference opens at the session's branch; the written link names its own ref and a fragment. */
-const REF_AT = `/docs/project-a/specs/${SPEC}?ref=ws/one`;
-const WRITTEN = `/docs/project-a/specs/${SPEC}?ref=ws/other#part-5`;
-const OTHER_AT = '/docs/project-a/specs/other.md?ref=ws/one';
-
-const FILLER = Array.from({ length: 40 }, (_, i) => [
-  { kind: 'user', uuid: `u${i}`, ts: TS, text: `Question ${i}: where are we on the plan?` },
-  { kind: 'assistant', uuid: `f${i}`, ts: TS, text: `Answer ${i}: the plan is moving, nothing is blocked, and the next step is the review.` },
-]).flat();
-const EVENTS: object[] = [
-  ...FILLER,
-  { kind: 'assistant', uuid: 'a-ref', ts: TS, text: `The plan is ${SPEC_REF} and it is ready.` },
-  { kind: 'assistant', uuid: 'a-link', ts: TS, text: `A written link: [the written link](${WRITTEN}) is here.` },
-];
-
-const FIXTURE: AppFixture = {
-  api: {
-    '/api/accounts': { accounts: [], projected: null, roster: [{ id: 'lane-a', label: 'lane-a', hue: 'cyan', homeAble: true, hidden: false }] },
-    '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a', repo: { state: 'named', slug: 'owner-a/repo-a' } }] },
-    '/api/runs': { runs: [], nextBefore: null }, '/api/claims': [],
-    '/api/waiting': { ok: true, waiting: { items: [], cleared: [], goals: [] } },
-    '/api/coord/caps': { ok: true, caps: { maxConcurrentWorkers: 4 }, usage: { running: 0 }, updatedAt: null },
-  },
-  fleetFrames: [
-    { type: 'fleet', sessions: [SESSION] }, { type: 'runs', runs: [] },
-    { type: 'pools', pools: { listed: false, enforcement: 'unknown', accountPools: 'unavailable' } },
-  ],
-  socketFrames: { [`/ws/session/${SID}`]: [backlogFrame(EVENTS)] },
-};
-
-/** Build wave 3's links, appended after the transcript above: an absolute link to this origin's Docs (written as Markdown, and bare
- *  in a user's message), a root-relative one, and another origin's. The origin is the served build's, known only once the server is
- *  up, so the fixture is made per session, never at import. */
-const OUTSIDE = 'https://other.example/x';
-function withOriginLinks(f: AppFixture): AppFixture {
-  const more = [
-    { kind: 'assistant', uuid: 'a-abs', ts: TS, text: `An absolute link: [the absolute link](${server.origin}${OTHER_AT}) is here.` },
-    { kind: 'user', uuid: 'u-abs', ts: TS, text: `Bare: ${server.origin}${OTHER_AT}` },
-    { kind: 'assistant', uuid: 'a-rel', ts: TS, text: `A root-relative link: [the relative link](${OTHER_AT}) is here.` },
-    { kind: 'assistant', uuid: 'a-out', ts: TS, text: `Another origin: [the outside link](${OUTSIDE}) is here.` },
-  ];
-  return { ...f, socketFrames: { [`/ws/session/${SID}`]: [backlogFrame([...EVENTS, ...more])] } };
-}
-
-// ---- the documents -------------------------------------------------------------------------------------------------------
-const BLOB = 'b'.repeat(40);
-const FIGURE = '```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n\n';
-/** Forty parts, a figure early, a link to another document, a link out, and a jump from every part. */
-const DOC = '# X design\n\nIntro. See [the other doc](other.md) and [outside](https://example.com/outside). Read the note.[^1]\n\n'
-  + Array.from({ length: 40 }, (_, i) => `## Part ${i}\n\nA paragraph of the document. See [part ${(i + 20) % 40}](#part-${(i + 20) % 40}).\n\n`
-    + (i === 2 ? FIGURE : '')).join('')
-  + 'The last line of the document.\n\n[^1]: The note, at the document\'s end.\n';
-const OTHER = '# Other\n\nThe other document.\n\n[back to the first](2026-11-06-x-design.md)\n';
-const TEXTS: Readonly<Record<string, string>> = { [SPEC]: DOC, 'other.md': OTHER };
+import {
+  CROSS, FIRST_LINE, FOCUS_TRACE, MAIN, OTHER_AT, PANEL, REF_AT, REST_SHARE, SETTLE_MS, SID, SPEC, T, WRITTEN, behind,
+  clickInFrame, compact, control, drawerCount, drawerReady, expectBack, expectForwardSteppedOff, expectSheetHoldsFocus,
+  figureOpen, frameOf, frameScroll, geo, goneAfter, handle, handleAt, holdRig, loseSignIn, mouseDrag, named, openDrawer,
+  openFigure, openInBrowserHref, openSession, panel, popsOf, prepare, refLink, roomAboveFrame, same, signIn, stopOf, touchDrag,
+  waitStop, withSession, writtenLink,
+} from './docsDrawerRig';
 
 let server: DistServer;
 let browser: Browser;
@@ -109,373 +47,9 @@ beforeAll(async () => {
   const dist = sharedDist();
   server = await serveDist(dist);
   browser = await chromium.launch({ executablePath: resolveChrome(), headless: true });
+  holdRig(browser, server);
 }, 180_000);
 afterAll(async () => { await browser?.close(); await server?.close(); });
-
-// ---- the rig --------------------------------------------------------------------------------------------------------------
-interface Rig {
-  readonly app: OpenedApp;
-  readonly ctx: BrowserContext;
-  readonly page: Page;
-  readonly view: AppView;
-  /** Sign-in is lost while true: every `/api` read but the sign-in's own answers 401 `no-session`. */
-  lost: boolean;
-}
-
-const COMPACT_MAX = 600;
-const compact = (v: AppView): boolean => v.width < COMPACT_MAX;
-
-/** The recorder every page of the context runs first: each real popstate's token, position and address, in order. */
-const POPS = `(() => {
-  window.__pops = [];
-  addEventListener('popstate', (e) => {
-    const s = e.state && typeof e.state === 'object' ? e.state : null;
-    window.__pops.push({ token: s ? (s.docsDrawer ?? null) : null, idx: s ? (s.docsIdx ?? null) : null, href: location.href });
-  });
-})();`;
-
-async function openSession(view: AppView, o: { height?: number } = {}): Promise<Rig> {
-  const app = await openApp(browser, view, withOriginLinks(FIXTURE));
-  const { ctx, page } = app;
-  if (o.height !== undefined) await page.setViewportSize({ width: view.width, height: o.height });
-  const tree = treeOk({
-    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
-  });
-  await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
-    if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
-    const url = new URL(route.request().url());
-    const path = url.searchParams.get('path') ?? '';
-    const text = TEXTS[path] ?? OTHER;
-    const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
-      ok: true, contentClass: 'markdown', from: 'ccd', show: {
-        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path,
-        size: Buffer.byteLength(text), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
-      },
-    };
-    await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
-  });
-  const rig: Rig = { app, ctx, page, view, lost: false };
-  // Registered last, so it answers first: while sign-in is lost every read but the sign-in's own is refused, and the login
-  // answers once the box is "signed in" again.
-  await ctx.route('**/api/**', async (route) => {
-    const p = new URL(route.request().url()).pathname;
-    if (p === '/api/auth/login') { rig.lost = false; await route.fulfill({ status: 204 }); return; }
-    if (rig.lost && !p.startsWith('/api/auth/')) {
-      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'unauthenticated', verdict: 'no-session' }) });
-      return;
-    }
-    await route.fallback();
-  });
-  await ctx.addInitScript(POPS);
-  await page.goto(`${server.origin}/s/${SID}`);
-  await refLink(page).waitFor({ timeout: 30_000 });
-  await page.waitForSelector('.composer textarea', { timeout: 30_000 });
-  return rig;
-}
-
-async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: { height?: number } = {}): Promise<void> {
-  const rig = await openSession(view, o);
-  try {
-    await body(rig);
-    expect(rig.app.errors, 'no uncaught error').toEqual([]);
-  } finally {
-    await rig.ctx.close();
-  }
-}
-
-/** The session's two links into Docs. */
-const refLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: SPEC_REF });
-const writtenLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: 'the written link' });
-
-const PANEL = '[data-sheet-stops]';
-const panel = (page: Page): Locator => page.locator(PANEL);
-const handle = (page: Page): Locator => page.locator(`${PANEL} .sheet-stops-handle`);
-const drawerCount = (page: Page): Promise<number> => page.locator(PANEL).count();
-
-// ---- reading the page ----------------------------------------------------------------------------------------------------
-interface Behind {
-  readonly href: string;
-  readonly scroller: number;
-  readonly winY: number;
-  readonly draft: string;
-  readonly marked: boolean;
-  readonly mounted: boolean;
-  readonly idx: number | null;
-  readonly token: string | null;
-  readonly length: number;
-}
-
-/** The session and the history, as the page holds them now. */
-const behind = (page: Page): Promise<Behind> => page.evaluate(() => {
-  const chat = document.querySelector('.chat') as (HTMLElement & { __mark?: string }) | null;
-  const s = history.state && typeof history.state === 'object' ? history.state as Record<string, unknown> : null;
-  return {
-    href: location.href,
-    scroller: Math.round(document.querySelector('.chat-scroller')?.scrollTop ?? -1),
-    winY: Math.round(window.scrollY),
-    draft: document.querySelector<HTMLTextAreaElement>('.composer textarea')?.value ?? '<none>',
-    marked: chat?.__mark === 'session-node',
-    mounted: chat !== null,
-    idx: typeof s?.['docsIdx'] === 'number' ? s['docsIdx'] : null,
-    token: typeof s?.['docsDrawer'] === 'string' ? s['docsDrawer'] : null,
-    length: history.length,
-  };
-});
-
-/** What must be equal before an open and after its close: everything but the entry count and the token. */
-const same = (b: Behind): Omit<Behind, 'length' | 'token'> => {
-  const { length: _l, token: _t, ...rest } = b;
-  return rest;
-};
-
-interface Pop { readonly token: string | null; readonly idx: number | null; readonly href: string }
-const popsOf = (page: Page): Promise<Pop[]> => page.evaluate(() => (window as unknown as { __pops: Pop[] }).__pops);
-
-/** Types a draft, scrolls the transcript to a non-zero place, marks the session screen's node, and reads the baseline. */
-async function prepare(page: Page): Promise<Behind> {
-  await page.locator('.composer textarea').fill('a draft not yet sent');
-  await page.evaluate(() => {
-    const chat = document.querySelector('.chat') as HTMLElement & { __mark?: string };
-    chat.__mark = 'session-node';
-    const sc = document.querySelector('.chat-scroller') as HTMLElement;
-    sc.scrollTop = Math.max(1, sc.scrollTop - 60);
-  });
-  await refLink(page).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(200);
-  const b = await behind(page);
-  expect(b.scroller, 'the transcript is scrolled to a non-zero place').toBeGreaterThan(0);
-  expect(b.draft).toBe('a draft not yet sent');
-  expect(b.marked).toBe(true);
-  return b;
-}
-
-/** Ready: the reader frame is up in the drawer and its "Formatting" is gone. */
-async function drawerReady(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => document.querySelector('.docs-drawer .docs-reader iframe') !== null && document.querySelector('.docs-drawer .doc-formatting') === null,
-    undefined, { timeout: 90_000 },
-  );
-}
-
-/** vaul refuses a drag in the first 500 ms after the open; the transition is over by then too. */
-const SETTLE_MS = 800;
-
-/** Opens the drawer by a plain click on `link`, waits for the reader, and lets the opening settle. */
-async function openDrawer(page: Page, link: Locator): Promise<void> {
-  await link.scrollIntoViewIfNeeded();
-  await link.evaluate((a) => { a.setAttribute('data-probe', 'opener'); });
-  await link.click();
-  await panel(page).waitFor({ timeout: 30_000 });
-  await drawerReady(page);
-  await page.waitForTimeout(SETTLE_MS);
-}
-
-async function frameOf(page: Page): Promise<Frame> {
-  const frame = await (await page.locator('.docs-drawer .docs-reader iframe').elementHandle())?.contentFrame();
-  if (!frame) throw new Error('the drawer\'s reader frame is absent');
-  return frame;
-}
-
-/** Clicks the link named `name` in the reader frame, asking for the frame again until the link is in it. */
-async function clickInFrame(page: Page, name: string): Promise<void> {
-  const end = Date.now() + 60_000;
-  for (;;) {
-    const link = (await frameOf(page)).getByRole('link', { name, exact: true });
-    if (await link.count() > 0) { await link.first().click(); return; }
-    if (Date.now() > end) throw new Error(`the link ${name} never appeared in the drawer's frame`);
-    await page.waitForTimeout(250);
-  }
-}
-
-/** The focus record of one page or frame, on one clock (`performance.timeOrigin + performance.now()`): every focusin and
- *  focusout, the window's focus and blur, Radix's mount autofocus event, a dialog's insertion, a visibility change, and in
- *  the frame its mousedown and click. A diagnostic only: it reads, never moves the focus and never cancels an event. */
-const FOCUS_TRACE = (side: 'page' | 'frame'): string => `(() => {
-  const log = (window.__focusTrace = []);
-  const at = () => Math.round(performance.timeOrigin + performance.now());
-  const d = (el) => {
-    if (!(el instanceof Element)) return String(el);
-    const where = el.closest('[data-sheet-stops]') ? '@drawer' : el.closest('[role="dialog"]') ? '@dialog' : '';
-    return el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.split(' ')[0] : '') + where;
-  };
-  const put = (...e) => log.push([at(), '${side}', ...e]);
-  document.addEventListener('focusin', (e) => put('focusin', d(e.target)), true);
-  document.addEventListener('focusout', (e) => put('focusout', d(e.target), 'to ' + d(e.relatedTarget)), true);
-  document.addEventListener('focusScope.autoFocusOnMount', (e) => put('autofocus-on-mount', d(e.target)), true);
-  document.addEventListener('mousedown', (e) => put('mousedown', d(e.target)), true);
-  document.addEventListener('click', (e) => put('click', d(e.target)), true);
-  document.addEventListener('visibilitychange', () => put('visibility', document.visibilityState));
-  addEventListener('blur', () => put('window-blur'));
-  addEventListener('focus', () => put('window-focus'));
-  new MutationObserver((ms) => {
-    for (const m of ms) for (const n of m.addedNodes) {
-      if (n.nodeType === 1 && (n.matches('[role="dialog"]') || n.querySelector('[role="dialog"]'))) put('dialog-added');
-    }
-  }).observe(document.documentElement, { childList: true, subtree: true });
-})()`;
-
-interface FocusState { readonly active: string; readonly hasFocus: boolean; readonly visibility: string; readonly trace: readonly (readonly unknown[])[] }
-const focusState = (where: Page | Frame): Promise<FocusState> => where.evaluate(() => {
-  const a = document.activeElement;
-  return {
-    active: a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null',
-    hasFocus: document.hasFocus(),
-    visibility: document.visibilityState,
-    trace: (window as unknown as { __focusTrace?: unknown[][] }).__focusTrace ?? [],
-  };
-});
-
-/** Waits up to 10 s for `sheet` to hold the focus: the page's active element is in it AND the reader frame does not read as
- *  focused. The page's active element alone can say the sheet while the browser still gives the keys to the frame (measured:
- *  a focus moved inside the page's blur handler), so the frame is asked too. On a miss the failure names the page's active
- *  element, whether the page and the reader frame each read as focused and visible, the frame's active element, and both
- *  focus records merged in order. */
-async function expectSheetHoldsFocus(page: Page, sheet: Locator, frame: Frame): Promise<void> {
-  const end = Date.now() + 10_000;
-  for (;;) {
-    const inSheet = await sheet.evaluate((el) => el.contains(document.activeElement));
-    if (inSheet && !await frame.evaluate(() => document.hasFocus()).catch(() => false)) return;
-    if (Date.now() >= end) break;
-    await page.waitForTimeout(100);
-  }
-  const p = await focusState(page);
-  const f = await focusState(frame).catch((e: unknown) => ({ active: `unread: ${String(e)}`, hasFocus: false, visibility: '?', trace: [] }));
-  const order = [...p.trace, ...f.trace].sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => `  ${e.join(' ')}`);
-  expect.fail([
-    'the sheet holds the focus (its element active, the frame not focused): it did not within 10 s.',
-    `page: active ${p.active}, hasFocus ${p.hasFocus}, ${p.visibility}`,
-    `frame: active ${f.active}, hasFocus ${f.hasFocus}, ${f.visibility}`,
-    'events (ms since the epoch, side, event):',
-    ...order,
-  ].join('\n'));
-}
-
-/** Draws the first figure when the reader draws on request, then opens it full screen. */
-async function openFigure(page: Page): Promise<Frame> {
-  const frame = await frameOf(page);
-  const figure = frame.locator('figure.mermaid-figure').first();
-  const render = figure.locator('.fig-render-btn');
-  if (docsDrawFor(READER_E17_MERMAID) === 'on-request' && await render.isVisible()) await render.click();
-  await frame.waitForFunction(() => document.querySelector('figure.mermaid-figure')?.getAttribute('data-docreader-draw') === 'drawn',
-    undefined, { timeout: 90_000 });
-  await figure.getByRole('button', { name: 'Full screen' }).click();
-  await frame.locator('.fig-overlay.open').waitFor({ timeout: 10_000 });
-  return frame;
-}
-const figureOpen = async (frame: Frame): Promise<boolean> => (await frame.locator('.fig-overlay.open').count()) > 0;
-
-const frameScroll = async (page: Page): Promise<number> =>
-  Math.round(await (await frameOf(page)).evaluate(() => document.scrollingElement?.scrollTop ?? window.scrollY));
-
-interface Geo { readonly top: number; readonly height: number; readonly bottom: number; readonly innerH: number; readonly expandedTop: number; readonly stop: string | null }
-/** The panel's box, the window's height, the expanded top (`--safe-top` + `--sp-6`, as the computed length) and the stop word. */
-const geo = (page: Page): Promise<Geo> => page.evaluate(() => {
-  const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
-  const r = p.getBoundingClientRect();
-  const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:calc(var(--safe-top) + var(--sp-6))';
-  document.body.append(probe);
-  const expandedTop = parseFloat(getComputedStyle(probe).paddingTop);
-  probe.remove();
-  return { top: r.top, height: r.height, bottom: r.bottom, innerH: window.innerHeight, expandedTop, stop: p.getAttribute('data-stop') };
-});
-const stopOf = async (page: Page): Promise<string | null> => (await geo(page)).stop;
-const REST_SHARE = 0.66;
-
-async function waitStop(page: Page, want: string): Promise<void> {
-  await expect.poll(() => stopOf(page), { timeout: 10_000, message: `the stop becomes ${want}` }).toBe(want);
-  await page.waitForTimeout(700); // the height transition
-}
-
-/** The drawer's controls by name. */
-const control = (page: Page, name: string): Locator => page.locator(PANEL).getByRole('button', { name, exact: true });
-
-/** Where the handle's middle is. */
-async function handleAt(page: Page): Promise<{ x: number; y: number }> {
-  const b = await handle(page).boundingBox();
-  if (b === null) throw new Error('the handle has no box');
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-}
-
-/** How far down from the handle's middle (at the expanded stop) a pointer can go and still be over the head, above the document's
- *  frame: at most 100 px, and at least what a stop's drag needs. */
-async function roomAboveFrame(page: Page): Promise<number> {
-  const f = await page.locator('.docs-drawer .docs-reader iframe').boundingBox();
-  const h = await handleAt(page);
-  const room = Math.min(100, Math.floor(f!.y - h.y - 12));
-  if (room < 45) throw new Error(`only ${room} px between the handle and the frame`);
-  return room;
-}
-
-/** A mouse drag from `from`, `dy` down (negative: up), in `steps` moves. */
-async function mouseDrag(page: Page, from: { x: number; y: number }, dy: number, steps: number): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x, from.y + dy, { steps });
-  await page.mouse.up();
-}
-
-/** A touch drag from `from`, `dy` down, through the browser's own touch input. */
-async function touchDrag(cdp: CDPSession, from: { x: number; y: number }, dy: number, steps: number): Promise<void> {
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
-  for (let i = 1; i <= steps; i += 1) {
-    await new Promise((r) => setTimeout(r, 16));
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + (dy * i) / steps }] });
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
-
-/** Waits until no drawer is drawn, then a moment for a late history step. */
-async function goneAfter(page: Page): Promise<void> {
-  await expect.poll(() => drawerCount(page), { timeout: 15_000, message: 'the drawer is gone' }).toBe(0);
-  await page.waitForTimeout(600);
-}
-
-/** The session after a close: the address and position as before, mounted, the token gone, nothing drawn. */
-async function expectBack(page: Page, before: Behind, what: string): Promise<void> {
-  await goneAfter(page);
-  const now = await behind(page);
-  expect(now.href, `${what}: the address is the session's`).toBe(before.href);
-  expect(now.idx, `${what}: the entry position is as before the open`).toBe(before.idx);
-  expect(now.token, `${what}: the entry shown carries no drawer token`).toBeNull();
-  expect(now.mounted, `${what}: the session is still mounted`).toBe(true);
-  expect(await drawerCount(page), `${what}: no drawer`).toBe(0);
-}
-
-/** After a close the forward entry still carries the dead token, and Forward onto it is stepped off. */
-async function expectForwardSteppedOff(page: Page, before: Behind, token: string, what: string): Promise<void> {
-  const n = (await popsOf(page)).length;
-  await page.evaluate(() => { history.forward(); });
-  await expect.poll(async () => (await popsOf(page)).length, { timeout: 15_000, message: `${what}: Forward and the step-off pop` }).toBeGreaterThanOrEqual(n + 2);
-  await page.waitForTimeout(600);
-  const pops = (await popsOf(page)).slice(n);
-  expect(pops.some((p) => p.token === token), `${what}: Forward reached an entry carrying the dead token`).toBe(true);
-  const now = await behind(page);
-  expect(now.token, `${what}: the step-off left the token behind`).toBeNull();
-  expect(now.idx, `${what}: and returned to the session's entry`).toBe(before.idx);
-  expect(now.href).toBe(before.href);
-  expect(now.mounted).toBe(true);
-  expect(await drawerCount(page), `${what}: Forward opened no drawer`).toBe(0);
-}
-
-/** The Open in browser anchor's address, read in the drawer's head (in Page details on a compact head). */
-async function openInBrowserHref(page: Page, view: AppView): Promise<string> {
-  const link = page.locator(PANEL).getByRole('link', { name: /^Open in browser/ });
-  if (compact(view)) {
-    await page.locator(`${PANEL} .docs-head.docs-one-bar`).waitFor({ timeout: 60_000 });
-    if (await link.count() === 0) await page.locator(`${PANEL} .docs-head .docs-title`).click();
-  }
-  await link.waitFor({ state: 'visible', timeout: 30_000 });
-  const href = (await link.getAttribute('href')) ?? '';
-  if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
-  return href;
-}
-
-// ---- the views ----------------------------------------------------------------------------------------------------------
-const MAIN: readonly AppView[] = [{ width: 390, skin: REFINED, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' }];
-const CROSS: readonly AppView[] = [{ width: 390, skin: INSTRUMENT, theme: PHOSPHOR }, { width: 1280, skin: REFINED, theme: PHOSPHOR }];
-const named = (v: AppView): string => `${v.width}px, ${v.skin}, ${v.theme}`;
-const T = 180_000;
 
 for (const view of [...MAIN, ...CROSS]) {
   describe(`the opening and the stops, ${named(view)}`, () => {
@@ -492,6 +66,25 @@ for (const view of [...MAIN, ...CROSS]) {
         expect(open.token, 'the entry carries the drawer\'s token').not.toBeNull();
       });
     }, T);
+
+    // SC5.2: at a desk width the drawer's reader draws the desk head, whose row ends in Page details; opening it shows Comment.
+    if (!compact(view)) {
+      it('the drawer\'s head has Page details at a desk width, and opening it shows Comment', async () => {
+        await withSession(view, async ({ page }) => {
+          await prepare(page);
+          await openDrawer(page, refLink(page));
+          const more = page.locator(`${PANEL} .docs-head.docs-full .docs-head-bar .docs-actions > .docs-more`);
+          await more.waitFor({ state: 'visible', timeout: 60_000 });
+          expect(await more.getAttribute('aria-label'), 'named Page details').toBe('Page details');
+          expect(await more.getAttribute('aria-expanded')).toBe('false');
+          await more.click();
+          expect(await more.getAttribute('aria-expanded')).toBe('true');
+          const comment = page.locator(`${PANEL} .docs-head .docs-more-panel`).getByRole('button', { name: /^Comment/ });
+          await comment.waitFor({ state: 'visible', timeout: 30_000 });
+          expect(await comment.count(), 'Comment is offered once').toBe(1);
+        });
+      }, T);
+    }
 
     it('a written root-relative link opens it at its explicit ref and fragment', async () => {
       await withSession(view, async ({ page }) => {
@@ -916,37 +509,39 @@ for (const view of MAIN) {
 
     it('a drag on the bar or the head moves nothing', async () => {
       // Mouse drags up (over the session) and touch drags down (a touch stays with the document it began in; a mouse drag out of
-      // the head over the frame would lose its release to the frame's own document).
+      // the head over the frame would lose its release to the frame's own document). Test both rendered rows: the first is the
+      // pinned bar, and the truth line scrolls below it. The outer head has no box, and the Sheet title is visually hidden.
+      const rows = [['pinned line one', FIRST_LINE], ['truth line below the bar', `${PANEL} .docs-head > [data-line-two]`]] as const;
       const rig = await openSession({ ...view, touch: true });
       try {
         const { page } = rig;
         await prepare(page);
         await openDrawer(page, refLink(page));
         const cdp = await rig.ctx.newCDPSession(page);
-        const spots = async (): Promise<{ name: string; at: { x: number; y: number } }[]> => {
-          const out: { name: string; at: { x: number; y: number } }[] = [];
-          for (const [name, sel] of [['the bar', `${PANEL} .sheet-title`], ['the head', `${PANEL} .docs-head`]] as const) {
-            const b = await page.locator(sel).first().boundingBox();
-            if (b === null) throw new Error(`${name} has no box`);
-            out.push({ name, at: { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 } });
-          }
-          return out;
+        const spot = async (name: string, sel: string): Promise<{ x: number; y: number }> => {
+          const { at, hitsRow } = await page.locator(sel).evaluate((row) => {
+            const box = row.getBoundingClientRect();
+            const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            return { at, hitsRow: box.width > 0 && box.height > 0 && row.contains(document.elementFromPoint(at.x, at.y)) };
+          });
+          expect(hitsRow, `${name}: the drag starts on the visible row`).toBe(true);
+          return at;
         };
         const clearSelection = (): Promise<void> => page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
-        for (const { name, at } of await spots()) {
-          await mouseDrag(page, at, -200, 8);
+        for (const [name, sel] of rows) {
+          await mouseDrag(page, await spot(name, sel), -200, 8);
           await clearSelection();
           await page.waitForTimeout(400);
           expect(await stopOf(page), `${name}: a mouse drag up from rest`).toBe('rest');
-          await touchDrag(cdp, at, 260, 10);
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: a touch drag down from rest never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor moves a stop`).toBe('rest');
         }
         await control(page, 'Expand').click();
         await waitStop(page, 'expanded');
-        for (const { name, at } of await spots()) {
-          await touchDrag(cdp, at, 260, 10);
+        for (const [name, sel] of rows) {
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: expanded, a touch drag down never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor collapses`).toBe('expanded');
@@ -1269,542 +864,4 @@ for (const view of MAIN) {
       });
     }, T);
   });
-}
-
-// ---- build wave 3: the remaining ways in, and Previous --------------------------------------------------------------------
-const absoluteLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: 'the absolute link' });
-const bareLink = (page: Page): Locator => page.locator('.msg-user a[href*="/docs/"]');
-const relativeLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: 'the relative link' });
-const outsideLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: 'the outside link' });
-/** The drawer's reader shows a document; the name a page without a document gives it is read from the dialog. */
-const dialogCount = (page: Page, name: string): Promise<number> => page.getByRole('dialog', { name, exact: true }).count();
-
-/** Waits for the drawer's head to be drawn, for a page that has no reader frame (the project's Docs page). */
-async function drawerHeadReady(page: Page): Promise<void> {
-  await panel(page).waitFor({ timeout: 30_000 });
-  await page.locator('.docs-drawer .docs-head').first().waitFor({ timeout: 60_000 });
-  await page.waitForTimeout(SETTLE_MS);
-}
-
-for (const view of MAIN) {
-  describe(`links in the transcript to this console's Docs, ${named(view)}`, () => {
-    const links: readonly (readonly [string, (p: Page) => Locator])[] = [
-      ['an absolute link written as Markdown', absoluteLink],
-      ['a bare absolute link in a user\'s message', bareLink],
-      ['a root-relative link', relativeLink],
-    ];
-    for (const [what, find] of links) {
-      it(`${what}: a plain click opens the drawer, with the address unchanged and one entry more`, async () => {
-        await withSession(view, async ({ page }) => {
-          const before = await prepare(page);
-          await openDrawer(page, find(page));
-          expect(await drawerCount(page), 'one drawer').toBe(1);
-          expect(await dialogCount(page, 'other.md'), 'named by the document the link names').toBe(1);
-          const open = await behind(page);
-          expect(open.href, 'the address bar is the session\'s').toBe(before.href);
-          expect(open.length, 'the drawer\'s one entry').toBe(before.length + 1);
-          expect(open.token, 'the entry carries the drawer\'s token').not.toBeNull();
-        });
-      }, T);
-
-      it(`${what}: a Ctrl click opens one new page at that address and no drawer, and this page stays`, async () => {
-        await withSession(view, async ({ ctx, page }) => {
-          const before = await prepare(page);
-          const known = ctx.pages().length;
-          const asked = ctx.waitForEvent('page', { timeout: 15_000 });
-          await find(page).scrollIntoViewIfNeeded();
-          await find(page).click({ modifiers: ['Control'] });
-          const opened = await asked;
-          await opened.waitForLoadState('domcontentloaded');
-          const u = new URL(opened.url());
-          expect(u.origin, 'this console\'s origin').toBe(server.origin);
-          expect(u.pathname + u.search, 'at the link\'s address').toBe(OTHER_AT);
-          await page.waitForTimeout(400);
-          expect(ctx.pages().length, 'one page more').toBe(known + 1);
-          expect(await drawerCount(page), 'no drawer here').toBe(0);
-          const now = await behind(page);
-          expect(now.href, 'this page did not move').toBe(before.href);
-          expect(now.length, 'no entry added').toBe(before.length);
-          expect(now.mounted).toBe(true);
-          await opened.close();
-        });
-      }, T);
-    }
-
-    it('a link to another origin: a plain click opens exactly one new page and no drawer', async () => {
-      await withSession(view, async ({ ctx, page }) => {
-        const before = await prepare(page);
-        await ctx.route('https://other.example/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>elsewhere</p>' }));
-        const known = ctx.pages().length;
-        const asked = ctx.waitForEvent('page', { timeout: 20_000 });
-        await outsideLink(page).scrollIntoViewIfNeeded();
-        await outsideLink(page).click();
-        const opened = await asked;
-        await opened.waitForLoadState('domcontentloaded');
-        expect(opened.url(), 'the link\'s own address').toBe(OUTSIDE);
-        await page.waitForTimeout(400);
-        expect(ctx.pages().length, 'exactly one page more').toBe(known + 1);
-        expect(await drawerCount(page), 'no drawer').toBe(0);
-        const now = await behind(page);
-        expect(now.href, 'this page did not move').toBe(before.href);
-        expect(now.length, 'no entry added').toBe(before.length);
-        await opened.close();
-      });
-    }, T);
-  });
-
-  describe(`the session's own ways into its Docs, ${named(view)}`, () => {
-    const AT_NAME = 'project-a';
-
-    it('the menu\'s Docs item opens the drawer at the session\'s Docs page, the address unchanged; Close returns the focus to the menu\'s button', async () => {
-      await withSession(view, async ({ page }) => {
-        const before = await prepare(page);
-        await page.locator('.keycap--more').click();
-        await page.locator('.menu .docs-menu-item').click();
-        await drawerHeadReady(page);
-        expect(await drawerCount(page), 'one drawer').toBe(1);
-        expect(await dialogCount(page, AT_NAME), 'named by the project\'s page, not a document').toBe(1);
-        const open = await behind(page);
-        expect(open.href, 'the address bar is the session\'s').toBe(before.href);
-        expect(open.length, 'the drawer\'s one entry').toBe(before.length + 1);
-        await control(page, 'Close').click();
-        await expectBack(page, before, 'Close after the menu item');
-        await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('keycap--more') ?? false),
-          { timeout: 10_000, message: 'the focus is on the ⋯ button' }).toBe(true);
-      });
-    }, T);
-
-    it('the palette\'s "Open this session\'s docs" opens the drawer at the session\'s Docs page, the address unchanged', async () => {
-      await withSession(view, async ({ page }) => {
-        const before = await prepare(page);
-        await page.keyboard.press('Control+k');
-        const box = page.getByRole('combobox');
-        await box.fill('Open this session\'s docs');
-        await page.keyboard.press('Enter');
-        await drawerHeadReady(page);
-        expect(await drawerCount(page), 'one drawer').toBe(1);
-        expect(await dialogCount(page, AT_NAME), 'named by the project\'s page, not a document').toBe(1);
-        const open = await behind(page);
-        expect(open.href, 'the address bar is the session\'s').toBe(before.href);
-        expect(open.length, 'the drawer\'s one entry').toBe(before.length + 1);
-      });
-    }, T);
-  });
-
-  describe(`the head's Up action inside the drawer, ${named(view)}`, () => {
-    it('Up one level keeps the drawer open, names the level above, and leaves the address bar and the history alone', async () => {
-      await withSession(view, async ({ page }) => {
-        const before = await prepare(page);
-        await openDrawer(page, refLink(page));
-        expect(await dialogCount(page, SPEC), 'the document first').toBe(1);
-        const open = await behind(page);
-        const up = page.locator(PANEL).getByRole('button', { name: 'Up one level', exact: true });
-        await up.waitFor({ state: 'visible', timeout: 30_000 });
-        await up.click();
-        await expect.poll(() => dialogCount(page, SPEC), { timeout: 15_000, message: 'the title is no longer the document\'s' }).toBe(0);
-        await expect.poll(() => dialogCount(page, 'specs'), { timeout: 15_000, message: 'the title is the level above (the section)' }).toBe(1);
-        expect(await drawerCount(page), 'the drawer stays open').toBe(1);
-        const now = await behind(page);
-        expect(now.href, 'the address bar').toBe(before.href);
-        expect(now.length, 'history.length').toBe(open.length);
-        expect(now.idx, 'the entry position').toBe(open.idx);
-        expect(now.token, 'the token').toBe(open.token);
-      });
-    }, T);
-  });
-
-  describe(`Previous in the drawer, ${named(view)}`, () => {
-    interface Band {
-      readonly head: { readonly top: number; readonly height: number; readonly width: number };
-      readonly drawerTop: number;
-      readonly prev: { readonly top: number; readonly bottom: number } | null;
-    }
-    const readBand = (page: Page): Promise<Band> => page.evaluate(() => {
-      const d = document.querySelector('.docs-drawer')!.getBoundingClientRect();
-      const h = document.querySelector('.docs-drawer .docs-head')!.getBoundingClientRect();
-      const p = document.querySelector('.docs-drawer .docs-drawer-previous')?.getBoundingClientRect();
-      return {
-        head: { top: h.top, height: h.height, width: h.width }, drawerTop: d.top,
-        prev: p === undefined ? null : { top: p.top, bottom: p.bottom },
-      };
-    });
-    /** The band once three reads 300 ms apart agree: the head draws its one-bar form late on a phone. */
-    async function settledBand(page: Page): Promise<Band> {
-      await page.locator('.docs-drawer .docs-head').first().waitFor({ timeout: 60_000 });
-      let last = JSON.stringify(await readBand(page));
-      let same = 0;
-      const end = Date.now() + 15_000;
-      while (same < 3 && Date.now() < end) {
-        await page.waitForTimeout(300);
-        const now = JSON.stringify(await readBand(page));
-        same = now === last ? same + 1 : 0;
-        last = now;
-      }
-      return JSON.parse(last) as Band;
-    }
-    const previousButton = (page: Page): Locator => page.locator(PANEL).getByRole('button', { name: 'Previous', exact: true });
-    async function follow(page: Page): Promise<void> {
-      await clickInFrame(page, 'the other doc');
-      await expect.poll(() => dialogCount(page, 'other.md'), { timeout: 30_000 }).toBe(1);
-      await drawerReady(page);
-      await previousButton(page).waitFor({ timeout: 15_000 });
-    }
-    /** The gap between the drawer's body content's top and the head's: the Docs screen's own padding, and a Previous row's band if one stood. */
-    const gap = (b: Band): number => b.head.top - b.drawerTop;
-
-    it('shows after a link followed inside; the Docs head keeps its row, wholly below the Previous row', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const first = await settledBand(page);
-        expect(first.prev, 'no Previous row on open').toBeNull();
-        await follow(page);
-        const second = await settledBand(page);
-        expect(second.prev, 'the Previous row is drawn').not.toBeNull();
-        expect(second.head.width, 'the head\'s width is as before').toBeCloseTo(first.head.width, 0);
-        expect(second.head.height, 'the head\'s height is as before (spec 7.1)').toBeCloseTo(first.head.height, 0);
-        expect(second.head.top, 'the head sits wholly below the Previous row').toBeGreaterThanOrEqual(second.prev!.bottom - 0.5);
-        expect(second.prev!.top, 'the row is the body\'s first thing').toBeCloseTo(second.drawerTop, 0);
-      });
-    }, T);
-
-    it('no Previous row on open and again after the last step back, and the head\'s top is where it was (no empty band)', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const first = await settledBand(page);
-        expect(first.prev, 'no row on open').toBeNull();
-        expect(await page.locator('.docs-drawer-previous').count(), 'no row element on open').toBe(0);
-        // The Docs screen's own padding above its head (8 px at the desktop width, measured) is part of the measure, so the
-        // gap is compared with itself, never with 0.
-        await follow(page);
-        await previousButton(page).click();
-        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the first document again' }).toBe(1);
-        await drawerReady(page);
-        const back = await settledBand(page);
-        expect(await page.locator('.docs-drawer-previous').count(), 'no row element after the last step back').toBe(0);
-        expect(back.prev).toBeNull();
-        expect(Math.abs(gap(back) - gap(first)), `the head's top against the body's top, as on open (${gap(first)} then ${gap(back)})`).toBeLessThanOrEqual(1);
-      });
-    }, T);
-
-    it('Previous opens the first document at its place: a section jumped to is in view again, not the top', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const place = (): Promise<{ top: number | null; inner: number; scrollY: number }> => frameOf(page).then((f) => f.evaluate(() => {
-          const h = document.getElementById('part-20');
-          return { top: h === null ? null : h.getBoundingClientRect().top, inner: window.innerHeight, scrollY: window.scrollY };
-        }));
-        await clickInFrame(page, 'part 20');
-        await expect.poll(async () => { const p = await place(); return p.top !== null && p.top >= 0 && p.top < p.inner; }, { timeout: 15_000, message: 'the jump put part 20 in view' }).toBe(true);
-        await follow(page);
-        await previousButton(page).click();
-        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the first document again' }).toBe(1);
-        await drawerReady(page);
-        await expect.poll(async () => {
-          const p = await place();
-          return p.top !== null && p.top >= 0 && p.top < p.inner && p.scrollY > 0;
-        }, { timeout: 15_000, message: 'Previous opens the first document at its place' }).toBe(true);
-      });
-    }, T);
-
-    it('Previous by the keyboard: the focus rests on the drawer\'s panel as the row leaves, the first document is back, history.length is unchanged', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        await follow(page);
-        const lengthAfterFollow = (await behind(page)).length;
-        await previousButton(page).focus();
-        await page.keyboard.press('Enter');
-        // FIRST: where the focus is, before anything else is read.
-        const at = (): Promise<{ onPanel: boolean; active: string; hasFocus: boolean }> => page.evaluate(() => {
-          const dialog = document.querySelector('[role="dialog"]:has([data-docs-drawer])');
-          const a = document.activeElement;
-          return {
-            onPanel: dialog !== null && a === dialog, hasFocus: document.hasFocus(),
-            active: a === document.body ? 'body' : a === null ? 'null' : a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : ''),
-          };
-        });
-        await expect.poll(async () => (await at()).onPanel, { timeout: 5_000, message: 'the page\'s active element is the drawer\'s panel, never the body' }).toBe(true);
-        const held = await at();
-        expect(held.active, 'not the body').not.toBe('body');
-        expect(held.hasFocus, 'the panel holds the browser\'s focus (document.hasFocus())').toBe(true);
-        expect(await page.locator('.docs-drawer-previous').count(), 'the row is gone').toBe(0);
-        expect(await dialogCount(page, SPEC), 'the title is the first document\'s').toBe(1);
-        expect((await behind(page)).length, 'history.length is as before the follow').toBe(lengthAfterFollow);
-      });
-    }, T);
-  });
-}
-
-// ---- the Docs page itself -----------------------------------------------------------------------------------------------
-/** Runs `body` on the Docs page at the document, with no session and no drawer, once its reader frame is up. The whole open
- *  (the route, the goto and the wait for the reader) runs inside the try that closes the context, so a reader that never comes
- *  up leaves nothing open. */
-async function withDocsPage(view: AppView, body: (app: OpenedApp) => Promise<void>): Promise<void> {
-  const app = await openApp(browser, { ...view, tab: 'console' }, { api: {}, fleetFrames: [] });
-  try {
-    const { page, ctx } = app;
-    const tree = treeOk({ entries: [entry('specs', SPEC, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(DOC) } })] });
-    await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
-      const url = new URL(route.request().url());
-      const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
-        ok: true, contentClass: 'markdown', from: 'ccd', show: {
-          v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: SPEC,
-          size: Buffer.byteLength(DOC), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text: DOC, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
-        },
-      };
-      await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
-    });
-    await page.goto(`${server.origin}/docs/project-a/specs/${SPEC}?ref=ws/one`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null, undefined, { timeout: 90_000 });
-    await body(app);
-  } finally {
-    await app.ctx.close();
-  }
-}
-
-for (const view of MAIN) {
-  describe(`the Docs page, ${named(view)}`, () => {
-    it('a same-page fragment link in the plain view scrolls in place, adds no entry, and its href is the page\'s address plus the fragment', async () => {
-      await withDocsPage(view, async (app) => {
-        const { page } = app;
-        if (compact(view)) await page.locator('.docs-head .docs-title').click();
-        await page.getByRole('button', { name: /^Export \(plain view\)/ }).click();
-        const link = page.locator('.docs-screen a[href$="#part-30"]').first();
-        await link.waitFor({ timeout: 30_000 });
-        const where = await page.evaluate(() => ({ at: location.origin + location.pathname + location.search, length: history.length, y: window.scrollY }));
-        const href = await link.getAttribute('href');
-        expect(await link.evaluate((a) => new URL(a.getAttribute('href')!, location.href).href), 'the href resolves to the page\'s own address plus the fragment')
-          .toBe(`${where.at}#part-30`);
-        expect(href, 'drawn as the address plus the fragment, not a bare fragment').not.toBe('#part-30');
-        // The plain view's headings carry no ids (measured), so a heading link has nothing to scroll to; the document's one footnote
-        // does (`#user-content-fn-1`), at its end, far below the reference, so its click really scrolls.
-        const note = page.locator('.docs-screen article a[href*="fn-1"]').first();
-        const noteTarget = page.locator('.docs-screen article li[id$="fn-1"]').first();
-        await note.waitFor({ timeout: 30_000 });
-        expect(await note.evaluate((a) => new URL(a.getAttribute('href')!, location.href).href), 'the note\'s href resolves the same way')
-          .toMatch(new RegExp(`^${where.at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#`));
-        const topBefore = await noteTarget.evaluate((li) => li.getBoundingClientRect().top);
-        expect(topBefore, 'the footnote is below the window before the click').toBeGreaterThan(innerHeightOf(view));
-        await note.click();
-        await page.waitForTimeout(600);
-        const after = await page.evaluate(() => ({ length: history.length, at: location.origin + location.pathname + location.search + location.hash }));
-        expect(after.length, 'no history entry added').toBe(where.length);
-        expect(after.at, 'the address does not move: the click scrolls in place').toBe(where.at);
-        const top = await noteTarget.evaluate((li) => li.getBoundingClientRect().top);
-        expect(top, 'the footnote is scrolled into the window (its top at the window\'s, to a pixel)').toBeGreaterThanOrEqual(-1);
-        expect(top, 'in place').toBeLessThan(innerHeightOf(view));
-        expect(app.errors).toEqual([]);
-      });
-    }, T);
-  });
-}
-const innerHeightOf = (v: AppView): number => (v.width < 900 ? 844 : 900);
-
-// ---- a frame that takes the focus while a sheet is open -------------------------------------------------------------------
-// A click in the reader frame (a cross-process frame) gives the frame the focus at its mousedown, and the page hears of it
-// from the browser later. Usually that is before the frame's link message has opened the external-link sheet; when it is
-// after, the page's blur lands on the open sheet (a focusout with no related target, then the window's blur, with the iframe
-// as the active element), which Radix's trap lets go. Caught in the merge queue, then once in about 47 runs on one Chrome
-// build and once in about 72 on another, always in that order. These cases force the order: the frame takes the focus after
-// the sheet holds it, through focus() inside the frame under the test's user activation, which reaches the page as the same
-// events the late notice does.
-
-/** The frame focuses its link named `name`, as the browser does at a mousedown in it; answers the frame's active element. */
-const frameTakesFocus = (frame: Frame, name: string): Promise<string> => frame.evaluate((n) => {
-  const a = [...document.querySelectorAll<HTMLElement>('a')].find((x) => x.textContent === n);
-  a?.focus();
-  return document.activeElement?.tagName.toLowerCase() ?? 'null';
-}, name);
-
-/** Whether the page's active element is the drawer's reader frame. */
-const drawerFrameActive = (page: Page): Promise<boolean> =>
-  page.evaluate(() => document.activeElement?.matches('.docs-drawer .docs-reader iframe') ?? false);
-
-for (const view of MAIN) {
-  describe(`a frame that takes the focus while a sheet is open, ${named(view)}`, () => {
-    it('the external-link sheet over the drawer takes the focus back from the reader frame, and the drawer under it does not', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const frame = await frameOf(page);
-        await page.evaluate(FOCUS_TRACE('page'));
-        await frame.evaluate(FOCUS_TRACE('frame'));
-        await clickInFrame(page, 'outside');
-        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
-        await sheet.waitFor({ timeout: 15_000 });
-        await expectSheetHoldsFocus(page, sheet, frame);
-        expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
-        // Two sheets are open: the one on top holds it, never the drawer's panel under it.
-        await expectSheetHoldsFocus(page, sheet, frame);
-        // Closed, the top sheet still gives the focus back to its opener inside the drawer under it.
-        await page.keyboard.press('Escape');
-        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
-        expect(await drawerCount(page), 'the drawer stays').toBe(1);
-        // The sheet recorded the drawer's own reader frame as its opener (the frame held the focus when the link opened it).
-        await expect.poll(() => drawerFrameActive(page), { timeout: 10_000, message: 'the focus is back on the drawer\'s reader frame, the sheet\'s opener' }).toBe(true);
-      });
-    }, T);
-
-    it('over the plain Docs page, the same sheet takes the focus back from the reader frame', async () => {
-      await withDocsPage(view, async (app) => {
-        const { page } = app;
-        const frame = await (await page.locator('.docs-reader iframe').elementHandle())?.contentFrame();
-        if (!frame) throw new Error('the Docs page\'s reader frame is absent');
-        await page.evaluate(FOCUS_TRACE('page'));
-        await frame.evaluate(FOCUS_TRACE('frame'));
-        const end = Date.now() + 60_000;
-        for (;;) {
-          const link = frame.getByRole('link', { name: 'outside', exact: true });
-          if (await link.count() > 0) { await link.first().click(); break; }
-          if (Date.now() > end) throw new Error('the link outside never appeared in the Docs page\'s frame');
-          await page.waitForTimeout(250);
-        }
-        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
-        await sheet.waitFor({ timeout: 15_000 });
-        await expectSheetHoldsFocus(page, sheet, frame);
-        expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
-        await expectSheetHoldsFocus(page, sheet, frame);
-        expect(app.errors).toEqual([]);
-      });
-    }, T);
-
-    // No "closing" case: the reader's sheets leave the page in the first animation frame after their close (measured), so
-    // no sheet outside a reader frame is ever mounted and closing; the drawer, the one sheet here with an exit, holds its frame.
-    it('a frame inside the open drawer keeps the focus a click gave it, and again after the sheet is cancelled and the frame takes the focus', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const frame = await frameOf(page);
-        await frame.getByRole('heading', { name: 'Part 1', exact: true }).click();
-        await expect.poll(() => drawerFrameActive(page), { timeout: 10_000, message: 'the click gave the frame the focus' }).toBe(true);
-        await page.waitForTimeout(1000);
-        expect(await drawerFrameActive(page), 'the frame keeps it').toBe(true);
-        expect(await frame.evaluate(() => document.hasFocus()), 'the frame reads as focused').toBe(true);
-        await clickInFrame(page, 'outside');
-        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
-        await sheet.waitFor({ timeout: 15_000 });
-        await expectSheetHoldsFocus(page, sheet, frame);
-        await sheet.getByRole('button', { name: 'Cancel' }).click();
-        await sheet.waitFor({ state: 'detached', timeout: 15_000 });
-        expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
-        await page.waitForTimeout(1000);
-        expect(await drawerFrameActive(page), 'the frame keeps it: the drawer, open alone again, holds its own frame').toBe(true);
-      });
-    }, T);
-
-    // Headless Chrome sends the page no blur and no focus when another page is brought to the front (measured), so the case
-    // sends the window's blur and focus itself, as a switch away and back delivers them. The page's active element is the BODY
-    // for it: with the sheet's own element, or a child of it (Cancel), active, the hook returns at its frame test (that element
-    // is no frame), and with the frame clause deleted its "inside the panel" test returns next, so such a case passes with or
-    // without the frame clause. With the body active, nothing after the frame test stops the hook, so only the frame clause keeps
-    // it from moving the focus to the panel.
-    it('a switch away and back with the sheet open and the body active moves no focus', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const frame = await frameOf(page);
-        await clickInFrame(page, 'outside');
-        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
-        await sheet.waitFor({ timeout: 15_000 });
-        await expectSheetHoldsFocus(page, sheet, frame);
-        const held = (): Promise<string> => page.evaluate(() => {
-          const a = document.activeElement;
-          return a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null';
-        });
-        // A focusout with no related target: the sheet's trap lets it go, so the focus rests on the body.
-        await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
-        expect(await page.evaluate(() => document.activeElement === document.body), 'the body is active before the switch').toBe(true);
-        const before = await held();
-        await page.evaluate(FOCUS_TRACE('page'));
-        await page.evaluate(() => { dispatchEvent(new FocusEvent('blur')); });
-        await page.waitForTimeout(300);
-        await page.evaluate(() => { dispatchEvent(new FocusEvent('focus')); });
-        await page.waitForTimeout(300);
-        const trace = await page.evaluate(() => (window as unknown as { __focusTrace: unknown[][] }).__focusTrace);
-        expect(trace.filter((e) => e[2] === 'window-blur' || e[2] === 'window-focus').length, 'the switch was delivered').toBe(2);
-        expect(trace.filter((e) => e[2] === 'focusin' || e[2] === 'focusout').length, 'no focusin or focusout on the page across the switch').toBe(0);
-        expect(await held(), 'the same element holds the focus: still the body').toBe(before);
-        expect(await page.evaluate(() => document.activeElement === document.body), 'the body, not the sheet\'s panel').toBe(true);
-      });
-    }, T);
-  });
-}
-
-// ---- measures that report, never gate ------------------------------------------------------------------------------------
-for (const view of MAIN) {
-  describe(`what the drawer measures about itself, ${named(view)}`, () => {
-    it('the height transition between the stops (overshoot), and whether the reader keeps its place when the height changes', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const sample = (ms: number): Promise<number[]> => page.evaluate((span) => new Promise<number[]>((resolve) => {
-          const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
-          const out: number[] = [];
-          const t0 = performance.now();
-          const tick = (): void => {
-            out.push(p.getBoundingClientRect().height);
-            if (performance.now() - t0 < span) requestAnimationFrame(tick);
-            else resolve(out);
-          };
-          tick();
-        }), ms);
-        const rest = (await geo(page)).height;
-        // Where does the reader stand: its scroll and the heading nearest its top.
-        const reading = async (): Promise<{ y: number; top: string | null; share: number }> => (await frameOf(page)).evaluate(() => {
-          const se = document.scrollingElement!;
-          const h = [...document.querySelectorAll('h2')].find((x) => x.getBoundingClientRect().top >= 0);
-          return { y: Math.round(se.scrollTop), top: h?.id ?? null, share: Math.round(1000 * se.scrollTop / Math.max(1, se.scrollHeight)) / 1000 };
-        });
-        await clickInFrame(page, 'part 20');
-        await page.waitForTimeout(800);
-        const atRest = await reading();
-        const up = sample(1600);
-        await control(page, 'Expand').click();
-        const upHeights = await up;
-        const expanded = (await geo(page)).height;
-        await page.waitForTimeout(400);
-        const atExpanded = await reading();
-        const down = sample(1600);
-        await control(page, 'Collapse').click();
-        const downHeights = await down;
-        await page.waitForTimeout(400);
-        const backAtRest = await reading();
-        const over = Math.max(0, Math.max(...upHeights) - expanded);
-        const under = Math.max(0, rest - Math.min(...downHeights));
-        console.log(`DRAWER-FIGURE ${JSON.stringify({
-          view: named(view), rest, expanded, overshootUpPx: Math.round(over * 10) / 10, undershootDownPx: Math.round(under * 10) / 10,
-          samplesUp: upHeights.length, samplesDown: downHeights.length, atRest, atExpanded, backAtRest,
-        })}`);
-        expect(upHeights.at(-1), 'the transition ends at the stop').toBeCloseTo(expanded, 0);
-        expect(downHeights.at(-1)).toBeCloseTo(rest, 0);
-      });
-    }, T);
-  });
-}
-
-// ---- the sign-in cover ----------------------------------------------------------------------------------------------------
-/** Loses sign-in: from now every read answers 401 `no-session`; a read is triggered, and the drawer's dialog is awaited gone. */
-async function loseSignIn(rig: Rig): Promise<void> {
-  const { page } = rig;
-  rig.lost = true;
-  // The page's own pollers read again when it comes back online.
-  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
-  await page.locator('.login-screen').waitFor({ timeout: 30_000 });
-  await expect.poll(() => drawerCount(page), { timeout: 15_000, message: 'the drawer\'s dialog is gone' }).toBe(0);
-  await page.waitForTimeout(300);
-}
-
-/** Signs in through the cover: the passphrase typed, the form submitted, the cover gone. */
-async function signIn(rig: Rig, typed = false): Promise<void> {
-  const { page } = rig;
-  const field = page.locator('#ccrc-passphrase');
-  if (!typed) {
-    await field.waitFor({ timeout: 15_000 });
-    await field.fill('a passphrase');
-  }
-  await page.keyboard.press('Enter');
-  await page.locator('.login-screen').waitFor({ state: 'detached', timeout: 30_000 });
 }

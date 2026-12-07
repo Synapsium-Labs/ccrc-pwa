@@ -21,6 +21,14 @@ import { notify } from './notice.js';
 
 type Deps = Pick<WatcherDeps, 'cfg' | 'coord' | 'notifyLog' | 'push' | 'viewers' | 'time' | 'masker'>;
 
+/** One pass's provider failures, as the adaptive dispatch cap's `provider-overload` signal reads them (adaptive cap plan Task 8): the
+ *  time the pass ended, and for each judged session with a readable marker that carries a failure, its account and the failure times
+ *  that marker held (`failAts`, as the ladder reads them). It satisfies `AdaptiveSample['provider']` (`coord/adaptiveCap.ts`). */
+export interface ProviderFailureSnapshot {
+  readonly at: number;
+  readonly failures: readonly { readonly account: string; readonly failAts: readonly number[] }[];
+}
+
 export class ProviderRetryLane {
   private armed = false;
   /** The sessions that owed a retry when last measured. A session whose marker could not be read keeps its entry. */
@@ -33,6 +41,11 @@ export class ProviderRetryLane {
    *  no pass could judge is not said to be retrying. */
   private said: ReadonlyMap<string, ProviderRetryWire> = new Map();
   private saying = new Map<string, ProviderRetryWire>();
+  /** What this pass has measured of failures so far, by session, and what the last finished pass published. A reading, never an act:
+   *  an unarmed or stopped ladder measures and publishes it too. A pass that does not finish publishes nothing, so the last snapshot
+   *  keeps its own time and the reader ages it out. */
+  private failing = new Map<string, { readonly account: string; readonly failAts: readonly number[] }>();
+  private failures: ProviderFailureSnapshot | null = null;
 
   constructor(private readonly deps: () => Deps) {}
 
@@ -40,11 +53,15 @@ export class ProviderRetryLane {
   begin(arming: StallArming, levelSource: StallResolved['levelSource']): void {
     this.armed = providerRetryArmed(arming, levelSource);
     this.saying = new Map();
+    this.failing = new Map();
     if (!this.armed) this.said = this.saying;
   }
 
   /** The map the fleet assembly reads (`FleetSession.providerRetry`). */
   wire(): ReadonlyMap<string, ProviderRetryWire> { return this.said; }
+
+  /** The last finished pass's failures (the adaptive cap's reader), or `null` before any pass has finished. */
+  failureSnapshot(): ProviderFailureSnapshot | null { return this.failures; }
 
   /** The quiet ladder's fact for one worker. */
   holdsQuiet(mark: TurnMarkRead): boolean { return providerRetryHoldsQuiet(mark, this.armed); }
@@ -84,6 +101,9 @@ export class ProviderRetryLane {
   /** The session's place in the outage count. An unreadable marker or live read keeps what was last measured. */
   private measure(id: string, session: StallSessionInput, s: FleetSession | undefined): void {
     if (stallMarkUnreadable(session.mark)) return;
+    // The adaptive cap's reading: this session's account and its marker's failure times, taken before the live read can end the
+    // measure (the marker's own facts do not depend on it). A session with no readable marker, no failure or no row is not in it.
+    if (session.mark.ok && s !== undefined && (session.mark.failAts?.length ?? 0) > 0) this.failing.set(id, { account: s.wrapper, failAts: session.mark.failAts ?? [] });
     if (session.mark.ok && (session.worker.present !== true || !session.worker.live.ok)) return;
     const mark = stallCurrentMark(session);
     const owed = mark === null ? null : providerRetryOwed(mark);
@@ -94,6 +114,7 @@ export class ProviderRetryLane {
   /** The end of a pass: a session with no live pane owes nothing, and the outage steps. An unarmed pass raises nothing. */
   end(live: (id: string) => boolean, now: number): void {
     this.said = this.saying;
+    this.failures = { at: now, failures: [...this.failing.values()] };
     for (const id of [...this.owing.keys()]) if (!live(id)) this.owing.delete(id);
     for (const id of [...this.queued]) if (!live(id)) this.queued.delete(id);
     if (!this.armed) return;

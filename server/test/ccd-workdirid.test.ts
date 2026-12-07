@@ -35,7 +35,7 @@ const DEVINO = process.platform === 'darwin' ? '-f %d:%i' : '-c %d:%i';
 /** The functions whose CODE may spell `.workdirid` (the next task adds the spawn's pending writer here). */
 const WORKDIRID_SPELLERS: readonly string[] = ['_plat_workdirid_pane', '_spawn_workdirid_pending', '_ws_workdirid_read'];
 /** The grammar's one definition, as the reader spells it. */
-const GRAMMAR = String.raw`local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)$'`;
+const GRAMMAR = String.raw`local re=$'^v1\t(([0-9]+):([0-9]+):([1-9][0-9]*|-)|pending)\t([0-9]{13})\t([^[:cntrl:]]+)\t(/[^[:cntrl:]]*)(\t([0-9a-f]{32}|-))?$'`;
 
 /** The function whose region holds line `i`, by the call graph's own rule: from a definition to the first column-0
  *  `}`, or to the next definition. */
@@ -114,6 +114,21 @@ describe('the reader: one answer per rule, in its fixed order (path-identity spe
   it('a valid line: valid, with its identity and its physical spelling', () => {
     writeField(h, ID, line('/phys/p'));
     expect(read()).toBe('[rc=0] valid|11:22:33|/phys/p|');
+  });
+
+  it('a valid line with a host field (#4394): valid, its host read; `-` and no field read as no host', () => {
+    const HOST = 'ab'.repeat(16);
+    const HOSTREAD = `${READ(W())}; echo "host=[$_WS_WDID_HOST]"`;
+    writeField(h, ID, `${line('/phys/p')}${T}${HOST}`);
+    expect(h.sh(HOSTREAD).split('\n')).toEqual(['[rc=0] valid|11:22:33|/phys/p|', `host=[${HOST}]`]);
+    writeField(h, ID, `${line('/phys/p')}${T}-`);
+    expect(h.sh(HOSTREAD).split('\n')).toEqual(['[rc=0] valid|11:22:33|/phys/p|', 'host=[]']);
+    writeField(h, ID, line('/phys/p'));
+    expect(h.sh(HOSTREAD).split('\n'), 'a line from before the field').toEqual(['[rc=0] valid|11:22:33|/phys/p|', 'host=[]']);
+    for (const bad of ['AB'.repeat(16), 'ab'.repeat(15), `${HOST}0`]) {
+      writeField(h, ID, `${line('/phys/p')}${T}${bad}`);
+      expect(read(), bad).toBe('[rc=1] legacy-unparseable|||');
+    }
   });
 
   it('a valid line whose birth time is -: valid, the - kept', () => {
@@ -308,6 +323,9 @@ describe('the pane writes the field after its cd and before its exec, under each
       expect(ans).toMatch(VALID_AT(real));
       expect(ans!.split('|')[1], 'its identity is the target’s, measured as ccd measures it').toBe(ident!.replace(/^ident=/, ''));
       expect(tmps(), 'no temp is left').toEqual([]);
+      const host = h.sh('_ws_this_host');
+      expect(fs.readFileSync(field(), 'utf8').split(T)[5], 'the host field is this box’s machine-id, or - (#4394)')
+        .toBe(host === '' ? '-' : host);
     });
   }
 });

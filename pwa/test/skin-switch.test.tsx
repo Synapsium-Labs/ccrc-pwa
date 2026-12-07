@@ -33,7 +33,8 @@
 //   the palette's close leaves focus where it fell ...... the palette's focus
 //   the frame drops focus when a replaced part held it .. the frame focus case
 //
-// W2 Task S2d adds "a switch keeps the ⋯ menu open", "a switch keeps the PR
+// W2 Task S2d adds "a switch keeps the ⋯ menu open" (the archive confirmation since
+// wave 232, when the menu went), "a switch keeps the PR
 // sheet open" and "Escape interrupts a busy turn in both skins". MEASURED:
 // all three are green on the task's base too, and the "menuOpen moved back
 // into SessionHeader" mutant leaves them green, because today both sets place
@@ -158,11 +159,10 @@ const WS: FleetSession = fleetSession({
   id: 'project-a-quiet-basin', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'quiet-basin',
 });
 
-/** The session header's ⋯ menu, then one of its items. */
-function menu(item: string): void {
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  const sheet = screen.getAllByRole('dialog').at(-1)!;
-  fireEvent.click(within(sheet).getByRole('button', { name: new RegExp(`^${item}`) }));
+/** Run one of the session's acts as its control on the overview card does (a door event the one command layer runs): the
+ *  header's ⋯ menu that drew them is gone since desktop polish wave 232. */
+function menu(command: string): void {
+  act(() => { window.dispatchEvent(new CustomEvent('ccrc:command', { detail: command })); });
 }
 
 // THE LAZY SCREENS, LOADED ONCE (console speed C1): the session screen, Runs and Settings load on demand (`app.tsx`),
@@ -263,7 +263,7 @@ describe('a skin switch keeps', () => {
 
   it("an open sheet: a session's swap sheet", () => {
     openSession();
-    menu('Move to another account');
+    menu('session-swap');
     const sheet = screen.getByRole('dialog');
     toInstrument();
     expect(screen.getByRole('dialog')).toBe(sheet);
@@ -308,7 +308,7 @@ describe('a skin switch keeps', () => {
 
   it('the history pane open', () => {
     openSession();
-    menu('History');
+    menu('open-history');
     const pane = screen.getAllByRole('dialog').at(-1)!;
     toInstrument();
     expect(pane.isConnected).toBe(true);
@@ -317,7 +317,7 @@ describe('a skin switch keeps', () => {
 
   it('the model picker open', () => {
     openSession();
-    menu('Change model');
+    menu('session-model');
     const picker = screen.getAllByRole('dialog').at(-1)!;
     toInstrument();
     expect(picker.isConnected).toBe(true);
@@ -340,12 +340,14 @@ describe('a skin switch keeps', () => {
     root.removeAttribute('data-theme');
   });
 
-  // W2 Task S2d (D-5466): the session's flows are `SessionFlows`', hosted by `SessionScreen`, never its chrome's.
-  it('a switch keeps the ⋯ menu open', () => {
+  // W2 Task S2d (D-5466): the session's flows are `SessionFlows`', hosted by `SessionScreen`, never its chrome's. The ⋯
+  // menu this case held open is gone (desktop polish wave 232); the archive confirmation its Archive row opens is the flow
+  // held open now.
+  it('a switch keeps the archive confirmation open', () => {
     openSession();
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    menu('session-archive');
     const sheet = screen.getAllByRole('dialog').at(-1)!;
-    expect(within(sheet).getByRole('button', { name: /^Change model/ })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     toInstrument();
     expect(sheet.isConnected).toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
@@ -353,7 +355,8 @@ describe('a skin switch keeps', () => {
 
   it('a switch keeps the PR sheet open', () => {
     openSession(WS);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('.keycap--pr')!);
+    // The command palette runs `session-pr` (no PR door in the header since desktop polish wave 229, nor in the card since 232).
+    act(() => { window.dispatchEvent(new CustomEvent('ccrc:command', { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     toInstrument();
     expect(sheet.isConnected).toBe(true);
@@ -528,7 +531,7 @@ describe("the overview card's fold", () => {
 describe('SWITCH_CLOSES is exact', () => {
   it('every layer open before a switch is open after it, unless registered; every registered one closes', () => {
     openSession();
-    menu('History');
+    menu('open-history');
     const before = [...document.querySelectorAll('[role="dialog"][data-state="open"]')];
     expect(before.length).toBeGreaterThan(0);
     toInstrument();

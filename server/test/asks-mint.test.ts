@@ -1279,7 +1279,10 @@ describe("the parent's ask brief (D-5294, D-5295)", () => {
       expect(body).toContain(`"$API" asks answer ${askId} --json - <<JSON\n` +
         `{"fromId":"$id","fromUuid":"$uuid","optionIndexes":[${i}]}\nJSON\n`);
     }
-    expect(body).toContain(`"$API" asks release ${askId} --json - <<JSON\n{"fromId":"$id","fromUuid":"$uuid"}\nJSON\n`);
+    // The ask list (overlord wave 320): the release names its class. `O<n>` is a placeholder the server refuses `bad-class`,
+    // so a release run without choosing one leaves the ask held.
+    expect(body).toContain(`"$API" asks release ${askId} --json - <<JSON\n{"fromId":"$id","fromUuid":"$uuid","class":"O<n>"}\nJSON\n`);
+    expect(body).toContain('naming its class, O1 to O8');
     expect(body).not.toMatch(/POST \/api\/asks/);
     expect(body).toContain('Rule from your own artifacts');
     expect(body).toContain('Run the ccrc-coordinator skill.');
@@ -1303,6 +1306,6 @@ describe("the parent's ask brief (D-5294, D-5295)", () => {
     expect(readFileSync(calls, 'utf8')).toBe(
       `asks answer ${askId} --json -\n{${who},"optionIndexes":[0]}\n` +
       `asks answer ${askId} --json -\n{${who},"optionIndexes":[1]}\n` +
-      `asks release ${askId} --json -\n{${who}}\n`);
+      `asks release ${askId} --json -\n{${who},"class":"O<n>"}\n`);
   });
 });

@@ -28,6 +28,9 @@ shown apart, as the spec below designs.
 - **SC4, the action in the Docs page's reader.** It ships as soon as SC3 is on `main`. The session drawer hosts the same
   reader head, so the control appears there too once both features are on `main`, with no gate; whichever build wave
   lands second adds the drawer's cases.
+- **SC5, whole on every width** (native Docs reader wave 87): the desk row's Page details entry, so a reader opened at 600 px
+  or wider has Comment and Print; Back closes an open composer first; the text is kept while it is typed; and SC4's review
+  carries.
 
 **Tech Stack:** TypeScript; Fastify; `node:sqlite` `coord.db`; React 19; `ccd/ccrc-api` (bash); vitest, and the
 browser leg under `pwa/browser/*.browser.test.ts`.
@@ -112,6 +115,11 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 | An ended programme's comment at the coordinator doors | `comment-not-yours`; the console still lists it | SC3.1 |
 | An answer, then its replay | One operator notice | SC3.3 |
 | A restore brings back erased words | Erased again on the next pass | SC2.5 |
+| A leaf at 600 px or wider (the Docs page, a Docs tab, the session drawer) | Page details last in the desk row at every stage, an icon that never folds; its panel holds Print and Comment | SC5.2 |
+| The desk row at its last stage, by the keyboard | The row's actions, then Page details, then the truth line, then Open in browser | SC5.2 |
+| Back with the composer open, a place entry or the drawer entry under it | The composer closes and nothing else moves; the next Back does what it did before | SC5.3 |
+| Text typed, no section picked, the composer closed and opened again on the same version | The text comes back; on another version it does not | SC5.4 |
+| An unknown outcome, then a refusal of a later send, then an edit; or an unknown outcome, a close and a reopen | The second-comment warning still stands | SC5.1 |
 
 ---
 
@@ -122,7 +130,8 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 | SC1 | SC1.1-SC1.4 | new `shared/docComments.ts`, `shared/plainNote.ts`, `server/src/coord/docCommentsPolicy.ts`, `docCommentsStore.ts` (reads), `docCommentsRoutes.ts`; `shared/refusal.ts`; `server/src/server.ts`; `server/src/docs/routes.ts` (`readIndex`); `server/src/auth/gate.ts` (the route count); `server/test/box-token-census.test.ts`, `auth-gate.test.ts`, `secret-mask.test.ts`; the three guards: `server/test/mail-routes.test.ts`, `server/test/rings/fastify-l4.data.ts`, `server/test/single-definition/core-vocab.test.ts`; new `server/test/doc-comments-heading.test.ts`, `plain-note.test.ts`, `doc-comments-owner.test.ts`, `doc-comments-destination.test.ts`; new `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/browser/docs-explicit-place.browser.test.ts`; a note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`; `CLAUDE.md`, `README.md` where the census asks (SC1's read: neither) | none |
 | SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); the four migration and lane guards: `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `lane-schedule.test.ts`; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts` | SC1 merged |
 | SC3 | SC3.1-SC3.5 | new `server/src/coord/docCommentsCoordRoutes.ts`; `docCommentsStore.ts`, `docCommentsRoutes.ts`; `server/src/coord/envelope.ts`; `server/src/auth/gate.ts`; `server/src/server.ts`; `shared/docComments.ts`, `shared/refusal.ts`; `ccd/ccrc-api`; new `ccd/coordinator-skill/references/doc-comments.md`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); `server/test/routeRegistrations.ts` (the lane source, or declared in the census file); `server/test/overlord-other-lanes-census.test.ts`; `ccrc-api-closed.test.ts`, `ccrc-api.test.ts`; new `server/test/doc-comments-coord.test.ts`, `doc-comments-envelope.test.ts`, `doc-comments-answer-notice.test.ts`, `doc-comments-renotify.test.ts`, `ccrc-api-comments.test.ts`; `CLAUDE.md`, `README.md` | SC2 merged |
-| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/api.ts`; new `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`; `pwa/design/audit.mjs`; `pwa/test/render-tree.test.ts`, `pwa/test/doc-comment-heading-lines.test.ts`; the head tests it must leave unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-*.test.ts(x)`, `pwa/browser/docs-comments.browser.test.ts`; the README's Docs section | SC3 merged |
+| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/markdownRunner.ts`, `pwa/src/lib/api.ts`; `pwa/src/lib/passkey.ts` and new `pwa/src/lib/base64url.ts` (the encoder's one pure home, fix round 1); new `pwa/src/docs/comments/**` (`CommentList.tsx`, `CommentSheet.tsx`, `DocComments.tsx`, `commentWire.ts`, `commentWords.ts`); `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/src/docs/ReaderFrame.tsx`, `pwa/src/docs/print/printWords.ts`, `pwa/src/docs/docs.css`, `pwa/src/screens/DocsScreen.tsx`; new `shared/docHeadingLines.ts` and `shared/docComments.ts` (the line check's move, and `branchOfPin` from `server/src/coord/docCommentsPolicy.ts`), with `server/src/coord/docCommentsRoutes.ts` and `server/test/doc-comments-owner.test.ts` following it; `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`, `markdown-purity.test.ts`; `pwa/test/render-tree.test.ts`, `reader-render-job.test.ts`, `markdown-runner.test.ts`, `doc-comment-heading-lines.test.ts`; the head tests it leaves unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-sheet.test.tsx`, `docs-comments-words.test.ts`, `pwa/browser/docs-comments.browser.test.ts`; this plan, the spec and the notes `sc3-coordinator-side.md` and `sc4-reader-action.md`; the README's Docs section | SC3 merged |
+| SC5 | SC5.0-SC5.4 | `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/docs.css`, `pwa/src/docs/docsHeadWords.ts`; `pwa/src/lib/historyPlaces.ts`, `pwa/src/lib/popstate.ts`, `pwa/src/lib/router.ts`, `pwa/src/session/drawerEntry.ts`; `pwa/src/lib/api.ts` (one comment); `pwa/design/audit.mjs` if a rule sets a colour; `pwa/test/docs-comments-sheet.test.tsx`, `docs-comments-words.test.ts`, `markdown-purity.test.ts`, `control-census.test.ts`, `tap-targets.test.tsx`, the head tests (`docs-desk-head`, `docs-compact-head`, `docs-one-bar`, `docs-screen`, `docs-compact-css`, `docs-print`, `docs-layout-row`), `reader-places.test.ts`, `drawer-entry.test.ts`, `router-push-here.test.ts`, new `docs-composer-back.test.tsx`; `pwa/browser/docs-compact-head.browser.test.ts`, `docs-comments.browser.test.ts`, `docs-drawer.browser.test.ts`, `docs-print.browser.test.ts`; `server/test/box-token-census.test.ts` (one case, SC5.0a); `pwa/src/docs/useReaderMode.ts` and `pwa/src/docs/reader/readerModeWords.ts` (one comment each); this plan, the spec, the parity plan's D-9180 line (`docs/superpowers/plans/2026-11-18-native-docs-parity.md`) and the parity spec's sentence on the desk's Page details (`docs/superpowers/specs/2026-11-18-native-docs-parity-design.md`), the notes `sc4-reader-action.md` and new `sc5-desk-and-draft.md` and `x6-f1-fu-instructions-sentences.md`; the README's Docs section. No change under `server/src` or `shared/` | SC4 merged |
 
 ## Deviation numbers
 
@@ -135,6 +144,8 @@ is defined. The expected rows are:
 | SC2 | 3 | the comment record as a store legitimately different from the five owners in the spec's §13; the record-only `doc-comment:` notice; the erase as a new `LANE_SCHEDULE` row |
 | SC3 | 2 | a read door that records Read; the second envelope renderer, with document text below its separator |
 | SC4 | 2 | the new control against the census and tap budgets; the lazy headings job (SC1.1 recorded no numbering correction) |
+| SC5 | 5 of the 6 issued (D-9262 to D-9266; the sixth is unused) | the desk row's Page details and the four standing rules it moves (with the Docs tab's words at 1280); the composer's history entry and the pop rule that closes it; the draft kept while typing, per version; the destination's re-ask; and what the desk entry costs at the row's last stage |
+| Wave 91 (review carries) | 2 of the 3 issued (D-9281 and D-9282; the third is unused) | the draft across a commit move; the coarse pointer's fifth row stage. Items 5 and 6 amend D-9262, and review 4679's M4 amends D-9264, with no number of their own |
 
 ---
 
@@ -587,14 +598,14 @@ drawer's cases.
   no numbering correction: every heading's `data-line` is its own line, a quote's or a list item's included, and
   `headingAtLines` is what leaves those out. The job runs when the composer first opens.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Every heading of SC1.1's documents comes with its lines.
   - Quote and list-item headings are left out.
   - An ordinary render runs no extra parse.
-- [ ] **Step 2: Run** them. Expected: FAIL.
-- [ ] **Step 3: Implement** the collector and the job.
-- [ ] **Step 4: Run** them. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement** the collector and the job.
+- [x] **Step 4: Run** them. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
 
 ### Task SC4.2: The composer, the states and the calls
 
@@ -610,7 +621,7 @@ drawer's cases.
   - `CommentSheet {project; pin; headings; place; onClose}`;
   - `CommentList {comments; onNotify}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The destination is asked first; with no owner, the action says why and opens nothing.
   - The composer opens on the explicit place's heading, or on no section with Send off.
   - A repeated title shows "line N".
@@ -621,10 +632,10 @@ drawer's cases.
   - A Queued comment of an ended programme reads "sent to A; the programme has ended" (spec §7), with no tap on Notify.
   - `**x**`, `<b>` and a backtick fence render literally.
   - Parts, HTML, raw views and docs-folder pages offer nothing; dark disables the action.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** with text nodes only.
-- [ ] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** with text nodes only.
+- [x] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
 
 ### Task SC4.3: The page reader's mount
 
@@ -640,13 +651,13 @@ drawer's cases.
 - Consumes: `commentOffer`, `CommentSheet`, `CommentList`.
 - Produces: the mount.
 
-- [ ] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
+- [x] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
   entry, floor row, budget, or a head test's action list is a stop-and-ask.
-- [ ] **Step 2: Run** each. Expected: FAIL.
-- [ ] **Step 3: Implement** the mount.
-- [ ] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
+- [x] **Step 2: Run** each. Expected: FAIL.
+- [x] **Step 3: Implement** the mount.
+- [x] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
   unchanged.
-- [ ] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
+- [x] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
 
 ### Task SC4.4: The real browser
 
@@ -656,14 +667,155 @@ drawer's cases.
 
 **Interfaces:** consumes the whole of SC4; produces nothing new.
 
-- [ ] **Step 1: Write the test.**
+- [x] **Step 1: Write the test.**
   - Jump to a section, open Comment, see the destination, send, and see Queued.
   - `owner-changed` from a fake server keeps the text.
   - No owner says why.
 
   The fast PR run skips the browser leg, so run this test locally; the merge queue runs it.
-- [ ] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
+- [x] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
+- [x] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
+
+---
+
+## Wave SC5 — whole on every width (native Docs reader wave 87)
+
+SC4 left three limits (D-9237's last sentence, D-9249, and the review's F1 and F2 of the unknown outcome). This wave closes
+them: a reader opened at 600 px or wider (the Docs page, a Docs tab and the session drawer, which draw the desk head) gets Page
+details, so Comment and Print are there; Back closes an open composer before it leaves anything; the text is kept while it is
+typed; and the second-comment warning cannot be lost. The app side only: no door, no server source and nothing in `shared/`
+changes. Task SC5.0 carries the review's smaller items; SC5.2 and SC5.3 wait for the coordinator's ruling on the design below.
+
+### Task SC5.0: Carries, each a commit of its own
+
+**Files:** `server/test/box-token-census.test.ts` (one case and its describe's comment); new note
+`docs/superpowers/programs/native-docs-reader/x6-f1-fu-instructions-sentences.md`; `pwa/src/docs/comments/CommentSheet.tsx`,
+`DocComments.tsx`; `pwa/src/lib/api.ts` (one comment); `pwa/test/docs-comments-sheet.test.tsx`, `markdown-purity.test.ts`;
+`pwa/browser/docs-comments.browser.test.ts`.
+
+- [x] **a. The comment doors' census pin.** One case in the reader doors' describe: the repository instructions' box-token
+  bullet names every comment door (the reader's four and the coordinator's three) by its backticked verb and path, in both
+  directions, and keeps the sentence that holds a comment's words inside the read door's envelope. Measured red by removing one
+  door's name from the bullet (restored before the commit; the instructions file is not changed by this wave). The note records
+  the sentences of wave 86 and the code under each.
+- [x] **b. The unknown outcome lives until a send is accepted** (see SC5.1).
+- [x] **c. Words and pins.** The sheet's stale comment on a moved pin (the composer sends the pin it opened on); `lib/api.ts`'s
+  stale "one place base64url is spoken" (`lib/base64url.ts` is that place); a case that holds the destination asking across a
+  moved pin, red with the asking line deleted; the purity pin fails on an entry of the walk's refused list it does not name, and
+  the heading-lines importer check matches a specifier with an extension.
+- [x] **d. A failed destination re-ask under an open composer** leaves a way on: the composer offers **Check again**, which asks
+  the destination once more (an `owner-changed` re-ask fails the same way), and a moved pin re-asks only when the destination's
+  own query moved (its project, path and `branchOfPin`), since the pin's commit is not part of it. Red: a failed re-ask, then
+  Check again, then Send on.
+- [x] **e. Escape in the compact row's Page details** through the real head, in the browser file: the composer closes and Page
+  details stays open (the jsdom stand-in parent held it alone).
+
+### Task SC5.1: The unknown outcome, kept (review 4659 F1 and F2)
+
+**Files:** `pwa/src/docs/comments/CommentSheet.tsx`, `commentWords.ts`; `pwa/test/docs-comments-sheet.test.tsx`,
+`docs-comments-words.test.ts`; the README's sentence on the unknown outcome.
+
+- [x] **Step 1: Write the failing tests.** An unknown outcome, an edit, a refusal of the edited send, another edit: the warning
+  shows and the send takes a new id. An unknown outcome, a close and a reopen on that section, an edit: the warning shows.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement.** The record of what the unknown send carried (text and section) is cleared only by an accepted send;
+  a refusal answered for a later send leaves it. It is saved in the draft's value beside the text and read back when the
+  composer opens. The README's sentence says the warning holds across a refusal and a reopen.
+- [x] **Step 4: Run** them, `docs-comments-words` and the census and tap files. Expected: PASS.
+- [x] **Step 5: Commit** `fix(docs): the second-comment warning outlives a refusal and a reopen (SC5.1)`.
+
+### Task SC5.2: Page details on the desk row (waits for the coordinator's ruling)
+
+**Files:** `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/docs.css` (and `docsHeadWords.ts` if a stage boundary moves);
+`pwa/test/docs-desk-head.test.tsx`, `control-census.test.ts`, `tap-targets.test.tsx` and the other head tests where they pin
+the desk row; `pwa/browser/docs-compact-head.browser.test.ts`, `docs-drawer.browser.test.ts`, `docs-print.browser.test.ts` or
+`docs-comments.browser.test.ts` (Print from the desk entry).
+
+**Interfaces:**
+- Produces: one Page details owner in `DocsHead.tsx` (`usePageDetails`, the open state, the panel's id, the button's ref and the
+  Escape handling, and `PageDetailsPanel`, the `div.docs-more-panel` region whose tail is Comment with its list and the artifact
+  list). `PhoneHead` and the desk head (`HeadRowAndLine`) both mount it; neither keeps a copy.
+- The desk row's entry: a `.docs-more` button, the last child of the row's actions on a leaf, an icon with no words at every
+  stage (it never folds), sized as the row's other icons (the icon's own width under a mouse, a tap under a coarse pointer), named
+  "Page details". The desk panel follows the row, before the truth line, hidden while closed, and holds Print, Layout, Comment
+  with its list and the artifact list (the row's links and the truth line are not repeated). Escape in the button or the panel
+  closes it and puts the focus back on the button; a navigation closes it (`pageHeadKey`).
+- The four standing rules it moves, as the coordinator ruled for this wave: the page's name keeps the room it has today at every
+  width, and where the icon costs room the stage boundary moves, not the name (at the last stage, where no boundary is left to
+  move, D-9266 says what the icon costs); on a Docs tab at 1280 the action words may fold one stage earlier only where Chrome
+  shows no room; at the last stage the keyboard goes through the row's actions, Page details, the open panel's controls, the
+  truth line, then Open in browser; and the desk head's no-Page-details pins and the control-list count are pinned again, each
+  in the commit that changes the behaviour. No number in `pwa/browser/docsHeadBudgets.ts` moves (a stop and ask).
+
+- [x] **Step 1: Write the failing tests.** The desk head's jsdom file: Page details is the row's last control on a leaf, opens
+  the panel with Print and Comment, closes on Escape with the focus back; none on a listing or an outside folder. The census and
+  tap rows for the desk control. The compact head's browser file: the control list (ten names), Page details present at 600,
+  768 and 1280, the last stage's keyboard order, and, measured in Chrome, the Docs tab rows at 1280 and the 900 to 1480 sweep.
+  The drawer's browser file: at a desk width the drawer's head draws Page details and its Comment. Print reached from the desk
+  entry, in a real browser.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement** the owner, the desk entry and its rule, then measure the sweep and the Docs tab rows in Chrome and
+  move a stage boundary where the name would lose room.
+- [x] **Step 4: Run** the head's four jsdom files, the census and tap files, and the compact head, drawer, print, reader layouts
+  and reader-mode head browser files. Expected: PASS, every budget number unchanged.
+- [x] **Step 5: Commit** `feat(docs): Page details on the desk row, with Print and Comment (SC5.2)`.
+
+### Task SC5.3: Back closes the composer first (waits for the coordinator's ruling; repays D-9249)
+
+**Files:** `pwa/src/lib/historyPlaces.ts`, `pwa/src/lib/popstate.ts`, `pwa/src/lib/router.ts` (its writer's comment),
+`pwa/src/session/drawerEntry.ts` (the token reader takes a key), `pwa/src/docs/comments/DocComments.tsx`;
+`pwa/test/reader-places.test.ts`, `drawer-entry.test.ts`, `router-push-here.test.ts`, `docs-comments-sheet.test.tsx`;
+`pwa/browser/docs-comments.browser.test.ts`, `docs-drawer.browser.test.ts`.
+
+**Interfaces:**
+- What the composer adds to history: ONE entry per opening, at the current address, written by the drawer's own writer
+  (`router.ts#pushHereWith`) under its own key, `docComment`, holding a token minted for the opening. It carries no place, so the
+  reader's place entries keep their meaning, and in the drawer it stands above the drawer's entry and keeps its token, so the
+  drawer's in-memory addresses keep theirs.
+- The decision: `historyPlaces.ts#decidePop` takes one more input, the open composer's entry (its index and the index it was
+  opened over), and one rule before every other: a pop that lands below the composer's entry closes the composer; when it lands
+  on the entry the composer was opened over it is consumed (no place moves and no subscriber runs, so the page, its place and
+  the drawer stay); a landing further down keeps the decision it would have had without the composer. An entry carrying a
+  composer token with no composer open is stale, as a place of an ended visit is (rule 5).
+- The act: `popstate.ts` holds one composer host slot (as it holds the reader place host) and closes the composer on the
+  decider's word. A close by Escape or the sheet's Close steps back off the composer's own entry when it is on top (an accepted
+  send does not close the composer: it stays open with the receipt, and its Close is that close), as the drawer's close does (`drawerEntryOnClose`, read from the token, never from the push returning), and that landing
+  is consumed. A refused push opens the composer with no entry: Back then does what it did in SC4.
+
+- [x] **Step 1: Write the failing tests.** The decider's rows (a composer over the base entry, over a place entry, over the
+  drawer's entry; a landing two below; a dead composer entry by Forward). In jsdom through the mount: Back with the composer
+  open closes it and leaves Page details, the place and the address. In Chrome: on the page with a jump's place entry under the
+  composer, and in the drawer, Back closes the composer only, and the next Back moves the place or closes the drawer as before.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement** the rule, the host slot and the composer's entry.
+- [x] **Step 4: Run** them, `reader-places`, `drawer-entry`, `router-push-here`, the reader-mode places files and the drawer's
+  jsdom files. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): Back closes the comment composer first (SC5.3)`.
+
+### Task SC5.4: The text is kept while it is typed
+
+**Files:** `pwa/src/docs/comments/CommentSheet.tsx`, `commentWords.ts`; `pwa/test/docs-comments-sheet.test.tsx`,
+`docs-comments-words.test.ts`; the README, the SC4 note's D-9249 line and the spec's §3.
+
+**Interfaces:**
+- The draft's key is the project and the document's place: `draftKey(project, pin)`, the pin less its version (no commit, no
+  lines, no words; the project since review 4679 M4, the place since D-9281), in the tab's storage through `lib/storage.ts`. Its
+  value holds the text, the section picked (its lines, or none), the last attempt's request id with what it carried, the unknown
+  outcome's record (SC5.1), the version it was typed on, the digest of the chosen section's own source text, the section's
+  heading path and the several-match mark (D-9281).
+- It is written as the text or the section changes, before a section is picked too; it is read back whole when the composer opens
+  on the same version (the draft's section, when it has one, wins over the page's place); an accepted send removes it. On another
+  version of the document, what comes back is D-9281's. A send's request id is chosen in this order: the last attempt's id when
+  the text and the section are what it sent; else the id of an unknown send of exactly this text and section; else a new one
+  (review 4679 M1).
+
+- [x] **Step 1: Write the failing tests.** Typed with no section, closed, reopened: the text is back and Send off until a section
+  is picked. Typed on a section, closed, reopened: text and section back. Reopened on another pin: empty. An accepted send:
+  nothing back. A retry after a reopen reuses the id.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** them and the census, tap and literal-census files. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the comment's text is kept while it is typed (SC5.4)`.
 
 ---
 
@@ -675,8 +827,8 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 
 | Row | File | Mutation | Expected red |
 |---|---|---|---|
-| SC1-M1 | `shared/docComments.ts` | the level not compared | `doc-comments-heading` |
-| SC1-M2 | `shared/docComments.ts` | the label not passed through `stripLine` | `doc-comments-heading` |
+| SC1-M1 | `shared/docHeadingLines.ts` (moved from `shared/docComments.ts` in SC4, D-9238) | the level not compared | `doc-comments-heading` |
+| SC1-M2 | `shared/docHeadingLines.ts` (moved from `shared/docComments.ts` in SC4, D-9238) | the label not passed through `stripLine` | `doc-comments-heading` |
 | SC1-M3 | `shared/plainNote.ts` | a bespoke strip in place of `stripMultiline` | `plain-note` (its behaviour cases and its scan that the file imports and calls `stripMultiline` and spells no character class) |
 | SC1-M4 | `docCommentsStore.ts` | in-place runs counted in the run tie | `doc-comments-owner` |
 | SC1-M4b | `docCommentsStore.ts` | terminal runs counted in the run tie | `doc-comments-owner` |
@@ -705,12 +857,87 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC4-M1 | `CommentList.tsx` | a comment rendered through the Markdown component | `docs-comments-sheet` |
 | SC4-M2 | `CommentSheet.tsx` | the text cleared on a refusal | `docs-comments-sheet` |
 | SC4-M3 | `CommentSheet.tsx` | a default section without an explicit place | `docs-comments-sheet` |
+| SC5-M1 | `CommentSheet.tsx` | the unknown outcome's record cleared by any refusal | `docs-comments-sheet` |
+| SC5-M2 | `CommentSheet.tsx` | the unknown outcome's record left out of the saved draft | `docs-comments-sheet` |
+| SC5-M3 | `DocComments.tsx` | no asking state while the destination is asked again for a moved pin | `docs-comments-sheet` |
+| SC5-M4 | `pwa/src/docs/comments/commentWords.ts` | a relative import the closure walk cannot map (it lands in the walk's refused list) | `markdown-purity` |
+| SC5-M5 | `DocsHead.tsx` | the desk row draws no Page details | `docs-desk-head` |
+| SC5-M6 | `lib/historyPlaces.ts#decidePop` | the composer rule removed | `reader-places` and `docs-composer-back` |
+| SC5-M7 | `CommentSheet.tsx` | the draft written only on a refusal | `docs-comments-sheet` |
+| SC5-M8 | `CommentSheet.tsx` | the draft's write before the request leaves removed (fix round 1, F1) | `docs-comments-sheet` |
+| SC5-M9 | `CommentSheet.tsx` | an unknown send's own id not reused for its own words (fix round 1) | `docs-comments-sheet` |
+| SC5-M10 | `DocsHead.tsx#DeskPageDetails` | the desk's comment root not keyed by the page (fix round 1, A1) | `docs-desk-head` |
+| SC5-M11 | `lib/router.ts#stepOffDeadComposerEntry` | both of its guards removed (a live opening's entry, and the entry already stepped off) (fix round 1, A3) | `docs-composer-back` |
+| W91-M1 | `commentWords.ts#recordAfterAnswer` | a closed composer's refusal removes the send's entry (review 4679 F1) | `docs-comments-words` (2 of 48), `docs-comments-sheet` (2 of 84) |
+| W91-M2 | `CommentSheet.tsx` | a write the store refused not said (review 4679 M3). Its other arm, a refused write recorded as written, has no guard: no sequence the suite drives tells it apart (review 4775 F9 measured 90 of 90 green with it) | `docs-comments-sheet` (1 of 84) |
+| W91-M3 | `commentWords.ts#draftKey` | the key without the project (review 4679 M4) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M4 | `commentWords.ts#withUnknown` | the record keeps the older id of the same words (review 4679 M8) | `docs-comments-sheet` (1 of 84) |
+| W91-M5 | `DocsHead.tsx#DeskPageDetails` | a child other than the comment root in the closed panel (review 4714) | `docs-layout-row` (1 of 15) |
+| W91-M6 | `useArtifacts.ts` | the store's under-way check removed (item 5) | `artifact-list` (1 of 35) |
+| W91-M7 | `useArtifacts.ts` | the store keeps no revoke state (item 5) | `artifact-list` (8 of 35) |
+| W91-M8 | `ArtifactList.tsx` | one key for every page (item 5) | `artifact-list` (1 of 35) |
+| W91-M9 | `useArtifacts.ts` | no read again after a revoke that ended with no list mounted (item 5) | `artifact-list` (1 of 35) |
+| W91-M10 | `DocsHead.tsx#DeskPageDetails` | the empty panel's sentence never drawn (item 6) | `docs-desk-head` (5 of 59) |
+| W91-M11 | `DocsHead.tsx#DeskPageDetails` | the sentence drawn in a closed panel (item 6) | `docs-desk-head` (5 of 59) |
+| W91-M12 | `docsHeadWords.ts#deskDetailsNoteFor` | too large read as failed (item 6) | `docs-desk-head` (1 of 59) |
+| W91-M13 | `commentWords.ts#draftKey` | the key keeps the commit (D-9281) | `docs-comments-words` (1 of 58), `docs-comments-sheet` (7 of 90) |
+| W91-M14 | `commentWords.ts#sectionDigest` | the digest over the whole file, not the section (D-9281) | `docs-comments-words` (2 of 58), `docs-comments-sheet` (3 of 90) |
+| W91-M15 | `commentWords.ts#draftAcrossVersions` | no digest check: the text always comes back (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M16 | `commentWords.ts#draftAcrossVersions` | only the old lines may match: no shift (D-9281) | `docs-comments-words` (2), `docs-comments-sheet` (1) |
+| W91-M17 | `commentWords.ts#draftAcrossVersions` | unknown sends keep their ids and are not earlier (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M18 | `CommentSheet.tsx` | the draft written while another version's draft waits (D-9281) | `docs-comments-sheet` (1 of 90) |
+| W91-M19 | `commentWords.ts#maybeSecondComment` | an earlier send does not warn (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M20 | `docsHeadWords.ts#rowStagesFor` | a fine pointer gets the fifth stage too (D-9282) | `docs-desk-head` (3 of 64); Chrome, `docs-compact-head`'s mouse cases (6 of 8 selected) |
+| W91-M21 | `DocsHead.tsx#DeskPageDetails` | View on GitHub drawn in a closed panel (D-9282) | `docs-desk-head` (2 of 64) |
+| W91-M22 | `DocsHead.tsx#ActionsRow` | View on GitHub left in the row at stage 4, so drawn twice (D-9282) | `docs-desk-head` (3 of 64) |
+| W91-M23 | `DocsHead.tsx#HeadRowAndLine` | View on GitHub not drawn in the panel at stage 4 (D-9282) | `docs-desk-head` (2 of 64) |
+| W91-M24 | `DocsHead.tsx#useRowStage` | the probe watches GitHub's own move (D-9282) | `docs-desk-head` (1 of 64); Chrome, the page loops and the case times out (1 of 1) |
+| W91-M25 | `commentWords.ts#draftAcrossVersions` | no heading-path check (review 4775 F2) | `docs-comments-words` (2 of 66), `docs-comments-sheet` (1 of 93) |
+| W91-M26 | `commentWords.ts#draftAcrossVersions` | the match at the old lines does not win (F2) | `docs-comments-words` (1 of 66) |
+| W91-M27 | `commentWords.ts#draftAcrossVersions` | a tie never marked (F2) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M28 | `CommentSheet.tsx` | the "chosen then" note shown on a tie (F2) | `docs-comments-sheet` (1 of 93) |
+| W91-M29 | `commentWords.ts#readDraft` | the older shape, with no path, read (F2) | `docs-comments-words` (1 of 66) |
+| W91-M30 | `CommentSheet.tsx` | a failed headings job decides the stored draft (F3) | `docs-comments-sheet` (1 of 93) |
+| W91-M31 | `commentWords.ts#sectionSource` | lines split on `\n` alone, not by `sourceLines` (F4) | `docs-comments-words` (2 of 66) |
+| W91-M32 | `CommentSheet.tsx` | the "cannot keep your text" sentence never leaves (F10) | `docs-comments-sheet` (1 of 93) |
+| W91-M33 | `docsHeadWords.ts#deskDetailsNoteFor` | whether Print is drawn ignored (F1) | `docs-desk-head` (3 of 68) |
+| W91-M34 | `docsHeadWords.ts#deskDetailsNoteFor` | a draft read by range says nothing (F1) | `docs-desk-head` (3 of 68) |
+| W91-M35 | `DocsHead.tsx#DeskPageDetails` | the panel's View on GitHub without the carry (F5) | `docs-desk-head` (1 of 72) |
+| W91-M36 | `DocsHead.tsx#ActionsRow` | the row's View on GitHub without the carry (F5) | `docs-desk-head` (1 of 72) |
+| W91-M37 | `DocsHead.tsx#GithubAction` | the own-move mark under a fine pointer too (F6) | `docs-desk-head` (1 of 72) |
+| W91-M38 | `DocsHead.tsx#HeadRowAndLine` | GitHub's refusal drawn in the row at stage 4, not the panel (F7) | `docs-desk-head` (1 of 72) |
+| W91-M39 | `useArtifacts.ts#useArtifactPageStay` | leaving the page keeps its sentence (review 4775 advisory, item 5) | `artifact-list` (1 of 37) |
+| W91-M40 | `useArtifacts.ts` | a failure after the person left stores its sentence (item 5) | `artifact-list` (1 of 37) |
+| W91-M41 | `DocsHead.tsx#ProjectHead` | the head holds no stay (item 5) | `artifact-list` (1 of 38) |
+| W91-M42 | `docsHeadWords.ts#deskDetailsNoteFor` | a settled slot with no read says "Still opening" (review 4798 F1) | `docs-desk-head` (3 of 77: the image, the file with no preview, the decider) |
+| W91-M43 | `docsHeadWords.ts#deskDetailsNoteFor` | the class cap ignored: a range slot within it speaks (F1, F4) | `docs-desk-head` (1 of 77) |
+| W91-M44 | `docsHeadWords.ts#deskDetailsNoteFor` | a PDF drawn whole speaks (F1, F4) | `docs-desk-head` (2 of 77: the PDF on the screen, the decider) |
+| W91-M45 | `DocsHead.tsx#DeskPageDetails` | the print control the screen publishes ignored (F1, its real path) | `docs-desk-head` (4 of 77: the large Markdown file on the screen, the two provided-control cases, the sub-pixel probe case) |
+| W91-M46 | `CommentSheet.tsx` | the several-match mark not stored with the draft (F2) | `docs-comments-sheet` (1 of 93) |
+| W91-M47 | `CommentSheet.tsx` | a pick leaves the mark standing (F2) | `docs-comments-sheet` (1 of 93) |
+| W91-M48 | `commentWords.ts#draftAcrossVersions` | no mark when the old lines win (F3 (b)) | `docs-comments-words` (1 of 69) |
+| W91-M49 | `commentWords.ts` (`samePath`) | the last label compared, no length check (F11) | `docs-comments-words` (1 of 69) |
+| W91-M50 | `ArtifactList.tsx` | the index's list holds no stay (F6) | `artifact-list` (1 of 39) |
 
 ## Later
 
-- **The session drawer's cases.** No gate and no second control: the drawer hosts the same `DocsHead`, so the
-  **Comment** control in Page details appears there once this plan's SC4 and the drawer's build are both on `main`.
-  Whichever of the two lands second adds the drawer's cases (its census and tap rows if they change, and one browser case).
+- **The session drawer's cases.** Done in SC5 (wave 87): the drawer hosts the same `DocsHead`, and SC5.2 added its browser
+  case (at a desk width the drawer's head draws Page details and its Comment); SC5.3 added Back in the drawer. The census and
+  tap rows did not change.
+- **`x6-f1-fu-draft-across-commit-move`.** Done in wave 91 (D-9281): the text comes back on a new commit only where its section's
+  own bytes are unchanged and the headings above it are the same, and the unknown-outcome record always comes back, as a warning,
+  with no old id sent again.
+- **`x6-f1-fu-desk-page-details-empty-panel`.** Done in wave 91 (D-9262's item 6 amendment): the open panel says why it holds no
+  Print and no Comment while the document is not here.
+- **`x6-f1-fu-desk-last-stage-name-room`.** Done in wave 91 (D-9282): under a coarse pointer a fifth stage moves View on GitHub
+  into Page details, and the coarse seam is below 900 again.
+- **`x6-f1-fu-desk-github-focus-carry`.** Done in wave 91's fix round 1 (D-9282, review 4775 F5): View on GitHub rides Open in
+  browser's carry. Left open: a focused row link moved while Page details is closed loses the focus, since no link is drawn then.
+- **`x6-f1-fu-desk-listing-coarse-stage`.** (Wave 91, D-9282's second residual.) A listing page under a coarse pointer tries the
+  fifth stage and draws it as the fourth, having no Page details panel.
+- **`x6-f1-fu-desk-github-coarse-probe`.** (Wave 91 fix round 1, D-9282's F6 residual.) Under a coarse pointer a change made only
+  of GitHub's own row nodes (the link to its refusal, or back, and the may-differ note appearing or leaving) starts no probe, so
+  the stage stands until the next watched change.
 - The spec's Later list.
 
 ## Deviations found
@@ -718,7 +945,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 The design wave defined none. Each build wave defines the numbers issued for it.
 
 - **D-9219** (SC1) — the line check in place of a server parse. The server checks a section with one shared function,
-  `shared/docComments.ts#headingAtLines`, over the source lines, not with a Markdown parser of its own, so the composer and
+  `shared/docHeadingLines.ts#headingAtLines` (in `shared/docComments.ts` until SC4 moved it, D-9238), over the source lines, not with a Markdown parser of its own, so the composer and
   the server cannot disagree. Residual: a heading-shaped line inside a code fence or an HTML block passes when a client
   names its lines. The Setext arm checks only that the body lines are non-blank, that the first of them does not start
   with a quote marker or a list marker (SC2, after SC1's last review: as the ATX arm, it refuses a heading inside a quote or
@@ -769,10 +996,263 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
   and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
   string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
-  programme, project, commit, the repository path when it holds only letters, digits, `.`, `_`, `-` and `/`, lines, sign-in
+  programme, project, commit, the repository path when it holds only letters, numbers, `.`, `_`, `-` and `/`, lines, sign-in
   hash, state, times) with no sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that
   opens with a server data note,
   then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
   `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
   third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.
   `server/test/doc-comments-envelope.test.ts` proves it by attack.
+- **D-9237** (SC4) — the new control against the census and the tap budgets. Comment is drawn in Page details only, before
+  the artifact list, in the compact row's panel and the one bar's alike (`DocsHead.tsx#PhoneHead`, through
+  `docs/comments/DocComments.tsx#DocCommentsMount`), so the head's action row, its four tests (`docs-desk-head`,
+  `docs-compact-head`, `docs-one-bar`, `docs-screen`) and `pwa/browser/docsHeadBudgets.ts` do not move: they ran unchanged and
+  green. Two census entries are new and no existing one changed: Comment, a `<button>` on `.docs-action` as Print is, and the
+  comment's text box, `.docs-comment-text`, whose own rule in `docs.css` is three floors tall. The section select is the
+  system's `<Select>`, which the census does not list. `tap-targets.test.tsx` checks both halves (the rules carry the floor; a
+  rendered panel draws Comment there and never in the row). The limit this leaves: the desk head has no Page details, so a
+  reader opened at 600 px or wider has no Comment, while a phone-born reader widened keeps its one bar and its panel. Repaid in
+  SC5 (D-9262): the desk row has Page details, with Comment in it.
+- **D-9238** (SC4) — the lazy headings job. The composer's headings come from the reader's own worker chunk, as a third
+  optional flag on the render job (`headings: true`, beside `blocks` and `print`), not a job kind of its own and not a parse on
+  the main thread. It runs on the composer's first open of a mount, and again on a later open after a failure, never with the
+  page's render, so an ordinary render posts, renders and parses exactly as before (a counter pins no html parse). It renders
+  under the page's own caps with highlighting off, so its ids are the page's (a case compares them with the page's and print's
+  renders). `renderTree.ts#renderedHeadings` keeps a heading only where the shared line check accepts its lines; to ask that
+  check of many headings, `shared/docHeadingLines.ts#headingAtSourceLines` takes text already split, and `headingAtLines` is
+  that call after one split, the same answers. The worker may reach only small shared files that import (almost) nothing
+  (`pwa/test/markdown-purity.test.ts`), so the line check moved, unchanged, out of `shared/docComments.ts` into
+  `shared/docHeadingLines.ts`, which imports only `shared/unprintable.ts`; `docComments.ts` re-exports it, so every other
+  caller is unchanged.
+- **D-9249** (SC4, fix round 1, review 4647 F3b) — Back does not close the composer first. The composer is a sheet over the
+  page or over the session drawer, and it takes no history entry of its own. A Back that leaves the page or closes the drawer
+  takes the composer with it; a Back over one of the reader's own places on the page (a jump, a figure overlay, reader mode)
+  moved only the place and left the composer open (review 4659 F3, wave 91). A composer taken that way loses the text the server
+  never refused (a refused send's text is kept in the tab,
+  and comes back when the composer opens again on that section). A stated limit, not built in SC4. Escape and the sheet's own
+  close still close the composer alone, leaving the drawer and Page details open (`pwa/browser/docs-comments.browser.test.ts`).
+  Repaid in SC5 (wave 87): Back closes the composer first (D-9263), and the text is kept while it is typed (D-9264).
+- **D-9262** (SC5.2) — the desk row's Page details and the four standing rules it moves. Page details has one owner in
+  `DocsHead.tsx` (`usePageDetails`, `PageDetailsButton`, `PageDetailsPanel`), mounted by the phone head and the desk head alike.
+  On a leaf (`docsHeadWords.ts#isLeafPage`, the rule `headLayoutFor` already used) the desk row's actions end in its button at
+  every stage: an icon, never folded, 24 px wide under a mouse and a whole tap under a coarse pointer, named "Page details",
+  with no freshness dot (the truth line beside it says that). Its panel (`DeskPageDetails`) follows the row, before the truth
+  line, so at the last stage the keyboard meets Page details, the open panel's controls, then Open in browser; it holds Print
+  and the Layout row (the same controls under the same drawn rules; the desk ROW still has neither), Comment with its list, and
+  the artifact list. A closed panel mounts only the comment root, which asks nothing until the panel opens (fix round 2): Print,
+  the Layout row and the artifact list mount when it opens, so no pin, Tab or request meets them in a closed panel, and a page
+  load makes the three requests it made before. The standing pins moved in the same commit: the desk control list has ten names,
+  Page details last; the no-Page-details pins now pin the entry; and on a Docs tab at 1280 the action words fold one stage
+  earlier, because Chrome measured no room for them beside the icon (the whole name and every crumb still shown, one line). On a
+  Docs tab at 900 with seven directories the row now reaches its folded stage (the middle crumbs behind `…`) once the reader is
+  ready, for the same reason (fix round 2). No number in
+  `pwa/browser/docsHeadBudgets.ts` moved, and the control census needed no new key (the one button keeps one source site).
+  Amended in wave 91 (the coordinator's rulings on items 5 and 6), the closed-panel rule kept whole:
+  - Item 5, where a revoke lives while the list is unmounted: the artifact store (`useArtifacts.ts`, its `revoking` state) runs
+    every Revoke and Revoke all and holds, by the list's page key (`artifactPageKey`, or one fixed key for the unscoped list on
+    the Docs index), the revoke under way and the sentence a failed one left; the list only shows them and has no record of its
+    own. A revoke started in the desk panel goes on after the panel closes: its end (the row forgotten, the list read again) and
+    its failure's sentence belong to the store, so the list mounted again finds it still under way, with Revoke and Revoke all
+    off and no second request possible, or finds the sentence; one that succeeded while closed has already read the list, so the
+    row is gone. One page's revoke shows nothing on another page's list, so leaving the document leaves no sentence for the
+    next. A closed panel still mounts no list and starts no request of its own; the screen's request-count pins are unchanged.
+    Amended in fix round 1 (review 4775's advisory): a failed revoke's sentence lasts the person's stay on the page. The head
+    holds the page's stay (`useArtifacts.ts#useArtifactPageStay`, keyed by `artifactPageKey`); when the last holder leaves, the
+    store forgets that page's sentence and keeps any revoke under way, and a revoke that fails after the person left stores no
+    sentence, so coming back to the page shows none. Amended in fix round 2 (review 4798 F6, the coordinator's ruling): the Docs
+    index's unscoped list is mounted for the whole stay on the index, so it holds that stay itself (`ArtifactList`, keyed by
+    `ARTIFACT_INDEX_KEY`); leaving the index forgets its sentence the same way. Before, that sentence lasted until a later revoke
+    or a reload. Pinned in `artifact-list.test.tsx`; the case of a list unmounted while the person stays now uses a page's list.
+  - Item 6, why an open panel holds no Print and no Comment: while the leaf's file is not here, the open panel says one sentence
+    (`docsHeadWords.ts#deskDetailsNoteFor` decides it from the file slot, `DESK_DETAILS_TEXT` holds the words): still opening
+    ("Still opening. Print and Comment appear when the document is here."), did not open ("This document did not open, so there
+    is nothing to print or comment on.") or too large ("This document is too large to show here, so Print and Comment are not
+    offered."). The entry stays; the sentence is drawn only while the panel is open and leaves when the document arrives, with no
+    focus move. The words live in the head's policy module while another wave holds `docsText.ts`; no width trims them.
+    Amended in fix round 1 (review 4775 F1, the coordinator's ruling): a Markdown file over the cap is shown by parts and
+    publishes a print source, so Print can be drawn there. The decider takes whether a print control is drawn
+    (`deskDetailsNoteFor(slot, printDrawn)`): too large with Print says "This document is too large to show whole here, so
+    Comment is not offered."; too large without Print keeps the sentence above. A draft read by range (`stat-pinned`) gets the
+    same pair. The other two sentences stand. Pinned in `docs-desk-head.test.tsx`: the decider's four answers for the two slots,
+    and the open panel drawing the Print-naming sentence with the real print control under it, the control provided to the head
+    by the case itself. (Its reason, that the screen publishes a print control only through the reader's blocks job, was wrong:
+    the plain view's parts publish one too, `MarkdownParts`; fix round 2 pins that path, below.)
+    Amended in fix round 2 (review 4798 F1 and F4, the coordinator's ruling): no sentence says a document is still opening or too
+    large while the page shows it whole. The decider reads the leaf's content class and its listed size beside the slot
+    (`deskDetailsNoteFor(file, cls, printDrawn)`). The panel is drawn only over a listing that is here, so a settled slot with no
+    read (an image, a file with no preview within its cap, a link or a nested repository entry) owes no sentence: none. The
+    too-large pair is said only where the bytes are over the class cap and the page does not draw them whole; a PDF up to the
+    inline ceiling (`pdfVerdict`) is drawn whole, and a draft pinned by its stat within its cap is shown whole (Markdown, text) or
+    is a settled page that is not Markdown: none. The pair by whether Print is drawn stays as ruled, and it changes when Print
+    arrives on a large Markdown file (the sentence names Print until the parts publish their print source). Pinned on the real
+    screen in `docs-desk-head.test.tsx`: an image with its image drawn, a file with no preview, a PDF over the file cap drawn
+    whole, and a Markdown file over the cap whose parts publish the Print the sentence sits over; and the decider's answers for
+    each arm. Residual: a Markdown file over the cap whose bytes are not UTF-8 is drawn whole as plain text, and still says it is
+    too large to show whole.
+- **D-9266** (SC5.2, the coordinator's ruling for this wave) — what the desk entry costs at the row's last stage. Ruling 1 (the
+  name keeps its room; a stage boundary moves instead) holds at every stage but the last, where no boundary is left to move. There
+  the entry's width comes off the name wherever the name is cut (the icon's own width under a mouse, a whole tap under a coarse
+  pointer), and the name never goes under its floor. The row's existing last give-way step (the actions wrap only once the name is
+  at its floor) therefore moves by the entry's width: in the instrument skin under a coarse pointer the wrap seam moves from below
+  900 px to between 900 and 920 px. The monotonic-name sweep for that skin and pointer starts its comparison at 920, and a row pins
+  what 900 now draws (the actions on a second line and the whole name), so the seam is held from both sides. The refined skin and
+  the mouse rows did not move. Later: `x6-f1-fu-desk-last-stage-name-room`, done in wave 91 by D-9282, which takes the seam
+  back below 900 and retires the comparison from 920 and the pin at 900.
+- **D-9263** (SC5.3) — the composer's history entry and the pop rule that closes it. Each opening (a tap on Comment, never a
+  render or a moved pin) writes one entry at the current address through the drawer's own writer (`router.ts#pushHereWith`),
+  under `docComment` with a token minted for that opening; it carries no place, and in the drawer it keeps the drawer's token.
+  `historyPlaces.ts#decidePop` takes the open composer's entry (its token, its number and the number it was opened over) and two
+  rules after its first two: C1, a landing below the composer's entry closes the composer (`close-composer`), and is consumed
+  when it lands on the entry the composer was opened over, while a deeper landing keeps the decision it would have had; C2, an
+  entry carrying a composer token with no composer open is dead and skipped in the direction of travel, and a Forward onto one at
+  the top of history steps back off it instead (a browser cannot drop a forward entry), so the tab never rests on one. The token
+  reading rule is one function, `historyPlaces.ts#entryToken`, which the drawer's `drawerTokenOf` now calls. `popstate.ts` holds
+  one composer host slot, as it holds the reader's, and acts only on the decider's word. Every history act of the composer is
+  `router.ts#openComposerEntry`'s and `router.ts#stepOffDeadComposerEntry`'s, beside the drawer's writer, and none is made through
+  the Docs host (`docs/docsHost.ts`): the entry is a browser entry on every host, the drawer's included, exactly as the drawer's
+  own entry is, so no file under `pwa/src/docs/` touches the History object (`pwa/test/docs-host-boundary.test.ts`, which went
+  red on the first full run with the acts written in `DocComments.tsx`, and is green). Two small decisions live there with the
+  acts, not in the decider: a close steps back only off this opening's own entry, read from the entry now shown (otherwise it
+  gives up the host and steps nothing), and an entry carrying a composer token no live opening holds is stepped off once at
+  mount (a set of the live openings' tokens and a latch for the last entry stepped off). `decidePop` answers pops, and at those
+  two moments there is no pop to answer: the first is the root's own close, the second the root's mount. A close by Escape or
+  Close steps back once off the composer's own entry when it is on top, and that landing is consumed; an accepted send does not
+  close the composer (it stays open with the receipt, and its Close is that close); the root going away steps
+  nothing (whatever unmounts it owns that act: the drawer's close, a navigation, or a head swapped across the compact width,
+  whose new root's mount steps off the dead entry once). A reload with the composer's entry on top loads with no composer, and
+  the comment root's mount steps off it once; in the session drawer the root is not mounted while the drawer is closed, so the
+  drawer's own step-off is the only one.
+- **D-9264** (SC5.4, with SC5.1; amended in wave 91 by review 4679 M4 and by D-9281) — the draft kept while typing, one per
+  version of the document. Its key is the pin alone (`commentWords.ts#draftKey`, no lines and no words); since wave 91 it names
+  the project before the pin, because two project directories can be checkouts of one repository with equal pins, and D-9281
+  takes the version out of it. A draft an older build kept under an older key is not read; the tab's storage drops it when the
+  tab closes. Its value holds the text, the section's lines (none until one is picked),
+  the last send's request id with the text and lines it carried, and the record of every send whose outcome is unknown since the
+  last accepted one (SC5.1: a refusal of a later send leaves that record, so within one version of the document the
+  second-comment warning cannot be lost). It is
+  read once when the composer opens, before any write, and written as the text or the section changes, before each send's
+  request leaves and after its answer; text emptied with no attempt and no unknown record removes the key, and an accepted send
+  removes it. The write before the request (fix round 1) holds the attempt and counts the send as one of unknown outcome until
+  its answer is seen, so a close (Back, Escape) or a reload while a send is out, then a reopen, reads it back: an unedited Send
+  reuses its id, and an edited one shows the warning. The close is not held while a send is out. An answer that arrives after
+  the composer closed writes only while the stored draft is still the draft this sheet last wrote (review 4679 M2), so it never
+  overwrites newer words, and it never removes an entry from the record of unknown sends (review 4679 F1); an answer to an open
+  composer saves the words as they are now, not as they were at Send. A write the tab's store refuses is not taken as written, and
+  the composer says the text is not kept (review 4679 M3); that sentence leaves after the next write that succeeds (review 4775
+  F10). Each record of an
+  unknown send carries the request id it was sent with, and a send of exactly those words on that section reuses that id, so the
+  server replays it rather than making a second comment, even after another send in between (an unknown send, an edited send
+  the server refused, then the first words again); an id the server answers `key-conflict` for is spent, no record keeps it, and
+  the send takes a new one; a record an older build saved, with no id, is read as before. Until wave 91 the draft and the
+  record held for ONE version of the document: a new commit on the branch moved the pin, so the composer opened empty on the new
+  version, with no warning. D-9281 replaces that sentence. The saved section
+  wins over the page's place, and the composer says so beside the section select. A store that refuses (full or denied) keeps no
+  draft and breaks no typing or sending: every read and write goes through `lib/storage.ts`, which answers a failure as nothing stored, and a case
+  with every store call throwing types, sends and is accepted. A draft of the SC4 shape (per section, under another key) is not
+  read, so a draft from before this wave is not brought back.
+- **D-9265** (SC5.0d) — the destination's re-ask. A moved pin asks the destination again only when the destination's own query
+  moved (`commentWire.ts#destinationQuery`: the project, section, path and `branchOfPin`), since the pin's commit is not part of
+  it; so a pin moved only in its commit neither asks again nor reads the list again (the list's query holds no commit either).
+  When a re-ask under an open composer fails (unreachable, or an answer with no destination), the composer offers **Check
+  again**, which asks once more. It is the design system's `Button`, as Send and Close are, which neither the control census nor
+  the tap budgets classify, so neither moved.
+- **D-9282** (native Docs reader wave 91, item 7; the coordinator's ruling; amends D-9266) — a fifth stage of the desk row, under a
+  coarse pointer only. `docsHeadWords.ts` names the lists (`rowStagesFor`: a fine pointer's stages stay 0 to 3, `ROW_STAGES`; a
+  coarse pointer's are 0 to 4, `COARSE_ROW_STAGES`) and the stages at which Open in browser (`ROW_OPEN_MOVE_STAGE`, 3) and View
+  on GitHub (`ROW_GITHUB_MOVE_STAGE`, 4) leave the row; `DocsHead.tsx#useRowStage` walks the pointer's list and keeps its last
+  stage. At stage 4 View on GitHub leaves a leaf's row for the desk Page details panel, first in it, drawn while the panel is open
+  by the same component and in the same words the compact panel uses (`GithubAction`, "View on GitHub", or its refusal sentence),
+  so it is one tap from Page details and the next Tab after it; a closed panel still holds only the comment root. Its row nodes
+  are marked as a stage's own move, so the probe does not start again on them (without that, the page loops: measured). With
+  item 6, a failed leaf's panel at stage 4 holds the link and the sentence. Measured in Chrome (a draft, a coarse pointer, 800
+  high): in the instrument skin 900 now draws one line with the name at 104.9 px (before: two lines and the whole name, 265.2),
+  and 920 at 124.9 (before: 64.9); in the refined skin 900 draws 124.9 (before: 64.9). So the seam is below 900 again: the
+  coarse sweep compares from 900 in both skins, and D-9266's comparison from 920 and its pin at 900 are gone. GitHub is out of the
+  row from 900 to 1120 px (instrument) and to 1100 (refined) and back at 1140 and 1120; a mouse keeps it in the row at every width
+  measured (600, 768, 900 to 1480). Stage 4 is reached at touch widths below 900 too, so three standing cases were brought to what
+  Chrome draws: at 600 the action words give way first (two words, GitHub in the open panel), the full head at 600 (GitHub not in
+  the row), and GitHub's refusal sweep (under a coarse pointer the refusal moves into the panel with the link, and only there).
+  No number in `pwa/browser/docsHeadBudgets.ts` moved, and the control census and the tap budgets are unchanged (13 and 112).
+  Residual: a GitHub link holding the keyboard's focus when the row moves it to stage 4 loses the focus (Open in browser's move
+  carries it; this one does not); a listing page under a coarse pointer tries stage 4 and draws it as stage 3, having no panel.
+  Amended in fix round 1 (review 4775):
+  - F5: View on GitHub now rides Open in browser's carry. `DocsHead.tsx#HeadRowAndLine` holds a second `useFocusCarried` ref for
+    it, passed to the row's link and to the open panel's, so a focused link moved by a stage change keeps the keyboard's place in
+    the same commit. Pinned in `docs-desk-head.test.tsx` (the panel's link focused at stage 4: a probe that ends at stage 4 again
+    leaves the focus on the panel's link, and the stage moving back takes it to the row's link). The residual narrows to one case:
+    a focused row link moved at stage 4 while the panel is CLOSED loses the focus, because no GitHub link is drawn anywhere then.
+  - F6: the row's GitHub nodes carry the stage's own-move mark only under a coarse pointer, where stage 4 exists. Under a fine
+    pointer a change made only of GitHub's own nodes (the link to its refusal, or back) starts the probe, as on `main`. Pinned in
+    `docs-desk-head.test.tsx` (a fine pointer probes on that change; a coarse pointer, the control, does not). Residual (words
+    corrected in fix round 2, review 4798 F5): under a coarse pointer a change made only of GitHub's own row nodes (the link to its
+    refusal, or back, and the may-differ note, "GitHub's copy may differ from this view", appearing or leaving) starts no probe, so
+    the stage measured before it stands until the next change the probe watches (a resize, a font load, or another change of the
+    row outside the crumbs, such as an action's words or a navigation; a change inside the crumbs is not watched).
+  - Amended in fix round 2 (review 4798 F9): the mark takes the policy's own answer. `docsHeadWords.ts#githubLeavesRowFor` (whether
+    the pointer's stage list holds `ROW_GITHUB_MOVE_STAGE`) is what both the row's own-move mark and the panel's link read, so no
+    second place decides which pointer's row has the fifth stage.
+  - F7: at stage 4 on a tree GitHub refuses, the refusal reads in the open panel and nowhere in the row (`docs-desk-head.test.tsx`).
+  - Page details names Print in its too-large sentence only where no print control is drawn: see D-9262's item 6 amendment.
+  - Chrome (`docs-compact-head.browser.test.ts`): the coarse sweep asserts that 900 draws the actions on one line with the name at
+    or above its floor, and that GitHub is out of the row exactly from 900 to 1120 (instrument) or 1100 (refined) and in it above;
+    the mouse case at 900 shows the panel open before it counts.
+- **D-9281** (native Docs reader wave 91, item 8; the coordinator's ruling; amends D-9264) — the draft across a commit move. The
+  key is the project and the document's place, the pin less its version (`commentWords.ts#draftKey`: a committed pin's served ref,
+  section and path; a draft pin's branch, section and path), so a new commit on the branch reads the same key. The value records
+  the version the draft was typed on (`draftVersion`, the pin's whole list key) and a digest of the chosen section's own source
+  text (`sectionDigest`: from its heading's line to the line before the next heading of the same or a higher level, or the end of
+  the file, its subsections inside it; FNV-1a over the UTF-16 code units, with the length, written in the pure module, no new
+  dependency). On the same version the draft comes back whole, as before. On another version the composer opens with the box
+  empty and off and Send off, writes nothing, and waits for the headings job over the source it opened on, so it never shows
+  text against sections it has not checked; then `draftAcrossVersions` decides, in the pure module:
+  - "The same bytes" covers the chosen section's own source text and nothing else. A change elsewhere in the file, outside that
+    section, keeps the text and the section. A change inside the section (its heading line, its body or a subsection) opens the box
+    empty. A level-1 section holds every level-2 one after it, so on one a change anywhere below it opens empty.
+  - Shifted lines: a section with the same own bytes is chosen wherever it now starts, the one at the old lines first, else the
+    nearest to them; the select names the new lines and a send carries them.
+  - Amended in fix round 1 (review 4775 F2, the coordinator's ruling): a section is the one chosen before only when its own source
+    AND its heading path (`commentWords.ts#headingPath`, the labels of the headings above it, outermost first; its own label is
+    not in it, since its own heading line is in its source) both match, the path compared whole. The match at the old lines
+    wins; else exactly one match elsewhere takes the text. No match opens empty. More than one match left (none at the old lines)
+    brings the text back on the nearest, with a true note in place of the "chosen then" one: "Kept from before: more than one
+    section of this version reads the same as the one chosen then. Check that this is the section you mean."
+    (`COMMENT_TEXT.draftTwin`). The value records the path (`path`, the labels or null); a stored value with no path, or a path
+    that is not a list of words, is the older shape and is not read. A rename of a heading above a section (a retitled level-1
+    heading, a typo fixed in a parent) changes its path, so it opens the drafts below it empty. Pinned in
+    `docs-comments-words.test.ts`: sequence A (a template block under two parts, Part A's edited: Part B's, with the same bytes,
+    is another section, so the text opens empty), sequence B (the chosen block unchanged but now farther from the old lines than
+    an equal block under the other part: the path still picks the chosen one), and the tie (two equal sections under one parent,
+    neither at the old lines: the nearest, marked); fix round 2 adds a section moved unchanged under another parent (empty) and
+    two paths that differ only in an outer heading (other sections).
+  - Amended in fix round 2 (review 4798 F2, F3 and F10, the coordinator's rulings): the several-match mark is set whenever more
+    than one section matches, the match at the old lines included (F3 (b)), and it is kept with the stored draft (`twin`) until
+    the person picks a section; a pick clears it, and a reopen on the same version reads it back, so the note still asks them to
+    check and never says "chosen then". Which note stands (the check note, "chosen then", or none) is one pure choice,
+    `commentWords.ts#draftNoteFor`, and the composer only draws it. A stored value with no mark is the older shape and is not
+    read. Pinned in `docs-comments-sheet.test.tsx` (the tie, then a close and a reopen with the select untouched, then a pick
+    and a pick back) and in the words file (`draftNoteFor`'s answers; the old lines winning while another section reads the
+    same). Residual (F3 (a)): when the chosen section is edited while an identical one stands, the identical one is then the only
+    match, so the text moves to it unmarked and the note says "chosen then". The README's sentence on a new commit gains one
+    clause (review 4798 F8): the text comes back only where the section's own source is unchanged and the headings above it are
+    the same.
+  - No section chosen, no digest recorded (the headings were not known when it was written), or headings that fail on this
+    version: the text does not come back.
+  - Amended in fix round 1 (review 4775 F3): a failed headings job decides nothing. The stored draft is not read, removed or
+    overwritten until a job succeeds. Meanwhile the person sees the composer's "The sections could not be listed." with the box
+    off and empty and Send off, so no text can be typed there and nothing is written; the next opening runs the job again, and
+    once it succeeds the rules above decide, so the stored text comes back where they allow it. Pinned in
+    `docs-comments-sheet.test.tsx`: the store is unchanged after the failure, and the text and its warning come back on a later
+    opening whose job succeeds.
+  - Amended in fix round 1 (review 4775 F4): a section's lines are counted by `sourceLines` (`shared/docHeadingLines`), the
+    same counter the headings job uses, so a lone CR and a CRLF end a line there as they do for the headings. Pinned by a
+    lone-CR case and a CRLF case in `docs-comments-words.test.ts`.
+  - The last attempt never comes back: its request id was for the other version's pin, so the old id is never sent with the new
+    commit. Every unknown-outcome send comes back as an earlier one, without its id: the warning ("The earlier send may have
+    arrived, so this may be a second comment.") shows whatever the text and the section are, until a send is accepted, and a send
+    here takes a new id. This answers the D-9264 Later item `x6-f1-fu-draft-across-commit-move`: the record survives the move.
+  - The box decided empty with nothing else standing removes the key; a draft written on the new version is that version's, and
+    going back to the old version applies the same rule the other way.
+  Pinned in `docs-comments-words.test.ts` ("a draft across versions of the document") and `docs-comments-sheet.test.tsx` (case
+  (c), nine cases through `DocComments` since fix round 1). A draft under the older key, the one that named the commit, is not read. Documents
+  the amendment touches: D-9264 above, SC5.4's interface lines, and two sentences of the README's section-comments paragraph
+  (what a new commit keeps, and the warning across it), changed with the consent of the run that held the README.

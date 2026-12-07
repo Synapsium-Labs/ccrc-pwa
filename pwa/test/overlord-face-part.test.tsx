@@ -8,6 +8,7 @@ import { DEFAULT_CHARACTER, type Mood } from '../../shared/face';
 import { MOOD_PLAY_MS } from '../src/face/FaceMark';
 import { MOOD_RULES } from '../src/face/mood';
 import { FacePart } from '../src/overlord/FacePart';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 
 const handle: { mood: Mood; cause: string } = { mood: 'sleeping', cause: 'nothing needs anyone' };
 vi.mock('../src/face/useMood', () => ({ useMood: () => ({ mood: handle.mood, cause: handle.cause }) }));
@@ -39,6 +40,24 @@ describe('FacePart', () => {
     rerender(<FacePart />);
     expect(face().getAttribute('aria-label')).toBe(`${ART['dark-lord'].alert.label}: a session has a question for you`);
     expect(face().getAttribute('aria-label')).toContain(handle.cause);
+  });
+
+  // Review 4858 F3: a saved name leads the accessible name, isolated (review 4849 F9).
+  it('a saved name leads the accessible name, between a first strong isolate and its pop', () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel' }));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      render(<FacePart />);
+      expect(face().getAttribute('aria-label')).toBe(`${fsi}Lumirel${pdi}, ${ART['dark-lord'].sleeping.label}: nothing needs anyone`);
+    } finally {
+      resetCharacterForTests();
+      localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+      vi.unstubAllGlobals();
+    }
   });
 
   it('plays for MOOD_PLAY_MS, then holds still', () => {
