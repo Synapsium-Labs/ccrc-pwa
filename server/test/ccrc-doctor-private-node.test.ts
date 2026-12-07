@@ -84,6 +84,23 @@ describe('ccrc doctor: node, with the private Node', () => {
     expect(r.code).toBe(1);
   });
 
+  it('under the --to form, a note line says the capability floor needs the --below-cap its refusal names; the bare form has none (review 5309 F1, wave 6 carry 13)', () => {
+    // RED before wave 6: `--downgrade` lifts the version floor only, and nothing told the reader of this remedy that a box a
+    // `rollback --below-cap` left on an older build is refused by the capability floor. The note is its own line, so the
+    // remedy stays a command that runs as printed.
+    const NOTE = /^ {2}remedy: .*--downgrade --private-node --force\n {2}note: if that update refuses below the capability floor, add the --below-cap it names$/m;
+    const tagged = box('ccrc-doctor-pn-capnote-tagged-');
+    stampVersion(tagged, 'v3.1.4');
+    writeDotNode(tree(tagged), PN_PIN_VERSION);
+    expect(runDoctor(tagged).stdout).toMatch(NOTE);
+
+    const bare = box('ccrc-doctor-pn-capnote-bare-');
+    writeDotNode(tree(bare), PN_PIN_VERSION);
+    const out = runDoctor(bare).stdout;
+    expect(out).toMatch(BARE_REMEDY);
+    expect(out).not.toMatch(/capability floor/);
+  });
+
   it('with no Node on PATH at all, a .node naming a Node not on disk FAILs by that name and its remedy, never "not on PATH" (review 5250 F2)', () => {
     // RED on febcf8f089: `_check_node` probes PATH first, so this box (the one the private Node exists for) reads
     // `FAIL node: not on PATH … install Node`, and the .node verdict and its remedy never print.

@@ -263,7 +263,7 @@ _dr_fail() { _dr_line FAIL "$1" "$2"; printf '  remedy: %s\n' "${3//$'\n'/ }"; r
 # A NOTE is an indented line under a verdict (and under its remedy, when it has one): `  <label>: <text>`, a fact the
 # verdict's reader may want beside it, never a verdict itself. It starts with two spaces, so `cmd_doctor`'s tally, which
 # counts only lines that begin `PASS|WARN|FAIL|SKIP <name>: `, cannot read one as a check; newlines are squashed as in
-# `_dr_line`. Always rc 0: a note never changes a check's class. `_check_sizing` is its one caller.
+# `_dr_line`. Always rc 0: a note never changes a check's class. Its callers: `_check_sizing` and `_dr_pn_fail`.
 _dr_note() { printf '  %s: %s\n' "$1" "${2//$'\n'/ }"; return 0; }
 # No remedy, by contract — see "THE FOURTH OUTCOME" in this file's header.
 _dr_skip() { _dr_line SKIP "$1" "$2"; return 3; }
@@ -354,10 +354,21 @@ _dr_pkg_candidates() {
 # the same form past a floor left above the running version (D-3285), as the second-names remedy does. A stamp that names
 # no release version (an install from an untagged checkout) has no tag to name, so that box gets the bare form, whose
 # update follows the control plane or stable. One writer of the text for both of `_check_node`'s private-Node verdicts.
+# `--downgrade` lifts the VERSION floor only: the capability floor is lifted by `--below-cap` alone, and a box that
+# `rollback --below-cap` left on an older build is refused by it. Doctor cannot name that word (the refusal measures it),
+# so `_dr_pn_fail` says so under the `--to` form, in a note line, never inside the command a reader may run as printed
+# (review 5309 F1, wave 6 carry 13); the refusal itself names the word to pass.
 _dr_pn_remedy() {
   local to=""
   _box_build_fields 2>/dev/null && [[ "${BOX_BUILD[4]:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && to=" --to ${BOX_BUILD[4]} --downgrade"
   printf "place the tree's Node again: %s update%s --private-node --force" "$DR_CCRC" "$to"
+}
+# `_dr_pn_fail <why>`: the private-Node FAIL with its remedy and, under the `--to` form, the capability floor's note. rc 1.
+_dr_pn_fail() {
+  local rem; rem="$(_dr_pn_remedy)"
+  _dr_fail node "$1" "$rem"
+  case "$rem" in *' --downgrade '*) _dr_note note "if that update refuses below the capability floor, add the --below-cap it names" ;; esac
+  return 1
 }
 
 _check_node() {
@@ -367,7 +378,7 @@ _check_node() {
   # install Node. The floor is read by node below, so here `_pn_verdict` judges the file, the store and the pin's major.
   tree="$(_dr_pkg_candidates)"; tree="${tree%%$'\n'*}"; tree="${tree%/server/package.json}"
   if { [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; } && declare -F _pn_verdict >/dev/null && ! _pn_verdict "$tree" "" >/dev/null; then
-    _dr_fail node "$PN_WHY" "$(_dr_pn_remedy)"
+    _dr_pn_fail "$PN_WHY"
     return 1
   fi
   p="$(command -v "$CCRC_NODE" 2>/dev/null)"
@@ -465,7 +476,7 @@ _check_node() {
   pv=system; { [ -e "$pt/.node" ] || [ -L "$pt/.node" ]; } && declare -F _pn_verdict >/dev/null \
     && pv="$(_pn_verdict "$pt" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
   case "$pv" in
-    FAIL*) _dr_fail node "${pv#FAIL?}" "$(_dr_pn_remedy)"; return 1 ;;
+    FAIL*) _dr_pn_fail "${pv#FAIL?}"; return 1 ;;
     private\ *) _dr_pass node "$pv satisfies $declared (declared in $pkg), at $p"; return 0 ;;
   esac
   local running ver_re='^v?([0-9]+)\.([0-9]+)\.([0-9]+)'
