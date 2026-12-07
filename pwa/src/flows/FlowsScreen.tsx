@@ -21,7 +21,9 @@ import { refusalText } from '../lib/refusalWords';
 import { ApiError } from '../lib/apiError';
 import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
-import { FLOW_GATE_TEXT, FLOW_PUBLISH_REREAD_TEXT, FLOW_SUPERSEDED_KEPT_NOTE, flowStepNote, flowSupersededUnreadNote } from './flowWords';
+import {
+  FLOW_GATE_TEXT, FLOW_PUBLISH_REREAD_TEXT, FLOW_SUPERSEDED_KEPT_NOTE, flowEntryWords, flowPriorWords, flowStepNote, flowSupersededUnreadNote,
+} from './flowWords';
 import './flows.css';
 import {
   EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
@@ -238,7 +240,8 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
         // The stored draft is not the one on screen: read it again, so what is published next is what is shown. The file's
         // rule above holds here too (review 4863 F4): text typed since the publish left is never put under the re-read; it
         // stays, unsaved, over the stored draft. A failed re-read keeps what is on screen and says the draft changed.
-        setBusy(false);
+        // Busy holds until the re-read settles (review 4868 F-D): Publish pressed again while it is out would send the old
+        // text, and its refusal would then read the first re-read as typing.
         api.getFlow(p.id).then((fresh) => {
           const storedDoc = fresh.draft.ok ? fresh.draft.doc : null;
           const onScreen = docNow.current;
@@ -248,7 +251,7 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
             : s));
           setServerProblems(null);
           setNote(kept ? FLOW_SUPERSEDED_KEPT_NOTE : reread);
-        }, (re: unknown) => setNote(flowSupersededUnreadNote(failWord(re))));
+        }, (re: unknown) => setNote(flowSupersededUnreadNote(failWord(re)))).then(() => setBusy(false));
         return;
       }
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
@@ -485,7 +488,13 @@ function ProgrammesOnFlow({ id }: { id: number }): ReactNode {
                 <span className="text-ink-primary">{r.title}</span>
                 <span className={SECTION_PURPOSE}>{pos?.why ?? 'Where it is could not be read.'}</span>
                 {last != null && (
-                  <span className={SECTION_PURPOSE}>{`Last reported: ${last.blockTitle ?? last.blockId} → ${last.outcome}; the flow would ${last.wouldSend} (not acted on yet)`}</span>
+                  <span className={SECTION_PURPOSE}>{`Last reported: ${last.blockTitle ?? last.blockId} → ${last.outcome}; the flow would ${last.wouldSend}`}</span>
+                )}
+                {/* Kit wave 15 B6: what the engine did with it, and whether the coordinator went where the flow led before. The
+                    line above no longer says "(not acted on yet)": this one says what was done (D-9308). */}
+                {last != null && <span className={SECTION_PURPOSE}>{flowEntryWords(last.entered)}</span>}
+                {last != null && last.prior != null && (
+                  <span className={SECTION_PURPOSE}>{flowPriorWords(last.prior.nextBlock, last.blockId, last.blockTitle ?? last.blockId)}</span>
                 )}
               </span>
               <span className={MONO_META}>{`v${r.version} · ${pos == null || pos.blockId === null ? 'not on a step'

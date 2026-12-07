@@ -290,11 +290,12 @@ export function registerQuizRoutes(app: FastifyInstance, deps: QuizRouteDeps): v
       return refuseRoute(reply, 'run-unreadable', { detail: e instanceof Error ? e.message : String(e) });
     }
     const before = laneArmRowViewOf(lane, coord.laneArmSetting(lane));
-    const v = decideLaneArmCoordLive({ lane, row: before, baseline: quizBaselineRead(coord.db) });
+    const v = decideLaneArmCoordLive({ lane, row: before, baseline: quizBaselineRead(coord.db), recorded: coord.flowShadowSends() });
     if (v.kind === 'not-w1a') return refuseRoute(reply, 'bad-request', { detail: `${lane} is not a lane the quiz's baseline gates` });
     if (v.kind === 'gated') return refuseRoute(reply, 'lane-gated', { detail: v.reason });
     if (v.kind === 'unreadable') return refuseRoute(reply, 'state-unreadable', { detail: v.detail });
     if (v.kind === 'baseline-missing') return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
+    if (v.kind === 'shadow-record-short') return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(v.count, v.min) });
     const after = writeLaneArm(coord, deps.notice, { lane: v.lane, choice: 'live', before, actor: `coordinator ${fromId}`, at: deps.wall(),
       degraded: 'shadow lane switch written by the coordinator, feed archive degraded' });
     return reply.code(200).send({ ok: true, lane, stored: after.stored, live: after.live });

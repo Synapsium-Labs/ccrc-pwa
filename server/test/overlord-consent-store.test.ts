@@ -263,25 +263,23 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
 describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
   it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
     const { dir, db } = openDb();
-    // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
-    // dropping them and the version puts the file where a build of the face-names wave left it. The name pool's two tables
-    // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
-    // ask-class lane-arm row (158, overlord wave 320). Undo operator_items.effect (160, delegated rulings PR 2)
-    // before the adaptive cap's table (159, collaboration section 5); its `cap-adaptive` row may stay (INSERT OR IGNORE).
-    // The work state's table (165, collaboration section 3) goes first; its `work-state` row may stay (INSERT OR IGNORE).
+    // Rewind to the face-names version, newest first. Undo the flow entry columns, their index and the flows-engine
+    // row (166, Kit wave 15).
+    db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
+      ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).
     db.exec('DROP TABLE work_state_entries;');
-    // Undo the research seed (163, W2r PR 3) so its shadow row is restored by the reopen. The stale arm's activity
-    // indexes (164, #4434) stay: their `IF NOT EXISTS` replays over them.
+    // Undo the research seed (163) before page memory (162). The failed item (161) goes with overlord_autostart below.
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
-    // Undo page memory's two tables (162, Docs interactive pages M1) next; their index goes with them. The
-    // start lane's failed item's column (161, auto-start PR 3) goes with overlord_autostart below.
     db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    // Undo the item's effect (160) before the adaptive cap's table (159); its seed can stay (INSERT OR IGNORE).
     db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     db.exec('DROP TABLE adaptive_cap_state;');
-    db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    // Then undo the ask list (158), the name pool (157) and the two consent tables (155, including 156's columns).
     db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     db.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
+    db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     db.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
     db.exec('PRAGMA user_version = 154');
     db.close();

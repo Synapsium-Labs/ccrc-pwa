@@ -166,6 +166,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'overlord-research', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'work-state', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'flows-engine', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 
@@ -387,7 +389,8 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
     laneArmRowViewOf(lane, { kind: 'row', choice, updatedAt: 0, importedAt: null, imported: null }, null);
   const decide = (lane: LaneArmLane, choice: 'live' | 'shadow', baseline: { ok: true; exists: boolean } | { ok: false; detail: string },
     confirm?: string) => decideLaneArmPost({
-    request: { lane, choice, ...(confirm === undefined ? {} : { confirm }) }, row: view(lane), signedIn: true, baseline, gate: null,
+    request: { lane, choice, ...(confirm === undefined ? {} : { confirm }) }, row: view(lane), signedIn: true, baseline,
+    recorded: { ok: true, value: 0 }, gate: null,
   });
   const MISSING = { ok: true, exists: false } as const;
   const EXISTS = { ok: true, exists: true } as const;
@@ -427,7 +430,8 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
   });
 
   it('a standing gate still answers first: the baseline is asked of a row that can go live', () => {
-    expect(decideLaneArmPost({ request: { lane: 'continuity', choice: 'live' }, row: view('continuity'), signedIn: true, baseline: MISSING, gate: 'g' }))
+    expect(decideLaneArmPost({ request: { lane: 'continuity', choice: 'live' }, row: view('continuity'), signedIn: true, baseline: MISSING,
+      recorded: { ok: true, value: 0 }, gate: 'g' }))
       .toEqual({ kind: 'gated', reason: 'g' });
   });
 

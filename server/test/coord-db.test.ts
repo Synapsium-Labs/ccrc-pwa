@@ -827,9 +827,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
     // and MIGRATIONS[162] (the overlord-research row, seeded shadow, W2r PR 3),
     // and MIGRATIONS[163] (the stale arm's four partial activity indexes on mail and mail_deliveries, #4434),
-    // and MIGRATIONS[164] (work_state_entries and the work-state row, seeded shadow, collaboration section 3).
-    expect(COORD_SCHEMA_VERSION).toBe(165);
-    expect(MIGRATIONS.length).toBe(165);
+    // and MIGRATIONS[164] (work_state_entries and the work-state row, seeded shadow, collaboration section 3),
+    // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15).
+    expect(COORD_SCHEMA_VERSION).toBe(166);
+    expect(MIGRATIONS.length).toBe(166);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1036,8 +1037,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[161] (page memory's two tables, Docs interactive pages M1),
     // and MIGRATIONS[162] (the research seed, W2r PR 3),
     // and MIGRATIONS[163] (the stale arm's activity indexes, #4434),
-    // and MIGRATIONS[164] (the work state's table, collaboration section 3); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(165);
+    // and MIGRATIONS[164] (the work state's table, collaboration section 3),
+    // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(166);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2823,7 +2825,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
         { lane: 'ask-class', choice: 'shadow', updatedAt: 0 }, { lane: 'cap-adaptive', choice: 'shadow', updatedAt: 0 },
         { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
-        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
+        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'flows-engine', choice: 'shadow', updatedAt: 0 },
+        { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },

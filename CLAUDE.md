@@ -648,7 +648,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   for the census, attribution- then ownership-checked the same way, and in the EXEMPT table) and the remaining-work door
   `POST /api/coord/programmes/:slug/remaining` (Overlord W2; its handler is in `server/src/coord/programmeRemainingRoute.ts`,
   a lane source of its own, checked the same way and in the EXEMPT table) and the flow outcome door
-  `POST /api/coord/programmes/:slug/flow-outcome` (Flows wave 3b, shadow only; an attested gate's evidence since 4a; its handler is in `server/src/flows/outcomeRoute.ts`,
+  `POST /api/coord/programmes/:slug/flow-outcome` (Flows wave 3b; an attested gate's evidence since 4a; since Kit wave 15 it mails an instruction or skill step's prompt once, through the system-mail writer, while the `flows-engine` Shadow lanes row is Live, and writes no run; its handler is in `server/src/flows/outcomeRoute.ts`,
   a lane source of its own, checked the same way and in the EXEMPT table) and the coordinator's request doors
   `POST /api/requests/:id/ack`, `POST /api/requests/:id/decline`, `POST /api/requests/:id/blocked` and
   `POST /api/requests/:id/failed` (Overlord W2; their handlers are in `server/src/coord/requestRoutes.ts`, a lane source of

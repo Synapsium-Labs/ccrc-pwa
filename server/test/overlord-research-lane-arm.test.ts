@@ -71,12 +71,13 @@ describe('the overlord-research row (C95)', () => {
   it('with the gate lifted through the decider\'s seam, Live without a signed-in operator is sign-in-unarmed', async () => {
     const { coord } = await setup();
     const row = laneArmRowViewOf(LANE, coord.laneArmSetting(LANE));
-    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: false, baseline: NO_BASELINE, gate: null }))
+    const recorded = coord.flowShadowSends();
+    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: false, baseline: NO_BASELINE, recorded, gate: null }))
       .toEqual({ kind: 'sign-in-unarmed' });
-    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: true, baseline: NO_BASELINE, gate: null }))
+    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: true, baseline: NO_BASELINE, recorded, gate: null }))
       .toMatchObject({ kind: 'confirm' });
     // And with the gate standing the gate answers first, whoever asks.
-    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: false, baseline: NO_BASELINE }))
+    expect(decideLaneArmPost({ request: { lane: LANE, choice: 'live' }, row, signedIn: false, baseline: NO_BASELINE, recorded }))
       .toEqual({ kind: 'gated', reason: laneArmGate(LANE) });
   });
 
