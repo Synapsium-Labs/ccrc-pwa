@@ -450,7 +450,9 @@ describe('a key that looks secret is never stored, whichever step refused it (br
       set(SECRET_KEY, 'v')]), 1],
   ];
   for (const [name, batch, at] of CASES) {
-    it(`${name}: the stored answer has the keyless row, and nothing stored holds the key`, () => {
+    // A batch of another epoch stores no answer (D-9457): its title says what is true of it, its retry refused again.
+    const kept = batch.epoch === 0 ? 'the stored answer has the keyless row' : 'no answer is stored and its retry is refused again with the keyless row';
+    it(`${name}: ${kept}, and nothing stored holds the key`, () => {
       const { db, key } = seeded();
       save(db, key, batch);
       expectNoKeyStored(db, key, batch, at);
