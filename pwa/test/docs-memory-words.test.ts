@@ -9,7 +9,7 @@ import { DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_WHY, type PageMemoryListRow } fr
 import type { NoMemoryWhy } from '../src/docs/mockup/memoryPlace';
 import type { RetryReason } from '../src/docs/mockup/memoryWire';
 import {
-  CARD_CLEAR_ALL, CARD_DARK, CARD_EMPTY, CARD_FOLDERS_UNCHECKED, CARD_INTRO, CARD_TITLE, DROPPED_MESSAGES,
+  CARD_CLEAR_ALL, CARD_DARK, CHANGED_ELSEWHERE_LINE, CARD_EMPTY, CARD_FOLDERS_UNCHECKED, CARD_INTRO, CARD_TITLE, DROPPED_MESSAGES,
   EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, cardDarkFolders,
   cardFooter, cardRowFacts, cardRowName, clearAllSheet, clearSheet, memoryBarLine1, memorySize, noMemorySentence,
   refusedSentence, thingsCount, waitingSentence,
@@ -233,6 +233,13 @@ describe('the words against the design file', () => {
     inDesign(EARLIER_VERSION_LINE);
     inDesign(clearSheet(12).text);
     inDesign(clearAllSheet.text);
+  });
+
+  it('the focus check\'s sentence (design §5.5, M2b.4), and it is not the refusal\'s whole sentence', () => {
+    expect(CHANGED_ELSEWHERE_LINE).toBe('This page changed in another tab or on another device.');
+    inDesign(`"${CHANGED_ELSEWHERE_LINE}" with Reload`);
+    expect(refusedSentence('changed-elsewhere').startsWith(CHANGED_ELSEWHERE_LINE)).toBe(true);
+    expect(refusedSentence('changed-elsewhere')).not.toBe(CHANGED_ELSEWHERE_LINE);
   });
 
   it('the card: title, intro, empty line, the footer, the dark sentences and the unchecked sentence', () => {

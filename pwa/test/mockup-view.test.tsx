@@ -25,7 +25,7 @@ import { memoryHelperScript } from '../src/docs/mockup/memoryHelper';
 import type { MemoryBarState } from '../src/docs/mockup/memoryPort';
 import type { KeepOpening, MemoryOpening } from '../src/docs/mockup/memoryWire';
 import {
-  DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1, noMemorySentence,
+  CHANGED_ELSEWHERE_LINE, DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1, noMemorySentence,
   refusedSentence, waitingSentence,
 } from '../src/docs/mockup/memoryWords';
 import {
@@ -52,7 +52,9 @@ const ports = vi.hoisted(() => ({ opened: [] as unknown[] }));
 vi.mock('../src/docs/mockup/memoryPort', () => ({
   memoryPortDeps: () => ({}),
   openMemoryPort: (frame: HTMLIFrameElement, opening: unknown) => {
-    const rec = { frame, opening, closed: false, unsaved: false, listeners: new Set<(b: unknown) => void>() };
+    const rec = {
+      frame, opening, closed: false, unsaved: false, listeners: new Set<(b: unknown) => void>(), answeredListeners: new Set<(a: unknown) => void>(),
+    };
     ports.opened.push(rec);
     return {
       close: () => {
@@ -64,16 +66,25 @@ vi.mock('../src/docs/mockup/memoryPort', () => ({
         rec.listeners.add(cb);
         return () => rec.listeners.delete(cb);
       },
+      onAnswered: (cb: (a: unknown) => void) => {
+        rec.answeredListeners.add(cb);
+        return () => rec.answeredListeners.delete(cb);
+      },
     };
   },
 }));
 interface PortRec {
   readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean;
   readonly listeners: Set<(b: MemoryBarState) => void>;
+  readonly answeredListeners: Set<(a: { readonly prev: number; readonly revision: number }) => void>;
 }
 const opened = (): PortRec[] => ports.opened as PortRec[];
 const emit = (rec: PortRec, bar: MemoryBarState): void => {
   act(() => { for (const cb of [...rec.listeners]) cb(bar); });
+};
+/** The port tells the view one answer of verdicts (M2b.4). */
+const emitAnswered = (rec: PortRec, a: { readonly prev: number; readonly revision: number }): void => {
+  act(() => { for (const cb of [...rec.answeredListeners]) cb(a); });
 };
 
 /** How many `onAuthRegained` listeners are subscribed now: the real announcer, wrapped only to count (review 2378 F1). */
@@ -213,21 +224,29 @@ const UNCHECKED_API: MockupMemoryApi = {
   clearPageMemory: async () => FAILED,
 };
 /** A memory api over scripted answers; each read is answered by `read(n)` (n counts from 1), and every call is recorded. */
-function memoryApi(answers: { read?: (n: number) => MemoryCall | Promise<MemoryCall>; clear?: () => MemoryCall | Promise<MemoryCall> } = {}) {
+function memoryApi(answers: {
+  read?: (n: number) => MemoryCall | Promise<MemoryCall>; clear?: () => MemoryCall | Promise<MemoryCall>;
+  /** The revision door (the focus check's), by the count of its calls from 1; default: the held read's own revision 3, epoch 1. */
+  revision?: (n: number) => MemoryCall | Promise<MemoryCall>;
+} = {}) {
   const reads: unknown[] = [];
   const clears: unknown[] = [];
+  const revisions: unknown[] = [];
   const api: MockupMemoryApi = {
     readPageMemory: async (target) => {
       reads.push(target);
       return answers.read === undefined ? NO_ROW : answers.read(reads.length);
     },
-    readPageMemoryRevision: async () => ({ status: 200, body: { ok: true, revision: 3, epoch: 1 } }),
+    readPageMemoryRevision: async (target) => {
+      revisions.push(target);
+      return answers.revision === undefined ? { status: 200, body: { ok: true, revision: 3, epoch: 1 } } : answers.revision(revisions.length);
+    },
     clearPageMemory: async (form) => {
       clears.push(form);
       return answers.clear === undefined ? { status: 200, body: { ok: true, cleared: 1 } } : answers.clear();
     },
   };
-  return { api, reads, clears };
+  return { api, reads, clears, revisions };
 }
 
 /** A stable assets context per `onDraft` (a new object each render would re-run the view's effects). */
@@ -2243,6 +2262,302 @@ describe('memory in the walls view (M2b.3)', () => {
     } finally {
       vi.mocked(buildMockupSrcdoc).mockImplementation(real.buildMockupSrcdoc);
     }
+  });
+
+  // Task M2b.4 (design §5.5, §6.3 "Back to the page"): the console's window regaining focus asks the store for the page's revision
+  // and epoch, and a move that is not this opening's own batch shows the sentence with Reload. Nothing is pushed into the frame.
+  describe('focus check (M2b.4)', () => {
+    const focusWindow = async (): Promise<void> => {
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await flush();
+    };
+    const revisionOf = (revision: number, epoch = 1): MemoryCall => ({ status: 200, body: { ok: true, revision, epoch } });
+    const changedLine = (): HTMLElement | null => screen.queryByText(CHANGED_ELSEWHERE_LINE);
+    /** A keep opening whose seed is the held read's revision 3, epoch 1, with the revision door as `answers.revision` says. */
+    async function keepWith(answers: Parameters<typeof memoryApi>[0] = {}, setup: Partial<Setup> = {}) {
+      const mem = memoryApi({ read: () => heldCall(), ...answers });
+      const m = mount({ html: SCRIPTED, memory: mem.api, ...setup });
+      const frame = await runScripts(m);
+      return { m, mem, frame, rec: opened()[0]!, srcdoc: frame.getAttribute('srcdoc') };
+    }
+
+    it('a revision moved by another hand shows the sentence with Reload, and nothing is pushed into the frame', async () => {
+      const { m, mem, frame, srcdoc } = await keepWith({ revision: () => revisionOf(4) });
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(mem.revisions).toEqual([{ kind: 'project', project: 'demo', view: ':default', section: 'specs', path: 'm.html' }]);
+      expect(changedLine()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: MOCKUP_TEXT.reload })).toBeInTheDocument();
+      expect(m.frame()).toBe(frame);
+      expect(frame.getAttribute('srcdoc')).toBe(srcdoc);
+      expect(opened()).toHaveLength(1);
+      expect(mem.reads).toHaveLength(1);
+    });
+
+    it('the same revision and epoch show nothing', async () => {
+      const { mem } = await keepWith();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(changedLine()).toBeNull();
+    });
+
+    it('an epoch moved shows it, though the revision is the same', async () => {
+      await keepWith({ revision: () => revisionOf(3, 2) });
+      await focusWindow();
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('a revision moved by this opening\'s own batch does not: an answer whose prev is the known revision, then a focus answering the new one', async () => {
+      const { mem, rec } = await keepWith({ revision: () => revisionOf(4) });
+      emitAnswered(rec, { prev: 3, revision: 4 });
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(changedLine()).toBeNull();
+    });
+
+    it('known follows each own batch: a second answer chained on the first shows nothing, and the focus then sees the last revision as known', async () => {
+      const { rec } = await keepWith({ revision: () => revisionOf(6) });
+      emitAnswered(rec, { prev: 3, revision: 4 });
+      emitAnswered(rec, { prev: 4, revision: 6 });
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(changedLine()).toBeNull();
+    });
+
+    it('an answer whose prev is not the known revision shows it at once, with no focus', async () => {
+      const { mem, rec } = await keepWith();
+      emitAnswered(rec, { prev: 5, revision: 6 });
+      expect(changedLine()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: MOCKUP_TEXT.reload })).toBeInTheDocument();
+      expect(mem.revisions).toHaveLength(0);
+    });
+
+    it('a read that could not be checked shows nothing, and does not hide a line already shown', async () => {
+      const answers: MemoryCall[] = [
+        { status: 503, body: null }, { status: null, body: null }, { status: 200, body: { ok: true } }, { status: 401, body: { error: 'unauthenticated' } },
+      ];
+      const { mem, rec } = await keepWith({ revision: (n) => answers[n - 1] ?? revisionOf(3) });
+      for (let i = 0; i < 4; i += 1) {
+        await focusWindow();
+        expect(changedLine()).toBeNull();
+      }
+      expect(mem.revisions).toHaveLength(4);
+      emitAnswered(rec, { prev: 9, revision: 10 });
+      expect(changedLine()).toBeInTheDocument();
+      // An unchecked and a same answer after the line is shown leave it.
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(5);
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('a read that rejects shows nothing and lets the next focus ask again', async () => {
+      const mem = memoryApi({ read: () => heldCall() });
+      let calls = 0;
+      const api: MockupMemoryApi = {
+        ...mem.api,
+        readPageMemoryRevision: () => {
+          calls += 1;
+          return calls === 1 ? Promise.reject(new Error('down')) : Promise.resolve(revisionOf(4));
+        },
+      };
+      const m = mount({ html: SCRIPTED, memory: api });
+      await runScripts(m);
+      await focusWindow();
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(calls).toBe(2);
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('a page whose read found no row starts known at revision 0, epoch 0', async () => {
+      const { mem } = await keepWith({ read: () => NO_ROW, revision: (n) => (n === 1 ? revisionOf(0, 0) : revisionOf(1, 0)) });
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('at most one revision read is in flight: a second focus while one is out asks nothing', async () => {
+      const gate = pendingRead();
+      const { mem } = await keepWith({ revision: () => gate.promise });
+      await focusWindow();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      gate.release(revisionOf(4));
+      await flush();
+      expect(changedLine()).toBeInTheDocument();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(2);
+    });
+
+    it('the race guard: an answer of the console\'s own batch that came while the focus read was out makes that read\'s answer stale, and it is ignored', async () => {
+      const gate = pendingRead();
+      const { mem, rec } = await keepWith({ revision: () => gate.promise });
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      // The batch moved the revision to 4 while the read (which the server answered before it) is still out; the read says 3.
+      emitAnswered(rec, { prev: 3, revision: 4 });
+      gate.release(revisionOf(3));
+      await flush();
+      expect(changedLine()).toBeNull();
+      // The next focus, with nothing in between, is read as it answers: 3 is not the known 4.
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(2);
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('a focus read still out when Reload is tapped is dropped, and the new opening is checked against its own seed', async () => {
+      const gate = pendingRead();
+      const mem = memoryApi({
+        read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 9 })),
+        revision: (n) => (n === 1 ? gate.promise : revisionOf(9)),
+      });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      await focusWindow();
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      gate.release(revisionOf(4));
+      await flush();
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(2);
+      expect(changedLine()).toBeNull();
+    });
+
+    it('the saved event re-reads line 1 and leaves known alone: only the console\'s own answers and the seed move it', async () => {
+      const mem = memoryApi({
+        read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 5 })),
+        revision: () => revisionOf(5),
+      });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      emit(opened()[0]!, { kind: 'saved' });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await flush();
+      await focusWindow();
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('the line comes after the port\'s state line, on its own line', async () => {
+      const { rec } = await keepWith({ revision: () => revisionOf(4) });
+      emit(rec, { kind: 'refused', why: 'too-fast' });
+      await focusWindow();
+      const state = screen.getByText(refusedSentence('too-fast'));
+      const line = changedLine()!;
+      expect(state.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(line.parentElement).not.toBe(state.parentElement);
+    });
+
+    it('a refusal that carries Reload stands in its place: one Reload, and no changed line beside it', async () => {
+      const { rec } = await keepWith({ revision: () => revisionOf(4) });
+      emit(rec, { kind: 'refused', why: 'changed-elsewhere' });
+      await focusWindow();
+      expect(screen.getByText(refusedSentence('changed-elsewhere'))).toBeInTheDocument();
+      expect(changedLine()).toBeNull();
+      expect(screen.getAllByRole('button', { name: MOCKUP_TEXT.reload })).toHaveLength(1);
+      // When the state line moves on to one without Reload, the sentence the focus check found is shown again.
+      emit(rec, { kind: 'refused', why: 'too-fast' });
+      expect(changedLine()).toBeInTheDocument();
+    });
+
+    it('Reload clears it, reads the memory again and remounts with a new port whose seed is the new known', async () => {
+      const mem = memoryApi({
+        read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 4 })),
+        revision: () => revisionOf(4),
+      });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      const first = await runScripts(m);
+      await focusWindow();
+      expect(changedLine()).toBeInTheDocument();
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(mem.reads).toHaveLength(2);
+      expect(m.frame()).not.toBe(first);
+      expect(changedLine()).toBeNull();
+      // The new opening was seeded at 4: the same revision is no move.
+      await focusWindow();
+      expect(changedLine()).toBeNull();
+    });
+
+    it('no focus read for scripts that are not running, and none once Stop scripts is tapped', async () => {
+      const mem = memoryApi({ read: () => heldCall(), revision: () => revisionOf(4) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(0);
+      await runScripts(m);
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(changedLine()).toBeInTheDocument();
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      expect(changedLine()).toBeNull();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(changedLine()).toBeNull();
+    });
+
+    it('no focus read once the page has navigated away from the frame, and none after the view is gone', async () => {
+      const { m, mem } = await keepWith({ revision: () => revisionOf(4) });
+      await flush();
+      fireEvent.load(m.frame()!);
+      expect(m.frame()).toBeNull();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(0);
+      m.unmount();
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(0);
+    });
+
+    it('no focus read for an earlier version (read-only) or a page that keeps nothing (none)', async () => {
+      const early = memoryApi({ read: () => heldCall(), revision: () => revisionOf(4) });
+      const a = mount({ html: SCRIPTED, memory: early.api, page: { ...PAGE, at: COMMIT_B }, onRef: 'contains' });
+      await runScripts(a);
+      expect(lastOpening()?.mode).toBe('read-only');
+      await focusWindow();
+      expect(early.revisions).toHaveLength(0);
+      expect(changedLine()).toBeNull();
+      cleanup();
+      const none = memoryApi({ read: () => FAILED, revision: () => revisionOf(4) });
+      const b = mount({ html: SCRIPTED, memory: none.api });
+      await runScripts(b);
+      expect(lastOpening()).toEqual({ mode: 'none' });
+      await focusWindow();
+      expect(none.revisions).toHaveLength(0);
+      expect(changedLine()).toBeNull();
+    });
+  });
+
+  describe('clear elsewhere (M2b.4)', () => {
+    it('a save answered cleared-elsewhere shows the refusal sentence with Reload and no changed line; the frame is unchanged until Reload, after which the memory is read again', async () => {
+      const mem = memoryApi({
+        read: (n) => (n === 1 ? heldCall() : NO_ROW),
+        revision: () => ({ status: 200, body: { ok: true, revision: 0, epoch: 2 } }),
+      });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      const frame = await runScripts(m);
+      const srcdoc = frame.getAttribute('srcdoc');
+      emit(opened()[0]!, { kind: 'refused', why: 'cleared-elsewhere' });
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await flush();
+      expect(screen.getByText(refusedSentence('cleared-elsewhere'))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: MOCKUP_TEXT.reload })).toBeInTheDocument();
+      expect(screen.queryByText(CHANGED_ELSEWHERE_LINE)).toBeNull();
+      // No value is pushed into the running frame: the element, its page and its port stand until Reload.
+      expect(m.frame()).toBe(frame);
+      expect(frame.getAttribute('srcdoc')).toBe(srcdoc);
+      expect(opened()).toHaveLength(1);
+      expect(mem.reads).toHaveLength(1);
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(mem.reads).toHaveLength(2);
+      expect(m.frame()).not.toBe(frame);
+      expect(opened()[1]!.opening.seed).toMatchObject({ epoch: 0, revision: 0, values: [] });
+      expect(screen.queryByText(refusedSentence('cleared-elsewhere'))).toBeNull();
+    });
   });
 
   it('the nonce is 32 lowercase hex characters, drawn fresh for each opening', async () => {

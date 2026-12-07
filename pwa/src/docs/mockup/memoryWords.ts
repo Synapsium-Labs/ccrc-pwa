@@ -87,6 +87,11 @@ export function waitingSentence(reason: RetryReason): string {
 /** What leaving the page says while changes are still unsent (design §4.2, §7.2). */
 export const UNSAVED_ON_LEAVE = 'Changes on this page were not saved.';
 
+/** The focus check's sentence (design §5.5): the console's window regained focus and the page's revision or epoch had moved by a hand
+ *  other than this opening's own. Its one button is Reload; no value is pushed into the running frame. It is the first sentence of
+ *  `changed-elsewhere`'s refusal (§4.2), which is why a refusal that carries Reload stands in its place and never beside it. */
+export const CHANGED_ELSEWHERE_LINE = 'This page changed in another tab or on another device.';
+
 /** The bar after sixteen dropped messages in one mount (design §7.2, "A message that fails"). */
 export const DROPPED_MESSAGES = 'This page sent messages the console could not read. It no longer saves.';
 

@@ -60,12 +60,12 @@ import { parseMockup } from './mockup/parse';
 import { MockupContextMismatch } from './mockup/plan';
 import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
-  anchorReadOf, keptOf, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf, memoryTargetOf,
-  type MemoryPlaceVerdict, type MemoryReadOutcome,
+  anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf, memoryTargetOf,
+  type Known, type MemoryPlaceVerdict, type MemoryReadOutcome,
 } from './mockup/memoryPlace';
 import type { MemoryBarState, MemoryPort } from './mockup/memoryPort';
 import {
-  DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1,
+  CHANGED_ELSEWHERE_LINE, DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1,
   noMemorySentence, refusedSentence, waitingSentence,
 } from './mockup/memoryWords';
 import type { KeepOpening, MemoryOpening, PageMemoryTarget } from './mockup/memoryWire';
@@ -282,7 +282,7 @@ function PortState(p: { readonly bar: MemoryBarState | null; readonly view: stri
  *  then the opening's own reason and its action. Line 2 stands wherever a seed or a port does, and replaces TW's sentence there. */
 function MemoryBar(p: {
   readonly placed: Placed; readonly kept: Kept; readonly bar: MemoryBarState | null; readonly view: string;
-  readonly onClear: () => void; readonly onReload: () => void;
+  readonly changed: boolean; readonly onClear: () => void; readonly onReload: () => void;
 }): ReactNode {
   const { opening, verdict } = p.placed;
   const hasSeedOrPort = opening.mode !== 'none';
@@ -303,6 +303,8 @@ function MemoryBar(p: {
           />
         ))}
       <PortState bar={p.bar} view={p.view} onReload={p.onReload} />
+      {/* The focus check's sentence (§5.5), on its own line after the port's state line; only a keep opening has a port to have moved. */}
+      {p.changed && opening.mode === 'keep' && <NoteAction note={CHANGED_ELSEWHERE_LINE} label={MOCKUP_TEXT.reload} onClick={p.onReload} />}
     </>
   );
 }
@@ -326,6 +328,13 @@ function MockupLive(p: MockupViewProps & {
   const [bar, setBar] = useState<MemoryBarState | null>(null);
   const [leftUnsaved, setLeftUnsaved] = useState(false);
   const [clearing, setClearing] = useState(false);
+  // The focus check (M2b.4; design §5.5). `changedElsewhere` is the sentence's state; `known` is the revision and epoch the console last
+  // saw of this opening's page, set from the seed when a keep opening's port opens and moved only by the console's own answers
+  // (`onAnswered`), never by the `saved` re-read of line 1; `answerCount` counts those answers, so a focus read that was out while one
+  // came is told apart from one that was not.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const known = useRef<Known>({ revision: 0, epoch: 0 });
+  const answerCount = useRef(0);
   const answeredId = useRef(-1);
   const rereading = useRef({ busy: false, again: false });
   // What the async parts read when they run: the freshest page, context, loaders, calls and read id (never closed over stale).
@@ -642,6 +651,7 @@ function MockupLive(p: MockupViewProps & {
     const next = !scripted;
     setScripted(next);
     setAway(false);
+    setChangedElsewhere(false);
     if (next) {
       setReadId((n) => n + 1);
       setLeftUnsaved(false);
@@ -652,6 +662,7 @@ function MockupLive(p: MockupViewProps & {
    *  opening that read gives, so a page sees what it and other devices have kept since. */
   const reloadMemory = (): void => {
     setBar(null);
+    setChangedElsewhere(false);
     setReadId((n) => n + 1);
   };
   /** A saved batch moves line 1's count, size and handle by one more read (at most one in flight; a save met meanwhile asks for
@@ -724,6 +735,8 @@ function MockupLive(p: MockupViewProps & {
   const tooLargeNote = scriptedTooLarge ? pageCapNote : MOCKUP_TEXT.tooLarge;
   // What this view says about why the page is not framed, repeated in the artifact sheet: a build over the size cap, or the over-budget answer.
   const wallsNote = build !== null && !build.ok ? tooLargeNote : overBudgetNote;
+  // The `memory` prop is given for a `keep` opening only, the one that opens a port; read-only and none open none.
+  const keepOpening: KeepOpening | undefined = opening !== undefined && opening.mode === 'keep' ? opening : undefined;
   let region: ReactNode;
   if (build === null) {
     region = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
@@ -742,13 +755,16 @@ function MockupLive(p: MockupViewProps & {
   } else {
     // The canvas's holder draws in the light palette (`data-theme`), so `--mockup-canvas` is the light white surface in
     // every theme (docs.css): a srcdoc is transparent and mockups are authored on white (base 5.6.7).
-    // The `memory` prop is given for a `keep` opening only, the one that opens a port; read-only and none open none.
-    const keep: KeepOpening | undefined = opening !== undefined && opening.mode === 'keep' ? opening : undefined;
     // The port's bar events, from the commit that mounts this frame. "Not saved on leave" is the view's own line: it outlives the
     // frame (the port tells it as the frame is torn down), so it is not the bar's state.
-    const onPort = keep === undefined ? undefined : (port: MemoryPort): void => {
+    const onPort = keepOpening === undefined ? undefined : (port: MemoryPort): void => {
       const id = readId;
+      const keep = keepOpening;
       setBar(null);
+      // A new keep opening starts the focus check over: known is its seed (a page whose read found no row is seeded revision 0,
+      // epoch 0, which is what the revision door answers for a page with no row), and no sentence is carried over.
+      known.current = { revision: keep.seed.revision, epoch: keep.seed.epoch };
+      setChangedElsewhere(false);
       port.onBar((state) => {
         if (state.kind === 'unsaved-on-leave') {
           setLeftUnsaved(true);
@@ -757,13 +773,21 @@ function MockupLive(p: MockupViewProps & {
         setBar(state);
         if (state.kind === 'saved') void rereadKept(id, keep.target);
       });
+      // The console's own batch moves the revision to its answer's: known follows it, and an answer whose `prev` was not what was
+      // known means another hand wrote between, which shows the sentence at once.
+      port.onAnswered((a) => {
+        answerCount.current += 1;
+        const next = knownAfterAnswer(known.current, a);
+        known.current = next.known;
+        if (next.elsewhere) setChangedElsewhere(true);
+      });
     };
     region = (
       <div className="docs-mockup-canvas" data-theme="light">
         <MockupFrame
           key={`${decided ? 'scripted' : 'static'}\u0000${nonce}`}
           {...mockupFrameProps(build.page, decided, fillSentence(MOCKUP_TEXT.frameTitle, { name: leafName(page.path) }), () => setAway(true))}
-          memory={keep}
+          memory={keepOpening}
           onPort={onPort}
         />
       </div>
@@ -775,6 +799,41 @@ function MockupLive(p: MockupViewProps & {
   // (never while the read is awaited), and only while the frame is drawn: never in full screen, never under the over-budget, page-cap
   // or navigated-away notes, and gone again after Stop scripts. Its words are `MemoryBar`'s.
   const memoryBar = !full && decided && framed && !away && placed !== null;
+  // The focus check (M2b.4; design §5.5): while a keep opening's frame is drawn (scripted, not navigated away) the console's window
+  // regaining focus asks the store for the page's revision and epoch, one read at a time, and `focusVerdictOf` says whether either
+  // moved by a hand other than this opening's own. Only `moved` shows the sentence; `same` and `unchecked` show nothing new and hide
+  // nothing already shown. A read that was out while one of the console's own batches was answered is stale (the batch may have moved
+  // the revision after the store answered it) and is ignored. Nothing is ever pushed into the running frame: Reload is the only way in.
+  const watchFocus = keepOpening !== undefined && framed && !away;
+  useEffect(() => {
+    if (!watchFocus || keepOpening === undefined) return undefined;
+    const target = keepOpening.target;
+    let live = true;
+    let reading = false;
+    const onFocus = (): void => {
+      if (reading) return;
+      reading = true;
+      const answersThen = answerCount.current;
+      void (async () => {
+        let call: MemoryCall = { status: null, body: null };
+        try {
+          call = await latest.current.memoryApi.readPageMemoryRevision(target);
+        } catch {
+          // A read that rejected is unchecked: it shows nothing.
+        }
+        reading = false;
+        if (!live || answerCount.current !== answersThen) return;
+        if (focusVerdictOf(known.current, call.status, call.body) === 'moved') setChangedElsewhere(true);
+      })();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [watchFocus, keepOpening]);
+  // A refusal that carries Reload already says the page changed: one Reload, so the focus check's sentence stands aside for it.
+  const stateCarriesReload = bar !== null && bar.kind === 'refused' && bar.why !== 'no-memory-here' && REFUSAL_ACTION[bar.why] === 'reload';
   const offeredCount = origins === null ? 0 : origins.offered.length;
   const scriptsOffBadge = hasScripts && !scripted;
   const conservative = build !== null && hasConservativeAdmission(build.plan.rows);
@@ -816,7 +875,7 @@ function MockupLive(p: MockupViewProps & {
       {region}
       {memoryBar && placed !== null && (
         <MemoryBar
-          placed={placed} kept={kept} bar={bar} view={context.tree.ref.name}
+          placed={placed} kept={kept} bar={bar} view={context.tree.ref.name} changed={changedElsewhere && !stateCarriesReload}
           onClear={() => setClearing(true)} onReload={reloadMemory}
         />
       )}

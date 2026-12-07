@@ -73,6 +73,9 @@
 //   a save not yet saved is answered once
 //                              the stub answers 503 three times, then 200: the page's `pageMemory.save` promise resolves exactly
 //                              once, with `{ok: true}`, and the stub saw the same batch id four times
+//   the port reports each answer (M2b.4)
+//                              the real port, opened by the real frame, tells `onAnswered` each answer of verdicts with that answer's
+//                              `prev` and `revision` (the view's focus check reads them); a 503 that is retried tells it nothing
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 // browser/docs-memory-port.browser.test.ts )`, through `ccrc test`.
@@ -138,10 +141,13 @@ function entrySource(frameModule: string): string {
     'let root = null;',
     'window.__loads = 0;',
     'window.__navigated = 0;',
+    'window.__answered = [];',
     'window.__mount = (srcdoc, memory) => {',
     "  const el = document.getElementById('root');",
     '  root = createRoot(el);',
-    "  const props = { ...mockupFrameProps(srcdoc, true, 'Mockup: m.html', () => { window.__navigated += 1; }), ...(memory == null ? {} : { memory }) };",
+    // `onPort` is the view's own hook (M2b.3): the opened port's `onAnswered` is recorded here, as the view's focus check reads it (M2b.4).
+    "  const onPort = (port) => { port.onAnswered((a) => { window.__answered.push(a); }); };",
+    "  const props = { ...mockupFrameProps(srcdoc, true, 'Mockup: m.html', () => { window.__navigated += 1; }), onPort, ...(memory == null ? {} : { memory }) };",
     '  flushSync(() => root.render(createElement(MockupFrame, props)));',
     "  el.querySelector('iframe').addEventListener('load', () => { window.__loads += 1; });",
     '};',
@@ -154,6 +160,8 @@ interface HostWin {
   __mount(srcdoc: string, memory: KeepOpening | null): void;
   __loads: number;
   __navigated: number;
+  /** Every `{prev, revision}` the real port reported through `onAnswered` (M2b.4). */
+  __answered: { prev: number; revision: number }[];
   __gaps: { t: number; gap: number }[];
   __msgs: unknown[];
 }
@@ -1103,6 +1111,33 @@ document.getElementById('o').textContent='done';`), opening);
         return keys.includes('k') && keys.includes('ls') || null;
       });
     }
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
+  }, 120_000);
+});
+
+// ---- M2b.4: the port tells the view each answer ----------------------------------------------------------------------------------
+//
+// The view's focus check (design §5.5) tells the console's own batches from another hand's by the `prev` and `revision` of each
+// answer the real port settles. The real port is opened by the real frame (`__mount` hands it to the entry's `onPort`, which records
+// what `onAnswered` tells), the stub answers each PUT at its next revision, and a 503 is a retry the port does not report.
+describe('the port reports each answer (M2b.4)', () => {
+  it('each answer of verdicts is reported with its prev and revision, once, and a retried 503 reports nothing', async () => {
+    const rig = await openRig();
+    rig.stub.queue.push({ status: 503, body: { ok: false, error: 'unavailable' } });
+    const { frame } = await mount(rig, fixture('', `
+window.__save=function(k){window.pageMemory.save(k,1);};`));
+    const answered = (): Promise<{ prev: number; revision: number }[]> =>
+      rig.page.evaluate(() => (window as unknown as HostWin).__answered);
+    await frame.evaluate(() => (window as unknown as { __save(k: string): void }).__save('a'));
+    // The first try is the 503 (a retry): nothing is reported until the batch is answered 200 on the retry.
+    await until('the first try', () => rig.stub.puts[0] ?? null);
+    expect(await answered(), 'a failed try is not an answer').toEqual([]);
+    await until('the retry to be answered', async () => ((await answered()).length > 0 ? true : null), 30_000);
+    expect(rig.stub.puts.length, 'one 503 and the retry').toBe(2);
+    expect(await answered()).toEqual([{ prev: 0, revision: 1 }]);
+    await frame.evaluate(() => (window as unknown as { __save(k: string): void }).__save('b'));
+    await until('the second answer', async () => ((await answered()).length > 1 ? true : null), 30_000);
+    expect(await answered(), 'each answer, with the stub\'s own prev and revision').toEqual([{ prev: 0, revision: 1 }, { prev: 1, revision: 2 }]);
     expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
   }, 120_000);
 });
