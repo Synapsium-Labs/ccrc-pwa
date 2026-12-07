@@ -356,15 +356,41 @@ const runsWorktreePrune = (t: string): boolean => {
 /** A segment whose program is the account verb's script (`deploy/account-op.mjs`), bare or after a runtime, by any path:
  *  the roster's other writer, which the session hook's account arm refuses the same way (`AOPRUN`). A read of the script
  *  (`grep x deploy/account-op.mjs`) is not a run. The roster files themselves are already `a registry path`. */
-const ACCOUNT_OP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
+const RUN_LEAD = String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`;
+const ACCOUNT_OP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
 const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** The "command position" reading shared by the setup and sizing rows below (guards-fix-1). The text is read as bash would
+ *  run it (`pruneNorm`: quotes and backslashes removed, a `$` before a quote dropped), then cut into pieces at a newline,
+ *  `;`, `&`, `|`, `(` and a backtick; a row matches when some piece, from its start, is the program and its words. So
+ *  prose that merely names a verb (a commit message, a `grep` pattern, a PR body, a heredoc body) is not a run, while a
+ *  quoted verb word, a quoted program and the verb inside `$(…)` or a backtick still are. `lit` is a literal the text must
+ *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
+ *  Residuals, an accident guard as every row here: a wrapper flag that takes an operand (`sudo -u x …`, `env -u X …`),
+ *  `eval`, an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`, for the
+ *  setup verb; closing it would refuse every `<prog> $VERB`); and a quoted mention whose own line, or `;`/`&`/`|`/`(`/
+ *  backtick-delimited piece, begins with the verb (read as a command, the safe direction). */
+const runsAtCommand = (lit: string, re: RegExp) => (t: string): boolean => {
+  const n = pruneNorm(t);
+  return n.includes(lit) && n.split(/[\n;&|(\x60]/).some((s) => re.test(s));
+};
+/** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
+ *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+(?:-\S+\s+)*`;
 /** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
- *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's account arm refuses the same way
+ *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's `fmatch` refuses the same way
  *  (`SETUPRUN`). A read of the script is not a run. */
-const SETUP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
+const SETUP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:bash|sh|dash|zsh|ksh)\s+(?:-\S*\s+){0,8})?(?:\S*/)?ccrc-setup(?![\w.-])`);
-const runsSetupScript = (t: string): boolean => /ccrc-setup/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => SETUP_RUN.test(s));
+const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN);
+/** `ccrc setup` (the verb), `ccrc sizing apply` (and its variable form `ccrc sizing $X`, which a quoted or assembled word
+ *  could hide) and a direct run of `ccd/ccrc-sizing` with `apply` or an expansion: each read at the command position, after
+ *  wrappers, by the shared reading above. Bare `ccrc sizing` and `ccrc sizing --json` only read and stay open. The hook's
+ *  `SETUPV`, `SIZEV` and `SIZERUN` are the twins. */
+const SETUP_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`setup(?![\w-])`);
+const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+(?:-\S+\s+)*(?:apply(?![\w-])|\$)`);
+const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-sizing\s+(?:-\S+\s+)*(?:apply(?![\w-])|\$)`);
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
@@ -383,6 +409,9 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
   { why: 'git worktree prune', test: runsWorktreePrune },
   { why: 'a direct run of the account verb script', test: runsAccountOp },
   { why: 'a direct run of the setup script', test: runsSetupScript },
+  { why: 'ccrc setup', test: runsAtCommand('setup', SETUP_VERB_RUN) },
+  { why: 'ccrc sizing apply', test: runsAtCommand('sizing', SIZING_VERB_RUN) },
+  { why: 'a direct run of the sizing script', test: runsAtCommand('ccrc-sizing', SIZING_SCRIPT_RUN) },
   ...[
     { why: 'tmux', re: new RegExp(`${WB}tmux(?=$|[\\s;&|)'"])`) },
     { why: 'a registry path', re: /\/\.(?:cc-sessions|cc-limits|ccrc)(?![\w.-])/ },
@@ -396,14 +425,10 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
       why: `ccrc account ${v}`, re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*account\\s+(?:-\\S+\\s+)*${reEsc(v)}(?![\\w-])`),
     })),
     // Effortless install wave 9: the terminal finish signs Claude and GitHub in and sets the git identity, so it is the
-    // operator's, forbidden on every session's prompt like the account verbs; the hook's `fmatch` and `xmatch` hold the twin.
-    { why: 'ccrc setup', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*setup(?![\\w-])`) },
-    // Effortless install wave 3: `sizing apply` writes `~/.ccrc/sized.env`, re-renders the session slice and reloads
-    // systemd, so it is the operator's like the update verbs; bare `ccrc sizing` only reads and stays open. The verb's
-    // script (`ccd/ccrc-sizing`) run directly with `apply` is the same act, so the second row names it, by any path (`/` is
-    // one of WB's left edges, so no path prefix is matched, which keeps the row linear).
-    { why: 'ccrc sizing apply', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
-    { why: 'a direct run of the sizing script', re: new RegExp(`${WB}ccrc-sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
+    // operator's, forbidden on every session's prompt like the account verbs. Effortless install wave 3: `sizing apply`
+    // writes `~/.ccrc/sized.env`, re-renders the session slice and reloads systemd, so it is the operator's like the update
+    // verbs; bare `ccrc sizing` only reads and stays open. Both verbs, and the sizing script's direct run, are rows of the
+    // command-position reading above (guards-fix-1), beside `runsSetupScript`; the hook's `fmatch` holds the twins.
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
     { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },

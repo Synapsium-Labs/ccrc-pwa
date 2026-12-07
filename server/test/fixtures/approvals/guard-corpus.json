@@ -10888,6 +10888,28 @@
   {
     "tool": "Bash",
     "input": {
+      "command": "ccrc se'tu'p"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb word split by quotes, which the hook's literal scan tolerates"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing a\\pply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply word split by a backslash"
+  },
+  {
+    "tool": "Bash",
+    "input": {
       "command": "ccrc sizing"
     },
     "ctx": {
