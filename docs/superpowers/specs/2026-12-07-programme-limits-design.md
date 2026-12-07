@@ -1,6 +1,6 @@
 # Programme limits: review rounds, follow-ups, parallel epics and idle runs
 
-**Spec** · 2026-12-07 · Status: Draft, for the operator · Owner: the operator · Linear: none · Related:
+**Spec** · 2026-12-07 · Status: Approved by the operator 2026-12-07 · Owner: the operator · Linear: none · Related:
 `ccd/coordinator-skill/references/decision-procedure.md` (step 7), `ccd/coordinator-skill/references/wave-lifecycle-4-advance.md`
 ("Extending a reached review cap"), `ccd/coordinator-skill/references/plan.md`, `server/src/coord/reviewcap.ts`,
 `server/src/coord/runStuck.ts`, `server/src/coord/runCloseLane.ts`, `docs/superpowers/specs/2026-11-19-flows-design.md`
@@ -178,7 +178,7 @@ A new row in the run-close lane, **E6 `idle`**, for runs that nobody has moved w
 
 ## 3. Decisions
 
-Ruled decisions are the operator's words in the session of 2026-12-07; proposed ones are this design's calls.
+Ruled decisions are the operator's words in the session of 2026-12-07; agreed ones were this design's calls, approved with it.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
@@ -186,10 +186,10 @@ Ruled decisions are the operator's words in the session of 2026-12-07; proposed 
 | D2 | How to build it | Server doors now; Flows gates; skill prose only | Server doors now; prose alone already failed; Flows does not execute yet. | Ruled |
 | D3 | Review rounds | Cap 3; soft 3 and hard 5 | Soft 3, hard 5, in the operator's words: "keep a limit of 3 review soft, it's ok to go up to 5 which is a hard cap". | Ruled |
 | D4 | What the epic limit counts | Planned or started epics; epics with work in flight | Work in flight: "the question is how many are being worked on in parallel, not how many are in plan". | Ruled |
-| D5 | Follow-up budget | None; per run; per programme | 2 per work run. Planned tickets uncapped, following D4. | Proposed |
-| D6 | Idle runs | None; warn only; warn then abandon | Warn at 5 days, abandon at 7, branch kept. | Proposed |
-| D7 | Rollout | Straight on; shadow then on | 3 days of shadow, then the operator turns it on. | Proposed |
-| D8 | The operator's per-run review lift and cap ask | Keep; remove | Remove: D1 allows no per-case override, and the ask is the kind of item D1 avoids. | Proposed |
+| D5 | Follow-up budget | None; per run; per programme | 2 per work run. Planned tickets uncapped, following D4. | Agreed |
+| D6 | Idle runs | None; warn only; warn then abandon | Warn at 5 days, abandon at 7, branch kept. | Agreed |
+| D7 | Rollout | Straight on; shadow then on | 3 days of shadow, then the operator turns it on. | Agreed |
+| D8 | The operator's per-run review lift and cap ask | Keep; remove | Remove: D1 allows no per-case override, and the ask is the kind of item D1 avoids. | Agreed |
 | D9 | An idle run with an open PR | Abandon, PR left open; hold quietly; abandon and close the PR | Abandon the run, leave the PR open and the branch intact, mail the coordinator. No item. | Ruled |
 
 ## 4. Promise delta
@@ -217,11 +217,11 @@ none - a design spec for review that ships no behaviour, and the build plan carr
 ### Agreed
 
 - D1 to D4 and D9, ruled by the operator on 2026-12-07.
+- D5 to D8 and the whole design, approved by the operator on 2026-12-07.
 
 ### Waiting on you
 
-- D5 to D8: the follow-up budget of 2 per run, idle warn at 5 and close at 7 days, 3 days of shadow, and removing the
-  per-run review lift and its ask.
+- Nothing.
 
 ### Later
 
