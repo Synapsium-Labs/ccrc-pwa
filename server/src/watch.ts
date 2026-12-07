@@ -181,6 +181,7 @@ import { LEDGER_FLOOR_DIRS, SWEEP_POLICY, readLedgerDocs } from './coord/ledgers
 import type { ProvenancePair } from './coord/store.js';
 import { incarnationsOfSessions, withChildIds, withLastMoves, withVerdicts, withWorkerSeen } from './coord/runWire.js';
 import { createRunVerdicts, type RunVerdicts } from './coord/runVerdicts.js';
+import { producedPass } from './coord/producedLane.js';
 import { createWorkerSeen, workerSeenOf, type WorkerSeen, type WorkerSeenBoard } from './coord/workerSeen.js';
 import { runStuckPass } from './coord/runStuckPass.js';
 import { isUntoldNotice, untoldPass } from './coord/untold.js';
@@ -7512,7 +7513,10 @@ export class FleetWatcher {
         markUnreadableSince, providerRetryOwed: this.providerRetry.holdsQuiet(mark),
       },
     };
-    let v = stallVerdict(input, now);
+    // The produced clock (collaboration 6.1 A): shadow answers today's verdict and records; live hands the verdict its start.
+    const lane = await producedPass({ io: this.deps.io, projectsRoot: this.deps.cfg.projectsRoot, notifyLog: this.deps.notifyLog }, store, input, tick, now);
+    input = lane.input;
+    let v = lane.verdict;
     if (v.act === 'measure-coordinator') {
       // D-3570 `r2-measures-on-demand`: the reclaim door's own re-measurement, only when r2 falls due.
       const measured = await measureClaimant(

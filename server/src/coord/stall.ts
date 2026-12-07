@@ -567,6 +567,7 @@ export interface StallInput {
   readonly w2?: StallW2Facts;                   // wave 2's facts; absent = the lane read none, and wave 1's verdict stands
   readonly quietMs?: number;                    // the resolved quiet time (stall-watch settings §7); absent = STALL_QUIET_MS
   readonly timers?: StallTimers;                // the worker's own timers (C65); absent = none, as `w2?` and `quietMs?`
+  readonly producedFrom?: number;               // the produced clock's start (producedLane.ts), under `producedConsulted` only; absent = today's
 }
 /** The worker's timers as the hold reads them (Overlord §3.3.12, C65): its earliest pending timer, and its newest one fired
  *  at or after `now - TIMER_HOLD_CAP_MS` (`timerHoldFacts`), or `unmeasured` when that read failed. A hold never rests on
@@ -675,7 +676,7 @@ function newestMail(rows: readonly StallMailRow[], pick: (m: StallMailRow) => bo
 /** The watch's own notices are not mail on the run: a stall-check to the worker, a stall report to the coordinator,
  *  and an orphaned or failed notice to the session itself. Counting them would restart the clock the notice
  *  reports. A reply is the worker's mail. */
-function isWatchNotice(m: StallMailRow): boolean {
+export function isWatchNotice(m: StallMailRow): boolean {
   const c = stallMailClass({ fromId: m.fromId, runId: m.runId, subject: m.subject, mailId: m.id });
   return c === 'check' || c === 'report' || c === 'self-wake';
 }
@@ -722,7 +723,7 @@ function stallToWorker(m: StallMailRow, workerId: string, runs: readonly StallRu
  *  `unmeasured`, which §10 step 2c holds on before any quiet clock is read: only steps 2a and 2b, which read the
  *  episode key and never a quiet clock, run past it, keyed as they were before this term, as they are for a null
  *  `dispatchedAt`. */
-function stallReactivatedAt(input: StallInput): number {
+export function stallReactivatedAt(input: StallInput): number {
   return input.activation.kind === 'reactivated' ? input.activation.at : 0;
 }
 
@@ -855,7 +856,7 @@ export function stallArmHasRung(arm: StallArm, rung: 1 | 2 | 3): boolean {
  *  earliest row: a rung re-sent live is timed from the notice its recipient actually got, so the next
  *  rung waits the hour the r1 body promises (spec §4.2, "r2 at r1 + 1 h … r3 at r2 + 1 h"), and a rung
  *  standing in shadow is timed from its shadow row. Not done: null. */
-function rungDoneAt(input: Pick<StallInput, 'notices' | 'arming'>, arm: StallArm, rung: 1 | 2 | 3, key: number): number | null {
+export function rungDoneAt(input: Pick<StallInput, 'notices' | 'arming'>, arm: StallArm, rung: 1 | 2 | 3, key: number): number | null {
   const rows = input.notices.filter((n) => n.arm === arm && n.rung === rung && n.key === key);
   const liveRow = rows.some((n) => n.mode === 'live');
   const shadowStands = rows.some((n) => n.mode === 'shadow') && stallNotifyDelivery(arm, rungRecipient(arm, rung), input.arming, rung) === 'shadow';
@@ -1232,7 +1233,7 @@ function stallVerdictInner(input: StallInput, now: number): StallVerdict {
   if (stallWatchSays(live.word) === 'doubt') return holdVerdict('unmeasured');
   if (quietStart === null) return stallWaveOneLadder(input, f, live.word, live.since, key, now);
   const r1At = rungDoneAt(input, 'quiet', 1, key);
-  if (r1At === null) return now - quietStart >= stallBackoff(input).quietMs ? stallR1OrTimerHold(input, f, key, now) : VERDICT_NONE;
+  if (r1At === null) return now - (input.producedFrom ?? quietStart) >= stallBackoff(input).quietMs ? stallR1OrTimerHold(input, f, key, now) : VERDICT_NONE;
   if (rungDoneAt(input, 'quiet', 3, key) !== null) return VERDICT_NONE;
   const r2At = rungDoneAt(input, 'quiet', 2, key);
   if (r2At !== null) return now >= r2At + STALL_OPERATOR_MS ? r3Verdict(key, 'still-silent') : VERDICT_NONE;
@@ -1257,7 +1258,7 @@ export function stallSafe(v: string): string {
 }
 
 /** An id, printed only when it is an integer. */
-function stallInt(n: number): string {
+export function stallInt(n: number): string {
   return Number.isSafeInteger(n) ? String(n) : STALL_UNPRINTABLE;
 }
 
@@ -1329,7 +1330,7 @@ function stallQuietFrom(facts: StallFacts): number {
  *  armed, a marker that reads on a present worker, and a view that is not `working` and names a turn end. Null when
  *  wave 1's ladder decides it. `stallVerdictInner` sends a `working` view to hold `busy` and a view with no `stopAt` to
  *  wave 1's ladder, so this is exactly the set of r1s the marker clock sent. */
-function stallR1MarkQuiet(input: StallInput, facts: StallFacts): number | null {
+export function stallR1MarkQuiet(input: StallInput, facts: StallFacts): number | null {
   const w = input.worker;
   if (input.arming.w2Live !== true || input.w2 === undefined || !input.w2.mark.ok || w.present !== true) return null;
   const view = stallMarkView(input.w2.mark, w.live);
@@ -1389,7 +1390,7 @@ const STALL_UNARMED_LINE = 'Escalation is not armed on this fleet yet: no one el
 export function stallCheckMail(input: StallInput, facts: StallFacts, now: number): StallNoticeText {
   const run = input.subject.primary;
   const id = stallInt(run.id);
-  const since = stallR1QuietFrom(input, facts);
+  const since = input.producedFrom ?? stallR1QuietFrom(input, facts);
   const quiet = stallSpan(now - since);
   const toCoordinator = now + STALL_ESCALATE_MS;
   const toOperator = toCoordinator + STALL_OPERATOR_MS;
@@ -1617,6 +1618,8 @@ export interface TurnMark {
   /** The epochs of the last consecutive provider failures, at most eight, oldest first (`stopFailure.ts`'s tokens). The
    *  reader always sets it; a line with none, or with one it cannot judge, reads as no failures. */
   readonly failAts?: readonly number[];
+  /** The last time the worker produced, or `none` (measured, no work yet); absent: an older hook, or a value not judged (collaboration 6.1 A). */
+  readonly producedAt?: number | 'none';
   /** `restartAt + RESTART_GRACE_MS` when that restart cut a turn short (`turnMarkGraceUntil`), else null. */
   readonly graceUntil: number | null;
 }

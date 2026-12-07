@@ -828,9 +828,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[162] (the overlord-research row, seeded shadow, W2r PR 3),
     // and MIGRATIONS[163] (the stale arm's four partial activity indexes on mail and mail_deliveries, #4434),
     // and MIGRATIONS[164] (work_state_entries and the work-state row, seeded shadow, collaboration section 3),
-    // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15).
-    expect(COORD_SCHEMA_VERSION).toBe(166);
-    expect(MIGRATIONS.length).toBe(166);
+    // and MIGRATIONS[165] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15),
+    // and MIGRATIONS[166] (run_tip_seen and the stall-produced row, seeded shadow, collaboration 6.1 A).
+    expect(COORD_SCHEMA_VERSION).toBe(167);
+    expect(MIGRATIONS.length).toBe(167);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1038,8 +1039,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[162] (the research seed, W2r PR 3),
     // and MIGRATIONS[163] (the stale arm's activity indexes, #4434),
     // and MIGRATIONS[164] (the work state's table, collaboration section 3),
-    // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(166);
+    // and MIGRATIONS[165] (the flow entry columns and the flows-engine row, Kit W15),
+    // and MIGRATIONS[166] (the tip row and the stall-produced row, collaboration 6.1 A); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(167);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2832,7 +2834,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch-plain', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-worker', choice: 'shadow', updatedAt: 0 },
         { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 }, { lane: 'overlord-research', choice: 'shadow', updatedAt: 0 },
-        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'work-state', choice: 'shadow', updatedAt: 0 },
+        { lane: 'roster-card', choice: 'live', updatedAt: 7 }, { lane: 'stall-produced', choice: 'shadow', updatedAt: 0 },
+        { lane: 'work-state', choice: 'shadow', updatedAt: 0 },
         { lane: 'working-idle-sleep', choice: 'shadow', updatedAt: 0 }]);
     db.close();
   });

@@ -9,7 +9,7 @@
  */
 import { CCD_ARGV, ccdCan } from '../ccdargv.js';
 import { boundRow, isFullLine, parsePrLines, phaseFor, type CcdPrLine } from '../prstate.js';
-import { measuredIdentity, readRegistryMeasured } from '../registry.js';
+import { measuredIdentity, readRegistryMeasured, type SessionRecord } from '../registry.js';
 import { readBranchTip } from './gitref.js';
 import { decideLineage, lineageQualifies } from './lineage.js';
 import { readLandingFacts } from './lineageRead.js';
@@ -161,6 +161,24 @@ export async function resolveDoneBranch(
     }
     return { ok: true, branch: run.branch, provenance: IN_PLACE_PROVENANCE, project: null };
   }
+  // [registry-refused:holds] the check at the top of this function holds a refused id before this read.
+  const registryRead = await readRegistryMeasured(deps.io, deps.cfg);
+  return doneBranchFrom(run, { listed: registryRead.listed, records: registryRead.listed ? registryRead.records : [] });
+}
+
+/** The pure part of `resolveDoneBranch` (collaboration 6.1 A, C11): the branch a run's done-claim is about, from the
+ *  registry rows ALREADY read, so a caller that holds this tick's rows (the produced lane) makes no read of its own. It
+ *  answers what `resolveDoneBranch` answers after its read; the in-place answer stays there, ahead of any read, and a
+ *  run with a worker subject is never in place. A session id that is not a registry id is refused here too, first,
+ *  for a caller that did not pass through `resolveDoneBranch`'s own check. Every comment that was inline there moved
+ *  with the code. */
+export function doneBranchFrom(
+  run: DoneRun, read: { listed: boolean; records: readonly SessionRecord[] },
+): ResolvedBranch | { ok: false; code: DoneRejectCode; detail: string } {
+  if (!isRegistryId(run.sessionId)) {
+    return { ok: false, code: 'tip-unmeasurable',
+      detail: 'the run\'s session id is not a registry id: it is refused, never read' };
+  }
   // The registry's branch, not `run.branch` — see `DoneRun`'s docstring for
   // why the DB column cannot be trusted here. `record` is undefined on ONE
   // state after Wave 3 §3.2: the registry genuinely no longer carries a row
@@ -176,13 +194,11 @@ export async function resolveDoneBranch(
   // and are refused `tip-unmeasurable` immediately below. A `worker_done`
   // this refuses is replayed and re-verified on the next sweep the same as
   // any other refusal (spec:174-177, D-10).
-  // [registry-refused:holds] the check at the top of this function holds a refused id before this read.
-  const registryRead = await readRegistryMeasured(deps.io, deps.cfg);
-  if (!registryRead.listed) {
+  if (!read.listed) {
     return { ok: false, code: 'tip-unmeasurable',
       detail: 'the registry directory could not be listed — transient, not a fact about this run' };
   }
-  const record = registryRead.records.find((r) => r.id === run.sessionId);
+  const record = read.records.find((r) => r.id === run.sessionId);
   if (record !== undefined && measuredIdentity(record) === null) {
     return { ok: false, code: 'tip-unmeasurable',
       detail: `registry row for ${run.sessionId} is listed but its identity could not be measured — ` +

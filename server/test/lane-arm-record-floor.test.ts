@@ -25,7 +25,7 @@ import {
 import { decideSwitchItemAct } from '../src/coord/switchItem.js';
 import { decideLaneArmStartLane } from '../src/coord/overlordAutoStart.js';
 import {
-  FLOWS_ENGINE_LANE, LANE_ARM_LANES, LANE_ARM_RECORD_MIN, LANE_ARM_REFUSALS, LANE_ARM_TEXT, type LaneArmLane,
+  FLOWS_ENGINE_LANE, LANE_ARM_LANES, LANE_ARM_RECORD_MIN, LANE_ARM_REFUSALS, LANE_ARM_TEXT, WORK_STATE_LANE, type LaneArmLane,
 } from '../../shared/lane-arm.js';
 import { W1A_ARM_ROWS } from '../src/continuity/quiz.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
@@ -53,8 +53,9 @@ describe('the floor is one named threshold', () => {
     expect(FLOWS_ENGINE_LANE).toBe(LANE);
     expect(LANE_ARM_RECORD_MIN).toEqual({ [LANE]: FLOOR });
   });
-  it('flows-engine is a card row, last in the order, ruled by no baseline and no gate', () => {
-    expect(LANE_ARM_LANES.at(-1)).toBe(LANE);
+  it('flows-engine is a card row, next after the work state in the order, ruled by no baseline and no gate', () => {
+    // It was last when it landed; the produced clock's row (collaboration 6.1 A) follows it now.
+    expect(LANE_ARM_LANES.indexOf(LANE)).toBe(LANE_ARM_LANES.indexOf(WORK_STATE_LANE) + 1);
     expect(W1A_ARM_ROWS).not.toContain(LANE);
   });
 });

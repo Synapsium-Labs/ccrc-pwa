@@ -74,7 +74,9 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    // Undo newest first, so the reopen replays 156 through 166. Undo 166's entry columns, index and Flows seed.
+    // Undo newest first, so the reopen replays 156 through 167. Undo 167 first (the produced clock's tip table,
+    // collaboration 6.1 A); its `stall-produced` row is an INSERT OR IGNORE. Then undo 166's entry columns, index and Flows seed.
+    first.exec('DROP TABLE run_tip_seen');
     first.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
     // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).

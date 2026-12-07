@@ -587,12 +587,40 @@ def reply_report($w; $k; $id; $turnAt; $at; $max):
 #     head names the client when its base name, after any path, is one of `plumbing_list.names`, or when it is a variable an earlier
 #     segment of the same command assigned a path with such a base name (rule 4); a plumbing segment is such a head followed by one of
 #     `plumbing_list.verbs`, or a segment that only assigns (rule 5); a call is `plumb` only when every segment is (rule 6).
-#     THE OPEN FORMS OF §8.1 X2 COUNT AS WORK (Q3), the safe direction (the stall clock can only restart too often, never ring a busy
-#     worker): a heredoc or here-string (`<<`), a command substitution (`$(` or a backtick, in or out of double quotes; out of them
-#     its parenthesis is the next rule's), a single `&`, a parenthesis, an unterminated quote or escape, and a command longer than `tt_max` characters each make the whole
-#     call `tools`. A `printf` or `echo` piped into the client is `tools` by rule 6 already: its first segment is not the client. A
-#     redirection's `&` (`2>&1`, `&>`, `>&2`) is not a single `&`. Section 6.1 settles X2 by editing this grammar and
-#     `plumbing_list`, never the hook.
+#     THE FORMS §8.1 X2 SETTLED (Collaboration 6.1 A Task 1, D-9392; the fixture `server/test/fixtures/plumbing-grammar/cases.json` is
+#     the table, each plumbing row with its work twin), all in the safe direction (the stall clock can only restart too often, never
+#     ring a busy worker; whatever the scanner cannot read makes the whole call `tools`), except the open feeder spellings below
+#     (review 5146 F2: a brace word or a backslash-newline that bash turns into `-v`), which read a working call as plumbing:
+#       * A HEREDOC (`<<W`, `<<-W`, `<<'W'`, `<<"W"`) is plumbing only when the call holds exactly one, its own segment is plumbing,
+#         and its body is terminated. The body is the lines AFTER the opener's line up to the first line equal to the delimiter
+#         (`<<-` strips leading tabs). The rest of the opener's line is read as segments as before, so `<<EOF && make all` and
+#         `<<EOF;make all` are work, and so is every line after the delimiter line that is not plumbing. A quoted delimiter makes the
+#         body inert; an unquoted body is inert only when it holds no `$(` and no backtick. A second heredoc, an unterminated body
+#         and a delimiter that is not one plain word are work. A body's quotes and parentheses are text (an `it's` or a `(D-1)`).
+#       * A HERE-STRING (`<<<word`) is an argument of its segment, judged by the quote rules that stand.
+#       * A `printf` or `echo` PIPED INTO THE CLIENT is plumbing when its head is exactly that word (no path, no variable), it has no
+#         unquoted `<` or `>` (a redirection writes), no substitution, it is joined by a single `|` (never `|&`), and the next
+#         segment is a plumbing client call. Each segment records the separator that ended it and whether it holds a redirection.
+#         A word after the head starting with `-v` (review 5125 F8: `printf -v` evaluates a subscript) and a first word after the
+#         head that holds a `$` (review 5134 F4: bash expands it before the builtin reads its options) make the feeder work.
+#         OPEN (review 5146 F2): a brace word that expands to `-v` and a backslash-newline inside the option word, which bash
+#         deletes before printf reads its options, still read as plumbing.
+#       * A CLIENT VARIABLE ASSIGNED AGAIN before a substitution in the same segment is work (review 5125 F5, `tt_rebound`), and so is
+#         a prefix or assign-only assignment of a name on `tt_envbad`'s list (the shell's and the loader's startup names, HOME, and
+#         the HTTP tool's config homes).
+#       * AN UNQUOTED `#` AT THE START OF A WORD is work: bash reads the rest of the line as a comment, which this grammar does not
+#         model. A `#` in quotes, inside a word (`a#b`) or in an inert heredoc body is text.
+#       * A SINGLE `&` is work, whatever follows. A redirection's `&` (`2>&1`, `&>`, `>&2`) is not a single `&`.
+#       * A COMMAND SUBSTITUTION is plumbing in exactly one place: an assignment word whose WHOLE value is `$(...)` or `"$(...)"`, in
+#         a segment that only assigns, whose text is a plumbing call by these same rules with no substitution of its own (one level).
+#         The scanner finds the closing parenthesis with the state it keeps outside (quotes, escapes, a heredoc body opened inside),
+#         parses the text into its own segments, and leaves a marker in the word. The text is judged with the client variables the
+#         earlier segments of the same command assigned (so the skill's `body=$("$API" mail send ... <<JSON` is plumbing after its
+#         `API=` line) and assigns none outward; an assignment whose value is a substitution never names a client variable, so
+#         `X=$(ccrc-api whoami)` then `"$X" mail inbox` is work. A substitution anywhere else (an argument, a head, a partial
+#         value, two adjacent, a nested one, a backtick, a process substitution `<(`, one it cannot close) is work.
+#     A parenthesis, an unterminated quote or escape, and a command longer than `tt_max` characters are work. Section 6.1 settles X2 by
+#     editing this grammar and `plumbing_list`, never the hook.
 #   * THE TURN'S BUDGET (review 4958 F1): the segment reader's cost grows with the characters it reads, so one turn reads at most
 #     `tt_budget` characters of commands in all. The first Bash call that would pass it, and every call after it, is counted as
 #     work unread (the safe direction above), and the counts carry `toolsCut: true`: cut, never complete. A call that is not a
@@ -622,41 +650,132 @@ def tt_isname: explode as $c | ($c | length) > 0
   and ($c[0] | . == 95 or (. >= 65 and . <= 90) or (. >= 97 and . <= 122))
   and ([$c[1:][] | select((. == 95 or (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122)) | not)] == []);
 def tt_assign: index("=") as $e | $e != null and $e > 0 and (.[:$e] | tt_isname);
-def tt_ew: if .w == null then . else .ws += [.w] | .w = null end;
-def tt_es: tt_ew | if .ws == [] then . else .segs += [.ws] | .ws = [] end;
+# A word whose name part was quoted (`"x"=1`) is a command, not an assignment: it is stored with a leading \u0003, which no name holds.
+def tt_ew: if .w == null then . else .ws += [(if .wq and (.w | tt_assign) then "\u0003" + .w else .w end)] | .w = null | .wq = false | .weq = false end;
+def tt_es($s): tt_ew | if .ws == [] then . else .segs += [{ws: .ws, sep: $s, red: .red, wr: .wr}] | .ws = [] | .red = false | .wr = false end;
+def tt_dterm: . == 32 or . == 9 or . == 10 or . == 13 or . == 59 or . == 38 or . == 124 or . == 60 or . == 62 or . == 40 or . == 41;
+def tt_wq: if .weq then . else .wq = true end;
+def tt_sp($c; $j): if $c[$j] == 32 or $c[$j] == 9 then tt_sp($c; $j + 1) else $j end;
+# The redirections a client call may carry: `>&1`, `>&2`, and `>` of /dev/null (a space may stand before it); any other `>` writes.
+def tt_rdok($c; $i): if $c[$i + 1] == 38 then ($c[$i + 2] == 49 or $c[$i + 2] == 50) and ($c[$i + 3] == null or ($c[$i + 3] | tt_dterm))
+  else tt_sp($c; $i + 1) as $j | $c[$j:$j + 9] == [47, 100, 101, 118, 47, 110, 117, 108, 108] and ($c[$j + 9] == null or ($c[$j + 9] | tt_dterm)) end;
+def tt_pn($c; $j): if $j < ($c | length) and ($c[$j] | . == 95 or (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122))
+  then tt_pn($c; $j + 1) else $j end;
+# A parameter expansion that can run code held in a variable: `$[`, `${!`, `${name[`, `${#name[`, `${name@` and `${name:` offsets.
+def tt_pe($c; $i): if $c[$i + 1] == 91 then true
+  elif $c[$i + 1] != 123 then false
+  elif $c[$i + 2] == 33 then true
+  else tt_pn($c; (if $c[$i + 2] == 35 then $i + 3 else $i + 2 end)) as $e | $c[$e] as $f
+    | $f == 91 or $f == 64 or ($f == 58 and (($c[$e + 1] | . == 45 or . == 61 or . == 43 or . == 63) | not)) end;
+# F8: LD_AUDIT, GCONV_PATH and HOME join the list (the loader audits, converts and reads startup files from them). Review 5134
+# F9: CURL_HOME and XDG_CONFIG_HOME join it too, since they move the HTTP tool's config file the client reads, as HOME does.
+def tt_envbad($ws): [$ws[] | select(tt_assign) | .[:index("=")]
+  | select(tt_in(["BASH_ENV", "ENV", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GCONV_PATH", "HOME", "CURL_HOME",
+      "XDG_CONFIG_HOME", "SHELLOPTS", "PS4", "IFS"]))] != [];
 def tt_add($x): .w = ((.w // "") + ([$x] | implode));
+def tt_tabs: if startswith("\t") then .[1:] | tt_tabs else . end;
+def tt_bend: . as $b | ($b.line | if $b.strip then tt_tabs else . end) == $b.d;
+# A substitution's text is parsed by this same machine into its own segments (`.o` keeps the outer state, one level only); the outer
+# word gets the marker \u0001<index>\u0002, and a command that holds either character itself is work.
+def tt_open: if .nest then .bad = true
+  else .o = {q: .q, w: .w, ws: .ws, segs: .segs, red: .red, wr: .wr, wq: .wq, weq: .weq, pend: .pend} | .nest = true
+    | .q = 0 | .w = null | .ws = [] | .segs = [] | .red = false | .wr = false | .wq = false | .weq = false | .pend = null | .skip = true end;
+def tt_close: if .pend != null then .bad = true
+  else tt_es("") | (.subs | length) as $ix | .subs += [{segs: .segs}]
+    | .q = .o.q | .w = ((.o.w // "") + "\u0001" + ($ix | tostring) + "\u0002") | .ws = .o.ws | .segs = .o.segs | .red = .o.red
+    | .wr = .o.wr | .wq = .o.wq | .weq = .o.weq | .pend = .o.pend | .nest = false | .o = null end;
+# F6: an unquoted `$` in a delimiter (`<<$'EOF'`) is refused like a backslash: bash reads it as `EOF`, this reads `$EOF`.
+# F8: a CR right after the delimiter is refused: bash keeps it in the delimiter word, so the body ends at another line.
+def tt_hdw($x; $nx): .hdw.q as $hq | .hdw.n as $hn
+  | (if $hq != 0 then (if $x == $hq then .hdw.q = 0 else .hdw.d += ([$x] | implode) end)
+     elif $x == 39 or $x == 34 then .hdw.q = $x | .hdw.quoted = true | .hdw.started = true
+     elif $x == 92 then .bad = true
+     elif $x == 36 then .bad = true
+     elif ($x == 32 or $x == 9) and (.hdw.started | not) then .
+     elif $x == 45 and $hn == 0 then .hdw.strip = true
+     else .hdw.started = true | .hdw.d += ([$x] | implode) end)
+  | .hdw.n += 1
+  | if .bad or .hdw.q != 0 or (.hdw.started | not) or ($nx != -1 and ($nx | tt_dterm | not)) then .
+    elif .hdw.d == "" or $nx == 13 then .bad = true
+    else .pend = .hdw | .hdn += 1 | .hdw = null end;
 def tt_segs: explode as $c | ($c | length) as $n
-  | reduce range(0; $n) as $i ({q: 0, esc: false, skip: false, w: null, ws: [], segs: [], bad: false};
-      $c[$i] as $x | (if $i + 1 < $n then $c[$i + 1] else -1 end) as $nx | (if $i > 0 then $c[$i - 1] else -1 end) as $pv
+  | reduce range(0; $n) as $i ({q: 0, esc: false, skip: false, w: null, ws: [], segs: [], red: false, wr: false, wq: false, weq: false, pend: null, hdw: null, body: null,
+        hdn: 0, nest: false, o: null, subs: [], bad: ([$c[] | select(. == 1 or . == 2 or . == 3)] != [])};
+      $c[$i] as $x | (if $i + 1 < $n then $c[$i + 1] else -1 end) as $nx | (if $i + 2 < $n then $c[$i + 2] else -1 end) as $nn
+      | (if $i > 0 then $c[$i - 1] else -1 end) as $pv
       | if .bad then .
         elif .skip then .skip = false
+        elif .body != null then
+          (if $x == 10 then (if (.body | tt_bend) then .body = null else .body.line = "" end)
+           elif (.body.quoted | not) and ($x == 96 or ($x == 92 and $nx == 10) or ($x == 36 and ($nx == 40 or tt_pe($c; $i)))) then .bad = true
+           else .body.line += ([$x] | implode) end)
+        elif .hdw != null then tt_hdw($x; $nx)
         elif .esc then .esc = false | tt_add($x)
         elif .q == 39 then (if $x == 39 then .q = 0 else tt_add($x) end)
         elif .q == 34 then (if $x == 34 then .q = 0 elif $x == 92 then .esc = true
-          elif $x == 96 or ($x == 36 and $nx == 40) then .bad = true else tt_add($x) end)
-        elif $x == 39 or $x == 34 then .q = $x | .w = (.w // "")
-        elif $x == 92 then .esc = true | .w = (.w // "")
-        elif $x == 96 or $x == 40 or $x == 41 or ($x == 60 and $nx == 60) then .bad = true
+          elif $x == 96 then .bad = true elif $x == 36 and $nx == 40 then tt_open
+          elif $x == 36 and tt_pe($c; $i) then .bad = true else tt_add($x) end)
+        elif $x == 39 or $x == 34 then tt_wq | .q = $x | .w = (.w // "")
+        elif $x == 92 then tt_wq | .esc = true | .w = (.w // "")
+        elif $x == 96 or $x == 40 then .bad = true
+        elif $x == 41 then (if .nest then tt_close else .bad = true end)
+        elif $x == 36 and $nx == 40 then tt_open
+        elif $x == 36 and ($nx == 39 or tt_pe($c; $i)) then .bad = true
+        elif $x == 61 then .weq = true | tt_add($x)
+        elif $x == 60 and $nx == 60 and $nn != 60 and $pv != 60 then
+          (if .hdn > 0 then .bad = true
+           else .skip = true | .red = true | .hdw = {d: "", quoted: false, strip: false, started: false, q: 0, n: 0} end)
+        elif $x == 60 or $x == 62 then .red = true | (if $x == 62 and (tt_rdok($c; $i) | not) then .wr = true else . end) | tt_add($x)
+        elif $x == 35 and .w == null then .bad = true
         elif $x == 32 or $x == 9 or $x == 13 then tt_ew
-        elif $x == 10 or $x == 59 then tt_es
-        elif $x == 124 then tt_es | (if $nx == 124 or $nx == 38 then .skip = true else . end)
-        elif $x == 38 then (if $nx == 38 then tt_es | .skip = true elif $pv == 62 or $pv == 60 or $nx == 62 then tt_add($x) else .bad = true end)
+        elif $x == 10 then (if .pend != null then tt_es("\n") | .body = (.pend + {line: ""}) | .pend = null else tt_es("\n") end)
+        elif $x == 59 then tt_es(";")
+        elif $x == 124 then (if $nx == 124 then tt_es("||") | .skip = true elif $nx == 38 then tt_es("|&") | .skip = true else tt_es("|") end)
+        elif $x == 38 then (if $nx == 38 then tt_es("&&") | .skip = true elif $pv == 62 or $pv == 60 or $nx == 62 then tt_add($x) else .bad = true end)
         else tt_add($x) end)
-  | if .q != 0 or .esc then .bad = true else tt_es end;
-def tt_plumb($l): if .bad or .segs == [] then false
-  else (reduce .segs[] as $s ({vars: [], ok: true};
-      .vars as $vs
-      | ([range(0; $s | length) | select(($s[.] | tt_assign) | not)] | .[0]) as $h
-      | if (.ok | not) then .
-        elif $h == null then .vars += [$s[] | (index("=")) as $e | select(.[$e + 1:] | tt_base | tt_in($l.names)) | .[:$e]]
-        else $s[$h] as $hd
-        | (if ($hd | index("/")) != null then ($hd | tt_base | tt_in($l.names))
-           elif ($hd | startswith("$")) then ($hd | ltrimstr("$") | ltrimstr("{") | rtrimstr("}") | tt_in($vs))
-           else ($hd | tt_in($l.names)) end) as $cl
-        | ($s[$h + 1] // "") as $a | ($s[$h + 2] // "") as $b
-        | if $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) then . else .ok = false end
+  | (if .body != null and (.body | tt_bend) then .body = null else . end)
+  | if .q != 0 or .esc or .nest or .hdw != null or .pend != null or .body != null then .bad = true else tt_es("") end
+  | {segs, bad, subs};
+def tt_mark: contains("\u0001");
+# F5: bash assigns left to right, so a substitution is judged with the client variables as they stood at the segment's start only
+# when no word before it rebinds one of them: such a segment is work.
+def tt_rebound($ws; $vs): [range(0; $ws | length) as $k | select($ws[$k] | tt_mark) | $ws[:$k][] | select(tt_assign) | .[:index("=")] | select(tt_in($vs))] != [];
+def tt_whole: length > 2 and startswith("\u0001") and endswith("\u0002") and ([explode[] | select(. == 1)] | length) == 1;
+def tt_head($ws): [range(0; $ws | length) | select(($ws[.] | tt_assign) | not)] | .[0];
+def tt_client($s; $vs; $l): $s.ws as $ws | tt_head($ws) as $h
+  | if $h == null or $s.wr or tt_envbad($ws) or ([$ws[] | select(tt_mark)] != []) then false
+    else $ws[$h] as $hd
+    | (if ($hd | index("/")) != null then ($hd | tt_base | tt_in($l.names))
+       elif ($hd | startswith("$")) then ($hd | ltrimstr("$") | ltrimstr("{") | rtrimstr("}") | tt_in($vs))
+       else ($hd | tt_in($l.names)) end) as $cl
+    | ($ws[$h + 1] // "") as $a | ($ws[$h + 2] // "") as $b
+    | $cl and (($a | tt_in($l.verbs)) or (($a + " " + $b) | tt_in($l.verbs))) end;
+# F8: `printf -v name` evaluates a subscript in `name`, which can run a substitution held in quotes: any word after the head
+# that starts with `-v` makes the feeder work. Review 5134 F4: so does a first word after the head that holds a `$`, bare,
+# braced or quoted (words are stored with their quotes removed), since bash expands it before the builtin reads its options.
+# Still open (review 5146 F2): a brace word and a backslash-newline that bash turns into `-v` pass both tests.
+def tt_feeds($s; $nx; $vs; $l): $s.sep == "|" and ($s.red | not) and ([$s.ws[] | select(tt_mark)] == []) and (tt_envbad($s.ws) | not)
+  and (tt_head($s.ws) as $h | $h != null and ($s.ws[$h] | tt_in(["printf", "echo"]))
+    and ([$s.ws[$h + 1:][] | select(startswith("-v"))] == []) and (($s.ws[$h + 1] // "") | contains("$") | not))
+  and ($nx != null and tt_client($nx; $vs; $l));
+def tt_call($subs; $vars; $l):
+  def tt_subok($vs): index("=") as $e | .[$e + 1:]
+    | if tt_whole then $subs[(.[1:length - 1] | tonumber)] | tt_call([]; $vs; $l) else false end;
+  . as $t
+  | if $t.bad or $t.segs == [] then false
+    else (reduce range(0; $t.segs | length) as $i ({vars: $vars, ok: true};
+        if (.ok | not) then .
+        else .vars as $vs | $t.segs[$i] as $s | $s.ws as $ws | tt_head($ws) as $h
+        | if $h == null then
+            (if $s.wr or tt_envbad($ws) or tt_rebound($ws; $vs) or [$ws[] | select(tt_mark) | select(tt_subok($vs) | not)] != [] then .ok = false
+             else .vars = (reduce $ws[] as $w ($vs; ($w | index("=")) as $e | $w[:$e] as $nm
+               | if ($w | tt_mark | not) and ($w[$e + 1:] | tt_base | tt_in($l.names)) then . + [$nm]
+                 else map(select(. != $nm)) end)) end)
+          elif tt_client($s; $vs; $l) or tt_feeds($s; $t.segs[$i + 1]; $vs; $l) then .
+          else .ok = false end
         end)) | .ok
-  end;
+    end;
+def tt_plumb($l): tt_call(.subs; []; $l);
 def tt_budget: 32768;
 def tt_cmd: if .name == "Bash" and (.input | type) == "object" and (.input.command | type) == "string"
     and (.input.command | length) <= tt_max then .input.command else null end;

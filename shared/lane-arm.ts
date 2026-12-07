@@ -89,12 +89,16 @@ export const WORK_STATE_LANE = 'work-state';
  *  records the step it leads to and what entering it would send; live, an instruction or skill step's prompt is mailed to
  *  the session its role names, once. Its shadow record is the Flows page, so it has no log file and no marker. */
 export const FLOWS_ENGINE_LANE = 'flows-engine';
+/** The produced clock's row (collaboration 6.1 A): in shadow the stall sweep records, in the feed, each time the clock of
+ *  the worker's last production would have rung the first stall check sooner, and each time the worker went on producing;
+ *  live, that clock sets the first check's time and nothing else. */
+export const STALL_PRODUCED_LANE = 'stall-produced';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
   KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE, WORK_STATE_LANE,
-  FLOWS_ENGINE_LANE,
+  FLOWS_ENGINE_LANE, STALL_PRODUCED_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -139,6 +143,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [OVERLORD_RESEARCH_LANE]: null,
   [WORK_STATE_LANE]: null,
   [FLOWS_ENGINE_LANE]: null,
+  [STALL_PRODUCED_LANE]: null,
 };
 /** The least a row's shadow record must hold before Live is taken, where a row has such a floor (Kit wave 15, Decision 4):
  *  the server counts it at the door (`flowsStore.ts#countShadowSends` for `flows-engine`, the shadow rows whose recorded
@@ -172,6 +177,8 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
   [FLOWS_ENGINE_LANE]: 'Its shadow record is the Flows page; read each programme\'s last outcome first. A copy of the ccrc '
     + 'template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt '
     + 'names a value the engine does not have is held, not sent.',
+  [STALL_PRODUCED_LANE]: 'Live moves only the time of the first stall check, from the worker\'s last production; it changes no '
+    + 'later check, no cap and no reclaim.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -494,6 +501,18 @@ export const LANE_ARM_TEXT = {
       liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
         + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
         + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [STALL_PRODUCED_LANE]: {
+      legend: 'Stall clock',
+      shadowNote: 'Today the first stall check counts a worker\'s quiet time from its last turn end or the last mail either '
+        + 'way, so a nudge to the worker restarts it. This row counts instead from what the worker produced: a turn that did '
+        + 'work, a new commit on its branch, or mail it sent. The feed gets a line when that clock would have rung the first '
+        + 'check sooner, and another when the worker then went on producing (a false ring). Nothing is sent and no check '
+        + 'moves.',
+      liveNote: 'The first stall check counts from what the worker produced, so a worker that only reads nudges is checked '
+        + 'on sooner. Only the time of the first check moves; the later checks, the cap and the reclaim stay as they were. '
+        + 'Setting this back to Shadow returns the first check to its old time.',
       gate: null,
     },
     [TURN_REPORT_LANE]: {
