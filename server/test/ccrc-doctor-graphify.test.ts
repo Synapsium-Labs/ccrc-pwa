@@ -498,6 +498,8 @@ describe('ccrc doctor: graphify', () => {
    *  store install made, and the marker naming `pid` (this process's own is a live job). */
   function midBuild(prefix: string, pid: number): string {
     const home = healthy(prefix);
+    // The library's own marker reader (`_ge_field`) is `sed … | head -n 1`, and this fixture's PATH holds only what it links.
+    linkReal(home, 'sed'); linkReal(home, 'head');
     mkdirSync(join(home, '.ccrc'), { recursive: true });
     plantStore(home);
     for (const d of ['.claude', '.claude-home']) mkdirSync(join(home, d, 'skills'), { recursive: true });
