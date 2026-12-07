@@ -96,8 +96,7 @@ _pn_sha256() {
   declare -F _plat_sha256 >/dev/null 2>&1 || return 1
   d=$(_plat_sha256 "$1") || return 1
   d=${d%% *}
-  [ -n "$d" ] || return 1
-  printf '%s\n' "$d"
+  [ -n "$d" ] && printf '%s\n' "$d"
 }
 
 # _pn_fetch <pin-file> <root>: place the pinned Node at <root>/<ver>, verified against the pin's digest, and print <ver>.

@@ -140,6 +140,17 @@ the old `node` call forms, nor the guards that read the whole tree or the branch
 - **Not this wave's:** six `ccrc-models-advance` stall cases fail on this box on `origin/main` as on this branch, and
   passed in the PR's run. The SIGTERM `shutdown-seal` case passes alone, here and on `origin/main`.
 
+Two more red runs followed, each on one file, each a slip of the same shallow kind:
+
+- **The platform scan** (head `bb453032dc`): the splice marker brought the library into ccd's scanned program, where its
+  own hashing helper named a GNU-only tool. The helper now hashes through the platform block's one shim
+  (`_plat_sha256`), and a caller without it gets a refusal that names no tool. The round's guards had left that scan out.
+- **Growth** (head `6ff0e7f831`): that helper came out one code line longer, over D-9474's 239. It is one line shorter
+  again, and D-9474 is unchanged. The local batch showed growth-check as passed because, outside CI, its growth rows
+  skip unless `GROWTH_CHECK=1` is set, and the test box does not carry that variable. A guard that skips outside CI
+  reads as passed in a local batch, so the skip count is part of the result: run it with the variable on the slice's
+  local path, against a committed tree, and read the skip line as well as the pass count.
+
 ## Limits
 
 - **The reader.** A bare `{` inside `${…}` is text, as bash reads it; only `${` nests. An array literal's words are data,
