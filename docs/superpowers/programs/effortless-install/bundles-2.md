@@ -92,8 +92,103 @@ to create by hand."
 
 ## What shipped
 
-(Filled in as the wave lands.)
+- **The picker (step 1, carry 7).** `_upd_pick_asset` (`ccd/lib/ccrc-install-bundle.sh#@upd-pick-asset`) runs at the end of
+  `_upd_resolve`. It takes `ccrc-<version>-<plat>.tar.gz` only on a private-Node box on linux-amd64, linux-arm64 or
+  darwin-arm64, and only when `SHA256SUMS` holds exactly one line for that name with a 64-hex digest. Any other box keeps
+  line 1 and the `update: asset:` line says why. `UPD_SUMS_FILE` names the staged sums once. The verifier gets `--subject`
+  only for a bundle. `_upd_check_links` compares the extracted symlinks with `MANIFEST.links` and refuses the first
+  difference; a bundle with links and no `MANIFEST.links` is refused. `cmd_update` now sets `INST_PRIVATE_NODE=yes` as a
+  global before `_upd_resolve`.
+- **No npm with a matching bundle (step 2, carries 8 and 11).** A bundle tree keeps its `node_modules` through the rsync and
+  places `bundle.json` in the version tree (a stale one is removed). `_inst_bundle_modules` keeps the modules only when
+  `abi.nodeMajor` is the target private Node's major and its N-API level is at least `abi.napi`; otherwise it removes them and
+  `npm ci` runs on the private Node. A darwin bundle's `spawn-helper` keeps its exec bit. A kept tree whose `npm ci` runs
+  anyway runs it on its own `.node` (`_inst_kept_node`). A placed bundle version stays kept.
+- **The venv off the install path (step 3).** `_inst_graphify_engine` hands the venv to `_inst_graphify_bg`
+  (`ccd/lib/ccrc-graphify-engine.sh`): ready, building, dead or start, with the marker `~/.ccrc/graphify-venv.building` and
+  the job `ccd/graphify-engine-build.sh` (a transient user unit on Linux, a detached child otherwise). A PATH link that
+  already points at the venv is converged while the venv builds. The skill step waits; the job runs the skill installer as
+  its last act. Doctor and the graph sweep read the build: see below.
+- **Doctor and the sweep read the build (carry 3, carry 13).** While the marker stands over a live job, doctor's `graphify`
+  check is one `WARN … building (log …)` and its engine and skill arms are silent; `graphify-path` is a WARN while graphify
+  is missing for that reason; a pinless failed sweep pass is no finding then. A marker over a dead job is one FAIL naming the
+  log, with the remedy "run install, which removes the half-built venv and starts again". The graph sweep, which failed
+  every pass with no pin, now ends a pinless pass `engine-building` (exit 0) while the marker stands, so the plan's "the
+  sweep already skips" holds (it did not before this wave). Doctor's list of the sweep's status words is eight now. The
+  private-Node remedy's `--to <v> --downgrade` form now carries a
+  note line: if that update refuses below the capability floor, add the `--below-cap` it names. The note is its own line,
+  so the remedy still runs as printed (`ccrc-doctor-private-node.test.ts`, red on the old doctor, green after).
+- **B (wave 4 carries 4 to 6).** `br_link_inside` also walks each link target lexically and refuses any climb below the root,
+  so `../../tree/x` is refused. A symlink whose name holds a newline is refused by name. A darwin bundle built on Linux
+  reaches `br_pty_helpers` in `build-release-bundle.test.ts`.
+- **C (wave 5 carries 9, 10, 12, 14).** An inherited `CCRC_NODE` inside the store is kept only when it is the version
+  `~/ccrc/.node` names and it is on disk. A partial fetch is `<ver>.partial.<pid>.<n>` and only a dead pid's is removed;
+  a fetch that finds the Node placed first drops its own copy. `ccrc-update-phases.test.ts` pins the spine cases' bound;
+  D-9475's exemption is gone from `topology-clean.test.ts` (wave 5 merged by squash); the update-private-node bounds are
+  measured (`installBudgetMs`). Review 5309's minors: anchored remedy assertions, the floor arm's remedy, the stamp versions
+  the regexp refuses, the `existsSync` dropped.
+- **D (wave 3 carries M-c to M-l).** All ten: the refuser's empty arm, `sizing --json` redaction, the graph unit asserted, the
+  `below 8E` text, the environment named as a source, rendering from the installed tree, `update.lock` around
+  `sizing apply` and its partial-apply note, `jq` checked, the settings library's shellcheck pin at 5, and the operator-only
+  refusals printing the asked name.
+- **E (wave 10 carries 16 to 23).** `setup --github` WARNs by name when the token lists scopes without `repo` (a WARN, as
+  `gh auth setup-git` failing is). The macOS bash line names Homebrew's bin directory; the two linger comments say WARN. The
+  first-run purity scan sees a dynamic `import(` anywhere. The Fleet screen re-reads the first-run answer only when the
+  fleet goes between empty and non-empty. The panel guards a non-object body. `api.setup()` has its own 5 s limit
+  (`SETUP_READ_MS`). A browser case draws the panel at 390 and 1280. Review 5312's minors 1 to 5 are fixed.
+- **F (the defaults ruling, defaults-1).** `server/test/settings-defaults-census.test.ts` classes about 160 names under
+  `~/.ccrc` and `$REG`; a new name reds until it has a row. A fresh `ccrc.env` carries every key of
+  `deploy/ccrc.env.example` commented with its default, under the live lines (`ccd/lib/ccrc-install-defaults.sh`). `ccclip`
+  writes its own commented `ccclip.env` on the Mac and tells an all-commented file from a typo.
+- **Names.** The new libraries are `ccd/lib/ccrc-*.sh`: the shellcheck ratchet and growth censuses read any other
+  `ccd/lib/*.sh` as part of `ccd`'s program. Both load as `private-node.sh` does: a tree without them keeps the behaviour
+  from before them (line 1, `npm ci`), and an install there refuses at the engine step by name. `ccd/ccrc` grew 15 lines
+  net (cap +40); `ccd/ccrc-doctor-checks` grew by its graphify and remedy arms.
+- **Fixtures.** The install and update fixtures' boxes now carry a ready engine venv, so a suite that is not about the
+  engine starts no build job; `ccrc-install-graphify.test.ts` covers the build itself.
+
+## Deviation
+
+- **D-9469.** The plan says the code map stays absent until the venv is ready. It does not say what the kit's `ccrc`
+  package does meanwhile: `_inst_kit_ccrc` dies when a skill tree it names is absent, and the graphify skill's tree is placed
+  from the venv. While the engine is not ready, the kit leaves the graphify skill out of the package and says so; the build
+  job places the skill tree when it finishes, and the next install (or update) adds it to the package. Until then a launch's
+  kit has no graphify skill. The build job does not rebuild the kit package.
+
+## Corrections to other notes (never edited here)
+
+- `bootstrap-3.md`'s "Doctor." bullet is stale (it predates the remedy's `--to` form), and its fix-round-2 line should cite
+  call 3981.
+- `finish-2.md` line 94: five cases in three suites now wait (two `fleet-screen` cases as well), and the F2 hung-read
+  residual belongs in its residuals; after this wave it is bounded at 5 s.
+- The index's "In short" names `deploy/node-pin.env`; the pin is `deploy/node-pin.conf`.
 
 ## Left over
 
-(Filled in as the wave lands.)
+- Carry 23's minor 7: every empty Fleet mount still shows loading cards for one round trip. That is the cost of never
+  swapping the block; the 5 s limit only bounds a hung read.
+- Carry 14's naming minor: the update a remedy starts prints `ccrc`, not `overlord`, because `--downgrade` skips the name ask
+  on purpose (a run that moves a box down may land on a build that predates the names; `cmd_update`'s comment). Left as is.
+- Carry 24 (note only): the setup record over the agent link in remote fleet mode stays a residual (call 3822).
+- The shellcheck ratchet could not run in the test slice this wave: every run was killed by the slice's memory cap. CI
+  is its arbiter for this push.
+- Slips against the file-tools rule, all in subagents and reported by them: one `sed -i` on three PWA files (carry E), a
+  python one-liner on a test file and a `sed -i` on one import line (tasks 1 and 2), and a python one-liner on a test
+  helper (task 3). Each result was reviewed and committed.
+
+## Carried to defaults-2
+
+The coordinator's ruling (call 4036): these leave wave 6 and become ticket defaults-2. The census pins 1 to 3 as gap rows.
+
+1. `launchd-class` and `project-origins`: their readers (`_launchd_class`, in the byte-identical region of `ccd` and `ccrc`;
+   `ccd`'s `_project_origins_dir`) must skip comment lines before install can template them.
+2. `history-max-gb`: the history library's reader; goes through the history coordinator (gate code).
+3. `digest-hour` and `$REG/hibernate-after-hours`: server-side readers.
+4. `snapshot-posture`: doctor WARNs "not stated" when absent and FAILs on a commented file; it has no default to write, so
+   it is classed opt-in. The WARN stands (call 4037); defaults-2 adds a commented template and reads an all-commented
+   file as not stated.
+5. `agent.env` on a non-terminal fleet install: needs `_inst_agent_env` reworked, and doctor and the agent checked on a
+   token-less file.
+6. `deploy.env`: `rollout` could seed a commented template on the deploying machine; its values are two hosts, no defaults.
+7. The server's own `$REG` value files are joined through variables, so the scan cannot see them; classing them needs a
+   census over `shared/switches.ts` and the `*_FILE` constants.
