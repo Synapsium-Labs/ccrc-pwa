@@ -1283,9 +1283,11 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
    * `GET /api/sessions/:id/probe?byId&byUuid[&page][&door=1]`: the caller's open round (its newest with no answer), every question
    * masked and rendered as untrusted data, never with what it expects. One page per call (`probePages`, the card's pager):
    * `200 { ok, roundId, kind, page, pages, questions: [{ id, cls }], text }`. `probe-none-open` 409 when no round of the
-   * caller's is open, and `probe-not-yet-open` 409 when none is but its start round is about to (`noRoundAnswer`, wave 350: its
-   * generation is `probing`, or `carded` with its current card read, and the round for its step has not opened), so a client may wait for it; `unmeasured`
-   * 502 when the rounds, or the generation that decides between the two, could not be read. The text carries session-written text and is masked
+   * caller's is open, and `probe-not-yet-open` 409 when none is but its start round is about to (`noRoundAnswer`, waves 350 and
+   * 351: its generation is `probing` with no failed start round, or `probing` with a failed one and a full read of its card made
+   * after that round was answered, or `carded` with a full read of its current card made before its deadline, and the round for
+   * its step has not opened), so a client may wait for it; `unmeasured` 502 when the rounds, the generation or its card read,
+   * which decide between the two, could not be read. The text carries session-written text and is masked
    * here, field by field before it is rendered (`secret-mask.test.ts` lists the route under INLINE, as the card). `door=1` (the
    * door process's read) phrases the page's tail as the `probe_answer` door, not a shell command.
    */
@@ -1309,7 +1311,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     const first = open.rows[0];
     if (first === undefined) {
       // No round is open: is one about to open (the start probe race, wave 350)? `noRoundAnswer` decides from the caller's live
-      // generation and its start rounds; a read that fails is unmeasured, never folded into either answer.
+      // generation, its start rounds and, for `carded` and for `probing` after a failed round, its card read; a read that fails
+      // is unmeasured, never folded into either answer.
       const facts = noRoundFactsOf(coord, c.id);
       if (facts.kind === 'unread') return refuseRoute(reply, 'unmeasured', { detail: `could not check: ${facts.what} could not be read` });
       const none = noRoundAnswer(facts.value);
@@ -1417,10 +1420,10 @@ function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' 
   const card = coord.cardReadOfStart(g.startId);
   if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };
   const cardRead = card.read === null ? null : { current: card.read.current, at: card.read.at };
+  const counts = { probeRounds: g.probeRounds, startRounds: rounds.filter((r) => r.kind === 'start').length };
   return { kind: 'read', value: { ...counts, state: 'carded', deadlineAt: g.deadlineAt, cardRead } };
 }
 
-  const counts = { probeRounds: g.probeRounds, startRounds: rounds.filter((r) => r.kind === 'start').length };
 /** The settle step's acts (Task 9), on the serialiser: read the designation, the newest start with its report and the carry,
  *  and the workspace; ask `sandboxVerdict` and `sandboxSettle`; then `go-live` calls the designation's `live` writer, and
  *  `fail-pending` records `overlord-sandbox-unmet` with its stop owed and drains it (the profile digest cleared, then the
