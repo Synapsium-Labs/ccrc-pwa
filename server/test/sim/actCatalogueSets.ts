@@ -9,6 +9,7 @@ import { expect } from 'vitest';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import { GRANT_COVERS_SET, MAY_ACT_SET } from './mayActSets.js';
 import { ASK_POLICY_SET, MAY_ACT_W2_SET, STRENGTH_SET } from './mayActW2Sets.js';
+import { ENTRUST_MUTANT_SETS } from './entrustSets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const CATALOGUE_TS = path.join(ROOT, 'shared/overlord.ts');
@@ -38,6 +39,19 @@ export function actRowCases(m: CatalogueModule): Record<string, SuiteCase> {
     'every listed kind answers a row, and isOverlordActKind agrees with the lookup': () => {
       for (const k of m.OVERLORD_ACT_KIND_LIST) { expect(m.actRow(k), k).not.toBeNull(); expect(m.isOverlordActKind(k)).toBe(true); }
       for (const bad of ['constructor', 'x', null, 1, {}]) expect(m.isOverlordActKind(bad)).toBe(false);
+    },
+    // Delegated rulings PR 3 (Table 2d, less set-lane): only O3, approve-spec and widen-scope take `entrusted`, written out.
+    'the entrusted cover sits on O3, approve-spec and widen-scope only': () => {
+      const classes = Object.entries(m.CLASS_COVERS).filter(([, c]) => c.includes('entrusted')).map(([k]) => k);
+      expect(classes).toEqual(['O3']);
+      const rows = m.OVERLORD_ACT_KIND_LIST.filter((k) => m.OVERLORD_ACT_KINDS[k].covers.includes('entrusted'));
+      expect(rows).toEqual(['approve-spec', 'widen-scope']);
+    },
+    'rule-entrusted is a carrying answer at advise and above, counted as an answer': () => {
+      const r = m.actRow('rule-entrusted');
+      expect(r === null ? null : [r.answer, r.carrier, r.mayCarry, r.covers, r.leastStrength, r.rungs, r.ceiling]).toEqual([
+        true, true, 'question-effect', [], 'attributed', { chat: 'refuse', advise: 'allow', full: 'allow' }, { kind: 'counted', group: 'answer' },
+      ]);
     },
   };
 }
@@ -91,7 +105,7 @@ export const TABLE_5: Readonly<Record<string, { kinds: readonly string[]; perPro
   brief: { kinds: ['attach-brief'], perProgramme: 6, all: 30 },
   'operator-reach': { kinds: ['raise-item', 'escalate', 'return-over-asked', 'object'], perProgramme: 3, all: 10 },
   proposal: { kinds: ['propose-grant', 'propose-command', 'propose-retire', 'propose-practice'], perProgramme: 1, all: 6 },
-  answer: { kinds: ['answer-item', 'answer-ask', 'pick-option'], perProgramme: 6, all: 30 },
+  answer: { kinds: ['answer-item', 'answer-ask', 'pick-option', 'rule-entrusted'], perProgramme: 6, all: 30 },
   'o3-effect': { kinds: ['approve-spec', 'approve-dod', 'widen-scope'], perProgramme: 1, all: 3 },
   fact: { kinds: ['state-a-fact'], perProgramme: 3, all: 10 },
   start: { kinds: ['start-programme'], perProgramme: 1, all: 2 },
@@ -230,6 +244,13 @@ const ACT_ROW_SET = set(actRowCases, [
   { id: 'R1 every string is a kind', old: '(isOverlordActKind(kind) ? OVERLORD_ACT_KIND_MAP[kind] : null)', new: '(OVERLORD_ACT_KIND_MAP[kind as OverlordActKind] ?? null)' },
   { id: 'R2 the lookup answers no row', old: '(isOverlordActKind(kind) ? OVERLORD_ACT_KIND_MAP[kind] : null)', new: '(isOverlordActKind(kind) ? null : null)' },
   { id: 'R3 the kind check reads inherited names', old: "return typeof v === 'string' && Object.prototype.hasOwnProperty.call(OVERLORD_ACT_KIND_MAP, v);", new: "return typeof v === 'string' && v in OVERLORD_ACT_KIND_MAP;" },
+  // Delegated rulings PR 3, CAT-E-1 to CAT-E-6.
+  { id: 'CAT-E-1 entrusted covers O5', old: "O5: ['stated-entry'], O6", new: "O5: ['stated-entry', 'entrusted'], O6" },
+  { id: 'CAT-E-2 entrusted covers O7', old: 'O6: [], O7: [], O8', new: "O6: [], O7: ['entrusted'], O8" },
+  { id: 'CAT-E-3 entrusted covers unknown', old: '  unknown: [],\n};', new: "  unknown: ['entrusted'],\n};" },
+  { id: 'CAT-E-4 approve-dod takes entrusted', old: "classes: ['O3'], reversibility: 'compensable',\n    covers: ['grant', 'command'], compensator", new: "classes: ['O3'], reversibility: 'compensable',\n    covers: ['grant', 'command', 'entrusted'], compensator" },
+  { id: 'CAT-E-5 rule-entrusted allowed at chat', old: "mayCarry: 'question-effect', reversibility: 'compensable', compensator: 'correction-mail', rungs: ADVISE_UP,", new: "mayCarry: 'question-effect', reversibility: 'compensable', compensator: 'correction-mail', rungs: ALL," },
+  { id: 'CAT-E-6 rule-entrusted is no answer', old: "'Rule on an entrusted item with one of its options', answer: true,", new: "'Rule on an entrusted item with one of its options', answer: false," },
 ]);
 
 const EFFECTIVE_CLASSES_SET = set(effectiveClassesCases, [
@@ -286,4 +307,5 @@ export const ACT_CATALOGUE_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/coord/overlordMayActW2.ts#mayActW2': MAY_ACT_W2_SET as MutantSet<never>,
   'server/src/coord/overlordPolicyAsk.ts#askPolicy': ASK_POLICY_SET as MutantSet<never>,
   'shared/overlord-identity.ts#strengthAtLeast': STRENGTH_SET as MutantSet<never>,
+  ...ENTRUST_MUTANT_SETS,
 };

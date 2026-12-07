@@ -42,7 +42,7 @@ describe('none is a stated word beside the class map, not a class member (D-9355
 
 describe('the item effects: Overlord acts that are not carriers (spec §2.3)', () => {
   it('ITEM_EFFECTS omits the carriers and the server’s own act, in catalogue order', () => {
-    const excluded = ['answer-item', 'answer-ask', 'renew'];
+    const excluded = ['answer-item', 'answer-ask', 'rule-entrusted', 'renew'];
     expect(ov.ITEM_EFFECTS).toEqual(ov.OVERLORD_ACT_KIND_LIST.filter((k) => !excluded.includes(k)));
     expect(ov.ITEM_EFFECTS).toContain('pick-option');
   });
