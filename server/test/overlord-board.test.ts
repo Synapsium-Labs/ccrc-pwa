@@ -73,7 +73,7 @@ function fakeStore(over: Partial<Record<keyof BoardStore | 'caps', unknown>> = {
     collectLaneRow: vi.fn(() => ({ kind: 'row', row: { choice: 'live', fleetNodeId: null, markerRetiredAt: null, generation: 0, updatedAt: 0 } }) as unknown),
     rollSettings: vi.fn(() => ({ kind: 'row', targets: 'off', seeded: false }) as unknown),
     dispatchAbandonSetting: vi.fn(() => ({ kind: 'row', choice: 'off', updatedAt: 1 }) as unknown),
-    runCloseSetting: vi.fn(() => ({ kind: 'row', neverStarted: 'shadow', claimantCrashed: 'on', claimantGone: 'off', updatedAt: 1 }) as unknown),
+    runCloseSetting: vi.fn(() => ({ kind: 'row', neverStarted: 'shadow', claimantCrashed: 'on', claimantGone: 'off', idle: 'shadow', updatedAt: 1 }) as unknown),
     limitsMode: vi.fn(() => 'on' as unknown),
     plainAutoMemorySettings: vi.fn(() => ({ kind: 'row', choice: 'on' }) as unknown),
     coordinatorAdvisorSettings: vi.fn(() => ({ kind: 'row', choice: 'opus', cap: 5, scope: { kind: 'all' } }) as unknown),
@@ -453,6 +453,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'overlord-rung': { state: 'measured', stored: 'row', value: 'advise' },
       'overlord-auto-start': { state: 'measured', stored: 'row', value: 'on' },
       'programme-limits-choice': { state: 'measured', stored: null, value: 'on' },
+      'run-close-idle-choice': { state: 'measured', stored: null, value: 'shadow' },
     });
     // A second board read reads each reader again, once.
     await gatherBoard(fixturePorts({}, store).ports);
@@ -469,7 +470,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
     expect(store.coordinatorAdvisorSettings).toHaveBeenCalledTimes(1);
     const b = composeBoard(g);
     const rows = settingsOf(b);
-    const threw = ['coordinator-advisor', 'run-close-never-started-choice', 'run-close-claimant-crashed-choice', 'run-close-claimant-gone-choice'];
+    const threw = ['coordinator-advisor', 'run-close-never-started-choice', 'run-close-claimant-crashed-choice', 'run-close-claimant-gone-choice', 'run-close-idle-choice'];
     for (const k of settingSwitchNames) {
       if (threw.includes(k)) expect(rows[k], k).toEqual({ state: 'unmeasured', reason: 'threw' });
       else expect(rows[k]?.state, k).toBe('measured');
@@ -521,6 +522,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'dispatch-abandon-choice': absent(null), 'run-close-never-started-choice': failed, 'run-close-claimant-crashed-choice': failed,
       'run-close-claimant-gone-choice': failed, 'plain-auto-memory': failed, 'coordinator-advisor': absent('off'), 'overlord-rung': absent('chat'),
       'overlord-auto-start': absent('unconfirmed'), 'programme-limits-choice': { state: 'measured', stored: null, value: 'on' },
+      'run-close-idle-choice': failed,
     });
     // The stall row's own parse reads an unreadable store as unreadable, and the rung reader a store it cannot read as unmeasured.
     const worse = fakeStore({
@@ -599,7 +601,7 @@ describe('the brakes carry every switch of the switchboard: each settings row th
       'dispatch-abandon-choice': m('row', 'on'), 'run-close-never-started-choice': m(null, 'shadow'),
       'run-close-claimant-crashed-choice': m(null, 'shadow'), 'run-close-claimant-gone-choice': m(null, 'shadow'),
       'plain-auto-memory': m('row', 'off'), 'coordinator-advisor': m('row', 'off'), 'overlord-rung': m('absent', 'chat'),
-      'overlord-auto-start': m('absent', 'unconfirmed'), 'programme-limits-choice': m(null, 'shadow'),
+      'overlord-auto-start': m('absent', 'unconfirmed'), 'programme-limits-choice': m(null, 'shadow'), 'run-close-idle-choice': m(null, 'shadow'),
     });
   });
 

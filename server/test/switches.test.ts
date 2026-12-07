@@ -130,6 +130,7 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
       'overlord-rung': 'overlord_ladder.operatorRung',
       'overlord-auto-start': 'overlord_consent.state',
       'programme-limits-choice': 'programme_limits_settings.choice',
+      'run-close-idle-choice': 'run_close_settings.idle',
     });
   });
 
@@ -142,7 +143,7 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
     }
   });
 
-  it('the writers are the ones the tree has or a named task adds: six route-backed ccd verbs, nine settings routes, the rest by hand (the sixth, delegation-adopt, D-8112; the sixth settings route, plain-auto-memory, Overlord W1a; the seventh, overlord-rung, Overlord W1 ladder; the eighth, coordinator-advisor, D-8967; the ninth, programme-limits-choice, programme limits)', () => {
+  it('the writers are the ones the tree has or a named task adds: six route-backed ccd verbs, nine settings routes, the rest by hand (the sixth, delegation-adopt, D-8112; the sixth settings route, plain-auto-memory, Overlord W1a; the seventh, overlord-rung, Overlord W1 ladder; the eighth, coordinator-advisor, D-8967; the ninth, programme-limits-choice, programme limits; run-close-idle-choice shares the run-close route)', () => {
     const writers = Object.fromEntries(rows.filter(([, r]) => r.writer !== 'hand-only').map(([k, r]) => [k, r.writer]));
     expect(writers).toEqual({
       'coordinator-paused': 'ccd coord-pause, through POST /api/coord/pause',
@@ -163,6 +164,7 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
       'overlord-rung': 'POST /api/overlord/rung and POST /api/overlord/pause; Confirm the restore writes its stricter value',
       'overlord-auto-start': 'POST /api/overlord/auto-start; Retire; Confirm the restore',
       'programme-limits-choice': 'POST /api/coord/programme-limits',
+      'run-close-idle-choice': 'POST /api/coord/run-close',
     });
   });
 
@@ -215,9 +217,9 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
     expect(readSwitches(null)[TESTBOX_REMOTE_LIVE_MARKER]).toBe('unmeasurable');
   });
 
-  it('the table has 52 rows: 37 markers, 12 settings and 3 ~/.ccrc files (30 at the test box contract\'s base; roll-idle-targets the third setting, dispatch-abandon-choice the fourth; pane-scope-stop-live, D-7902; the sweep\'s two switches, D-7994; delegation-adopt, delegation PR7; runs-expire-never-started, D-8077; the two run-close choices, D-8077; runs-expire-coordinator-gone and its choice, D-8078; stall-watch-disabled, D-8339; autocompact-disabled and the three ~/.ccrc off switches, D-8382; plain-auto-memory the eighth setting, Overlord W1a; overlord-rung the ninth, Overlord W1 ladder; coordinator-advisor the tenth, D-8967; overlord-auto-start the eleventh, auto-start PR 1; programme-limits-choice the twelfth, programme limits)', () => {
+  it('the table has 53 rows: 37 markers, 13 settings and 3 ~/.ccrc files (30 at the test box contract\'s base; roll-idle-targets the third setting, dispatch-abandon-choice the fourth; pane-scope-stop-live, D-7902; the sweep\'s two switches, D-7994; delegation-adopt, delegation PR7; runs-expire-never-started, D-8077; the two run-close choices, D-8077; runs-expire-coordinator-gone and its choice, D-8078; stall-watch-disabled, D-8339; autocompact-disabled and the three ~/.ccrc off switches, D-8382; plain-auto-memory the eighth setting, Overlord W1a; overlord-rung the ninth, Overlord W1 ladder; coordinator-advisor the tenth, D-8967; overlord-auto-start the eleventh, auto-start PR 1; programme-limits-choice the twelfth, programme limits; run-close-idle-choice the thirteenth, programme limits E6)', () => {
     const fileRows = rows.filter(([, r]) => 'ccrcFile' in r.storage);
-    expect([rows.length, markerRows.length, settingRows.length, fileRows.length]).toEqual([52, 37, 12, 3]);
+    expect([rows.length, markerRows.length, settingRows.length, fileRows.length]).toEqual([53, 37, 13, 3]);
   });
 
   it('D-8339: stall-watch-disabled is C5\'s, hand-only, absent means the watch runs, and the stall lane reads the same constant', () => {

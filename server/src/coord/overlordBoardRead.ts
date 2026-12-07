@@ -116,7 +116,7 @@ const storedOf = (kind: 'row' | 'absent'): BoardSettingStored => kind;
 const known = <W extends BoardSettingWord>(w: W | null): W | 'unknown' => w ?? 'unknown';
 /** The run-close row's three columns, from its reader's one read. That reader reads a lost row, and any word it does not know, as
  *  shadow (what the lanes do too), so it cannot say `stored` and never answers `unknown`. */
-const runCloseRow = (r: SettingReads, field: 'neverStarted' | 'claimantCrashed' | 'claimantGone'): BoardRead<BoardSettingIn> => {
+const runCloseRow = (r: SettingReads, field: 'neverStarted' | 'claimantCrashed' | 'claimantGone' | 'idle'): BoardRead<BoardSettingIn> => {
   const x = r.runClose();
   return x.kind === 'row' ? setting(null, x[field]) : fail('read-failed');
 };
@@ -163,6 +163,7 @@ const SETTING_ROWS: { readonly [K in SettingSwitchName]: (r: SettingReads) => Bo
   // The programme limits' mode: its reader reads a lost row, a failed read and any word it does not know as shadow, so it never
   // answers `unknown` (the run-close rows' shape).
   'programme-limits-choice': (r) => setting(null, r.limitsMode()),
+  'run-close-idle-choice': (r) => runCloseRow(r, 'idle'),
   'plain-auto-memory': (r) => {
     const x = r.plainMemory();
     if (x.kind === 'unreadable') return fail('read-failed');

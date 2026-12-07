@@ -36,15 +36,20 @@ export interface WorkerSeenReader {
   of(runId: number): WorkerSeen | null;
 }
 
-/** The board the stall sweep writes: `replace` swaps the whole answer, keyed by run id. */
+/** The board the stall sweep writes: `replace` swaps the whole answer, keyed by run id. `measured` is false before the first
+ *  sweep and while the stall watch is disabled (`replace(…, false)`): then a run's absence is no reading at all (programme
+ *  limits E6 reads it as unmeasured, never as an idle turn). */
 export interface WorkerSeenBoard extends WorkerSeenReader {
-  replace(seen: ReadonlyMap<number, WorkerSeen>): void;
+  replace(seen: ReadonlyMap<number, WorkerSeen>, measured?: boolean): void;
+  measured(): boolean;
 }
 
 export function createWorkerSeen(): WorkerSeenBoard {
   let seen: ReadonlyMap<number, WorkerSeen> = new Map();
+  let read = false;
   return {
-    replace(next) { seen = new Map(next); },
+    replace(next, measured = true) { seen = new Map(next); read = measured; },
     of(runId) { return seen.get(runId) ?? null; },
+    measured() { return read; },
   };
 }

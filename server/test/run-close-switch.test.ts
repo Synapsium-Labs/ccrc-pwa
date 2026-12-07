@@ -274,7 +274,8 @@ describe('the lane: off, shadow and on', () => {
 
   it('off reads nothing, records nothing, keeps no clock and acts on nothing', async () => {
     const r = await rig({ choice: 'off' });
-    r.coord.setRunCloseChoice('claimant-gone', 'off', T0);   // each group is off on its own: with both off the pass reads nothing at all
+    r.coord.setRunCloseChoice('claimant-gone', 'off', T0);   // each group is off on its own: with all of them off the pass reads nothing at all
+    r.coord.setRunCloseChoice('idle', 'off', T0);
     r.open('programme-a', 1);
     r.seed('never-started', 'programme-a', 80 * H);
     const out = await r.pass();

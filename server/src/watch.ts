@@ -6370,6 +6370,8 @@ export class FleetWatcher {
       branchFacts: (sid) => readBranchFacts({ runCcd: this.deps.runCcd, fleetState: this.deps.fleetState, now: () => Date.now() }, sid),
       childMark: (sid) => this.childMarkFor(sid),
       branchOpenPr: (project, branch) => readBranchOpenPr({ runCcd: this.deps.runCcd, fleetState: this.deps.fleetState }, project, branch),
+      // E6 (programme limits): the stall sweep's board; before its first read, or with the stall watch disabled, no turn is measured.
+      workerTurn: (runId) => (this.workerSeen.measured() ? this.workerSeen.of(runId)?.turn ?? null : 'unmeasured'),
       abandonRefusal: (runId) => abandonRefusal(coord, runId),
       itemReach: this.itemReach,
       serial: this.deadCoordinatorSerial,
@@ -7314,7 +7316,7 @@ export class FleetWatcher {
       const arming: StallArming = { ...r.arming, ...stallBusyClock(r.arming.mailMode, this.lastApplied, this.busySince) };
       // D-8285: a disabled watch reads no marker, so the heartbeat is cleared rather than left to age into a false quiet.
       this.providerRetry.begin(arming, r.levelSource);
-      if (arming.disabled) { this.workerSeen.replace(new Map()); return; }
+      if (arming.disabled) { this.workerSeen.replace(new Map(), false); return; }
       const paused = names.includes(COORDINATOR_PAUSE_MARKER);
       let candidates: ReturnType<WatcherCoordPort['stallCandidates']>;
       try {

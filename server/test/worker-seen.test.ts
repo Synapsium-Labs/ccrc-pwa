@@ -240,3 +240,14 @@ describe('the run routes carry the heartbeat as the frame does (D-8285)', () => 
     }
   });
 });
+
+describe('the board says whether it has been read (programme limits E6)', () => {
+  it('reads unmeasured before the first sweep and while the stall watch is disabled, measured after a sweep', () => {
+    const board = createWorkerSeen();
+    expect(board.measured()).toBe(false);
+    board.replace(new Map());
+    expect(board.measured()).toBe(true);
+    board.replace(new Map(), false);
+    expect(board.measured()).toBe(false);
+  });
+});

@@ -5235,6 +5235,28 @@ export class CoordStore {
     });
   }
 
+  /** E6's warning of one run (programme limits, spec 2026-12-07 §2.5): the quiet stretch it was sent for (`stretchFrom`, the
+   *  run's last move then), when, and its delivery; null for none. A warning counts only for its own stretch, so a move since
+   *  needs no delete: the next stretch starts from another `stretchFrom`. */
+  runCloseIdleWarning(runId: number): { stretchFrom: number; warnedAt: number; deliveryId: number | null } | null {
+    const r = this.db.prepare('SELECT stretchFrom, warnedAt, deliveryId FROM run_close_idle_warnings WHERE runId = ?').get(runId) as
+      { stretchFrom: number; warnedAt: number; deliveryId: number | null } | undefined;
+    return r === undefined ? null : { stretchFrom: Number(r.stretchFrom), warnedAt: Number(r.warnedAt), deliveryId: r.deliveryId === null ? null : Number(r.deliveryId) };
+  }
+
+  /** Queue E6's warning and record it in ONE transaction, as `queueRunCloseWarning` does: `send` queues the mail and answers
+   *  its delivery id, and the row follows it. One row a run: a new stretch's warning replaces the last. */
+  queueRunCloseIdleWarning(runId: number, stretchFrom: number, at: number, send: () => number): number {
+    return tx(this.db, () => {
+      const deliveryId = send();
+      this.db.prepare(
+        'INSERT INTO run_close_idle_warnings (runId, stretchFrom, warnedAt, deliveryId) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT(runId) DO UPDATE SET stretchFrom = excluded.stretchFrom, warnedAt = excluded.warnedAt, deliveryId = excluded.deliveryId',
+      ).run(runId, stretchFrom, at, deliveryId);
+      return deliveryId;
+    });
+  }
+
   /** Delete a programme's warning: any activity after `warnedAt` invalidates it (the next close needs a fresh one). */
   deleteRunCloseWarning(programme: string): void {
     this.db.prepare('DELETE FROM run_close_warnings WHERE programme = ?').run(programme);
