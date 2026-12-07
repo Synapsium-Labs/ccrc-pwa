@@ -39,7 +39,9 @@ const STORE_DIR = 'server/src/operatorModel/';
 // The chat's PR B adds the Overlord's replies: `repliesPage` and `repliesSince` return a reply's words (the Overlord's words about the
 // operator's affairs, under the same rule), and `overlord_replies` is a private table.
 const TEXT_READERS = new Set(['messageById', 'unsettledMessages', 'settledRows', 'unnudged', 'messagesPage', 'repliesPage', 'repliesSince', 'quotedMessage']);
-const PRIVATE_TABLES = /\b(?:operator_messages|read_ledger|overlord_replies)\b/;
+// W2r PR 3 adds the research lane's four tables (migration 5): a question's masked parts, its pages and records, and the egress
+// count are the operator's affairs too, written and read only in the store's directory.
+const PRIVATE_TABLES = /\b(?:operator_messages|read_ledger|overlord_replies|research_questions|research_pages|research_records|egress_refusals)\b/;
 const VERBS = new Set(['get', 'post', 'put', 'delete']);
 
 /** The hand-kept operator doors (`METHOD path`, each with the file that registers it and its reason) that may read text: the
@@ -213,6 +215,14 @@ describe('CONTROL: each way to break the rule is found, edited in memory and re-
     const planted = `${textOf('server/src/coord/overlordRead.ts')}\nconst q = 'SELECT text FROM operator_messages';\nconst t = \`SELECT count(*) FROM \${'x'} read_ledger\`;\n`;
     const v = scanFile(planted, 'server/src/coord/overlordRead.ts').violations;
     expect(v.filter((x) => /names the private store's tables/.test(x))).toHaveLength(2);
+  });
+
+  it('SQL naming a research table in a coord file (W2r PR 3)', () => {
+    for (const table of ['research_questions', 'research_pages', 'research_records', 'egress_refusals']) {
+      const planted = `${textOf('server/src/coord/overlordRead.ts')}\nconst q = 'DELETE FROM ${table}';\n`;
+      const v = scanFile(planted, 'server/src/coord/overlordRead.ts').violations;
+      expect(v.filter((x) => /names the private store's tables/.test(x)), table).toHaveLength(1);
+    }
   });
 
   it('rule 5: a second lane reader in the store\'s directory reds; the listed one passes, and is lost when its call goes', () => {

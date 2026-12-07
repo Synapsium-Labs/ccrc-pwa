@@ -216,7 +216,8 @@ const goalsDoor = (page: Page) => page.evaluate((cardSel) => {
 describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
   for (const width of WIDTHS) {
     it(`at ${width}: a session in a programme shows the Goals icon, which opens that programme's Goals page; its link opens the filtered list, and the navigation's Waiting on you the whole one`, async () => {
-      const { ctx, page, errors } = await open(skin, width, '/s/prog-a-w1', '.chat-head .keycap--more');
+      // Ready when the header's Terminal door is drawn (its ⋯ door until desktop polish wave 232).
+      const { ctx, page, errors } = await open(skin, width, '/s/prog-a-w1', '.chat-head .keycap--term');
       try {
         await openCard(page, width);
         const door = await goalsDoor(page);
@@ -243,6 +244,8 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
         expect(await page.textContent('.pv .pv-title')).toBe('Programme A');
         // The Goals page draws no list of its own; its link opens the filtered list.
         expect(await page.locator('.pv .wl-item').count()).toBe(0);
+        // The programme page opens on its Work map; the Waiting card is the Waiting on you tab's.
+        await page.locator('.ph-tab[data-tab="waiting"]').click();
         await page.click('.pv a.pv-waiting');
         await page.waitForSelector('.wl-groups .wl-item');
         expect(await here(page)).toBe('/waiting?programme=prog-a');
@@ -260,7 +263,7 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
     });
 
     it(`at ${width}: a session in no programme shows no Goals icon`, async () => {
-      const { ctx, page, errors } = await open(skin, width, '/s/solo', '.chat-head .keycap--more');
+      const { ctx, page, errors } = await open(skin, width, '/s/solo', '.chat-head .keycap--term');
       try {
         await page.waitForTimeout(300); // the runs frame has landed: a door that would come, would have come
         expect(await page.locator('.chat-head :is(.chat-coord-goals, .keycap--goals)').count(), 'none in the header').toBe(0);

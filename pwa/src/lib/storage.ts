@@ -1,6 +1,6 @@
 // The PWA's ONE storage port (D-7190; W7 Task C7l; ARCH-75 #810, spec K14): every per-device value the PWA keeps (the
 // skin, the theme, the fleet's folds, the seen acks, the notify watermark, the drawer's view, the strip's fold, the
-// inspector's choice, …) is read, written and removed here and nowhere else. A lib adapter by `pwaRing` (L3: it names
+// overview card's section folds, …) is read, written and removed here and nowhere else. A lib adapter by `pwaRing` (L3: it names
 // the browser's storage). It moves WHERE the access lives, never what is stored: each owner keeps its own key and its
 // own value, byte for byte, so a device keeps every remembered choice across the deploy.
 //

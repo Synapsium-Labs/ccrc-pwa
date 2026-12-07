@@ -187,7 +187,13 @@ describe('no empty fourth column', () => {
             tracks: getComputedStyle(document.querySelector('.app-shell')!).gridTemplateColumns.split(' '),
             detailRight: Math.round(detail.right),
             composerW: Math.round(document.querySelector('.composer')!.getBoundingClientRect().width),
-            cardW: Math.round(document.getElementById('overview')?.getBoundingClientRect().width ?? 0),
+            // The card's track: its box and its margins (wave 221 insets the panel inside the 320 px track).
+            cardW: (() => {
+              const card = document.getElementById('overview');
+              if (card === null) return 0;
+              const cs = getComputedStyle(card);
+              return Math.round(card.getBoundingClientRect().width + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight));
+            })(),
             inspectors: document.querySelectorAll('aside.shell-inspector').length,
             sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
@@ -198,7 +204,7 @@ describe('no empty fourth column', () => {
         expect(m.inspectors, 'Instrument places no inspector yet').toBe(0);
         // From the session overview card's wave B the pane holds the chat and, beside it, the card's 320 column (a pane of 1180
         // is a column's, from 1040): the reading column is the pane less the card.
-        expect(m.cardW, "the overview card's column").toBe(320);
+        expect(m.cardW, "the overview card's column, its panel and the panel's inset").toBe(320);
         expect(m.composerW, 'the reading column: the detail pane less the card (D-8059; overview card wave B)').toBe(1180 - 320);
         expect(m.detailRight, "the detail reaches the viewport's right edge").toBe(1600);
         expect(m.sideScroll).toBe(0);

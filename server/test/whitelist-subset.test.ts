@@ -28,7 +28,7 @@ const RANGE_SHAPES: readonly (readonly string[])[] = [
 /** The four argv shapes `docsFolderRead` writes (X2 P2.2), `ccd docs-folder-read`'s own token order: the label first,
  *  then `--op` and the op's own flags. The grant's one prefix, `['docs-folder-read','--label']`, must admit every one. */
 const FOLDER_READ_SHAPES: readonly (readonly string[])[] = [
-  CCD_ARGV.docsFolderRead('notes', { op: 'tree' }),
+  CCD_ARGV.docsFolderRead('notes', { op: 'tree', sections: 'base' }),
   CCD_ARGV.docsFolderRead('notes', { op: 'show', section: 'specs', path: 'a.md', fingerprint: 'c'.repeat(64), maxBytes: 2097152 }),
   CCD_ARGV.docsFolderRead('notes', { op: 'prepare', section: 'plans', path: 'b.md', pin: 'stat:5:1700000000000000000' }),
   CCD_ARGV.docsFolderRead('notes', { op: 'range', section: 'plans', path: 'b.md', pin: `fp:${'c'.repeat(64)}`,
@@ -429,7 +429,7 @@ describe('layer 3 — the list never drifts wider than the code', () => {
   it('docs verbs are grantable ONLY with their flag, one grant each, and both docs-show builders cross it', () => {
     const GRANTS: readonly (readonly [verb: string, flag: string])[] = [
       ['docs-index', '--all'], ['docs-tree', '--project'], ['docs-show', '--project'], ['docs-fetch', '--project'],
-      ['docs-log', '--project'], ['docs-show-range', '--project'],
+      ['docs-log', '--project'], ['docs-where', '--project'], ['docs-show-range', '--project'],
     ];
     for (const [verb, flag] of GRANTS) {
       expect(EXEC_WHITELIST.ccd.filter((p) => p[0] === verb), `exactly one ${verb} grant, on ${flag}`)
@@ -441,9 +441,14 @@ describe('layer 3 — the list never drifts wider than the code', () => {
     expect(isExecAllowed('ccd', ['docs-tree', '--all'])).toBe(false);
     expect(isExecAllowed('ccd', ['docs-show', '--all'])).toBe(false);
     expect(isExecAllowed('ccd', ['docs-fetch', '--all'])).toBe(false);
-    expect(isExecAllowed('ccd', [...CCD_ARGV.docsIndex()])).toBe(true);
-    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', null)])).toBe(true);
-    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', 'ws/a')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsIndex('base')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', null, 'base')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', 'ws/a', 'base')])).toBe(true);
+    // The sections word's pair is a flag pair after the grant's prefix, so the v3 shapes are still admitted.
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsIndex('v3')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', null, 'v3')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsTree('demo', 'ws/a', 'v3')])).toBe(true);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsFolderRead('notes', { op: 'tree', sections: 'v3' })])).toBe(true);
     expect(isExecAllowed('ccd', [...CCD_ARGV.docsShowCommitted('demo', 'a'.repeat(40), 'refs/remotes/origin/main',
       'specs', 'a.md', 2097152)])).toBe(true);
     expect(isExecAllowed('ccd', [...CCD_ARGV.docsShowDraft('demo', 'main', 'b'.repeat(40), 'plans', 'b.md',
@@ -453,6 +458,8 @@ describe('layer 3 — the list never drifts wider than the code', () => {
     // The history verb's 8-token argv, as the builder writes it.
     expect(isExecAllowed('ccd', [...CCD_ARGV.docsLog('demo', 'a'.repeat(40), 'specs', 'a.md')])).toBe(true);
     expect(isExecAllowed('ccd', ['docs-log', '--all'])).toBe(false);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsWhere('demo', 'specs', 'a.md')])).toBe(true);
+    expect(isExecAllowed('ccd', ['docs-where', '--all'])).toBe(false);
     // The range verb's one grant reaches all four argv shapes its one builder writes (X2 P1.2).
     expect(isExecAllowed('ccd', ['docs-show-range', '--all'])).toBe(false);
     for (const argv of RANGE_SHAPES) expect(isExecAllowed('ccd', [...argv]), argv.join(' ')).toBe(true);
@@ -731,6 +738,8 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
                     '--section', 'plans', '--path', 'b.md', '--fingerprint', 'c'.repeat(64), '--max-bytes', '2097152'],
     docsFetch: ['docs-fetch', '--project', 'demo'],
     docsLog: ['docs-log', '--project', 'demo', '--commit', 'a'.repeat(40), '--section', 'specs', '--path', 'a.md'],
+    // W88: the branch lookup, six tokens after the verb, one grant on `--project`.
+    docsWhere: ['docs-where', '--project', 'demo', '--section', 'specs', '--path', 'a.md'],
     // X2 P1.2: the committed prepare, 11 tokens after the verb; the other three shapes are pinned below.
     docsShowRange: ['docs-show-range', '--project', 'demo', '--commit', 'a'.repeat(40), '--section', 'specs', '--path', 'a.md',
                     '--pin', `blob:${'d'.repeat(40)}`, '--prepare'],
@@ -756,9 +765,9 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
   // flag pair AFTER the project, and `null` adds nothing at all (never an
   // empty `--ref ''`, which ccd would refuse as `bad-ref`).
   it('docsTree and docsFetch add their optional flag pair only for a non-null value, after the project', () => {
-    expect(CCD_ARGV.docsTree('demo', null)).toEqual(['docs-tree', '--project', 'demo']);
-    expect(CCD_ARGV.docsTree('demo', 'ws/a')).toEqual(['docs-tree', '--project', 'demo', '--ref', 'ws/a']);
-    expect(CCD_ARGV.docsTree('demo', 'refs/remotes/origin/main'))
+    expect(CCD_ARGV.docsTree('demo', null, 'base')).toEqual(['docs-tree', '--project', 'demo']);
+    expect(CCD_ARGV.docsTree('demo', 'ws/a', 'base')).toEqual(['docs-tree', '--project', 'demo', '--ref', 'ws/a']);
+    expect(CCD_ARGV.docsTree('demo', 'refs/remotes/origin/main', 'base'))
       .toEqual(['docs-tree', '--project', 'demo', '--ref', 'refs/remotes/origin/main']);
     expect(CCD_ARGV.docsFetch('demo', null)).toEqual(['docs-fetch', '--project', 'demo']);
     expect(CCD_ARGV.docsFetch('demo', 'ws/a')).toEqual(['docs-fetch', '--project', 'demo', '--branch', 'ws/a']);
@@ -793,6 +802,20 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
       '--pin', 'stat:5:1700000000000000000']);
     expect(range).toEqual(['docs-folder-read', '--label', 'notes', '--op', 'range', '--section', 'plans', '--path', 'b.md',
       '--pin', `fp:${'c'.repeat(64)}`, '--snapshot', 'e'.repeat(32), '--offset', '524288', '--length', '524288']);
+  });
+
+  // The sections word (spec 2026-12-03 section 3.2, N1): `v3` appends `--sections v3` LAST, after the project and the
+  // ref flags; `base` appends nothing, so a box without the word is sent exactly today's argv.
+  it('docsIndex, docsTree and the folder tree end `--sections v3` for v3 and carry no such flag for base', () => {
+    expect(CCD_ARGV.docsIndex('base')).toEqual(['docs-index', '--all']);
+    expect(CCD_ARGV.docsIndex('v3')).toEqual(['docs-index', '--all', '--sections', 'v3']);
+    expect(CCD_ARGV.docsTree('demo', null, 'v3')).toEqual(['docs-tree', '--project', 'demo', '--sections', 'v3']);
+    expect(CCD_ARGV.docsTree('demo', 'ws/a', 'v3'))
+      .toEqual(['docs-tree', '--project', 'demo', '--ref', 'ws/a', '--sections', 'v3']);
+    expect(CCD_ARGV.docsFolderRead('notes', { op: 'tree', sections: 'base' }))
+      .toEqual(['docs-folder-read', '--label', 'notes', '--op', 'tree']);
+    expect(CCD_ARGV.docsFolderRead('notes', { op: 'tree', sections: 'v3' }))
+      .toEqual(['docs-folder-read', '--label', 'notes', '--op', 'tree', '--sections', 'v3']);
   });
 
   // CHILD-RECLAMATION WAVE 1. The exact-argv row above carries a child but no

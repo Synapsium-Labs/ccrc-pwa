@@ -268,6 +268,9 @@ export function raisedItemInput(row: InboundText, note: string | undefined): Rai
     how: [], options: ['Take it into a programme', 'Leave it in Upkeep', 'Close it'], recommended: 1,
     recommendedWhy: 'Upkeep keeps the issue without changing any programme\'s scope, and a coordinator can still take it into a programme later.',
     action: null,
+    // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; a change of a programme's scope
+    // is a change of what the operator asked for.
+    operatorClass: 'O3',
   };
 }
 

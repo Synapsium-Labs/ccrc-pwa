@@ -12,6 +12,7 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from 'playwright-c
 import { inject } from 'vitest';
 import { SKIN_STORAGE_KEY, THEME_STORAGE_KEY, resolveTheme } from '@ccrc/ui';
 import type { FleetSession } from '../../shared/api';
+import type { WorkStateView } from '../../shared/work-state';
 import { fleetSession } from '../test/fleetFixture';
 import { CONSOLE_TAB_MARK } from '../src/lib/tabMark';
 import { DIST_KEY } from './dist';
@@ -71,11 +72,32 @@ export async function serveDist(dist: string): Promise<DistServer> {
 export const NO_TIMERS_ANSWER = { ok: true, timers: [] } as const;
 const SESSION_TIMERS_PATH = /^\/api\/sessions\/[^/]+\/timers$/;
 
-/** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, else `{}`. */
-const unroutedAnswer = (pathname: string): unknown => (SESSION_TIMERS_PATH.test(pathname) ? NO_TIMERS_ANSWER : {});
+/** What a session's work-state read (`GET /api/sessions/:id/work-state`) answers when the fixture names none: the server's
+ *  own answer for a session that keeps no state and has no open run. The section reads `{}` as a failed read and says so
+ *  (collaboration section 3, Task 10), so `{}` would put a "could not read" card under every session page's transcript;
+ *  this is the answer of a real session with nothing kept, which the quiet section draws as nothing. A row that wants
+ *  another answer names the path. */
+export function noWorkStateAnswer(sessionId: string) {
+  // Tied to the view's type (review 5181 F3): a field `WorkStateView` gains is a compile error here, not a red browser leg.
+  return {
+    ok: true, sessionId, run: null, printable: false, thread: { kind: 'none' },
+    state: { goal: null, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: null, unreadable: 0 },
+  } satisfies { ok: true } & WorkStateView;
+}
+const SESSION_WORK_STATE_PATH = /^\/api\/sessions\/([^/]+)\/work-state$/;
+
+/** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, `noWorkStateAnswer`
+ *  for a session's work-state read, else `{}`. */
+function unroutedAnswer(pathname: string): unknown {
+  if (SESSION_TIMERS_PATH.test(pathname)) return NO_TIMERS_ANSWER;
+  const workState = SESSION_WORK_STATE_PATH.exec(pathname);
+  if (workState !== null) return noWorkStateAnswer(decodeURIComponent(workState[1]!));
+  return {};
+}
 
 /** What the app's `/api` and `/ws` answer. `api` is keyed by pathname; any other `/api` path answers `{}`, which every
- *  poller the shell mounts reads as "nothing to say", except a session's timers read (`NO_TIMERS_ANSWER`). `/ws/fleet`
+ *  poller the shell mounts reads as "nothing to say", except a session's timers read (`NO_TIMERS_ANSWER`) and its
+ *  work-state read (`noWorkStateAnswer`). `/ws/fleet`
  *  sends each of `fleetFrames` once it opens; every
  *  other socket opens and stays silent, unless `socketFrames` names its pathname: each frame listed there is sent once the
  *  socket opens (a session's backlog, for `/ws/session/<id>`). */

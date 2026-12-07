@@ -393,6 +393,11 @@ export const SWITCHES = {
     meaning: 'The operator\'s rung of the Overlord\'s ladder: off, chat, advise or full. The effective rung is never above it.',
     writer: 'POST /api/overlord/rung and POST /api/overlord/pause; Confirm the restore writes its stricter value',
   },
+  'overlord-auto-start': {
+    storage: { setting: 'overlord_consent.state' }, default: 'on, unconfirmed until the operator confirms it', owner: 'C5',
+    meaning: 'The operator\'s consent that the Overlord starts by itself: on behind the step-up, off and Retire narrow it.',
+    writer: 'POST /api/overlord/auto-start; Retire; Confirm the restore',
+  },
   [SCOPE_SWEEP_LIVE_MARKER]: {
     storage: { marker: SCOPE_SWEEP_LIVE_MARKER }, default: 'absent: shadow, the sweep records what it would stop',
     owner: 'C4', meaning: 'The pane-scope sweep acts: an inert scope of a dead pane is stopped, three a minute at most.',

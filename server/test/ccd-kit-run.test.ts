@@ -1,7 +1,8 @@
 // Kit W3 PR B, Task 3 (plan docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md; the coordinator's ruling on Kit W3's open
 // choice 9): `ccd kit-run --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>`, the person's hand run with the plain role's
-// kit. It composes with the live arm's own composer, writes ONLY its settings file under `$REG/kit/run/` (0600), and execs the
-// lane's launcher, which here is a stub in the fixture HOME that records its argv and its directory: nothing launches a real
+// kit. It composes with the live arm's own composer, writes ONLY its settings file under `$REG/kit/run/` (0600) and the launch
+// credential (Kit W4: `ccd-launch-credential.test.ts` measures it, and that the launcher now runs as a child whose status is
+// kit-run's), and runs the lane's launcher, which here is a stub in the fixture HOME that records its argv and its directory: nothing launches a real
 // Claude Code, and no home is written (R7, the hash below). It refuses inside a Claude Code session (`CLAUDECODE` set).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -45,10 +46,10 @@ afterEach(() => { h.cleanup(); });
 const runDir = (): string => path.join(h.home, '.cc-sessions', 'kit', 'run');
 const handFiles = (): string[] => (fs.existsSync(runDir()) ? fs.readdirSync(runDir()).filter((f) => f.startsWith('hand-')).sort() : []);
 /** `env.CCRC_TEST_CLAUDECODE` is the one way a case sets CLAUDECODE: the harness answers it empty otherwise (D-6791). */
-function kitRun(args: string[], env: NodeJS.ProcessEnv = {}): { code: number; stderr: string } {
+function kitRun(args: string[], env: NodeJS.ProcessEnv = {}, cwd = h.home): { code: number; stderr: string } {
   const base = { ...h.env(), ...env };
   const r = spawnSyncGroup('bash', [CCD, 'kit-run', ...args], {
-    env: ghContainedEnv(h.home, base, { systemd: true, tmux: true, net: true }), cwd: h.home, encoding: 'utf8', timeout: 60_000,
+    env: ghContainedEnv(h.home, base, { systemd: true, tmux: true, net: true }), cwd, encoding: 'utf8', timeout: 60_000,
   });
   return { code: r.status ?? -1, stderr: r.stderr ?? '' };
 }
@@ -121,8 +122,11 @@ describe('ccd kit-run', () => {
   // workdir: a hand id has no registry row to read one from) refuses a workdir outside the home, `home-instructions-dropped`.
   // `kitRun` runs ccd with `cwd: h.home`, so the outside case takes a directory of its own beside the fixture HOME, never under it.
   // What each row proves (review 4619 F9): the under-HOME row is the one that reads the 7th argument: with the composer's `$7` read
-  // reverted to the registry fallback, a hand id has no row, the workdir is empty, the check cannot resolve it, and that row goes
-  // red. The outside row proves the refusal and its word, and stays green under that revert (an empty workdir refuses too).
+  // reverted to the registry fallback, a hand id has no row and the workdir is empty. That row runs ccd from a directory OUTSIDE
+  // the fixture HOME (review 4641 F9), so the revert refuses on any bash: where an empty `cd -P -- ""` fails (bash 5.3.9, measured)
+  // the check cannot resolve the workdir, and where it is a no-op the directory it resolves is ccd's own, outside the home. Run from
+  // the HOME, the second kind of bash would have turned that row green. The outside row proves the refusal and its word, and stays
+  // green under that revert (an empty workdir refuses too).
   describe('the home instructions file and the workdir (review 4587 F6)', () => {
     const homeMd = (): string => path.join(h.home, '.claude', 'CLAUDE.md');
     beforeEach(() => {
@@ -143,12 +147,16 @@ describe('ccd kit-run', () => {
       } finally { fs.rmSync(outside, { recursive: true, force: true }); }
     });
 
-    it('a workdir under the home launches, with the same instructions file present', () => {
-      const r = kitRun(ARGS());
-      expect(r.code, r.stderr).toBe(0);
-      expect(r.stderr).not.toContain('home-instructions-dropped');
-      expect(handFiles()).toHaveLength(1);
-      expect(fs.readFileSync(path.join(h.home, 'launched-cwd'), 'utf8').trim()).toBe(work);
+    it('a workdir under the home launches, with the same instructions file present (ccd run from outside the home)', () => {
+      const outside = mkTmp('ccd-kit-run-cwd-');
+      try {
+        expect(outside === h.home || outside.startsWith(`${h.home}${path.sep}`), 'ccd\'s own directory is not under the fixture HOME').toBe(false);
+        const r = kitRun(ARGS(), {}, outside);
+        expect(r.code, r.stderr).toBe(0);
+        expect(r.stderr).not.toContain('home-instructions-dropped');
+        expect(handFiles()).toHaveLength(1);
+        expect(fs.readFileSync(path.join(h.home, 'launched-cwd'), 'utf8').trim()).toBe(work);
+      } finally { fs.rmSync(outside, { recursive: true, force: true }); }
     });
   });
 

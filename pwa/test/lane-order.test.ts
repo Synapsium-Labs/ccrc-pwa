@@ -206,13 +206,15 @@ describe('one bindingWindow', () => {
     return n;
   }
 
-  it('bindingWindow is defined once, in fleet/laneOrder.ts, and LaneSection imports it', () => {
+  // Wave 231: the Lane section left the overview card, and its meter is drawn under the Session section's lane chip by
+  // `LaneMeter`, which reads the binding window the same way.
+  it('bindingWindow is defined once, in fleet/laneOrder.ts, and LaneMeter imports it', () => {
     const all = files(SRC);
     expect(all.length).toBeGreaterThan(100); // the walk is not vacuously empty
     const declared = all.filter((f) => declarations(f) > 0).map((f) => `${rel(f)} x${declarations(f)}`);
     expect(declared).toEqual(['fleet/laneOrder.ts x1']);
 
-    const lane = parseTs(path.join(SRC, 'inspector', 'LaneSection.tsx'));
+    const lane = parseTs(path.join(SRC, 'inspector', 'LaneMeter.tsx'));
     const imported = lane.statements.some((st) => ts.isImportDeclaration(st)
       && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text === '../fleet/laneOrder'
       && st.importClause?.namedBindings !== undefined && ts.isNamedImports(st.importClause.namedBindings)

@@ -92,7 +92,24 @@ describe('the store: three states per group, default shadow', () => {
     const file = path.join(mkTmp('ccrc-runclose-migrate-'), 'coord.db');
     const fresh = openCoordDb(file);
     fresh.prepare("UPDATE run_close_settings SET neverStarted = 'on', claimantCrashed = 'off', updatedAt = 9").run();
-    // Back to version 53: undo migrations 151 (flow_outcomes.evidence, Flows wave 4a, gone with flow_outcomes below),
+    // Back to version 53: undo migrations 167 (run_tip_seen, collaboration 6.1 A; its stall-produced row goes with
+    // lane_arm_settings below), 166 (the Flows entry columns, their index and the flows-engine row, Kit W15),
+    // 165 (the work state's table and row, collaboration section 3), then keep 164's activity indexes (IF NOT EXISTS),
+    // 163 (the research seed, W2r PR 3, gone with lane_arm_settings below),
+    // 162 (page memory's two tables, Docs interactive pages M1),
+    // 161 (the start lane's failed item, auto-start PR 3, gone with overlord_autostart below),
+    // 160 (operator_items.effect, delegated rulings PR 2),
+    // 159 (adaptive_cap_state and the cap-adaptive row, collaboration section 5, the row
+    // gone with lane_arm_settings below),
+    // 158 (operator_items.operatorClass and classProof, asks.releaseClass and
+    // releaseClassProof, and the ask-class row, overlord wave 320, the row gone with lane_arm_settings below),
+    // 157 (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
+    // 156 (the start lane's counts, auto-start PR 2, gone with overlord_autostart below),
+    // 155 (overlord_consent and overlord_autostart, auto-start PR 1),
+    // 154 (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1, the column gone with face_settings below),
+    // 153 (kit_service_sign_ins and the kit-gateway-oauth row, Kit W5, the row gone with lane_arm_settings below),
+    // 152 (the kit-gateway row, Kit W4, gone with lane_arm_settings below),
+    // 151 (flow_outcomes.evidence, Flows wave 4a, gone with flow_outcomes below),
     // 150 (the three kit rows, Kit W3, gone with lane_arm_settings below),
     // 149 (flow_outcomes, Flows wave 3b),
     // 148 (doc_comments, section comments SC2),
@@ -127,12 +144,34 @@ describe('the store: three states per group, default shadow', () => {
     // D-8395), 61 (nodes.reportedSweep, D-8386), 60 (claude_builds, D-8289), 59 (the plan model, D-8181), 58 (practice_cases,
     // Overlord W1a), 57 (testbox_events, D-8166), 56 (lane_arm_settings, D-8274) and 55 (coordinator_calls, D-8126) as well
     // as 54 (100, the replay quiz run's state and counts, goes with continuity_quiz_runs), so the reopen replays
-    // 54 through 151, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
+    // 54 through 167, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
     // the account holds (133), the box frames table (134), the request record's three tables (135), the act rows (136),
     // the label queue's two tables (137), the request ids (138), the frames' shape column (139), the act journal's two (140),
     // the witness checks' operation key (141), the follow-up's six columns (142), the kit store's four tables (143), the
     // kit-launch row (144), the flows' two tables (145), the automatic tickets' three tables and column (146), the flow
-    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150) and the outcomes' evidence column (151).
+    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150), the outcomes' evidence column (151), the kit-gateway row (152), the sign-in table with the kit-gateway-oauth row (153), the character names (154; its column goes
+    // with face_settings, dropped below), the start consent's two tables (155), the start lane's counts (156), the name
+    // pool's two tables (157), the ask list's four class columns with the ask-class row (158), the adaptive cap's
+    // table (159), the item's effect (160), the start lane's failed item (161), page memory's two tables (162, Docs
+    // interactive pages M1; the index goes with them), the research seed (163), the work state's table and row (165),
+    // the flow entry columns and flows-engine row (166) and the produced clock's tip table (167).
+    // 164's four activity indexes (#4434) stay: its `IF NOT EXISTS` replays over them.
+    // Newest first: 167 (run_tip_seen, collaboration 6.1 A, its stall-produced row gone with lane_arm_settings), then 166
+    // (Flows columns, index and row), 165 (work_state_entries and the work-state row, the row gone with
+    // lane_arm_settings), then 163 (its row gone with lane_arm_settings too), then 162.
+    fresh.exec('DROP TABLE run_tip_seen;');
+    fresh.exec('DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey; '
+      + "ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'");
+    fresh.exec('DROP TABLE work_state_entries;');
+    fresh.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    fresh.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    fresh.exec('DROP TABLE adaptive_cap_state;');
+    fresh.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
+      + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
+    fresh.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    fresh.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
+    fresh.exec('DROP TABLE face_names;');
+    fresh.exec('DROP TABLE kit_service_sign_ins;');
     fresh.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
     fresh.exec('DROP TABLE doc_comments;');
     fresh.exec('DROP TABLE plan_ticket_notes; DROP TABLE fleet_pr_tickets; DROP TABLE linear_auto_ticket_settings; ALTER TABLE project_linking DROP COLUMN autoTickets;');

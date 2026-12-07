@@ -454,16 +454,20 @@ describe('the reply report: sent at a main Stop, spooled and resent (the one rep
     expect(tailReads(log, file)[0]).toContain(`-c ${REPLY_READ_MAX_BYTES}`);
   });
 
-  it('a child session, and a registry row that is gone, send no reply and read no transcript', () => {
+  // Collaboration G: a child's main-thread Stop is the turn-end arm's, which reads the transcript once and sends `turn-end`; the reply
+  // arm still sends no reply there and reads nothing (session-hook-collab-g.test.ts holds the turn-end arm).
+  it('a child session sends no reply (its one read and one body are the turn-end arm\'s), and a registry row that is gone reads no transcript', () => {
     const log = shimTail();
     const file = transcript(12, 'child');
     fs.writeFileSync(reg(`${ID}.child`), '7');
     run(stop({ transcript_path: file }));
+    expect(reports().map((r) => r['kind'])).toEqual(['turn-end']);
+    expect(tailReads(log, file)).toHaveLength(1);
     fs.rmSync(reg(`${ID}.child`));
     fs.rmSync(reg(`${ID}.generation`));
     run(stop({ transcript_path: file }));
-    expect(reports()).toEqual([]);
-    expect(tailReads(log, file)).toEqual([]);
+    expect(reports().map((r) => r['kind'])).toEqual(['turn-end']);
+    expect(tailReads(log, file)).toHaveLength(1);
   });
 
   it('a Stop whose turn has no text, or whose transcript is missing, relative or empty, sends nothing and spools nothing', () => {

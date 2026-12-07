@@ -11,10 +11,12 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SHAPE_ONLY_MASKER, type SecretMasker } from '../accounts/mask.js';
 import type { AttributionRead } from '../coord/openRun.js';
+import type { TurnMarkRead } from '../coord/stall.js';
 import type { CoordStore } from '../coord/store.js';
+import { turnReportAct } from '../coord/turnReportTx.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
 import { refuseRoute } from '../refuse.js';
-import { REG_GENERATION_SHAPE, shapeProgramSlug } from '../../../shared/api.js';
+import { REG_GENERATION_SHAPE, shapeProgramSlug, type ChildMark } from '../../../shared/api.js';
 import { CARD_BUDGET_TOKENS, isAnchorForm, type AnchorForm, type Fact } from '../../../shared/continuity-card.js';
 import {
   PROBE_ROUND_MAX, RENEWAL_MODES, RENEWAL_MODE_DEFAULT, isNoteKeyKind, isNoteKind, isRenewalMode, noteKeyText, type ContinuityReadDoor,
@@ -27,11 +29,11 @@ import { BACKSTOP_ZONE_MAX, isBackstopHour, isBackstopZone, type BackstopRead } 
 import { ACCOUNT_ID_RE } from '../../../shared/roster.js';
 import { timerCapOf } from '../../../shared/fleetRoles.js';
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, laneArmGate } from '../../../shared/lane-arm.js';
-import { utf8Bytes } from '../../../shared/utf8.js';
 import { CARD_REFUSALS, NOTE_REFUSALS, PROBE_REFUSALS, START_LOADS_REFUSALS } from '../../../shared/refusal.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
+import { shadowSizeLogger, sizeWords } from './shadowSizeLog.js';
 import { anchorAnswer, anchorGeneration, renderAnchor, type AnchorGenRow, type AnchorStart } from './anchor.js';
-import { cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
+import { CARD_REGISTRY_UNREAD, cardPages, renderCard, snapshotFactsJson, trimCard } from './card.js';
 import { gatherCardFacts, sessionRoleRead, type CardFactsDeps, type CardMessagesPort } from './cardFacts.js';
 import {
   RENEW_REQUESTS_CURSOR, effectiveGeneration, newestMintedStartOf, sessionLiveGeneration, startByNonce, type TimerRow,
@@ -39,7 +41,7 @@ import {
 import { renewDoorVerdict, renewalModeOf, type RenewDoorFacts } from './renewNow.js';
 import type { NoticeSink } from '../notice.js';
 import { designationReadOf, liveGenerationOf } from './liveGeneration.js';
-import { noteKeyReader } from './noteKeys.js';
+import { callerIncarnation, noteKeyReader } from './noteKeys.js';
 import { LEDGER_SESSION_CALLERS, PROBE_ANSWER_MAX_CHARS, READ_LEDGER_WRITTEN, bookOf, gradeAnswers, ledgerFactsOf, maskedQuestion, probePages, type LastRead, type ReadLedgerCount } from './probeDoor.js';
 import { roundVerdict } from './probes.js';
 import { REPORT_ID_RE, startLoadsOf } from './startLoads.js';
@@ -94,8 +96,10 @@ export interface SandboxSettlePort {
   expected(): ExpectedSurface | null;
   read(): DesignationRead;
   /** The pending attempt becomes the binding; `ok: false` names why (the authority journal refused it, a row it cannot read).
-   *  `previous` is the old body a rebind's go-live unbound (designation B), which the settle drains next. */
-  goLive(sessionId: string, generation: string, at: number): { readonly ok: boolean; readonly detail?: string; readonly previous?: string | null };
+   *  `previous` is the old body a rebind's go-live unbound (designation B), which the settle drains next. `failed: 'consent-off'`:
+   *  a lane attempt the go-live ended instead, its stop owed (auto-start PR 3, D-9342), which the settle drains next. */
+  goLive(sessionId: string, generation: string, at: number):
+    { readonly ok: boolean; readonly detail?: string; readonly previous?: string | null; readonly failed?: 'consent-off' };
   /** The pending attempt ends `overlord-sandbox-unmet`, its stop owed; `changed` is false when it was no longer pending. `hold`,
    *  when given, is written by the one hold writer in the failure's own transaction, and `held` answers it. */
   failPending(sessionId: string, at: number, hold?: { readonly lane: string; readonly startId: number }):
@@ -119,12 +123,14 @@ export interface SandboxSettlePort {
  *  newest start with no stored report; `stale` evidence that changed during the registry read; `unread` a designation or
  *  newest start that could not be read, before or after that read (review 3366 F5); `refused` a go-live the store refused. A failed check is `fail-pending` (recorded,
  *  its owed stop drained), `fail-refused` or `fail-threw` (the record was refused or threw: the body is stopped through the
- *  drain as unrecorded, no stop owed), or `fail-noop` (no longer pending: nothing stopped). `threw` a step that threw. */
+ *  drain as unrecorded, no stop owed), or `fail-noop` (no longer pending: nothing stopped). `threw` a step that threw.
+ *  `consent-off` a lane attempt that held its check but found the start consent no longer `on` at go-live (auto-start PR 3,
+ *  D-9342): ended in the go-live's own transaction, its owed stop drained. */
 export interface SettleOutcome {
   readonly sessionId: string;
   readonly startId: number;
   readonly act: 'none' | 'no-report' | 'stale' | 'go-live' | 'fail-pending' | 'fail-refused' | 'fail-threw' | 'fail-noop' | 'unread'
-    | 'refused' | 'threw';
+    | 'refused' | 'threw' | 'consent-off';
 }
 
 export interface ContinuityRouteDeps {
@@ -155,6 +161,10 @@ export interface ContinuityRouteDeps {
    *  before. Absent (a server built without it, a test of another door): every start door answers `unavailable`, as for an
    *  absent store (slug gate-dep-optional-fails-closed). */
   gate?: (req: FastifyRequest, reply: FastifyReply, key: string, claim: GateClaim) => Promise<GateRun>;
+  /** The turn-end arm's marker read (collaboration section 2, D-9421): `readTurnMarkMeasured` over the box's IO and the registry
+   *  dir, composed in `server.ts`. Optional: absent (a server built without it, a test of another door) it answers
+   *  `{ ok: false, reason: 'unmeasured' }`, so the verdict is the quiet `unmeasured`, never a send. */
+  turnMark?: (id: string, uuid: string) => Promise<TurnMarkRead>;
   /** The card's registry reads (`gatherCardFacts`' ports other than the store); the timer set door's role read reuses them. */
   cardRegistry: Omit<CardFactsDeps, 'coord'>;
   /** The private store's text-free reads, resolved per request: a `miss` note's key, and the Overlord card's unsettled list (the
@@ -467,7 +477,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
    * (Overlord W1 chat, PR B) is the designated session's at its current term only (403 `not-the-overlord`, an unreadable
    * designation 502 `unmeasured`), masked, recorded once by `recordReply` (a resend is `replay: true`; the same entry with other
    * text 409 `conflict`; a store refusal its own word), then its response row; 200 `{ ok, replyId, replay }`, even when the
-   * response row could not be written (the boot pass inserts it). Every other kind is
+   * response row could not be written (the boot pass inserts it). A `turn-end` (collaboration section 2) runs the turn report's
+   * verdict over one transaction (`turnReportAct`) and answers 200 `{ ok, verdict }`, the verdict's word only (`send`, `shadow`, or
+   * the quiet reason); it stores no report row, and a failed act is 502 `unmeasured`. Every other kind is
    * one `insertHookReport` row, 200 `{ ok, id }`. A failed write is 502 `unmeasured`. The witness key is a call digest of a
    * tool's input, so no line this door logs names one, and a reply is the Overlord's words, so no line names its text.
    */
@@ -528,6 +540,35 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       return reply.code(200).send({ ok: true, replyId: recorded.value.id, replay: recorded.value.replay });
     }
     const coord = deps.coord;
+    if (report.kind === 'turn-end') {
+      // A child's turn end (collaboration section 2, design 2026-12-01 §2.2, §2.5): read the registry mark and the turn marker,
+      // run the verdict and its act in one transaction, then (shadow only, once recorded) write the feed line. The report is
+      // never stored; no answer, detail, feed line or log line below names its text.
+      if (coord === undefined) return refuseRoute(reply, 'unavailable');
+      let childMark: ChildMark;
+      try {
+        const m = await deps.cardRegistry.childMark(id);
+        childMark = m === CARD_REGISTRY_UNREAD ? { kind: 'unreadable' } : m;
+      } catch { childMark = { kind: 'unreadable' }; }
+      let marker: TurnMarkRead;
+      try { marker = deps.turnMark === undefined ? { ok: false, reason: 'unmeasured' } : await deps.turnMark(id, uuid); }
+      catch { marker = { ok: false, reason: 'unmeasured' }; }
+      const masker = deps.masker ?? SHAPE_ONLY_MASKER;
+      let acted: ReturnType<typeof turnReportAct>;
+      try { acted = turnReportAct(coord, { report, workerId: id, mark: childMark, marker, at: deps.wall() }, (t) => masker.maskText(t)); } catch (e) {
+        // The error's code or name only, never its message: a masker or a write that fails may echo the reply it was given.
+        const code = e instanceof Error ? (e as { code?: unknown }).code : undefined;
+        const why = typeof code === 'string' ? code : e instanceof Error ? e.name : typeof e;
+        console.warn(`ccrc-server: turn report: ${id}'s turn end was not acted on (${why})`);
+        return refuseRoute(reply, 'unmeasured', { detail: 'the turn report could not be acted on' });
+      }
+      if (acted.verdict.act === 'shadow' && acted.observation?.recorded === true && acted.runId !== null) {
+        deps.notice?.({ kind: 'coord', sessionId: id, title: 'turn report (shadow)', runId: acted.runId,
+          body: `would have sent a turn report for run #${acted.runId} from ${id} to ${acted.coordinatorId ?? 'no coordinator'}` },
+        'record-only', { dedupeKey: `turn-report-shadow:${acted.runId}:${report.stopAt}`, degraded: 'turn report shadow line written, feed archive degraded' });
+      }
+      return reply.code(200).send({ ok: true, verdict: acted.verdict.act === 'quiet' ? acted.verdict.why : acted.verdict.act });
+    }
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
     const stored = insertHookReport(coord.db, id, report, deps.wall());
     if (!stored.ok) return refuseRoute(reply, 'unmeasured', { detail: 'continuity_hook_reports could not be written' });
@@ -543,14 +584,9 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
   // THE ANCHOR'S SHADOW RECORD (the anchor piece): while the `anchor-slot` row is shadow the door renders each anchor it
   // would serve and logs its size, once per session, form and card hash, so the shadow week measures it without a line per
   // start. Bookkeeping, bounded as the memo above; a restart logs again.
-  const anchorLogged = new Map<string, string>();
+  const anchorShadowLog = shadowSizeLogger('anchor-slot', deps.cardMemoMax ?? CARD_MEMO_MAX);
   const logShadowAnchor = (id: string, form: AnchorForm, hash: string, text: string): void => {
-    const key = `${id}\n${form}`;
-    if (anchorLogged.get(key) === hash) return;
-    anchorLogged.delete(key);
-    anchorLogged.set(key, hash);
-    if (anchorLogged.size > (deps.cardMemoMax ?? CARD_MEMO_MAX)) anchorLogged.delete(anchorLogged.keys().next().value!);
-    console.warn(`ccrc-server: anchor-slot shadow: the ${form} anchor for ${id} is ${[...text].length} characters, ${utf8Bytes(text)} bytes (card ${hash.slice(0, 12)}); not served`);
+    anchorShadowLog(`${id}\n${form}`, hash, `the ${form} anchor for ${id} is ${sizeWords(text)} (card ${hash.slice(0, 12)}); not served`);
   };
   /** The generation canary's two reads: the identity's live generation, and the session's newest start. */
   const anchorReads = (coord: CoordStore, id: string): { live: Fact<AnchorGenRow | null>; newest: Fact<AnchorStart | null> } => {
@@ -681,7 +717,10 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
   // first (never the cookie), then the path's session is the caller (`not-owner`), then the shape, then the registry's
   // attribution of `byUuid`. The door measures (the key, the revised note, the live count, the generation) and asks the
   // deciders (`notes.ts`, L1); it decides nothing itself. A session writes and reads only its own notes; the identity is the
-  // session id. Everything after the attribution is synchronous, so no other request runs between a measure and its write.
+  // session id. Each door awaits twice before it measures: the gate's attribution, then the caller's registry incarnation
+  // (`callerIncarnation`, the worker arm of a `thread` note's run key, collaboration section 3). Both come before the first
+  // measure, so everything from the first store read to the write is synchronous and no other request runs between a
+  // measure and its write (fix round 1, F11). A close reads no key, so it does not read the incarnation either.
   const identityOf = (req: FastifyRequest): { id: string; by: Record<string, unknown> } => {
     const { id } = req.params as { id: string };
     const by = (req.method === 'GET' ? req.query : req.body) as unknown;
@@ -732,6 +771,7 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     if (g.kind === 'refused' || g.kind === 'replay') return reply;   // a replay: the runner answered the stored act (W2 act rows A)
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
+    const incarnation = closes ? undefined : await callerIncarnation(coord, id, deps.cardRegistry.childMark);
 
     // The revised note, as read. A close takes its key and kind; when it is not a live note of the caller's, `revised` is
     // not `live` and the verdict refuses, so that key is never written, and the refusal names the note's id, never its key
@@ -747,7 +787,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       ? { key: closed?.key ?? { kind: 'run', id: revises! }, kind: closed?.kind ?? 'thread', waitsOn: '', next: '', revises, closes }
       : { key: key!, kind: kind as NoteInput['kind'], waitsOn, next, revises, closes };
     // A close's key is not read (`noteVerdict` skips it: close-needs-no-live-key), so it is not measured either.
-    const keyFact: KeyFact = closes ? 'unmeasured' : noteKeyFact(noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined)(input.key), id);
+    const keyFact: KeyFact = closes ? 'unmeasured'
+      : noteKeyFact(noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation)(input.key), id, input.kind);
     const live = coord.liveNotes(id);
     const gen = liveGenerationOf(coord, id, deps.continuityGate);
     if (gen === 'unmeasured') return refuseNote(reply, 'unmeasured', ' (the generations)');
@@ -791,16 +832,17 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       || (rawLimit !== undefined && (typeof rawLimit !== 'string' || !QUERY_NAT_RE.test(rawLimit) || Number(rawLimit) > NOTE_LIST_LIMIT.max))) {
       return refuseRoute(reply, 'bad-request', { detail: `before is a note id, and limit a whole number from 1 to ${NOTE_LIST_LIMIT.max}` });
     }
+    const incarnation = await callerIncarnation(coord, c.id, deps.cardRegistry.childMark);
     const live = coord.liveNotes(c.id);
     if (!live.ok) return refuseRoute(reply, 'unmeasured', { detail: 'could not check: continuity_notes could not be read' });
-    const read = noteKeyReader(coord, { id: c.id, uuid: c.b['byUuid'] as string }, deps.operatorModel?.() ?? undefined);
+    const read = noteKeyReader(coord, { id: c.id, uuid: c.b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation);
     const wire = live.notes.map((n) => ({
       id: n.id, key: n.key, kind: n.kind, waitsOn: n.waitsOn, next: n.next, revises: n.revises, at: n.at,
     }));
     const { page, more } = notesPage(wire, rawBefore === undefined ? null : Number(rawBefore),
       rawLimit === undefined ? NOTE_LIST_LIMIT.default : Number(rawLimit), noteListBytes);
     stampRead(coord, c.id, 'notes');
-    return reply.code(200).send({ ok: true, notes: page.map((n) => ({ ...n, keyFact: noteKeyFact(read(n.key), c.id) })), more });
+    return reply.code(200).send({ ok: true, notes: page.map((n) => ({ ...n, keyFact: noteKeyFact(read(n.key), c.id, n.kind) })), more });
   });
 
   /**
@@ -839,15 +881,16 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     if (g.kind === 'refused' || g.kind === 'replay') return reply;
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
+    const incarnation = await callerIncarnation(coord, id, deps.cardRegistry.childMark);
 
     const gen = liveGenerationOf(coord, id, deps.continuityGate);
     const asked = handoverAsked(typeof gen === 'string' ? gen : gen.state);
     if (asked !== 'asked' || typeof gen === 'string') {
       return refuseNote(reply, asked === 'unmeasured' ? 'unmeasured' : NOTE_REFUSALS.notAsked, asked === 'unmeasured' ? ' (the generations)' : '');
     }
-    const read = noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined);
+    const read = noteKeyReader(coord, { id, uuid: b['byUuid'] as string }, deps.operatorModel?.() ?? undefined, incarnation);
     const note: HandoverNote = { threads, cautions: cautions as string[], tone };
-    const verdict = handoverVerdict(note, threads.map((t) => noteKeyFact(read(t.ref), id)));
+    const verdict = handoverVerdict(note, threads.map((t) => noteKeyFact(read(t.ref), id, 'thread')));
     if (!verdict.ok) return refuseNote(reply, verdict.refusal);
     const r = coord.putHandover({ generationId: gen.row.id, note: verdict.cleaned, dropped: verdict.dropped, at: deps.wall() });
     if (!r.ok) return refuseRoute(reply, 'write-failed', { detail: 'continuity_handovers could not be written' });
@@ -1405,6 +1448,13 @@ async function settleOnce(port: SandboxSettlePort, coord: Pick<CoordStore, 'star
   const act = sandboxSettle(read, startId, n.start, verdict);
   if (act.kind === 'go-live') {
     const g = port.goLive(act.sessionId, act.generation, wall());
+    // A lane attempt that found the start consent off at go-live ended `consent-off` in that transaction, its stop owed: drained
+    // here, on the serialiser, like a failed check's (auto-start PR 3, D-9342).
+    if (g.ok && g.failed === 'consent-off') {
+      console.warn(`ccrc-server: the sandbox check held for ${act.sessionId}, but the start consent was no longer on at go-live; stopping it`);
+      await port.drain(act.sessionId, false);
+      return 'consent-off';
+    }
     // A rebind's go-live put the old body on `stopsOwed` in its own transaction; it is drained here, on the serialiser (plan
     // Task 6, review F4): markers off, its set and digest cleared, then the stop. A stop that fails stays owed for the sweep.
     if (g.ok && typeof g.previous === 'string') await port.drain(g.previous, false);

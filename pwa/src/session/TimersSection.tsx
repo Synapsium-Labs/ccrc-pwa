@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { Button, SECTION_PURPOSE, Section, useNow } from '@overlord/ui';
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
+import { QUOTE, QUOTE_FACTS, QUOTE_LABEL } from './sectionClasses';
 import {
   TIMERS_WORDS, cancelOutcome, readTimers, timerBinding, timerDueLine, type TimerRow, type TimersRead,
 } from './timersWords';
@@ -21,9 +22,9 @@ import {
 const LIST = 'm-0 grid list-none gap-3 p-0';
 const ROW = 'grid min-w-0 gap-1';
 const ROW_HEAD = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1';
-const ROW_FACTS = 'm-0 min-w-0 text-meta text-ink-primary';
-const NOTE_LABEL = 'm-0 text-2xs uppercase tracking-caps text-ink-tertiary';
-const NOTE = 'm-0 whitespace-pre-wrap border-l-2 border-edge-subtle pl-3 text-meta text-ink-secondary [overflow-wrap:anywhere]';
+const ROW_FACTS = QUOTE_FACTS;
+const NOTE_LABEL = QUOTE_LABEL;
+const NOTE = QUOTE;
 // A state line or a notice: the design system's one-sentence line, never a second spelling of it (the literal census).
 const STATUS = SECTION_PURPOSE;
 

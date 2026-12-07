@@ -18,8 +18,10 @@ import {
   READINESS_LONG_TURN_MS, READINESS_PUSH_TEXT, READINESS_RESTART_BOUND_MS, READINESS_RESTART_WINDOW_MS, READINESS_RESTARTS_PER_HOUR,
   READINESS_SERVED_WHY,
   READINESS_WORDS, isReadinessWord, isStrandCause,
-  type ReadinessItemKind, type ReadinessItemText, type ReadinessWire, type ReadinessWord, type StrandCause,
+  type ReadinessItemKind, type ReadinessItemText, type ReadinessStart, type ReadinessWire, type ReadinessWord, type StrandCause,
 } from '../../../shared/overlord-readiness.js';
+import type { AutoStartRowSeen } from './overlordConsent.js';
+import { autoStartCounts } from './overlordAutoStart.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { GenerationState } from '../../../shared/continuity.js';
 import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
@@ -371,6 +373,38 @@ export interface NoticeInputs {
   readonly count: Fact<number>;
   /** Renewal readings PR H's holds (`CoordStore.accountHolds`); `not-wired` only for a port with no holds read (a test). */
   readonly holds: { readonly kind: 'not-wired' } | { readonly kind: 'unmeasured' } | { readonly kind: 'read'; readonly lanes: readonly string[] };
+  /** The start lane's cause, read from its row on this pass (`readinessStartOf`, auto-start PR 3 Task 10): it holds the dead push
+   *  while the lane recovers the body (`startHoldsRestart`). The lane always passes it; a caller with no lane row to read (PR 2's
+   *  tests) leaves it out, and nothing is held. */
+  readonly start?: ReadinessStart | null;
+}
+
+/** The start lane's cause from its row (auto-start PR 3, Task 10, D-9345; plan open choice 5): read when the wire is served and on
+ *  each pass, never stored beside the word. No row, or a row the lane has not yet recorded a pass on, is null; a row that cannot
+ *  be read is `unmeasured` with the reader's detail, never a wait. The gate rides a `waiting`, the wait a `backing-off`, the stop a
+ *  `failed`; every other cause carries none. */
+export function readinessStartOf(row: AutoStartRowSeen, i: { readonly now: number; readonly tryAgainAt: number | null }): ReadinessStart | null {
+  if (row.kind === 'absent') return null;
+  if (row.kind === 'unreadable') return { cause: 'unmeasured', detail: row.detail };
+  const cause = row.cause;
+  if (cause === null) return null;
+  if (cause === 'unmeasured') return { cause: 'unmeasured', detail: 'the start lane could not measure its own inputs' };
+  const start = {
+    cause, gate: cause === 'waiting' ? row.gate : null, until: cause === 'backing-off' ? row.counts.nextTryAt : null,
+    stop: cause === 'failed' ? row.counts.stopped : null,
+  };
+  if (cause !== 'recovering') return start;
+  // On `recovering` only (auto-start PR 4, review 5078 F2, D-9430): the lane's own count of restarts and rebinds, through the
+  // lane's own counter, so a consumed Try again resets the line as it resets the lane. `recoveries` reads neither the digest nor
+  // `liveNow`, so the placeholders below change nothing.
+  const counted = autoStartCounts(row.counts, { now: i.now, tryAgainAt: i.tryAgainAt, digest: row.counts.digest ?? '', liveNow: false });
+  return { ...start, recoveries: counted.recoveries };
+}
+
+/** C23's hold (auto-start PR 3, Task 10): while the start lane is recovering the bound body, or backing off with a body bound, the
+ *  operator is not pushed to restart it and the Restart control is not offered; the lane's own stop raises its one item instead. */
+export function startHoldsRestart(start: ReadinessStart | null, bound: boolean): boolean {
+  return start !== null && (start.cause === 'recovering' || (start.cause === 'backing-off' && bound));
 }
 
 export type ReadinessNotice =
@@ -404,7 +438,8 @@ const STRANDED_AT = READINESS_WORDS.indexOf('stranded');
 export function readinessNotices(n: NoticeInputs): readonly ReadinessNotice[] {
   const out: ReadinessNotice[] = [];
   const a = n.written.answer;
-  if (a.word === 'dead' && n.written.episodeFirst && n.written.rowId !== null) {
+  // A dead body is bound (the word is decided over the designated subject), so the lane's back-off holds the push too.
+  if (a.word === 'dead' && n.written.episodeFirst && n.written.rowId !== null && !startHoldsRestart(n.start ?? null, true)) {
     out.push({ kind: 'dead-push', rowId: n.written.rowId, withRestart: a.restartable });
   }
   const live: ReadinessItemRecord[] = [];
@@ -467,7 +502,7 @@ export function readinessPushOf(rowId: number, withRestart: boolean): ReadinessP
   return {
     title: READINESS_PUSH_TEXT.title,
     body: withRestart ? READINESS_PUSH_TEXT.body.withRestart : READINESS_PUSH_TEXT.body.withoutRestart,
-    tag: 'overlord-readiness', url: READINESS_PUSH_TEXT.url,
+    tag: 'overlord-readiness', url: withRestart ? READINESS_PUSH_TEXT.url.withRestart : READINESS_PUSH_TEXT.url.withoutRestart,
     actions: withRestart ? [{ action: 'overlord-restart', title: 'Restart' }] : [],
     dedupeKey: `overlord-dead:${rowId}`,
   };
@@ -553,11 +588,16 @@ export function readinessItemTextOf(n: { readonly item: ReadinessItemKind; reado
 // ── What is served ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What the door and the board are served (F2): the stored row while this process's last pass is within `READINESS_FRESH_MS`
- *  by the monotonic clock; before the first pass `unmeasured` `boot`; past the limit `unmeasured` `stale`. */
+ *  by the monotonic clock; before the first pass `unmeasured` `boot`; past the limit `unmeasured` `stale`. Every answer carries
+ *  `start`, the start lane's cause read from its row now (D-9345), and a `dead` row is not restartable while the lane holds it
+ *  (`startHoldsRestart`). */
 export function servedReadiness(stored: ReadinessNowRow | 'none',
-  freshness: { readonly lastPassMono: number | null; readonly nowMono: number; readonly nowWall: number }): ReadinessWire {
+  freshness: { readonly lastPassMono: number | null; readonly nowMono: number; readonly nowWall: number }, start?: ReadinessStart | null): ReadinessWire {
+  // The wire's `start` key is present whenever the caller read the lane's row (the lane always does); a caller that read none
+  // (PR 2's tests) is served the wire as before, without the key.
+  const carried = start === undefined ? {} : { start };
   const doubt = (why: string, since: number): ReadinessWire =>
-    ({ word: 'unmeasured', since, why, until: null, questionsGo: 'operator', restartable: false, strandCause: null });
+    ({ word: 'unmeasured', since, why, until: null, questionsGo: 'operator', restartable: false, strandCause: null, ...carried });
   const { lastPassMono, nowMono, nowWall } = freshness;
   if (lastPassMono === null) return doubt(READINESS_SERVED_WHY.boot, nowWall);
   const age = nowMono - lastPassMono;
@@ -565,6 +605,7 @@ export function servedReadiness(stored: ReadinessNowRow | 'none',
   if (stored === 'none') return doubt(READINESS_SERVED_WHY.boot, nowWall);
   return {
     word: stored.word, since: stored.at, why: stored.why, until: stored.until, questionsGo: 'operator',
-    restartable: stored.word === 'dead' && stored.restartable, strandCause: stored.strandCause,
+    restartable: stored.word === 'dead' && stored.restartable && !startHoldsRestart(start ?? null, true), strandCause: stored.strandCause,
+    ...carried,
   };
 }

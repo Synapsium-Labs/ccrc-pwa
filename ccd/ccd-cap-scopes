@@ -51,7 +51,28 @@
 # `_tmux_new_session` now passes `--slice=` explicitly, which puts the panes
 # back. The unit-name addressing below is what made this script the one piece
 # of the guardrail that did not have to change.
+#
+# Effortless install wave 2: the three limits it sets are the pane scope's settings CCRC_PANE_SCOPE_MEMORY_HIGH, _MEMORY_MAX
+# and _SWAP_MAX (built-in 8G, 12G, 2G), read once a tick through the installed settings library (ccrc.env, then the sizing's sized.env).
+# A library that is absent or unreadable, and a setting that cannot be measured or is no size the slice's check takes, leave the
+# built-in for that key, so a box that never sized itself is capped as it always was.
 set -u
+
+# Unlike the other sweeps this one never exits for a library it cannot load (ccrc-settings-census.test.ts, TOLERANT_SWEEPS): its
+# fallback is the built-in value, not doing nothing. The reads sit at column 0 inside the one `if`, in the census's own shape.
+_settings_lib="$HOME/.local/libexec/ccrc/ccrc-settings.sh"
+# shellcheck disable=SC1090,SC2015  # the installed library is no constant path; each `A && B || C` below is a read with a fallback, as in the other sweeps
+if [ -r "$_settings_lib" ] && . "$_settings_lib" 2>/dev/null && declare -F _ccrc_knob >/dev/null 2>&1 && declare -F _slice_limit_ok >/dev/null 2>&1; then
+_ccrc_knob CCRC_PANE_SCOPE_MEMORY_HIGH 8G && CCRC_PANE_SCOPE_MEMORY_HIGH="$KNOB" || { CCRC_PANE_SCOPE_MEMORY_HIGH=8G; }
+_ccrc_knob CCRC_PANE_SCOPE_MEMORY_MAX 12G && CCRC_PANE_SCOPE_MEMORY_MAX="$KNOB" || { CCRC_PANE_SCOPE_MEMORY_MAX=12G; }
+_ccrc_knob CCRC_PANE_SCOPE_SWAP_MAX 2G && CCRC_PANE_SCOPE_SWAP_MAX="$KNOB" || { CCRC_PANE_SCOPE_SWAP_MAX=2G; }
+# A size the slice's own check refuses (a bare `24` is BYTES) would cap every pane at a few bytes: that key keeps its built-in.
+_slice_limit_ok MemoryMax "$CCRC_PANE_SCOPE_MEMORY_HIGH" || CCRC_PANE_SCOPE_MEMORY_HIGH=8G
+_slice_limit_ok MemoryMax "$CCRC_PANE_SCOPE_MEMORY_MAX" || CCRC_PANE_SCOPE_MEMORY_MAX=12G
+_slice_limit_ok MemorySwapMax "$CCRC_PANE_SCOPE_SWAP_MAX" || CCRC_PANE_SCOPE_SWAP_MAX=2G
+else
+CCRC_PANE_SCOPE_MEMORY_HIGH=8G CCRC_PANE_SCOPE_MEMORY_MAX=12G CCRC_PANE_SCOPE_SWAP_MAX=2G
+fi
 
 capped=0
 for s in $(systemctl --user list-units --no-legend "tmux-spawn-*.scope" 2>/dev/null | awk '{print $1}'); do
@@ -61,7 +82,7 @@ for s in $(systemctl --user list-units --no-legend "tmux-spawn-*.scope" 2>/dev/n
   cur=$(systemctl --user show "$s" -p MemoryMax --value 2>/dev/null || true)
   [ "$cur" = "infinity" ] || continue
   systemctl --user set-property --runtime "$s" \
-    MemoryHigh=8G MemoryMax=12G MemorySwapMax=2G TasksMax=4096 2>/dev/null && capped=$((capped+1))
+    MemoryHigh="$CCRC_PANE_SCOPE_MEMORY_HIGH" MemoryMax="$CCRC_PANE_SCOPE_MEMORY_MAX" MemorySwapMax="$CCRC_PANE_SCOPE_SWAP_MAX" TasksMax=4096 2>/dev/null && capped=$((capped+1))
 done
 [ "$capped" -gt 0 ] && echo "capped $capped new pane scope(s)"
 exit 0

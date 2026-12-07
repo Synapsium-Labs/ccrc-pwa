@@ -1,87 +1,144 @@
-// The worktrees a session holds, in its own details (D-8782): they moved here from the fleet list's rows, with the row's
-// words and its three controls (Keep worktree, Attach to…, Not delegated), going through the same doors and refusals.
-// The words are `delegationWords.ts`'s and the controls `WorktreeControls`'; this draws what they say and decides nothing.
-// A row says its path, its disposition and its controls, and no liveness word (session helpers H3, D-8875; spec §4.4); a
-// presence on disk not measured is said once, in the section's head.
-import { useRef } from 'react';
+// The worktrees a session holds (D-8782): they moved from the fleet list's rows to the session's own details, with the row's
+// words and its three controls (Keep worktree, Attach to…, Not delegated), going through the same doors and refusals; since
+// desktop polish wave 231 (spec 2026-11-29 §2.8) the overview card's Worktrees section draws them (`WorktreesSection`), not
+// the Session section's details. The words are `delegationWords.ts`'s and the controls `WorktreeControls`'; this draws what
+// they say and decides nothing.
+//
+// Each worktree is ONE row, like a list row (wave 231): an icon, its short name (`worktreeShortName`, the last part of its
+// path), cut with an ellipsis by the card's stylesheet, and its controls at the row's end, drawn small. After the name, small,
+// the row draws the warnings a touch screen cannot hover for (`worktreeRestMarks`, review fix round 1 F1): `inferred` when
+// nothing upstream confirms the link, and until when the worktree is kept. Every other word the old line said (what made it,
+// its full path, `via` its worker, its disposition, the other project whose code it is, the inferred and Bash-call chips with
+// their explanations: the full Bash call id, and how the link was inferred) is said on hover (`title`) and opens below the
+// row on a tap, a click, Enter or Space on its name, which is a real button (`aria-expanded`), as the header's title is since
+// wave 229; the same control closes it. The row's accessible name holds those words too, and while the row is closed a
+// screen reader reads them in the row. A row opened on one session is closed on another. A row says no liveness word
+// (session helpers H3, D-8875; spec §4.4); a presence on disk not measured is said once, above the rows.
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { WorkLine } from '../fleet/WorkLine';
+import { Icon } from '@ccrc/ui';
 import { WorktreeControls } from '../fleet/WorktreeControls';
-import { WorksOnChip } from '../fleet/SessionLine';
-import { OVERVIEW_ID } from '../inspector/overviewTarget';
 import { workingOnCard } from '../fleet/fleetTree';
 import type { SessionWorktree } from '../fleet/sessionWorktrees';
 import {
-  creatorChip, inferredChip, offerOf, presenceUnmeasured, presenceWord, worktreeControls, worktreeLine, worktreeStateParts,
+  creatorChip, inferredChip, offerOf, presenceUnmeasured, presenceWord, worktreeControls, worktreeLine, worktreeRestMarks,
+  worktreeStateParts,
 } from '../fleet/delegationWords';
+import { worktreeShortName } from '../inspector/overviewWords';
 
-/** The section's note-sized heading line (its title, then the presence line when there is one). */
-const NOTE_CLASS = 'chat-fact sess-entries-note';
+/** Every word a worktree's row says beyond its short name, in the old line's order: what made it, its path, `via` its worker,
+ *  its disposition, the other project whose code it is, then its chips; and each chip's explanation, which the old line said
+ *  on hover (the full Bash call id; how the link was inferred). */
+function rowWords(sw: SessionWorktree, project: string, now: number): {
+  words: readonly string[]; details: readonly string[]; path: string;
+} {
+  const { lease: l, viaLabel } = sw;
+  const w = worktreeLine(l, viaLabel, workingOnCard({ project: l.project }, project));
+  const chips = [inferredChip(l), creatorChip(l)].flatMap((c) => (c === null ? [] : [c]));
+  const other = w.sourceProject === null ? [] : [`works on ${w.sourceProject}’s code`];
+  const said = [...w.parts, ...worktreeStateParts(l, now), ...other];
+  return {
+    // The row's words, the chips' as they read on the row.
+    words: [...said, ...chips.map((c) => c.text)],
+    // The same words with each chip explained, for the hover text and the opened details (F4).
+    details: [...said, ...chips.map((c) => `${c.text}: ${c.title}`)],
+    path: w.title,
+  };
+}
 
-/** The session's worktrees, one row each, under a heading the controls hand the focus back to. Nothing when it holds none. */
-export function SessionWorktrees({ worktrees, project, nowMs, detailsStay = () => true }: {
+/** The session's worktrees, one row each, in a list the Worktrees section names (`listId`, its See all's target). `getHeading`
+ *  is where the focus goes when a row leaves, or loses its controls, while one of them or its name holds it: the section's own
+ *  heading while the section stays, else the overview card (`WorktreesSection`). `sessionId` is whose rows these are: a row
+ *  opened on one session is closed on another. Nothing when it holds none. */
+export function SessionWorktrees({ worktrees, project, sessionId, nowMs, listId, getHeading }: {
   worktrees: readonly SessionWorktree[];
-  /** Whether the details region that holds this section is drawn by the render now committing (`SessionDetails`' own answer,
-   *  review 2995 F2): when it is not, it goes with the last worktree, so the focus the controls hand back rests on the
-   *  overview card, not on a region that is leaving. Asked when the focus moves, never kept from an earlier render. */
-  detailsStay?: () => boolean;
   /** This session's project: a worktree of another project's code says so, as the fleet row did. */
   project: string;
+  sessionId: string;
   nowMs?: number;
+  listId?: string;
+  getHeading: () => HTMLElement | null;
 }): ReactNode {
-  const heading = useRef<HTMLSpanElement>(null);
-  // Read through a ref, never a closure: a control registers its leave-time hand-off once, at mount, so a prop read there would be
-  // the first render's. The getter it holds asks the details' render of now (review 2995 F2).
-  const stays = useRef(detailsStay);
-  stays.current = detailsStay;
-  // Where the focus goes when the last row leaves while a control holds it, the one reader of that fallback: the section goes
-  // with its heading, so the details region that held it (`tabIndex=-1`, `SessionDetails`) takes it. When the last worktree
-  // was that region's only fact, the region goes with it (`detailsHaveFacts`, desktop polish C51, review 2963 F3), and the
-  // overview card that drew it takes the focus, never `body` (review 4558 F1). Since wave D the details are the card's alone,
-  // and on a phone the card is a modal sheet: the header's title, which took it until then, is behind the modal. The card,
-  // not its Session section: that section can leave in the same commit (`sessionSectionShows`), and a removal's cleanup
-  // cannot tell a node that is leaving from one that stays. Both kept from the last render that had a section; outside a
-  // card, nothing. (Refined's `display: contents` details region, which once sent the focus to an ancestor, left with the
-  // header's rail in wave D.)
-  const host = useRef<{ details: HTMLElement | null; card: HTMLElement | null }>({ details: null, card: null });
-  const keepHost = (el: HTMLElement | null): void => {
-    if (el !== null) host.current = { details: el.closest<HTMLElement>('.chat-facts'), card: el.closest<HTMLElement>(`#${OVERVIEW_ID}`) };
-  };
-  const restFocusAt = (): HTMLElement | null => {
-    const { details, card } = host.current;
-    const el = stays.current() && details?.isConnected === true ? details : card?.isConnected === true ? card : null;
-    if (el !== null && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
-    return el;
-  };
+  // Read through a ref, never a closure: a control registers its leave-time hand-off once, at mount, so a prop read there would
+  // be the first render's (review 2995 F2).
+  const heading = useRef(getHeading);
+  heading.current = getHeading;
+  // The rows shown whole, and on which session: another session's are closed.
+  const [opened, setOpened] = useState<{ session: string; ids: ReadonlySet<string> }>({ session: sessionId, ids: new Set() });
+  const openIds = opened.session === sessionId ? opened.ids : NONE;
+  const toggle = (leaseId: string): void => setOpened((o) => {
+    const ids = new Set(o.session === sessionId ? o.ids : NONE);
+    if (ids.has(leaseId)) ids.delete(leaseId);
+    else ids.add(leaseId);
+    return { session: sessionId, ids };
+  });
   if (worktrees.length === 0) return null;
   const now = nowMs ?? Date.now();
-  // The presence on disk the wire did not measure, said once in the head (spec §4.4), in the Archive's words and by its count
-  // (`presenceWord`, `presenceUnmeasured`).
+  // The presence on disk the wire did not measure, said once above the rows (spec §4.4), in the Archive's words and by its
+  // count (`presenceWord`, `presenceUnmeasured`).
   const presence = presenceWord(presenceUnmeasured(worktrees.map(({ lease: l }) => l)));
   return (
-    <div className="sess-worktrees" ref={keepHost}>
-      <span className={NOTE_CLASS} ref={heading} tabIndex={-1}>Worktrees</span>
-      {presence !== null && <span className={NOTE_CLASS} data-presence="">{` · ${presence}`}</span>}
-      {worktrees.map(({ lease: l, viaLabel, attachLabel }) => {
-        const w = worktreeLine(l, viaLabel, workingOnCard({ project: l.project }, project));
-        // D-6999: the chips are words, never colour alone, and nothing acts on the row but the operator's own tap (PR10). A row
-        // from an older server (without PR7's fields) adds no word and no control (W5-U10).
-        const chips = [inferredChip(l), creatorChip(l)];
-        const controls = worktreeControls(l, attachLabel);
-        return (
-          <WorkLine key={l.leaseId} parts={[...w.parts, ...worktreeStateParts(l, now)]} title={w.title} nameAt={w.nameAt}>
-            {w.sourceProject !== null && <WorksOnChip project={w.sourceProject} />}
-            {chips.some((c) => c !== null) && (
-              // One box, so the row wraps the pair together (D-6999: side by side; review 3123 F6).
-              <span className="proj-work-chips">
-                {chips.map((c, i) => c === null ? null : <span key={i} className="proj-work-chip" title={c.title}>{c.text}</span>)}
-              </span>
-            )}
-            {controls !== null && <WorktreeControls leaseId={l.leaseId} worktree={l.adminRecord} controls={controls}
-              offer={offerOf(l.leaseId, controls, l)} nowMs={now} getHeading={() => heading.current ?? restFocusAt()} />}
-          </WorkLine>
-        );
-      })}
-    </div>
+    <>
+      {presence !== null && <p className="sess-worktrees-presence" data-presence="">{presence}</p>}
+      <ul className="sess-worktrees" id={listId}>
+        {worktrees.map((sw) => (
+          <WorktreeRow key={sw.lease.leaseId} sw={sw} project={project} now={now} open={openIds.has(sw.lease.leaseId)}
+            onToggle={() => toggle(sw.lease.leaseId)} getHeading={() => heading.current()} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+function WorktreeRow({ sw, project, now, open, onToggle, getHeading }: {
+  sw: SessionWorktree; project: string; now: number; open: boolean; onToggle: () => void;
+  getHeading: () => HTMLElement | null;
+}): ReactNode {
+  const { lease: l, attachLabel } = sw;
+  const detailsId = useId();
+  const marksId = useId();
+  const name = useRef<HTMLButtonElement>(null);
+  const read = useRef(getHeading);
+  read.current = getHeading;
+  // The row leaves while its name holds the focus: the focus goes where a leaving control's goes (`getHeading`), never the body.
+  useLayoutEffect(() => () => {
+    if (name.current !== null && name.current === document.activeElement) read.current()?.focus({ preventScroll: true });
+  }, []);
+  const { words, details, path } = rowWords(sw, project, now);
+  const label = words.join(' · ');
+  const marks = worktreeRestMarks(l, now);
+  // D-6999: the chips are words, never colour alone, and nothing acts on the row but the operator's own tap (PR10). A
+  // row from an older server (without PR7's fields) adds no word and no control (W5-U10).
+  const controls = worktreeControls(l, attachLabel);
+  // Review 4902 F3 (wave 232): the marks describe the name button, so the Tab path, where the button is all a screen reader
+  // announces, hears them too. A description may point at `aria-hidden` content, so browse order still reads them once.
+  const markIds = marks.map((_, i) => `${marksId}-${i}`);
+  return (
+    <li className="sess-worktree" title={details.join(' · ')} aria-label={label} data-path={path}
+      data-open={open ? 'true' : 'false'}>
+      <Icon name="folder-code" className="sess-worktree-icon" />
+      <button type="button" ref={name} className="sess-worktree-name" aria-expanded={open} aria-controls={detailsId}
+        aria-describedby={markIds.length === 0 ? undefined : markIds.join(' ')} onClick={onToggle}>
+        {worktreeShortName(path)}
+      </button>
+      {/* Review 4902 F4 (wave 232): the details come straight after the name in reading order, so Enter then read-on says
+          them before the row's controls; the stylesheet draws them on the row's last line (`order`). */}
+      <div className="sess-worktree-details" id={detailsId} hidden={!open}>
+        {open && details.map((word, i) => <span key={i} className="sess-worktree-detail">{word}</span>)}
+      </div>
+      {/* Drawn for the eye: a screen reader reads the same words among the row's own, once. */}
+      {marks.map((m, i) => <span key={m} id={markIds[i]} className="sess-worktree-mark" aria-hidden="true">{m}</span>)}
+      {!open && (
+        <span className="sr-only">
+          {words.map((word, i) => (
+            <Fragment key={i}>{i === 0 ? null : ' · '}<span className="sess-worktree-word">{word}</span></Fragment>
+          ))}
+        </span>
+      )}
+      {controls !== null && <WorktreeControls leaseId={l.leaseId} worktree={l.adminRecord} controls={controls}
+        offer={offerOf(l.leaseId, controls, l)} nowMs={now} getHeading={() => read.current()} />}
+    </li>
   );
 }

@@ -412,6 +412,12 @@ describe('loadConfig', () => {
     expect(cfg.origin).toBe('http://localhost:7788');
     expect(cfg.passkeysPath).toBe(path.join('/h', '.ccrc', 'passkeys.json'));
   });
+
+  it('originSet says whether CCRC_ORIGIN was set: true when set, false unset or bare (the one owner of that fact)', () => {
+    expect(loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_ORIGIN: 'https://fleet.mybox.example.com' }).originSet).toBe(true);
+    expect(loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH }).originSet).toBe(false);
+    expect(loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_ORIGIN: '' }).originSet).toBe(false);
+  });
 });
 
 describe('configDirFor — the ONE place a wrapper becomes a directory', () => {

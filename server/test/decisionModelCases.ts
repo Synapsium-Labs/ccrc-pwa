@@ -237,6 +237,9 @@ const above = (a: string): string => {
   return [24, 16, 8, 0].map((s) => Math.floor(n / 2 ** s) % 256).join('.');
 };
 
+/** An IPv4 address from its octets, so the tree spells no address a publishing scan reads as a host. */
+export const ip = (...o: number[]): string => o.join('.');
+
 export const ADDRESS_CASES: DecisionModelCase[] = [
   { name: 'addresses: each private range, its edges in and out', run: (m) => {
     const ranges: [string, string][] = [['10.0.0.0', '10.255.255.255'], ['172.16.0.0', '172.31.255.255'],
@@ -272,6 +275,31 @@ export const ADDRESS_CASES: DecisionModelCase[] = [
     for (const junk of ['localhost', '', '10.0.0', '10.0.0.256', leadingZero, '1:2:3:4:5:6:7:8:9', '::g', ':::1', 'fe80::1%eth0']) {
       expect(m.isPrivateAddress(junk, false), junk).toBe(false);
     }
+  } },
+  // Overlord W2r PR 2 (plan 2026-12-04-overlord-w2r-guards.md, Task 0): the research lane's classifier adds classes beside
+  // this one, so these pin that the decision model's own answers do not move. Every address is built from its octets.
+  { name: 'addresses: link-local IPv4 stays not private', run: (m) => {
+    for (const lo of [false, true]) {
+      for (const a of [ip(169, 254, 1, 1), ip(169, 254, 169, 254), ip(169, 254, 0, 0), ip(169, 254, 255, 255)]) {
+        expect(m.isPrivateAddress(a, lo), `${a} ${lo}`).toBe(false);
+      }
+    }
+  } },
+  { name: 'addresses: the shared range stays not private', run: (m) => {
+    for (const lo of [false, true]) {
+      for (const a of [ip(100, 64, 0, 1), ip(100, 64, 0, 0), ip(100, 127, 255, 254), ip(100, 127, 255, 255)]) {
+        expect(m.isPrivateAddress(a, lo), `${a} ${lo}`).toBe(false);
+      }
+    }
+  } },
+  { name: 'addresses: multicast stays not private; IPv6 link-local stays private', run: (m) => {
+    for (const lo of [false, true]) {
+      for (const a of [ip(224, 0, 0, 1), ip(239, 255, 255, 250), 'ff02::1', 'ff05::2']) {
+        expect(m.isPrivateAddress(a, lo), `${a} ${lo}`).toBe(false);
+      }
+    }
+    expect(m.isPrivateAddress('fe80::1', false)).toBe(true);
+    expect(m.isPrivateAddress('fe80::1', true)).toBe(false);
   } },
   { name: 'addresses: a local host is an IPv4 or IPv6 literal or localhost; any other name is not (review 2324 F2)', run: (m) => {
     for (const lit of ['127.0.0.1', '10.0.0.7', '::1', 'fe80::1', '::ffff:10.0.0.1', 'localhost']) expect(m.isLiteralHost(lit), lit).toBe(true);

@@ -3,10 +3,10 @@
 // of the answer they are handed, so a render here makes no request of its own (no loader is in reach). Placeholders only.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { DOCS_INDEX_NEWEST_PER_SECTION, type DocsIndexOk, type DocsIndexRow, type DocsPageLocation, type DocsProjectsResponse } from '../../shared/docs';
+import { DOCS_INDEX_NEWEST_PER_SECTION, docTitle, type DocsIndexOk, type DocsIndexRow, type DocsPageLocation, type DocsProjectsResponse } from '../../shared/docs';
 import { DocsIndexView } from '../src/docs/DocsIndexView';
 import { DocsTreeView } from '../src/docs/DocsTreeView';
-import { docTitle, indexNewest } from '../src/docs/docsTree';
+import { indexNewest } from '../src/docs/docsTree';
 import { COMMIT_B, draftOf, entry, holder, treeOk } from './docsFixtures';
 
 afterEach(cleanup);

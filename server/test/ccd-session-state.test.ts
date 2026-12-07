@@ -456,6 +456,21 @@ describe('ccd ls', () => {
     expect(out).not.toContain('overflow lane');
   });
 
+  it('ccd ls: the table `ccrc setup` parses: id first, STATE third, and `running` for a live supervised row', () => {
+    // ccd/ccrc-setup's session step takes the row whose first field is the id and reads its third field as the state.
+    // ccd has no machine-readable read of one session's state, so this pins the shape that parse stands on.
+    h.sh(`_reg_set ${ID} uuid u
+      _reg_set ${ID} wrapper claude-d
+      _reg_set ${ID} workdir /data/projects/demo
+      _reg_set ${ID} started 1
+      _reg_set ${ID} supervised ${Math.floor(Date.now() / 1000)}`);
+    const out = run(`_alive() { return 0; }; cmd_ls`).stdout;
+    const header = out.split('\n')[0]!.trim().split(/\s+/);
+    expect(header.slice(0, 4)).toEqual(['ID', 'WRAPPER', 'STATE', 'WORKDIR']);
+    const row = out.split('\n').find((l) => l.startsWith(`${ID} `))!.trim().split(/\s+/);
+    expect(row.slice(0, 3)).toEqual([ID, 'claude-d', 'running']);
+  });
+
   it('prints the same word for a stopped row that _session_state does', () => {
     h.sh(`_reg_set ${ID} uuid u
       _reg_set ${ID} wrapper claude-d

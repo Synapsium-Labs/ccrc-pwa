@@ -121,3 +121,11 @@ export function useChromeHealthIfMounted(): FleetHealth | null | undefined {
 export function useChromeLandingLinesIfMounted(): LandingLines | undefined {
   return useContext(FleetChromeContext)?.landingLines;
 }
+
+/** The shell's one updates poll for a reader that may render where no provider is mounted (desktop polish wave 232: the
+ *  overview card's Browser tools switch, which reads the box default off it, inside a session screen many suites mount
+ *  alone). Inside a provider it is `useFleetChrome().updates`; outside one it is `undefined`, which the switch reads as a
+ *  box default not known. It never polls. */
+export function useChromeUpdatesIfMounted(): UpdatesPoll | undefined {
+  return useContext(FleetChromeContext)?.updates;
+}

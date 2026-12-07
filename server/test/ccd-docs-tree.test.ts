@@ -793,7 +793,7 @@ interface FailedT10 { failure: string; ctx: Record<string, unknown> }
 const listT10 = (h: HarnessT10, project: string, commit: string, opts: { setup?: string; extraArgs?: string } = {}): ListedT10 & Partial<FailedT10> =>
   unitJsonT10<ListedT10 & Partial<FailedT10>>(h.home, prologueT10(h, project) + String.raw`${opts.setup ?? ''}
 try:
-    sections, entries, unlisted, blobs = H.list_committed(repo, ${JSON.stringify(commit)}, dl${opts.extraArgs ?? ''})
+    sections, entries, unlisted, blobs = H.list_committed(repo, ${JSON.stringify(commit)}, dl, H.listed_sections(False)${opts.extraArgs ?? ''})
 except H.Fail as e:
     out({'failure': e.word, 'ctx': e.ctx})
 else:
@@ -1107,7 +1107,7 @@ vT10.describe('docs listing: the wire guard (§2 (b) final guards, §6.1 Listing
     type Res = { listed: number; same: boolean; framed: number; answer: Record<string, unknown> | null };
     const got = unitJsonT10<Record<'c5001' | 'c5000', Res>>(h.home, prologueT10(h, 'demo') + String.raw`res = {}
 for name, c in (('c5001', ${JSON.stringify(c5001)}), ('c5000', ${JSON.stringify(c5000)})):
-    sections, entries, unlisted, blobs = H.list_committed(repo, c, H.Deadline(12))
+    sections, entries, unlisted, blobs = H.list_committed(repo, c, H.Deadline(12), H.listed_sections(False))
     obj = {'v': 1, 'verb': 'docs-tree', 'ok': True, 'elapsedMs': 0, 'project': 'demo',
            'sections': sections, 'entries': entries, 'unlisted': unlisted}
     line = H.line_of(obj)
@@ -1936,8 +1936,8 @@ function t14phase(o: { served: string; bd?: string; pre?: string[]; kw?: string;
   const body = [
     ...t14prelude(),
     ...(o.pre ?? []),
-    `listed = H.list_committed(repo, ${t14q(o.served)}, dl)`,
-    `ph = H.draft_phase(ctx, repo, ${t14q(bd)}, {'name': ${t14q(bd)}, 'commit': ${t14q(o.served)}}, listed[3], dl${o.kw ? `, ${o.kw}` : ''})`,
+    `listed = H.list_committed(repo, ${t14q(o.served)}, dl, H.listed_sections(False))`,
+    `ph = H.draft_phase(ctx, repo, ${t14q(bd)}, {'name': ${t14q(bd)}, 'commit': ${t14q(o.served)}}, listed[3], dl, H.listed_sections(False)${o.kw ? `, ${o.kw}` : ''})`,
     "out({'facts': ph.facts, 'rows': dict((k[0] + ':' + k[1], v) for k, v in ph.rows.items()),",
     "     'unlisted': ph.unlisted, 'entries': len(listed[1]),",
     "     'main': None if ph.main is None else os.fsdecode(ph.main['path_bytes'])})",
@@ -2414,7 +2414,7 @@ describe('docs draft snapshot (docs W1a Task 14)', () => {
       const body = [
         ...t14prelude(),
         `HEAD_SHA = ${t14q(head)}`,
-        `listed = H.list_committed(repo, HEAD_SHA, dl)`,
+        `listed = H.list_committed(repo, HEAD_SHA, dl, H.listed_sections(False))`,
         'class Canned(H.Sys):',
         '    def __init__(self, oid, branch, bracket):',
         '        self.oid, self.branch, self.bracket, self.status, self.heads = oid, branch, bracket, 0, 0',
@@ -2431,7 +2431,7 @@ describe('docs draft snapshot (docs W1a Task 14)', () => {
         `for name, oid, branch, bracket in (('oid', ${t14q(z)}, 'ws/a', HEAD_SHA), ('branch', HEAD_SHA, 'ws/b', HEAD_SHA),`,
         `                                   ('bracket', HEAD_SHA, 'ws/a', ${t14q(z)}), ('control', HEAD_SHA, 'ws/a', HEAD_SHA)):`,
         '    H.SYS = Canned(oid, branch, bracket)',
-        "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl)",
+        "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl, H.listed_sections(False))",
         "    got[name] = {'state': ph.facts['state'], 'facts': ph.facts if ph.facts['state'] == 'unsettled' else None,",
         "                 'rows': len(ph.rows), 'status': H.SYS.status, 'heads': H.SYS.heads}",
         'out(got)',
@@ -2547,7 +2547,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
     const body = [
       ...t14prelude(),
       `HEAD_SHA = ${t14q(head)}`,
-      'listed = H.list_committed(repo, HEAD_SHA, dl)',
+      'listed = H.list_committed(repo, HEAD_SHA, dl, H.listed_sections(False))',
       'class Canned(H.Sys):',
       '    def __init__(self, kw):',
       '        self.kw, self.heads = kw, 0',
@@ -2563,7 +2563,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
       "                 ('overflow', dict(rc=0, out=ok, err=b'', timed_out=False, overflow=True)),",
       "                 ('control', dict(rc=0, out=ok, err=b'', timed_out=False, overflow=False))):",
       '    H.SYS = Canned(kw)',
-      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl)",
+      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl, H.listed_sections(False))",
       "    got[name] = [ph.facts['state'], H.SYS.heads]",
       'out(got)',
     ].join('\n');
@@ -2587,7 +2587,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
     const body = [
       ...t14prelude(),
       `HEAD_SHA = ${t14q(head)}`,
-      'listed = H.list_committed(repo, HEAD_SHA, dl)',
+      'listed = H.list_committed(repo, HEAD_SHA, dl, H.listed_sections(False))',
       'class Rec(H.Sys):',
       '    def __init__(self, fail_status):',
       '        self.fail_status, self.opened, self.closed = fail_status, 0, 0',
@@ -2605,7 +2605,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
       'got = {}',
       "for name, fs in (('holder', False), ('degraded', True)):",
       '    H.SYS = Rec(fs)',
-      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl)",
+      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl, H.listed_sections(False))",
       "    got[name] = [ph.facts['state'], H.SYS.opened > 0, H.SYS.opened == H.SYS.closed]",
       'out(got)',
     ].join('\n');
@@ -2804,7 +2804,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
     const body = [
       ...t14prelude(),
       `HEAD_SHA = ${t14q(head)}`,
-      'listed = H.list_committed(repo, HEAD_SHA, dl)',
+      'listed = H.list_committed(repo, HEAD_SHA, dl, H.listed_sections(False))',
       'import errno',
       'class Fails(H.Sys):',
       '    def __init__(self, nth):',
@@ -2824,7 +2824,7 @@ describe('docs draft snapshot guards (docs W1a Task 14, G8)', () => {
       'got = []',
       'for nth in (1, 2, 3, 4, 5, 6, 7):',
       '    H.SYS = Fails(nth)',
-      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl)",
+      "    ph = H.draft_phase(ctx, repo, 'ws/a', {'name': 'ws/a', 'commit': HEAD_SHA}, listed[3], dl, H.listed_sections(False))",
       "    got.append([nth, ph.facts, len(ph.rows), ph.main is None, H.SYS.opened == H.SYS.closed])",
       'out(got)',
     ].join('\n');
@@ -3850,4 +3850,88 @@ describe('docs-tree draft entries carry mtimeNs (X2 P1.5)', () => {
     expect(gone['specs:a.md']).toMatchObject({ state: 'deleted', kind: 'absent' });
     expect(gone['specs:a.md']).not.toHaveProperty('mtimeNs');
   }, 60000);
+});
+
+// W95 Task 1.4 (ccd half), spec 2026-12-03: the seventh section, `programs`, is listed only when the caller says
+// `--sections v3`. A server that does not know the section never says it, so an old server over a new fleet box sees six
+// sections and no `programs` entry; a new server asks, and sees the seventh, last. Appended with its own names.
+const W95_SIX = ['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise'];
+const W95_PROGRAMS = 'docs/superpowers/programs';
+/** demo with a spec (the control) and a programme's ledger and task note committed under programs, pushed. */
+const w95fixture = (): string => t15docsRepo(h, 'demo', {
+  [`${T15_SPECS}/a.md`]: '# A\n',
+  [`${W95_PROGRAMS}/programme-a.md`]: '# Programme A\n',
+  [`${W95_PROGRAMS}/programme-a/note.md`]: '# Note\n',
+});
+
+describe('docs-tree: the programs section is listed only with --sections v3 (W95 1.4)', () => {
+  it('old server over a new fleet box: no --sections lists the six, no programs row, no programs entry', () => {
+    w95fixture();
+    const r = t15runCcd(h, ['docs-tree', '--project', 'demo']);
+    expect(r.code, r.stderr).toBe(0);
+    const t = t15parse(r) as T15Answer;
+    expect(t, JSON.stringify(t)).toMatchObject({ ok: true });
+    expect((t['sections'] as { slug: string }[]).map((s) => s.slug)).toEqual(W95_SIX);
+    expect(t.entries.map(t15key)).toEqual(['specs:a.md']);
+    // Every entry's section is one an old server admits (`isDocsSection` before this build): the six, written out.
+    for (const e of t.entries) expect(W95_SIX, t15key(e)).toContain(e.section);
+    expect(t.entries.filter((e) => e.section === 'programs')).toEqual([]);
+    expect(JSON.stringify(t)).not.toContain('programs');
+  });
+
+  it('new over new: --sections v3 lists programs last, counted, with its ledger and task note', () => {
+    w95fixture();
+    const t = t15tree(['--sections', 'v3']);
+    expect(t, JSON.stringify(t)).toMatchObject({ ok: true });
+    expect(t['sections']).toEqual([
+      { slug: 'specs', path: 'docs/superpowers/specs', state: 'present', count: 1 },
+      { slug: 'plans', path: 'docs/superpowers/plans', state: 'absent', count: 0 },
+      { slug: 'product-design', path: 'docs/product-design', state: 'absent', count: 0 },
+      { slug: 'conventions', path: 'docs/conventions', state: 'absent', count: 0 },
+      { slug: 'vision', path: 'docs/vision', state: 'absent', count: 0 },
+      { slug: 'promise', path: 'docs/promise', state: 'absent', count: 0 },
+      { slug: 'programs', path: W95_PROGRAMS, state: 'present', count: 2 },
+    ]);
+    expect(t.entries.map(t15key)).toEqual(['specs:a.md', 'programs:programme-a.md', 'programs:programme-a/note.md']);
+    expect(t.entries.filter((e) => e.section === 'programs').every((e) => e.committed !== null && e.committed.kind === 'file')).toBe(true);
+  });
+
+  it('--ref and --sections v3 together: the ref is served as asked and the seventh section is listed', () => {
+    const main = w95fixture();
+    const t = t15tree(['--ref', 'refs/heads/main', '--sections', 'v3']);
+    expect(t, JSON.stringify(t)).toMatchObject({ ok: true, ref: { requested: 'refs/heads/main', commit: h.git(main, 'rev-parse', 'HEAD') } });
+    expect(t.entries.map(t15key)).toEqual(['specs:a.md', 'programs:programme-a.md', 'programs:programme-a/note.md']);
+  });
+
+  it('a draft (uncommitted file) under programs shows only with --sections v3', () => {
+    const main = w95fixture();
+    t15write(main, `${W95_PROGRAMS}/draft-note.md`, '# Draft\n');
+    const base = t15tree();
+    expect(base, JSON.stringify(base)).toMatchObject({ ok: true, drafts: { state: 'holder' } });
+    expect(base.entries.map(t15key)).toEqual(['specs:a.md']);
+    expect(t15drafted(base)).toEqual({});
+    const v3 = t15tree(['--sections', 'v3']);
+    expect(v3, JSON.stringify(v3)).toMatchObject({ ok: true, drafts: { state: 'holder' } });
+    expect(v3.entries.map(t15key)).toEqual(['specs:a.md', 'programs:draft-note.md', 'programs:programme-a.md', 'programs:programme-a/note.md']);
+    expect(t15drafted(v3)).toEqual({ 'programs:draft-note.md': t15row('untracked', '# Draft\n') });
+    expect(v3.entries.find((e) => t15key(e) === 'programs:draft-note.md')!.committed).toBeNull();
+  });
+
+  it.each([
+    ['--sections v2', ['--sections', 'v2']],
+    ['a bare trailing --sections', ['--sections']],
+    ['--sections v3 twice', ['--sections', 'v3', '--sections', 'v3']],
+    ['--sections v3 before --ref', ['--sections', 'v3', '--ref', 'main']],
+    ['--sections v3 and a value after it', ['--sections', 'v3', 'x']],
+    ['--ref main then a bare --sections', ['--ref', 'main', '--sections']],
+    ['a capitalised value', ['--sections', 'V3']],
+  ])('refuses %s: rc 1, an empty stdout, the usage line', (_label, tail) => {
+    w95fixture();
+    const r = t15runCcd(h, ['docs-tree', '--project', 'demo', ...tail]);
+    expect(r.code, r.stderr).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('usage: ccd docs-tree ');
+    // CONTROL: the same project without the tail is served.
+    expect(t15tree(), 'control').toMatchObject({ ok: true });
+  });
 });

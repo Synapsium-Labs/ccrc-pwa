@@ -39,7 +39,7 @@ describe("the card's status line", () => {
     expect(githubStatus([ok(40)], ago)).toEqual({ state: 'answered', words: 'GitHub answered the fleet box 60m ago, so its sign-in worked then.', amber: false });
     expect(githubStatus([failed('unauthenticated', 70)], ago)).toEqual({
       state: 'refused', amber: true,
-      words: "GitHub refused the fleet box's sign-in 30m ago. Run gh auth login on the fleet box, then ccrc doctor to check it.",
+      words: "GitHub refused the fleet box's sign-in 30m ago. Run gh auth login on the fleet box, then overlord doctor to check it.",
     });
     expect(githubStatus([], ago)).toEqual({ state: 'unknown', words: GITHUB_TEXT.unknown, amber: false });
   });

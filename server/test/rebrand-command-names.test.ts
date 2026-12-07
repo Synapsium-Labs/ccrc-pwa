@@ -99,7 +99,8 @@ describe('the deny files name every command by both its names', () => {
       const ccdTwins = twin(rules, CCD, OVD);
       const ccrcTwins = twin(rules, CCRC, OVERLORD);
       expect(ccdTwins.length).toBe(FORBIDDEN_CCD_VERBS.length + 2);   // the SAFETY verbs, ws-add and kit-run (Kit W3 PR B)
-      expect(ccrcTwins).toEqual([`Bash(${OVERLORD} update:*)`, `Bash(${OVERLORD} rollback:*)`, `Bash(${OVERLORD} rollout:*)`]);
+      expect(ccrcTwins).toEqual([`Bash(${OVERLORD} update:*)`, `Bash(${OVERLORD} rollback:*)`, `Bash(${OVERLORD} rollout:*)`, `Bash(${OVERLORD} setup:*)`,
+        `Bash(${OVERLORD} sizing apply:*)`]);   // the operator's sizing adopt (effortless install wave 3)
       for (const r of [...ccdTwins, ...ccrcTwins]) expect(rules, r).toContain(r);
     }
   });
@@ -194,8 +195,9 @@ describe('the bash and jq copies are held equal to commandNames', () => {
   // `commandNames`, and the behaviour cases above prove every name it lists is refused or written.
   it('the client\'s first name is the one the guards above were written for', () => {
     expect(API).toBe('ccrc-api');
-    // The hook's prefilter glob, QZP and mail-hold's mh_ack spell the client as ccrc's name plus `-api` (that is their text),
-    // so the census lines for them build it from commandNames('ccrc'); this ties those lines to commandNames('api') too.
+    // QZP and mail-hold's mh_ack spell the client as ccrc's name plus `-api` (that is their text), so the census lines for
+    // them build it from commandNames('ccrc'); this ties those lines to commandNames('api') too. (The hook's prefilter glob
+    // meets the client only as a substring of `*overlord*`, as the census's own comment above says.)
     expect(commandNames('api')).toEqual(commandNames('ccrc').map((n) => `${n}-api`));
   });
 });

@@ -32,10 +32,16 @@ const SMUGGLED = {
   grants: [{ id: 21, effect: 'approve-spec', scope: { programme: 7, incarnation: 1 }, state: 'live', expiresAt: 10_000, leastStrength: 'attributed', conditions: [] }],
   grantFacts: { modelClass: 'opus', usesToday: { 21: 0 }, recommendedByCoordinator: true, suspendedNow: [] },
   armedLive: true,
+  // An open entrustment on an item, handed, with nothing standing in its ladder: the decider would rule on it, were it passed.
+  entrust: {
+    kind: 'open', id: 7, state: 'handed', row: { kind: 'item', id: 5, revision: 3 }, answerRow: { kind: 'item', id: 5, revision: 3 },
+    statedMembers: [], addedMembers: [], ladder: { rung: 'full', operatorRung: 'full', binding: [], readBy: [] }, latches: [], goalsSubject: 'not-goals',
+  },
 };
 const smuggled = (over: Partial<Gathered>): Gathered => ({ ...W2_BASE, ...over, ...SMUGGLED }) as unknown as Gathered;
 const said = (a: MayActAnswer): string =>
-  (a.kind === 'allowed' ? `${a.allow.word}:${a.allow.mode}:${a.allow.authority.kind}` : a.kind === 'refused' ? a.word : `ceiling:${a.verdict.word}`);
+  (a.kind === 'allowed' ? `${a.allow.word}:${a.allow.mode}:${a.allow.authority.kind}` : a.kind === 'refused' ? a.word
+    : a.kind === 'entrust-refused' ? `entrust-refused:${a.reason.head}` : `ceiling:${a.verdict.word}`);
 
 export function mayActW2Cases(m: W2Module): Record<string, SuiteCase> {
   return {
@@ -85,7 +91,15 @@ export function mayActW2Cases(m: W2Module): Record<string, SuiteCase> {
           seen.add(said(m.mayActW2(act as OverlordActKind, effect, W2_TARGET, { ...W2_BASE, cell, request, caller, effectCeiling: { pass: true } }, 1)));
         }
       }
-      expect([...seen].sort()).toEqual(['allow:act:none', 'allow:act:request', 'operator-only', 'staged:proposal:none', 'staged:proposal:request', 'unmeasured']);
+      // `entrust-refused:entrustment-ended` is a ruling (`rule-entrusted`): W2 passes no entrustment, so the cell refuses it at its first step.
+      expect([...seen].sort()).toEqual(['allow:act:none', 'allow:act:request', 'entrust-refused:entrustment-ended', 'operator-only', 'staged:proposal:none', 'staged:proposal:request', 'unmeasured']);
+    },
+    'an entrustment in the gathered object is not seen: a class-none ruling is entrustment-ended, never allowed': () => {
+      for (const caller of ['attributed', 'operator'] as const) {
+        const a = m.mayActW2('rule-entrusted', 'pick-option', W2_TARGET, smuggled({ caller }), 1);
+        expect(said(a)).toBe('entrust-refused:entrustment-ended');
+        expect(a.kind === 'entrust-refused' && a.evidence.step).toBe('entrust-target');
+      }
     },
   };
 }
@@ -192,6 +206,7 @@ export const MAY_ACT_W2_SET: MutantSet<W2Module> = {
     { id: 'W9 the natural key dropped', old: 'naturalKey: g.naturalKey,', new: "naturalKey: ''," },
     { id: 'W10 the generation dropped', old: 'generation: g.generation,', new: 'generation: 0,' },
     { id: 'W11 a lookup passed', old: '  }, now);', new: '  }, now, (g as unknown as { lookup?: never }).lookup);' },
+    { id: 'W12 an entrustment passed through', old: 'entrust: NO_ENTRUSTMENT,', new: passed('entrust', 'NO_ENTRUSTMENT') },
   ],
 };
 

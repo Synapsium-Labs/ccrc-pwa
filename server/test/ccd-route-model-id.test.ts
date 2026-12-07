@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
-import { CCD, ghContainedEnv, makeCcdHarness, seedAccountsSh, type CcdHarness } from './ccdWsHelpers.js';
+import { CCD, ghContainedEnv, makeCcdHarness, seedAccountsSh, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 import { parseAliases, serializeAliases } from '../../shared/model-aliases.mjs';
 
 let h: CcdHarness;
@@ -219,7 +219,7 @@ describe('recording model=', () => {
     fs.writeFileSync(REG(`${ID}.aliaslaunch`), `${S + 500} claude opus -\n`); fs.utimesSync(REG(`${ID}.aliaslaunch`), S, S);
     h.sh(`${TMUX} ${COUNT_READS}
       for _ in 1 2 3 4 5; do _alias_observe ${ID}; done
-      echo '{"ts":${S - 4},"uuid":"${UUID}","model":"claude-opus-9-1"}' > "$REG/usage/${ID}.json"; touch -d @${S + 30} "$REG/usage/${ID}.json"
+      echo '{"ts":${S - 4},"uuid":"${UUID}","model":"claude-opus-9-1"}' > "$REG/usage/${ID}.json"; ${touchAtSh(S + 30, `"$REG/usage/${ID}.json"`)}
       for _ in 1 2 3 4 5; do _alias_observe ${ID}; done`);
     // one read per decision per distinct bytes: two decisions, two byte states (the marker's own read is A3.2's)
     expect(reads()).toBe(4);
@@ -323,7 +323,7 @@ describe('the readback records the id it read', () => {
     // a clock the test controls: the class write lands, then the model= write; the stamp after both is the class write's
     const out = h.sh(`${TMUX}
       eval "_ras_real() $(declare -f _route_applied_set | tail -n +2)"
-      _route_applied_set() { _ras_real "$@"; [[ "$2" == class ]] && { touch -d @${S + 300} "$REG/$1.routeapplied"; }; return 0; }
+      _route_applied_set() { _ras_real "$@"; [[ "$2" == class ]] && { ${touchAtSh(S + 300, '"$REG/$1.routeapplied"')}; }; return 0; }
       _route_readback ${ID}; echo $?; _plat_mtime "$REG/${ID}.routeapplied"`);
     expect(out.split('\n')).toEqual(['0', String(S + 300)]);
     expect(ra()).toContain('model=claude-sonnet-9-1');

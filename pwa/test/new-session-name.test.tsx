@@ -364,7 +364,7 @@ describe('every refusal keeps the sheet open and the text in the field', () => {
     fireEvent.click(start('Start Login cleanup on team·max'));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/team·max can't sign in right now\. The worktree and branch for demo-login-cleanup were already made and are still on the fleet box with no session\./);
-    expect(alert).toHaveTextContent('adopt them there with: ccd start <account> demo <worktree>');
+    expect(alert).toHaveTextContent('adopt them there with: ovd start <account> demo <worktree>');
     expect(alert).not.toHaveTextContent(/Nothing was created/);
     expect(onClose).not.toHaveBeenCalled();
   });

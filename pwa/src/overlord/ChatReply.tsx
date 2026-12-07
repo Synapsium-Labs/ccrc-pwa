@@ -14,6 +14,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Button } from '@overlord/ui';
 import { api } from '../lib/api';
+import { isolatedName } from '../fleet/characterWords';
+import { useSavedName } from '../lib/character';
 import { onPageHidden, onPageVisible } from '../lib/pageClock';
 import { HANDLED_WORDS } from '../responses/responseWords';
 import {
@@ -85,9 +87,20 @@ function useReplySeen(id: number, ref: RefObject<HTMLElement | null>, watched: b
     let inView = false;
     let dwell: ReturnType<typeof setTimeout> | null = null;
     const stop = (): void => { if (dwell !== null) clearTimeout(dwell); dwell = null; };
+    // The box the reply is read in: the viewport, or the thread that scrolls it when that is shorter (review 4741 F3). A reply
+    // counts when half of it is visible or when it fills half of that box (`replySeenEnough`), for every reply, so one taller
+    // than the thread counts once it fills half the thread, though under half of it shows (review 4748 F2). The intersection is
+    // already clipped by the thread, so a reply wholly outside it still reads 0. Without the thread box a reply taller than
+    // twice a short thread could never fill half the viewport through it, and so was never reported opened. The observer calls
+    // back only when the ratio crosses one of its steps, so a reply more than about 20 times its thread's height can still go
+    // unreported (review 4748 F1, carried): an under-report, never an over-report.
+    const thread = el.closest<HTMLElement>('.oc-thread');
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        inView = replySeenEnough({ ratio: e.intersectionRatio, visibleHeight: e.intersectionRect.height, rootHeight: e.rootBounds?.height ?? window.innerHeight });
+        const viewport = e.rootBounds?.height ?? window.innerHeight;
+        const shown = thread?.clientHeight ?? 0; // 0: no thread, or not laid out (no box to read in): the viewport alone
+        const rootHeight = shown > 0 ? Math.min(viewport, shown) : viewport;
+        inView = replySeenEnough({ ratio: e.intersectionRatio, visibleHeight: e.intersectionRect.height, rootHeight });
         if (inView) start(); else stop();
       }
     }, { threshold: [...REPLY_SEEN_STEPS] });
@@ -139,9 +152,11 @@ function ReplyHandled({ response }: { response: ReplyEntry['response'] }): React
 export function ChatReply({ entry }: { entry: ReplyEntry }): ReactNode {
   const { row, response } = entry;
   const ref = useRef<HTMLDivElement>(null);
+  // The reply names its speaker as the operator named the character (delegated rulings PR 1), or as today.
+  const savedName = useSavedName();
   useReplySeen(row.id, ref, replyReceiptWatched(response));
   return (
-    <div className="oc-reply" role="group" aria-label={`Overlord reply ${row.id}`} ref={ref}>
+    <div className="oc-reply" role="group" aria-label={savedName === null ? `Overlord reply ${row.id}` : `${isolatedName(savedName)} reply ${row.id}`} ref={ref}>
       <p className="oc-reply-text">{row.text}</p>
       {(row.cut || row.offRecord) && (
         <p className="oc-reply-marks">

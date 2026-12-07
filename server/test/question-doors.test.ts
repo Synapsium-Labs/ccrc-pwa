@@ -668,6 +668,20 @@ describe('the principals do not cross (Review focus 3)', () => {
   });
 });
 
+// The ask list (overlord wave 320, D-9320; review 4907 A1): a permission prompt carries no class, so the ask-class row going
+// live asks nothing new of an approval release. A release with no class still declines the prompt.
+describe('the ask list on the approval arm', () => {
+  it('with ask-class live, an approval release with no class answers 200 and declines the prompt', async () => {
+    const s = await approvalSide();
+    s.f.coord.setLaneArm('ask-class', 'live', 1);
+    const res = await post(s, `/api/questions/approval-${s.id}/release`, { kind: 'approval', ...P }, TOK);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    const row = s.f.coord.approvalById(s.id);
+    expect(row.ok && row.row !== null ? row.row.state : null).toBe('declined');
+  });
+});
+
 // Skew (rule 1c): a client of the family gates on the word, and an older server, which has neither the word nor the
 // routes, answers every `/api/questions/*` request 404 (the old doors' rows are Q3a's pin, unchanged).
 describe('the questions-v1 cap word (W3 Q3f, D-7030)', () => {

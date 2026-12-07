@@ -10,7 +10,9 @@ import type { DesignationView } from '../../shared/overlord-designation';
 import type { ReadinessWire } from '../../shared/overlord-readiness';
 import { ConfirmItsYou } from '../src/accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../src/accounts/useStepUp';
+import { NAME_FIELD_WORDS } from '../src/fleet/characterWords';
 import { ApiError, OVERLORD_PLACE_REFUSAL_TEXT, REBIND_MOVED_TEXT, api } from '../src/lib/api';
+import { initCharacter, resetCharacterForTests, setCharacter } from '../src/lib/character';
 import { navigate } from '../src/lib/router';
 import { BodyPart } from '../src/overlord/BodyPart';
 import {
@@ -534,5 +536,90 @@ describe('Open', () => {
     show(answered(BOUND));
     click(BODY_WORDS.open);
     expect(window.location.pathname).toBe(`/s/${ID}`);
+  });
+});
+
+// The character's name in the Start form (delegated rulings PR 1, choice C6; review 4849 F2, F7 and K1): saved, with the
+// one-time card's end, only once Start answers done; never on a refused or a stepped-up Start, an empty draft or a draft the
+// parser refuses, which shows its sentence and never holds Start.
+describe('the name in the Start form', () => {
+  const FACE = { character: 'dark-lord', updatedAt: 1, names: {}, nameCardEnded: false } as const;
+  let saveName: ReturnType<typeof vi.spyOn>;
+  const field = (): HTMLInputElement => screen.getByLabelText(NAME_FIELD_WORDS.label);
+  const type = (v: string): void => { fireEvent.change(field(), { target: { value: v } }); };
+  async function withNames(face: object = FACE): Promise<void> {
+    vi.spyOn(api, 'getFace').mockResolvedValue(face as never);
+    saveName = vi.spyOn(api, 'setFaceName').mockImplementation(async (c, v) => ({ ...FACE, names: { [c]: v }, nameCardEnded: true }) as never);
+    act(() => { initCharacter(); });
+    show(answered(null));
+    await waitFor(() => expect(document.querySelector('[data-overlord-start-name]')).not.toBeNull());
+  }
+  afterEach(() => { resetCharacterForTests(); });
+
+  it('a Start that answers done saves the typed name, parsed, with the card ended', async () => {
+    vi.spyOn(api, 'overlordDesignate').mockResolvedValue({ sessionId: ID, deadlineAt: AT, warnings: [] });
+    await withNames();
+    type('  Skarvex the Unbowed ');
+    click(BODY_WORDS.start);
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName).toHaveBeenCalledWith('dark-lord', 'Skarvex the Unbowed', true);
+  });
+
+  it('a refused Start saves no name', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockRejectedValue(new ApiError(409, { ok: false, error: 'overlord-exists' }));
+    await withNames();
+    type('Skarvex');
+    click(BODY_WORDS.start);
+    await waitFor(() => expect(designate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(saveName).not.toHaveBeenCalled();
+  });
+
+  it('a Start that stops at the step-up saves no name', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockRejectedValue(new ApiError(403, { ok: false, error: 'step-up-required' }));
+    await withNames();
+    type('Skarvex');
+    click(BODY_WORDS.start);
+    await waitFor(() => expect(client.stepUpStart).toHaveBeenCalled());
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(designate).toHaveBeenCalledTimes(1);
+    expect(saveName).not.toHaveBeenCalled();
+  });
+
+  it('an empty draft starts and saves no name', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockResolvedValue({ sessionId: ID, deadlineAt: AT, warnings: [] });
+    await withNames();
+    click(BODY_WORDS.start);
+    await waitFor(() => expect(designate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(saveName).not.toHaveBeenCalled();
+  });
+
+  it('a draft the parser refuses shows the sentence inline, never holds Start, and saves no name (K1)', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockResolvedValue({ sessionId: ID, deadlineAt: AT, warnings: [] });
+    await withNames();
+    type('Bob!');
+    expect(screen.getByRole('alert').textContent).toBe(NAME_FIELD_WORDS.refused);
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    expect((screen.getByRole('button', { name: BODY_WORDS.start }) as HTMLButtonElement).disabled).toBe(false);
+    click(BODY_WORDS.start);
+    await waitFor(() => expect(designate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(saveName).not.toHaveBeenCalled();
+  });
+
+  it('the field takes at most 40 code points (K1)', async () => {
+    await withNames();
+    type('a'.repeat(45));
+    expect(field().value).toBe('a'.repeat(40));
+  });
+
+  it('a switch of character re-seeds the draft with that character\'s saved name (F7)', async () => {
+    vi.spyOn(api, 'setFace').mockImplementation(async (c) => ({ ...FACE, character: c, updatedAt: 2, names: { orb: 'Lumirel' } }) as never);
+    await withNames({ ...FACE, names: { orb: 'Lumirel' } });
+    expect(field().value).toBe('');
+    type('Skarvex');
+    act(() => { setCharacter('orb'); });
+    await waitFor(() => expect(field().value).toBe('Lumirel'));
   });
 });

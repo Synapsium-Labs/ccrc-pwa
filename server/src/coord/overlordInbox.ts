@@ -5,7 +5,8 @@
 // arrives with its unmeasured arm, so a source that could not be read never reads as an empty one (the plan's question 14).
 //
 // THE DECIDERS:
-//   - `composeInbox`: the open round and the unsettled messages, ordered by `inboxOrder`; a probe round is served alone
+//   - `composeInbox`: the open round, the unsettled messages and the open name pool asks (delegated rulings PR 13), ordered
+//     by `inboxOrder`; a probe round is served alone
 //     (question 6); a source unmeasured fails the whole.
 //   - `inboxProbeSource`: the probe source from the live generation's effective state and the open round's rows, text-free
 //     (the handler's two facts; only an `active` generation reads the round, question 6).
@@ -18,7 +19,7 @@ import {
   READ_CEILING_WINDOW_MS, ROW_NUDGES, bandRank,
 } from '../../../shared/overlordInbox.js';
 import type {
-  InboxBehind, InboxRow, InboxWakeBody, MessageInboxRow, ProbeRoundRow, RowNudge,
+  InboxBehind, InboxRow, InboxWakeBody, MessageInboxRow, NamePoolInboxRow, ProbeRoundRow, RowNudge,
 } from '../../../shared/overlordInbox.js';
 import type { MessageState, ReadDoor } from '../../../shared/operatorMessages.js';
 import type { GenerationState, ProbeRoundKind } from '../../../shared/continuity.js';
@@ -31,14 +32,18 @@ export interface OpenRound { readonly roundId: string; readonly kind: ProbeRound
 export interface MessageFacts {
   readonly id: number; readonly at: number; readonly term: number; readonly state: MessageState | 'unknown'; readonly cut: boolean;
 }
+/** One open name pool ask (`CoordStore.namePoolOpenAsks`): its id and time, never its character or a name. */
+export interface OpenAskFacts { readonly askId: number; readonly askedAt: number }
 export interface InboxSources {
   /** The live generation's open round, or 'none'. Read only while the generation is `active`; else 'none'. */
   readonly probe: Source<OpenRound | 'none'>;
   readonly messages: Source<readonly MessageFacts[]>;
+  /** The open name pool asks (delegated rulings PR 13), read through `overlordInboxWake.ts#openAsksFact`. */
+  readonly asks: Source<readonly OpenAskFacts[]>;
 }
 export type InboxComposed =
   | { readonly kind: 'served'; readonly rows: readonly InboxRow[]; readonly behind: InboxBehind }
-  | { readonly kind: 'unmeasured'; readonly source: 'probe' | 'messages'; readonly why: string };
+  | { readonly kind: 'unmeasured'; readonly source: 'probe' | 'messages' | 'asks'; readonly why: string };
 
 const NONE = { kind: 'none' } as const;
 
@@ -73,18 +78,25 @@ const messageRowOf = (f: MessageFacts): MessageInboxRow => ({
   door: INBOX_KIND_MAP['operator-message'].door, messageId: f.id, term: f.term, state: f.state, cut: f.cut,
 });
 
-/** A probe round is served alone, with the count behind it; else the messages in order, cut at the page. A source
- *  unmeasured answers `unmeasured` naming it (the probe first), never a partial list. */
+const askRowOf = (a: OpenAskFacts): NamePoolInboxRow => ({
+  kind: 'name-pool', key: `name-pool:${a.askId}`, band: INBOX_KIND_MAP['name-pool'].band, at: a.askedAt, due: NONE,
+  door: INBOX_KIND_MAP['name-pool'].door, askId: a.askId,
+});
+
+/** A probe round is served alone, with the count behind it; else the messages and the open asks in order (the asks in the
+ *  background band, after every message), cut at the page. A source unmeasured answers `unmeasured` naming it (the probe
+ *  first, the asks last), never a partial list. */
 export function composeInbox(s: InboxSources): InboxComposed {
   if (s.probe.kind === 'unmeasured') return { kind: 'unmeasured', source: 'probe', why: s.probe.why };
   if (s.messages.kind === 'unmeasured') return { kind: 'unmeasured', source: 'messages', why: s.messages.why };
-  const messages = s.messages.value.map(messageRowOf).sort(inboxOrder);
+  if (s.asks.kind === 'unmeasured') return { kind: 'unmeasured', source: 'asks', why: s.asks.why };
+  const rows = [...s.messages.value.map(messageRowOf), ...s.asks.value.map(askRowOf)].sort(inboxOrder);
   if (s.probe.value !== 'none') {
-    const behind: InboxBehind = messages.length > 0 ? { kind: 'probe-first', count: messages.length } : NONE;
+    const behind: InboxBehind = rows.length > 0 ? { kind: 'probe-first', count: rows.length } : NONE;
     return { kind: 'served', rows: [probeRowOf(s.probe.value)], behind };
   }
-  const past = messages.length - INBOX_PAGE_ROWS;
-  return { kind: 'served', rows: messages.slice(0, INBOX_PAGE_ROWS), behind: past > 0 ? { kind: 'page', count: past } : NONE };
+  const past = rows.length - INBOX_PAGE_ROWS;
+  return { kind: 'served', rows: rows.slice(0, INBOX_PAGE_ROWS), behind: past > 0 ? { kind: 'page', count: past } : NONE };
 }
 
 /** The live generation's effective state as the handler read it (the gate runner's own reading): a state, no live generation, or

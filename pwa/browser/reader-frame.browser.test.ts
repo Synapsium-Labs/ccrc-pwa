@@ -1795,6 +1795,13 @@ describe('W8a reader frame in Chrome', () => {
       expect(await activeOf(s.page), 'back still holds the focus at ready').toMatchObject({ onFrame: false, cls: 'docs-back' });
       await sleep(800);
       expect(await activeOf(s.page), 'and a moment later').toMatchObject({ onFrame: false, cls: 'docs-back' });
+      // The row settles only at ready: its Reader mode action is drawn then, and since SC5.2 (Page details' icon takes its room)
+      // that folds the middle crumbs at this width with seven directories, after the look above. Unfold them now, as above, and
+      // come back to back by keyboard, so the stop below is read on the settled row.
+      if (await more.count() > 0) {
+        await more.click({ timeout: 30_000 });
+        await tabTo(s.page, '.docs-full .docs-back', 'Shift+Tab');
+      }
       await s.page.keyboard.press('Tab');
       const first = await s.page.evaluate(() => {
         const a = document.activeElement as HTMLElement;

@@ -228,10 +228,8 @@ describe('the dot-prefixed registry inventory is a census, not a memory', () => 
    *  — and each SELF-CHECKED below, so this cannot quietly become the memory
    *  it exists to replace: an entry must be absent from the literal scan (or
    *  it is stale) and present in ccd's source (or it names nothing). */
-  const UNSCANNABLE: Record<string, string> = {
-    prstate: "built inside `_pr_py`'s embedded PYTHON, not by bash — "
-      + "os.path.join(reg, '.prstate-' + id_ + '.lock')",
-  };
+  // `.prstate` left this list with #4407: `_ws_reap_lock_run` now names `$REG/.prstate-$id.lock` in bash.
+  const UNSCANNABLE: Record<string, string> = {};
 
   /** Named through a constant, `"$REG/$<CONSTANT>"`, so the literal scan cannot
    *  see it: each maps to its constant, and each is SELF-CHECKED below — absent

@@ -73,8 +73,15 @@ export const CCD_ALIASES_LIB = path.resolve(__dirname, '../../ccd/lib/model-alia
 /** Its committed pin placeholder, rendered at install time like `CCD_LIB_PIN_PLACEHOLDER`. */
 export const CCD_ALIASES_LIB_PIN_PLACEHOLDER = '__CCD_LIB_ALIASES_SHA256=stamp-at-install';
 
+/** The eighth library `CCD` loads at its foot (the private Node): the pin, the verified fetch and the resolver, beside the
+ *  others in `ccd/lib/`, pinned the same way. */
+export const CCD_PRIVATENODE_LIB = path.resolve(__dirname, '../../ccd/lib/private-node.sh');
+
+/** Its committed pin placeholder, rendered at install time like `CCD_LIB_PIN_PLACEHOLDER`. */
+export const CCD_PRIVATENODE_LIB_PIN_PLACEHOLDER = '__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install';
+
 /** Every library `CCD` loads, in load order: the file and the name it is installed under in `lib/` beside the body. */
-export const CCD_LIBS: readonly string[] = [CCD_LIB, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB];
+export const CCD_LIBS: readonly string[] = [CCD_LIB, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB, CCD_PRIVATENODE_LIB];
 
 /** The docs redactor's two files (D-7077, OA-C11 (a)): installed beside the body in `shared/`, read by the installer from the
  *  tree's `shared/`, and pinned by digest in the body like the library. */
@@ -84,8 +91,8 @@ export const CCD_DOOR_PROG = path.resolve(__dirname, '../../ccd/door-process.mjs
 export const CCD_REDACT_CLI = path.resolve(__dirname, '../../shared/redact-cli.mjs');
 
 /** What `ccd/ccd-entry-install.py` publishes for a ccd source beside library bytes `lib`, the redactor's two files
- *  (`shared`, the repository's by default) and the train-proof, delegation-lease and pool-set, long-lived, door and model-aliases libraries' bytes (`train`, `lease`, `poolset`, `longlived`, `door`, `aliases`, the
- *  repository's by default): the ten pin placeholders rendered to their files' SHA-256 FIRST, then the line-2 placeholder swapped, in place, for the
+ *  (`shared`, the repository's by default) and the train-proof, delegation-lease and pool-set, long-lived, door, model-aliases and private-node libraries' bytes (`train`, `lease`, `poolset`, `longlived`, `door`, `aliases`, `privatenode`, the
+ *  repository's by default): the eleven pin placeholders rendered to their files' SHA-256 FIRST, then the line-2 placeholder swapped, in place, for the
  *  marker `markGenerated` writes, so the stamp covers the pins. A mirror for fixtures; `ccd-entry-install.test.ts` holds it
  *  equal to the installer's real output. */
 export function installedCcdBody(
@@ -98,6 +105,7 @@ export function installedCcdBody(
   door: string | Buffer = fs.readFileSync(CCD_DOOR_LIB),
   prog: string | Buffer = fs.readFileSync(CCD_DOOR_PROG),
   aliases: string | Buffer = fs.readFileSync(CCD_ALIASES_LIB),
+  privatenode: string | Buffer = fs.readFileSync(CCD_PRIVATENODE_LIB),
 ): string {
   const digest = createHash('sha256').update(lib).digest('hex');
   const sha = (b: string | Buffer): string => createHash('sha256').update(b).digest('hex');
@@ -110,7 +118,8 @@ export function installedCcdBody(
     .replace(/^__CCD_LIB_POOLSET_SHA256=stamp-at-install$/m, `__CCD_LIB_POOLSET_SHA256=${sha(poolset)}`)
     .replace(/^__CCD_LIB_LONGLIVED_SHA256=stamp-at-install$/m, `__CCD_LIB_LONGLIVED_SHA256=${sha(longlived)}`)
     .replace(/^__CCD_LIB_DOOR_SHA256=stamp-at-install$/m, `__CCD_LIB_DOOR_SHA256=${sha(door)}`)
-    .replace(/^__CCD_LIB_ALIASES_SHA256=stamp-at-install$/m, `__CCD_LIB_ALIASES_SHA256=${sha(aliases)}`).split('\n');
+    .replace(/^__CCD_LIB_ALIASES_SHA256=stamp-at-install$/m, `__CCD_LIB_ALIASES_SHA256=${sha(aliases)}`)
+    .replace(/^__CCD_LIB_PRIVATENODE_SHA256=stamp-at-install$/m, `__CCD_LIB_PRIVATENODE_SHA256=${sha(privatenode)}`).split('\n');
   if ((lines[1] ?? '').startsWith('# ccrc:stamp-at-install')) lines.splice(1, 1);
   return markGenerated(lines.join('\n'));
 }
@@ -993,3 +1002,34 @@ export function makeCcdHarness(prefix: string): CcdHarness {
  *  group exists still exits 125, and every 125 and 127 now says why on stderr, so
  *  the next failure names its cause instead of an empty line. */
 export const BOUNDED = `perl -e 'use POSIX qw(setpgid); use Errno qw(EACCES ESRCH); $t = shift; $p = fork; die "fork: $!" unless defined $p; if (!$p) { if (!defined(setpgid(0, 0))) { $m = "$!"; if (getpgrp(0) != $$) { print STDERR "bounded: the child could not make its own process group: $m\\n"; exit 125 } } exec @ARGV; print STDERR "bounded: could not exec $ARGV[0]: $!\\n"; exit 127 } $g = setpgid($p, $p); $e = 0 + $!; $m = "$!"; if (!defined($g) && $e != EACCES && $e != ESRCH) { for ($i = 0; $i < 2000; $i++) { $q = getpgrp($p); last if $q == $p || $q < 0; select(undef, undef, undef, 0.001) } if ($q != $p && $q >= 0) { print STDERR "bounded: the child is not in its own process group ($q, not $p) and setpgid failed: $m\\n"; kill "KILL", $p; waitpid($p, 0); exit 125 } } $SIG{ALRM} = sub { kill "KILL", -$p; waitpid($p, 0); exit 142 }; alarm $t; waitpid($p, 0); exit($? & 127 ? 128 + ($? & 127) : $? >> 8)'`;
+
+/** The last epoch second `touch -t`'s four-digit year can spell: 9999-12-31 23:59:59 UTC. */
+export const TOUCH_AT_MAX_EPOCH_S = 253402300799;
+
+/** The shell text that sets `pathExpr`'s mtime (and atime) to the whole second `epochS` (D-9359). BSD touch
+ *  refuses GNU's epoch and free-form date flag (`-d @<epoch>`), so a test spelled that way sets nothing on a Mac.
+ *  `touch -t CCYYMMDDhhmm.SS` is POSIX and both touches read it; the stamp is spelled in UTC, and `TZ=UTC0` makes the
+ *  shell read it as UTC, so no local zone or DST hour can shift it. `pathExpr` is shell text, dropped in as written
+ *  (quote it yourself), so the result fits inside a larger snippet.
+ *
+ *  `epochS` is a number, spelled into the text here, or `{ sh }`: shell text that yields the epoch when the snippet
+ *  runs (a `$(cat …)` or a `$(( … ))`, placed inside double quotes), spelled into the stamp at run time by perl's
+ *  POSIX `strftime`, which refuses anything but a whole second in range, so the touch then fails. `{ only: 'atime' }`
+ *  sets the access time alone (`touch -a`). An epoch past `TOUCH_AT_MAX_EPOCH_S` has no four-digit year and is refused.
+ *
+ *  The one shell-text helper that sets an mtime (node-side fixtures use `utimesSync`, and a local-time `touch -t` is
+ *  portable as it is). `macos-platform.test.ts`'s guard refuses the GNU flag in the `.ts` files under `server/test`. */
+export function touchAtSh(epochS: number | { sh: string }, pathExpr: string, opts: { only?: 'atime' } = {}): string {
+  const flags = opts.only === 'atime' ? '-a -t' : '-t';
+  if (typeof epochS === 'object') {
+    const spell = `$s = shift; die "touchAtSh: a whole, non-negative epoch second up to ${TOUCH_AT_MAX_EPOCH_S}, not $s\\n" unless $s =~ /^[0-9]+$/ && $s <= ${TOUCH_AT_MAX_EPOCH_S}; print strftime("%Y%m%d%H%M.%S", gmtime($s))`;
+    return `TZ=UTC0 touch ${flags} "$(perl -MPOSIX -e '${spell}' -- "${epochS.sh}")" ${pathExpr}`;
+  }
+  if (!Number.isSafeInteger(epochS) || epochS < 0 || epochS > TOUCH_AT_MAX_EPOCH_S) {
+    throw new Error(`touchAtSh: a whole, non-negative epoch second up to ${TOUCH_AT_MAX_EPOCH_S}, not ${epochS}`);
+  }
+  const d = new Date(epochS * 1000);
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  const stamp = `${p(d.getUTCFullYear(), 4)}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}.${p(d.getUTCSeconds())}`;
+  return `TZ=UTC0 touch ${flags} ${stamp} ${pathExpr}`;
+}

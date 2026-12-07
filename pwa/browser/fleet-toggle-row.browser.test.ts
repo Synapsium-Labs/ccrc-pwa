@@ -11,6 +11,9 @@
 //   (b) at 1280 (the 340 px list column) in project mode at 150% and 200% text, the chooser wraps BELOW the radiogroup
 //       instead of running under it, the radiogroup spans the row, no option is cut, and nothing scrolls sideways.
 //
+// Desktop polish wave 227 (spec 2026-12-01 §3.1, R2-A): the chooser is the design system's popover trigger, not a select,
+// and its line under the head row is the bucket counts' line, which it opens; what this file holds of it is unchanged.
+//
 // A new file, because the desk file (instrument-desk.browser.test.ts) was another task's claim when this was written.
 // One theme (phosphor) is enough: the geometry is the same in both, the colours differ.
 //
@@ -102,7 +105,8 @@ async function measure(width: number, touch: boolean, mode: Mode, zoom = 100) {
       };
       const group = document.querySelector<HTMLElement>('.shell-nav [role="radiogroup"]')!;
       const row = group.parentElement!;
-      const choosers = [...document.querySelectorAll<HTMLElement>('select[aria-label="Class"]')];
+      // The chooser is the design system's popover trigger since desktop polish wave 227 (a select before it).
+      const choosers = [...document.querySelectorAll<HTMLElement>('.shell-nav .class-chooser')];
       const nav = document.querySelector<HTMLElement>('.shell-nav')!;
       const gb = box(group);
       const cb = choosers[0] === undefined ? null : box(choosers[0]);
@@ -117,7 +121,8 @@ async function measure(width: number, touch: boolean, mode: Mode, zoom = 100) {
       let line: Element | null = choosers[0] ?? null;
       while (line !== null && line.parentElement !== row.parentElement) line = line.parentElement;
       let next = line?.nextElementSibling ?? null;
-      while (next !== null && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+      // Skip what is not drawn: an empty box, and the bucket counts' screen-reader note (`.sr-only`, one pixel).
+      while (next !== null && (next.getBoundingClientRect().height === 0 || next.matches('.sr-only'))) next = next.nextElementSibling;
       const sp = (name: string): number => {
         const probe = document.createElement('div');
         probe.style.cssText = `position:absolute;visibility:hidden;height:var(${name})`;
@@ -127,7 +132,7 @@ async function measure(width: number, touch: boolean, mode: Mode, zoom = 100) {
         return h;
       };
       return {
-        row: box(row), door: db, sp2: sp('--sp-2'),
+        row: box(row), door: db, sp1: sp('--sp-1'), sp2: sp('--sp-2'),
         chooserLine: line === null ? null : box(line), afterChooserLine: next === null ? null : box(next),
         rowHeight: box(row).height, rowWidth: box(row).width, group: gb, chooser: cb, choosers: choosers.length,
         inRow: choosers[0] !== undefined && row.contains(choosers[0]),
@@ -159,7 +164,7 @@ async function measure(width: number, touch: boolean, mode: Mode, zoom = 100) {
 async function settleRow(page: Page): Promise<void> {
   const settled = await page.evaluate(async () => {
     await document.fonts.ready;
-    const key = (): string => ['.shell-nav [role="radiogroup"]', 'select[aria-label="Class"]'].map((sel) => {
+    const key = (): string => ['.shell-nav [role="radiogroup"]', '.shell-nav .class-chooser'].map((sel) => {
       const el = document.querySelector(sel);
       const r = el?.getBoundingClientRect();
       const row = el?.parentElement?.getBoundingClientRect();
@@ -236,8 +241,10 @@ describe("Instrument's desk toggle row, in a real Chrome", () => {
         expect(Math.abs(project.chooserLine!.left - project.row.left), "the chooser's line starts on the head row's inset").toBeLessThanOrEqual(0.5);
         expect(Math.abs(project.chooser!.left - project.row.left), 'the chooser starts on the inset').toBeLessThanOrEqual(0.5);
         expect(project.chooser!.top - project.row.bottom, 'the gap above the chooser is --sp-2').toBeCloseTo(project.sp2, 0);
+        // Since desktop polish wave 227 the chooser opens the bucket counts' line, so the gap under it is that line's, the
+        // table's --sp-1 to the first card, as on main (the chooser's own line padded itself to --sp-2; it is gone).
         expect(project.afterChooserLine, 'something is drawn under the chooser').not.toBeNull();
-        expect(project.afterChooserLine!.top - project.chooser!.bottom, 'the gap under the chooser is --sp-2').toBeCloseTo(project.sp2, 0);
+        expect(project.afterChooserLine!.top - project.chooserLine!.bottom, "the gap under the chooser's line is the bucket counts' --sp-1").toBeCloseTo(project.sp1, 0);
         expect([...status.errors, ...project.errors], 'page errors').toEqual([]);
       }, 120_000);
     }

@@ -1330,3 +1330,89 @@ describe('calls made for you (D-8126)', () => {
     expect(screen.queryByText(/Calls made for you/)).toBeNull();
   });
 });
+
+// The ask list (collaboration spec 2026-12-01 §4.3; plan 2026-12-04-overlord-collab-ask-list.md Task 8): each row shows the class
+// it reached the operator with, and the list the counts by class.
+describe('the class on each row and the counts (the ask list)', () => {
+  const NEVER = { state: 'never' as const };
+  const askRow = (o: Partial<AskMarkRow> = {}): AskMarkRow => ({
+    id: 41, childId: 'project-a-ask', program: null, question: 'Which base should the branch use?', how: 'lapsed', reason: null,
+    at: NOW - 30 * MIN, live: true, answerMarks: { couldAnswer: NEVER, unsure: NEVER }, ...o,
+  });
+  const rowOf = (title: RegExp): HTMLElement => screen.getByRole('button', { name: title }).closest('li')!;
+
+  it('an item row shows its class and the list\'s text; unclassed reads unclassed; an item from before the class shows none', () => {
+    open({ view: waitingView({ items: [
+      itemView({ id: 1, title: 'Pick the scope', operatorClass: 'O3' }),
+      itemView({ id: 2, title: 'Raised in shadow', operatorClass: 'unclassed' }),
+      itemView({ id: 3, title: 'An older item' }),
+    ] }) });
+    expect(rowOf(/Pick the scope/).querySelector('.wl-class')?.textContent).toBe("O3 · the programme's goals, scope or definition of done");
+    expect(rowOf(/Raised in shadow/).querySelector('.wl-class')?.textContent).toBe('unclassed');
+    expect(rowOf(/An older item/).querySelector('.wl-class')).toBeNull();
+  });
+
+  it('an O8 row shows its proof beside the label', () => {
+    open({ view: waitingView({ items: [itemView({ id: 1, title: 'Pick the date', operatorClass: 'O8', classProof: 'goals line 3' })] }) });
+    const label = rowOf(/Pick the date/).querySelector('.wl-class')!;
+    expect(label.textContent).toBe('O8 · a choice the operator reserved: goals line 3');
+    expect(label.querySelector('.wl-class-proof')?.textContent).toBe(': goals line 3');
+  });
+
+  // Fix round 1 (review 4907 A8): in an open row the proof sits on the label's own line. The label is a block whose label text
+  // and proof span flow inline, never a grid that puts the proof on a line of its own starting with a colon.
+  it('an open row\'s label keeps its proof inline: one block, the label text then the proof span', () => {
+    open({ view: waitingView({ items: [itemView({ id: 1, title: 'Pick the date', operatorClass: 'O8', classProof: 'goals line 3' })] }) });
+    const label = rowOf(/Pick the date/).querySelector('.wl-class')!;
+    expect([...label.childNodes].map((n) => (n.nodeType === 3 ? 'text' : (n as Element).className)))
+      .toEqual(['text', 'wl-class-proof']);
+    const css = readFileSync(path.join(__dirname, '../src/ledgers/ledgers.css'), 'utf8');
+    const rule = /\.wl-item \.wl-class \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/display: block;/);
+    expect(rule).not.toMatch(/display: (?:grid|flex)/);
+  });
+
+  // Fix round 1 (review 4907 F1, D-9314): an ask released O7 or O8 shows its proof under the label, as an item does.
+  it('an O8 ask shows its reservation on the question row, and an O7 ask its proof on a cleared row', () => {
+    const asking = fleetSession({ id: 'project-a-ask', bucket: 'attention', title: 'A question', bucketSince: NOW - 6 * MIN });
+    open({ view: waitingView({
+      asks: [askRow({ askClass: 'O8', askClassProof: 'goals line 3' })],
+      asksCleared: [askRow({ id: 42, live: false, how: 'declined', question: 'Keep the old flag?', askClass: 'O7', askClassProof: 'the flag is read by a box I cannot see' })],
+    }), sessions: [asking] });
+    const label = rowOf(/A question/).querySelector('.wl-class')!;
+    expect(label.textContent).toBe('O8 · a choice the operator reserved: goals line 3');
+    const trail = screen.getByRole('region', { name: 'Recently cleared' });
+    expect(within(trail).getByText(/Keep the old flag\?/).closest('li')!.querySelector('.wl-class-proof')?.textContent)
+      .toBe(': the flag is read by a box I cannot see');
+  });
+
+  it('a question row shows its live ask\'s class, and a cleared ask its class or unchecked', () => {
+    const asking = fleetSession({ id: 'project-a-ask', bucket: 'attention', title: 'A question', bucketSince: NOW - 6 * MIN });
+    open({ view: waitingView({
+      asks: [askRow({ askClass: 'O5' })],
+      asksCleared: [askRow({ id: 42, live: false, question: 'Keep the old flag?', askClass: 'unchecked' }),
+        askRow({ id: 43, live: false, how: 'declined', question: 'An older decline' })],
+    }), sessions: [asking] });
+    expect(rowOf(/A question/).querySelector('.wl-class')?.textContent).toBe('O5 · a fact only the operator holds');
+    const trail = screen.getByRole('region', { name: 'Recently cleared' });
+    expect(within(trail).getByText(/Keep the old flag\?/).closest('li')!.querySelector('.wl-class')?.textContent).toBe('unchecked');
+    expect(within(trail).getByText(/An older decline/).closest('li')!.querySelector('.wl-class')).toBeNull();
+  });
+
+  it('the counts line reads what reached you and what the Overlord could answer, by class', () => {
+    open({ view: waitingView({
+      items: [itemView({ id: 1, operatorClass: 'O3' })],
+      classMix: {
+        unchecked: { shown: 3, couldAnswer: 2, unmeasured: 0 }, O3: { shown: 1, couldAnswer: 1, unmeasured: 0 },
+        O1: { shown: 2, couldAnswer: 0, unmeasured: 0 },
+      },
+    }) });
+    expect(document.querySelector('[data-classmix]')?.textContent)
+      .toBe('Reached you: O1 2, O3 1, unchecked 3 · the Overlord could answer: O3 1, unchecked 2');
+  });
+
+  it('no counts line when the server sent no counts: absence is never zero', () => {
+    open({ view: waitingView({ items: [itemView({ id: 1, operatorClass: 'O3' })] }) });
+    expect(document.querySelector('[data-classmix]')).toBeNull();
+  });
+});
