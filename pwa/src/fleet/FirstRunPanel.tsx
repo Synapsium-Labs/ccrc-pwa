@@ -3,12 +3,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@overlord/ui';
-import type { FirstRunStep, FirstRunWire } from '../../../shared/firstRun';
+import { readFirstRunWire, type FirstRunStep, type FirstRunWire } from '../../../shared/firstRun';
 import { api } from '../lib/api';
 import { navigate } from '../lib/router';
 import { useFleetChrome } from './FleetChrome';
 import { useFleetFlows } from './FleetFlows';
 import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from './firstRunWords';
+import { PROJECT_ADD_TEXT } from './projectAddWords';
 import type { FirstRunStepId } from './firstRunWords';
 import './firstRun.css';
 
@@ -20,16 +21,25 @@ export type FirstRunRead =
 
 /** Reads `api.setup()` on mount and again whenever the known-project count changes (step 2 turns done after an add) or,
  *  when the caller passes it, the fleet's session count changes (step 3 turns done once a session has run, and the panel
- *  must not come back from an old answer). `/setup` passes none. */
+ *  must not come back from an old answer). `/setup` passes none. An answer that is not the wire (`readFirstRunWire`) is
+ *  `failed`, never steps with no states. A re-read that fails, or answers no wire, keeps a ready answer already drawn, so
+ *  a block on the screen is never swapped for another under a click (fix round 2); an absent re-read is a server that no
+ *  longer serves the read, and is taken as said. */
 export function useFirstRun(sessionCount?: number): FirstRunRead {
   const { projects } = useFleetChrome();
   const count = projects.knownProjects.length;
   const [read, setRead] = useState<FirstRunRead>({ kind: 'loading' });
   useEffect(() => {
     let live = true;
+    const failed = (): void => { if (live) setRead((was) => (was.kind === 'ready' ? was : { kind: 'failed' })); };
     api.setup().then(
-      (a) => { if (live) setRead('absent' in a ? { kind: 'absent' } : { kind: 'ready', wire: a }); },
-      () => { if (live) setRead({ kind: 'failed' }); },
+      (a) => {
+        if (!live) return;
+        if ('absent' in a) { setRead({ kind: 'absent' }); return; }
+        const wire = readFirstRunWire(a);
+        if (wire === null) failed(); else setRead({ kind: 'ready', wire });
+      },
+      failed,
     );
     return () => { live = false; };
   }, [count, sessionCount]);
@@ -70,8 +80,9 @@ export function FirstRunPanel({ wire }: { wire: FirstRunWire }): ReactNode {
             )}
           </>
         ))}
+        {/* The Add project door keeps its one name here, as on the plain block and the runs line (fix round 2). */}
         {item('project', FIRST_RUN_TEXT.projectTitle,
-          <Button variant="ghost" onClick={flows.openAddProject}>{FIRST_RUN_TEXT.addProject}</Button>)}
+          <Button variant="ghost" onClick={flows.openAddProject}>{PROJECT_ADD_TEXT.open}</Button>)}
         {item('session', FIRST_RUN_TEXT.sessionTitle,
           <Button variant="primary" onClick={startSession}>{FIRST_RUN_TEXT.startSession}</Button>)}
       </ol>

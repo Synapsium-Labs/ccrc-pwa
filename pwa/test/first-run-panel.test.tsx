@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { FleetStore } from '../src/stores/fleet';
 import { createFleetStore } from '../src/stores/fleet';
-import type { FirstRunWire } from '../../shared/firstRun';
+import { readFirstRunWire, type FirstRunWire } from '../../shared/firstRun';
 import { api } from '../src/lib/api';
 import { FleetChromeProvider } from '../src/fleet/FleetChrome';
 import { FleetFlows } from '../src/fleet/FleetFlows';
-import { FirstRunPanel, SetupRoute } from '../src/fleet/FirstRunPanel';
+import { FirstRunPanel, SetupRoute, useFirstRun } from '../src/fleet/FirstRunPanel';
 import { currentFirstRunStep, FIRST_RUN_STATE_LABEL, FIRST_RUN_TEXT } from '../src/fleet/firstRunWords';
 import { PROJECT_ADD_TEXT } from '../src/fleet/projectAddWords';
 import { navigate } from '../src/lib/router';
@@ -82,10 +82,11 @@ describe('FirstRunPanel', () => {
     expect(window.location.pathname).toBe('/accounts');
   });
 
-  it('Add a project opens the Add project sheet', async () => {
+  it('step 2 opens the Add project sheet through the door\'s one name, New project', async () => {
     mount(<FirstRunPanel wire={wire()} />);
     expect(screen.queryByLabelText(PROJECT_ADD_TEXT.name)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_TEXT.addProject }));
+    const row = screen.getByText(FIRST_RUN_TEXT.projectTitle, { selector: 'h3' }).closest('li') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: PROJECT_ADD_TEXT.open }));
     await waitFor(() => expect(screen.getByLabelText(PROJECT_ADD_TEXT.name)).toBeInTheDocument());
   });
 
@@ -147,5 +148,66 @@ describe('SetupRoute', () => {
     vi.spyOn(api, 'setup').mockRejectedValue(new Error('boom'));
     mount(<SetupRoute />);
     expect(await screen.findByText(FIRST_RUN_TEXT.unavailable)).toBeInTheDocument();
+  });
+  it('says so on an answer that is not the wire, never drawing steps with no states (fix round 2)', async () => {
+    vi.spyOn(api, 'setup').mockResolvedValue({} as never);
+    mount(<SetupRoute />);
+    expect(await screen.findByText(FIRST_RUN_TEXT.unavailable)).toBeInTheDocument();
+    expect(screen.queryByText(FIRST_RUN_TEXT.heading)).toBeNull();
+  });
+});
+
+describe('useFirstRun keeps a drawn answer through a re-read that fails (fix round 2)', () => {
+  const hook = (setup: () => Promise<unknown>) => {
+    vi.spyOn(api, 'setup').mockImplementation(setup as never);
+    const store = makeStore();
+    const wrapper = ({ children }: { children: React.ReactNode }) => <FleetChromeProvider store={store}>{children}</FleetChromeProvider>;
+    return renderHook(({ n }: { n: number }) => useFirstRun(n), { initialProps: { n: 0 }, wrapper });
+  };
+  it('a rejected re-read keeps the ready answer, so the panel is not swapped for the plain block under a click', async () => {
+    let next: () => Promise<unknown> = async () => wire();
+    const { result, rerender } = hook(() => next());
+    await waitFor(() => expect(result.current.kind).toBe('ready'));
+    next = async () => { throw new Error('boom'); };
+    rerender({ n: 1 });
+    await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current).toEqual({ kind: 'ready', wire: wire() });
+  });
+  it('a malformed re-read keeps it too', async () => {
+    let next: () => Promise<unknown> = async () => wire();
+    const { result, rerender } = hook(() => next());
+    await waitFor(() => expect(result.current.kind).toBe('ready'));
+    next = async () => ({});
+    rerender({ n: 1 });
+    await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current).toEqual({ kind: 'ready', wire: wire() });
+  });
+  it('a first answer that fails is failed, and one that is not the wire is failed too', async () => {
+    const a = hook(async () => { throw new Error('boom'); });
+    await waitFor(() => expect(a.result.current.kind).toBe('failed'));
+    a.unmount();
+    const b = hook(async () => ({}));
+    await waitFor(() => expect(b.result.current.kind).toBe('failed'));
+  });
+});
+
+describe('readFirstRunWire, the console\'s one reader of the answer (fix round 2)', () => {
+  it('passes a whole wire, and one carrying a field a newer server added', () => {
+    expect(readFirstRunWire(wire())).toEqual(wire());
+    expect(readFirstRunWire({ ...wire(), later: 1 })).toEqual(wire());
+  });
+  it.each([
+    ['an empty object', {}],
+    ['null', null],
+    ['an array', [wire()]],
+    ['everRan not a boolean', { ...wire(), everRan: 'no' }],
+    ['a step word outside the three', { ...wire(), project: 'maybe' }],
+    ['a step missing', { ...wire(), session: undefined }],
+    ['another command', { ...wire(), claudeCommand: 'something else' }],
+    ['signInArmed missing', { ...wire(), signInArmed: undefined }],
+  ])('refuses %s', (_name, body) => {
+    expect(readFirstRunWire(body)).toBeNull();
   });
 });

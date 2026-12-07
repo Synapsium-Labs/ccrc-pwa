@@ -26,3 +26,20 @@ export interface FirstRunWire {
   /** Whether the console's sign-in is armed on this server. */
   signInArmed: boolean;
 }
+
+const isStep = (v: unknown): v is FirstRunStep => typeof v === 'string' && Object.hasOwn(FIRST_RUN_STEP_MAP, v);
+
+/** The console's one reader of the answer: the wire, or `null` for a body that is not one (a missing field, a step word
+ *  outside the three, another command). A field a newer server adds is left out, so the reader stays additive-only. The
+ *  caller reads `null` as an answer it cannot use, never as a box where nothing has run. */
+export function readFirstRunWire(body: unknown): FirstRunWire | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b['everRan'] !== 'boolean' || typeof b['signInArmed'] !== 'boolean') return null;
+  if (!isStep(b['claude']) || !isStep(b['project']) || !isStep(b['session'])) return null;
+  if (b['claudeCommand'] !== FIRST_RUN_CLAUDE_COMMAND) return null;
+  return {
+    everRan: b['everRan'], claude: b['claude'], project: b['project'], session: b['session'],
+    claudeCommand: FIRST_RUN_CLAUDE_COMMAND, signInArmed: b['signInArmed'],
+  };
+}

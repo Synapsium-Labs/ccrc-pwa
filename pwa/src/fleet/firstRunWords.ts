@@ -10,7 +10,7 @@ export const FIRST_RUN_TEXT = {
   sessionTitle: 'Start your first session',
   darkLine: 'Run in a terminal on this box:',
   armedLink: 'Sign in on the Accounts page',
-  addProject: 'Add a project',
+  // Step 2's button is the Add project door, named by `PROJECT_ADD_TEXT.open` wherever it is drawn (fix round 2).
   startSession: 'Start your first session',
   unavailable: 'This server does not answer the first-run steps.',
   loading: 'Loading…',
