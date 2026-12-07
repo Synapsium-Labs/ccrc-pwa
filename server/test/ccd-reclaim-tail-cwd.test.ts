@@ -534,9 +534,11 @@ describe('the asks, read from the source (path-identity spec §4.6)', () => {
     const code = tailCode().map((l) => l.trim());
     const q = code.indexOf(`qwd=$(_ws_tomb_str "$tomb" workdir 2>/dev/null) || qwd=''`);
     expect(q, 'the early read').toBeGreaterThan(-1);
-    expect(code[q + 1]!.startsWith('_ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/$id" ${qwd:+"$qwd"} || :'), code[q + 1]).toBe(true);
+    // Then the row's own root is named (temp-root cleanup PR 6), and the wait is given it.
+    expect(code[q + 1], 'the root\'s name').toBe(`tn=$(_ws_tmproot_of "$id") || tn=''`);
+    expect(code[q + 2]!.startsWith('_ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/${tn:-$id}" ${qwd:+"$qwd"} || :'), code[q + 2]).toBe(true);
     const full = code.findIndex((l) => l.startsWith('if ! tid=$(_ws_tomb_str "$tomb" id)'));
-    expect(full, 'the full read follows the wait').toBeGreaterThan(q + 1);
+    expect(full, 'the full read follows the wait').toBeGreaterThan(q + 2);
     expect(code.filter((l) => l.includes('_ws_reclaim_tmproot_quiet ')), 'one wait').toHaveLength(1);
     expect(code.filter((l) => l.includes('_WS_QUIET_TREE')), 'the tail reads nothing the wait answered').toEqual([]);
   });
