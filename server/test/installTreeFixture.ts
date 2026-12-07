@@ -135,6 +135,10 @@ export const TREE_FILES = [
   // with `claude-b` in it, so "generated FROM the installed roster" stays
   // provable rather than merely plausible.
   'deploy/accounts.default.json',
+  // defaults-1 (effortless install wave 6): `_inst_env` renders a fresh ccrc.env's commented defaults from the example,
+  // through the library ccd/ccrc sources from its own tree; without both it writes the live lines alone and says so.
+  'deploy/ccrc.env.example',
+  'ccd/lib/ccrc-install-defaults.sh',
   // `gen-accounts.mjs` imports the first three; `gen-wrappers.mjs` imports
   // `wrapper.mjs` and two of the same three. `generate.mjs` also imports
   // `shared/models.mjs` (routing slice 1, `SUBAGENT_CLASSES`) — so the set

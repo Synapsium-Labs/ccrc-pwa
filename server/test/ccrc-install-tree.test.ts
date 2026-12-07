@@ -734,8 +734,9 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     expect(text.split('\n')[0]).toMatch(HEADER);
     expect(text).toMatch(/^CCRC_TEST_HEAVY_SLOTS=\d+$/m);
     expect(r.stdout).toMatch(/^install: sizing: /m);
-    // It never touches the operator's file: ccrc.env holds none of the sized keys.
-    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
+    // It never touches the operator's file: ccrc.env sets none of the sized keys (defaults-1: its template names them,
+    // commented, which sets nothing).
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*CCRC_TEST_HEAVY_SLOTS=/m);
     expect(strays(home)).toEqual([]);
   });
 
@@ -832,7 +833,7 @@ describe('ccrc install: the sized layer (`_inst_sizing`)', () => {
     // Review 5152 F3: the remedy is the verb, because a re-run install no longer sees a first install.
     expect(r.stderr).toMatch(/^install: sizing: could not write .*sized\.env \(exit 1\) — this box keeps the limits it had; once the cause is fixed, run '(ccrc|overlord) sizing apply'$/m);
     expect(r.stdout + r.stderr).not.toMatch(/install: sizing:.*re-run/);
-    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS/);
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*CCRC_TEST_HEAVY_SLOTS=/m);
     // The op created its temp file before the rename failed, and removed it: nothing is left beside the target.
     expect(readdirSync(join(home, '.ccrc')).filter((n) => n.startsWith('sized.env.tmp.'))).toEqual([]);
   });

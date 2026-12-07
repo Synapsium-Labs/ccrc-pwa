@@ -180,8 +180,8 @@ describeLinux('ccrc sizing apply', () => {
     const calls = systemctlCalls(home).map((c) => c.argv);
     expect(calls.filter((a) => a === '--user daemon-reload')).toHaveLength(1);
     expect(calls.filter((a) => /\b(try-)?restart\b/.test(a))).toEqual([]);
-    // ccrc.env is the operator's: sizing never writes it.
-    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/CCRC_TEST_HEAVY_SLOTS|CCRC_SESSION_SLICE/);
+    // ccrc.env is the operator's: sizing never writes it (defaults-1: its template names both, commented, setting nothing).
+    expect(read(dotCcrc(home, 'ccrc.env'))).not.toMatch(/^\s*(CCRC_TEST_HEAVY_SLOTS|CCRC_SESSION_SLICE)/m);
   }, installBudgetMs(1) + scaled(30_000));
 
   it('a key pinned in ccrc.env keeps its value and its source', async () => {
