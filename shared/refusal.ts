@@ -492,6 +492,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | ArchiveRefusal
   // The coordinator's route door (D-6735, ARCH-20): `decideRoute` answers a `RunRouteRefuseCode`, sent through `refuseRoute`.
   | RunRouteRefuseCode
+  // Programme limits (spec 2026-12-07 §2.2): the operator's lift, retired while the mode reads `on`.
+  | 'review-lift-retired'
   // The question door family (W3 Q3f, D-7030): its one word of its own, `kind-mismatch`.
   | QuestionDoorRefusal
   // The dead-dispatch switch door (D-7319): its one word of its own, `state-unreadable`.
