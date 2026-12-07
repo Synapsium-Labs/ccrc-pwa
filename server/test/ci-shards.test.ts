@@ -126,7 +126,8 @@ describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-
   // 31.7, 38.8, 36.2, 45.2 (cut at the step's 45), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3 and 34.7 minutes, 432.4 in all, and
   // the longest step ran 1.254 times the mean; both are derived below from the twelve. Packed by those times, every
   // shard's mean share at that spread must stay inside the step's 45 minutes: at 12 it does not (the measured cut, by
-  // 0.44 percent), at 16 it does (about 33.9 minutes).
+  // 0.44 percent), and at the profile's cap it does: about 27.1 minutes at 20 (Overlord wave 349), as it did at wave
+  // 343's 16 (about 33.9).
   it('the measured macOS suite, packed by its own times, keeps every shard inside the Test step at the measured spread', () => {
     const STEP_MS = 45 * 60_000;
     const STEPS_MIN = [37.0, 31.7, 38.8, 36.2, 45.2, 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7];

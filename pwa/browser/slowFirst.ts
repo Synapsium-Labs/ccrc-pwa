@@ -15,8 +15,9 @@
 // shard reached 20 minutes); nothing here fixes the count: `shard` reads it from vitest's `--shard=i/n`. A file the
 // table does not name costs the table's median, so a new file is placed, never dropped; but a heavy file it does not
 // name is placed as a light one, and the deal moves every file when any file comes or goes, so a table that falls
-// behind the tree stacks its unnamed heavy files at random (wave 349: 48 of 165 files unnamed, three of them, 1,735 s,
-// on one shard).
+// behind the tree stacks its unnamed heavy files at random (wave 349: 48 of 165 files unnamed, three of them, 1,743 s,
+// on one shard). One file is the floor of its shard however many shards there are, because vitest runs a file's cases
+// serially in one worker: so a file that would fill a shard is split in two (the Docs drawer's, at 1,074 s, in wave 349).
 // `test/browser-leg.test.ts` pins that each name in both lists is a browser file, so a renamed one reds rather than
 // silently dropping out.
 import path from 'node:path';
@@ -36,16 +37,19 @@ export const SLOW_FIRST: readonly string[] = [
  *  146253705659 and 146253705720: 163 files, 11,674 s of file time; its fourth shard took 25.2 minutes of tests in a
  *  26-minute job) and run 47712128725 (jobs 146280025223, 146280025243, 146280025249 and 146280025342: the 163 files
  *  that finished, 12,125 s; its fourth shard was cancelled at the 30-minute limit with every finished file green, the
- *  Docs drawer still running). 164 files, 13,069 s; the one file neither run had, docs-mockup-worst-case, costs the
- *  median. The refresh of Overlord wave 349: the table named 117 of the tree's 165 files, and the Docs drawer (867 s),
+ *  Docs drawer still running). The one file neither run had, docs-mockup-worst-case, costs the median. The Docs drawer's
+ *  two halves (`docs-drawer` and `docs-drawer-ways-in`) are the sums of their own cases' times in the full run
+ *  47793731294 (job 146542152125), where the file, still whole, took 1,074 s: 531 s and 536 s. 165 files, 13,269 s.
+ *  The refresh of Overlord wave 349: the table named 117 of the tree's 165 files, and the Docs drawer (867 s),
  *  reader-appearance (552 s), landing-line (390 s) and chat-history (324 s) were among the 48 costed at the median.
  *  Before it: the refresh of landing-order wave 1e (D-9026), from queue run 45527962041 (2026-11-25: 118 files, 7,887 s),
  *  which named 36 files the table did not; and before that, desktop-polish Task C19's (D-8167), from queue run
  *  42805910829 (2026-11-10: 82 files, 5,788 s). Refresh it from a newer such log when the leg's shards drift apart. */
 export const FILE_MS: Readonly<Record<string, number>> = {
-  'docs-drawer.browser.test.ts': 866584,
   'ask-inline.browser.test.ts': 634123,
   'reader-appearance.browser.test.ts': 552235,
+  'docs-drawer-ways-in.browser.test.ts': 536209,
+  'docs-drawer.browser.test.ts': 530938,
   'landing-line.browser.test.ts': 389909,
   'wheel-chain.browser.test.ts': 374600,
   'chat-history.browser.test.ts': 323719,

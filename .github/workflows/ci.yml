@@ -1587,16 +1587,18 @@ jobs:
     # 47712128725 the fourth shard was cancelled at 30 minutes with every
     # finished file green, ejecting #4452. `FILE_MS` named 117 of the
     # suite's 165 files, so the Docs drawer (867 s), reader-appearance
-    # (552 s) and chat-history (324 s) were each dealt as a 37 s file and
-    # landed on one shard; a new file re-deals them all. The suite is now
-    # about 13,100 s of file time. Refreshed from those two runs and split
-    # in five, each shard holds about 2,620 s, which a simulation of the
-    # sequencer over three workers (within 10% of each shard of run
-    # 47703837972) runs in about 875 s: about 15 minutes, and 16 with its
-    # setup. That is the floor one file sets (the Docs drawer runs alone in
-    # one worker for 867 s), so a sixth shard would buy almost nothing. At
-    # 1.7 times that, a slow runner's shard takes about 26 minutes, under
-    # 30; four shards of the same table would take about 32.
+    # (552 s) and chat-history (324 s) were each dealt as a 30 s file (the
+    # old table's median) and landed on one shard; a new file re-deals them
+    # all. A file runs whole in one worker, so it is its shard's floor at
+    # any count: the Docs drawer, measured at 1,074 s in this change's own
+    # full run (47793731294), is two files now, of 531 s and 536 s. The
+    # suite is about 13,270 s of file time. Refreshed from those runs and
+    # split in five, each shard holds about 2,660 s, which a simulation of
+    # the sequencer over three workers (within 10% of each shard of run
+    # 47703837972) runs in about 890 s: about 15 minutes, and 16 with its
+    # setup. At 1.7 times that, a slow runner's shard takes about 26
+    # minutes, under 30; four shards of the same table would take about 32,
+    # and the drawer as one file would hold its shard to 31.
     timeout-minutes: 30
     strategy:
       fail-fast: false
