@@ -64,9 +64,10 @@ work, separate from the live-engine integration and its gate reviews. The build 
 | 21 | Flows W8: managed flows | — | planned | flows-reach |
 | 22 | W5a.0: measure Atlassian's `twg` CLI for the gateway's CLI arm (the operator's steer of 2026-12-04) | #4252 | done (merged 2026-12-06) | gateway |
 | 23 | W5a: the gateway's `twg` arm (K17, §5.1) | — | planned | gateway |
+| 24 | The package store: install creates the store under the ccrc home and stages every package a live layer names; a layer naming a package the store cannot hold is refused at the seed or at arming | — | planned (runs beside the Flows waves) | launch-kit |
 
 Waves 22 and 23 were added after the operator's steer of 2026-12-04 (Atlassian through its CLI). They run in
-the gateway epic, so the plan has 23 waves. Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
+the gateway epic, so the plan has 23 waves. Wave 24 was added on 2026-12-07 after the Kit launch incident, so the plan has 24 waves. Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
 The stacked PR it supersedes is closed once it lands. Waves 1 to 6 and 7 onward run side by side, because they touch
 different files.
 
@@ -208,6 +209,19 @@ different files.
   operator's hand-over moves a binding. Wave 16 opens, and run 4888 closes, once kit is handed to this session's
   current conversation. Dispatch also waits on items 958 and 959 (the Kit launch incident: a live kit names packages
   the fleet box does not hold, so launches are refused `package-absent`).
+- 2026-12-07, the Kit launch incident's cause and wave 24. Every Kit row was set back to Shadow at 05:14Z (items 958
+  and 959), and fresh launches start again: eight review runs across three programmes were measured running under fresh
+  child names. A name that was refused before the switch stays refused, because its pin records the refusal. The cause
+  is a gap in Kit itself: ccd's live compose reads every non-ccrc package from the package store under the ccrc home,
+  and nothing on main creates or fills that store. Install stages only the ccrc package. The seed also recorded five
+  packages into the reviewer layer from the lanes' installed plugins, one of them at version `unknown`, which no store
+  directory can hold. A fleet admin session reported this, another coordinator passed it on, and this coordinator
+  measured the store absent on the fleet box. Wave 24 makes install or update create the store and stage each package a
+  live layer names. A layer naming a package the store cannot hold is refused at the seed or at arming, never at every
+  spawn. The operator's ruling, relayed with the report (2026-12-07): every setting ccrc reads is created by install
+  with defaults; nothing depends on a hand-made file. Until wave 24 lands, no Kit launch row goes Live, and item 842
+  (switch reviewers to their composed kit) waits on it. That switch is now in Settings › Debug › Shadow lanes, Kit for
+  reviewers.
 
 ## Carried constraints
 
