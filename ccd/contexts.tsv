@@ -213,6 +213,8 @@ cmd_pr_template	C4
 _gh_api	C4
 _pr_template_open	C4
 cmd_pr_state	C4
+_pr_local_origin	C4
+_pr_state_local	C4
 _gh_pr_landing_query	C4
 _pr_landing_py	C4
 _pr_landing_rules	C4

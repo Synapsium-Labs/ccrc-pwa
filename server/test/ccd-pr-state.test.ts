@@ -969,6 +969,89 @@ describe('phases without a PR', () => {
   });
 });
 
+// A project made by `project-add --empty` has ccd's own local bare origin (`ccd.emptyorigin`) and no GitHub remote. There
+// is no pull request: the work lands when the origin's base is fast-forwarded to the branch, and pr-state says so on a full
+// line, with no gh call, so a run's done claim and its close can be measured.
+describe('a project whose origin is ccd\'s own local bare repository', () => {
+  const ID = 'fresh-quiet-basin';
+  const emptyProject = (): { main: string; wt: string } => {
+    h.sh('cmd_project_add --name fresh --empty >/dev/null');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add fresh`);
+    return { main: path.join(h.home, 'projects', 'fresh'), wt: path.join(h.home, 'worktrees', 'fresh', 'quiet-basin') };
+  };
+  const commit = (wt: string): string => {
+    fs.writeFileSync(path.join(wt, 'f.txt'), 'work\n');
+    h.git(wt, 'add', 'f.txt');
+    h.git(wt, 'commit', '-m', 'the work');
+    return h.git(wt, 'rev-parse', 'HEAD');
+  };
+  const session = (): Record<string, any> => line(h.sh(`${GH_STUB} cmd_pr_state --session ${ID}`));
+  afterEach(() => {
+    expect(h.ghCalls()).toEqual([]);
+    expect(h.ghPoison()).toEqual([]);
+  });
+
+  it('is none on a full line while the work is not on the origin\'s base', () => {
+    const { wt } = emptyProject();
+    const tip = commit(wt);
+    const o = session();
+    expect(isFullLine(o as never)).toBe(true);
+    expect(o).toMatchObject({ id: ID, phase: 'none', number: null, reason: null, tip, ahead: 1, rows: [], repo: '',
+      localOrigin: { landed: false } });
+    expect(phaseFor(o as never).phase).toBe('none');
+    expect(h.reg(ID, 'prphase')).toBe('none');
+  });
+
+  it('stays none when the branch is pushed to the origin under its own name', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/ws/quiet-basin');
+    expect(session()).toMatchObject({ phase: 'none', localOrigin: { landed: false } });
+  });
+
+  it('is merged, with no PR number, once the origin\'s base is fast-forwarded to the branch', () => {
+    const { wt } = emptyProject();
+    const tip = commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    const o = session();
+    expect(o).toMatchObject({ phase: 'merged', number: null, reason: null, tip, localOrigin: { landed: true } });
+    expect(phaseFor(o as never)).toMatchObject({ phase: 'merged', number: null, mergedAt: null });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+    expect(h.reg(ID, 'prnumber')).toBeNull();
+  });
+
+  it('a workspace with no commits of its own is no-commits, never merged, though its tip is on the base', () => {
+    emptyProject();
+    const o = session();
+    expect(o).toMatchObject({ phase: 'no-commits', ahead: 0, localOrigin: { landed: false } });
+    expect(phaseFor(o as never).phase).toBe('no-commits');
+  });
+
+  it('the --project form answers a full line for every workspace, with no gh call', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=still-pond cmd_ws_add fresh`);
+    const lines = parsePrLines(h.sh(`${GH_STUB} cmd_pr_state --project fresh`));
+    expect(lines.every(isFullLine)).toBe(true);
+    const by = Object.fromEntries(lines.map((l) => [(l as { id: string }).id, (l as { phase: string }).phase]));
+    expect(by).toEqual({ [ID]: 'merged', 'fresh-still-pond': 'no-commits' });
+  });
+
+  it('a local bare origin that is not ccd\'s still answers no-remote', () => {
+    h.makeRepo('demo');
+    h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add demo`);
+    expect(line(h.sh(`${GH_STUB} cmd_pr_state --session demo-quiet-basin`))).toEqual({ phase: 'unknown', reason: 'no-remote' });
+  });
+
+  it('an origin ccd made for ANOTHER project still answers no-remote', () => {
+    const { main } = emptyProject();
+    const origin = h.git(main, 'config', '--get', 'remote.origin.url');
+    h.git(h.home, '--git-dir', origin, 'config', 'ccd.emptyorigin', 'other');
+    expect(session()).toEqual({ phase: 'unknown', reason: 'no-remote' });
+  });
+});
+
 describe('a branch the registry names that no longer resolves', () => {
   // `git branch -m` inside the worktree. Deviation 7 measured this exact state
   // for `ws-archive` and calls it ORDINARY — it is what a user comparing two

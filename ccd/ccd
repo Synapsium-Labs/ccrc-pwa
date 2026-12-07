@@ -6232,6 +6232,22 @@ def is_landed(r, branch, base_short):
     # (`_ws_train_record`), pinned to the train PR's merge commit.
     return r.get('landedInTrain') is True and bound(r, branch, base_short)
 
+# The origin `cmd_pr_state` proved ccd's own (`_pr_local_origin`), or "" for every other project.
+LOCAL_ORIGIN = os.environ.get('PR_LOCAL_ORIGIN', '')
+
+def local_landed(main, branch, base_short, tip):
+    """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and the
+    branch has a commit of its own (its tip is not the commit its reflog's oldest entry names, the one it was created at),
+    so a workspace nobody committed in never reads merged. Anything not proved, an expired reflog or an unpushed tip
+    included, is not landed: `none` ends nothing, and a later read answers again."""
+    if not LOCAL_ORIGIN or tip is None or not base_ok(base_short):
+        return False
+    born = git(main, 'log', '-g', '--format=%H', 'refs/heads/' + branch, '--').stdout.split()
+    if not born or born[-1] == tip:
+        return False
+    return subprocess.run(['git', '--git-dir=' + LOCAL_ORIGIN, 'merge-base', '--is-ancestor', tip, 'refs/heads/' + base_short],
+                          capture_output=True).returncode == 0
+
 def pick(rows, branch, base_short):
     """Highest number AFTER the binding check, never before."""
     cands = [r for r in rows if bound(r, branch, base_short)]
@@ -6280,7 +6296,10 @@ if mode == 'state':
     # `reason` accompanies `phase` and stays None for every phase but one, so
     # that prstate.ts's phaseFor can be pinned equal to this on BOTH fields.
     reason = None
-    if chosen is None:
+    landed = chosen is None and local_landed(main, branch, base_short, tip)
+    if landed:
+        phase, number = 'merged', None
+    elif chosen is None:
         # `ahead is None` is UNMEASURED, and `None == 0` is False in python, so an
         # unresolvable ref falls through to `none` — "no PR bound to this
         # workspace", which is what was actually observed — instead of
@@ -6786,6 +6805,8 @@ if mode == 'state':
         # first: "No checks configured", under a fresh timestamp, on a PR whose
         # build may be red.
         **({'checksUnmeasured': True} if os.environ.get('PR_CHECKS_UNMEASURED') == '1' else {}),
+        # Only on a project with ccd's own local origin (additive; absent everywhere else): `phaseFor` reads `landed`.
+        **({'localOrigin': {'landed': landed}} if LOCAL_ORIGIN else {}),
     }) + '\n')
 
 elif mode == 'rollups':
@@ -12296,7 +12317,11 @@ cmd_pr_state() {   # ccd pr-state --session <id> | ccd pr-state --project <proje
   # workspace`) — and it costs the repo's one gh call per sweep to proceed.
   [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad project in registry for ${ids[0]}"
   main="$PROJECTS_ROOT/$project"
-  repo=$(_gh_repo_slug "$main") || { printf '{"phase":"unknown","reason":"no-remote"}\n'; return 0; }
+  if ! repo=$(_gh_repo_slug "$main"); then
+    local origin
+    origin=$(_pr_local_origin "$main" "$project") || { printf '{"phase":"unknown","reason":"no-remote"}\n'; return 0; }
+    _pr_state_local "$origin" "$main" "${ids[@]}"; return 0
+  fi
   # ── `--session` ASKS ABOUT ONE BRANCH, SO IT SAYS SO ───────────────
   # Measured 2026-08-26 against a live fleet repo with several thousand PRs of
   # history — the slug is operator residue and stays out of this tree. The
@@ -12446,6 +12471,24 @@ cmd_pr_state() {   # ccd pr-state --session <id> | ccd pr-state --project <proje
   # rows are the whole repository's, which is what makes the same loop right for
   # both forms.
   { for id in "${ids[@]}"; do _pr_state_one "$id" "$main" "$repo" "$rows" "$answeredAt" "$head"; done; } | _pr_queue_stamp "$mode" "$repo"
+}
+
+# The origin of a project `project-add --empty` made (D-8193): ccd's own local bare repository, `_project_origin_ours` its one
+# proof. Any other origin that is not on GitHub answers rc 1 and keeps `pr-state`'s `no-remote`.
+_pr_local_origin() {   # main project -> the origin's path on stdout; rc 1 when it is not ccd's own for project
+  local url
+  url=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || return 1
+  [[ "$url" == /* ]] && _project_origin_ours "$url" "$2" && printf '%s' "$url"
+}
+
+# A PROJECT WITH CCD'S OWN LOCAL ORIGIN has no pull request: its work lands when the origin's base is fast-forwarded to the
+# branch. Each workspace is answered by `_pr_state_one` over no rows (`[]`, an affirmative "no PR"), with no gh call, and
+# `_pr_py state` reads the origin for the landed proof (`PR_LOCAL_ORIGIN`, `local_landed`). No queue stamp: no queue exists.
+_pr_state_local() {   # origin main id... -> one JSON line per id
+  local -x PR_LOCAL_ORIGIN=$1
+  local main=$2 answeredAt id; shift 2
+  answeredAt=$(_plat_epoch_ms 2>/dev/null); [[ "$answeredAt" =~ ^[0-9]+$ ]] || answeredAt=""
+  for id in "$@"; do _pr_state_one "$id" "$main" "" "[]" "$answeredAt" ""; done
 }
 
 # @ccd-lib:trainprove — the bounded prover, `ccd pr-train-prove` (D-7378, D-7381), lives in ccd/lib/train-proof.sh
