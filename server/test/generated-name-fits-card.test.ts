@@ -12,10 +12,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { CCD } from './ccdWsHelpers.js';
+import { ccdSource } from './ccdWsHelpers.js';
 
 const root = path.join(import.meta.dirname, '..', '..');
-const ccd = readFileSync(CCD, 'utf8');
+const ccd = ccdSource();
 const facts = readFileSync(path.join(root, 'pwa', 'src', 'fleet', 'sessionFacts.ts'), 'utf8');
 
 const words = (name: string): string[] => {
