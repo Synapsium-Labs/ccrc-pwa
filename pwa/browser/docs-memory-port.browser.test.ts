@@ -42,6 +42,10 @@
 //                              the decimal text of every number held). Each: the excess refused `too-fast` by its own number, the
 //                              parent's 20 ms timer under 250 ms through the stall AND through the settle once the write answers,
 //                              every held number told once and no refused one told saved
+//   carried finding 2 of wave M2b (stall, as the rows above)
+//                              the page's own helper saves one key twice; the first send is in flight, held; the hold is filled to its
+//                              changes bound from the raw port; the helper's later number is refused `too-fast` at once, so the page
+//                              reads the earlier value (read and getItem), and still does once the write answers the earlier number
 //   window.localStorage        `window.localStorage.setItem` and the bare `localStorage.setItem` both land as PUTs; CONTROL: the same
 //                              call in a frame built with no opening throws `SecurityError` and reaches nothing
 //   a save lands for the mounted page and only it
@@ -748,6 +752,39 @@ describe('what the port owner holds while the write stalls (M2a.3, fix round 1)'
     expect(settled.gap.max, `the parent's largest gap through the settle stays under ${BOUND_MS} ms`).toBeLessThan(BOUND_MS);
     say(`HOLD-ONEKEY-SETTLE ${fit + 1} numbers told in ${settled.to - settled.from} ms (the next tick included); parent 20 ms timer max gap ${settled.gap.max} ms over ${settled.gap.n} samples`);
   }, 240_000);
+
+  it('carried finding 2 of wave M2b: an earlier save that lands after the hold refused a later save of the same key leaves the earlier value visible, for pageMemory.read and for getItem', async () => {
+    const rig = await openRig();
+    // The page's OWN helper saves `b1` twice (numbers 0 and 1); the raw port fills the hold in between, with numbers well apart.
+    const { frame } = await mount(rig, fixture('', STALL_PAGE));
+    /** What the page reads of `b1`, by its two faces (runs in the frame). */
+    const visible = (): { read: unknown; item: string | null } =>
+      ({ read: (window as unknown as { pageMemory: { read(k: string): unknown } }).pageMemory.read('b1'), item: localStorage.getItem('b1') });
+    rig.stub.stall = true;
+    await frame.evaluate(() => { void (window as unknown as { pageMemory: { save(k: string, v: unknown): Promise<unknown> } }).pageMemory.save('b1', 'one'); });
+    await until('the helper\'s first send in flight, held unanswered', () => rig.stub.held.length >= 1 || null);
+    expect(rig.stub.held[0]!.body.changes.map((c) => c.key), 'the batch in flight is the helper\'s save of b1').toEqual(['b1']);
+    // Fill the hold to its changes bound as the entries row does (half a window each, so every refusal below is the hold's).
+    await frame.evaluate((n) => (window as unknown as StallWin).__start(n), 1_000_000);
+    const half = MEMORY_HOLD_MAX_CHANGES / 2;
+    await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [0, half]);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 100);
+    await frame.evaluate((a) => (window as unknown as StallWin).__fill(a[0]!, a[1]!), [half, half]);
+    await sleep(PAGE_MEMORY_RATE_WINDOW_MS + 200);
+    // The later save of the same key: `b1` is in flight, not held, so it is a fresh entry past the bound and refused at once.
+    await frame.evaluate(() => { void (window as unknown as { pageMemory: { save(k: string, v: unknown): Promise<unknown> } }).pageMemory.save('b1', 'two'); });
+    await until('the later number refused too-fast by the hold', async () => (await opsOf(frame)).some((o) => o.t === 'refused' && o.n === 1 && o.why === 'too-fast') || null);
+    expect(rig.stub.puts.length, 'still only the first batch went out').toBe(1);
+    const mid = await frame.evaluate(visible);
+    expect(mid, 'the earlier save is still out, so its value is what the page reads (the old rule read the confirmed value, none)').toEqual({ read: 'one', item: 'one' });
+    // The write answers: the earlier number lands, and the page still reads its value.
+    await rig.stub.release();
+    await until('the earlier number told saved', async () => (await opsOf(frame)).some((o) => o.t === 'saved' && o.n === 0) || null);
+    const after = await frame.evaluate(visible);
+    expect(after, 'the visible value is the one the server holds').toEqual({ read: 'one', item: 'one' });
+    expect(changesOf(rig.stub).filter((c) => c.key === 'b1').map((c) => c.value), 'the server was sent b1 once, with the earlier value').toEqual(['"one"']);
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
+  }, 180_000);
 });
 
 // ---- M2a.4: the walls ------------------------------------------------------------------------------------------------------------
