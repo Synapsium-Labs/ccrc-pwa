@@ -1,4 +1,4 @@
-# Programme limits: review rounds, follow-ups, parallel epics and idle runs
+# Programme limits: review rounds, follow-up placement, parallel epics and idle runs
 
 **Spec** · 2026-12-07 · Status: Approved by the operator 2026-12-07 · Owner: the operator · Linear: none · Related:
 `ccd/coordinator-skill/references/decision-procedure.md` (step 7), `ccd/coordinator-skill/references/wave-lifecycle-4-advance.md`
@@ -9,13 +9,15 @@
 
 Programmes drift and rarely finish. Measured on 2026-12-07, the causes include review rounds that never stop, review
 findings that become tickets instead of being fixed or dropped, and runs left open for weeks. The rules against the
-first two already exist as skill prose, and nothing enforces them. This design makes the server enforce four limits on
-every programme: **review rounds** (3 as normal, 4 and 5 only with a stated reason, never a 6th), a **follow-up budget**
-(at most 2 follow-up tickets from any one work run), **parallel epics** (at most 3 epics with work in flight at once;
+first two already exist as skill prose, and nothing enforces them. This design makes the server enforce four rules on
+every programme: **review rounds** (3 as normal, 4 and 5 only with a stated reason, never a 6th), **follow-up
+placement** (every review finding is fixed, dropped, or a ticket in an existing epic of the programme, by default the
+reviewed run's own, so no leftover hangs outside the plan), **parallel epics** (at most 3 epics with work in flight at once;
 a plan may hold any number) and **idle runs** (warned at 5 days without a move, abandoned at 7). The limits are hard:
 no session and no single case lifts them. The operator changes a programme's numbers on its screen, and nobody else can.
 Everything ships in shadow first, recording what it would refuse, and the operator turns it on with one switch.
-**Check:** the numbers in §2.1 and the removals in §2.2.
+**Check:** the numbers in §2.1, the removals in §2.2 and the placement rule in §2.3 (revised 2026-12-07, replacing
+the first draft's per-run budget).
 
 ## 1. Context
 
@@ -37,13 +39,13 @@ This section says what was measured and what exists today.
 |---|---|---|
 | Review rounds | `REVIEW_ROUND_CAP = 3` (`reviewcap.ts`). At the cap, the open is refused `cap-review-rounds` and the server raises an operator ask. | A coordinator grant adds 3 more rounds, with no limit on grants (D-8125). An operator lift removes the cap for the run. |
 | Review prose | Decision procedure step 7 and the Extending rules say: extend only on shrinking majors, otherwise fix one-liners, list the rest as known limits, land. | Prose only. |
-| Follow-ups | `plan ticket-add` lets a worker file a `follow-up` into its run's epic; coordinators add tickets freely. | No budget, and no link from a ticket to the run whose review produced it. |
+| Follow-ups | Every plan ticket names an epic. `plan ticket-add` lets a worker file a `follow-up` into its run's epic; coordinators add tickets to any epic. Step 7 sends unfixed findings to "known limits" in the PR body and the ledger. | Leftovers land in catch-all epics or outside the plan altogether (a PR body, the ledger's Carried constraints, a repository's Upkeep epic, which never closes), and no ticket links to the run whose review found it. |
 | Epics | Epics are `planned`, `active`, `done` or `dropped` (`shared/plan.ts`). | Nothing limits how many have work in flight. |
 | Stale runs | The run-close lane (`runClose.ts`, `RUN_CLOSE_ROWS`) closes never-started waves, orphaned reviews, crashed claimants, a coordinator removed or stopped by a person, and reused session names. Its rule R6 refuses any close while the run has an open PR or unpushed commits. | The stuck verdict also reads a gone worker and an overtaken run, but no row closes them. A run that simply stops moving is never closed. |
 
 ## 2. Design
 
-The four limits share one store and one switch. Each is enforced at a door the work already passes through.
+The four rules share one store and one switch. Each is enforced at a door the work already passes through.
 
 ### 2.1 The limits and where they live
 
@@ -55,7 +57,6 @@ door writes it.
 |---|---|---|---|
 | `reviewSoft`: review rounds that open freely | 3 | 1 to `reviewHard` | `runs open` (review) |
 | `reviewHard`: the ceiling | 5 | `reviewSoft` to 10 | `runs open` (review), `runs review-rounds` |
-| `followUpsPerRun`: follow-up tickets one work run may produce | 2 | 0 to 10 | `plan ticket-add`, `plan put` |
 | `parallelEpics`: epics with work in flight | 3 | 1 to 10 | `runs open` (work) |
 | `idleWarnDays`: days without a move before the warning | 5 | 1 to `idleCloseDays` − 1 | run-close lane |
 | `idleCloseDays`: days without a move before the abandon | 7 | 2 to 30 | run-close lane |
@@ -74,7 +75,7 @@ flowchart TD
   C -- "yes" --> D{"Extension recorded<br/>for round n?"}
   D -- "yes" --> OK
   D -- "no" --> S["Refused: review-extension-needed"]
-  R --> L["Coordinator lands with known limits<br/>or abandons the run"]
+  R --> L["Coordinator rules on every finding<br/>then lands or abandons the run"]
 ```
 *Figure 1. How a review open is judged. Rounds 1 to 3 open freely, 4 and 5 need a recorded reason, a 6th never opens.*
 
@@ -84,29 +85,44 @@ flowchart TD
   (today a grant adds three). The skill's Extending rules stay as the test the coordinator applies; their standing
   "review-round cutoff, 2 rounds, 3 for security work" line is removed, since `reviewSoft` replaces it.
 - **Past `reviewHard`**, both the open and the extension are refused `review-ceiling`. Nothing raises an operator ask.
-  The coordinator rules on the findings it holds: it fixes what is one line and already tested, records the rest as
-  known limits in the PR body and the ledger, and lands, or it abandons the run.
+  The coordinator rules on the findings it holds as §2.3 says (fixed, dropped, or a follow-up ticket) and lands, or it
+  abandons the run.
 - **Removed:** the operator's per-run lift (`liftReviewCap`, the run detail's lift control) and the cap ask
   (`raiseReviewCapAsk`). The operator changes `reviewSoft` and `reviewHard` per programme instead.
 - **A run already past `reviewHard`** when this turns on gets no further rounds. Grants recorded before then are
   ignored: the limits decide.
 
-### 2.3 The follow-up budget
+### 2.3 Follow-up placement
 
-A follow-up is a ticket of kind `follow-up`. From now on it must name `fromRun`, the work run whose work or review
-produced it. A work run may have at most `followUpsPerRun` follow-ups naming it. The next one is refused
-`follow-up-budget`, with the run's existing follow-ups listed in the refusal.
+No review finding is left hanging outside the plan. Each one the coordinator rules on ends in exactly one place:
 
-- A finding that does not fit the budget is fixed in the PR, recorded as a known limit in the PR body and the ledger,
-  or dropped. The coordinator and worker skills say so, and say that a review finding is never filed as a `work` or
-  `task` ticket to get round the budget.
-- `plan put` applies the same rule to any follow-up its body adds.
-- Planned tickets have no cap: a plan, or an epic that lists no waves, may hold any number (operator ruling, §3 D4).
-- Existing tickets are untouched. A follow-up filed before this lands needs no `fromRun` and counts against no run.
+| Outcome | Where it is recorded |
+|---|---|
+| Fixed in the PR | The PR. |
+| Dropped | One line with its reason in the review ruling (the ledger's Decisions, and the PR body). |
+| A follow-up ticket | A ticket of kind `follow-up` in an existing epic of the same programme. |
+
+The server enforces the ticket side:
+
+- **A follow-up names `fromRun`**, the work run whose work or review found it, and that run must belong to the same
+  programme. A follow-up without one is refused `follow-up-needs-run`.
+- **Its epic defaults to the reviewed run's epic.** `plan ticket-add` with `fromRun` and no `epic` places it there. The
+  coordinator may name another existing epic of the same programme where it fits better. An epic of another
+  programme, a repository's Upkeep epic, or a dropped epic is refused `follow-up-epic`. A `done` epic reopens, as it
+  does today when a ticket is added (`planStore.ts`), so the work it came from reads unfinished until the follow-up is
+  done or dropped.
+- **No count.** A programme may have any number of follow-ups (operator ruling, §3 D5). An epic cannot finish while one
+  of its follow-ups is open (`settleEpicInTx`), which is the pressure.
+- `plan put` applies the same two rules to any follow-up its body adds.
+- Existing tickets are untouched; a follow-up filed before this lands needs no `fromRun`.
+
+The skills change to match: a "known limit" in a PR body, and an entry in the ledger's Carried constraints, either
+names its follow-up ticket's key or says it was dropped. Nothing is deferred to a PR body or the ledger alone, and no
+follow-up is filed as a Linear or GitHub issue outside the plan, or into a repository's Upkeep epic.
 
 > [!NOTE]
-> The server cannot tell a review carry filed as `work` from real planned work. The skills forbid it, and the
-> programme screen shows each run's follow-up count, so a pattern is visible. Closing that gap fully is left for Flows.
+> The server cannot tell a review finding filed as `work` or `task` from real planned work, so that route bypasses
+> `fromRun`. The skills forbid it. Telling them apart is left for Flows.
 
 ### 2.4 Parallel epics
 
@@ -170,10 +186,11 @@ A new row in the run-close lane, **E6 `idle`**, for runs that nobody has moved w
 ### 2.7 What else changes
 
 - **Coordinator skill:** decision procedure step 7, the `cap-review-rounds` row and Extending rules in
-  wave-lifecycle-4, and `plan.md` (new refusals, `fromRun`, the budget).
-- **Worker skill:** filing a follow-up names `fromRun`, and a refused budget means fix, known limit or drop.
+  wave-lifecycle-4, `wave-steps.md`'s "land with known limits", the ledger template's Carried constraints, and
+  `plan.md` (new refusals, `fromRun`, placement).
+- **Worker skill:** filing a follow-up names `fromRun` and lands in the run's own epic.
 - **Console:** the programme screen's Limits panel (read for everyone, edit for the operator), each run's rounds shown as
-  n of `reviewHard`, and each run's follow-up count.
+  n of `reviewHard`, and on each epic the follow-ups it holds, with the run each came from.
 - **Later, Flows:** once flows execute, these limits become gates of the pinned flow. This design does not build that.
 
 ## 3. Decisions
@@ -186,7 +203,7 @@ Ruled decisions are the operator's words in the session of 2026-12-07; agreed on
 | D2 | How to build it | Server doors now; Flows gates; skill prose only | Server doors now; prose alone already failed; Flows does not execute yet. | Ruled |
 | D3 | Review rounds | Cap 3; soft 3 and hard 5 | Soft 3, hard 5, in the operator's words: "keep a limit of 3 review soft, it's ok to go up to 5 which is a hard cap". | Ruled |
 | D4 | What the epic limit counts | Planned or started epics; epics with work in flight | Work in flight: "the question is how many are being worked on in parallel, not how many are in plan". | Ruled |
-| D5 | Follow-up budget | None; per run; per programme | 2 per work run. Planned tickets uncapped, following D4. | Agreed |
+| D5 | Review leftovers | A budget of 2 per run; a cap on waiting follow-ups; placement in an existing epic | Placement, no count: "what we don't want to have is hanging tickets not assigned to anything". Default the reviewed run's epic; any existing epic of the programme allowed. A budget was measured to bite on 4 of 275 tickets. | Ruled |
 | D6 | Idle runs | None; warn only; warn then abandon | Warn at 5 days, abandon at 7, branch kept. | Agreed |
 | D7 | Rollout | Straight on; shadow then on | 3 days of shadow, then the operator turns it on. | Agreed |
 | D8 | The operator's per-run review lift and cap ask | Keep; remove | Remove: D1 allows no per-case override, and the ask is the kind of item D1 avoids. | Agreed |
@@ -200,11 +217,13 @@ none - a design spec for review that ships no behaviour, and the build plan carr
 
 ## 5. Testing and proof
 
-- **Pure deciders** for each limit (review open, extension, follow-up budget, epic in flight, idle candidate), each
-  with a table test over its boundaries: soft, soft+1, hard, hard+1; budget 2 and 3; the 3rd and 4th epic, and a run
+- **Pure deciders** for each rule (review open, extension, follow-up placement, epic in flight, idle candidate), each
+  with a table test over its boundaries: soft, soft+1, hard, hard+1; a follow-up with no `fromRun`, with `fromRun` of
+  another programme, defaulting to the run's epic, naming another epic of the programme, naming an Upkeep, dropped or
+  foreign epic, and reopening a done epic; the 3rd and 4th epic, and a run
   joining an epic already in flight; idle at warn−1, warn, close−1 and close.
-- **Door tests** for every new refusal (`review-ceiling`, `review-extension-needed`, `follow-up-budget`,
-  `epic-parallel-limit`) in shadow (records, does not refuse) and on (refuses, records).
+- **Door tests** for every new refusal (`review-ceiling`, `review-extension-needed`, `follow-up-needs-run`,
+  `follow-up-epic`, `epic-parallel-limit`) in shadow (records, does not refuse) and on (refuses, records).
 - **Lane tests** for E6: precedence under the lane's existing rows, a turn in progress holding, a merely alive session
   not holding, a move resetting the warning, the ticket returning to open, an open PR closing with the PR left open and
   named in the mail, and the branch kept.
@@ -216,8 +235,8 @@ none - a design spec for review that ships no behaviour, and the build plan carr
 
 ### Agreed
 
-- D1 to D4 and D9, ruled by the operator on 2026-12-07.
-- D5 to D8 and the whole design, approved by the operator on 2026-12-07.
+- D1 to D5 and D9, ruled by the operator on 2026-12-07 (D5 revised the same day).
+- D6 to D8 and the whole design, approved by the operator on 2026-12-07.
 
 ### Waiting on you
 
@@ -226,7 +245,9 @@ none - a design spec for review that ships no behaviour, and the build plan carr
 ### Later
 
 - The limits as gates of a pinned flow, once Flows executes (flows design §4).
-- Telling a review carry filed as `work` from real planned work (§2.3 note).
+- Telling a review finding filed as `work` from real planned work (§2.3 note).
+- The `overlord` programme runs nearly all its work through one catch-all epic, so placement changes little there
+  until its plan is split into real epics; that is its coordinator's plan change, not this build.
 
 ---
 
