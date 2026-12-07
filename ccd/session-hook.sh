@@ -5969,7 +5969,9 @@ fi
 # `elif` and `until` as keywords, and `eval`, `coproc` and `doas` are wrappers (`RWRAP`; the setup script's row, `SETUPRUN`,
 # reads the same wrappers as the sizing script's). The flag run after the program and after `sizing` (`RFLAGS`) also takes a
 # redirection word of the lead's shape (`>/dev/null`, `2>&1`). A SHELL FED ON STDIN runs its input, so when some piece is a
-# shell with flags only (`SHFED`: `echo '…' | bash`) or holds a shell word before a here-string (`SHW`, `<<<`), `feeds`, the
+# shell with flags or redirection words only (`SHFED`: `echo '…' | bash 2>/dev/null`), or a piece cut without `(` and `)`
+# holds a shell word, `source` or `.` followed by a `<` (`SHIN`, `feedsin`: `bash <<< '…'`, `bash < <(printf '…')`,
+# `source <(echo '…')`), `feeds`, the
 # whole normed text is also tested with the row's match-anywhere regex (`SETUPANY`, `SIZEANY`, `SIZERUNANY`, `SETUPRUNANY`):
 # prose never pipes into a shell. One anchored test per piece and one anywhere test, so still linear.
 # Residuals, an accident guard as every row here (the cost if wrong is a form that stays approvable, never a wrongly
@@ -6186,9 +6188,10 @@ def SETUPANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
 def SIZEANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SIZERUNANY: WB + "ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUNANY: WB + "ccrc-setup" + BT;
-def SHFED: RLEAD + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+-" + NS + "*){0,8}" + SP + "*$";
-def SHW: "(?:^|" + SP + ")(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?=" + SP + "|$)";
-def feeds: test(SHFED) or (contains("<<<") and (split("<<<") | .[0:-1] | join("<<<") | test(SHW)));
+def SHFED: RLEAD + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|[0-9]*(?:&>>?|[<>]{1,2}&?)[^" + WS + "&<>]" + NS + "*)){0,8}" + SP + "*$";
+def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?=" + SP + "|$)";
+def feeds: test(SHFED);
+def feedsin: ([match(SHIN)] | .[0]) as $m | $m != null and (.[$m.offset + $m.length:] | contains("<"));
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
 def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
   | explode
@@ -6199,7 +6202,7 @@ def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") 
       else .o += [$c] end)
   | (if .e then .o + [92] else .o end)
   | implode;
-def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or (any($p[]; feeds) and ($n | test($any)))));
+def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or ((any($p[]; feeds) or any($n | split("[\n;|`]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; feedsin)) and ($n | test($any)))));
 def fmatch:
   (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | (
   (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v

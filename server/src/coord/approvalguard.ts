@@ -379,7 +379,8 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
  *
  *  A SHELL FED ON STDIN runs its input (final review I1a), so when some piece is a shell with flags only (`SHELL_FED`:
- *  `echo '<prog> setup' | bash`) or a piece holds a shell word before a `<<<` (`bash <<< '<prog> setup'`), the whole normed
+ *  `echo '<prog> setup' | bash`, also `| bash 2>/dev/null`) or a piece, cut without `(` and `)`, holds a shell word, `source` or `.`
+ *  followed by a `<` (`bash <<< '…'`, `bash < <(printf '…')`, `source <(echo '…')`), the whole normed
  *  text is also tested with the row's match-anywhere regex `any` (a word edge, the program, flags, the verb tail). Prose
  *  never pipes into a shell, so no prose row comes back. One anchored test per piece plus one anywhere test: still linear.
  *
@@ -397,20 +398,28 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  direction that refuses prose. */
 const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
-const SHELL_WORD = new RegExp(String.raw`(?:^|\s)(?:\S*/)?${SHELL_WORDS}(?=\s|$)`);
-/** Whether a piece feeds a shell: it is a shell and flags and nothing else (its input comes from the pipe before it, or a
- *  redirection), or it holds a shell word before a here-string. The hook's `feeds` is the twin. */
-const feedsShell = (piece: string, shellFed: RegExp): boolean => shellFed.test(piece)
-  || (piece.includes('<<<') && SHELL_WORD.test(piece.split('<<<').slice(0, -1).join('<<<')));
+/** A word that runs its input as commands: a shell, `source`, or `.` as a command. */
+const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?=\s|$)`);
+/** The cut for the input-redirection reading: RUN_CUT without `(` and `)`, so `bash <(echo …)` stays one piece. */
+const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
+/** A piece (cut with `RUN_CUT_IN`) holding a shell word, `source` or `.` and, after its first occurrence, a `<`: a here-string,
+ *  an input redirection or a process substitution feeds it (guards-fix-1, controller ruling). The hook's `feedsin` is the twin. */
+const feedsIn = (piece: string): boolean => {
+  const m = SHELL_IN.exec(piece);
+  return m !== null && piece.indexOf('<', m.index + m[0].length) >= 0;
+};
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
 const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
-const SHELL_FED = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+-\S*){0,8}\s*$`);
+/** A piece that is a shell and its flags or redirection words and nothing else (the program flag run's word shapes, disjoint by
+ *  first character), so its input comes from the pipe before it: `echo '…' | bash 2>/dev/null`. */
+const SHELL_FED = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|\d*(?:&>>?|[<>]{1,2}&?)[^\s&<>]\S*)){0,8}\s*$`);
 const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boolean => {
   const n = pruneNorm(t);
   if (!n.includes(lit)) return false;
   const pieces = n.split(RUN_CUT);
-  return pieces.some((s) => re.test(s)) || (pieces.some((s) => feedsShell(s, SHELL_FED)) && any.test(n));
+  return pieces.some((s) => re.test(s))
+    || ((pieces.some((s) => SHELL_FED.test(s)) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
 };
 /** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
  *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a

@@ -59,6 +59,9 @@ only, or a here-string) now tests the whole text with the row's match-anywhere r
 script's row reads the wrappers the sizing script's does (I2); a redirection word may stand among the program's words (M3); the
 classifier's account-script row cuts as the hook does (M4).
 
+A shell is also read as fed when it is the whole piece with flags or redirection words (`| bash 2>/dev/null`), or when a piece,
+cut without `(` and `)`, holds a shell word, `source` or `.` followed by a `<` (a here-string, `< file`, `<(…)`, `< <(…)`).
+
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
 
