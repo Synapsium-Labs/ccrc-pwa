@@ -3,7 +3,7 @@
 // offline/notice banners, skeletons while the first snapshot is in flight, a
 // friendly first-run block, and a floating "+" within thumb reach that opens
 // the NewSessionSheet.
-import { Fragment, useEffect, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import {
   ATTENTION_DOT, BareRow, BuildLine, Button, Skeleton, useNow,
@@ -35,6 +35,7 @@ import { FleetHead } from '../fleet/FleetHead';
 import { NewProjectDoor } from '../fleet/NewProjectDoor';
 import { useFleetChrome } from '../fleet/FleetChrome';
 import { useFleetFlows } from '../fleet/FleetFlows';
+import { FirstRunPanel, useFirstRun } from '../fleet/FirstRunPanel';
 import { PROJECT_ADD_TEXT } from '../fleet/projectAddWords';
 import { openSession } from '../fleet/openers';
 import { archiveDoorParts, unownedTotal } from '../fleet/delegationWords';
@@ -157,6 +158,10 @@ export function FleetScreen({
   // One session opener for both skins' lists (`openers.ts`), the same function on every render (C9, D-6441).
   const open = onOpen ?? openSession;
   const flows = useFleetFlows();
+  const firstRun = useFirstRun(sessions.length);
+  // The server's answer is the truth; this only keeps an old answer from drawing the panel while the re-read is in flight.
+  const sawSession = useRef(false);
+  if (sessions.length > 0) sawSession.current = true;
   const newSession = onNewSession ?? flows.openNewSession;
   // The skin's own fleet list, when it has one (Instrument's table, W2 Task S10); none outside a frame or in Refined.
   const set = useFrameSet();
@@ -337,7 +342,10 @@ export function FleetScreen({
           landing, and beside the strip rather than in the runs line for the strip's own reason. */}
       <ConflictChip sessions={sessions} />
 
-      {sessions.length === 0 && conn !== 'open' ? (
+      {/* An empty fleet waits for the first-run read as it waits for the snapshot (fix round 2): a block drawn first and
+          swapped when the answer lands would be replaced under a click on its doors, so the loading cards stand until the
+          answer decides which block is drawn, once. A failed or absent read settles too, to the plain block. */}
+      {sessions.length === 0 && (conn !== 'open' || (firstRun.kind === 'loading' && !sawSession.current)) ? (
         <div className="fleet-list" data-loading="true">
           {[0, 1, 2].map((i) => (
             <div key={i} className="card">
@@ -345,6 +353,10 @@ export function FleetScreen({
             </div>
           ))}
         </div>
+      ) : sessions.length === 0 && firstRun.kind === 'ready' && !firstRun.wire.everRan && !sawSession.current ? (
+        // Nothing has ever run on this box: the three first-run steps (effortless install wave 10). Every other answer
+        // (absent, failed, not the wire, a session has run) keeps the plain block below.
+        <FirstRunPanel wire={firstRun.wire} />
       ) : sessions.length === 0 ? (
         <section className="first-run">
           <p className="first-run-mark" aria-hidden="true">

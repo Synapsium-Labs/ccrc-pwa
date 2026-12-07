@@ -1,6 +1,6 @@
 // L3 adapter: the start report's table and the generations' (Overlord spec §3.3.11, H12, W1a), the card's and the notes'
 // (§3.3.3, §3.3.2; each its own section below), and the probes' (§3.3.5, the last section). `continuity_starts` has one writer, `insertStart`, and its reads:
-// `startsSince` (the generations lane's), `startsOf`, and the act-key claim's `newestMintedStartOf` and `startByNonce`; `continuity_generations` and `continuity_cursor` are written only through the
+// `startsSince` (the generations lane's), `anyStart` (the first-run panel's), `startsOf`, and the act-key claim's `newestMintedStartOf` and `startByNonce`; `continuity_generations` and `continuity_cursor` are written only through the
 // generation functions below, by the generations lane. `CoordStore` keeps one-line delegates of the same names. Nothing
 // here decides: the door (`routes.ts`) validates, the lane's deciders decide, and this file records and measures.
 // The renewal readings' section (W1, PR A) reads the closed-book spot probes by class and keeps the daily backstop's row,
@@ -141,6 +141,15 @@ export function startsSince(db: DatabaseSync, sinceId: number, limit = -1): Star
     ).all(sinceId, limit) as unknown as (Omit<StartRow, 'source'> & { source: string })[];
     // The table has no CHECK, so a word a newer build wrote reads through the same rule as the writer (review 1911, F10).
     return { ok: true, rows: rows.map((r) => ({ ...r, source: startSourceOf(r.source) })) };
+  } catch (e) {
+    return { ok: false, detail: `continuity_starts read failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** Whether any start was ever recorded (the first-run panel's "a session has run"); a failed read is `ok: false`, never `any: false`. */
+export function anyStart(db: DatabaseSync): { ok: true; any: boolean } | { ok: false; detail: string } {
+  try {
+    return { ok: true, any: stmt(db, 'SELECT 1 FROM continuity_starts LIMIT 1').get() !== undefined };
   } catch (e) {
     return { ok: false, detail: `continuity_starts read failed: ${e instanceof Error ? e.message : String(e)}` };
   }

@@ -1726,8 +1726,8 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  throttling is a Linux mechanism, so a Darwin box has no such fault to
  *  find. Both answer SKIP rather than PASS deliberately — a PASS there would
  *  be a verdict nobody measured, which is the forgery class this repo bans
- *  by name. The same shape as the standing `linger` WARN the summary test
- *  below already accounts for.
+ *  by name. `linger` is the same shape on macOS: it SKIPs there as not
+ *  applicable (effortless install wave 10, spec §2.4), where it once WARNed.
  *
  *  RAISED BY ONE (item 4, wave-1 fix round A): `pool-sync` SKIPs on every
  *  platform too — `healthy()` never installs `ccd-pool-sync.timer` (only
@@ -1759,6 +1759,9 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  there, as `scopes` does — pane scopes are a Linux mechanism. On Linux
  *  `healthy()` plants a fresh verdict record, so it PASSes and this count is
  *  unchanged there.
+ *
+ *  RAISED BY ONE ON macOS ONLY (effortless install wave 10): `linger` SKIPs there, as not applicable. It WARNed
+ *  before, and on Linux it still PASSes on the healthy fixture, so the Linux count is unchanged.
  *
  *  RAISED BY ONE AGAIN (ccrc history W1-B1, spec 2026-10-05 §9.6): `history`
  *  SKIPs on every platform — `healthy()` places no
@@ -1863,7 +1866,7 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  cleanup lane has a registry to clean. Measured the same way: with the check in the table and this `+ 1` absent,
  *  `ccrc-doctor-core.test.ts` reds (30 skipped measured where 29 was pinned, on macOS), and so do the fleet, exposure and
  *  core-state suites. `ccrc-cleanup-lanes.test.ts` plants the registry and drives every verdict. */
-export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 27;
+export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 4 : 0) + 27;
 
 // ── the session gate: the flag, and the passphrase it needs ───────────────
 // Stage 3a, Task 9. TWO FACTS, ONE VERDICT — `CCRC_AUTH` (out of `ccrc.env`,
