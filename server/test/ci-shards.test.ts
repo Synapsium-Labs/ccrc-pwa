@@ -95,7 +95,7 @@ describe('PROFILES', () => {
       linux: { targetMs: 240_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
       linuxFast: { targetMs: 120_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
       macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.6 },
-      macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
+      macosFull: { targetMs: 900_000, min: 1, max: 20, workers: 2, defaultMs: 5000, scale: 1.6 },
       trace: { targetMs: 900_000, min: 1, max: 8, workers: 2, defaultMs: 5000, scale: 6, budgetMs: 2_700_000 },
       traceRebuild: { targetMs: 2_400_000, min: 1, max: 24, workers: 2, defaultMs: 5000, scale: 6 },
     });
@@ -114,9 +114,9 @@ describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-
   const files = Array.from({ length: 1500 }, (_, i) => `server/test/m${String(i).padStart(4, '0')}.test.ts`);
   const durations = Object.fromEntries(files.map((f) => [f, 21_240]));
 
-  it('plans 16 shards, each inside the timeout at the worst measured macOS ratio', () => {
+  it('plans 20 shards, each inside the timeout at the worst measured macOS ratio', () => {
     const plan = planMacosShards(files, durations, null, PROFILES.macosFull);
-    expect(plan).toHaveLength(16);
+    expect(plan).toHaveLength(20);
     const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + durations[f], 0) / s.workers));
     expect(longest * WORST_RATIO + SETUP_MS).toBeLessThan(TIMEOUT_MS);
     expect(plan.flatMap((s) => s.files).sort()).toEqual([...files].sort());
@@ -142,6 +142,29 @@ describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-
     const at12 = planMacosShards(macFiles, null, macos, { ...PROFILES.macosFull, max: 12 });
     expect(Math.max(...at12.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers)) * SPREAD)
       .toBeGreaterThan(STEP_MS);
+  });
+
+  // Overlord wave 349: the stable gate's run 47711271722 (attempt 1, 2026-12-06) cut its fourth macOS shard at the Test
+  // step's 45 minutes. Three measured ratios: by the times it was packed with (a cancelled daily run's) that shard held
+  // 28.6 minutes, and by the next published times 34.9 (STALE, 1.220); its runner ran the files both runs finished in
+  // 5,248 s against the 3,990 s of macos.yml run 47699688962's same shard (RUNNER, 1.315); and that green shard's Test
+  // step took 2,102.3 s for 4,023 s of file time over two workers (TAIL, 1.045). The suite, by the newest times (the
+  // daily run 47741976767, 2026-12-07): 888.6 macOS minutes of file time. At all three ratios a 16-shard plan of it
+  // passes the step's 45, and the cap's 20 keep it inside.
+  it('today\'s macOS suite, at the stale table, slow runner and packing tail measured together, fits the step at 20 and not at 16', () => {
+    const STEP_MS = 45 * 60_000;
+    const STALE = 34.9 / 28.6;
+    const RUNNER = 5248 / 3990;
+    const TAIL = 2102.3 / (4023 / 2);
+    const TOTAL_MIN = 888.6;
+    const macFiles = Array.from({ length: 1500 }, (_, i) => `server/test/t${String(i).padStart(4, '0')}.test.ts`);
+    const macos = Object.fromEntries(macFiles.map((f) => [f, (TOTAL_MIN * 60_000) / 1500]));
+    const longest = (max: number): number => {
+      const plan = planMacosShards(macFiles, null, macos, { ...PROFILES.macosFull, max });
+      return Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers)) * STALE * RUNNER * TAIL;
+    };
+    expect(longest(PROFILES.macosFull.max), `${PROFILES.macosFull.max} shards`).toBeLessThan(STEP_MS);
+    expect(longest(16), '16 shards').toBeGreaterThan(STEP_MS);
   });
 });
 

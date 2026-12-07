@@ -70,8 +70,13 @@ export const PROFILES = {
   // `testtimes-macos` artifact where it has one. 16 since macos.yml run 47581060500 (2026-12-05), the first packed by
   // those times: its 12 Test steps ran 21.1 to 40.9 minutes and one was cut at its 45, 432.4 minutes in all, so 12
   // shards average about 36 minutes and the longest ran 1.254 times that, past 45. Over 16 they average about 27, and
-  // at that spread the longest about 34.
-  macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
+  // at that spread the longest about 34. 20 since Overlord wave 349: the stable gate's run 47711271722 (attempt 1,
+  // 2026-12-06) cut its fourth shard at the Test step's 45 minutes. That plan was balanced, 28.6 minutes, by the times
+  // it packed with, from a cancelled daily run: two of its heaviest files had about doubled since, so by the next times
+  // it held 34.9 (1.220 times), and its runner ran the files both runs finished 1.315 times slower than macos.yml run
+  // 47699688962's runner ran the same shard, whose Test step took 1.045 times its file time over two workers. At those
+  // three ratios a 16-shard plan of today's 888.6 macOS minutes reaches about 46.6 minutes; at 20, about 37.2.
+  macosFull: { targetMs: 900_000, min: 1, max: 20, workers: 2, defaultMs: 5000, scale: 1.6 },
   // `budgetMs`: what ONE trace shard may be planned to take. The job's own timeout is 60 minutes; a refresh plans to
   // 45 and defers the rest (planTraceBatch), because a shard that hits the timeout is cancelled, leaves no records,
   // and the map is not published at all.

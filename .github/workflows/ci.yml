@@ -1580,12 +1580,29 @@ jobs:
     # setup) stands at about 22 minutes, over 20. A shard still expects about
     # eleven minutes. The limit is for a wedged job, with room for a runner
     # at about twice the usual time.
+    # FIVE SHARDS (Overlord wave 349). The limit stays 30: the fix is the
+    # fifth shard and a fresh `FILE_MS`, never a longer deadline. At four,
+    # the green queue run 47703837972's shards took 1,196 s, 987 s, 675 s
+    # and 1,515 s of tests (its fourth a 26-minute job), and in run
+    # 47712128725 the fourth shard was cancelled at 30 minutes with every
+    # finished file green, ejecting #4452. `FILE_MS` named 117 of the
+    # suite's 165 files, so the Docs drawer (867 s), reader-appearance
+    # (552 s) and chat-history (324 s) were each dealt as a 37 s file and
+    # landed on one shard; a new file re-deals them all. The suite is now
+    # about 13,100 s of file time. Refreshed from those two runs and split
+    # in five, each shard holds about 2,620 s, which a simulation of the
+    # sequencer over three workers (within 10% of each shard of run
+    # 47703837972) runs in about 875 s: about 15 minutes, and 16 with its
+    # setup. That is the floor one file sets (the Docs drawer runs alone in
+    # one worker for 867 s), so a sixth shard would buy almost nothing. At
+    # 1.7 times that, a slow runner's shard takes about 26 minutes, under
+    # 30; four shards of the same table would take about 32.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        total: [4]
+        shard: [1, 2, 3, 4, 5]
+        total: [5]
     env:
       CCRC_LEG: ${{ (github.event.schedule == '23 */3 * * *' || inputs.mode == 'refresh' || inputs.mode == 'rebuild') && 'skip' || 'run' }}
     steps:
