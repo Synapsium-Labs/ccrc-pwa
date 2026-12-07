@@ -60,12 +60,13 @@ import { parseMockup } from './mockup/parse';
 import { MockupContextMismatch } from './mockup/plan';
 import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
-  anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf, memoryTargetOf,
-  type Known, type MemoryPlaceVerdict, type MemoryReadOutcome,
+  anchorAnswerOf, anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryAnswerStands, memoryOpeningOf, memoryPlaceOf,
+  memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf,
+  type AnchorRead, type Known, type MemoryPlaceVerdict, type MemoryReadOutcome, type NoMemoryWhy,
 } from './mockup/memoryPlace';
 import type { MemoryBarState, MemoryPort } from './mockup/memoryPort';
 import {
-  CHANGED_ELSEWHERE_LINE, DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1,
+  CARD_CLEAR_FAILED, CHANGED_ELSEWHERE_LINE, DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1,
   noMemorySentence, refusedSentence, waitingSentence,
 } from './mockup/memoryWords';
 import type { KeepOpening, MemoryOpening, PageMemoryTarget } from './mockup/memoryWire';
@@ -229,12 +230,16 @@ const NOTHING_KEPT: Kept = { count: 0, bytes: 0, handle: null };
 const UNREAD: MemoryReadOutcome = { kind: 'unchecked', why: 'no-answer' };
 
 /** One answered read: the outcome, the anchor read it needed (`null`: none was needed), and the nonce drawn for the opening it
- *  gives. `id` is the read it answers; an answer of an older id is never used. */
+ *  gives. `id` is the read it answers; an answer of an older id is never used. `target` is the key the read was made for and
+ *  `anchorServed` the served ref the anchor pin was built from (null: no anchor read), both measured when the read STARTED, so
+ *  `memoryAnswerStands` can say whether the page now shown is still the one it answers for (review 5332, F1). */
 interface MemoryAnswer {
   readonly id: number;
   readonly outcome: MemoryReadOutcome;
-  readonly anchor: DocsShowOk | 'unmeasured' | null;
+  readonly anchor: AnchorRead;
   readonly nonce: string;
+  readonly target: PageMemoryTarget | null;
+  readonly anchorServed: string | null;
 }
 
 /** What the view decided for a scripted build: Figure 3's verdict, the read it stood on and the opening built from both. */
@@ -254,9 +259,25 @@ function newNonce(): string {
 /** The Clear button's word: the sheet's own confirm word, so the bar and the sheet never disagree. */
 const CLEAR_WORD = clearSheet(0).confirm;
 
+/** One of §5.3's sentences with the action the words name for it (Clear, Reload, or none). The opening's own reason and a port's
+ *  `no-memory-here` refusal are drawn alike, so there is one place that pairs a sentence with its button. */
+function NoMemoryLine(p: {
+  readonly why: NoMemoryWhy; readonly view: string; readonly onClear: () => void; readonly onReload: () => void;
+}): ReactNode {
+  const action = NO_MEMORY_ACTION[p.why];
+  const note = noMemorySentence(p.why, { view: p.view });
+  if (action === undefined) return <p className="docs-note">{note}</p>;
+  return (
+    <NoteAction note={note} label={action === 'clear' ? CLEAR_WORD : MOCKUP_TEXT.reload} onClick={action === 'clear' ? p.onClear : p.onReload} />
+  );
+}
+
 /** The line for the port's current state (`onBar`): a refusal's sentence (with Reload where the words say so), the wait, the drop.
- *  A save says nothing, and "unsaved on leave" is the view's own line (it outlives the frame). */
-function PortState(p: { readonly bar: MemoryBarState | null; readonly view: string; readonly onReload: () => void }): ReactNode {
+ *  A save says nothing, and "unsaved on leave" is the view's own line (it outlives the frame). `target` is the keep opening's. */
+function PortState(p: {
+  readonly bar: MemoryBarState | null; readonly view: string; readonly target: PageMemoryTarget | null;
+  readonly onClear: () => void; readonly onReload: () => void;
+}): ReactNode {
   const { bar } = p;
   if (bar === null) return null;
   switch (bar.kind) {
@@ -268,8 +289,8 @@ function PortState(p: { readonly bar: MemoryBarState | null; readonly view: stri
     case 'waiting':
       return <p className="docs-note">{waitingSentence(bar.reason)}</p>;
     case 'refused': {
-      // `no-memory-here` is the opening's own §5.3 sentence, not a refusal's.
-      if (bar.why === 'no-memory-here') return <p className="docs-note">{noMemorySentence('folder-gone', { view: p.view })}</p>;
+      // `no-memory-here` is the opening's own §5.3 sentence, not a refusal's: the one the target's kind names (F4, ruled), with its action.
+      if (bar.why === 'no-memory-here') return <NoMemoryLine why={noMemoryHereWhy(p.target)} view={p.view} onClear={p.onClear} onReload={p.onReload} />;
       return REFUSAL_ACTION[bar.why] === 'reload'
         ? <NoteAction note={refusedSentence(bar.why)} label={MOCKUP_TEXT.reload} onClick={p.onReload} />
         : <p className="docs-note">{refusedSentence(bar.why)}</p>;
@@ -282,11 +303,10 @@ function PortState(p: { readonly bar: MemoryBarState | null; readonly view: stri
  *  then the opening's own reason and its action. Line 2 stands wherever a seed or a port does, and replaces TW's sentence there. */
 function MemoryBar(p: {
   readonly placed: Placed; readonly kept: Kept; readonly bar: MemoryBarState | null; readonly view: string;
-  readonly changed: boolean; readonly onClear: () => void; readonly onReload: () => void;
+  readonly changed: boolean; readonly clearFailed: boolean; readonly onClear: () => void; readonly onReload: () => void;
 }): ReactNode {
   const { opening, verdict } = p.placed;
   const hasSeedOrPort = opening.mode !== 'none';
-  const action = verdict.kind === 'none' ? NO_MEMORY_ACTION[verdict.why] : undefined;
   return (
     <>
       {opening.mode === 'read-only' && <p className="docs-note">{EARLIER_VERSION_LINE}</p>}
@@ -294,17 +314,12 @@ function MemoryBar(p: {
         <NoteAction note={memoryBarLine1(p.kept.count, p.kept.bytes)} label={CLEAR_WORD} onClick={p.onClear} />
       )}
       <p className="docs-note">{hasSeedOrPort ? MEMORY_BAR_LINE2 : MOCKUP_TEXT.scriptsCanSend}</p>
-      {verdict.kind === 'none' && (action === undefined
-        ? <p className="docs-note">{noMemorySentence(verdict.why, { view: p.view })}</p>
-        : (
-          <NoteAction
-            note={noMemorySentence(verdict.why, { view: p.view })} label={action === 'clear' ? CLEAR_WORD : MOCKUP_TEXT.reload}
-            onClick={action === 'clear' ? p.onClear : p.onReload}
-          />
-        ))}
-      <PortState bar={p.bar} view={p.view} onReload={p.onReload} />
+      {verdict.kind === 'none' && <NoMemoryLine why={verdict.why} view={p.view} onClear={p.onClear} onReload={p.onReload} />}
+      <PortState bar={p.bar} view={p.view} target={opening.mode === 'keep' ? opening.target : null} onClear={p.onClear} onReload={p.onReload} />
       {/* The focus check's sentence (§5.5), on its own line after the port's state line; only a keep opening has a port to have moved. */}
       {p.changed && opening.mode === 'keep' && <NoteAction note={CHANGED_ELSEWHERE_LINE} label={MOCKUP_TEXT.reload} onClick={p.onReload} />}
+      {/* A Clear the door did not do (F11): the card's own sentence, until the next Clear, Reload, Run or Stop. */}
+      {p.clearFailed && <p className="docs-note" role="status">{CARD_CLEAR_FAILED}</p>}
     </>
   );
 }
@@ -328,6 +343,8 @@ function MockupLive(p: MockupViewProps & {
   const [bar, setBar] = useState<MemoryBarState | null>(null);
   const [leftUnsaved, setLeftUnsaved] = useState(false);
   const [clearing, setClearing] = useState(false);
+  // The bar's Clear was not done by the door (F11): its sentence shows until the next Clear, Reload, Run or Stop.
+  const [clearFailed, setClearFailed] = useState(false);
   // The focus check (M2b.4; design §5.5). `changedElsewhere` is the sentence's state; `known` is the revision and epoch the console last
   // saw of this opening's page, set from the seed when a keep opening's port opens and moved only by the console's own answers
   // (`onAnswered`), never by the `saved` re-read of line 1; `answerCount` counts those answers, so a focus read that was out while one
@@ -343,6 +360,15 @@ function MockupLive(p: MockupViewProps & {
   useEffect(() => {
     latest.current = { page, context, assets: assetsNow, memoryApi, readId };
   });
+  /** Reload (a refusal's, an opening's own, the navigated-away note's, or the view's own when an answer no longer stands): the memory
+   *  is read again and the frame remounts with the opening that read gives, so a page sees what it and other devices have kept
+   *  since. Made of state setters only, so the render may call it too (the rebuilt-frame rule below). */
+  const reloadMemory = (): void => {
+    setBar(null);
+    setChangedElsewhere(false);
+    setClearFailed(false);
+    setReadId((n) => n + 1);
+  };
   const [chosen, setChosen] = useState<readonly HttpsOrigin[]>([]);
   const [nonce, setNonce] = useState(0);
   const [away, setAway] = useState(false);
@@ -532,6 +558,8 @@ function MockupLive(p: MockupViewProps & {
     let live = true;
     const id = readId;
     void (async () => {
+      // The page, context, loaders and calls this read is made for, taken ONCE: every step below uses them, never `latest.current`
+      // after an await, so the anchor pin is the pin of the page the target was read for (review 5332, F1).
       const now = latest.current;
       const target = memoryTargetOf(now.page, now.context);
       let outcome: MemoryReadOutcome = UNREAD;
@@ -543,27 +571,36 @@ function MockupLive(p: MockupViewProps & {
           // A read that rejected is read as no answer.
         }
       }
-      // The anchor check reads the anchored commit's file through the asset context's loader: an answer that is not `ok` is
-      // unmeasured, never a pass.
-      let anchor: DocsShowOk | 'unmeasured' | null = null;
-      const pin = anchorReadOf(latest.current.page, latest.current.context, outcome);
+      // The anchor check reads the anchored commit's file through the asset context's loader; `anchorAnswerOf` says what its answer
+      // means (the loader's `unknown-commit` is a pruned anchor, anything else that is not `ok` unmeasured), never a pass.
+      let anchor: AnchorRead = null;
+      const pin = anchorReadOf(now.page, now.context, outcome);
       if (pin !== null) {
-        anchor = 'unmeasured';
         try {
-          const file = await latest.current.assets?.loaders.file(latest.current.page.project, pin);
-          if (file !== undefined && file.s === 'ok') anchor = file.value.show;
+          anchor = anchorAnswerOf(await now.assets?.loaders.file(now.page.project, pin));
         } catch {
           // A loader that threw is unmeasured.
+          anchor = 'unmeasured';
         }
       }
       if (!live) return;
       answeredId.current = id;
       setKept(keptOf(outcome));
-      setAnswer({ id, outcome, anchor, nonce: newNonce() });
+      setAnswer({ id, outcome, anchor, nonce: newNonce(), target, anchorServed: pin === null ? null : now.context.tree.ref.served });
     })();
     return () => { live = false; };
   }, [wantRead, readId]);
-  const answered = answer !== null && answer.id === readId ? answer : null;
+  // An answer counts only for the read that asked (`readId`) AND the target it was read for: a page, a ref or a context that moved
+  // since makes it another page's answer, and the view reads again the way Reload does (F1).
+  const answerIsCurrent = answer !== null && answer.id === readId;
+  const answered = answerIsCurrent && memoryAnswerStands(answer, page, context) ? answer : null;
+  // A current answer that no longer stands, while scripts are wanted: read again. Until it answers, `decided` is false, so the static
+  // frame shows and no line 1, Clear or focus check stands for the old read.
+  useEffect(() => {
+    if (wantRead && answerIsCurrent && answered === null) reloadMemory();
+    // `reloadMemory` is made of state setters only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantRead, answerIsCurrent, answered]);
   // The scripted frame is drawn only once this is true; until then the static frame shows with the button already reading Stop.
   const decided = scripted && (outsideHost || answered !== null);
   const pageKey = [page.project, page.section, page.path, JSON.stringify(page.ref), page.at].join('\u0000');
@@ -585,11 +622,23 @@ function MockupLive(p: MockupViewProps & {
   // whose build is byte-identical keeps the element, so a scripted frame keeps its state (review 2361 M2). Adjusted while
   // rendering (React's pattern for state that follows a value): the render that brings a new page brings the new key with
   // it, so no commit writes a new srcdoc into a showing frame. A new build object is compared once, by its page.
-  const [framedFor, setFramedFor] = useState<{ readonly build: MockupBuild | null; readonly page: string | null }>({ build: null, page: null });
+  //
+  // ONE ANSWER SEEDS ONE FRAME ELEMENT (review 5332, F2; design §5.5, plan M2b.3: a frame opens after a read). `seeded` is the nonce
+  // of the answer the last scripted element that carried a seed was drawn with, kept across a build that is null. A build whose page
+  // differs from the framed page, over an answer that already seeded an element, is not drawn: the memory is read again, which
+  // makes `decided` false, so this render is thrown away and the static frame is held until the new answer (a new nonce) draws.
+  const [framedFor, setFramedFor] = useState<{ readonly build: MockupBuild | null; readonly page: string | null; readonly seeded: string | null }>({
+    build: null, page: null, seeded: null,
+  });
   if (build !== framedFor.build) {
     const shown = build !== null && build.ok ? build.page : null;
-    if (shown !== framedFor.page) setNonce((n) => n + 1);
-    setFramedFor({ build, page: shown });
+    const seedNonce = decided && answered !== null && opening !== undefined && opening.mode !== 'none' && shown !== null ? answered.nonce : null;
+    if (seedNonce !== null && shown !== framedFor.page && framedFor.seeded === seedNonce) {
+      reloadMemory();
+    } else {
+      if (shown !== framedFor.page) setNonce((n) => n + 1);
+      setFramedFor({ build, page: shown, seeded: seedNonce ?? framedFor.seeded });
+    }
   }
 
   // Counted only for a page that renders: a build over the size cap keeps its inline draft rows, but shows no embed (review M3).
@@ -652,18 +701,12 @@ function MockupLive(p: MockupViewProps & {
     setScripted(next);
     setAway(false);
     setChangedElsewhere(false);
+    setClearFailed(false);
     if (next) {
       setReadId((n) => n + 1);
       setLeftUnsaved(false);
       setBar(null);
     }
-  };
-  /** Reload (a refusal's, an opening's own, or the navigated-away note's): the memory is read again and the frame remounts with the
-   *  opening that read gives, so a page sees what it and other devices have kept since. */
-  const reloadMemory = (): void => {
-    setBar(null);
-    setChangedElsewhere(false);
-    setReadId((n) => n + 1);
   };
   /** A saved batch moves line 1's count, size and handle by one more read (at most one in flight; a save met meanwhile asks for
    *  one more after it), and never the opening: nothing is remounted. */
@@ -685,7 +728,9 @@ function MockupLive(p: MockupViewProps & {
         }
         if (call === null || latest.current.readId !== id) continue;
         const outcome = memoryReadOutcomeOf(call.status, call.body);
-        if (outcome.kind === 'held') setKept(keptOf(outcome));
+        // A held row moves the count, and a page with no row (cleared on another device) takes line 1 away (`keptOf` is zero for it);
+        // a read that could not be checked leaves line 1 as it was.
+        if (outcome.kind === 'held' || outcome.kind === 'no-row') setKept(keptOf(outcome));
       } while (flight.again);
     } finally {
       flight.busy = false;
@@ -693,9 +738,11 @@ function MockupLive(p: MockupViewProps & {
   };
   /** Clear, once the sheet is confirmed: the page's handle (from the read the opening came from, or read again when that read found
    *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
-   *  page reloading empty. A failed post is not worded here: the read after it shows what is true. */
+   *  page reloading empty. The door's answer is read through `pageMemoryClearedOf`, as the card's Clear reads it: a clear that was
+   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). */
   const confirmClear = async (): Promise<void> => {
     setClearing(false);
+    setClearFailed(false);
     const now = latest.current;
     let handle = answered !== null && answered.outcome.kind === 'held' ? kept.handle ?? answered.outcome.read.handle : null;
     if (handle === null && opening !== undefined && opening.mode === 'keep') {
@@ -707,14 +754,17 @@ function MockupLive(p: MockupViewProps & {
         // No handle: nothing is posted.
       }
     }
+    let cleared = false;
     if (handle !== null) {
       try {
-        await now.memoryApi.clearPageMemory({ handles: [handle] });
+        const call = await now.memoryApi.clearPageMemory({ handles: [handle] });
+        cleared = pageMemoryClearedOf(call.status, call.body);
       } catch {
-        // A post that rejected is read as not done: the read below says.
+        // A post that rejected is not done.
       }
     }
-    reloadMemory();
+    if (cleared) reloadMemory();
+    else setClearFailed(true);
   };
 
   // Only once scripts run: a static frame runs no module and fetches nothing, so it shows as before (review finding 5). The
@@ -833,7 +883,11 @@ function MockupLive(p: MockupViewProps & {
     };
   }, [watchFocus, keepOpening]);
   // A refusal that carries Reload already says the page changed: one Reload, so the focus check's sentence stands aside for it.
-  const stateCarriesReload = bar !== null && bar.kind === 'refused' && bar.why !== 'no-memory-here' && REFUSAL_ACTION[bar.why] === 'reload';
+  // A port's `no-memory-here` carries Reload when the target's kind names the could-not-be-checked sentence (F4).
+  const stateCarriesReload = bar !== null && bar.kind === 'refused'
+    && (bar.why === 'no-memory-here'
+      ? NO_MEMORY_ACTION[noMemoryHereWhy(keepOpening === undefined ? null : keepOpening.target)] === 'reload'
+      : REFUSAL_ACTION[bar.why] === 'reload');
   const offeredCount = origins === null ? 0 : origins.offered.length;
   const scriptsOffBadge = hasScripts && !scripted;
   const conservative = build !== null && hasConservativeAdmission(build.plan.rows);
@@ -876,7 +930,7 @@ function MockupLive(p: MockupViewProps & {
       {memoryBar && placed !== null && (
         <MemoryBar
           placed={placed} kept={kept} bar={bar} view={context.tree.ref.name} changed={changedElsewhere && !stateCarriesReload}
-          onClear={() => setClearing(true)} onReload={reloadMemory}
+          clearFailed={clearFailed} onClear={() => setClearing(true)} onReload={reloadMemory}
         />
       )}
       {!full && leftUnsaved && <p className="docs-note" role="status">{UNSAVED_ON_LEAVE}</p>}

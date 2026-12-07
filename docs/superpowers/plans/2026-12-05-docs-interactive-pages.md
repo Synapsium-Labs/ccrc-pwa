@@ -1912,7 +1912,8 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   pending saves, and `memoryWire.ts#seenAfter` said its seen-revisions map holds no more than the keys the server holds
   for a console that is the page's only writer. With a second writer that is not so: another device's removal of a key
   this console set leaves its entry, so the map grows past the server's keys. Instead: the map is left unbounded and its
-  comment says what it holds, the seed's keys and every key this visit's own batches landed and did not themselves
-  remove, so it is bounded by the distinct keys this visit's landed sets named. Dropping entries would bound it, but the
+  comment says what it holds. From its start the map holds the seed's keys and the keys this visit's landed sets named,
+  less any key this visit's own landed removal forgot, so it is bounded by the seed's keys and the distinct keys this
+  visit's landed sets named (corrected in place in fix round 1, review 5332's F9). Dropping entries would bound it, but the
   console cannot tell which keys another writer removed, and a dropped entry for a key the server still holds would send
   its next save with seen revision 0 and have it refused `changed-elsewhere`. D-9466 and its wave's note are not edited.

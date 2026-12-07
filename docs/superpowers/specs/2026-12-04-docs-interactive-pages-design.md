@@ -819,7 +819,18 @@ are any, "3 pages in outside folders are listed once you sign in." When the list
 the list holds an outside folder's page, and the folder list could not be read), the card adds under its list: "The
 outside folders could not be checked, so a page from a folder whose label now names another folder is not marked as
 earlier." Its absence means checked or not needed, and then nothing shows (amended 2026-12-07; plan wave 111, the
-coordinator's ruling on the wave's question). The card never shows a key or a value: what a page
+coordinator's ruling on the wave's question). While its list is being read the card shows "Reading what pages
+remember…". A list read that fails, or answers anything but the list, shows "What pages remember could not be read."
+with **Retry**, which reads it again. A Clear or Clear all that the clear door does not answer as done shows "That could
+not be cleared. Try again." and the list stays as it was. The bar's Clear under a page is a second place for that
+sentence: a clear that is refused, or that cannot be sent because no kept page could be named, shows it under the page,
+and the page is not reloaded as if it had been cleared. While sign-in is dark and there is exactly one page in an outside
+folder, the count reads "1 page in an outside folder is listed once you sign in." Sizes on the card and on the bar are
+written in binary units, rounded up, as §4.2's limits are: 1 KB is 1 024 bytes, so "3 KB" while under 1 024 KB and
+"MB" from there. A row's time is written by the console's age formatter, the one the fleet's own lists use: "just now"
+under two minutes, then "4m ago", "5h ago", "2d ago", so the example rows' "last saved 4 minutes ago" and "last saved
+yesterday" read "last saved 4m ago" and "last saved 1d ago" (amended 2026-12-07; plan wave 111, the coordinator's
+ruling on review 5332's F5). The card never shows a key or a value: what a page
 keeps is its own, and showing it would draw page-written text in the console.
 
 ### 6.6 "Always run this page": offered, not built (Q2)

@@ -27,8 +27,9 @@ commit of its own or answered below.
 The brief's seven points, each as built:
 
 1. **One mapper.** `memoryReadOutcomeOf` is the one place a read's answer is sorted. A 403 and a body of a bad shape read
-   `unchecked`; a 409 `no-memory-here` reads `folder-gone`. Any other 2xx that is not 200, and any other status below 500
-   but 401 and 409, reads `unchecked` with the server-error reason; an earlier version whose view check fails reads
+   `unchecked`; only the `no-memory-here` word reads `folder-gone`, and a 409 with any other body reads `unchecked`
+   (fix round 1, review 5332's F4). Any other 2xx that is not 200, and any other status below 500
+   but 401, reads `unchecked` with the server-error reason; an earlier version whose view check fails reads
    `earlier-off-view`, except an unmeasured anchor or a bad `via`, which read `unmeasured`.
 2. **A masked read.** A read whose value comes back as the mask's notice (`shared/docsTracker.ts#hasSecretMaskNotice`)
    is a failed read, never a seed.
@@ -45,15 +46,20 @@ The brief's seven points, each as built:
    absent when read or not needed" pins (no folder read with project rows only), so the mark never arrives without a
    folder row; the card's row guard stays as a guard. A case pins that the mark absent shows nothing.
 6. **The frame refuses a port without scripts.** `MockupFrame` opens no port unless `scripted` is true, whatever `memory`
-   says (`352c841de7`; without the guard 1 of 15 frame cases is red).
+   says (`352c841de7`). Without the guard 2 of the frame suite's 16 cases are red (the guard's own case and the `onPort`
+   case, which also renders a static frame with `memory`), and the view and port suites stay green. That was measured again
+   at the fix round's tree (review 5332's F10); the first count, 1 of 15, was taken at `352c841de7`. Its row is in the
+   mutation table.
 7. **The helper's length.** It is charged to the cap, whole, as before. `MEMORY_HELPER_CHARS` grew from 4 016 to **4 437**
    characters (carries 1 and 2), under its ceiling of 5 000; no bound was raised.
 
 Other departures:
 
 - **Sizes are binary.** `memorySize` writes the design's own units (1 KB = 1 024 bytes), so 1 048 575 bytes read "1 MB",
-  never "1024 KB". The plan said "as the console's formatter writes them", but `humanBytes` writes decimal "kB".
-- **The dark card's singular.** "1 page in an outside folder is listed once you sign in." (the design gives the plural only).
+  never "1024 KB". The plan said "as the console's formatter writes them", but `humanBytes` writes decimal "kB". RULED in
+  fix round 1 (review 5332's F5): design §6.5 carries it (amended 2026-12-07).
+- **The dark card's singular.** "1 page in an outside folder is listed once you sign in." The design gave the plural only;
+  RULED in fix round 1 (F5), design §6.5 now carries the singular.
 - **"Not saved on leave"** is the one bar line that outlives the frame: it stands after Stop scripts until the next Run
   scripts, because the port tells it as the frame is torn down.
 - **The focus check's line** shows on a `keep` opening only, and stands aside for a refusal that already carries Reload
@@ -64,11 +70,16 @@ Other departures:
   shows the same page.
 - **Two tests outside the wave's files**, each claimed first: the screen's Full screen case waits for the scripted frame,
   which now opens after the memory read answers; the settings census lists the new card.
-- **The card's own words.** The design gives the card no words for a list being read, a failed read, its Retry or a refused
-  clear. `memoryWords.ts` settles them ("Reading what pages remember…", "What pages remember could not be read.", "Retry",
+- **The card's own words.** The design gave the card no words for a list being read, a failed read, its Retry or a refused
+  clear. `memoryWords.ts` holds them ("Reading what pages remember…", "What pages remember could not be read.", "Retry",
   "That could not be cleared. Try again."), so the card types none. A failed read shows Retry, never the empty line.
+  These were owed to the coordinator as a mail under the brief's stop-and-ask (a state the design had no sentence for)
+  and were not sent; review 5332 found them (F5). RULED in fix round 1: they stand, and design §6.5 has one dated clause
+  carrying each sentence, when it shows, the binary sizes and the age form, and naming the bar's Clear as a second place
+  for the refused-clear sentence. The words suite pins each against the design file.
 - **The card's age.** A row's last save is written by the console's age formatter, so the design's "4 minutes ago" reads
-  "4m ago" (no formatter in the console writes "4 minutes ago" or "yesterday").
+  "4m ago" (no formatter in the console writes "4 minutes ago" or "yesterday"). RULED in fix round 1 (F5), in the same
+  clause.
 - **The card's footer while sign-in is dark** sums the rows it lists, so the outside-folder pages it cannot list are not in
   the figure; the list answer carries no total, and this wave adds no field to a door.
 - **The card's links.** A project row opens its page in its view (a branch as `?ref=`); an outside folder's row opens it by
@@ -128,8 +139,10 @@ file); the new files `memoryPlace.ts` 200, `memoryWords.ts` 123 and `PagesThatRe
 3. **A key counted twice in the hold.** Kept: two tallies. D-9466 already says a key saved again while its part is queued
    is two entries, so the bound still means what D-9466 says.
 4. **The seen-revisions map with a second writer.** The comment on `memoryWire.ts#seenAfter` says what it holds: a key this
-   console set and another device removed stays in the map while its removal here is refused, so the map is bounded by
-   the keys this console has seen, not by the page's keys. Defined as **D-9487** in the plan's "Deviations found", naming
+   console set and another device removed stays in the map while its removal here is refused. From its start the map
+   holds the seed's keys and the keys this visit's landed sets named, less any key this visit's own landed removal
+   forgot, so it is bounded by the seed's keys and the distinct keys this visit's landed sets named, not by the page's
+   keys (one wording in the plan, the comment and here since fix round 1, review 5332's F9). Defined as **D-9487** in the plan's "Deviations found", naming
    D-9466 (`c2e3b08c7c`).
 5. **A row from before D-9457.** The policy's digest comment says a row written before that fix can keep an answer of
    another epoch until eight newer batches or a clear (`5930fe4ed2`). D-9457 is not edited; this clause is its carry: a
@@ -193,6 +206,24 @@ Each mutant was made, run and undone; the count is the failing cases.
 | own | the port never reports an answer | 4 of 51 port cases |
 | M2-M11 | a row's whole record rendered (`JSON.stringify(row)`) | 1 of 22 card cases ("never shows a key, a value or a path"); the first form of that case survived, because the list reader carries no field beyond the list's, so it now also refuses the handle and braces |
 | own | the card's unchecked-folders sentence dropped | 1 of 22 |
+| own (point 6, F10) | the frame opens a port without scripts (`!p.scripted` dropped) | 2 of 16 frame cases; the view suite (174) and the port suite (51) stay green |
+| F1 | an answer used without `memoryAnswerStands` | 7 of 174 view cases: the six moves (page, ref, context, each before and after the answer) and the anchor-pin case |
+| F1 | the anchor pin taken from `latest.current` after the read's await | 1 (the anchor-pin case) |
+| F1 | no new read when the answer no longer stands | 7, the same seven |
+| F2 | the one-answer-one-frame rule removed | 2 (the movement re-list, the re-list whose build differs) |
+| F3 | a pruned anchor read as unmeasured (`viewCheck`) | 2: the place case and the view's pruned case |
+| F3 | `anchorAnswerOf` answering unmeasured for `unknown-commit` | 2: the place case and the view's pruned case |
+| F3 | the view mapping every non-ok anchor answer to unmeasured (the pre-fix lines) | 1 (the view's pruned case) |
+| F4 | the mapper's `\|\| status === 409` restored | 1 of 40 place cases |
+| F4 | a default-view target given the could-not-be-checked sentence | 5: two place cases, three view cases |
+| F4 | a folder target given the could-not-be-checked sentence | 1 of 40 place cases |
+| F4 | `PortState` showing the folder sentence for `no-memory-here` (the pre-fix line) | 3 view cases |
+| F7 | the builder writes one more node into a scripted page (a comment in the head) | 1, "Run scripts remounts the frame scripted"; the loosened form it replaces passed it |
+| F8 | `answered = answer` (no `answer.id === readId`) | 6, among them F8 (a), Run answered, Stop, Run with the second read out |
+| F8 | the read effect's `if (!live) return` dropped | 1, F8 (b), Run, Stop, Run with the first read still out |
+| F8 | line 1's re-read guard (`latest.current.readId !== id`) dropped | 1, F8 (c), Clear while a re-read after a save is out |
+| F11 | the bar's Clear always reloading after the post (the pre-fix line) | 6 (every F11 case) |
+| F12 | only a `held` re-read moving line 1 (the pre-fix line) | 1 |
 
 ## Measured in the browser
 
@@ -232,6 +263,52 @@ The checks on the first pushed tip (`4f7ab39836`) were red on two cases, both th
   Measured over every `pwa/src` file this wave changes: no other copy of any of the five. `memoryPlace.ts` keeps one
   local `isStr`, which is not in the kit and has no wire counterpart.
 
+## Fix round 1 (review 5332)
+
+Review 5332 found that the walls view tied a memory read to no page. The fixes, by the review's numbers:
+
+- **F1, a read bound to its target.** The view outlives a ref change (the leaf keys it by blob, section and path), so an
+  answer now carries the target it was read for, and the served ref its anchor pin was built from.
+  `memoryPlace.ts#memoryAnswerStands` says whether it still answers for the page shown. An answer that does not stand is
+  never used, and the view reads again the way Reload does: the static frame is held until that read answers, and no
+  line 1, Clear or focus check stands for the old read. The read takes the page, context, loaders and calls once, before its
+  first await, so the anchor pin is the pin of the page the target was read for.
+- **F2, one answer seeds one frame element.** A re-list that drops the frame, or a re-list whose build differs, would have
+  mounted a new scripted frame from the read taken at Run scripts. The view now remembers which answer seeded the last
+  scripted element. A rebuilt frame over that same answer is not drawn: the memory is read again and the static frame is
+  held until it answers. A re-list whose build is byte-identical keeps the element and reads nothing.
+- **F3, a pruned anchor.** `memoryPlace.ts#anchorAnswerOf` reads the loader's `unknown-commit` answer as `pruned`, which
+  is the earlier-branch row with Clear. A read that failed in any other way, or brought no answer, is the
+  could-not-be-checked row with Reload.
+- **F4, ruled.** `memoryPlace.ts#noMemoryHereWhy` takes a `no-memory-here` answer's sentence from the target's kind. A
+  default-view target shows the default-branch-changed sentence with Clear, any other target the walls view builds shows
+  the could-not-be-checked sentence with Reload, and only a folder target shows the folder sentence. The port's refusal and
+  the read both go through it. A port refusal whose sentence carries Reload also makes the focus line stand aside, so a
+  branch page never shows two Reloads. The read's mapper takes the gone folder only from the refusal word; a 409 with any
+  other body is unchecked.
+- **F5, ruled.** The card's words stand. Design §6.5 has one dated clause carrying each of them, when each shows, the
+  binary sizes and the age form, and naming the bar as a second place for the refused-clear sentence. The words suite pins
+  each against the design file, and `memoryWords.ts`'s header no longer says every sentence was the design's.
+- **F6, ruled: the helper answers a removal it never saw ok at once.** This is what follows when another device set that
+  key after this page's seed. It was measured on the real store decider (`verdictOfBatch`) with the console's own
+  `changesOf`, `focusVerdictOf` and `knownAfterAnswer`, from a seed at revision 3 without the key, after another device
+  set it (page revision 4). The focus check right after that set reads `moved`, so the changed line shows at the next
+  focus. If the page then removes the key, it is told ok and nothing is posted. Its next save of that key carries seen
+  revision 0, and the store refuses it `changed-elsewhere` (revision 4, prev 4). The bar then shows that refusal with
+  Reload, the answer check sees prev 4 against a known 3 (elsewhere, so the changed line stands aside for the refusal's
+  Reload), and a focus after that answer reads `same`. So the other device's value is never silently overwritten. Until
+  the page's next save or the window's next focus, the page believes the key is gone.
+- **F7.** The view case "Run scripts changes nothing else" is exact again. The one helper element, the
+  `<script>…</script>` the builder writes, is taken out, and the scripted page must equal the static page byte for byte.
+- **F8.** Three cases red without the two stale-answer guards and the read effect's `live` flag (rows above).
+- **F9.** D-9487, the `seenAfter` comment and this note have one wording. From its start the map holds the seed's keys and
+  the keys this visit's landed sets named, less any key this visit's own landed removal forgot. D-9487 was corrected in place.
+- **F10.** The frame guard was measured again at this round's tree, and has its own row.
+- **F11.** The bar's Clear reads the door's answer through `pageMemoryClearedOf`. A refused, rejected or unsent clear shows
+  "That could not be cleared. Try again." under the page, and does not reload it as if cleared.
+- **F12.** After a save, a re-read that answers no-row takes line 1 away.
+- **F13.** `memoryWords.ts` takes the branch-view prefix from the shared `branchView('')`, as `memoryPlace.ts` does.
+
 ## Deviation numbers
 
 D-9487 is defined once, in the plan's "Deviations found" (carry 4). The wave's other issued numbers are unused; the
@@ -254,11 +331,15 @@ page has kept, then starts it. What shows under the page depends on which kind o
   earlier version. It shows what the page remembers but keeps no changes."
 - **A page that keeps nothing here.** The page starts empty, and one sentence says why: it loaded an outside host; it is
   not committed on this branch yet; it is an earlier version not on this view; it kept things on an earlier branch of the
-  same name (with Clear); the project's default branch is not on origin, or changed since (with Clear); its outside
-  folder is no longer in Settings; or the check could not be made (with Reload).
+  same name, or on a commit this box no longer has (with Clear); the project's default branch is not on origin, or
+  changed since (with Clear); or the check could not be made (with Reload). If the console refuses a page's change
+  because the place it was kept no longer matches, the same sentences say why: the default branch changed (with Clear)
+  on the default view, the check could not be made (with Reload) on a branch.
 
 **Clear** asks first: "Clear what this page remembers? It forgets 3 things on every device. This cannot be undone." with
-Clear and Keep. Clear forgets that page's memory on every device, and the page reloads empty.
+Clear and Keep. When the console clears it, that page's memory is forgotten on every device and the page reloads empty.
+When the console refuses the clear, or there is nothing it could name to clear, "That could not be cleared. Try again."
+shows under the page, and the page is left as it was.
 
 **Settings › Integrations › Pages that remember** lists each page that remembers something: the project (or the outside
 folder's label), the branch when it is not the default, the page's place, how many things it keeps, their size and when

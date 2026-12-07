@@ -7,9 +7,11 @@ import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../shared/api';
 import type { PageMemoryRead } from '../../shared/pageMemory';
 import type { MockupContext } from '../src/docs/mockup/ports';
 import {
-  anchorReadOf, cardRowHref, focusVerdictOf, keptOf, knownAfterAnswer, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf,
-  memoryTargetOf, pageMemoryClearedOf, pageMemoryListOf, type MemoryReadOutcome,
+  anchorAnswerOf, anchorReadOf, cardRowHref, focusVerdictOf, keptOf, knownAfterAnswer, memoryAnswerStands, memoryOpeningOf,
+  memoryPlaceOf, memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf, pageMemoryListOf, sameTarget,
+  type MemoryReadOutcome,
 } from '../src/docs/mockup/memoryPlace';
+import type { DocsFileAnswer } from '../src/docs/failures';
 
 type Leaf = DocsPageLocation & { kind: 'path' };
 type Via = DocsTreeOk['ref']['via'];
@@ -154,7 +156,14 @@ describe('memoryPlaceOf', () => {
     const v = memoryPlaceOf(leaf(), ctx(originMain()), noReads, noRow, false);
     expect(v.kind).toBe('keep');
     expect(memoryOpeningOf(v, noRow, 'n'.repeat(32))).toMatchObject({ mode: 'keep', seed: { epoch: 0, revision: 0, values: [] } });
-    expect(memoryPlaceOf(leaf(), ctx(originMain()), noReads, { kind: 'folder-gone' }, false)).toEqual(none('folder-gone'));
+    // The read's no-memory-here takes its sentence from the target's kind (F4): a project page never shows the folder sentence.
+    expect(memoryPlaceOf(leaf(), ctx(originMain()), noReads, { kind: 'folder-gone' }, false)).toEqual(none('default-changed'));
+    expect(memoryPlaceOf(leaf({ ref: 'ws/board' }), ctx(branchTree()), noReads, { kind: 'folder-gone' }, false)).toEqual(none('unmeasured'));
+  });
+  it('a pruned anchor is the earlier branch with Clear, never the unmeasured row (review 5332, F3)', () => {
+    const page = leaf({ ref: 'ws/board' });
+    const m = held({ anchor: 'a1' });
+    expect(memoryPlaceOf(page, ctx(branchTree()), { show: null, anchorRead: 'pruned' }, m, false)).toEqual(none('earlier-branch'));
   });
   it('outside host: none outside-host whatever the view and the read', () => {
     expect(memoryPlaceOf(leaf(), ctx(originMain()), noReads, noRow, true)).toEqual(none('outside-host'));
@@ -190,6 +199,12 @@ describe('memoryReadOutcomeOf', () => {
     expect(memoryReadOutcomeOf(500, {})).toEqual({ kind: 'unchecked', why: 'server-error' });
     expect(memoryReadOutcomeOf(403, {})).toEqual({ kind: 'unchecked', why: 'server-error' });
   });
+  it('only the refusal word is the gone folder: a 409 with any other body is unchecked (review 5332, F4)', () => {
+    expect(memoryReadOutcomeOf(409, { error: 'no-memory-here' })).toEqual({ kind: 'folder-gone' });
+    expect(memoryReadOutcomeOf(409, { error: 'conflict' })).toEqual({ kind: 'unchecked', why: 'server-error' });
+    expect(memoryReadOutcomeOf(409, {})).toEqual({ kind: 'unchecked', why: 'server-error' });
+    expect(memoryReadOutcomeOf(409, null)).toEqual({ kind: 'unchecked', why: 'server-error' });
+  });
   it('maps a good body to held or no-row', () => {
     expect(memoryReadOutcomeOf(200, good)).toEqual({ kind: 'held', read: good });
     expect(memoryReadOutcomeOf(200, { ok: true, held: false, room })).toEqual({ kind: 'no-row', read: { ok: true, held: false, room } });
@@ -213,6 +228,59 @@ describe('memoryReadOutcomeOf', () => {
       expect(memoryReadOutcomeOf(200, { ...good, values: [{ key: 'k', value: `"${notice}"`, rev: 1 }] })).toEqual(bad);
       expect(memoryReadOutcomeOf(200, { ...good, values: [{ key: `k${notice}`, value: '1', rev: 1 }] })).toEqual(bad);
     }
+  });
+});
+
+describe('anchorAnswerOf (review 5332, F3)', () => {
+  it('the loader\'s unknown-commit word is the pruned anchor', () => {
+    expect(anchorAnswerOf({ s: 'failed', body: { ok: false, failure: 'unknown-commit' } })).toBe('pruned');
+  });
+  it('an ok answer is its show; any other failure, a client slot or no answer could not be checked', () => {
+    const s = show('contains');
+    expect(anchorAnswerOf({ s: 'ok', value: { show: s } } as unknown as DocsFileAnswer)).toBe(s);
+    expect(anchorAnswerOf({ s: 'failed', body: { ok: false, failure: 'absent' } })).toBe('unmeasured');
+    expect(anchorAnswerOf({ s: 'unreachable' })).toBe('unmeasured');
+    expect(anchorAnswerOf({ s: 'auth' })).toBe('unmeasured');
+    expect(anchorAnswerOf(undefined)).toBe('unmeasured');
+  });
+});
+
+describe('noMemoryHereWhy (review 5332, F4)', () => {
+  it('a folder target: the folder sentence', () => {
+    expect(noMemoryHereWhy({ kind: 'folder', label: 'notes-a', section: 'specs', path: 'a.html' })).toBe('folder-gone');
+  });
+  it('a default-view target: the default branch changed, with Clear', () => {
+    expect(noMemoryHereWhy(memoryTargetOf(leaf(), ctx(originMain())))).toBe('default-changed');
+  });
+  it('a branch-view target, or none: could not be checked, with Reload', () => {
+    expect(noMemoryHereWhy(memoryTargetOf(leaf({ ref: 'ws/board' }), ctx(branchTree())))).toBe('unmeasured');
+    expect(noMemoryHereWhy(null)).toBe('unmeasured');
+  });
+});
+
+describe('memoryAnswerStands (review 5332, F1)', () => {
+  const page = leaf({ ref: 'ws/board' });
+  const c = ctx(branchTree());
+  const target = memoryTargetOf(page, c);
+  it('an answer read for the target shown stands', () => {
+    expect(memoryAnswerStands({ target, anchorServed: null }, page, c)).toBe(true);
+    expect(memoryAnswerStands({ target, anchorServed: 'refs/heads/ws/board' }, page, c)).toBe(true);
+  });
+  it('another ref, page or project does not', () => {
+    const other = memoryTargetOf(leaf(), ctx(originMain()));
+    expect(memoryAnswerStands({ target: other, anchorServed: null }, page, c)).toBe(false);
+    expect(memoryAnswerStands({ target, anchorServed: null }, leaf(), ctx(originMain()))).toBe(false);
+    expect(memoryAnswerStands({ target, anchorServed: null }, { ...page, path: 'b.html' }, c)).toBe(false);
+    expect(memoryAnswerStands({ target, anchorServed: null }, { ...page, project: 'project-b' }, c)).toBe(false);
+  });
+  it('an anchor read against another served ref does not', () => {
+    expect(memoryAnswerStands({ target, anchorServed: 'refs/heads/ws/old' }, page, c)).toBe(false);
+  });
+  it('an answer for no target stands only while none can be named', () => {
+    const unkeyable = ctx(branchTree('ws/board', 'qualified'));
+    expect(memoryAnswerStands({ target: null, anchorServed: null }, page, unkeyable)).toBe(true);
+    expect(memoryAnswerStands({ target: null, anchorServed: null }, page, c)).toBe(false);
+    expect(sameTarget(target, null)).toBe(false);
   });
 });
 

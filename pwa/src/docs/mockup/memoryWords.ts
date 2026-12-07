@@ -4,19 +4,20 @@
 // `docs/superpowers/plans/2026-12-05-docs-interactive-pages.md` Task M2b.2). Ring L1: no React, no DOM, no clock; the view and
 // the Settings card draw these and decide nothing about them.
 //
-// Every sentence is the design's, byte for byte (straight apostrophes, the `›` of "Settings › Integrations"), and
-// `pwa/test/docs-memory-words.test.ts` pins each as a literal and reads the design file, so an edit to the design and an edit
-// to these words must move together. The limits a sentence names are written from the shared constants through `memorySize`,
-// never as a second literal.
+// Every sentence here is in the design, byte for byte (straight apostrophes, the `›` of "Settings › Integrations"), save the
+// plan's fifth waiting reason, and `pwa/test/docs-memory-words.test.ts` pins each as a literal and reads the design file, so an
+// edit to the design and an edit to these words must move together. The card's words for a read under way, a failed read and
+// a refused clear, the dark card's singular, the binary sizes and the age form were this wave's own until the coordinator ruled
+// them in (design §6.5, amended 2026-12-07 on review 5332's F5); the design now carries each. The limits a sentence names are
+// written from the shared constants through `memorySize`, never as a second literal.
 //
-// The words the design leaves open, settled here (plan M2b.2's calls, and the orchestrator's for the rest):
+// Forms settled here and written once:
 //   * `thingsCount`: "1 thing", "{n} things", the one place the count is written;
 //   * `memorySize`: ONE binary formatter. The design's limits (64 KB, 256 KB, 4 MB, 64 MB) are binary (1 KB = 1 024 bytes), and
-//     the console's `humanBytes` writes decimal "kB", so it is not used here. A departure from "as the console's existing size
-//     formatter writes them": noted for the plan's deviation lines;
-//   * the folder row of the card, and the singular of the dark card's count ("1 page in an outside folder").
+//     the console's `humanBytes` writes decimal "kB", so it is not used here (design §6.5, amended 2026-12-07);
+//   * the folder row of the card.
 import {
-  DEFAULT_VIEW, PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  DEFAULT_VIEW, PAGE_MEMORY_MAX_BOX_BYTES, branchView, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
   PAGE_MEMORY_MAX_VALUE_BYTES, type PageMemoryListRow, type PageMemoryWhy,
 } from '../../../../shared/pageMemory';
 import type { NoMemoryWhy } from './memoryPlace';
@@ -158,9 +159,9 @@ export const CARD_INTRO = 'Pages keep ticks, settings and notes here, for every 
 export const CARD_EMPTY = 'No page remembers anything yet.';
 export const CARD_CLEAR_ALL = 'Clear all';
 
-/** The card while its list is read, when the read failed (with Retry), and when a clear was refused. The design gives the card no
- *  words for these states, so they are settled here (plan M2b.5, the orchestrator's call; the note records it) and the card
- *  types none. */
+/** The card while its list is read, when the read failed (with Retry), and when a clear was refused (design §6.5, amended 2026-12-07
+ *  on review 5332's F5). The refused clear's sentence shows under a page too, when the bar's Clear is not done; neither place types
+ *  its own. */
 export const CARD_READING = 'Reading what pages remember…';
 export const CARD_READ_FAILED = 'What pages remember could not be read.';
 export const CARD_RETRY = 'Retry';
@@ -180,7 +181,7 @@ export function cardFooter(usedBytes: number): string {
 /** The card's first sentence while sign-in is dark. */
 export const CARD_DARK = 'Sign-in is off, so anything that reaches this console can read and change what pages remember.';
 
-/** While sign-in is dark and outside-folder pages exist: the design's form for several, and the orchestrator's singular. */
+/** While sign-in is dark and outside-folder pages exist: the design's form for several, and its singular (amended 2026-12-07). */
 export function cardDarkFolders(n: number): string {
   return n === 1
     ? '1 page in an outside folder is listed once you sign in.'
@@ -191,7 +192,8 @@ export function cardDarkFolders(n: number): string {
 export const CARD_FOLDERS_UNCHECKED =
   'The outside folders could not be checked, so a page from a folder whose label now names another folder is not marked as earlier.';
 
-const BRANCH_VIEW_PREFIX = 'refs/heads/';
+/** A branch view's prefix, from the one spelling of a branch view (as `memoryPlace` takes it; fix round 1 of review 5332, F13). */
+const BRANCH_VIEW_PREFIX = branchView('');
 
 /** One row's name: a project's page by project, branch (when its view is one) and place; an outside folder's by its label
  *  and place, never a folder path (the row carries none), with a note on an earlier folder of that label. */

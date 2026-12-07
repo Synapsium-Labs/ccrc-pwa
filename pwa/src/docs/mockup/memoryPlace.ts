@@ -12,7 +12,9 @@
 //     name) never meet the default view's row;
 //   * the memory read's one mapper (`memoryReadOutcomeOf`): a status and a body become held, no row, folder gone, or one of
 //     five unchecked words, and a read that carries the masker's notice is a failed read, so nothing masked is seeded;
-//   * the anchor read the view must make (`anchorReadOf`) and Figure 3's verdict (`memoryPlaceOf`);
+//   * the anchor read the view must make (`anchorReadOf`), what its answer means (`anchorAnswerOf`), Figure 3's verdict
+//     (`memoryPlaceOf`), the sentence a `no-memory-here` answer shows (`noMemoryHereWhy`), and whether an answered read still
+//     answers for the page shown (`memoryAnswerStands`);
 //   * the opening M2a's frame takes (`memoryOpeningOf`), the count, bytes and handle of the bar's line 1 (`keptOf`), and the
 //     focus check with the batches the console itself sent (`knownAfterAnswer`, `focusVerdictOf`);
 //   * the Settings card's list read (`pageMemoryListOf`) and each row's page address (`cardRowHref`), plan M2b.5.
@@ -28,6 +30,7 @@ import {
 import { hasSecretMaskNotice } from '../../../../shared/docsTracker';
 import { isCount, isRecord } from '../../lib/wire';
 import { docsLocation } from '../docLinkTarget';
+import type { DocsFileAnswer } from '../failures';
 import { wordOf, type MemoryOpening, type PageMemoryTarget } from './memoryWire';
 import type { MockupContext } from './ports';
 
@@ -46,7 +49,7 @@ export type MemoryPlaceVerdict =
   | { readonly kind: 'none'; readonly why: NoMemoryWhy };
 
 /** The memory read's outcome, one arm per outcome, never a null that means both "no row yet" and "the read failed". `folder-gone`
- *  is the read's own 409 `no-memory-here` (the folder is no longer the one registered). */
+ *  is the read's own `no-memory-here` word (the folder is no longer the one registered); its sentence is `noMemoryHereWhy`'s. */
 export type MemoryReadOutcome =
   | { readonly kind: 'held'; readonly read: HeldRead }
   | { readonly kind: 'no-row'; readonly read: NoRowRead }
@@ -106,7 +109,9 @@ export function memoryReadOutcomeOf(status: number | null, body: unknown): Memor
   if (word === 'unauthenticated' || status === 401) return { kind: 'unchecked', why: 'expired' };
   if (word === 'auth-off') return { kind: 'unchecked', why: 'folder-dark' };
   if (word === 'folder-unmeasured') return { kind: 'unchecked', why: 'folder-unmeasured' };
-  if (word === 'no-memory-here' || status === 409) return { kind: 'folder-gone' };
+  // Only the refusal word is the gone folder: a 409 with any other body is a server answer the console cannot read (fix round 1
+  // of review 5332, F4).
+  if (word === 'no-memory-here') return { kind: 'folder-gone' };
   if (status === null) return { kind: 'unchecked', why: 'no-answer' };
   if (status !== 200) return { kind: 'unchecked', why: 'server-error' };
   const read = readOf(body);
@@ -119,17 +124,63 @@ export function memoryReadOutcomeOf(status: number | null, body: unknown): Memor
 // ===== The checks (design §5.2, Figure 3) =====
 
 /** The pin the view must read for the anchor check, or null when none is needed: a branch view whose row holds an anchor. The
- *  view reads it with the file loader; `show.onRef` is the answer. */
+ *  view reads it with the file loader, and `anchorAnswerOf` says what the loader's answer is. */
 export function anchorReadOf(page: Leaf, context: MockupContext, memory: MemoryReadOutcome): DocPin | null {
   if (page.ref === null || memory.kind !== 'held' || memory.read.anchor === null) return null;
   return { kind: 'committed', commit: memory.read.anchor, servedRef: context.tree.ref.served, section: page.section, path: page.path };
+}
+
+/** The anchor check's measurement: the anchored commit's show answer; `pruned`, the loader's definite answer that the commit is not
+ *  in this box's clone (design §5.3, "anchor commit can no longer be read (pruned)"); `unmeasured`, any other failure or no answer;
+ *  null, no anchor read was needed. */
+export type AnchorRead = DocsShowOk | 'pruned' | 'unmeasured' | null;
+
+/** What the anchor read's loader answer means (fix round 1 of review 5332, F3). Only the loader's `unknown-commit` word is the pruned
+ *  anchor, whose sentence is the earlier branch's with Clear; a read that failed in any other way, or brought no answer (the view
+ *  passes `undefined` for a loader that threw or is absent), could not be checked, whose sentence carries Reload. */
+export function anchorAnswerOf(file: DocsFileAnswer | undefined): Exclude<AnchorRead, null> {
+  if (file === undefined) return 'unmeasured';
+  if (file.s === 'ok') return file.value.show;
+  if (file.s === 'failed' && file.body.failure === 'unknown-commit') return 'pruned';
+  return 'unmeasured';
+}
+
+/** Which §5.3 sentence a `no-memory-here` answer shows (the read's, or the port's refusal of a batch), from the kind of the target the
+ *  opening was built for (fix round 1 of review 5332, F4, ruled). A folder target: its folder is no longer in Settings. A project's
+ *  default view: the store keeps a default view's memory only while the served default branch is the one it was kept on, so the
+ *  default-changed sentence, with Clear. Any other target the walls view builds, or none: could not be checked, with Reload. */
+export function noMemoryHereWhy(target: PageMemoryTarget | null): NoMemoryWhy {
+  if (target === null) return 'unmeasured';
+  if (target.kind === 'folder') return 'folder-gone';
+  return target.view === DEFAULT_VIEW ? 'default-changed' : 'unmeasured';
+}
+
+/** Whether an answered read still answers for the page shown (fix round 1 of review 5332, F1): it was read for the target the page
+ *  and context now name, and, when it needed an anchor read, the anchor was read against the ref now served. Any other answer is
+ *  another page's, another view's or another served commit's, and the view reads again. */
+export function memoryAnswerStands(
+  readFor: { readonly target: PageMemoryTarget | null; readonly anchorServed: string | null },
+  page: Leaf, context: MockupContext,
+): boolean {
+  if (readFor.anchorServed !== null && readFor.anchorServed !== context.tree.ref.served) return false;
+  return sameTarget(readFor.target, memoryTargetOf(page, context));
+}
+
+/** Two targets are the same page key, field by field. */
+export function sameTarget(a: PageMemoryTarget | null, b: PageMemoryTarget | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind === 'project' && b.kind === 'project') {
+    return a.project === b.project && a.view === b.view && a.section === b.section && a.path === b.path;
+  }
+  if (a.kind === 'folder' && b.kind === 'folder') return a.label === b.label && a.section === b.section && a.path === b.path;
+  return false;
 }
 
 type ViewCheck = { readonly ok: true; readonly place: PageMemoryPlace } | { readonly ok: false; readonly why: NoMemoryWhy };
 
 /** The view's own check, Figure 3 below the earlier-version box. `draftRule` is off for an earlier version, which is committed. */
 function viewCheck(
-  page: Leaf, context: MockupContext, anchorRead: DocsShowOk | 'unmeasured' | null, memory: MemoryReadOutcome, draftRule: boolean,
+  page: Leaf, context: MockupContext, anchorRead: AnchorRead, memory: MemoryReadOutcome, draftRule: boolean,
 ): ViewCheck {
   const ref = context.tree.ref;
   const row = memory.kind === 'held' ? memory.read : null;
@@ -147,6 +198,7 @@ function viewCheck(
     if (draftRule && pin.kind === 'draft') return { ok: false, why: 'draft' };
     return { ok: true, place: { kind: 'branch', ...servedAt } };
   }
+  if (anchorRead === 'pruned') return { ok: false, why: 'earlier-branch' };
   if (anchorRead === null || anchorRead === 'unmeasured') return { ok: false, why: 'unmeasured' };
   if (anchorRead.onRef === 'not-contained') return { ok: false, why: 'earlier-branch' };
   if (anchorRead.onRef !== 'contains') return { ok: false, why: 'unmeasured' };
@@ -157,13 +209,13 @@ function viewCheck(
  *  first, then a failed or gone read, then the key, then an earlier version, then the view's own check. */
 export function memoryPlaceOf(
   page: Leaf, context: MockupContext,
-  reads: { readonly show: DocsShowOk | null; readonly anchorRead: DocsShowOk | 'unmeasured' | null },
+  reads: { readonly show: DocsShowOk | null; readonly anchorRead: AnchorRead },
   memory: MemoryReadOutcome, outsideHostLoaded: boolean,
 ): MemoryPlaceVerdict {
   if (outsideHostLoaded) return { kind: 'none', why: 'outside-host' };
-  if (memory.kind === 'folder-gone') return { kind: 'none', why: 'folder-gone' };
-  if (memory.kind === 'unchecked') return { kind: 'none', why: 'unmeasured' };
   const target = memoryTargetOf(page, context);
+  if (memory.kind === 'folder-gone') return { kind: 'none', why: noMemoryHereWhy(target) };
+  if (memory.kind === 'unchecked') return { kind: 'none', why: 'unmeasured' };
   if (target === null) return { kind: 'none', why: 'unmeasured' };
   const earlier = page.at !== null;
   if (earlier) {

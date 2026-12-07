@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_WHY, type PageMemoryListRow } from '../../shared/pageMemory';
+import { formatAge } from '../src/fleet/formatReset';
 import type { NoMemoryWhy } from '../src/docs/mockup/memoryPlace';
 import type { RetryReason } from '../src/docs/mockup/memoryWire';
 import {
@@ -163,7 +164,7 @@ describe('the Settings card (design §6.5)', () => {
     );
   });
 
-  it('the card\'s words for a read under way, a failed read and a refused clear (the design gives none; plan M2b.5)', () => {
+  it('the card\'s words for a read under way, a failed read and a refused clear (design §6.5, amended 2026-12-07)', () => {
     expect(CARD_READING).toBe('Reading what pages remember…');
     expect(CARD_READ_FAILED).toBe('What pages remember could not be read.');
     expect(CARD_RETRY).toBe('Retry');
@@ -258,6 +259,17 @@ describe('the words against the design file', () => {
     inDesign(CARD_DARK);
     inDesign(cardDarkFolders(3));
     inDesign(CARD_FOLDERS_UNCHECKED);
+  });
+
+  it('the card\'s own words, ruled into the design (review 5332, F5): the states, the dark singular, the sizes and the age form', () => {
+    inDesign(`"${CARD_READING}"`);
+    inDesign(`"${CARD_READ_FAILED}" with **${CARD_RETRY}**`);
+    inDesign(`"${CARD_CLEAR_FAILED}"`);
+    inDesign(`The bar's Clear under a page is a second place for that sentence`);
+    inDesign(`"${cardDarkFolders(1)}"`);
+    inDesign(`"${memorySize(3 * 1_024)}" while under 1 024 KB`);
+    inDesign(`"${cardRowFacts(row({}), formatAge(4 * 60))}"`.replace('12 things · 3 KB · ', ''));
+    inDesign(`"${cardRowFacts(row({ keys: 2, bytes: 1024 }), formatAge(24 * 3600))}"`.replace('2 things · 1 KB · ', ''));
   });
 
   it('the card rows, filled with the design\'s own example rows', () => {
