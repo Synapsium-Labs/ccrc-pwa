@@ -26,7 +26,7 @@ const IN_USE = 'CCD_RECLAIM_TMPROOT_WAIT_S=0; _ws_path_users() { _WS_PATH_USERS_
 
 /** A minted child whose own root the real writer has witnessed (its first spawn's `_child_tmpdir`). */
 function mintedChild(): string {
-  makeChild(h);
+  makeChild(h, { minted: true });
   const tn = childTmpName(h);
   expect(tn, 'the CONTROL: ws-add minted an incarnation').toMatch(new RegExp(`^${CHILD_ID}\\+[0-9a-z]{4}$`));
   h.sh(`_child_tmpdir ${CHILD_ID} >/dev/null`);
@@ -61,7 +61,7 @@ describe.skipIf(!LINUX)('the tail acts on the row\'s own temp root', () => {
   }, 90_000);
 
   it('a `.tmpinc` that names no root: the rows rung cannot measure the leaf, so the reclaim is refused unmeasured', () => {
-    makeChild(h);
+    makeChild(h, { minted: true });
     fs.rmSync(path.join(reg(), `${CHILD_ID}.tmpinc`));
     fs.mkdirSync(path.join(reg(), `${CHILD_ID}.tmpinc`));
     const a = evalOf(h);

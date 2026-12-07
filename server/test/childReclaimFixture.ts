@@ -130,9 +130,17 @@ export const childTmpName = (h: PrHarness): string => h.sh(`_ws_tmproot_of ${CHI
 /** That root's path, `~/.cc-tmp/<name>`. */
 export const childTmpLeaf = (h: PrHarness): string => path.join(h.home, '.cc-tmp', childTmpName(h));
 
-export function makeChild(h: PrHarness): Child {
+/** A child as `ws-add --child` mints it. BY DEFAULT its row is made as it stood BEFORE incarnations (temp-root cleanup
+ *  PR 6): the minted `~/.cc-tmp/<id>+<inc>` and its `.tmpinc` are taken away, so its temp root is the flat
+ *  `~/.cc-tmp/<id>` every suite built on this fixture plants into and asserts on. The tail's leaf mechanics are the same
+ *  for both spellings; only the root's NAME differs, and `ccd-reclaim-incarnation.test.ts` drives the tail on a minted
+ *  child (`minted: true`). A row with no `.tmpinc` is a shape the fleet keeps for life (spec 2026-12-02 §5.5). */
+export function makeChild(h: PrHarness, opts: { minted?: boolean } = {}): Child {
   const main = h.makeGhRepo('demo');
   h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add --child ${CHILD_RUN} demo`);
+  if (opts.minted !== true) {
+    h.sh(`n=$(_ws_tmproot_of ${CHILD_ID}) && [[ "$n" == ${CHILD_ID}+* ]] && rmdir -- "$HOME/.cc-tmp/$n" && rm -f -- "$REG/${CHILD_ID}.tmpinc"`);
+  }
   const wt = path.join(h.home, 'worktrees', 'demo', 'quiet-basin');
   for (const n of ['1', '2']) {
     fs.writeFileSync(path.join(wt, `f${n}.txt`), `work ${n}\n`);

@@ -440,7 +440,7 @@ describe('the tail removes the witness only with the leaf, and keeps both when i
   /** A real child whose leaf the REAL writer has witnessed: its own root, `<id>+<inc>` (temp-root cleanup PR 6). */
   let tn = CHILD_ID;
   const witnessed = (): string => {
-    makeChild(h);
+    makeChild(h, { minted: true });
     tn = childTmpName(h);
     h.sh(`_child_tmpdir ${CHILD_ID} >/dev/null`);
     expect(fs.existsSync(witness(tn)), 'the CONTROL: the real writer witnessed the child’s leaf').toBe(true);
