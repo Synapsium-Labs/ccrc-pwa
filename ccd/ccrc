@@ -1856,8 +1856,13 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
   || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
 . "$CCRC_HERE/lib/ccrc-install-defaults.sh" 2>/dev/null || :   # install's commented defaults (defaults-1); `_inst_env` asks for them by name
-. "$CCRC_HERE/lib/ccrc-install-bundle.sh" || { echo "ccrc: $CCRC_HERE/lib/ccrc-install-bundle.sh could not be loaded" >&2; exit 1; }   # the update's asset picker and the install's bundle decision
-. "$CCRC_HERE/lib/ccrc-graphify-engine.sh" || { echo "ccrc: $CCRC_HERE/lib/ccrc-graphify-engine.sh could not be loaded" >&2; exit 1; }   # the engine venv's background build: ready/building/dead/start
+# Wave 6's two libraries load as private-node.sh does: a tree without them (a fixture that copies ccrc alone) keeps the
+# behaviour from before them — line 1 of SHA256SUMS, node_modules excluded and npm ci, no link check — and an install
+# there refuses at the engine step, by name. A shipped tree has both (MANIFEST verifies every file).
+. "$CCRC_HERE/lib/ccrc-install-bundle.sh" 2>/dev/null || { _upd_pick_asset() { UPD_ASSET_PLATFORM=""; }; _upd_check_links() { :; }
+  _inst_bundle_prep() { INST_RSYNC_NM=(--exclude node_modules); }; _inst_bundle_json() { :; }; _inst_bundle_modules() { INST_BUNDLE_MODULES=no; }; _inst_kept_node() { :; }; }
+. "$CCRC_HERE/lib/ccrc-graphify-engine.sh" 2>/dev/null || { _ge_field() { :; }; _ge_job_alive() { return 1; }; _ge_here_ready() { return 1; }; _ge_kit_skip() { return 1; }
+  _inst_graphify_bg() { _ccrc_die "this tree's ccd/lib/ccrc-graphify-engine.sh could not be loaded — the code map's engine cannot be built"; }; }
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
