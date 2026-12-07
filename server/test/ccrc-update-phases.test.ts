@@ -6282,6 +6282,36 @@ describe('ccrc update: the migration keeps the old tree until the gate (W6 Task 
   });
 });
 
+// The bounds pin (effortless install wave 6, item 12a; the style of the wrapper pin in ccrc-install-tree.test.ts). The four
+// cases that run a whole update spine take `UPDATE_SPINE_CASE_MS` as their timeout, and that is the install family's
+// two-install bound. A text check: it goes red when one loses its bound, or when the constant is not that bound.
+describe('the update cases that run a real spine are bounded by the install family\'s formula', () => {
+  const STEMS = [
+    'FULL flavour: the arm-2 child is a REAL `ccrc update`',
+    'a pre-W6 box migrates inside the staged spine',
+    'a FAILED gate never removes ~/ccrc.migrating',
+    '--no-gate measured nothing, so ~/ccrc.migrating is kept',
+  ];
+  const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  // Each case from its opener to the next two-space opener or the end of its describe.
+  const caseText = (stem: string): string => {
+    const at = src.search(new RegExp(`^ {2}it\\((['"\`])${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm'));
+    expect(at, `the case '${stem}' is not in this file`).toBeGreaterThan(-1);
+    const rest = src.slice(at + 1);
+    const next = rest.search(/^ {2}(?:it|itLinux|itDarwin)\(|^\}\);/m);
+    return rest.slice(0, next === -1 ? undefined : next);
+  };
+  it('the constant is installBudgetMs(2), and nothing else', () => {
+    expect(src).toMatch(/^const UPDATE_SPINE_CASE_MS = installBudgetMs\(2\);$/m);
+  });
+  it.each(STEMS)('%s takes UPDATE_SPINE_CASE_MS as its timeout', (stem) => {
+    expect(caseText(stem), `'${stem}' lost its bound`).toMatch(/^ {2}\}, UPDATE_SPINE_CASE_MS\);$/m);
+  });
+  it('exactly four cases carry it', () => {
+    expect(src.match(/^ {2}\}, UPDATE_SPINE_CASE_MS\);$/gm)?.length).toBe(STEMS.length);
+  });
+});
+
 // R20a (centralised-update wave 13): each test's fixture homes go in a root `afterEach`, not all at once in the
 // file's `afterAll`. Measured at 9221416a: the three parts of this file leave 648 homes, about 99,700 entries and
 // 2.47 GB to that one hook, which overran vitest's 20 s hook timeout on CI shards at 670d25fd and 7b0a5454. It sits
