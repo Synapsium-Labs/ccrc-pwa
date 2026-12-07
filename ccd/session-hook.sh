@@ -5964,7 +5964,11 @@ fi
 # message, a grep pattern, a PR or heredoc body) is no run, while a quoted verb word or program, and the verb inside `$(…)`,
 # still are. Sizing is a `verb` row (a child's deny mode refuses it, the account mode does not, as for the update verbs)
 # and also refuses an expansion where the verb word would stand (`sizing $X`); setup is an `account` row (every session).
-# Residuals: a wrapper flag with an operand (`sudo -u x …`), `eval`, an assembled string, a script file, another
+# The cut is at a newline, `;`, `|`, `(`, `)`, a backtick, an `&` outside a redirection and a `find` action word (` -exec `,
+# ` -execdir `, ` -ok `, ` -okdir `); the lead takes up to four redirection words (`RREDIR`: `>/tmp/log`, `> out`, `2>&1`),
+# `elif` and `until` as keywords, and `eval` and `coproc` are wrappers.
+# Residuals: a wrapper flag with an operand (`sudo -u x …`, `env -u X …`; an optional operand would give each word two
+# parses inside the nested bounded groups and put D-5299's linearity at risk), an assembled string, a script file, another
 # interpreter, a setup verb word held in a variable, and a quoted mention whose own line or piece begins with the verb
 # (read as a command, the safe direction). The classifier's `FORBIDDEN_PATTERNS` hold the same rows, in `class` mode too.
 # `atcmd` runs `norm` only when a quote-tolerant scan (`qi`) finds the row's literal, so a text that does not name the verb
@@ -6151,15 +6155,16 @@ def hbt($sep; $head; $tail): any(split($sep; null)[];
   | $last >= 0 and (.[0:$last] | test($head)));
 def BT: "(?![A-Za-z0-9_.-])";
 def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<c>[\\s\\S])"; .c) | gsub("[" + $q + "\"]"; "");
-def RLEAD: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}";
-def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
+def RREDIR: "(?:[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*" + SP + "+|" + SP + "+[^" + WS + "&<>]" + NS + "*" + SP + "+)){0,4}";
+def RLEAD: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
+def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
 def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + FLAGS;
 def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
 def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SIZERUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUN: RLEAD + "(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
-def atcmd($w; $re): test(qi($w)) and (norm as $n | ($n | test($w)) and any($n | split("[\n;&|(`]"; null)[]; test($re)));
+def atcmd($w; $re): test(qi($w)) and (norm as $n | ($n | test($w)) and any($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; test($re)));
 def fmatch:
   (("ws-rm", "ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(CCD + $v + NW)) | "verb\tccd \($v)"),
@@ -6402,7 +6407,7 @@ def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0
 def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if ($t | length) > 1 and ((($ENV.HOME // "") | rtrimstr("/")) + "/" | startswith($t + "/") | not) then "|" + ($t | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
-def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
+def AOPRUN: RLEAD + "(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")

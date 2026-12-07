@@ -356,27 +356,38 @@ const runsWorktreePrune = (t: string): boolean => {
 /** A segment whose program is the account verb's script (`deploy/account-op.mjs`), bare or after a runtime, by any path:
  *  the roster's other writer, which the session hook's account arm refuses the same way (`AOPRUN`). A read of the script
  *  (`grep x deploy/account-op.mjs`) is not a run. The roster files themselves are already `a registry path`. */
-const RUN_LEAD = String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`;
+/** Up to four redirection words before the program (`>/tmp/log prog`, `> out prog`, `2>&1 prog`, `<in prog`), each an optional
+ *  descriptor, an operator and a target, fused or a separate word. One parse: the operator is `&>`/`&>>` or one or two of
+ *  `<` `>` with an optional `&` (the two alternatives start with different characters), and a target never starts with `&`,
+ *  `<` or `>`, so `>&1` cannot also read as `>` plus the target `&1`; the fused target starts with a non-space and the
+ *  separate one with a space. An assignment starts with a letter and a redirection with a digit, `<`, `>` or `&`. */
+const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s&<>]\S*\s+)){0,4}`;
+/** What both copies of a run row begin with: leading `(`, backtick or `{`, up to two shell keywords, assignments, then redirections. */
+const RUN_LEAD = String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
 const ACCOUNT_OP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
 const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
 /** The "command position" reading shared by the setup and sizing rows below (guards-fix-1). The text is read as bash would
  *  run it (`pruneNorm`: quotes and backslashes removed, a `$` before a quote dropped), then cut into pieces at a newline,
- *  `;`, `&`, `|`, `(` and a backtick; a row matches when some piece, from its start, is the program and its words. So
+ *  `;`, `|`, `(`, `)`, a backtick, an `&` that is no part of a redirection (not after `<`/`>`, not before `>`) and a `find`
+ *  action word (` -exec `, ` -execdir `, ` -ok `, ` -okdir `, cut with its whitespace); a row matches when some piece, from
+ *  its start, is the program and its words (after redirections, keywords and wrappers, `eval` and `coproc` included). So
  *  prose that merely names a verb (a commit message, a `grep` pattern, a PR body, a heredoc body) is not a run, while a
  *  quoted verb word, a quoted program and the verb inside `$(…)` or a backtick still are. `lit` is a literal the text must
  *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
- *  Residuals, an accident guard as every row here: a wrapper flag that takes an operand (`sudo -u x …`, `env -u X …`),
- *  `eval`, an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`, for the
+ *  Residuals, an accident guard as every row here: a wrapper flag that takes an operand (`sudo -u x …`, `env -u X …`; an
+ *  optional operand would give each word two parses inside the nested bounded groups and put D-5299's linearity at risk),
+ *  an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`, for the
  *  setup verb; closing it would refuse every `<prog> $VERB`); and a quoted mention whose own line, or `;`/`&`/`|`/`(`/
  *  backtick-delimited piece, begins with the verb (read as a command, the safe direction). */
+const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 const runsAtCommand = (lit: string, re: RegExp) => (t: string): boolean => {
   const n = pruneNorm(t);
-  return n.includes(lit) && n.split(/[\n;&|(\x60]/).some((s) => re.test(s));
+  return n.includes(lit) && n.split(RUN_CUT).some((s) => re.test(s));
 };
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
-const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
 const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+(?:-\S+\s+)*`;
 /** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
  *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's `fmatch` refuses the same way
