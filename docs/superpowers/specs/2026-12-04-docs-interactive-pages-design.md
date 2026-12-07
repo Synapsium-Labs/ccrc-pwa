@@ -815,7 +815,11 @@ With nothing kept: "No page remembers anything yet." A row's page name opens the
 by its label and section, never its folder's path. Clear all asks: "Clear what every
 page remembers? Every page forgets everything, on every device. This cannot be undone." While sign-in is dark the card
 adds: "Sign-in is off, so anything that reaches this console can read and change what pages remember." and, when there
-are any, "3 pages in outside folders are listed once you sign in." The card never shows a key or a value: what a page
+are any, "3 pages in outside folders are listed once you sign in." When the list answer carries `foldersUnchecked` (§6.2: armed,
+the list holds an outside folder's page, and the folder list could not be read), the card adds under its list: "The
+outside folders could not be checked, so a page from a folder whose label now names another folder is not marked as
+earlier." Its absence means checked or not needed, and then nothing shows (amended 2026-12-07; plan wave 111, the
+coordinator's ruling on the wave's question). The card never shows a key or a value: what a page
 keeps is its own, and showing it would draw page-written text in the console.
 
 ### 6.6 "Always run this page": offered, not built (Q2)
