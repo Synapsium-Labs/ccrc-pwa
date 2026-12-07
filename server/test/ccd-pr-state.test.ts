@@ -1081,6 +1081,37 @@ describe('a project whose origin is ccd\'s own local bare repository', () => {
     expect(h.reg(ID, 'prphase')).toBe('merged');
   });
 
+  // `show-ref --verify` exits 1 for these as for an absent ref (measured, git 2.55), so only `--exists` tells them apart.
+  it('an origin base ref with garbage content answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    fs.writeFileSync(path.join(origin, 'refs', 'heads', 'main'), 'garbage\n');
+    expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('an origin base ref git cannot read (mode 000) answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    const ref = path.join(origin, 'refs', 'heads', 'main');
+    fs.chmodSync(ref, 0o000);
+    try {
+      expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    } finally { fs.chmodSync(ref, 0o644); }
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  // A git older than `show-ref --exists` (2.43) refuses the option with 129: a standing base still reads, so a landed
+  // branch still reads merged there, never unknown.
+  it('on a git that does not know show-ref --exists, a landed branch still reads merged', () => {
+    landedThen();
+    const shim = path.join(h.home, 'oldgit');
+    fs.mkdirSync(shim);
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(shim, 'git'),
+      `#!/bin/sh\nfor a in "$@"; do [ "$a" = --exists ] && exit 129; done\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const o = line(h.sh(`PATH=${shim}:$PATH ${GH_STUB} cmd_pr_state --session ${ID}`));
+    expect(o).toMatchObject({ phase: 'merged', localOrigin: { landed: true } });
+  });
+
   it('a branch reflog that cannot be read answers unknown and keeps the stored merged', () => {
     const { main } = landedThen();
     const log = path.join(main, '.git', 'logs', 'refs', 'heads', 'ws', 'quiet-basin');

@@ -6239,6 +6239,8 @@ LOCAL_ORIGIN = os.environ.get('PR_LOCAL_ORIGIN', '')
 OWN_COMMIT = re.compile(r'^(commit( \([a-z]+\))?|cherry-pick):')
 # A rebase's last entry (`rebase`, `rebase -i`, `pull --rebase`): its hash is the rebased tip, and it names the commit it
 # replayed onto. A rebase that replayed nothing (a branch with no commit of its own) finishes AT that commit.
+# A rebase that replays commits the branch took by --ff-only from another unlanded branch counts as own work too: harmless,
+# since the tip must still be on the base.
 REBASE_FINISH = re.compile(r'^.*\(finish\): refs/heads/\S+ onto ([0-9a-f]{40})$')
 
 def own_commit(h, gs):
@@ -6248,8 +6250,9 @@ def own_commit(h, gs):
 
 def local_landed(main, branch, base_short, tip):
     """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and a commit
-    of the branch's own, one its reflog records as committed (`OWN_COMMIT`), is reachable from that tip. A branch that only
-    synced to the base (a fast-forward, a pull, a hard reset) has none, so it never reads merged. True and False are
+    of the branch's own, one its reflog records as committed (`OWN_COMMIT`) or as a rebase that replayed commits
+    (`REBASE_FINISH`), is reachable from that tip. A branch that only synced to the base (a fast-forward, a pull, a hard
+    reset, a rebase that replayed nothing) has none, so it never reads merged. True and False are
     measurements; None is a read that failed (the origin's base, the reflog), which the caller answers `unknown` and does
     not persist. A tip the origin does not hold is the ordinary unpushed state: not landed."""
     if not LOCAL_ORIGIN or tip is None or not base_ok(base_short):
@@ -6260,12 +6263,17 @@ def local_landed(main, branch, base_short, tip):
         return None
     if r.stdout.strip() == tip + ' missing':
         return False   # the origin does not hold the tip: unpushed, not landed
-    # A base the origin has no branch for (a row with no recorded base reads `HEAD`) is not landed; a branch that stands but
-    # names no readable commit still reaches `--is-ancestor` below, and answers unknown there.
+    # A base the origin has no branch for (a row with no recorded base reads `HEAD`) is not landed. `show-ref --verify` exits
+    # 1 for an absent ref AND for one git cannot read or parse, so only `--exists` (git 2.43) tells them apart: 0 present,
+    # 2 absent, else unknown. A git that does not know the option (129) falls back to `--verify`, where 1 is ambiguous.
     ref = 'refs/heads/' + base_short
-    rc = subprocess.run(origin + ['show-ref', '--verify', '--quiet', ref], capture_output=True).returncode
-    if rc != 0:
-        return False if rc == 1 else None
+    rc = subprocess.run(origin + ['show-ref', '--exists', ref], capture_output=True).returncode
+    if rc == 129:
+        # shortcut: on git < 2.43 a missing base reads unknown, not not-landed; upgrade git there to clear it.
+        if subprocess.run(origin + ['show-ref', '--verify', '--quiet', ref], capture_output=True).returncode != 0:
+            return None
+    elif rc != 0:
+        return False if rc == 2 else None
     rc = subprocess.run(origin + ['merge-base', '--is-ancestor', tip, ref],
                         capture_output=True).returncode
     if rc != 0:
