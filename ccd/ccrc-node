@@ -12,9 +12,10 @@ if [ -r "$HOME/ccrc/.node" ]; then
   IFS= read -r v < "$HOME/ccrc/.node" || true
 fi
 pn=
+# Exactly X.Y.Z of digits, the resolver's own rule (`_pn_semver`), so the shim and every shell caller run one Node.
 case "$v" in
-  '' | *[!0-9.]* | .* | *.) ;;
-  *) [ -x "$HOME/.ccrc/node/$v/bin/node" ] && pn="$HOME/.ccrc/node/$v/bin/node" ;;
+  '' | *[!0-9.]* | .* | *. | *..* | *.*.*.*) ;;
+  *.*.*) [ -x "$HOME/.ccrc/node/$v/bin/node" ] && pn="$HOME/.ccrc/node/$v/bin/node" ;;
 esac
 if [ "${1:-}" = --ccrc-which ]; then
   if [ -n "$pn" ]; then printf '%s\n' "$pn"; exit 0; fi

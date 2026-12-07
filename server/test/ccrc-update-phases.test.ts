@@ -92,7 +92,8 @@ import {
  *  (effortless install wave 5, coordinator call 3821), median of three runs on the fleet box through the test slice:
  *  13.6 to 13.9 s for the four cases that carry it. Hosted Linux runners ran them at 20.4 to 21.9 s and timed them out at
  *  20 s (four runs across three PRs on 2026-12-06). One install runs about 7 to 10 s; the arm-2 case installs twice. The
- *  two-install bound (45 s on Linux, Darwin's default floor kept) is at least twice the slowest hosted figure. */
+ *  two-install bound (45 s on Linux; on macOS the platform factor makes it 135 s, above Darwin's 90 s default) is at
+ *  least twice the slowest hosted figure. */
 const UPDATE_SPINE_CASE_MS = installBudgetMs(2);
 
 describe('ccrc update: the floor, on every path (design §9, decision 8)', () => {

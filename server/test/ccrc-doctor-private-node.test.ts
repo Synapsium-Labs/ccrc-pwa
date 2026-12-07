@@ -20,9 +20,10 @@ function box(prefix: string): string {
   const home = healthy(prefix);
   mkdirSync(join(home, 'ccrc', 'deploy'), { recursive: true });
   copyFileSync(join(REPO, 'deploy', 'node-pin.conf'), join(home, 'ccrc', 'deploy', 'node-pin.conf'));
-  // The private-Node library reads versions and the pin through these (`_pn_semver`, `_pn_vercmp`, `_pn_pin`); the doctor
-  // fixture's PATH is a stub directory that carries none of them, and a real box always has all five.
-  for (const t of ['tr', 'wc', 'cut', 'sed', 'grep']) linkReal(home, t);
+  // The private-Node library reads the pin through `grep` and `sed` (`_pn_pin`); the doctor fixture's PATH is a stub
+  // directory that carries neither, and a real box always has both. Its version reads (`_pn_semver`, `_pn_vercmp`) are
+  // shell only, so they need no tool.
+  for (const t of ['sed', 'grep']) linkReal(home, t);
   return home;
 }
 
@@ -56,6 +57,19 @@ describe('ccrc doctor: node, with the private Node', () => {
     const r = runDoctor(home);
     const line = lineFor(r.stdout, 'node');
     expect(line, r.stdout).toMatch(/^FAIL node: .*not on disk/);
+    expect(r.stdout).toContain('ccrc update --private-node --force');
+    expect(r.code).toBe(1);
+  });
+
+  it('with no Node on PATH at all, a .node naming a Node not on disk FAILs by that name and its remedy, never "not on PATH" (review 5250 F2)', () => {
+    // RED on febcf8f089: `_check_node` probes PATH first, so this box (the one the private Node exists for) reads
+    // `FAIL node: not on PATH … install Node`, and the .node verdict and its remedy never print.
+    const home = box('ccrc-doctor-pn-gone-nopath-');
+    unstub(home, 'node');
+    writeDotNode(tree(home), PN_PIN_VERSION);
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*not on disk/);
+    expect(r.stdout).not.toMatch(/node: not on PATH/);
     expect(r.stdout).toContain('ccrc update --private-node --force');
     expect(r.code).toBe(1);
   });

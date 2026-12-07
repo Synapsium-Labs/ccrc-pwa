@@ -999,6 +999,9 @@ describe('one bash spelling of ~/.ccrc/installed', () => {
       // #4395: `_inst_cleanup_arms` arms the cleanup lanes only on a FIRST install. The record is half its measure; an
       // update clears it before its staged install, so the non-empty registry is what keeps an update from arming.
       'if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name \'[!.]*\' -print -quit 2>/dev/null)" ]; then',
+      // Effortless install wave 5 (review 5250 F5): `cmd_install` refuses `--private-node` on an installed box; an update
+      // clears the record before its staged install, so its own spine is not refused.
+      'if [ "$pn" = yes ] && { [ -e "$BOX_INSTALLED_FILE" ] || [ -L "$BOX_INSTALLED_FILE" ]; }; then',
       // Effortless install wave 2: `cmd_install` decides INST_FRESH once; the record is one of its three signs.
       'for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do',
       // W6 Task 2: `_ver_keep_state` copies the record into the version

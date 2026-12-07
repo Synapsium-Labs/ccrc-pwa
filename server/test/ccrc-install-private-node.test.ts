@@ -136,6 +136,25 @@ describe('ccrc install --private-node: the install of a tree', () => {
   });
 });
 
+describe('ccrc install --private-node on an installed box: refused by name (review 5250 F5, coordinator call 3904)', () => {
+  it('an installed box (its completed-install record) is refused with exit 2 and one line naming the update route; nothing is written', () => {
+    // RED on febcf8f089: the flag is taken on any box, so this run installs, fetches nothing (the Node is pre-placed) and
+    // switches the box onto the private Node: the install route the ruling removed (`update --private-node` is the one).
+    const home = pnBox('ccrc-install-pn-installed-');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'installed'), `${'7'.repeat(40)}\n`);
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(2);
+    const said = r.stderr.split('\n').filter((l) => l !== '');
+    expect(said, r.stderr).toHaveLength(1);
+    expect(said[0]).toMatch(/--private-node/);
+    expect(said[0]).toMatch(/\bupdate --private-node\b/);
+    expect(r.stdout, 'a step ran before the refusal').toBe('');
+    expect(readDotNode(join(home, 'ccrc'))).toBeNull();
+    expect(existsSync(join(home, 'ccrc-versions')), 'a tree was placed').toBe(false);
+  }, installBudgetMs(1));
+});
+
 describe('ccrc install: no opt-in, no private Node', () => {
   itInstalls(1)('a plain install of a box with no private Node leaves none: no ~/.ccrc/node, no .node in any tree', () => {
     // A characterization of "an installed box keeps its Node" (green on main, and must stay green): the wave adds a

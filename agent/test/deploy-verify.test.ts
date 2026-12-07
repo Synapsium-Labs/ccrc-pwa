@@ -2474,6 +2474,22 @@ describe('the verification is actually wired into the deploy, and can observe a 
       'the mkdir must precede the install it exists for').toBeGreaterThan(mkdirAt);
   });
 
+  it('the server lane places the private Node\'s shim before it installs the unit that names it (review 5250 F1)', () => {
+    // RED on febcf8f089: only the agent lane placed `ccd/ccrc-node`. The server lane installs `ccrc.service`, whose
+    // ExecStart names the shim, and restarts it, so a server box that only this script ever placed started nothing.
+    expect(readFileSync(path.join(deployDir, 'ccrc.service'), 'utf8'), 'the unit no longer names the shim: re-read this case')
+      .toMatch(/^ExecStart=%h\/\.local\/libexec\/ccrc\/ccrc-node /m);
+    const serverBranch = deploySh.slice(deploySh.indexOf('\nelse'));
+    const placeAt = serverBranch.indexOf('install_atomic ccd/ccrc-node .local/libexec/ccrc/ccrc-node 755');
+    expect(placeAt, 'the server lane never places the shim').toBeGreaterThan(-1);
+    expect(placeAt, 'the shim must land after the rsync of the tree it is copied from').toBeGreaterThan(serverBranch.indexOf('rsync -az'));
+    expect(placeAt, 'the shim must land before the unit that names it is installed and restarted')
+      .toBeLessThan(serverBranch.indexOf('"${SSH[@]}" "$BOX" "$REMOTE_BUILD_CMD"'));
+    // `install_atomic` makes no directory, and this lane runs no ccd pair installer (the agent lane's maker of it).
+    const mkdirAt = serverBranch.lastIndexOf('mkdir -p ~/.local/libexec/ccrc', placeAt);
+    expect(mkdirAt, 'the server lane places the shim into a directory nothing made').toBeGreaterThan(serverBranch.indexOf('rsync -az'));
+  });
+
   it('the agent lane runs the second-names decider after the ccd pair and ccrc-api it links to (rebrand phase 3 PR B)', () => {
     // `ccd/ccrc-second-names place` links `ovd -> ccd` and `overlord-api -> ccrc-api` only when those old names are
     // installed (`absent`); run before them, it reads each `idle` and places nothing, silently, until the next deploy.

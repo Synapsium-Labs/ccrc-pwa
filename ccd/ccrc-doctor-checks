@@ -350,7 +350,15 @@ _dr_pkg_candidates() {
 }
 
 _check_node() {
-  local p pv
+  local p pv tree
+  # THE PRIVATE NODE FIRST (effortless install wave 5, review 5250 F2): this tree's `.node` is judged before the PATH
+  # probe, so a box whose only Node is the private one, gone from disk, is told that and how to place it again, never to
+  # install Node. The floor is read by node below, so here `_pn_verdict` judges the file, the store and the pin's major.
+  tree="$(_dr_pkg_candidates)"; tree="${tree%%$'\n'*}"; tree="${tree%/server/package.json}"
+  if { [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; } && declare -F _pn_verdict >/dev/null && ! _pn_verdict "$tree" "" >/dev/null; then
+    _dr_fail node "$PN_WHY" "place the tree's Node again: $DR_CCRC update --private-node --force"
+    return 1
+  fi
   p="$(command -v "$CCRC_NODE" 2>/dev/null)"
   if [ -z "$p" ]; then
     _dr_fail node "not on PATH — the server, the agent and every deploy step run on it" \

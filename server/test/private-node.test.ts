@@ -318,6 +318,15 @@ describe('ccrc-node shim', () => {
     const b = box(`${VER}\n`);
     expect(shim(b).stdout.trim()).toBe(`path-node ${b.env.PATH}`);
   });
+  it('agrees with the resolver on a .node it rejects: a malformed version names no private Node, even one on disk under that name (review 5250, minor)', () => {
+    // RED on febcf8f089: the shim's own shape test let a doubled dot and a two-part version through, so it ran the store's
+    // node while `_pn_resolve` (and so every shell caller) ran the PATH node: two Nodes for one tree.
+    for (const bad of ['22..5', '22.20']) {
+      const b = box(`${bad}\n`, bad);
+      expect(shim(b).stdout.trim(), bad).toBe(`path-node ${b.env.PATH}`);
+      expect(run('_pn_resolve; printf "%s|%s" "$CCRC_NODE" "$CCRC_NODE_PATH_PREFIX"', { HOME: b.home }).stdout, bad).toBe('node|');
+    }
+  });
   it('is executable POSIX sh', () => {
     expect(readFileSync(SHIM, 'utf8').startsWith('#!/bin/sh\n')).toBe(true);
     expect(bash32Violations(readFileSync(SHIM, 'utf8'))).toEqual([]);

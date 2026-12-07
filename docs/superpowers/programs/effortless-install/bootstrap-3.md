@@ -109,10 +109,13 @@ How it was measured:
 - **The per-install figure.** A real install runs about 7 to 10 s on the fleet box. A whole update case is about 13 s,
   and a case that installs twice is about 20 s. Hosted runners take about 1.6 times as long.
 - **The bounds.** The suite-wide 20 s is unchanged.
-  - The four update cases take `installBudgetMs(2)`, the install family's two-install bound (45 s on Linux, and
-    Darwin's default floor is kept). That is at least twice the slowest hosted figure, 21.9 s. The figures sit in a
-    comment beside the bound.
-  - The two landing cases open through `itInstalls(2)`, which bounds them the same way and asserts their two installs.
+  - The four update cases take `installBudgetMs(2)`, the install family's two-install bound: 45 s on Linux, and 135 s on
+    macOS, where the platform factor puts it above Darwin's 90 s default. That is at least twice the slowest hosted
+    figure, 21.9 s. The figures sit in a comment beside the bound.
+  - The two landing cases open through `itInstalls(2, it, LANDING_TWO_INSTALL_MS)`, which asserts their two installs
+    and bounds them at 60 s (review 5250 F3). No hosted run measured them, so their hosted figure is estimated as 1.6
+    times the slowest fleet-box median, 21.3 s, about 34 s; 1.7 times that is about 58 s. The count's own 45 s would
+    be about 1.32 times that estimate.
   - The wrapper pin in `ccrc-install-tree.test.ts` lists them. It goes red when one becomes a bare `it` again (measured).
 
 ## The first fast run was red, and the fix round
@@ -151,9 +154,49 @@ Two more red runs followed, each on one file, each a slip of the same shallow ki
   reads as passed in a local batch, so the skip count is part of the result: run it with the variable on the slice's
   local path, against a committed tree, and read the skip line as well as the pass count.
 
+## Fix round 1: review 5250 (coordinator call 3904)
+
+The review read head `febcf8f089`. Each fix has a case that was measured red on that head first, unless it says otherwise.
+
+- **F1, the fallback deploy's server lane.** `deploy/deploy.sh` placed the shim only in its agent lane, but the server lane
+  installs `ccrc.service`, whose `ExecStart` names the shim. That lane now makes `~/.local/libexec/ccrc` and places the shim
+  after its rsync and before the unit. The deploy case (`deploy-verify.test.ts`) was red on `febcf8f089`.
+- **F2, a box whose only Node is gone.** Doctor now judges the tree's `.node` before its `PATH` probe, so such a box
+  FAILs naming the `.node` and the remedy, never "not on PATH, install Node". That hunk is in a file the first-run wave
+  holds, and it said yes to it. `update` decides the opt-in once, before its tool probe. A run that opts in on a box
+  where no Node runs at all first places the tree's pinned Node through the install's own preflight (`_pn_preflight`).
+  So the remedy doctor prints works on that box, and there is no second fetch path. Both cases run on a `PATH` with no
+  `node` at all and were red on `febcf8f089`.
+- **F3, the landing pair's bound.** The pair is bounded at 60 s, at least 1.7 times their estimated hosted figure (the
+  bounds above). `itInstalls` takes an optional per-case minimum that only raises a bound. The wrapper pin reads the new
+  form and holds the constant at or above 58 s. The landing file is also first-run's, and it said yes to the hunks.
+  This is a case bound only: no suite limit changed.
+- **F4, the eighth library everywhere the libraries are listed.** The README's restore runbook gains its line, and its
+  two prose lists name the eighth library. `SCANNED` in `session-hook.test.ts` holds its comments to the
+  dangling-name rule, and its control reds when the library leaves the list. The uninstall case plants the library and
+  the shim and proves both removed. Those two cases were green on `febcf8f089`, because the code was right and the
+  tests were missing. Each was measured red by a mutation instead: the library dropped from `SCANNED`, and the two
+  paths dropped from the uninstall's removal list.
+- **F5, `install --private-node` on an installed box.** It refuses by name, exit 2, with one line pointing at
+  `update --private-node`. "Installed" is the completed-install record. `update` removes that record before it runs
+  the staged install, so its own `--private-node` spine is not refused, and a fresh box keeps the flag. The flag's
+  help line moved to `update`; `install`'s help says fresh install only. The installed-record pin in
+  `single-definition/roster-bash.test.ts` gains the refusal's line. Red on `febcf8f089`.
+- **F6, an update that does not opt in.** The plan's case is added as it is worded: after the update spine,
+  `~/.ccrc/node` does not exist, no tree has a `.node`, and the server unit's shim answers the `PATH` node. It is a
+  characterization of D8 and D12, green on `febcf8f089`, where the code already behaved.
+- **Minors.** The doctor case's stale tool comment is corrected, and it links only `grep` and `sed` now. The Darwin
+  bound is stated as it is (135 s, above the 90 s default) in this note and in the update-phases comment. The shim
+  takes a `.node` only by the resolver's own X.Y.Z rule, with a case that was red on `febcf8f089`. The wave file records
+  `_pn_inst_tree` and the second fetch site as built. It also records the bash 3.2 reader's rewrite under D-9468. No new
+  D-number.
+- **Growth.** `ccd/lib/private-node.sh` is unchanged, so it stays at 239 within D-9474. `ccd/ccrc` and
+  `ccd/ccrc-doctor-checks` grow within their 40 (the wave-done gives the measured rows); `deploy/deploy.sh` has no row.
+
 ## Limits
 
 - **The reader.** A bare `{` inside `${…}` is text, as bash reads it; only `${` nests. An array literal's words are data,
   not commands, but a `$(…)` inside an array literal is not read.
 - **Left to wave 6:** wave 4's minor M2 (`MANIFEST.links` on the box side).
-- **Not changed here:** the README's library lists (held by wave 2), and the `SCANNED` list in `session-hook.test.ts`.
+- **The README's library lists and the `SCANNED` list** were left at seven in the first round ("held by wave 2"). Wave
+  2 has merged, and fix round 1 brings all three to eight (review 5250 F4, ruled in call 3904).

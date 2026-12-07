@@ -1425,6 +1425,11 @@ else
   # build/restart chain that can abort the deploy. The helper is not named in
   # this comment for the reason the agent lane's twin records.
   install_ccrc_shim
+  # The private Node's shim (effortless install wave 5, review 5250 F1): the unit installed below starts
+  # %h/.local/libexec/ccrc/ccrc-node, so it lands first, as in the agent lane. `install_atomic` makes no directory and this
+  # lane runs no ccd pair installer (the agent lane's maker of it), so the directory is made here.
+  "${SSH[@]}" "$BOX" 'mkdir -p ~/.local/libexec/ccrc'
+  install_atomic ccd/ccrc-node .local/libexec/ccrc/ccrc-node 755
   # The server lane's one unit file, through the SAME `_unit_atomic` the agent
   # lane defines — see that block's header for why a plain `cp` over a live unit
   # is a correctness bug rather than a tidiness one. The stakes are smaller here

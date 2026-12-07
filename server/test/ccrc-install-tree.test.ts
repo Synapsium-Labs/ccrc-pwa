@@ -13,7 +13,7 @@ import { CONTAINED_TOOLS, assertNoRealTool, plantPoison } from './containedTools
 import { describeLinux, describeDarwin, itLinux, itDarwin } from './platformFixtures.js';
 import { TREE_STUBS, installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
-import { INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
+import { INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -504,7 +504,10 @@ describe('ccrc install: the fixture tree', () => {
     const fixture = read(join(here, 'ccrc-installFixture.ts'));
     const wrapper = /export const itInstalls = [\s\S]*?\n\};\n/.exec(fixture)?.[0] ?? '';
     expect(wrapper, 'no `itInstalls` definition this pin can read — re-anchor it').not.toBe('');
-    expect(wrapper, 'every opener must pass the one bound function as its timeout').toMatch(/\},\s*installBudgetMs\(runs\)\);/);
+    expect(wrapper, 'every opener must pass the one bound function as its timeout').toMatch(/\},\s*Math\.max\(installBudgetMs\(runs\), platformDeadline\(atLeastMs\)\)\);/);
+    // A case's own minimum only raises its bound (review 5250 F3): the landing pair's is at least 1.7 times their hosted
+    // estimate, 1.6 times their slowest fleet-box median of 21.3 s.
+    expect(LANDING_TWO_INSTALL_MS, 'the landing pair\'s bound fell under 1.7 times their hosted estimate').toBeGreaterThanOrEqual(Math.ceil(1.7 * 1.6 * 21_300));
     expect(wrapper, 'the count assertion is gone').toMatch(/expect\(installerRuns - before, [^\n]*\)\.toBe\(runs\);/);
     expect(fixture, 'runInstall no longer counts the install verb').toMatch(/if \(args\[0\] === 'install'\) installerRuns\+\+;/);
     expect(fixture, 'the bound is no longer held at the suite default').toMatch(/Math\.max\(platformDeadline\([^\n]*SUITE_CASE_MS\)/);
@@ -588,7 +591,7 @@ describe('ccrc install: the fixture tree', () => {
     };
     for (const [file, cases] of converted) {
       const src = read(join(here, file));
-      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, itLinux)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[2]!, m[3]!), Number(m[1])] as const);
+      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, (?:it|itLinux)(?:, [A-Z_]+)?)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[2]!, m[3]!), Number(m[1])] as const);
       const bare = [...src.matchAll(/^\s*(?:it|itLinux)\((['"`])(.*)$/gm)].map((m) => titleAt(m[1]!, m[2]!));
       for (const [stem, runs] of cases) {
         expect(bare.filter((t) => t.startsWith(stem)), `${file}: '${stem}' is a bare case again`).toEqual([]);

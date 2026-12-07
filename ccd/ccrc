@@ -2751,7 +2751,8 @@ already running).
             spine minus nothing — the difference from 'both' is reserved
             for later stages. A first install arms the cleanup lanes
             (--cleanup=shadow leaves them in shadow; a re-install never)
-            [--private-node] runs the tree on the pinned Node in ~/.ccrc/node
+            [--private-node] is for a fresh install only (an installed box
+            opts in with update --private-node)
   update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to
@@ -2783,6 +2784,9 @@ already running).
             stays. [--below-cap <word>] passes the capability floor for that
             word alone, with a WARN (a fact stands that needs ccd's word and
             the target lacks it); --force never does.
+            [--private-node] runs the tree on the pinned Node in
+            ~/.ccrc/node, fetched first when no Node runs at all; it places
+            the tree again on a converged box.
             --detach (Linux only, and it needs --to) hands the run to a
             transient systemd --user unit and returns at once, so the update
             survives the restart of the unit that asked for it; the detached
@@ -18095,6 +18099,11 @@ cmd_install() {
   esac
   [[ "$cleanup" =~ ^(armed|shadow)$ ]] \
     || { echo "$PROG: unknown --cleanup: $cleanup (expected shadow, or armed, the default)" >&2; usage >&2; exit 2; }
+  # `--private-node` is a FRESH install's (review 5250 F5, coordinator call 3904): an installed box opts in through update,
+  # which removes the completed-install record before it runs this verb from the staged tree, so its spine is not refused.
+  if [ "$pn" = yes ] && { [ -e "$BOX_INSTALLED_FILE" ] || [ -L "$BOX_INSTALLED_FILE" ]; }; then
+    echo "$PROG: --private-node is for a fresh install only; this box is installed, so run: $NAME_CCRC update --private-node" >&2; exit 2
+  fi
   # A GLOBAL, like `INST_DEGRADED` below: the `_inst_*` steps take no
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
@@ -23199,6 +23208,14 @@ cmd_update() {
   # the fetch happen and then fail mid-run for a dependency, not a release,
   # problem. Named here too, so the preflight's own sentence is what a
   # jq-less box on the install path reads.
+  # THE PRIVATE NODE, decided once (effortless install wave 5): typed, or the tree running now runs one. Opting in on a box
+  # where no Node runs at all, it places this tree's pinned Node first through the install's own preflight (review 5250
+  # F2), so the probe below finds it: doctor's remedy for a `.node` whose Node is gone works on a box with no other Node.
+  local upd_pn=0
+  { [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; } && upd_pn=1
+  if [ "$upd_pn" -eq 1 ]; then
+    INST_PRIVATE_NODE=yes _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
+  fi
   for t in curl tar gzip "$CCRC_NODE" awk jq; do
     command -v "$t" >/dev/null 2>&1 \
       || _ccrc_die "$t is required by '$NAME_CCRC update' but is not on PATH — nothing on this box was changed"
@@ -23407,9 +23424,9 @@ cmd_update() {
     && spine_env=(env -u CCRC_UPDATE_LOCK_HELD CCRC_UPDATE_VERIFIED=1 CCRC_UPDATE_SPINE=$$)
   local -a spine=(bash "$UPD_TREE/ccd/ccrc" install)
   if [ -n "$role" ]; then spine+=(--role "$role"); fi
-  # THE PRIVATE NODE RIDES THE SPINE'S ARGV (wave 5): typed, or the tree running now runs one. Only a staged build whose
-  # install takes the flag is given it; an older one refuses any argument it does not know (review carry F3).
-  if [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; then
+  # THE PRIVATE NODE RIDES THE SPINE'S ARGV (wave 5): the opt-in decided once above, before the tool probe. Only a staged
+  # build whose install takes the flag is given it; an older one refuses any argument it does not know (review carry F3).
+  if [ "$upd_pn" -eq 1 ]; then
     if grep -qE '^ +--private-node\)' "$UPD_TREE/ccd/ccrc" 2>/dev/null; then spine+=(--private-node)
     else echo "update: the private Node: the staged build's install does not take --private-node, so it runs on the system Node"; fi
   fi

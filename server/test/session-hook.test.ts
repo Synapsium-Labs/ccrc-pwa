@@ -5164,7 +5164,7 @@ describe('the compaction card — the two documents say what the code does (spec
       .filter((e) => e.isFile())
       .map((e) => [e.name, fs.readFileSync(path.join(dir, e.name), 'utf8')] as [string, string]), ...libs];
   };
-  const SCANNED = ['session-hook.sh', 'ccd', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh'];   // the second and third libraries' comments too (D-7463)
+  const SCANNED = ['session-hook.sh', 'ccd', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh', 'lib/private-node.sh'];   // the second and third libraries' comments too (D-7463), and the eighth's (review 5250 F4)
   /** NOT FUNCTIONS, and each is here for a stated reason rather than because it
    *  was in the way. All three are declared by the GENERATED roster projection
    *  (`~/.ccrc/accounts.sh`, `shared/generate.mjs`), which this repo builds but
@@ -5230,6 +5230,11 @@ describe('the compaction card — the two documents say what the code does (spec
       (n === 'ccd' ? [n, `# see \`_a_function_nobody_wrote\` for the shape\n${t}`] : [n, t]));
     expect(danglers(withFake).some((d) => d.includes('_a_function_nobody_wrote')),
       'the scan sees a made-up name').toBe(true);
+    // The eighth library's comments are held to the rule too (review 5250 F4): a made-up name there reds.
+    const inEighth: Array<[string, string]> = corpus.map(([n, t]) =>
+      (n === 'lib/private-node.sh' ? [n, `# see \`_a_function_nobody_wrote\` for the shape\n${t}`] : [n, t]));
+    expect(danglers(inEighth).some((d) => d.startsWith('lib/private-node.sh:')),
+      'the private-Node library\'s comments are not scanned').toBe(true);
     const withRetraction: Array<[string, string]> = corpus.map(([n, t]) =>
       (n === 'ccd' ? [n, `# this used to say \`_a_function_nobody_wrote\`, which was deleted\n${t}`] : [n, t]));
     expect(danglers(withRetraction).some((d) => d.includes('_a_function_nobody_wrote')),

@@ -11,7 +11,9 @@
 // FIXTURE HOMEs only. Shared builders: `ccrc-updateFixture.ts` and `installTreeFixture.ts` (imported, not edited).
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { assertNoRealTool } from './containedTools.js';
+import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { join } from 'node:path';
 import { scaled } from './timeScale.js';
 import { itLinux } from './platformFixtures.js';
@@ -255,4 +257,91 @@ describe('ccrc versions --prune and the install arm of the GC keep every Node a 
     expect(readdirSync(join(home, 'ccrc-versions')).sort()).toEqual(['v2.0.0', 'v3.0.0']);
     expect(storeVersions(home)).toEqual(KEPT);
   });
+});
+
+/** `path` with every `node` taken out (review 5250 F2): each directory on it that holds one is replaced by a directory of
+ *  links to everything else in it, in the same place. */
+function pathWithNoNode(home: string, path: string): string {
+  return path.split(':').map((dir, i) => {
+    if (dir === '' || !existsSync(join(dir, 'node'))) return dir;
+    const mirror = join(home, 'path-no-node', String(i));
+    mkdirSync(mirror, { recursive: true });
+    for (const f of readdirSync(dir)) {
+      if (f !== 'node' && !existsSync(join(mirror, f))) symlinkSync(join(dir, f), join(mirror, f));
+    }
+    return mirror;
+  }).join(':');
+}
+
+/** `runUpdate` for a box with no `node` anywhere on PATH (review 5250 F2): the same environment, guards and spawn, with the
+ *  fixture's own `~/.local/bin/node` stub removed once the environment is built (`updateEnv` plants it on every call, so
+ *  `runUpdate` cannot leave it out; it is the provenance verifier's seam, and a release with no bundle runs no verifier)
+ *  and every other `node` taken off PATH. The fixture private Node then runs the host's Node by its path. */
+function runUpdateNoNode(home: string, args: string[], extra: NodeJS.ProcessEnv): Result {
+  mkdirSync(join(home, 'tmp'), { recursive: true });
+  const env: NodeJS.ProcessEnv = {
+    ...updateEnv(home), TMPDIR: join(home, 'tmp'), CCRC_RELEASE_BASE_URL: `local://${home}/releases`, ...extra,
+  };
+  replantDoctorStubs(home);
+  rmSync(join(home, '.local', 'bin', 'node'), { force: true });
+  env.PATH = pathWithNoNode(home, env.PATH ?? '');
+  const still = spawnSync(BASH, ['-c', 'command -v node'], { env: { PATH: env.PATH }, encoding: 'utf8' });
+  expect(still.status, `a node is still on PATH: ${still.stdout}`).not.toBe(0);
+  assertSpineFrontContained(env, home);
+  assertNoRealTool(env, home);
+  const r = spawnSync(BASH, [join(REPO, 'ccd', 'ccrc'), 'update', ...args], { env, encoding: 'utf8' });
+  return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+describe('ccrc update --private-node on a box whose only Node is gone (review 5250 F2)', () => {
+  it('with no node on PATH and a tree .node naming a Node not on disk, the update places the pin\'s Node first (the install\'s own preflight) and completes onto it', () => {
+    // RED on febcf8f089: the update's tool probe asks `command -v node` before anything places a Node, and dies "node is
+    // required by 'ccrc update'": doctor's remedy for this box could not run on it. The pin's Node is in the store already
+    // (`NO_DIST` answers nothing), so the preflight's fetch finds it placed; the download itself is the fetcher's suite's.
+    // The release has no provenance bundle (`--allow-unsigned`), so no verifier runs and the fixture's `node` stub, the
+    // verifier's seam, is not needed: it is made non-runnable (a re-plant keeps the mode), and the fixture private Node
+    // then runs the host's Node directly.
+    const home = freshUpdateBox('ccrc-update-pn-nonode-');
+    plantOldBox(home, { version: 'v0.9.0' });
+    writeDotNode(join(home, 'ccrc'), PN_OLD_VERSION);
+    plantPrivateNode(home, PN_PIN_VERSION);
+    packRelease(home, stagedTree(home, 'v1.0.0', V1_SHA), { tag: 'v1.0.0', latest: false, bundle: false });
+    const r = runUpdateNoNode(home, ['--to', 'v1.0.0', '--private-node', '--allow-unsigned'],
+      { ...NO_DIST, CCRC_NODE: '', CCRC_NODE_PATH_PREFIX: '' });
+    expect(`${r.stdout}\n${r.stderr}`).not.toMatch(/node is required/);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
+    expect(nodeRan(home).length, 'the private Node never ran').toBeGreaterThan(0);
+    expect(storeVersions(home)).toEqual([PN_PIN_VERSION]);
+  }, scaled(180_000));
+});
+
+describe('ccrc update: an installed box with no private Node keeps its Node (plan step 4; review 5250 F6)', () => {
+  it('after the update spine ~/.ccrc/node does not exist, no tree has a .node, and the server unit resolves through env node', () => {
+    // A characterization of D8 and D12 on the update path, as the plan words it (green on febcf8f089, whose update writes
+    // no record on a box that did not ask): it reds when an update without the flag, on a box with no `.node`, leaves a
+    // private-Node record or a unit that runs anything but the PATH node.
+    const home = freshUpdateBox('ccrc-update-pn-keeps-');
+    plantOldBox(home, { version: 'v0.9.0' });
+    packRelease(home, stagedTree(home, 'v1.0.0', V1_SHA), { tag: 'v1.0.0', latest: false });
+    const r = runUpdate(home, ['--to', 'v1.0.0'], { ...NO_DIST, CCRC_NODE: '', CCRC_NODE_PATH_PREFIX: '' });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(existsSync(join(home, '.ccrc', 'node')), '~/.ccrc/node was made').toBe(false);
+    const trees = readdirSync(join(home, 'ccrc-versions'));
+    expect(trees.length).toBeGreaterThan(0);
+    for (const t of trees) expect(readDotNode(join(home, 'ccrc-versions', t)), `${t} has a .node`).toBeNull();
+    expect(readDotNode(join(home, 'ccrc'))).toBeNull();
+    if (process.platform !== 'darwin') {
+      expect(fileText(join(home, '.config', 'systemd', 'user', 'ccrc.service')))
+        .toMatch(/^ExecStart=%h\/\.local\/libexec\/ccrc\/ccrc-node \S+\/server\/dist\/server\/src\/index\.js$/m);
+    }
+    // The shim the unit names: with no `.node` it answers the node `env node` finds on PATH, never one in the store.
+    const shim = join(home, '.local', 'libexec', 'ccrc', 'ccrc-node');
+    const env = { HOME: home, PATH: process.env.PATH ?? '' };
+    const which = spawnSync('/bin/sh', [shim, '--ccrc-which'], { env, encoding: 'utf8' });
+    const onPath = spawnSync('/bin/sh', ['-c', 'command -v node'], { env, encoding: 'utf8' });
+    expect(which.status, which.stderr).toBe(0);
+    expect(which.stdout.trim()).toBe(onPath.stdout.trim());
+    expect(which.stdout).not.toContain(join(home, '.ccrc', 'node'));
+  }, scaled(180_000));
 });

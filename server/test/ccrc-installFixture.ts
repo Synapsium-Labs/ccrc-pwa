@@ -932,15 +932,21 @@ let installerRuns = 0;
 export const countInstallerRun = (args: readonly string[]): void => {
   if (args[0] === 'install') installerRuns++;
 };
+/** The two landing cases' bound (review 5250 F3, coordinator call 3904), passed to `itInstalls` as `atLeastMs`: at least
+ *  1.7 times their hosted figure. No hosted run measured them; their slowest fleet-box median is 21.3 s and hosted runners
+ *  take about 1.6 times as long, so 1.7 × 1.6 × 21.3 s ≈ 58 s, rounded up. The pin in `ccrc-install-tree.test.ts` holds
+ *  it there. */
+export const LANDING_TWO_INSTALL_MS = 60_000;
 /** `it` for a case that runs `ccrc install` exactly `runs` times: the bound is `installBudgetMs(runs)`, and the case
  *  ends by measuring the count, so a budget never goes stale silently. The body is synchronous, as these cases are.
- *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. */
-export const itInstalls = (runs: number, runner: (title: string, body: () => void, timeout?: number) => void = it) => (title: string, body: () => void): void => {
+ *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. `atLeastMs` (unscaled) raises one case's bound when its
+ *  own measured figure needs more than the count's formula gives; it never lowers it. */
+export const itInstalls = (runs: number, runner: (title: string, body: () => void, timeout?: number) => void = it, atLeastMs = 0) => (title: string, body: () => void): void => {
   runner(title, () => {
     const before = installerRuns;
     body();
     expect(installerRuns - before, 'the `ccrc install` runs the bound of this case is written from').toBe(runs);
-  }, installBudgetMs(runs));
+  }, Math.max(installBudgetMs(runs), platformDeadline(atLeastMs)));
 };
 
 /** The tool `_plat_sha256` runs on this platform (the platform layer's two arms). */
