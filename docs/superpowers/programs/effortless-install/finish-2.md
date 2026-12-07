@@ -23,6 +23,10 @@ this note edits nothing else.
     panel name it once.
 - **Layers:**
   - L1 policy: `server/src/setup/firstRun.ts` (`firstRunOf`), with a purity scan and planted controls.
+    - The scan reads each whole import statement, multi-line ones too.
+    - It refuses `Date.now`, `new Date`, `performance.now` and `process.`.
+    - Each of these has a planted control.
+    - The first scan missed a multi-line import and `new Date` (review 5244's F4).
   - L3 reader: `server/src/setup/firstRunRead.ts`, with injected ports.
   - L4 route: `server/src/setup/routes.ts`, with about ten lines of wiring in `server.ts`.
   - `setup/**` joins C1 (Fleet Registry & Accounts) in the architecture spec's ring-context map. Its holder agreed to it
@@ -58,6 +62,10 @@ this note edits nothing else.
   - A Claude state word the policy does not know answers `unmeasured`. The table is read with an own-property guard, so
     `constructor` is unknown too.
   - An unreadable record answers `unmeasured`; an absent one, `open`.
+  - The project count is `unmeasured` when the walk listed no project and anything was left unread: the walk itself,
+    the session registry (unlistable) or an entry under the projects root. A project known only through the registry
+    may then exist. The first build read only the walk, so a failed registry read showed step 2 as "Not done yet". This
+    was review 5244's F2.
 - **"Any start recorded"** is a new read on the continuity store, `anyStart(db)`, which answers `{ok, any}` or
   `{ok: false, detail}`. It has no `CoordStore` delegate, because `store.ts` was held by another wave and the route needs
   none.
@@ -68,21 +76,29 @@ this note edits nothing else.
   - The page has one name, "Set up this box": the route title, the h1, the panel's label and the palette command.
   - Step 2 opens Add project.
   - Step 3 opens New session, with the first known project chosen when there is one.
-  - The panel reads again when the number of known projects changes.
+  - The panel reads again when the number of known projects or the number of listed sessions changes.
+  - Once the Fleet screen has listed a session in its mount, it does not draw the panel again. Without that, a first
+    session that left the list (archived) brought the panel back from the old answer, against spec §2.7: "the screen
+    goes away once a session has run". This was review 5244's F3.
   - `/setup` heads its page with its own h1, "Set up this box", in the loading, ready and unavailable states, because
     the shell asks every routed page to say where you are.
   - `pwa/src/lib/api.ts` gains `setup()`; its holder agreed to it by peer packet.
   - The styles are in a new sheet, `pwa/src/fleet/firstRun.css`, which the panel imports. `fleet.css` is at its growth
-    cap, and the first build's rules took it 66 lines over it. Every rule in the new sheet that sets a text colour sets
-    its background beside it: the page's for the `/setup` heading, a step card's for a step's title and state. So the
-    contrast gate measures each pair instead of counting it in its census of colours with no background. The gate's
-    sheet list gains the sheet's row.
+    cap, and the first build's rules took it 66 lines over it. Every base rule in the new sheet that sets a text colour
+    sets its background beside it: the page's for the `/setup` heading, and a step card's for a step's title and state.
+    The two state variants, `done` and `unmeasured`, set the colour only. Their background comes from the base
+    `.first-run-state` rule, which is where the contrast gate reads it. So the gate measures each pair instead of
+    counting it in its census of colours with no background. The gate's sheet list gains the sheet's row.
 - **The help door:** the plan left the link from Help open. It is a palette command in the Help group, placed right after
   Show shortcuts, because the reader-mode suite pins the reader commands last. The file's holder agreed to it by peer
   packet, then to a one-token correction of the test's route assertion.
 - **Doctor, exactly three rows** (`ccd/ccrc-doctor-checks`):
-  - `gh_auth`: its four FAIL branches are WARNs. `gh` missing, not signed in and no `repo` scope each take the remedy
+  - `gh_auth`: its four FAIL branches are WARNs. `gh` missing and not signed in take the remedy
     `overlord setup --github`. A `gh auth status` that times out says it could not measure, with the same remedy.
+  - No `repo` scope leads with `gh auth refresh -h github.com -s repo`, and names the setup step second. The setup step's
+    GitHub arm leaves a token that is already signed in as it is, so it cannot add the scope. This is review 5244's F1,
+    by the coordinator's ruling (call 3932). Its case pins the order, not only that the text is there. The wave's plan
+    records the wording change in one line, with no number. Making the setup step check the scope is carried to wave 6.
   - Linger on macOS: the WARN "not a macOS concept" is now
     `SKIP linger: not applicable on macOS: a LaunchAgent runs in the login session, and launchd has no linger`.
   - Linger on Linux: "not enabled for uid …" and logind not knowing the uid are WARNs, each with
@@ -130,8 +146,8 @@ this note edits nothing else.
   - While the read loads, an empty fleet draws "No sessions yet" for a moment before the panel replaces it. Drawing the
     loading arm instead was built and then taken out: three cases in two other suites read the plain block
     synchronously, and one of those suites is held by another wave.
-  - The panel re-reads only when the number of known projects changes, so after the person runs step 1's command in a
-    terminal it still reads "Not done yet" until a reload.
+  - The panel re-reads only when the number of known projects or listed sessions changes. So after the person runs
+    step 1's command in a terminal, step 1 still reads "Not done yet" until a reload.
   - The Fleet screen asks `/api/setup` on every mount, even with sessions listed.
   - Doctor's `gh_auth` remedy names `overlord setup --github` as the plan wrote it, although doctor knows which name the
     box has.

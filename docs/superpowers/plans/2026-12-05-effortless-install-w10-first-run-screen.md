@@ -130,3 +130,7 @@ Each wave defines its own issued number here, and the programme's ledger pull re
 
   Residual for a later wave: step 1 also reads a measured signed-in account. The task note
   `docs/superpowers/programs/effortless-install/finish-2.md` cites this entry.
+
+- **A wording change, no number** (coordinator's ruling, call 3932, on review 5244's F1): on `gh_auth`'s no-`repo`-scope
+  branch only, the remedy leads with `gh auth refresh -h github.com -s repo`, because the setup step's GitHub arm leaves a
+  signed-in token's scopes as they are. The other three branches keep `overlord setup --github`, as Step 4 says.
