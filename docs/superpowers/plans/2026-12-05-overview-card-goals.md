@@ -76,11 +76,11 @@ does not draw, and the card's rows are the plan's epics in plan order, which `wo
 
 | File | New or changed | Owns |
 |---|---|---|
-| `pwa/src/inspector/goalRowsWords.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the row's words** (the accessible name, the hover counts, the bar's fill, the list's name, See all's name, the failed line) |
+| `pwa/src/inspector/goalRowsWords.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet with its reason, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the words** (accessible names, hover counts, bar fill, and the status note) |
 | `pwa/src/ledgers/workTreeWords.ts` | existing, L1 | **the percentage and its rounding**: `percentDown(n, m)`, floor on `n × 100 / m` so a whole share stays whole, held to 0 and 100, null with nothing to count. Wave 235 landed the peer packet that puts it here with `barWords` calling it; this wave reuses it (section 7, step 2) |
 | `pwa/src/ledgers/ledgerLinks.ts` | changed | **the link's address**: `goalHref(specAddress, epicKey)`, the spec's Docs address plus `#` and the key encoded once; null without a spec address |
 | `pwa/src/inspector/useProgrammeGoals.ts` | new, L4 | the hook `GoalRows` calls: `useWorkRead(slug, planKey(...))`, one store selector for `planKey`'s runs and items and one for `programmeSpecHref`, then `goalSectionOf`; it decides nothing |
-| `pwa/src/inspector/GoalRows.tsx` | new, L4 | draws the rows (link rows with a spec address, text rows with the same name without), "See all" past four as a link to the programme screen, the failed line. Drawn in the section's body, so a folded section never mounts it and never reads |
+| `pwa/src/inspector/GoalRows.tsx` | new, L4 | draws linked or text rows, the Work map link past four, or the plan note. Drawn in the section's body, so a folded section never mounts it and never reads |
 | `pwa/src/inspector/ProgrammeSection.tsx` | changed | draws the coordination line, then `GoalRows` for the view's programme; no Goals door |
 | `pwa/src/session/sessionHeaderView.ts` | changed (held by wave 232) | `goals` goes; the view carries `programme: { slug, title } \| null` as given, which the section reads |
 | `pwa/src/inspector/overviewWords.ts` | changed (held by wave 232) | `programmeSectionShows`: a coordination clause, or a programme (the rows may show) |
@@ -102,6 +102,7 @@ default).
 - **The row:** the title (one line, cut with an ellipsis), a small bar (the Work map's mini bar's look: track
   `--bg-raised` with `--edge-subtle`, fill `--status-done`, `aria-hidden`), and the percentage rounded down ("77%"). An
   epic with no counted ticket draws an empty bar and "none yet". A done epic reads "100%" only when done equals total.
+  A linked row takes a rounded highlight on pointer hover and keyboard focus; text rows do not.
 - **The counts:** the hover text shows the full title and "17 of 22 tickets done". The accessible name reads
   "Readable session chats, 77%, 17 of 22 tickets done" (an epic with none: "<title>, no tickets yet"; one ticket: "1 of 1
   ticket done").
@@ -134,14 +135,17 @@ default).
 | A session in no programme | as today: the coordination line if it works for someone, else no section; no plan read asked | jsdom: no request, no list |
 | The Programme section folded | the heading only; no plan read asked; unfolding asks once | jsdom: no request while folded, one on unfold |
 | The plan key moves (a run or item of this programme moves) | the rows re-read; a frame that moves nothing of this programme asks nothing | jsdom: exactly one more request |
-| A programme with no plan (`work.source` is `runs`, whatever epics it lists; or a plan with no epic left after dropped ones) | the coordination line only | decider and jsdom |
-| An older server (no `work`) | the coordination line only | decider |
+| A programme with no plan (`work.source` is `runs`, whatever epics it lists) | the coordination line only if present; otherwise "No plan yet." | decider and jsdom |
+| A plan with no live goal (no epics or all dropped) | the coordination line only if present; otherwise "No goals in the plan." | decider and jsdom |
+| An older server (no `work`) | the coordination line only if present; otherwise "This server does not show plan goals." | decider and jsdom |
+| The programme changes while open | no rows from the last programme; one read for the new programme | jsdom |
+| Open, fold, then unfold again | no read while folded; one on each unfold | jsdom |
 | No pinned spec, or no home project | the rows, drawn as text: no link, no hover highlight, the same accessible name | decider (null address) and jsdom (no link role) |
 | An epic with no tickets | empty bar, "none yet" | decider and jsdom |
 | A 100% epic | full bar, "100%" | decider |
 | 30 epics | four rows and "See all", a link to the programme screen's Work map | jsdom; browser measures the section's height at 390 |
 | A dropped epic | not drawn | decider |
-| The read still reading | the coordination line only, no placeholder | decider |
+| The read still reading | the coordination line only if present; otherwise "Reading the plan…" | decider and jsdom |
 | The read failed, no view held | the coordination line, then one quiet line: "The plan could not be read." | decider and jsdom |
 | The read failed over a held view | the held rows, as the Work map keeps its last view | decider |
 | A title of 200 characters | one line, cut, full title on hover and in the name | jsdom and browser at 390 |

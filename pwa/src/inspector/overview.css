@@ -289,7 +289,17 @@
   border-radius: var(--r-sm);
 }
 .overview .insp-goal-link:focus-visible { outline-offset: -2px; }
+.overview .insp-goal-link:focus-visible,
+.overview .insp-goal-link:focus-visible .insp-goal-pct {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
 @media (hover: hover) {
+  .overview .insp-goal-link:hover,
+  .overview .insp-goal-link:hover .insp-goal-pct {
+    color: var(--ink-primary);
+    background: var(--bg-hover);
+  }
   .overview .insp-goal-link:hover .insp-goal-title { text-decoration: underline; }
 }
 @media (pointer: coarse) {
@@ -321,17 +331,17 @@
   text-align: end;
   white-space: nowrap;
 }
-.overview .insp-goals-failed {
+.overview .insp-goals-note {
   margin: 0;
   font-size: var(--fs-meta);
 }
 .overview .insp-goal-pct,
-.overview .insp-goals-failed {
+.overview .insp-goals-note {
   color: var(--ink-secondary);
   background: var(--bg-page);
 }
 .overview--sheet .insp-goal-pct,
-.overview--sheet .insp-goals-failed {
+.overview--sheet .insp-goals-note {
   color: var(--ink-secondary);
   background: var(--bg-sheet);
 }

@@ -29,10 +29,24 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
   the existing fold button's exact class list. The link now has a distinct class and keeps the shared alignment and tap
   styling. The local markup and control censuses passed all 25 checks with a diagnostic timeout after their default
   five-second limits expired. Goal rows and tap targets passed at the default limit. A repeat of the contrast gate
-  did not finish in the local runner's command window; the proposed fix changes no contrast declarations.
+  did not finish in the local runner's command window; that fix changed no contrast declarations. The subsequent full CI
+  run at the fixed head passed all four Chrome test steps, the markup and control censuses, and all 388 contrast checks.
 - The case-only module clash guard caught `GoalRows.tsx` and `goalRows.ts`. Renaming the pure module to `goalRowsWords.ts`
   removed the clash without changing the policy. The guard and four focused files then passed all 240 checks; the PWA
   typecheck, PWA scope guards and delegation and hibernation censuses also passed.
+
+- In the first review fix round, five cases first failed because the open Programme body was empty or had lost the
+  reason the plan was quiet. Without a coordination line, the card now says when it is reading, the server has no plan
+  goals response, there is no plan, or the plan has no goals left. With a coordination line it stays quiet. The plan
+  read is still inside the fold. The focused desktop Chrome cases in both skins first failed because hovering a goal
+  link didn't change its background. Linked rows now use the existing rounded highlight on hover and keyboard focus.
+- The local scope audit found 19 changed files: ten PWA source files, seven test files and two notes. All six protected
+  files checked were byte-for-byte unchanged: both plan read hooks, their read policy, the client API and routes, and
+  the shared colour tokens. The retired Goals button's component and class names had no live source matches. The round
+  adds no route, client call, storage key, colour token, font, package or animation.
+- Three post-fix foreground attempts ran out of time in the shared queue before any test case started. The round is
+  going to the draft for exact-head verification in full Linux CI, including the PWA checks, the four production
+  Chrome shards, and the server scope and single-definition guards. The earlier full pass is not proof of this round.
 
 ## For the ledger
 

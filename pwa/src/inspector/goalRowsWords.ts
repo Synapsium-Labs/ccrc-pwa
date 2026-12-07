@@ -5,8 +5,8 @@
 // THE FIGURES ARE THE SERVER'S. A goal is a plan epic (`WorkMapView.epics`, in plan order). Its done and total are the ones
 // `workMapOf` decided, the same the Work map draws: dropped, closed, left-open and failed tickets are apart from both. A dropped
 // epic is not drawn, and a programme with no plan (the `runs` fallback) has no goals. The percentage is `percentDown`'s, the one
-// rounding. The plan read's states map onto three draws: rows, quiet (nothing beyond the coordination line: reading, an older
-// server, no goal) and failed (the read failed or came back unreadable with no view held), never one value for two of them.
+// rounding. The plan read's states map onto three draws: rows, quiet with its reason (shown only without coordination),
+// and failed (the read failed or came back unreadable with no view held).
 import type { WorkMapView } from '../../../shared/plan';
 import { percentDown } from '../ledgers/workTreeWords';
 import { heldViewOf, type WorkMapRead } from '../ledgers/workRead';
@@ -22,10 +22,17 @@ export interface GoalRow {
   readonly percent: number | null;
 }
 
-/** What the section draws under its coordination line. */
+const QUIET_WORDS = {
+  reading: 'Reading the plan…',
+  absent: 'This server does not show plan goals.',
+  'no-plan': 'No plan yet.',
+  'no-goals': 'No goals in the plan.',
+} as const;
+
+/** What the section draws besides any coordination line. */
 export type GoalSection =
   | { readonly kind: 'rows'; readonly rows: readonly GoalRow[] }
-  | { readonly kind: 'quiet' }
+  | { readonly kind: 'quiet'; readonly why: keyof typeof QUIET_WORDS }
   | { readonly kind: 'failed' };
 
 /** The goal rows of a work map view: its epics in plan order, dropped ones out; none for a programme with no plan. */
@@ -35,17 +42,19 @@ export function goalRowsOf(view: WorkMapView): GoalRow[] {
     .map((e) => ({ key: e.key, title: e.title, done: e.done, total: e.total, percent: percentDown(e.done, e.total) }));
 }
 
-const QUIET: GoalSection = { kind: 'quiet' };
-const FAILED: GoalSection = { kind: 'failed' };
-
-/** What the section draws for a state of the plan read: the rows of the view, or of the view held under a failed or unreadable
- *  read (as the Work map keeps its last view); quiet while reading, for an older server and with no goal; failed with no view. */
+/** The rows from the current or held view, a quiet reason, or a failed read without a view. */
 export function goalSectionOf(read: WorkMapRead): GoalSection {
-  if (read.state !== 'card') return QUIET;
+  if (read.state !== 'card') return { kind: 'quiet', why: read.state };
   const view = heldViewOf(read.answer);
-  if (view === null) return FAILED;
+  if (view === null) return { kind: 'failed' };
   const rows = goalRowsOf(view);
-  return rows.length === 0 ? QUIET : { kind: 'rows', rows };
+  return rows.length === 0 ? { kind: 'quiet', why: view.source === 'runs' ? 'no-plan' : 'no-goals' } : { kind: 'rows', rows };
+}
+
+/** A failure always speaks. A quiet reason speaks only when it would be the body's only line. */
+export function goalNoteOf(section: Exclude<GoalSection, { kind: 'rows' }>, hasCoordinationLine: boolean): string | null {
+  if (section.kind === 'failed') return GOALS_FAILED;
+  return hasCoordinationLine ? null : QUIET_WORDS[section.why];
 }
 
 /** The rows drawn (the first `OVERVIEW_ROWS`) and how many more the See all link leads to on the programme's Work map. */

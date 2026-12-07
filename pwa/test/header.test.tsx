@@ -874,10 +874,12 @@ describe('the one-line header (wave D)', () => {
   });
   const facts = sessionFacts({ session: ws, now: Date.now(), roster: TEST_ROSTER });
 
-  it('holds the title, the status with its clock, the fault and the doors, and nothing else', () => {
+  it.each([
+    ['with a programme', { slug: 'prog-a', title: 'Programme A' }],
+    ['without a programme', null],
+  ] as const)('holds only the title, status, fault and doors %s', (_, programme) => {
     stubPointer(false);
-    renderHeader({ session: ws, status: 'busy', statusUpdatedAt: Date.now() - 35_000, facts, repo: 'example/repo',
-      programme: { slug: 'prog-a', title: 'Programme A' } });
+    renderHeader({ session: ws, status: 'busy', statusUpdatedAt: Date.now() - 35_000, facts, repo: 'example/repo', programme });
     const head = document.querySelector('.chat-head')!;
     // The row's label (`sessionLabel`: no chosen name, so the branch) under its project's crumb.
     expect(head.querySelector('.chat-title')?.textContent).toBe('ProjectC›feat/x');

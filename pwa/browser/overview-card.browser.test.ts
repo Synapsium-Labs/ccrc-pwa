@@ -389,6 +389,23 @@ describe.each(SKINS)('Programme goals in %s', (skin) => {
           if (width === 390) {
             expect(rows.every((r) => Math.min(r.width, r.height) >= 44)).toBe(true);
             expect(await section.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(380);
+          } else {
+            const first = list.getByRole('link').nth(0);
+            const second = list.getByRole('link').nth(1);
+            const ground = (link: typeof first) => link.evaluate((el) => getComputedStyle(el).backgroundColor);
+            const rest = await ground(first);
+            await first.hover();
+            const hover = await ground(first);
+            expect(hover).not.toBe(rest);
+            expect(await ground(first.locator('.insp-goal-pct'))).toBe(hover);
+            expect(await first.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBeGreaterThan(0);
+            await page.mouse.move(0, 0);
+            expect(await ground(first)).toBe(rest);
+            await first.focus();
+            await page.keyboard.press('Tab');
+            expect(await second.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+            expect(await ground(second)).toBe(hover);
+            expect(await ground(second.locator('.insp-goal-pct'))).toBe(hover);
           }
           expect(await section.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
@@ -405,6 +422,27 @@ describe.each(SKINS)('Programme goals in %s', (skin) => {
     }
   }
 });
+
+it('Programme goals without a pinned spec do not highlight on hover', async () => {
+  const waiting = { ...GOAL_WAITING, goals: [] };
+  const fixture = {
+    ...GOAL_FIXTURE,
+    api: { ...GOAL_FIXTURE.api, '/api/waiting': { ok: true, waiting } },
+    fleetFrames: [...(GOAL_FIXTURE.fleetFrames ?? []).filter((frame) => frame.type !== 'waiting'), { type: 'waiting', waiting }],
+  } satisfies AppFixture;
+  const { ctx, page, errors } = await openSession({ skin: REFINED, theme: 'light', width: 1280 }, ID, fixture);
+  try {
+    await openProgrammeCard(page, 1280);
+    const row = page.locator(`${GOAL_SECTION} span[data-goal="readable"]`);
+    const rest = await row.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await row.hover();
+    expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rest);
+    expect(await row.evaluate((el) => (el as HTMLElement).tabIndex)).toBe(-1);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+}, 60_000);
 
 for (const [width, key, anchored] of [[1280, 'readable', true], [390, 'finished', false]] as const) {
   it(`Programme goals at ${width}: the spec opens ${anchored ? 'marked at its goal' : 'quietly at the top without an anchor'}`, async () => {

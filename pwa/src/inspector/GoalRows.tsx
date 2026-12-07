@@ -5,14 +5,14 @@
 // (one line, cut), a small bar and the percentage, with the done and total counts on hover and in the row's accessible name.
 // With the pinned spec's address the row is an in-app link to the spec at that goal (`goalHref`, through `useTabLink`: the Docs
 // drawer under the session screen, the Docs page elsewhere); without one it is text with the same name. Past four rows, "See
-// all" links the programme screen, which opens on its Work map tab. Reading, an older server and no goal draw nothing; a failed
-// read with no view held draws one quiet line.
+// all" links the programme screen, which opens on its Work map tab. Quiet answers show their reason only without a coordination
+// line; a failed read without a held view always shows a note.
 import type { ReactNode } from 'react';
 import { goalHref } from '../ledgers/ledgerLinks';
 import { programmePath } from '../lib/routes';
 import { useTabLink, type TabLinkProps } from '../lib/useTabLink';
 import {
-  GOALS_FAILED, goalCountsWords, goalFill, goalListOf, goalPercentWords, goalRowName, goalsListLabel, seeAllGoalsName,
+  goalCountsWords, goalFill, goalListOf, goalNoteOf, goalPercentWords, goalRowName, goalsListLabel, seeAllGoalsName,
   type GoalRow,
 } from './goalRowsWords';
 import { SEE_ALL_LABEL } from './overviewWords';
@@ -49,11 +49,13 @@ function GoalRowView({ row, link }: { row: GoalRow; link: TabLinkProps | null })
 }
 
 /** The goal rows of programme `slug`, named `title`. Drawn only inside the open Programme section, which is what bounds the read. */
-export function GoalRows({ slug, title }: { slug: string; title: string }): ReactNode {
+export function GoalRows({ slug, title, hasCoordinationLine }: { slug: string; title: string; hasCoordinationLine: boolean }): ReactNode {
   const { section, specAddress } = useProgrammeGoals(slug);
   const tabLink = useTabLink();
-  if (section.kind === 'quiet') return null;
-  if (section.kind === 'failed') return <p className="insp-goals-failed">{GOALS_FAILED}</p>;
+  if (section.kind !== 'rows') {
+    const note = goalNoteOf(section, hasCoordinationLine);
+    return note === null ? null : <p className="insp-goals-note">{note}</p>;
+  }
   const { shown, more } = goalListOf(section.rows);
   const all = more > 0 ? tabLink(programmePath(slug)) : null;
   return (

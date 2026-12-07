@@ -3,18 +3,20 @@
 // coordination nor a programme, the section draws nothing.
 import type { ReactNode } from 'react';
 import { SessionCoordination } from '../session/SessionDetails';
-import { headerChip, type SessionHeaderView } from '../session/sessionHeaderView';
+import type { SessionHeaderView } from '../session/sessionHeaderView';
 import { GoalRows } from './GoalRows';
 import { InspectorSection } from './InspectorSection';
-import { programmeSectionShows } from './overviewWords';
+import { programmeCoordinationOf, programmeSectionShows } from './overviewWords';
 
 export function ProgrammeSection({ view }: { view: SessionHeaderView }): ReactNode {
   if (!programmeSectionShows(view)) return null;
-  const coord = headerChip(view, 'coordination');
+  const coord = programmeCoordinationOf(view);
   return (
     <InspectorSection id="programme" title="Programme" fold="programme">
       {coord !== undefined && <SessionCoordination facts={coord.facts} coordination={coord.coordination} />}
-      {view.programme !== null && <GoalRows slug={view.programme.slug} title={view.programme.title} />}
+      {view.programme !== null && (
+        <GoalRows slug={view.programme.slug} title={view.programme.title} hasCoordinationLine={coord !== undefined} />
+      )}
     </InspectorSection>
   );
 }

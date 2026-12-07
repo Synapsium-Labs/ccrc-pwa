@@ -6,7 +6,7 @@
 //   a door list of its own, Terminal among the doors, or a door that runs nothing ... "…the menu's doors, each running its command"
 //   the details door or the lifted glance in the card, a phone's details folded ...... "…every detail in full at a phone's width"
 //   a chip kind the section forgets, or a section drawn over nothing ................. "…draws for each of its chips alone"
-//   goal rows ahead of the coordination line, or an empty section ................... "…the coordination line before the goal rows"
+//   goal rows ahead of the coordination line ........................................ "…the coordination line before the goal rows"
 //   a header fact the card's three sections lose ..................................... "…every header fact but the name and status"
 //   the sections out of the spec's order, a History section, or an empty one drawn ... "…in the spec's order"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -291,6 +291,20 @@ describe('the Programme section (A3)', () => {
     const planLine = await within(section).findByRole('list', { name: 'Goals of Port the API' });
     expect(coord.compareDocumentPosition(planLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(section).queryByRole('button', { name: /^Goals:/ })).toBeNull();
+  });
+
+  it('keeps only the coordination line while reading and after a quiet plan answer', async () => {
+    type PlanAnswer = Awaited<ReturnType<typeof api.plan>>;
+    let settle: (value: PlanAnswer) => void = () => {};
+    vi.spyOn(api, 'plan').mockReturnValue(new Promise<PlanAnswer>((resolve) => { settle = resolve; }));
+    const view = viewOf({ session: child(), now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
+    const { container } = render(<ProgrammeSection view={view} />);
+    const body = container.querySelector('[data-section="programme"] .insp-body')!;
+    const coord = body.querySelector('.chat-coord')!;
+    expect(coord).toHaveTextContent('coordinated from programme coordinator');
+    expect([...body.children]).toEqual([coord]);
+    await act(async () => { settle({ ok: true, plan: { program: 'port-api', planned: false, initiatives: [], epics: [], doneWhen: [] } }); });
+    expect([...body.children]).toEqual([coord]);
   });
 
   it('coordination alone still shows, but does not ask for a plan', () => {

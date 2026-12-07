@@ -228,8 +228,8 @@ export const limitPill = (l: LimitRow): Pill =>
 export interface QuestionRow { readonly sessionId: string; readonly program: string | null; readonly title: string; readonly at: number }
 
 /** The sessions waiting on the operator (`operatorAsk`, the same attention bucket the Inbox door counts), each with its
- *  programme (`sessionProgramme`, the one reader the session's Goals door asks too: its OPEN bound run's, a worker's, or the
- *  run it claims, a coordinator's); `null` when it is in none, which the screen files under "Not in a programme". `at` is
+ *  programme (`sessionProgramme`, the same reader as the session's Programme section: a worker's OPEN bound run or a
+ *  coordinator's claimed run); `null` when it is in none, which the screen files under "Not in a programme". `at` is
  *  when it entered the bucket (0 when the row carries none). */
 export function questionRows(sessions: readonly FleetSession[], runs: readonly RunSummary[]): QuestionRow[] {
   return sessions.filter(operatorAsk).map((s) => ({

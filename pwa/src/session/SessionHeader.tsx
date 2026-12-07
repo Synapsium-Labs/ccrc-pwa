@@ -69,8 +69,8 @@ export interface SessionHeaderProps {
   /** D-5545: the session's facts, from the same model the fleet card reads (`sessionFacts`), so the header
    *  holds every fact the card shows and the rest beside it. `null` before the first fleet frame. */
   facts?: SessionFactSet | null;
-  /** PL11 (D-7986): the session's programme, its slug (`sessionProgramme`) and title, for the Goals door. `null`/absent: in
-   *  none, no door. */
+  /** PL11 (D-7986): the session's programme slug (`sessionProgramme`) and title, for the overview card's Programme section.
+   *  `null`/absent: in none. */
   programme?: { readonly slug: string; readonly title: string } | null;
   /** Wave 231: the routing record's words for the model and effort (`routingLine`'s `chipMarks`), which their chips'
    *  pending marks say. Absent: nothing to say. */
@@ -346,7 +346,7 @@ export function HeaderDoors(): ReactNode {
 export function SessionHeader(props: SessionHeaderProps): ReactNode {
   const view = useSessionHeaderView(props);
   // ONE LINE (session overview card, plan wave D): the crumb and title, the status and the fault beside them, then the
-  // doors. Who it works for, the Goals door, the chips and the details are the overview card's (its Programme and Session
+  // doors. Coordination, goal rows, chips and details are the overview card's (its Programme and Session
   // sections), drawn there once. Below 900 Back and the doors share the first row and the title line takes the next.
   return (
     <header className="chat-head">

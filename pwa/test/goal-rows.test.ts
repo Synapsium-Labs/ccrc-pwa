@@ -50,19 +50,19 @@ describe('goalRowsOf: the plan epics, in plan order, dropped ones out', () => {
 });
 
 describe('goalSectionOf: what the section draws for each state of the plan read', () => {
-  it('reading, and an older server with no work map: nothing beyond the coordination line', () => {
-    expect(goalSectionOf({ state: 'reading' })).toEqual({ kind: 'quiet' });
-    expect(goalSectionOf({ state: 'absent' })).toEqual({ kind: 'quiet' });
+  it('keeps reading distinct from an older server with no work map', () => {
+    expect(goalSectionOf({ state: 'reading' })).toEqual({ kind: 'quiet', why: 'reading' });
+    expect(goalSectionOf({ state: 'absent' })).toEqual({ kind: 'quiet', why: 'absent' });
   });
 
   it('a view with goals: its rows', () => {
     expect(goalSectionOf(card(view([epic('a', 1, 2)])))).toEqual({ kind: 'rows', rows: [{ key: 'a', title: 'Epic a', done: 1, total: 2, percent: 50 }] });
   });
 
-  it('a view with no goal left (no epics, all dropped, or no plan): quiet', () => {
-    expect(goalSectionOf(card(view([])))).toEqual({ kind: 'quiet' });
-    expect(goalSectionOf(card(view([epic('a', 1, 2, { dropped: true })])))).toEqual({ kind: 'quiet' });
-    expect(goalSectionOf(card(view([epic('a', 1, 2)], { source: 'runs' })))).toEqual({ kind: 'quiet' });
+  it('keeps a plan without live goals distinct from the runs fallback without a plan', () => {
+    expect(goalSectionOf(card(view([])))).toEqual({ kind: 'quiet', why: 'no-goals' });
+    expect(goalSectionOf(card(view([epic('a', 1, 2, { dropped: true })])))).toEqual({ kind: 'quiet', why: 'no-goals' });
+    expect(goalSectionOf(card(view([epic('a', 1, 2)], { source: 'runs' })))).toEqual({ kind: 'quiet', why: 'no-plan' });
   });
 
   it('a failed or unreadable read with no view held: the failed line', () => {

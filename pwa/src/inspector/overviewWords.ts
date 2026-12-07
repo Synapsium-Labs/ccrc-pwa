@@ -245,10 +245,14 @@ export function sessionSectionShows(view: SessionHeaderView): boolean {
   return details !== undefined && detailsHaveFacts(details.facts, details.coordination);
 }
 
-/** Whether the Programme section has anything to draw: a clause of the coordination line (`hasCoordinationClause`, the
- *  header's own reading), or a programme whose plan it can read. A session in no programme that works for nobody draws
- *  nothing. */
-export function programmeSectionShows(view: SessionHeaderView): boolean {
+/** The header's coordination chip only when it supplies a real clause to draw. */
+export function programmeCoordinationOf(view: SessionHeaderView) {
   const coord = headerChip(view, 'coordination');
-  return view.programme !== null || (coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination));
+  return coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination) ? coord : undefined;
+}
+
+/** A clause of coordination or an openable programme warrants the section. The programme's open body can show goal rows
+ *  or one line about the plan read when it would otherwise be empty. A folded section doesn't read the plan. */
+export function programmeSectionShows(view: SessionHeaderView): boolean {
+  return view.programme !== null || programmeCoordinationOf(view) !== undefined;
 }

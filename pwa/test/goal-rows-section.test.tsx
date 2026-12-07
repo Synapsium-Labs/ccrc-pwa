@@ -6,13 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WORK_GROUPS, type WorkEpicView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import type { GoalsView } from '../../shared/ledgers';
+import { sessionFacts } from '../src/fleet/sessionFacts';
 import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
 import { setSectionFolded } from '../src/inspector/sectionFold';
 import { api } from '../src/lib/api';
 import { DocsDrawerOpenerContext } from '../src/session/docsDrawerOpener';
 import { sessionHeaderView } from '../src/session/sessionHeaderView';
 import { useFleetStore } from '../src/stores/fleet';
+import { fleetSession } from './fleetFixture';
 import { runRow, waitingView } from './ledgersFixture';
+
+const coordinator = fleetSession({ role: 'coordinator' });
 
 const SLUG = 'prog-a';
 const SPEC = 'docs/superpowers/specs/2026-11-01-prog-a-design.md';
@@ -130,14 +134,25 @@ describe('the goal rows', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
-  it('while reading, and for a programme with no plan, nothing is drawn under the line', async () => {
+  it.each([
+    ['an older server', { ok: true as const, plan: answer([]).plan }, 'This server does not show plan goals.'],
+    ['no plan (the runs fallback)', {
+      ok: true as const, plan: { ...answer([]).plan, planned: false },
+      work: { ...work([epic('a', 1, 2)]), source: 'runs' as const, runs: { items: [], waves: null } },
+    }, 'No plan yet.'],
+    ['a plan with all goals dropped', answer([epic('a', 1, 2, { dropped: true })]), 'No goals in the plan.'],
+  ])('draws one quiet line while reading and after %s, even for a coordinator with no clause', async (_, result, line) => {
     type PlanAnswer = Awaited<ReturnType<typeof api.plan>>;
-    let settle: (v: PlanAnswer) => void = () => {};
-    vi.spyOn(api, 'plan').mockReturnValue(new Promise<PlanAnswer>((r) => { settle = r; }));
-    const { container } = render(section());
-    expect(container.querySelector('.insp-body')).toBeEmptyDOMElement();
-    await act(async () => { settle({ ...answer([epic('a', 1, 2)]), work: { ...work([epic('a', 1, 2)]), source: 'runs' } } as PlanAnswer); });
-    expect(container.querySelector('.insp-body')).toBeEmptyDOMElement();
+    let settle: (value: PlanAnswer) => void = () => {};
+    vi.spyOn(api, 'plan').mockReturnValue(new Promise<PlanAnswer>((resolve) => { settle = resolve; }));
+    const view = sessionHeaderView({
+      session: coordinator, status: 'idle', statusUpdatedAt: null, now: 0, finePointer: true,
+      facts: sessionFacts({ session: coordinator, now: 0 }), programme: { slug: SLUG, title: 'Programme A' },
+    });
+    const { container } = render(<ProgrammeSection view={view} />);
+    expect(container.querySelector('.insp-body')?.textContent).toBe('Reading the plan…');
+    await act(async () => { settle(result); });
+    expect(container.querySelector('.insp-body')?.textContent).toBe(line);
   });
 });
 
@@ -159,6 +174,42 @@ describe('the read, bounded by the fold (the one new read the card makes)', () =
     await screen.findByRole('list', { name: 'Goals of Programme A' });
     expect(plan).toHaveBeenCalledTimes(1);
     expect(plan).toHaveBeenCalledWith(SLUG);
+  });
+
+  it('switching programme while open clears the last programme’s rows and reads the new plan once', async () => {
+    type PlanAnswer = Awaited<ReturnType<typeof api.plan>>;
+    let settle: (value: PlanAnswer) => void = () => {};
+    const plan = vi.spyOn(api, 'plan').mockResolvedValueOnce(answer(FIVE))
+      .mockReturnValueOnce(new Promise<PlanAnswer>((resolve) => { settle = resolve; }));
+    const { rerender } = render(section());
+    await screen.findByRole('list', { name: 'Goals of Programme A' });
+    rerender(section({ slug: 'prog-b', title: 'Programme B' }));
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText('Readable session chats')).toBeNull();
+    expect(plan.mock.calls).toEqual([[SLUG], ['prog-b']]);
+    const next = answer([epic('new-goal', 1, 2)]);
+    await act(async () => { settle({ ...next, plan: { ...next.plan, program: 'prog-b' } }); });
+    const list = await screen.findByRole('list', { name: 'Goals of Programme B' });
+    expect(within(list).getByText('Epic new-goal')).toBeInTheDocument();
+    expect(plan.mock.calls).toEqual([[SLUG], ['prog-b']]);
+  });
+
+  it('unfolding again asks once more, with no read while refolded', async () => {
+    act(() => setSectionFolded('programme', true));
+    const plan = vi.spyOn(api, 'plan').mockResolvedValue(answer(FIVE));
+    render(section());
+    const heading = screen.getByRole('button', { name: /Programme/ });
+    expect(plan).not.toHaveBeenCalled();
+    fireEvent.click(heading);
+    await screen.findByRole('list', { name: 'Goals of Programme A' });
+    expect(plan.mock.calls).toEqual([[SLUG]]);
+    fireEvent.click(heading);
+    expect(screen.queryByRole('list')).toBeNull();
+    frames('done');
+    expect(plan.mock.calls).toEqual([[SLUG]]);
+    fireEvent.click(heading);
+    await screen.findByRole('list', { name: 'Goals of Programme A' });
+    expect(plan.mock.calls).toEqual([[SLUG], [SLUG]]);
   });
 
   it('open, it asks once on arrival, once per move of the plan key, and not for a frame that moves nothing of this programme', async () => {
