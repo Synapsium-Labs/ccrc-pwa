@@ -1032,6 +1032,7 @@ describe('a project whose origin is ccd\'s own local bare repository', () => {
   it.each([
     ['a fast-forward merge', ['merge', '-q', '--ff-only', 'origin/main']],
     ['a hard reset', ['reset', '-q', '--hard', 'origin/main']],
+    ['a rebase', ['rebase', '-q', 'origin/main']],
   ])('a workspace with no commit of its own that syncs by %s is no-commits, never merged', (_how, sync) => {
     const { main, wt } = emptyProject();
     h.git(main, 'commit', '-q', '--allow-empty', '-m', 'another workspace\'s work');
@@ -1039,6 +1040,28 @@ describe('a project whose origin is ccd\'s own local bare repository', () => {
     h.git(wt, 'fetch', '-q', 'origin');
     h.git(wt, ...sync);
     expect(session()).toMatchObject({ phase: 'no-commits', ahead: 0, localOrigin: { landed: false } });
+  });
+
+  // The ordinary landing when the base moved: rebase onto it, then fast-forward the origin. The rebase rewrote the branch's
+  // own commit, so its `commit` reflog entry no longer reaches the tip; the rebase's own entry proves the work instead.
+  it.each([['rebase', ['rebase', '-q', 'origin/main']], ['pull --rebase', ['pull', '-q', '--rebase', 'origin', 'main']]])(
+    'a branch with its own commit that runs %s onto a moved base and is fast-forwarded reads merged', (_how, sync) => {
+      const { main, wt } = emptyProject();
+      commit(wt);
+      h.git(main, 'commit', '-q', '--allow-empty', '-m', 'another workspace\'s work');
+      h.git(main, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+      h.git(wt, 'fetch', '-q', 'origin');
+      h.git(wt, ...sync);
+      h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+      expect(session()).toMatchObject({ phase: 'merged', number: null, localOrigin: { landed: true } });
+    });
+
+  it('a row with no recorded base, whose origin has no branch of that name, is not landed, never unknown', () => {
+    const { wt } = emptyProject();
+    commit(wt);
+    h.git(wt, 'push', '-q', 'origin', 'HEAD:refs/heads/ws/quiet-basin');
+    fs.rmSync(path.join(h.home, '.cc-sessions', `${ID}.base`));
+    expect(session()).toMatchObject({ phase: 'none', localOrigin: { landed: false } });
   });
 
   // A read that fails is unmeasured: the id-carrying `unknown`, which persists nothing, so a stored `merged` stays and a

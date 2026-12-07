@@ -6237,6 +6237,14 @@ LOCAL_ORIGIN = os.environ.get('PR_LOCAL_ORIGIN', '')
 
 # A reflog subject that records a commit of the branch's own: `commit`, `commit (amend)`, `commit (merge)`, `cherry-pick`.
 OWN_COMMIT = re.compile(r'^(commit( \([a-z]+\))?|cherry-pick):')
+# A rebase's last entry (`rebase`, `rebase -i`, `pull --rebase`): its hash is the rebased tip, and it names the commit it
+# replayed onto. A rebase that replayed nothing (a branch with no commit of its own) finishes AT that commit.
+REBASE_FINISH = re.compile(r'^.*\(finish\): refs/heads/\S+ onto ([0-9a-f]{40})$')
+
+def own_commit(h, gs):
+    """A reflog entry that proves a commit of the branch's own at `h`."""
+    m = REBASE_FINISH.match(gs)
+    return OWN_COMMIT.match(gs) is not None or (m is not None and m.group(1) != h)
 
 def local_landed(main, branch, base_short, tip):
     """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and a commit
@@ -6251,8 +6259,14 @@ def local_landed(main, branch, base_short, tip):
     if r.returncode != 0 or not r.stdout.startswith(tip + ' '):
         return None
     if r.stdout.strip() == tip + ' missing':
-        return False
-    rc = subprocess.run(origin + ['merge-base', '--is-ancestor', tip, 'refs/heads/' + base_short],
+        return False   # the origin does not hold the tip: unpushed, not landed
+    # A base the origin has no branch for (a row with no recorded base reads `HEAD`) is not landed; a branch that stands but
+    # names no readable commit still reaches `--is-ancestor` below, and answers unknown there.
+    ref = 'refs/heads/' + base_short
+    rc = subprocess.run(origin + ['show-ref', '--verify', '--quiet', ref], capture_output=True).returncode
+    if rc != 0:
+        return False if rc == 1 else None
+    rc = subprocess.run(origin + ['merge-base', '--is-ancestor', tip, ref],
                         capture_output=True).returncode
     if rc != 0:
         return False if rc == 1 else None
@@ -6262,8 +6276,8 @@ def local_landed(main, branch, base_short, tip):
         return None
     if not entries and git(main, 'reflog', 'exists', 'refs/heads/' + branch).returncode == 0:
         return None   # a reflog stands and git read nothing from it: unreadable, not empty
-    own = [h for h, gs in entries if OID.fullmatch(h) and OWN_COMMIT.match(gs)]
-    # shortcut: asks at most the newest 20 own commits; a branch whose newer ones were all rewritten (a rebase) reads not landed.
+    own = [h for h, gs in entries if OID.fullmatch(h) and own_commit(h, gs)]
+    # shortcut: asks at most the newest 20 own-commit entries; a branch whose newer ones were all rewritten past them reads not landed.
     return any(git(main, 'merge-base', '--is-ancestor', h, tip).returncode == 0 for h in own[:20])
 
 def pick(rows, branch, base_short):
