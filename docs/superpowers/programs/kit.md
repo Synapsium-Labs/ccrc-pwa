@@ -22,7 +22,8 @@ the operator approved that day.
 4. Claude Code run by hand in a home behaves as before Kit; `ccrc run` starts a hand session with the plain kit.
 5. Linear and at least one remote OAuth service work through the gateway with no credential on the fleet box.
 6. A pinned flow's required packages reach its sessions' kits.
-7. The operator edits a flow in the console and publishes immutable versions; ccrc ships its own template, and a
+7. The operator can create and refine a flow draft by chatting with a session, without rebuilding it in Settings,
+   or edit it directly in the console. The operator publishes immutable versions; ccrc ships its own template, and a
    plugin can ship more.
 8. Every programme follows one pinned flow version and moves only by the operator's Move to vN; the fleet protocol's
    blocks cannot be edited, removed or reordered.
@@ -33,6 +34,8 @@ fold Flows' requirements and goals into this programme rather than start a secon
 programme). The Flows design, with the operator's §13 rulings on Q1 to Q3, is part of Kit. Its built stack (#3082,
 #3112 to #3116) lands as Kit waves 7 to 12, and its later waves follow. Conditions 7 to 9 come from that design's goals.
 The operator approved them as written the same day (goals modification 135). The goals change itself is modification 132.
+The operator added chat-based authoring on 2026-12-04 (goals modification 188; Flows design §14.5). This is authoring
+work, separate from the live-engine integration and its gate reviews. The build plan will place it in the Kit sequence.
 
 ## Waves
 
