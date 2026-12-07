@@ -31,6 +31,7 @@ import { PROBE_REFUSALS } from '../../../shared/refusal.js';
 import { CARD_TEXT_PREFACE, untrustedBlock } from '../coord/untrusted.js';
 import { cardPages } from './card.js';
 import { fold, gradeProbe, type ProbeQuestion } from './probes.js';
+import { beforeDeadline } from './renewalFeed.js';
 
 /** An answer longer than this is refused `bad-request`: the longest choice is a note's next act or a claimed path, each a few
  *  hundred characters, so an answer this long was never copied from one. */
@@ -167,23 +168,33 @@ export const BOOK_STATES_RECORDED: readonly BookState[] = BOOK_STATES;
 /** What the read door answers when no round of the caller's is open (wave 350, the start probe race). A renewed session reads
  *  its card and asks for its probes at once, but its start round opens only on the generations lane's pass that feeds the
  *  card read (`generationsLane.ts`, THE PROBES), up to a lane period later. So while the caller's generation, by its `state`
- *  column (never `shadowState`: a shadow walk prompts nobody, as the mail gate reads it), is `carded` or `probing` and the
- *  round for its step has not opened (no start round past the failed ones it counts, `probeRounds`), the round is about to
- *  open, and the door says so (`not-yet`) so a client can wait for it. Anything else, a generation at rest, none at all, or a
- *  start round answered that the lane has not fed yet, is `none`: nothing is open and nothing is about to be. */
-export interface NoRoundFacts {
-  readonly state: GenerationState;
+ *  column (never `shadowState`: a shadow walk prompts nobody, as the mail gate reads it), is `probing`, or `carded` with a
+ *  full read of its current card recorded before its deadline (the read the lane feeds as a matching `card-read`,
+ *  `cardReadFeed`; review 5311), and the round for its step has not opened (no start round past the failed ones it counts,
+ *  `probeRounds`), the round is about to open, and the door says so (`not-yet`) so a client can wait for it. Anything else,
+ *  a generation at rest, none at all, a `carded` one whose session has not read its current card (the card re-nudge is what
+ *  reaches it, so the client must not sit in a wait), or a start round answered that the lane has not fed yet, is `none`:
+ *  nothing is open and nothing is about to be. */
+interface NoRoundCounts {
   /** The failed start rounds of this `probing` (`GenView.probeRounds`). */
   readonly probeRounds: number;
   /** How many start rounds the generation has been asked. */
   readonly startRounds: number;
 }
+/** A `carded` generation's card read (`cardReadOfStart`): the newest full read by the conversation its start reported, made
+ *  since the start was received, with whether it was of the session's current card. */
+export interface CardReadFact { readonly current: boolean; readonly at: number }
+export type NoRoundFacts =
+  | NoRoundCounts & { readonly state: 'carded'; readonly deadlineAt: number | null; readonly cardRead: CardReadFact | null }
+  | NoRoundCounts & { readonly state: Exclude<GenerationState, 'carded'> };
 export type NoRoundAnswer = { readonly kind: 'not-yet'; readonly code: typeof PROBE_REFUSALS.notYet; readonly detail: string }
   | { readonly kind: 'none'; readonly code: typeof PROBE_REFUSALS.noneOpen; readonly detail: string };
 export const PROBE_NOT_YET_DETAIL = 'your start round is not open yet: it opens on the renewal lane\'s next pass after your card read';
 export const PROBE_NONE_OPEN_DETAIL = 'no probe round of yours is open';
 export function noRoundAnswer(gen: NoRoundFacts | null): NoRoundAnswer {
-  if (gen !== null && (gen.state === 'carded' || gen.state === 'probing') && gen.startRounds <= gen.probeRounds) {
+  const opening = gen !== null && (gen.state === 'probing'
+    || (gen.state === 'carded' && gen.cardRead !== null && gen.cardRead.current && beforeDeadline(gen.cardRead.at, gen.deadlineAt)));
+  if (gen !== null && opening && gen.startRounds <= gen.probeRounds) {
     return { kind: 'not-yet', code: PROBE_REFUSALS.notYet, detail: PROBE_NOT_YET_DETAIL };
   }
   return { kind: 'none', code: PROBE_REFUSALS.noneOpen, detail: PROBE_NONE_OPEN_DETAIL };

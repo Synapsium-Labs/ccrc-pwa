@@ -618,6 +618,26 @@ describe('the start round notice (wave 350, the start probe race)', () => {
     const r = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }, { target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
     expect([r.mailed, r.skipped, asked]).toEqual([0, 2, 1]);
   });
+
+  it('a notice whose mail throws is not remembered: the act is logged failed, and the next pass sends it (review 5311 F3)', async () => {
+    let calls = 0;
+    const mails: string[] = [];
+    const logs: string[] = [];
+    const memo = new Set<string>();
+    const target = { genId: 1, identity: COORD, sessionId: COORD, role: 'coordinator', n: 2, startId: 3, cls: null, episode: 0 } as never;
+    // Pass 1's mail write throws (another writer holds the database); pass 2's is queued.
+    const deps = { coord: {} as never, host: {} as never, now: () => 0, log: (l: string) => logs.push(l), memo,
+      mail: (to: string, subject: string) => { calls += 1; if (calls === 1) throw new Error('database is locked'); mails.push(`${to} ${subject}`); return true; } };
+    const pass1 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass1.mailed, pass1.failed, pass1.skipped]).toEqual([0, 1, 0]);
+    expect(logs).toEqual([`ccrc-server: renewal: start-probe for ${COORD} n=2 failed: database is locked`]);
+    const pass2 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass2.mailed, pass2.failed, pass2.skipped]).toEqual([1, 0, 0]);
+    expect(mails).toEqual([`${COORD} ${SPOT_PROBE_SUBJECT}`]);
+    // Sent once, it is remembered: a third pass is skipped.
+    const pass3 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass3.mailed, pass3.skipped, calls]).toEqual([0, 1, 2]);
+  });
 });
 
 describe('the first line by role (Overlord W1 door process A2, Task 5: FIRST_PROMPT_OF_ROLE)', () => {

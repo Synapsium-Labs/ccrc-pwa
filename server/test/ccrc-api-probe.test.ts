@@ -118,6 +118,9 @@ describe('ccrc-api probe: one page per call', () => {
     expect([r.status, r.stdout]).toEqual([0, 'probe: your start round is not open yet; ask again in a minute: ccrc-api probe\n']);
     expect(seen).toHaveLength(16);
     expect(slept()).toEqual(Array(15).fill('5'));
+    // The wait is announced once, not on every ask (review 5311 F4).
+    expect(r.stderr.split('\n').filter((l) => l.includes('your start round is not open yet'))).toEqual(
+      ['probe: your start round is not open yet; waiting up to 75 s for it']);
   });
 
   it('the door process\'s read waits 20 s, inside its 35 s call timeout, and names the door when it gives up', async () => {

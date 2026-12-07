@@ -31,9 +31,15 @@ not measured.
 ## The fix
 
 - **The probe door** answers `probe-not-yet-open` (409, a new `PROBE_REFUSALS` word, with its row in Table 11.6)
-  while the caller's generation, by its `state` column (never `shadowState`), is `carded` or `probing` and the round
-  for its step has not opened: no start round past the failed ones it counts. Decided by `noRoundAnswer`
-  (`probeDoor.ts`, L1); a failed read of the generation or its rounds answers `unmeasured`, never either word.
+  while the caller's generation, by its `state` column (never `shadowState`), is `probing`, or `carded` with a full
+  read of the session's current card recorded before the `carded` deadline, and the round for its step has not
+  opened: no start round past the failed ones it counts. Decided by `noRoundAnswer` (`probeDoor.ts`, L1); a failed read
+  of the generation, its rounds or its card read answers `unmeasured`, never either word.
+- **The carded window** (fix round 1, review 5311, the residue of its dropped finding A). The card read is the same
+  fact the lane feeds as a matching `card-read` (`cardReadOfStart`, judged as `cardReadFeed` judges it). Before that
+  read, the lane will not open a round, and the session is owed the card re-nudge, so the door answers
+  `probe-none-open` as main did. Answering not-yet there would hold a session that probes before reading its whole
+  card in a 75 s client wait, past the 45 s `carded` deadline, where it could not take the re-nudge.
 - **The client** (`ccrc-api probe`) asks again every 5 s for up to 75 s, saying so once on stderr, then prints the
   round as any page; past the bound it prints one line naming the call to make again, exit 0. Through the door process
   (`--door`) the bound is 20 s, under the door's 35 s call timeout, and the line names the probe door. The Overlord's
@@ -57,11 +63,22 @@ waiting under `unmeasured-round-waits`.
 
 ## Pins moved
 
-- `continuity-probe-route.test.ts`: review 2063 F7's case now expects `probe-not-yet-open` from the newer `carded`
-  generation; the older generation's round is still not served.
+- `continuity-probe-route.test.ts`: review 2063 F7's case was moved to `probe-not-yet-open` in the first round. Fix
+  round 1 moved it back to main's `probe-none-open`, because its newer `carded` generation has no card read. The older
+  generation's round is still not served.
 - `continuity-generations-lane.test.ts`: the empty-snapshot and the empty-try memo cases use a snapshot whose reads
   failed, which is still remembered; a measured empty one is fed instead.
 - `sim/renewalActSets.ts`: the `renewalHoldsMail` mutants re-anchored on the new body, two added (H6, H7) for the
   probe notice; every mutant is killed.
 - Table 11.6 gains the `probe-not-yet-open` row (the spec's holder answered yes to the peer packet).
 - `shared/injected-prompts.mjs` is unchanged: the first prompts keep their exact text.
+
+The brief asked for the injected-prompts rows and the start-doors and overlord-gate-doors pins to move. They did not
+need to: the client now waits, so the first prompts' order (read the card, then ask for the probes) stays accurate, and
+those suites ask with no live continuity generation, where `probe-none-open` and its detail are still the answer.
+
+## Left for the ledger
+
+- Review 5311 F2: the start notice can reach a session that was already served its round and is still answering it, as
+  one stale line ("A probe round is open for you"). It has no grading or state effect. The coordinator ruled it a
+  programme follow-up, not part of this wave.

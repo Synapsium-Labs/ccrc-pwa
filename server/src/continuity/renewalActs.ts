@@ -170,11 +170,14 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
     case 'spot-probe': return mailOnce(deps, t, SPOT_PROBE_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].spotProbe, r, say);
     // The start probe race (wave 350): the lane plans it on every pass while the round stands unanswered (`startNoticeOf`), so
     // it is taken once a round in this process; one still outstanding says the same, so that round is not mailed later either.
+    // The round is remembered only once the mail call returns, as `raiseDegraded` remembers its item: a write that throws is
+    // logged failed and the next pass tries again (review 5311 F3).
     case 'start-probe': {
       const key = `start-probe:${t.genId}:${a.roundId}`;
       if (deps.memo?.has(key) === true) { r.skipped += 1; return; }
+      mailOnce(deps, t, SPOT_PROBE_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].spotProbe, r, say);
       deps.memo?.add(key);
-      return mailOnce(deps, t, SPOT_PROBE_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].spotProbe, r, say);
+      return;
     }
     case 'assemble-checkpoint': { if (!seal(deps, t)) { r.failed += 1; say('the checkpoint could not be stored'); } return; }
     case 'raise-item': return raiseDegraded(deps, t, a, r, say);
