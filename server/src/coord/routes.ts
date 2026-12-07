@@ -156,6 +156,7 @@ import { itemBoundOf, outboxSettledOf } from '../pushSender.js';
 import { registerLedgerCoordinatorRoutes } from './ledgersRoutes.js';
 import { registerTestboxFramesRoute } from '../testboxFramesRoutes.js';
 import { registerReviewRoundsRoute } from './reviewRoundsRoute.js';
+import { registerProgrammeLimitsRoutes } from './programmeLimitsRoutes.js';
 import { endRequestHandler } from './endRequest.js';
 import { registerCoordCallsRoute } from './coordCallsRoute.js';
 import { registerRequestRoutes } from './requestRoutes.js';
@@ -5358,6 +5359,13 @@ export function registerCoordRoutes(
   // D-8125: the coordinator's review-cap door; its handler lives in `reviewRoundsRoute.ts`.
   registerReviewRoundsRoute(app, {
     coord: deps.coord, requireMailToken, requireAttribution, coordMutex, notice,
+  });
+
+  // Programme limits (spec 2026-12-07): the operator's doors over the limits and the mode; their handlers live in
+  // `programmeLimitsRoutes.ts`.
+  registerProgrammeLimitsRoutes(app, {
+    coord: deps.coord, authEnabled: deps.cfg.authEnabled, sessionAuth, mailToken: () => deps.mailToken ?? null,
+    notice: deps.notifyLog ? notice : null, now: () => Date.now(),
   });
 
   return { withAbandon, withSweepAbandon, serial: (fn) => coordMutex.run(fn) };

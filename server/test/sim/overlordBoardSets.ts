@@ -123,6 +123,7 @@ export const SETTING_FIXTURE: Readonly<Record<string, BoardSettingIn>> = {
   'coordinator-advisor': { stored: 'row', value: 'fable' },
   'overlord-rung': { stored: 'row', value: 'advise' },
   'overlord-auto-start': { stored: 'row', value: 'on' },
+  'programme-limits-choice': { stored: null, value: 'shadow' },
 };
 const settingsInput = (): Map<string, BoardRead<BoardSettingIn>> =>
   new Map(Object.entries(SETTING_FIXTURE).map(([k, v]) => [k, ok(v)] as const));
@@ -201,8 +202,9 @@ export function bigInputs(n: number): BoardInputs {
  *  81,988 bytes (bound 95,000); re-measured in review 4010's round with the portfolio's measures and what blocks, and the
  *  ladder's latches and conditions: 103,424 bytes, the bound moved to 120,000 (the same 16 percent). Re-measured in board B3 with
  *  the brakes' settings rows and files and the projects walk's unreadable folders: 104,414 bytes, under the same bound (15 percent),
- *  so the bound did not move. Re-measured in auto-start PR 1 with the start consent's settings row: 104,485 bytes, the same bound. */
-export const BOARD_50_MEASURED_BYTES = 104_485;
+ *  so the bound did not move. Re-measured in auto-start PR 1 with the start consent's settings row: 104,485 bytes, the same bound. Re-measured with the
+ *  programme limits' mode row (spec 2026-12-07): 104,563 bytes, the same bound. */
+export const BOARD_50_MEASURED_BYTES = 104_563;
 export const BOARD_50_BOUND_BYTES = 120_000;
 
 // ------------------------------------------------------------------------------------------------------------ composeBoard

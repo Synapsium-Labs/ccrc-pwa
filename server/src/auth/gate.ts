@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 407 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 411 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -541,6 +541,11 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     "EXEMPT-BUT-AUTHENTICATED (D-149's pattern, D-8181), the goals read's shape: the PWA's console reads a programme's plan with a " +
     'session, and a coordinator reads it COOKIELESS from the fleet host through `ccrc-api plan show`. The route\'s own `onRequest` ' +
     '(coord/planRoutes.ts) requires a live session OR a valid box token before anything is read; nothing is written'],
+  ['GET /api/programmes/:slug/limits',
+    "EXEMPT-BUT-AUTHENTICATED (D-149's pattern; programme limits, spec 2026-12-07), the plan read's shape: the PWA's console reads a " +
+    "programme's limits with a session, and a coordinator reads them COOKIELESS from the fleet host through `ccrc-api limits show`. " +
+    "The route's own `onRequest` (coord/programmeLimitsRoutes.ts) requires a live session OR a valid box token before anything is " +
+    'read; nothing is written. The two writes beside it are the operator\'s, behind this gate, and take no box token'],
   ['POST /api/programmes/:slug/plan',
     'box-token machine lane, box token and attribution checked. The programme\'s coordinator declares or revises its plan (`plan put`); ' +
     'a new slug takes its home project, and the write runs under the coordination mutex'],

@@ -45,7 +45,7 @@ export const BOARD_PROGRAMMES_SINCE_MS = 24 * 3_600_000;
 /** The store reads the board takes, named (plan Task 6: the members, never the whole store). */
 export type BoardStore = Pick<CoordStore, 'readProgrammes' | 'goalsFor' | 'itemsFor' | 'stallObservationsSince' | 'capsUsage' | 'pendingTimers'
   // The settings rows' own readers (board B3).
-  | 'stallSettings' | 'collectLaneRow' | 'rollSettings' | 'dispatchAbandonSetting' | 'runCloseSetting' | 'plainAutoMemorySettings'
+  | 'stallSettings' | 'collectLaneRow' | 'rollSettings' | 'dispatchAbandonSetting' | 'runCloseSetting' | 'limitsMode' | 'plainAutoMemorySettings'
   | 'coordinatorAdvisorSettings' | 'ladderRungRead' | 'consentRead'>;
 
 export interface BoardGatherPorts {
@@ -100,6 +100,7 @@ const settingReadsOf = (s: BoardStore) => ({
   roll: memo(() => s.rollSettings()),
   abandon: memo(() => s.dispatchAbandonSetting()),
   runClose: memo(() => s.runCloseSetting()),
+  limitsMode: memo(() => s.limitsMode()),
   plainMemory: memo(() => s.plainAutoMemorySettings()),
   advisor: memo(() => s.coordinatorAdvisorSettings()),
   rung: memo(() => s.ladderRungRead()),
@@ -159,6 +160,9 @@ const SETTING_ROWS: { readonly [K in SettingSwitchName]: (r: SettingReads) => Bo
   'run-close-never-started-choice': (r) => runCloseRow(r, 'neverStarted'),
   'run-close-claimant-crashed-choice': (r) => runCloseRow(r, 'claimantCrashed'),
   'run-close-claimant-gone-choice': (r) => runCloseRow(r, 'claimantGone'),
+  // The programme limits' mode: its reader reads a lost row, a failed read and any word it does not know as shadow, so it never
+  // answers `unknown` (the run-close rows' shape).
+  'programme-limits-choice': (r) => setting(null, r.limitsMode()),
   'plain-auto-memory': (r) => {
     const x = r.plainMemory();
     if (x.kind === 'unreadable') return fail('read-failed');

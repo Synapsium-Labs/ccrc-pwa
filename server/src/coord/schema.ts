@@ -68,6 +68,45 @@ import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
 // The close-columns fill (entry 44) reads RunState's terminal set from its one home, never spelled as a literal tuple.
 const TERMINAL_STATES_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
 
+/** The migration's SQL (its entry's banner in `schema.ts` names the slot), one constant so a renumbering at land-sync moves
+ *  one entry and no text. */
+const PROGRAMME_LIMITS_SQL = `
+  CREATE TABLE programme_limits (
+    program       TEXT PRIMARY KEY,
+    reviewSoft    INTEGER,
+    reviewHard    INTEGER,
+    parallelEpics INTEGER,
+    idleWarnDays  INTEGER,
+    idleCloseDays INTEGER,
+    updatedAt     INTEGER NOT NULL,
+    updatedBy     TEXT NOT NULL
+  );
+  CREATE TABLE programme_limits_settings (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    choice    TEXT NOT NULL DEFAULT 'shadow',
+    updatedAt INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT OR IGNORE INTO programme_limits_settings (id, choice, updatedAt) VALUES (1, 'shadow', 0);
+  CREATE TABLE programme_limit_would (
+    program TEXT NOT NULL,
+    door    TEXT NOT NULL,
+    code    TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    at      INTEGER NOT NULL,
+    UNIQUE (program, door, code, subject)
+  );
+  CREATE INDEX programme_limit_would_at ON programme_limit_would (program, at);
+  ALTER TABLE plan_tickets ADD COLUMN fromRun INTEGER;
+  ALTER TABLE review_cap ADD COLUMN extensions INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE run_close_settings ADD COLUMN idle TEXT NOT NULL DEFAULT 'shadow';
+  CREATE TABLE run_close_idle_warnings (
+    runId       INTEGER PRIMARY KEY,
+    stretchFrom INTEGER NOT NULL,
+    warnedAt    INTEGER NOT NULL,
+    deliveryId  INTEGER
+  );
+  `;
+
 /** The produced clock's migration SQL (its entry's banner names the slot), one constant so a renumbering at land-sync moves
  *  one entry and no text. */
 const RUN_TIP_SEEN_SQL = `
@@ -5535,6 +5574,24 @@ export const MIGRATIONS: readonly string[] = [
   // (it must print 166 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   RUN_TIP_SEEN_SQL,
+
+  // ── 168: user_version 167 -> 168 ──────────────────────────────────────────
+  // Programme limits (spec `docs/superpowers/specs/2026-12-07-programme-limits-design.md`, plan
+  // `docs/superpowers/plans/2026-12-07-programme-limits.md`, Task 2). `programme_limits`: one row per programme the operator
+  // set, its NULL fields reading the defaults; `programme_limits_settings`: the mode (off, shadow, on), ONE ROW seeded
+  // `shadow`; their one writer is `programmeLimitsStore.ts` (`setProgrammeLimits`, `setLimitsMode`), called only by the
+  // operator's doors in `programmeLimitsRoutes.ts`. `programme_limit_would`: the shadow journal, one row per (programme, door,
+  // word, subject), written only by `recordLimitWould`. `plan_tickets.fromRun`: the work run whose review found a follow-up,
+  // written only by `planStore.ts#insertTicketInTx`. `review_cap.extensions`: the coordinator's extensions past the soft
+  // limit, written only by `reviewCapStore.ts#liftReviewCapByCoordinator`. `run_close_settings.idle`: the run-close lane's
+  // idle group (E6), seeded `shadow`, written only by `CoordStore.setRunCloseChoice`. `run_close_idle_warnings`: one row per
+  // run, the stretch it was warned for, written only by the run-close lane. No CHECK on any word: a word a newer build writes
+  // must not stop an older build opening the file. NEW TABLES, NULLABLE OR DEFAULTED COLUMNS and ONE SEED ROW: an older build
+  // opening a file at this `user_version` takes `db.ts` rule 3 and boots, and never names them. The slot is POSITIONAL
+  // (after the produced clock's entry at 167): whoever lands later merges main and renumbers this entry, its comment and the
+  // counts by position; RE-MEASURE (it must print 167 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  PROGRAMME_LIMITS_SQL,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

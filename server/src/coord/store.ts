@@ -107,6 +107,8 @@ import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '..
 import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
+import * as limitsStore from './programmeLimitsStore.js';
+import type { LimitRefusal, LimitWould, LimitsMode, ProgrammeLimits } from '../../../shared/programme-limits.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
 import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
@@ -6155,6 +6157,15 @@ export class CoordStore {
   liftReviewCapByCoordinator(i: Parameters<typeof liftReviewCapByCoordinator>[1]): CoordLiftResult {
     return liftReviewCapByCoordinator(this.db, i);
   }
+
+  // ── programme limits (spec 2026-12-07; `programmeLimitsStore.ts`) ──
+  programmeLimits(program: string): ProgrammeLimits { return limitsStore.programmeLimits(this.db, program); }
+  programmeLimitsIsDefault(program: string): boolean { return limitsStore.programmeLimitsIsDefault(this.db, program); }
+  setProgrammeLimits(program: string, l: ProgrammeLimits, by: string, now: number): void { limitsStore.setProgrammeLimits(this.db, program, l, by, now); }
+  limitsMode(): LimitsMode { return limitsStore.limitsMode(this.db); }
+  setLimitsMode(mode: LimitsMode, now: number): void { limitsStore.setLimitsMode(this.db, mode, now); }
+  recordLimitWould(w: LimitWould): void { limitsStore.recordLimitWould(this.db, w); }
+  limitWouldCounts(program: string, sinceMs: number): Record<LimitRefusal, number> { return limitsStore.limitWouldCounts(this.db, program, sinceMs); }
 
   /** D-8147: the operator's team key and override for a project (`linkingStore.ts`). */
   setLinking(project: string, w: LinkingWriteBody, by: string, at: number): void {

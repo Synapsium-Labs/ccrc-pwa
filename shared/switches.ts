@@ -398,6 +398,11 @@ export const SWITCHES = {
     meaning: 'The operator\'s consent that the Overlord starts by itself: on behind the step-up, off and Retire narrow it.',
     writer: 'POST /api/overlord/auto-start; Retire; Confirm the restore',
   },
+  'programme-limits-choice': {
+    storage: { setting: 'programme_limits_settings.choice' }, default: 'shadow', owner: 'C5',
+    meaning: 'The programme limits (review rounds, follow-up placement, parallel epics): off, shadow (each door records what it would refuse) or on (they refuse). Spec 2026-12-07.',
+    writer: 'POST /api/coord/programme-limits',
+  },
   [SCOPE_SWEEP_LIVE_MARKER]: {
     storage: { marker: SCOPE_SWEEP_LIVE_MARKER }, default: 'absent: shadow, the sweep records what it would stop',
     owner: 'C4', meaning: 'The pane-scope sweep acts: an inert scope of a dead pane is stopped, three a minute at most.',
