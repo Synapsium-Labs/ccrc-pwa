@@ -4,7 +4,8 @@ After=network-online.target
 
 [Service]
 EnvironmentFile=%h/.ccrc/agent.env
-ExecStart=/usr/bin/env node %h/ccrc/agent/dist/agent/src/index.js
+# The shim runs the private Node the current tree names, else `env node` (effortless install wave 5; ccd/ccrc-node).
+ExecStart=%h/.local/libexec/ccrc/ccrc-node %h/ccrc/agent/dist/agent/src/index.js
 Restart=always
 RestartSec=3
 # No core dumps (accounts spec §13.2, G22; D-5513): this process holds secrets in

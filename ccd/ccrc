@@ -1497,7 +1497,7 @@ _timer_period_words() {   # <seconds> noun|adj
 #
 # NOTHING IS RE-WORDED HERE: stdout is the caller's answer and stderr is the
 # caller's remedy.
-_models_node() { node "$CCRC_HERE/../deploy/models-op.mjs" "$@"; }
+_models_node() { "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"; }
 
 # The empty-body seam: a half-updated box can carry a ccrc that knows `models`
 # beside a `deploy/models-op.mjs` that does not, and that condition must not
@@ -1819,9 +1819,9 @@ _models_node_locked() {   # <id> <op> [--k v…]
   (
     [ -z "${MODELS_LOCK_FD:-}" ] || exec {MODELS_LOCK_FD}>&-
     if [ "$auto" -eq 1 ]; then
-      _plat_timeout_strict "$MODELS_NODE_BOUND_S" node "$CCRC_HERE/../deploy/models-op.mjs" "$@"
+      _plat_timeout_strict "$MODELS_NODE_BOUND_S" "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"
     else
-      _plat_timeout "$MODELS_NODE_BOUND_S" node "$CCRC_HERE/../deploy/models-op.mjs" "$@"
+      _plat_timeout "$MODELS_NODE_BOUND_S" "$CCRC_NODE" "$CCRC_HERE/../deploy/models-op.mjs" "$@"
     fi
   ) || rc=$?
   [ "$took" -eq 0 ] || _models_unlock
@@ -1848,6 +1848,13 @@ PROG=ccrc
 CCRC_HERE="${BASH_SOURCE[0]}"
 [[ "$CCRC_HERE" == */* ]] || CCRC_HERE="./$CCRC_HERE"
 CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
+# THE BOX'S NODE (effortless install wave 5): every Node, npm and npx call below names `"$CCRC_NODE"` or the
+# `PATH="${CCRC_NODE_PATH_PREFIX}$PATH"` form (server/test/node-callsites.test.ts holds them to it). The tree's own copy of
+# the resolver sets both; a tree without one (it cannot be read) keeps today's PATH node, and both names are always set.
+# PN_WHY names the missing library, so an install or prune that needs its helpers refuses by that name.
+{ . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
+  || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
+       PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -2744,6 +2751,8 @@ already running).
             spine minus nothing — the difference from 'both' is reserved
             for later stages. A first install arms the cleanup lanes
             (--cleanup=shadow leaves them in shadow; a re-install never)
+            [--private-node] is for an install with no completed-install
+            record (an installed box opts in with update --private-node)
   update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to
@@ -2775,6 +2784,9 @@ already running).
             stays. [--below-cap <word>] passes the capability floor for that
             word alone, with a WARN (a fact stands that needs ccd's word and
             the target lacks it); --force never does.
+            [--private-node] runs the tree on the pinned Node in
+            ~/.ccrc/node, fetched first when no Node runs at all; it places
+            the tree again on a converged box.
             --detach (Linux only, and it needs --to) hands the run to a
             transient systemd --user unit and returns at once, so the update
             survives the restart of the unit that asked for it; the detached
@@ -4223,9 +4235,9 @@ _box_health() {
     esac
     return 6
   fi
-  command -v node >/dev/null 2>&1 || return 8
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || return 8
   local fields
-  fields="$(CCRC_HEALTH_BODY="$body" node -e '
+  fields="$(CCRC_HEALTH_BODY="$body" "$CCRC_NODE" -e '
     let j;
     try { j = JSON.parse(process.env.CCRC_HEALTH_BODY); } catch (e) { process.exit(3); }
     if (!j || typeof j !== "object" || Array.isArray(j)) process.exit(4);
@@ -4930,7 +4942,7 @@ cmd_wrappers() {
   # conditions an operator acts on completely differently, which is the
   # overloaded-seam mistake this file's own header bans (see `cmd_version`'s jq
   # branch for the same refusal in the same shape).
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by 'ccrc wrappers' — it runs $gen to read the roster and stage each wrapper — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run."
   # D-156: `stat` joins node in the up-front dependency list, and that placement
   # is the whole point. The witness index below size-gates every file it reads
@@ -5005,7 +5017,7 @@ cmd_wrappers() {
   # line is the useful message — swallowing it to re-word the failure here would
   # replace a fix with a shrug.
   local manifest rc=0
-  manifest="$(node "$gen" "$HOME/.ccrc/accounts.json" "$scan_dir" "$staging")" || rc=$?
+  manifest="$("$CCRC_NODE" "$gen" "$HOME/.ccrc/accounts.json" "$scan_dir" "$staging")" || rc=$?
   [ "$rc" -eq 0 ] \
     || _ccrc_die "$gen exited $rc without a usable manifest, so nothing was written — its own message above says why"
 
@@ -6312,7 +6324,7 @@ cmd_passwd() {
   # reason: without it an absent interpreter arrives as the hasher "failing",
   # after the operator has typed a passphrase twice, and the message is about
   # the wrong thing entirely.
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by 'ccrc passwd' — it runs ${CCRC_HERE%/*}/deploy/gen-auth-hash.mjs to hash the passphrase — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed."
 
   local helper="$CCRC_HERE/../deploy/gen-auth-hash.mjs"
@@ -6332,7 +6344,7 @@ cmd_passwd() {
   # how the two would come to disagree about which build they need. The
   # helper's own sentence is on stderr; this adds one line rather than
   # re-wording it.
-  node "$helper" --probe \
+  "$CCRC_NODE" "$helper" --probe \
     || _ccrc_die "the hasher cannot load the server's own secret reader — read the line above. The passphrase file is only meaningful on the box that runs the server. Nothing was written."
 
   # Read as ccrc.service receives it (wave 204): outside `$(…)`, so the file that decided reaches the words.
@@ -6406,7 +6418,7 @@ cmd_passwd() {
   # own sentence on stderr and this adds one line rather than re-wording it
   # (`_inst_accounts_sh`'s rule).
   local rc=0
-  printf '%s' "$p1" | node "$helper" "$target" || rc=$?
+  printf '%s' "$p1" | "$CCRC_NODE" "$helper" "$target" || rc=$?
   unset p1 p2
   [ "$rc" -eq 0 ] \
     || _ccrc_die "the passphrase was NOT set — read the line above; $target is exactly as it was"
@@ -7254,11 +7266,11 @@ cmd_auth() {
       || _ccrc_die "auth on: $BPF_WHY, so which passphrase file the server reads was not measured${BPF_FIX:+ — $BPF_FIX}. Nothing was changed."
     [ "$src" -ne 3 ] \
       || _ccrc_die "auth on: $BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($sp), so which passphrase file the server reads cannot be said; make it absolute, or remove the line. Nothing was changed."
-    command -v node >/dev/null 2>&1 \
+    command -v "$CCRC_NODE" >/dev/null 2>&1 \
       || _ccrc_die "auth on: node is not on PATH, so the passphrase file could not be checked. Nothing was changed."
     [ -f "$helper" ] \
       || _ccrc_die "auth on: the passphrase checker is missing ($helper) — is this a complete ccrc install? Nothing was changed."
-    node "$helper" --check "$secret" >/dev/null 2>&1 </dev/null || crc=$?
+    "$CCRC_NODE" "$helper" --check "$secret" >/dev/null 2>&1 </dev/null || crc=$?
     case "$crc" in
       0) ;;
       3) _ccrc_die "auth on: there is no passphrase yet ($sp). Set one first: ccrc passwd, then ccrc auth on. Armed with none, the console would refuse everyone. Nothing was changed." ;;
@@ -8359,7 +8371,7 @@ _acct_node() {   # <op> [--<key> <value>]… — the ONE writer of this verb's s
   # touches stderr, so the remedy still reaches the operator verbatim; what it
   # buys is the one thing this function cannot tell its caller, namely whether
   # an answer was written at all.
-  node "$CCRC_HERE/../deploy/account-op.mjs" "$@"
+  "$CCRC_NODE" "$CCRC_HERE/../deploy/account-op.mjs" "$@"
 }
 
 _acct_refuse() {   # <class> <code> <detail> — prints the envelope, exits <class>
@@ -9546,7 +9558,7 @@ _acct_add() {
       4) planmethod="$fld" ;;
     esac
     nfield=$((nfield + 1))
-  done < <(ACCT_PLAN="$plan" node -e '
+  done < <(ACCT_PLAN="$plan" "$CCRC_NODE" -e '
     const p = JSON.parse(process.env.ACCT_PLAN).plan;
     process.stdout.write([p.secretsFile ?? "", p.envVar ?? "", p.baseUrl ?? "",
       JSON.stringify(p.models ?? {}), p.method ?? ""].map((x) => x + "\0").join(""));
@@ -11123,7 +11135,7 @@ _acct_remove_wrapper() {   # <id> -> ACCT_WRAPPER_VERDICT
   # and never read a directory, FIFO, or other object at its managed name.
   { [ -f "$f" ] && [ ! -L "$f" ]; } || return 0
   [ -f "$mark" ] || return 0
-  ACCT_WRAPPER_VERDICT="$(node --no-warnings --input-type=module -e '
+  ACCT_WRAPPER_VERDICT="$("$CCRC_NODE" --no-warnings --input-type=module -e '
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const [markPath, filePath] = process.argv.slice(1);
@@ -13075,7 +13087,7 @@ cmd_account() {
   # the one condition this verb cannot phrase as JSON. jq is checked SECOND,
   # with node already proven present two lines up, so a missing jq is an
   # ordinary box-said-no and goes through `_acct_refuse` like any other.
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by '$NAME_CCRC account' — it runs ${CCRC_HERE%/*}/deploy/account-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON — there is no node left to run the file that would write it."
   command -v jq >/dev/null 2>&1 \
     || _acct_refuse 1 jq-missing "jq is required by '$NAME_CCRC account' — it merges each account's settings.json the way $HOME/.cc-sessions/install-session-hooks.sh merges hooks, validating before and after every swap — but is not on PATH. Install jq, then re-run. Nothing on this box was written or changed."
@@ -13241,7 +13253,7 @@ _models_deps() {
   # `cmd_install`'s own `command -v node` guard, for this verb: node runs the
   # JSON emitter, so its absence is the ONE refusal this verb cannot phrase as
   # JSON. jq is checked second, with node already proven present.
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by '$NAME_CCRC models' — it runs ${CCRC_HERE%/*}/deploy/models-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON."
   command -v jq >/dev/null 2>&1 \
     || _ccrc_die "jq is required by '$NAME_CCRC models' — it renders this verb's answers and reads its own JSON back — but is not on PATH. Install jq, then re-run. Nothing was written."
@@ -14364,7 +14376,7 @@ _models_hand_settled() {   # <id> <answer> -> rc 0
 _models_canary() {   # <id> <model> <effort|none> -> prints one JSON object; rc 0
   local s body rc=0
   s="$(_models_canary_secs)"
-  body="$(_plat_timeout "$(( s + 15 ))" node "$CCRC_HERE/../deploy/models-canary.mjs" \
+  body="$(_plat_timeout "$(( s + 15 ))" "$CCRC_NODE" "$CCRC_HERE/../deploy/models-canary.mjs" \
             --id "$1" --model "$2" --effort "$3" --timeout-s "$s" 2>/dev/null)" || rc=$?
   if [ "$rc" -eq 124 ]; then
     jq -cn --arg r "the canary did not end within $(( s + 15 ))s" \
@@ -15597,8 +15609,8 @@ _codex_lane_upstream() { _codex_lane_word "${1:-}" upstream lane-upstream-unread
 _codex_runtime_wanted() {
   local out id mode
   CX_RUNTIME_LANES=''
-  command -v node >/dev/null 2>&1 || return 2
-  out="$(node "$CCRC_HERE/../deploy/account-op.mjs" codex-modes --file "$HOME/.ccrc/accounts.json" 2>/dev/null)" || return 2
+  command -v "$CCRC_NODE" >/dev/null 2>&1 || return 2
+  out="$("$CCRC_NODE" "$CCRC_HERE/../deploy/account-op.mjs" codex-modes --file "$HOME/.ccrc/accounts.json" 2>/dev/null)" || return 2
   while read -r id mode; do
     [ -n "$id" ] || continue
     case "$mode" in
@@ -17452,7 +17464,7 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
       if [ "$q" -eq 0 ]; then said="${said:+$said, }$t running"; else all=''; fi
     done
     if [ -n "$all" ]; then
-      if ! node "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
+      if ! "$CCRC_NODE" "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
         _codex_say switch-stopped "$id runs its $to tiers ($said), but its mode could not be recorded again in ~/.ccrc/accounts.json (said above). Nothing was stopped. Fix what is named above, then re-run '$NAME_CCRC codex switch $id $to'."
         exit 1
       fi
@@ -17517,7 +17529,7 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
   # 4. RECORD, RENDER, READ BACK. From here a failure leaves the lane down.
   # Every tier was measured down at step 3, so the lane is DOWN whatever this
   # switch stopped; `$down` names what it did stop (review M3).
-  if ! node "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
+  if ! "$CCRC_NODE" "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
     _codex_say lane-down "$id is DOWN: ${down:+the switch to $to stopped its $down, and }the mode $to could not be recorded in ~/.ccrc/accounts.json (said above), so nothing was written. Nothing was started. Bring it back with: $NAME_CCRC codex switch $id $from"
     exit 1
   fi
@@ -18069,10 +18081,11 @@ cmd_install() {
   # its own sentence rather than `_ccrc_usage_die`'s "unknown argument" — the
   # operator typed the right flag and the wrong value, which are two different
   # mistakes to fix.
-  local role=both cleanup=armed
+  local role=both cleanup=armed pn=no
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
+      --private-node) pn=yes ;;
       --role)
         [ $# -ge 2 ] || { echo "$PROG: --role needs a value: server, fleet or both" >&2; usage >&2; exit 2; }
         role="$2"; shift ;;
@@ -18088,10 +18101,18 @@ cmd_install() {
   esac
   [[ "$cleanup" =~ ^(armed|shadow)$ ]] \
     || { echo "$PROG: unknown --cleanup: $cleanup (expected shadow, or armed, the default)" >&2; usage >&2; exit 2; }
+  # `--private-node` is a FRESH install's (review 5250 F5, coordinator call 3904): an installed box opts in through update,
+  # which removes the completed-install record before it runs this verb from the staged tree, so its spine is not refused.
+  if [ "$pn" = yes ] && { [ -e "$BOX_INSTALLED_FILE" ] || [ -L "$BOX_INSTALLED_FILE" ]; }; then
+    echo "$PROG: --private-node is for a fresh install only; this box is installed, so run: $NAME_CCRC update --private-node" >&2; exit 2
+  fi
   # A GLOBAL, like `INST_DEGRADED` below: the `_inst_*` steps take no
   # arguments by contract (the spine reads as a sequence), so the one input
   # that varies a step's behaviour is stated once, here, before any step runs.
   INST_ROLE="$role"
+  # THE PRIVATE NODE, decided once (effortless install wave 5): the flag, or the running tree already runs one.
+  # shellcheck disable=SC2034  # read by ccd/lib/private-node.sh (`_pn_preflight`, `_pn_inst_tree`), sourced at run time
+  { INST_PRIVATE_NODE=no; { [ "$pn" = yes ] || [ -e "$HOME/ccrc/.node" ]; } && INST_PRIVATE_NODE=yes; }
   # THE FIRST-INSTALL DECISION, once, here and before any step writes (`_inst_sizing` reads it; effortless install wave 2).
   # Fresh = none of the three signs a placed box carries: the completed-install record, the build stamp and the tree.
   # `-e || -L` for each, so a dangling link counts as present. A box `deploy.sh` placed has the stamp and the tree but
@@ -18117,8 +18138,10 @@ cmd_install() {
   # "a corrupt config file" are two conditions an operator acts on completely
   # differently — and `install` is the ONE verb here that runs on a box which
   # may legitimately not have node yet. (Round-1 review, Important 1; measured
-  # on a PATH holding every coreutil and no node.)
-  command -v node >/dev/null 2>&1 \
+  # on a PATH holding every coreutil and no node.) A box opting in to the private Node with no Node at all fetches it
+  # first (`_pn_preflight`, from this tree's pin), so the probe finds it.
+  _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "install: the private Node: $PN_WHY — nothing on this box was changed"
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by '$NAME_CCRC install' — it runs ${CCRC_HERE%/*}/deploy/gen-accounts.mjs to write \$HOME/.ccrc/accounts.sh — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed."
 
   # THE SECOND BY-NAME PROBE, for the same reason and at the same point (fix
@@ -18408,7 +18431,7 @@ _inst_roster() {   # seed-once: validate the SEED before placing it (deploy F1);
     return 0
   fi
   [ -f "$seed" ] || _ccrc_die "no roster seed at $seed — run install from inside the shipped tree"
-  node "$CCRC_HERE/../deploy/gen-accounts.mjs" "$seed" >/dev/null \
+  "$CCRC_NODE" "$CCRC_HERE/../deploy/gen-accounts.mjs" "$seed" >/dev/null \
     || _ccrc_die "the shipped roster seed does not validate — refusing to seed a box with it"
   local tmp="$dest.tmp.$$"
   cp "$seed" "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; _ccrc_die "seeding $dest failed"; }
@@ -18433,7 +18456,7 @@ _inst_accounts_sh() {   # ccrc-OWNED: regenerated every run FROM THE INSTALLED r
   # which starts at :1109, and is the help text for the `wrappers` and `account`
   # verbs — `cmd_wrappers` itself does not begin until :2289).
   local dest="$HOME/.ccrc/accounts.sh" out tmp
-  out="$(node "$CCRC_HERE/../deploy/gen-accounts.mjs" "$HOME/.ccrc/accounts.json")" \
+  out="$("$CCRC_NODE" "$CCRC_HERE/../deploy/gen-accounts.mjs" "$HOME/.ccrc/accounts.json")" \
     || _ccrc_die "\$HOME/.ccrc/accounts.json does not validate — fix it (or move it aside to reseed) and re-run"
   if [ -f "$dest" ] && [ "$out" = "$(cat "$dest")" ]; then
     echo "install: accounts.sh: converged"
@@ -19267,11 +19290,15 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
   # `npm ci` below, IN PLACE, in the directory its units may still run from.
   local kept_rc=0
   if [ "$how" != copy ]; then _ver_kept "$name" "$INST_ROLE" || kept_rc=$?; else kept_rc=9; fi
+  # THE PRIVATE NODE (effortless install wave 5), before the modules are built and before the flip: `.node` and the Node
+  # the npm calls below run on (ccd/lib/private-node.sh, `_pn_inst_tree`'s header).
+  _pn_inst_tree "$dest" "$kept_rc" || _ccrc_die "install: tree: the private Node: $PN_WHY — the tree is not flipped"
+  [ -z "${INST_PN_TARGET:-}" ] || echo "install: tree: private Node $INST_PN_TARGET (the tree before it ran ${INST_PN_FROM:-no private Node})"
   if [ "$kept_rc" -eq 0 ] \
      && { [ "$INST_ROLE" != fleet ] || [ -d "$dest/agent/node_modules" ]; }; then
     echo "install: tree: $name is kept (its install record is present and its digest re-measures equal) — no npm ci"
   else
-    ( cd "$dest/server" && npm ci --omit=dev --no-audit --no-fund >&2 ) \
+    ( cd "$dest/server" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm ci --omit=dev --no-audit --no-fund >&2 ) \
       || _ccrc_die "npm ci in $shown/server failed — the service cannot start without runtime deps"
     echo "install: tree: server runtime deps in place"
     # D-1161 — THE AGENT NEEDS ITS DEPS TOO, and D-1159 stopped one import short.
@@ -19288,7 +19315,7 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
     # `npm ci --omit=dev` on the box" since it was written; this is the call that
     # was always meant to make.
     if [ "$INST_ROLE" = fleet ]; then
-      ( cd "$dest/agent" && npm ci --omit=dev --no-audit --no-fund >&2 ) \
+      ( cd "$dest/agent" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm ci --omit=dev --no-audit --no-fund >&2 ) \
         || _ccrc_die "npm ci in $shown/agent failed — ccrc-agent.service cannot start without runtime deps"
       echo "install: tree: agent runtime deps in place"
     fi
@@ -20021,6 +20048,8 @@ _inst_bins() {   # what has to be ON PATH: ccrc's own executables, and the launc
   mkdir -p "$HOME/.local/libexec/ccrc" || _ccrc_die "cannot create \$HOME/.local/libexec/ccrc"
   _inst_atomic "$tree/ccd/lib/ccrc-settings.sh" "$HOME/.local/libexec/ccrc/ccrc-settings.sh" 644
   echo "install: lib: ccrc-settings.sh (the settings reader the ccd-* sweeps source) in \$HOME/.local/libexec/ccrc"
+  _inst_atomic "$tree/ccd/ccrc-node" "$HOME/.local/libexec/ccrc/ccrc-node" 755   # the units' Node (wave 5): ~/ccrc/.node's, else PATH's
+  echo "install: shim: ccrc-node (the Node shim every unit, the plist, the kit and the session hook run) in \$HOME/.local/libexec/ccrc"
   # `ccd-cap-scopes` FINDS UNCAPPED tmux pane CGROUP SCOPES and caps them.
   # macOS has neither cgroups nor scopes, and `_inst_units`' Darwin arm
   # installs no timer to run it — so placing the binary there would put a file
@@ -20612,14 +20641,14 @@ _inst_plist_server() {   # <label> <log> [<role>] [<path>] [<class>] -> the plis
   local label="$1" log="$2" role="${3:-}" env1="$BOX_ENV_FILE" env2="$CCRC_EXPOSURE_FILE" jpath="${4-}" jclass="${5-}"
   [ $# -ge 4 ] || jpath="$(_svc_job_path)"
   [ $# -ge 5 ] || jclass="$(if declare -F _launchd_class >/dev/null; then _launchd_class; else printf Background; fi)"
-  local entry="$HOME/ccrc/server/dist/server/src/index.js"
+  local entry="$HOME/ccrc/server/dist/server/src/index.js" shim="$HOME/.local/libexec/ccrc/ccrc-node"   # the units' Node (wave 5)
   # `&amp;&amp;` — this string lands inside XML, where a bare `&` is a parse
   # error and `plutil` refuses the whole file.
-  local cmd="set -a; [ -f '$env1' ] &amp;&amp; . '$env1'; [ -f '$env2' ] &amp;&amp; . '$env2'; set +a; exec /usr/bin/env node '$entry'"
+  local cmd="set -a; [ -f '$env1' ] &amp;&amp; . '$env1'; [ -f '$env2' ] &amp;&amp; . '$env2'; set +a; exec '$shim' '$entry'"
   if [ "$role" = fleet ]; then
     local agent_env="$HOME/.ccrc/agent.env"
     entry="$HOME/ccrc/agent/dist/agent/src/index.js"
-    cmd="set -a; . '$agent_env' || exit 1; set +a; exec /usr/bin/env node '$entry'"
+    cmd="set -a; . '$agent_env' || exit 1; set +a; exec '$shim' '$entry'"
   fi
   cat <<PL
 <?xml version="1.0" encoding="UTF-8"?>
@@ -22138,7 +22167,8 @@ _inst_kit_ccrc() {
     cp -- "$BOX_TREE_DIR/ccd/$f" "$stage/bin/$name" \
       || { rm -rf -- "$stage"; _ccrc_die "could not copy the shipped tree's ccd/$f into the ccrc package — nothing was replaced"; }
   done < <(jq -r '.bin | to_entries[] | "\(.key)\t\(.value)"' "$def")
-  jq -S '{mcpServers: .mcpServers}' "$def" > "$stage/.mcp.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's .mcp.json"; }
+  # A server whose command is `ccrc-node` runs the Node shim, named by its absolute path (wave 5): no PATH lookup.
+  jq -S --arg shim "$HOME/.local/libexec/ccrc/ccrc-node" '{mcpServers: (.mcpServers | map_values(if .command == "ccrc-node" then .command = $shim else . end))}' "$def" > "$stage/.mcp.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's .mcp.json"; }
   while IFS=$'\t' read -r name tree; do
     [ -d "$HOME/.cc-sessions/$tree" ] || { rm -rf -- "$stage"; _ccrc_die "the ccrc package names ~/.cc-sessions/$tree, which no step placed — nothing was replaced"; }
     { mkdir -p "$stage/skills/$name" && cp -a "$HOME/.cc-sessions/$tree/." "$stage/skills/$name/"; } \
@@ -22601,9 +22631,9 @@ _inst_lane_state() {
     # No flock (a stock macOS box): the write is `if-absent`, which is
     # no-clobber, so racing a verb can only lose to the verb's own write.
     if command -v flock >/dev/null 2>&1; then
-      flock -n -E 75 "$locks/$id.lock" node "$op" lane-state --id "$id" --mode if-absent >/dev/null || rc=$?
+      flock -n -E 75 "$locks/$id.lock" "$CCRC_NODE" "$op" lane-state --id "$id" --mode if-absent >/dev/null || rc=$?
     else
-      node "$op" lane-state --id "$id" --mode if-absent >/dev/null || rc=$?
+      "$CCRC_NODE" "$op" lane-state --id "$id" --mode if-absent >/dev/null || rc=$?
     fi
     case "$rc" in
       0) wrote=$((wrote + 1)) ;;
@@ -22625,12 +22655,12 @@ _inst_lane_state() {
   while IFS= read -r id; do
     [ -n "$id" ] || continue
     ! command -v flock >/dev/null 2>&1 || lk=(flock -n -E 75 "$locks/$id.lock")
-    case "$(${lk[@]+"${lk[@]}"} node "$op" seed --file "$HOME/.ccrc/accounts.json" --id "$id" --when unseeded)" in
+    case "$(${lk[@]+"${lk[@]}"} "$CCRC_NODE" "$op" seed --file "$HOME/.ccrc/accounts.json" --id "$id" --when unseeded)" in
       *'"verifiedAt"'*) seeded+=("$id") ;;
     esac
     # WHETHER THE LANE HOLDS A CREDENTIAL (D-7992): a file from before the word has none, and a sign-out from before this
     # build recorded nothing, so the update measures every lane, under the same lock. Advisory and silent, as the seed is.
-    ${lk[@]+"${lk[@]}"} node "$op" lane-state --id "$id" --mode credential --file "$HOME/.ccrc/accounts.json" >/dev/null 2>&1 || :
+    ${lk[@]+"${lk[@]}"} "$CCRC_NODE" "$op" lane-state --id "$id" --mode credential --file "$HOME/.ccrc/accounts.json" >/dev/null 2>&1 || :
   done <<<"$listed"
   [ "${#seeded[@]}" -eq 0 ] || echo "install: lane-seed: seeded ${#seeded[@]}"
 }
@@ -22835,10 +22865,11 @@ _inst_floor() {
 # SILENTLY — a diagnostic that is not available is not a finding.
 cmd_update() {
   UPD_REDACT_ACTIVE=1   # fix round 1 X1: every die from here on redacts
-  local to="" check=0 force=0 downgrade=0 allow_unsigned=0 detach=0 from="" from_set=0 no_gate=0 channel="" channel_set=0 below=""
+  local to="" check=0 force=0 downgrade=0 allow_unsigned=0 detach=0 from="" from_set=0 no_gate=0 channel="" channel_set=0 below="" pn=0
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
+      --private-node) pn=1; force=1 ;;   # typed, it places the tree again on a converged box, so it gets its .node (wave 5)
       --to)
         [ $# -ge 2 ] || { echo "$PROG: --to needs a value: a release tag shaped vX.Y.Z" >&2; usage >&2; exit 2; }
         to="$2"; shift ;;
@@ -23128,6 +23159,7 @@ cmd_update() {
   if [ "$detach" -eq 1 ]; then
     local -a dflags=()
     [ "$force" -eq 1 ] && dflags+=(--force)
+    [ "$pn" -eq 1 ] && dflags+=(--private-node)
     [ "$downgrade" -eq 1 ] && dflags+=(--downgrade)
     [ "$allow_unsigned" -eq 1 ] && dflags+=(--allow-unsigned)
     [ "$no_gate" -eq 1 ] && dflags+=(--no-gate)
@@ -23193,7 +23225,15 @@ cmd_update() {
   # the fetch happen and then fail mid-run for a dependency, not a release,
   # problem. Named here too, so the preflight's own sentence is what a
   # jq-less box on the install path reads.
-  for t in curl tar gzip node awk jq; do
+  # THE PRIVATE NODE, decided once (effortless install wave 5): typed, or the tree running now runs one. Opting in on a box
+  # where no Node runs at all, it places this tree's pinned Node first through the install's own preflight (review 5250
+  # F2), so the probe below finds it: doctor's remedy for a `.node` whose Node is gone works on a box with no other Node.
+  local upd_pn=0
+  { [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; } && upd_pn=1
+  if [ "$upd_pn" -eq 1 ]; then
+    INST_PRIVATE_NODE=yes _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
+  fi
+  for t in curl tar gzip "$CCRC_NODE" awk jq; do
     command -v "$t" >/dev/null 2>&1 \
       || _ccrc_die "$t is required by '$NAME_CCRC update' but is not on PATH — nothing on this box was changed"
   done
@@ -23401,6 +23441,12 @@ cmd_update() {
     && spine_env=(env -u CCRC_UPDATE_LOCK_HELD CCRC_UPDATE_VERIFIED=1 CCRC_UPDATE_SPINE=$$)
   local -a spine=(bash "$UPD_TREE/ccd/ccrc" install)
   if [ -n "$role" ]; then spine+=(--role "$role"); fi
+  # THE PRIVATE NODE RIDES THE SPINE'S ARGV (wave 5): the opt-in decided once above, before the tool probe. Only a staged
+  # build whose install takes the flag is given it; an older one refuses any argument it does not know (review carry F3).
+  if [ "$upd_pn" -eq 1 ]; then
+    if grep -qE '^ +--private-node\)' "$UPD_TREE/ccd/ccrc" 2>/dev/null; then spine+=(--private-node)
+    else echo "update: the private Node: the staged build's install does not take --private-node, so it runs on the system Node"; fi
+  fi
   local inst_rc=0
   # THE STAGED SPINE HOLDS NO LOCK DESCRIPTOR (design §10): anything it
   # leaves running would pin the lock after this run exits. A subshell closes
@@ -26005,7 +26051,7 @@ _upd_fetch() {
     # dependency's own load error, which can name a credentialed URL or a path
     # under this home. Its stdout (the one `verified …` line) stays inherited.
     local verr=""
-    { verr="$(node --no-warnings "$verifier" \
+    { verr="$("$CCRC_NODE" --no-warnings "$verifier" \
         --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" \
         --owner "$CCRC_RELEASE_OWNER" --repo "$CCRC_RELEASE_REPO" \
         --also-owner "$CCRC_RELEASE_OWNER" --also-repo "$CCRC_RELEASE_ALSO_REPO" 2>&1 1>&3 3>&-)" \
@@ -26848,7 +26894,7 @@ _upd_backup() {
   mkdir -m 700 "$UPD_BACKUP_DIR" \
     || _ccrc_die "already exists: $UPD_BACKUP_DIR (another backup started in the same second) — refusing to reuse a backup directory; nothing on this box was changed by this step"
   if [ -f "$HOME/.ccrc/coord.db" ]; then
-    node --no-warnings "$CCRC_HERE/../deploy/backup-coord.mjs" \
+    "$CCRC_NODE" --no-warnings "$CCRC_HERE/../deploy/backup-coord.mjs" \
       "$HOME/.ccrc/coord.db" "$UPD_BACKUP_DIR/coord.db" \
       || _ccrc_die "the coord.db snapshot failed — refusing to install with an incomplete backup (read backup-coord.mjs's lines above)"
   fi
@@ -26856,7 +26902,7 @@ _upd_backup() {
   # Never ~/.ccrc/privacy-journal.log: a restore leaves it in place, so a restored store never reissues a message id.
   # Gated as `capture` gates it (lstat): any entry at the path, a dangling link included, is snapshotted or refuses here.
   if [ -e "$HOME/.ccrc/operator-model.db" ] || [ -L "$HOME/.ccrc/operator-model.db" ]; then
-    node --no-warnings "$CCRC_HERE/../deploy/backup-coord.mjs" \
+    "$CCRC_NODE" --no-warnings "$CCRC_HERE/../deploy/backup-coord.mjs" \
       "$HOME/.ccrc/operator-model.db" "$UPD_BACKUP_DIR/operator-model.db" \
       || _ccrc_die "the private store (operator-model.db) snapshot failed — refusing to install with an incomplete backup (read backup-coord.mjs's lines above)"
   fi
@@ -26869,7 +26915,7 @@ _upd_backup() {
   # The helper's success line is dropped (the result line below describes it); its failure text is kept, on one line, and goes
   # through `_ccrc_die`, so it is redacted like every other message of an update-family run.
   local cerr=""
-  cerr="$(node --no-warnings "$CCRC_HERE/../deploy/coordination-snapshot.mjs" capture --dir "$UPD_BACKUP_DIR" 2>&1 >/dev/null)" \
+  cerr="$("$CCRC_NODE" --no-warnings "$CCRC_HERE/../deploy/coordination-snapshot.mjs" capture --dir "$UPD_BACKUP_DIR" 2>&1 >/dev/null)" \
     || _ccrc_die "the coordination snapshot failed — refusing to install with an incomplete backup (${cerr//$'\n'/ })"
   local shown="$UPD_BACKUP_DIR"; [ "${UPD_REDACT_ACTIVE:-0}" = 1 ] && shown="$(_upd_redact "$shown")"; echo "$say: $shown (coord.db snapshot, the private store's snapshot when it exists, coordination sidecars and manifest, dists, ccd and its body, units — taken before anything was installed)"   # redacted only in an update-family run (X1's scope): `ccrc backup`'s result line stays a usable absolute path
   # A torn journal tail (D-4655): the capture never writes the journal and the server heals its own, so a tail it finds is LEFT OUT of the
@@ -26906,6 +26952,7 @@ _upd_backup_set() {
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/long-lived.sh" ccd-lib-long-lived.sh   # its fifth library (the Overlord's ccd arms): restored before the body that pins it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/door.sh" ccd-lib-door.sh   # its sixth library (the Overlord's door process): restored before the body that pins it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/model-aliases.sh" ccd-lib-model-aliases.sh   # its seventh library (the model-class Anthropic arm): restored before the body that pins it
+  _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/private-node.sh" ccd-lib-private-node.sh   # its eighth (the private Node, wave 5), likewise
   _upd_backup_copy "$HOME/.local/libexec/ccrc/ccrc-second-names" ccd-second-names   # the name decider beside the body (not pinned): restored with it, before it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/ccd" ccd-body
   _upd_backup_copy "$HOME/.local/bin/ccd"          ccd
@@ -27540,7 +27587,8 @@ _ver_flip_back() {   # <name> <role> <prefix>
   local stamp="$BOX_STAMP_FILE"
   local rec="$BOX_INSTALLED_FILE"
   local -a spine=(bash "$BOX_TREE_DIR/ccd/ccrc" install)
-  local -a spine_env=(env -u CCRC_UPDATE_LOCK_HELD -u CCRC_UPDATE_VERIFIED -u CCRC_UPDATE_SPINE)
+  # Both forms unset the resolved Node too (wave 5): the kept tree's spine resolves its own `.node`, never this run's.
+  local -a spine_env=(env -u CCRC_UPDATE_LOCK_HELD -u CCRC_UPDATE_VERIFIED -u CCRC_UPDATE_SPINE -u CCRC_NODE -u CCRC_NODE_PATH_PREFIX)
   VER_SPINE_RC=0
   _ver_can_flip || return 1
   _ver_kept "$name" "$role" || krc=$?
@@ -27551,7 +27599,7 @@ _ver_flip_back() {   # <name> <role> <prefix>
     *) VER_WHY="\$HOME/ccrc-versions/$name is incomplete ($VER_WHY)"; return 1 ;;
   esac
   { IFS= read -r m1; IFS= read -r m2; } < "$vdir/$VER_RECORD_COPY" 2>/dev/null || :
-  [ "$m2" = unsigned ] || spine_env=(env -u CCRC_UPDATE_LOCK_HELD CCRC_UPDATE_VERIFIED=1 CCRC_UPDATE_SPINE=$$)
+  [ "$m2" = unsigned ] || spine_env=(env -u CCRC_UPDATE_LOCK_HELD -u CCRC_NODE -u CCRC_NODE_PATH_PREFIX CCRC_UPDATE_VERIFIED=1 CCRC_UPDATE_SPINE=$$)
   [ -n "$role" ] && spine+=(--role "$role")
   if ! _plat_ln_swap "$vdir" "$BOX_TREE_DIR"; then
     VER_WHY="the one rename that points \$HOME/ccrc at \$HOME/ccrc-versions/$name failed"
@@ -29096,7 +29144,7 @@ cmd_backup() {
   # the same first-step reason: backup-coord.mjs is a node program, and a
   # backup that failed for a missing interpreter must not read as a broken
   # coord.db.
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || _ccrc_die "node is required by 'ccrc backup' (it runs deploy/backup-coord.mjs for the coord.db snapshot) but is not on PATH — nothing was backed up"
   # The floor is `_upd_lock`'s own line, set here because this verb takes no lock for the copy: every dir named at or
   # after this second is this run's, or later than it, and `_bak_prune` protects them all (wave 9 R10g, D-3825).
@@ -29585,7 +29633,7 @@ cmd_coordination_snapshot() {
       ;;
     *) printf '%s\n' "usage: $PROG coordination-snapshot {validate --from <timestamp-directory>|restore --from <timestamp-directory>|recover}" >&2; exit 70 ;;
   esac
-  command -v node >/dev/null 2>&1 \
+  command -v "$CCRC_NODE" >/dev/null 2>&1 \
     || { printf '%s\n' "$PROG: node is required by 'ccrc coordination-snapshot' (it runs deploy/coordination-snapshot.mjs) but is not on PATH — nothing was read or changed" >&2; exit 70; }
   [ -f "$helper" ] \
     || { printf '%s\n' "$PROG: coordination-snapshot: the helper deploy/coordination-snapshot.mjs is missing from this tree — nothing was read or changed" >&2; exit 70; }
@@ -29599,7 +29647,7 @@ cmd_coordination_snapshot() {
     esac
   fi
   local rc=0
-  node --no-warnings "$helper" "$sub" "$@" || rc=$?
+  "$CCRC_NODE" --no-warnings "$helper" "$sub" "$@" || rc=$?
   exit "$rc"
 }
 
@@ -29817,7 +29865,7 @@ _bak_thin() {
   [ "${#dirs[@]}" -gt 0 ] || return 0
   [ -f "$helper" ] || { echo "$2 WARN: deploy/coordination-snapshot.mjs is missing from this tree, so nothing was thinned"; return 1; }
   grep -qF -- 'thin --keep' "$helper" || { echo "$2 thinning skipped — this tree's coordination-snapshot helper predates it; nothing was thinned"; return 0; }
-  node --no-warnings "$helper" thin --keep "$BAK_DATA_KEEP" --by "$1" --prefix "$2" ${3:+--until "$3"} ${own[@]+"${own[@]}"} ${ver[@]+"${ver[@]}"} "${dirs[@]}" || rc=$?
+  "$CCRC_NODE" --no-warnings "$helper" thin --keep "$BAK_DATA_KEEP" --by "$1" --prefix "$2" ${3:+--until "$3"} ${own[@]+"${own[@]}"} ${ver[@]+"${ver[@]}"} "${dirs[@]}" || rc=$?
   case "$rc" in 0) return 0 ;; 3) return 1 ;; esac
   echo "$2 WARN: the coordination data set could not be thinned (the helper exited $rc) — every backup it had not reached is untouched"; return 1
 }
@@ -29845,7 +29893,7 @@ _bak_snap_class() {
     if [ -e "$d/$n" ] || [ -L "$d/$n" ]; then any=1; [ "$n" = coordination-snapshot.json ] || BAK_SNAP_HEAVY=1; fi
   done
   [ "$any" -eq 1 ] || return 1
-  if ! command -v node >/dev/null 2>&1; then BAK_SNAP_WHY="node is not on PATH"; return 2; fi
+  if ! command -v "$CCRC_NODE" >/dev/null 2>&1; then BAK_SNAP_WHY="node is not on PATH"; return 2; fi
   if [ ! -f "$helper" ]; then
     BAK_SNAP_WHY="deploy/coordination-snapshot.mjs is not in the running ccrc tree (after a rollback to a tree that predates it, backups are not pruned until the next update to one that has it)"
     return 2
@@ -29854,7 +29902,7 @@ _bak_snap_class() {
   # prints a line on stderr, such as a debugger banner, must not turn a good answer into a failure).
   local errf="" err1="" rest
   errf="$(_plat_mktemp 2>/dev/null)" || errf=""
-  out="$(node --no-warnings "$helper" validate --from "$d" 2>"${errf:-/dev/null}")" || rc=$?
+  out="$("$CCRC_NODE" --no-warnings "$helper" validate --from "$d" 2>"${errf:-/dev/null}")" || rc=$?
   if [ -n "$errf" ]; then IFS= read -r err1 < "$errf" || :; rm -f -- "$errf"; fi
   first="${out%%$'\n'*}"; second=""; rest=""
   [ "$first" = "$out" ] || { rest="${out#*$'\n'}"; second="${rest%%$'\n'*}"; }
@@ -30297,6 +30345,7 @@ _ver_gc() {
   # no service manager, projection or previous is read.
   if [ "$ncomp" -le "$keep" ] && { [ "$mode" = auto ] || [ "$npart" -eq 0 ]; }; then
     [ "$mode" = auto ] || echo "versions: nothing to prune — $ncomp complete version(s) beside the pointed-at one, within CCRC_VERSIONS_KEEP=$keep, and none incomplete"
+    _pn_prune "$BOX_VERSIONS_ROOT" "$lead" || rc=1   # every Node no kept tree names (wave 5), on each return that prunes
     return "$rc"
   fi
   if [ "$lrc" -eq 0 ]; then _ver_protect || prc=$?; else prc=1; fi
@@ -30318,6 +30367,7 @@ _ver_gc() {
   fi
   if [ "${#VER_DOOMED[@]}" -eq 0 ]; then
     [ "$mode" = auto ] || echo "versions: nothing to prune — every kept tree is protected or among the newest $keep"
+    _pn_prune "$BOX_VERSIONS_ROOT" "$lead" || rc=1
     return "$rc"
   fi
   for i in "${!VER_DOOMED[@]}"; do
@@ -30355,6 +30405,7 @@ _ver_gc() {
       rc=1
     fi
   done
+  _pn_prune "$BOX_VERSIONS_ROOT" "$lead" || rc=1
   return "$rc"
 }
 
@@ -30587,7 +30638,7 @@ cmd_uninstall() {
   # surgeon (install-session-hooks.sh); a removal pass that discovered either
   # missing halfway through would leave a box neither installed nor not.
   local t
-  for t in node jq; do
+  for t in "$CCRC_NODE" jq; do
     command -v "$t" >/dev/null 2>&1 \
       || _ccrc_die "$t is required by '$NAME_CCRC uninstall' but is not on PATH — nothing on this box was removed"
   done
@@ -31313,7 +31364,7 @@ _uninst_wrappers() {
     # `_uninst_tree_bins` removes them through `ccd/ccrc-second-names`, which leaves a file it did not place.
     case "$name" in ccd|ccrc|ccd-cap-scopes|ccd-graph-sweep|ccd-account-health|ccd-telemetry-keepalive|ccd-account-auth|ccd-usage-sweep|ccd-tmp-sweep|ccd-scope-sweep|ccd-land-probe|ccd-testbox-times|ccd-carry-dedupe-sweep|ccd-tool-adj|ccd-history-sweep|ccd-pool-sync|ccd-update-sync|ccgpt-runtime|ccrc-codex|ccrc-api|overlord|ovd|overlord-api) continue ;; esac
     [[ "$name" =~ $WRAPPER_ID_RE ]] || continue
-    verdict="$(node --no-warnings --input-type=module -e '
+    verdict="$("$CCRC_NODE" --no-warnings --input-type=module -e '
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const [markPath, filePath] = process.argv.slice(1);
@@ -31594,13 +31645,13 @@ _uninst_tree_bins() {
   # and its directory only if that leaves it empty — anything else an operator
   # keeps under ~/.local/libexec is not ccrc's to remove.
   rm -f -- "$HOME/.local/libexec/ccrc/ccd" "$HOME/.local/libexec/ccrc/lib/disk-retention.sh" "$HOME/.local/libexec/ccrc/lib/train-proof.sh" "$HOME/.local/libexec/ccrc/lib/delegation-lease.sh" \
-    "$HOME/.local/libexec/ccrc/lib/pool-set.sh" "$HOME/.local/libexec/ccrc/lib/long-lived.sh" "$HOME/.local/libexec/ccrc/lib/door.sh" "$HOME/.local/libexec/ccrc/lib/model-aliases.sh" "$HOME/.local/libexec/ccrc/shared/redact.mjs" "$HOME/.local/libexec/ccrc/shared/redact-cli.mjs" "$HOME/.local/libexec/ccrc/door-process.mjs" \
+    "$HOME/.local/libexec/ccrc/lib/pool-set.sh" "$HOME/.local/libexec/ccrc/lib/long-lived.sh" "$HOME/.local/libexec/ccrc/lib/door.sh" "$HOME/.local/libexec/ccrc/lib/model-aliases.sh" "$HOME/.local/libexec/ccrc/lib/private-node.sh" "$HOME/.local/libexec/ccrc/ccrc-node" "$HOME/.local/libexec/ccrc/shared/redact.mjs" "$HOME/.local/libexec/ccrc/shared/redact-cli.mjs" "$HOME/.local/libexec/ccrc/door-process.mjs" \
     "$HOME/.local/libexec/ccrc/ccrc-second-names" \
     || _ccrc_die "removing ccd's body and library from \$HOME/.local/libexec/ccrc failed"
   rmdir -- "$HOME/.local/libexec/ccrc/shared" 2>/dev/null || :
   rmdir -- "$HOME/.local/libexec/ccrc/lib" 2>/dev/null || :
   rmdir -- "$HOME/.local/libexec/ccrc" 2>/dev/null || :
-  echo "uninstall: tree: ~/ccrc removed; ccd, ccd-cap-scopes, ccd-graph-sweep, ccd-account-health, ccd-telemetry-keepalive, ccd-account-auth, ccd-usage-sweep, ccd-usage-sweep.py, ccd-tmp-sweep, ccd-scope-sweep, ccd-land-probe, ccd-testbox-times, ccd-carry-dedupe-sweep, ccd-tool-adj, ccd-history-sweep, ccd-pool-sync, ccd-update-sync, ccgpt-auth.py, ccgpt-proxy.py, ccgpt-usage.py, ccgpt-runtime, ccrc-codex, ccrc-api and the ccrc launcher removed from \$HOME/.local/bin, and ccd's body from \$HOME/.local/libexec/ccrc; its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, ccrc-second-names) with it; the completed-install record and the node's update state (~/.ccrc/previous, install-step, update.json, update.lock, update-intent) removed$vsaid$msaid$nsaid"
+  echo "uninstall: tree: ~/ccrc removed; ccd, ccd-cap-scopes, ccd-graph-sweep, ccd-account-health, ccd-telemetry-keepalive, ccd-account-auth, ccd-usage-sweep, ccd-usage-sweep.py, ccd-tmp-sweep, ccd-scope-sweep, ccd-land-probe, ccd-testbox-times, ccd-carry-dedupe-sweep, ccd-tool-adj, ccd-history-sweep, ccd-pool-sync, ccd-update-sync, ccgpt-auth.py, ccgpt-proxy.py, ccgpt-usage.py, ccgpt-runtime, ccrc-codex, ccrc-api and the ccrc launcher removed from \$HOME/.local/bin, and ccd's body from \$HOME/.local/libexec/ccrc; its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, lib/private-node.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, ccrc-second-names, the Node shim ccrc-node) with it; the completed-install record and the node's update state (~/.ccrc/previous, install-step, update.json, update.lock, update-intent) removed$vsaid$msaid$nsaid"
   echo "uninstall: tree: the box token's node records (~/.ccrc/box-token-generation, token-sync.json) removed; its value and state files stay with ~/.ccrc/mail.token, and ~/.cc-secrets/ccrc-mail.token is not touched"
   # ── the one entry that is not ccrc's own binary ─────────────────────────
   # `_inst_graphify_engine` converges `$HOME/.local/bin/graphify` onto the
@@ -31834,7 +31885,7 @@ _uninst_purge() {
 
 # ARCH-74 (#809): the hook's generated region is rewritten by shared/hook-helpers.mjs --restamp.
 # Prints regenerated | current | refused-missing (BEGIN present, region damaged) | nothere.
-_restamp_hook_region() { node --no-warnings "$1" --restamp "$2" "$3" 2>/dev/null; }
+_restamp_hook_region() { "$CCRC_NODE" --no-warnings "$1" --restamp "$2" "$3" 2>/dev/null; }
 # The generated region <file> carries, as its label (`hook helpers`, `auth-dead writers`, `server-cap reader`), a tab
 # and the repository-relative file its row is given, or nothing: each row of <module> --region-files is a BEGIN
 # prefix, its label and that file (D-7049; W5 C5i). A module from before --region-files refuses it (exit 2, nothing on
@@ -31842,11 +31893,11 @@ _restamp_hook_region() { node --no-warnings "$1" --restamp "$2" "$3" 2>/dev/null
 _restamp_region_of() {   # module file
   local detect label file rows
   [ -f "$1" ] || return 0
-  rows="$(node --no-warnings "$1" --region-files 2>/dev/null)"
+  rows="$("$CCRC_NODE" --no-warnings "$1" --region-files 2>/dev/null)"
   if [ -z "$rows" ]; then
     while IFS=$'\t' read -r detect label; do
       [ -n "$detect" ] && grep -qF -- "$detect" "$2" 2>/dev/null && { printf '%s\t%s' "$label" ccd/ccd; return 0; }
-    done < <(node --no-warnings "$1" --regions 2>/dev/null)
+    done < <("$CCRC_NODE" --no-warnings "$1" --regions 2>/dev/null)
     return 0
   fi
   while IFS=$'\t' read -r detect label file; do
@@ -31858,7 +31909,7 @@ _restamp_region_of() {   # module file
 _restamp_hook_note() {
   local hook="${1%/*}/session-hook.sh" hooks="${1%/*}/../shared/hook-helpers.mjs" out
   { [ "${1##*/}" = ccd ] && [ -f "$hook" ] && [ -f "$hooks" ]; } || return 0
-  out="$(node --no-warnings "$hooks" --check "$hook" "$1" 2>/dev/null)" && return 0
+  out="$("$CCRC_NODE" --no-warnings "$hooks" --check "$hook" "$1" 2>/dev/null)" && return 0
   echo "restamp: $hook: ${out:-hook helpers unreadable}; run \`$PROG restamp $hook\` to regenerate"
 }
 
@@ -31943,7 +31994,7 @@ cmd_restamp() {
       refused-*)   _ccrc_die "restamp: $f: $what refused (${verdict#refused-})" ;;
     esac
   fi
-  verdict="$(node --no-warnings --input-type=module -e '
+  verdict="$("$CCRC_NODE" --no-warnings --input-type=module -e '
 import { readFileSync } from "node:fs"; import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 const [markPath, filePath] = process.argv.slice(1);
@@ -32242,7 +32293,7 @@ case "$VERB" in
   token)   cmd_token "$@" ;;
   restamp) cmd_restamp "$@" ;;
   watchdog) cmd_watchdog "$@" ;;
-  history) exec node --no-warnings "$CCRC_HERE/history/cli.mjs" "$@" ;;
+  history) exec "$CCRC_NODE" --no-warnings "$CCRC_HERE/history/cli.mjs" "$@" ;;
   test)    exec bash "$CCRC_HERE/ccrc-test" "$@" ;;
   testbox-admin) exec bash "$CCRC_HERE/ccrc-testbox-admin" "$@" ;;
   setup)   exec bash "$CCRC_HERE/ccrc-setup" "$@" ;;

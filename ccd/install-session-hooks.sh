@@ -18,6 +18,10 @@
 #
 # Deploy-time only (not the hook hot path): no timing budget here.
 set -euo pipefail
+# THE BOX'S NODE (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library runs PATH's, as before.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
 
 # The DEPLOYED path — deploy.sh ships session-hook.sh to ~/.cc-sessions on
 # the fleet host; $HOME is left unexpanded (single-quoted) so it resolves
@@ -225,8 +229,8 @@ CHILD_DENY_DIGESTS_MAX=32
 _child_deny_sha256() {   # <file> -> 64 lowercase hex on stdout; rc 1 with no tool or an unreadable file
   local s=""
   if command -v shasum >/dev/null 2>&1; then s=$(shasum -a 256 < "$1" 2>/dev/null) || return 1
-  elif command -v node >/dev/null 2>&1; then
-    s=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' < "$1" 2>/dev/null) || return 1
+  elif command -v "$CCRC_NODE" >/dev/null 2>&1; then
+    s=$("$CCRC_NODE" -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' < "$1" 2>/dev/null) || return 1
   else return 1; fi
   s="${s%% *}"; [[ "$s" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$s"

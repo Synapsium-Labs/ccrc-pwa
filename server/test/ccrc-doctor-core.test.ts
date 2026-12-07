@@ -128,7 +128,7 @@ describe('ccrc doctor: node', () => {
     const home = healthy('ccrc-doctor-node-ws-floor-');
     writePkg(home, ' >=1.0.0 ');
     const line = lineFor(runDoctor(home).stdout, 'node');
-    expect(line).toMatch(/^PASS node: v22\.20\.0 satisfies >=1\.0\.0 /);
+    expect(line).toMatch(/^PASS node: system v22\.20\.0 satisfies >=1\.0\.0 /);
   });
 
   it('a package.json with no engines.node is its own answer too', () => {
@@ -140,7 +140,7 @@ describe('ccrc doctor: node', () => {
   it('passes when the interpreter clears the declared floor, and names both', () => {
     const home = healthy('ccrc-doctor-node-ok-');
     const line = lineFor(runDoctor(home).stdout, 'node');
-    expect(line).toMatch(/^PASS node: v22\.20\.0 /);
+    expect(line).toMatch(/^PASS node: system v22\.20\.0 /);
     expect(line).toMatch(/>=1\.0\.0/);
   });
 });

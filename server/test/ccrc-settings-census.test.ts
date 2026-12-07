@@ -173,6 +173,7 @@ const ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_UPDATE_VERIFIED: { cls: 'handshake', why: '`_inst_installed` reads it as the mark a `ccrc … update` parent passes its install spine.' },
   CCRC_UPDATE_SPINE: { cls: 'handshake', why: '`_inst_installed` reads it as the pid of the `ccrc … update` parent that set CCRC_UPDATE_VERIFIED.' },
   CCRC_NODE: { cls: 'handshake', why: 'The interpreter an installer or a parent script hands to the scripts it runs, read by ccd/ccrc-setup for its record writer and its `gh api user` reader, and by `_inst_sizing` and doctor\'s `_check_sizing` for the sizing op; unset, node from PATH.' },
+  CCRC_NODE_PATH_PREFIX: { cls: 'handshake', why: '`_pn_resolve` (ccd/lib/private-node.sh) sets it beside CCRC_NODE, the private Node\'s bin directory and a colon or empty, and every `PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm|npx` call site reads it; unset, the PATH is unchanged.' },
   CCRC_WATCHDOG_CALLER: { cls: 'handshake', why: '`cmd_rollback` reads it as the pid `cmd_watchdog` passes its `rollback --from watchdog` child, refusing that word when it is not the run\'s parent.' },
   // constant: set in the file and read with a guard default, or overridden for one call.
   CCRC_EXPOSURE_FILE: { cls: 'constant', why: 'ccd/ccrc sets it once at the top, and `_box_unit_env` and the doctor\'s checks read it with a guard default or as one call\'s prefix assignment.' },

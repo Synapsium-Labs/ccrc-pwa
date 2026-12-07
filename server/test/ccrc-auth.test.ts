@@ -909,8 +909,9 @@ describe.skipIf(IS_DARWIN)("ccrc auth: the unit's other sources of its environme
 describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, as systemd loaded it (review 3971 R1)', () => {
   const installed = (h: string): string => join(h, '.config', 'systemd', 'user', 'ccrc.service');
   const edits: [string, (u: string) => string][] = [
+    // The unit runs the Node shim (effortless install wave 5); the edit puts the bind before it.
     ['an ExecStart= edit that binds every interface (env CCRC_HOST=0.0.0.0 before node)',
-      (u) => u.replace('ExecStart=/usr/bin/env node', 'ExecStart=/usr/bin/env CCRC_HOST=0.0.0.0 node')],
+      (u) => u.replace('ExecStart=%h/.local/libexec/ccrc/ccrc-node', 'ExecStart=/usr/bin/env CCRC_HOST=0.0.0.0 %h/.local/libexec/ccrc/ccrc-node')],
     ["an Environment line with a space around '=', which systemd takes and the reading does not",
       (u) => u.replace('[Service]\n', '[Service]\nEnvironment = CCRC_HOST=0.0.0.0\n')],
     ['an Environment= line continued onto the next line',
@@ -1761,7 +1762,8 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
   // named, its bytes never printed.
   const edits: [string, (j: string) => string][] = [
     ['a key added to its EnvironmentVariables', (j) => j.replace('    <key>HOME</key>', '    <key>NODE_OPTIONS</key><string>--require /tmp/x.js</string>\n    <key>HOME</key>')],
-    ['its shell line binding every interface', (j) => j.replace('exec /usr/bin/env node', 'exec /usr/bin/env CCRC_HOST=0.0.0.0 node')],
+    // The shell line execs the Node shim (effortless install wave 5); the edit binds every interface for it.
+    ['its shell line binding every interface', (j) => j.replace("set +a; exec '", "set +a; CCRC_HOST=0.0.0.0 exec '")],
     ['a job written by an older writer (no core limits)', (j) => j.replace(/ {2}<key>SoftResourceLimits<\/key>[\s\S]*?<\/dict>\n {2}<key>HardResourceLimits<\/key>[\s\S]*?<\/dict>\n/, '')],
     ['the same job re-serialised with tabs', (j) => j.replace(/^ {2}/gm, '\t')],
     ['CRLF line endings', (j) => j.replace(/\n/g, '\r\n')],
@@ -1777,6 +1779,8 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
   for (const [name, edit] of edits) {
     it(`refuses on and off a job file that is not the installer's: ${name}, naming the file, never a byte of it`, async () => {
       const b = box('ccrc-auth-mac-edit-', portLines());
+      // An edit that no longer finds its text writes the installer's own job, and would prove nothing.
+      expect(edit(job(b.home)), 'the edit changed nothing').not.toBe(job(b.home));
       writeFileSync(macJobFile(b.home), edit(job(b.home)), 'latin1');
       const before = bytes(envFile(b.home));
       for (const sub of ['on', 'off']) {
@@ -1915,7 +1919,7 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
   const held: [string, (h: string, j: string) => string, RegExp][] = [
     ['from another file', (h, j) => printOf(h, j, { path: '/Library/LaunchAgents/app.ccrc.ccrc.plist' }),
       /launchd holds the job app\.ccrc\.ccrc from \/Library\/LaunchAgents\/app\.ccrc\.ccrc\.plist, not from .*app\.ccrc\.ccrc\.plist, the file this verb read/],
-    ['with other arguments (a bind in its shell line)', (h, j) => printOf(h, j, { args: jobArgs(j).map((a) => a.replace('env node', 'env CCRC_HOST=0.0.0.0 node')) }),
+    ['with other arguments (a bind in its shell line)', (h, j) => printOf(h, j, { args: jobArgs(j).map((a) => a.replace("set +a; exec '", "set +a; CCRC_HOST=0.0.0.0 exec '")) }),
       /launchd holds the job app\.ccrc\.ccrc with another program or other arguments than/],
     ['with another program', (h, j) => printOf(h, j, { program: '/bin/zsh' }), /with another program or other arguments than/],
     ['with a key of its own in its environment', (h, j) => printOf(h, j, { env: [['PATH', JOB_PATH], ['HOME', h], ['NODE_OPTIONS', '--require /tmp/x.js']] }),

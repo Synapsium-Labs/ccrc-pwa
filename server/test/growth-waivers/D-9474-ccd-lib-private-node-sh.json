@@ -1,0 +1,8 @@
+{
+  "file": "ccd/lib/private-node.sh",
+  "maxDelta": 239,
+  "d": "D-9474",
+  "reason": "effortless install wave 5 (bootstrap-3): the spec put the private Node's resolver, verified fetcher, target rule and platform names in ccd/lib/private-node.sh, ccd's eighth library, to keep ccd/ccrc under its +40; the new library measured +239 net code lines against the merge-base, and the ccd program row +250, by the growth check's own function at the wave's first fast run; this waiver lifts that row by the same 239, and no other file is waived",
+  "added": "2026-12-06",
+  "createdAt": "2026-12-06"
+}

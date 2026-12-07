@@ -202,6 +202,12 @@ export const TREE_FILES = [
   'ccd/lib/door.sh',
   // Its seventh library (the model-class Anthropic arm): read, pinned and published exactly as the others.
   'ccd/lib/model-aliases.sh',
+  // Its eighth library (effortless install wave 5), the private Node: ccd pins and loads it as the others, and ccd/ccrc
+  // loads it at the top for `_pn_resolve` and the install's helpers. The shim `_inst_bins` places and the pin the
+  // install reads ride with it.
+  'ccd/lib/private-node.sh',
+  'ccd/ccrc-node',
+  'deploy/node-pin.conf',
   // The door program (plan question 2): read with `read_regular`, pinned (`__CCD_DOOR_SHA256`) and published beside the body by the same installer.
   'ccd/door-process.mjs',
   'ccd/ccd-cap-scopes',

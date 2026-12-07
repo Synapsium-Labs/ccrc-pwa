@@ -220,7 +220,8 @@ describe('_inst_kit_ccrc: the ccrc package staged in a fixture HOME', () => {
     expect(fs.readFileSync(path.join(vdir, 'bin', 'ccrc-mcp.mjs'), 'utf8')).toBe(fs.readFileSync(MCP_FILE, 'utf8'));
     const mcp = JSON.parse(fs.readFileSync(path.join(vdir, '.mcp.json'), 'utf8')) as { mcpServers: Record<string, { command: string; args: string[] }> };
     expect(Object.keys(mcp.mcpServers)).toEqual(['ccrc']);
-    expect(mcp.mcpServers['ccrc']!.command).toBe('node');
+    // The tool server runs on the Node shim, named by its absolute path, so no PATH lookup finds it (effortless install wave 5).
+    expect(mcp.mcpServers['ccrc']!.command).toBe(path.join(r.home, '.local', 'libexec', 'ccrc', 'ccrc-node'));
     expect(mcp.mcpServers['ccrc']!.args).toEqual(['${CLAUDE_PLUGIN_ROOT}/bin/ccrc-mcp.mjs']);
   });
 

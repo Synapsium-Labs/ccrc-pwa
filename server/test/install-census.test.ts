@@ -2269,15 +2269,16 @@ describe('the coordination snapshot helper: run from the installed tree, shipped
     return m[0].split('\n').map((l) => scanLine(l).code).join('\n');
   };
 
-  it('each caller runs it as `$CCRC_HERE/../deploy/coordination-snapshot.mjs` under `node --no-warnings`, and the file is tracked and rides the release', () => {
+  it('each caller runs it as `$CCRC_HERE/../deploy/coordination-snapshot.mjs` under the resolved Node with `--no-warnings`, and the file is tracked and rides the release', () => {
     for (const fn of callers) {
       expect(bodyOfFn(fn), fn).toMatch(/\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs/);
     }
-    expect(bodyOfFn('_upd_backup'), '_upd_backup').toMatch(/node --no-warnings "\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
-    // The three that name the path once, in a variable, and run `node --no-warnings "$helper"` (`_bak_thin` joined in wave 23, D-6353).
+    // The Node is `"$CCRC_NODE"`, the one `_pn_resolve` chose (effortless install wave 5), never a bare `node`.
+    expect(bodyOfFn('_upd_backup'), '_upd_backup').toMatch(/"\$CCRC_NODE" --no-warnings "\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
+    // The three that name the path once, in a variable, and run `"$CCRC_NODE" --no-warnings "$helper"` (`_bak_thin` joined in wave 23, D-6353).
     for (const fn of ['_bak_snap_class', '_bak_thin', 'cmd_coordination_snapshot']) {
       expect(bodyOfFn(fn), fn).toMatch(/helper="\$CCRC_HERE\/\.\.\/deploy\/coordination-snapshot\.mjs"/);
-      expect(bodyOfFn(fn), fn).toMatch(/node --no-warnings "\$helper"/);
+      expect(bodyOfFn(fn), fn).toMatch(/"\$CCRC_NODE" --no-warnings "\$helper"/);
     }
     expect(trackedFiles(), `${HELPER_REL} must be tracked`).toContain(HELPER_REL);
     const spec = releasePathspec();

@@ -126,6 +126,9 @@ TEST_HERE="${BASH_SOURCE[0]}"
 TEST_HERE="$(cd "${TEST_HERE%/*}" && pwd)"
 # shellcheck source=ccrc
 . "$TEST_HERE/ccrc" || { echo "ccrc test: cannot load $TEST_HERE/ccrc, so no setting can be read" >&2; exit 1; }
+# The Node ccrc resolved stays this wrapper's own (wave 5): a test runs with the environment it would have in CI, so a
+# fixture HOME resolves its own Node rather than inheriting this box's.
+export -n CCRC_NODE CCRC_NODE_PATH_PREFIX
 PROG="ccrc test"
 
 SLICE=ccrctests.slice
@@ -905,7 +908,7 @@ _tb_fallback() {   # <TestboxFallbackId> <its `test box: …` line> [printed]: b
     _tb_refused "$1"
   fi
   printf '%s; installing %s locally\n' "$2" "$TB_PKG" >&2
-  ( cd "$TB_PKGDIR" && bash "$TEST_HERE/ccrc-test" --local --heavy -- npm ci ) \
+  ( cd "$TB_PKGDIR" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" bash "$TEST_HERE/ccrc-test" --local --heavy -- npm ci ) \
     || echo "$PROG: WARN: npm ci in $TB_PKG failed; the run goes ahead locally" >&2
 }
 _tb_end() {   # <exit status>: a fallback's summary line and its runs log line, the last acts before the exit
@@ -922,7 +925,7 @@ _tb_arm() {   # the remote decision: exits after a run on the box or a refusal; 
   fi
   TB_LOG=1
   if [ "$TB_LIVE" != 1 ]; then _tb_fallback off "test box: off"; return 0; fi
-  command -v node >/dev/null 2>&1 || { _tb_fallback unreachable "test box: unreachable (no node on PATH)"; return 0; }
+  command -v "${CCRC_NODE:-node}" >/dev/null 2>&1 || { _tb_fallback unreachable "test box: unreachable (no node on PATH)"; return 0; }
   [ -f "$TB_CLIENT" ] || { _tb_fallback unreachable "test box: unreachable (no test box client beside this wrapper)"; return 0; }
   local vdir v1="" v2="" v3="" rc=0
   vdir=$(mktemp -d "${TMPDIR:-/tmp}/ccrc-test-box.XXXXXX" 2>/dev/null) \
@@ -930,7 +933,7 @@ _tb_arm() {   # the remote decision: exits after a run on the box or a refusal; 
   local -a cargs=(run --verdict "$vdir/verdict")
   [ "$where" != remote ] || cargs+=(--explicit)
   # A signal is passed to the client, which cancels the box's run (SIGNALS below holds for the local path).
-  node "$TB_CLIENT" "${cargs[@]}" -- "${cmd[@]}" <&0 &
+  "${CCRC_NODE:-node}" "$TB_CLIENT" "${cargs[@]}" -- "${cmd[@]}" <&0 &
   TB_CHILD=$!
   trap 'kill -INT "$TB_CHILD" 2>/dev/null' INT
   trap 'kill -TERM "$TB_CHILD" 2>/dev/null' TERM

@@ -135,8 +135,9 @@ collision.
   agent come up on the private Node through the shim at the spine's normal restart.
 - **The first update onto this build** runs the outgoing tree's `cmd_update` and `_upd_resolve`, which know neither the
   flag nor the picker. So it cannot take a bundle or `--private-node`, and the old updater refuses `--private-node` as
-  an unknown flag. The private Node arrives with the next update, or with `ccrc install --private-node` run from the new
-  tree. The release notes and wave 8's bootstrap never rely on the first update to bring it.
+  an unknown flag. The private Node arrives with the next update, run as `ccrc update --private-node`. (`ccrc install
+  --private-node` is a fresh install's: on an installed box it refuses and points at that update, as fix round 1 ruled.)
+  The release notes and wave 8's bootstrap never rely on the first update to bring it.
 - **`_inst_tree` decides and writes before the flip.** This wave calls the private-Node step inside `_inst_tree`, before
   the flip, rather than splitting `_inst_tree` into stage and flip; `CCRC_INST_SPINE` keeps its steps. In order:
   1. The copy, unchanged. Its `rsync -a --delete --checksum` names the five subtrees without a trailing slash, so
@@ -148,6 +149,12 @@ collision.
      same global.
   3. `_inst_private_node "$dest"` only fetches and writes: `_pn_fetch` when `~/.ccrc/node/$INST_PN_TARGET` is absent,
      then `$dest/.node` written atomically (a temporary file and one rename). With `INST_PRIVATE_NODE=no` it does nothing.
+     As built (review 5250, recorded in fix round 1): this step is `_pn_inst_tree <dest> <kept-rc>` in
+     `ccd/lib/private-node.sh`, not `_inst_private_node`. It computes the target (step 2), fetches, writes `.node` and
+     exports (step 4) in one function, and `_inst_tree` keeps the `npm ci` and the flip. With `INST_PRIVATE_NODE=no`
+     it removes a `.node` a copy left behind. A second fetch site, `_pn_preflight <tree>`, runs before a verb's tool
+     probe when the run opts in and no Node runs at all: in `cmd_install`, and since fix round 1 in `cmd_update` too.
+     Both fetch through `_pn_fetch` only. Wave 6's plan still names `_inst_private_node` (carried to wave 6).
   4. It sets and exports `CCRC_NODE` and `CCRC_NODE_PATH_PREFIX` to the target's for the rest of the run, and runs its
      `npm ci` as `PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm ci --omit=dev …`, so the modules are built on the Node the
      tree will run. Wave 6 replaces this `npm ci` line with its modules decision, in the same form.
@@ -232,3 +239,34 @@ collision.
 - [ ] **Step 6: Run** `node-callsites`, `private-node`, `ccd-lib-load`, the `ccrc-install-*` family (`ccrc-install-versioned`
   included, whose spine list must stay as it is), `ccrc-update-kept`, `install-census`, `units-limitcore`,
   `darwin-role-plist`, `ccrc-doctor-core`, `session-hook`, `install-session-hooks` and `typecheck-tests`. Commit.
+
+## Deviations found
+
+- **D-9468** (`private-node-cases-in-new-files`) — steps 3 and 4 place the install, update and doctor cases in
+  `ccrc-install-tree.test.ts`, `ccrc-update-kept.test.ts` and `ccrc-doctor-core.test.ts`. Other waves held those files
+  while this wave built, so the cases are in three new files with one shared fixture: `ccrc-install-private-node.test.ts`,
+  `ccrc-update-private-node.test.ts`, `ccrc-doctor-private-node.test.ts` and `privateNodeFixture.ts`. The cases are the
+  plan's. The held files change only where this wave's code changes a line they assert or a fixture they share, each
+  with its holder's yes. The task note `docs/superpowers/programs/effortless-install/bootstrap-3.md` lists them.
+
+  The bash 3.2 scan's reader, `server/test/bash32Helpers.ts` (wave 7's), is rewritten under this entry too (review 5250):
+  about 500 lines across three commits (568b6ce8c6, de783f35f2, 5010e74aea). Step 1's Node call-site census
+  (`node-callsites.test.ts`) needs to find every `node`, `npm` and `npx` command head in `ccd/`, and the bash 3.2 scan
+  needs the same reading, so both now use one reader: it carries quote, substitution and heredoc state across lines and
+  finds a command head after its prefixes (assignments, `command`, `builtin`, `eval`, `exec`, `env`, `timeout`, `xargs`).
+  The two later commits fix what it misread on `ccd/` itself: a bare `{` inside `${…}`, and an array literal's words. The
+  same rewrite closes wave 7's two scan minors (the prefix gap and the wrong header example); the task note's minors list
+  says what each one measured.
+- **D-9474** (`private-node-lib-growth`) — the growth check holds every `ccd/lib/*.sh` like `ccd/ccd` (D-6913), so the
+  new `ccd/lib/private-node.sh` is over its limit of 40. The spec put the resolver, the verified fetcher and the target
+  rule in that library to keep `ccd/ccrc` under its +40. Measured at the wave's first fast run: +239 net code lines for
+  the library, and +250 for the `ccd (program)` row. The waiver `server/test/growth-waivers/D-9474-ccd-lib-private-node-sh.json`
+  takes `maxDelta` 239 for that file only, which lifts the program row by the same 239.
+- **D-9475** (`topology-range-version-blobs`) — the topology guard's range row reads every blob the branch introduces.
+  Three early blobs of `server/test/private-node.test.ts` carry a malformed four-part version fixture, which the public
+  IPv4 class reads as an address. The fixture is a version the semver check must refuse, not an address. Those blobs were
+  already on the public pull request, and the tip now writes the fixtures in a private range. The coordinator ruled out
+  a history rewrite (no session force-pushes) and a token exemption (it would spell the strings into `main` for good).
+  So `RANGE_EXEMPT_BLOBS` in `server/test/topology-clean.test.ts` exempts those three git object ids, from the range row
+  only and for the public IPv4 class only. Its cases pin that the same token in any other blob, in a new blob of that
+  same file, or of another class still reds. The tree row is unchanged.

@@ -39,7 +39,7 @@ const run = (home: string, expr: string) => {
 /** The shipped Linux unit's ExecStart entry and its EnvironmentFile lines, `%h` read as `home`. */
 const unit = (name: string, home: string): { entry: string; envFiles: { path: string; optional: boolean }[] } => {
   const src = readFileSync(join(REPO, 'deploy', name), 'utf8');
-  const exec = /^ExecStart=\/usr\/bin\/env node (\S+)$/m.exec(src);
+  const exec = /^ExecStart=%h\/\.local\/libexec\/ccrc\/ccrc-node (\S+)$/m.exec(src);
   if (exec === null) throw new Error(`deploy/${name} has no ExecStart in the shape this test reads`);
   const envFiles = [...src.matchAll(/^EnvironmentFile=(-?)(\S+)$/gm)]
     .map((m) => ({ path: m[2]!.replace('%h', home), optional: m[1] === '-' }));
@@ -71,7 +71,10 @@ describe('the launchd job each role installs (D-8388)', () => {
     const want = unit(unitName, home);
     const other = unit(unitName === 'ccrc.service' ? 'ccrc-agent.service' : 'ccrc.service', home);
     const line = launchLine(plist);
-    expect(line, `the ${label} job does not exec its own entry point`).toMatch(new RegExp(`exec /usr/bin/env node '${want.entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'$`));
+    // The job reaches Node through the shim by its ABSOLUTE path (a launchd job has no PATH to find it by), never `env node`.
+    const shim = `${home}/.local/libexec/ccrc/ccrc-node`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(line, `the ${label} job does not exec its own entry point through the shim`).toMatch(new RegExp(`exec '?${shim}'? '${want.entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'$`));
+    expect(line, `the ${label} job runs Node through env`).not.toContain('/usr/bin/env node');
     expect(line, `the ${label} job names the other role's entry point`).not.toContain(other.entry);
     // Each EnvironmentFile, in order: an optional one is guarded by `[ -f ]`, a required one stops the job when absent.
     let at = -1;
@@ -93,7 +96,7 @@ describe('the launchd job each role installs (D-8388)', () => {
     expect(r.code, r.stderr).toBe(0);
     // `&amp;` is the XML spelling the plist parser turns back into `&`; run the line as launchd would, with node
     // replaced by a marker so nothing starts.
-    const cmd = launchLine(r.stdout).replaceAll('&amp;', '&').replace(/exec \/usr\/bin\/env node .*$/, 'echo started');
+    const cmd = launchLine(r.stdout).replaceAll('&amp;', '&').replace(/exec '?\S*\/ccrc-node'? .*$/, 'echo started');
     const s = spawnSync('bash', ['-c', cmd], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home } });
     expect(s.status).not.toBe(0);
     expect(s.stdout).not.toContain('started');
