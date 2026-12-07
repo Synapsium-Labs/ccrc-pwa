@@ -499,6 +499,7 @@ const CHILD_SET = setOver<ChildModule>(CHILD, CHILD_CASES, [
   { id: 'RA-CHILD-13 a pair split at the kept cap', ...drop(String.raw`  if (end > 0 && /[\ud800-\udbff]/u.test(text[end - 1]!)) end -= 1;`) },
   { id: 'RA-CHILD-14 an unread encoding passed through', old: "    default: return 'unread';", new: '    default: return null;' },
   { id: 'RA-CHILD-15 the cut cap read from the kept text alone', old: 'cut: cut || kept.cut', new: 'cut: kept.cut' },
+  { id: 'RA-CHILD-16 the name check off, the chain still verified', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.servername, rejectUnauthorized: true, checkServerIdentity: () => undefined }' },
 ]);
 
 // ── W2r PR 4, the storage edges (RS-F1, RS-F2; call 3615) ───────────────────────────────────────────────────────────────

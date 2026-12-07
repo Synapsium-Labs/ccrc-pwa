@@ -6,7 +6,7 @@
 // No address is written out as a literal: each is built from its octets (`researchCases.ts#ip`).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -62,7 +62,29 @@ const selfSigned = (): { key: Buffer; cert: Buffer } => {
   return pair;
 };
 
-const PAGE_HTML = '<!doctype html><html><head><title>Release&nbsp;notes</title><style>p{color:red}</style>'
+/** A test certificate authority and two certificates it signed, one for the fixture name and one for another name, made once a
+ *  run in its own temporary directory. Trusted only by the cases that hand it to `hop`; nothing here touches the box's trust. */
+const OTHER_NAME = 'other.example.org';
+let authority: { ca: Buffer; named: { key: Buffer; cert: Buffer }; other: { key: Buffer; cert: Buffer } } | null = null;
+const testAuthority = (): NonNullable<typeof authority> => {
+  if (authority !== null) return authority;
+  const dir = mkTmp('ccrc-research-ca-');
+  const at = (f: string): string => path.join(dir, f);
+  const ec = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
+  execFileSync('openssl', ['req', '-x509', ...ec, '-keyout', at('ca.key'), '-out', at('ca.pem'), '-days', '1', '-subj', '/CN=Research test authority',
+    '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'], { stdio: 'ignore' });
+  const leaf = (name: string, serial: string): { key: Buffer; cert: Buffer } => {
+    writeFileSync(at(`${serial}.ext`), `subjectAltName=DNS:${name}\nbasicConstraints=CA:FALSE\n`);
+    execFileSync('openssl', ['req', ...ec, '-keyout', at(`${serial}.key`), '-out', at(`${serial}.csr`), '-subj', `/CN=${name}`], { stdio: 'ignore' });
+    execFileSync('openssl', ['x509', '-req', '-in', at(`${serial}.csr`), '-CA', at('ca.pem'), '-CAkey', at('ca.key'), '-set_serial', serial,
+      '-days', '1', '-extfile', at(`${serial}.ext`), '-out', at(`${serial}.pem`)], { stdio: 'ignore' });
+    return { key: readFileSync(at(`${serial}.key`)), cert: readFileSync(at(`${serial}.pem`)) };
+  };
+  authority = { ca: readFileSync(at('ca.pem')), named: leaf(NAME, '2'), other: leaf(OTHER_NAME, '3') };
+  return authority;
+};
+
+const PAGE_HTML ='<!doctype html><html><head><title>Release&nbsp;notes</title><style>p{color:red}</style>'
   + '<script>var secret = "never kept";</script></head><body><!-- a comment --><h1>zlib&#32;1.3</h1>'
   + '<p>Published &amp; signed, &#x41;&#65; &lt;b&gt; &unknown; </p>\n\n<p>  done </p></body></html>';
 const PAGE_TEXT = 'Release notes zlib 1.3 Published & signed, AA <b> &unknown; done';
@@ -114,7 +136,7 @@ export const CHILD_CASES: { name: string; run: (m: ChildModule) => Promise<void>
       expect(await m.hop(request(s.port))).toEqual({ kind: 'response', status: 404, contentType: 'text/html', location: null, text: null, sha256: null, cut: false });
     } finally { await s.close(); }
   } },
-  { name: 'hop: over TLS the certificate is checked against the name, sent as the server name: a self-signed one fails tls-failed', run: async (m) => {
+  { name: 'hop: over TLS the name is sent as the server name and the chain is checked: a self-signed certificate fails tls-failed', run: async (m) => {
     const { key, cert } = selfSigned();
     const names: string[] = [];
     const context = tls.createSecureContext({ key, cert });
@@ -125,6 +147,21 @@ export const CHILD_CASES: { name: string; run: (m: ChildModule) => Promise<void>
       expect(names).toEqual([NAME]);
       expect(s.seen.length).toBe(0);
     } finally { await s.close(); }
+  } },
+  { name: 'hop: over TLS the certificate is checked against the name: one a trusted authority signed for another name fails tls-failed', run: async (m) => {
+    const { ca, named, other } = testAuthority();
+    for (const [pair, want] of [
+      // CONTROL: the same authority's certificate for the name is accepted, so the refusal below is the name check's alone.
+      [named, { kind: 'response', status: 200, text: 'trusted' }],
+      [other, { kind: 'failed', reason: 'tls-failed' }],
+    ] as const) {
+      const s = await serve((_req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('trusted'); },
+        (h) => https.createServer({ key: pair.key, cert: pair.cert }, h));
+      try {
+        expect(await m.hop(request(s.port, { scheme: 'https' }), { ca }), pair === named ? NAME : OTHER_NAME).toMatchObject(want);
+        expect(s.seen.length).toBe(pair === named ? 1 : 0);
+      } finally { await s.close(); }
+    }
   } },
   { name: 'hop: each encoding is decoded, and the read cap counts decoded bytes, marking cut', run: async (m) => {
     const body = Buffer.alloc(50_000, 'a');

@@ -205,7 +205,9 @@ to the child directly, and the adapter's tests use a stub resolver and a stub ch
   - it starts with an empty environment (no proxy setting reaches it) and holds no descriptor but its three pipes.
 - [ ] `researchFetchChild.ts`: `node:http`, `node:https`, `node:zlib`, `node:crypto` only; one request line in, one answer
   line out; the HTML text extraction is a small bounded function in this file, no new dependency (question 7). The adapter
-  starts one child per fetch, with `env: {}`, and kills it at the deadline.
+  starts one child process for each hop it checked (at most six a fetch), through the existing bounded stdin spawner, with
+  `env: {}`, and kills it at what is left of the fetch's deadline. (This line said "one child per fetch" until the fix round
+  of call 3919, which approved the process a hop; see the approved adjustment under "Deviations found".)
 - [ ] `research-callers.test.ts`: the child's imports are pinned to those four modules and nothing under `server/src` but the
   research vocabulary; the adapter, the resolver and the child join `RESEARCH_CALLERS`; the hop decider joins
   `RESEARCH_MODULES`; the egress census names the three as the research lane's one egress, which nothing else in the lane
@@ -305,3 +307,22 @@ The coordinator's go (call 3826) ruled all nine questions (a) and issued D-9477 
   sources the shadow ask reads (the repo cells and the fleet box's names) are composed now, in Task 8.
 
 A deviation found in the build beyond these is reported to the coordinator as `D-TBD-<slug>`; I invent no number.
+
+**Approved adjustment, with no number (the coordinator's fix round, call 3919).** The build's first child (its own long-lived
+spawn, one a fetch) put a ninth spawner past the process-spawner census's ceiling of eight, which may only shrink. The child
+now runs as one isolated process for each hop the parent checked, through the existing bounded stdin spawner
+(`shared/spawn.mjs#boundedStdinSpawn`); no spawner is added. The coordinator accepted it and ruled that the allocation is
+spent, so it takes no number. Its bounds (the task note names the tests that pin them):
+
+- at most six processes a fetch (the first request and five redirects), each started only after its hop passed
+  `fetchTargetVerdict`, and none after the link is killed or the fetch's deadline has passed;
+- each with an empty environment, its own process group and three pipes; one request line in, then EOF; one answer line out,
+  capped at 1 MiB, and flushed before the process exits (review 5230's S3);
+- each bounded by what is left of the fetch's 20 s deadline: TERM to the group there, KILL 200 ms later;
+- the parent still makes one lookup a hop, reads the facts once a fetch and tells the child only the checked address.
+
+**Carried to PR 5 (review 5230's S5, the coordinator's fix round, call 3919).** C93 refuses every address measured for each
+connected agent. This PR's own facts take the fleet box's addresses from its own interface list (ruling 6) and do not add the
+address the server measures for the agent's link. C93 is not changed and the verdict here is not changed. Before PR 5 turns
+fetching on, that coverage is resolved and verified: the link's measured address joins the own facts, or a measurement shows
+the interface list already holds it.

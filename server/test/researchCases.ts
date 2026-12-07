@@ -878,7 +878,7 @@ export const FETCHER_CASES: { name: string; run: (m: FetcherModule) => Promise<v
     expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'resolve-failed' });
     expect(r.counts().started).toBe(0);
   } },
-  { name: 'researchFetcher: one child a fetch, every hop through it; the sixth redirect fails redirects and the child is killed', run: async (m) => {
+  { name: 'researchFetcher: one child link a fetch (the real link starts one process a hop), every hop through it; the sixth redirect fails redirects and the link is killed', run: async (m) => {
     const r = fetcherRig(m, { answers: [1, 2, 3, 4, 5, 6].map((n) => redirectTo(`/r${n}`)) });
     expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'redirects' });
     expect(r.requests.map((q) => q.url)).toEqual(['https://docs.example.org/', ...[1, 2, 3, 4, 5].map((n) => `https://docs.example.org/r${n}`)]);

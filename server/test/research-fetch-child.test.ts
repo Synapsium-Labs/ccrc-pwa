@@ -33,6 +33,19 @@ describe('the fetch child as its own process (W2r PR 4, Task 7)', () => {
     } finally { link.kill(); await s.close(); }
   }, 20_000);
 
+  it('delivers its largest bounded answer whole: 64 KiB of control characters (six bytes each once escaped) reaches the parent', async () => {
+    // The kept text is at most 64 KiB, so this is the longest answer line the child can write (about 393 KB, past a pipe's
+    // buffer): the child must flush it before it exits, or the parent finds no newline and answers child-failed.
+    const body = '\u0001'.repeat(64 * 1024);
+    const s = await serve((_req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(body); });
+    const link = processFetchChild(Date.now() + 15_000);
+    try {
+      for (let run = 0; run < 3; run += 1) {
+        expect(await link.hop(request(s.port)), `run ${run}`).toMatchObject({ kind: 'response', status: 200, text: body, cut: false });
+      }
+    } finally { link.kill(); await s.close(); }
+  }, 30_000);
+
   it('starts with an empty environment: a preload named in the parent\'s NODE_OPTIONS never runs in it', async () => {
     const dir = mkTmp('ccrc-research-child-');
     const marker = path.join(dir, 'leaked');

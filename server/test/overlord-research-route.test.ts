@@ -614,6 +614,27 @@ describe('the shadow ask through the server composition', () => {
     expect(r.refusals()).toEqual([{ at: row.at, door: 'research', throttled: 0 }]);
   });
 
+  // F2's whole-field mask for a joined value (review 5230's LC-4, accepted by the coordinator in call 3919): an operator value
+  // saved with its own joiners also has the research row of its spaced spelling, so text quoting it as saved matches the
+  // registered pass as well as the token, and the whole field is masked, not only the token. Conservative: it fails closed. A
+  // value without joiners keeps the token mask (the control).
+  it.each([
+    ['with its own joiners', 'fixture-joined_operator+value', '[REDACTED]'],
+    ['without joiners (the control)', 'fixturejoinedoperatorvalue', 'Check [REDACTED] now.'],
+  ] as const)('F2: a saved operator value %s (%s), quoted as saved, is stored as %s', async (_label, value, stored) => {
+    // Saved padded with a zero-width space after it, as F1's values are, so the masker takes it as no one run and the stored text
+    // is masked by the storage rows alone (a value the masker takes as one run masks the whole field either way). A base64
+    // value carries `+`, `-` and `_` like this one.
+    const r = await rig({ composed: true, operatorStorageValue: `${value}==​` });
+    const res = await ask(r, { ...QUESTION, ask: `Check ${value} now.` });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(row.ask).toBe(stored);
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+  });
+
   it('F2: refuses a seed carrying a spaced operator value as a URL query, at its index', async () => {
     const r = await rig({ composed: true, operatorStorageValue: spaced });
     const plain = 'https://docs.example.org/plain';

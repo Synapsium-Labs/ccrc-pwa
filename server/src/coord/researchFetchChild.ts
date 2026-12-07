@@ -85,8 +85,13 @@ const textOf = (body: Buffer, contentType: string | null): string => {
 
 const header = (v: string | string[] | undefined): string | null => (Array.isArray(v) ? v.join(', ') : v ?? null);
 
+/** A test's own certificate authority: `ca` replaces Node's default list for that one hop, and nothing else changes. Only
+ *  the in-process cases pass it (to prove the name check, which a chain nobody trusts never reaches); `main` never does, and the
+ *  request line has no field for it, so the real child always verifies against Node's default list. */
+export interface ChildTestTrust { readonly ca: Buffer }
+
 /** One hop: connect to the address given, `GET` the URL, answer as the header says. Never rejects. */
-export function hop(req: ChildHopRequest): Promise<ChildAnswer> {
+export function hop(req: ChildHopRequest, testTrust?: ChildTestTrust): Promise<ChildAnswer> {
   return new Promise((resolve) => {
     let settled = false;
     const settle = (a: ChildAnswer): void => { if (!settled) { settled = true; resolve(a); } };
@@ -105,6 +110,7 @@ export function hop(req: ChildHopRequest): Promise<ChildAnswer> {
       // The parent resolved the name once and checked the address; this process never asks a resolver.
       lookup: (_host, _opts, cb) => { (cb as (e: Error) => void)(new Error('the fetch child resolves no name')); },
       ...(secure ? { servername: req.servername, rejectUnauthorized: true } : {}),
+      ...(secure && testTrust !== undefined ? { ca: testTrust.ca } : {}),
     };
     const out = (secure ? https : http).request(options, (res) => {
       const status = res.statusCode ?? 0;
@@ -167,7 +173,10 @@ const requestOf = (line: string): ChildHopRequest | null => {
 function main(): void {
   let buffered = '';
   let queue = Promise.resolve();
-  const answer = (a: ChildAnswer): void => { process.stdout.write(`${JSON.stringify(a)}\n`); };
+  // A pipe write that does not fit is finished later, so each answer settles only once its line is flushed: the exit below waits
+  // for every answer, and an answer longer than the pipe's buffer (up to about 393 KB escaped) reaches the parent whole.
+  const answer = (a: ChildAnswer): Promise<void> =>
+    new Promise((resolve) => { process.stdout.write(`${JSON.stringify(a)}\n`, () => resolve()); });
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (data: string) => {
     buffered += data;
