@@ -10,7 +10,7 @@ import type { MarkerState } from './api.js';
 /** The lane groups the control covers: E1 and E1r arm together (the never-started group), the kept crash row is its own, and E3, E3s
  *  and E5 (a coordinator removed or stopped by a person, a session name reused by a later run) arm together as the claimant-gone
  *  group (D-8078). */
-export const RUN_CLOSE_GROUPS = ['never-started', 'claimant-crashed', 'claimant-gone'] as const;
+export const RUN_CLOSE_GROUPS = ['never-started', 'claimant-crashed', 'claimant-gone', 'idle'] as const;
 export type RunCloseGroup = (typeof RUN_CLOSE_GROUPS)[number];
 export const isRunCloseGroup = (v: unknown): v is RunCloseGroup => typeof v === 'string' && (RUN_CLOSE_GROUPS as readonly string[]).includes(v);
 
@@ -49,6 +49,8 @@ export const RUN_CLOSE_WHY = {
   claimantStopped: 'claimant-stopped',
   /** E5: its session name now belongs to a later run. */
   nameReused: 'name-reused',
+  /** E6 (programme limits, spec 2026-12-07 §2.5): nobody has moved it for the programme's `idleCloseDays`. */
+  idle: 'idle',
 } as const;
 export type RunCloseWhy = (typeof RUN_CLOSE_WHY)[keyof typeof RUN_CLOSE_WHY];
 

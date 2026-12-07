@@ -35,6 +35,7 @@ export const RUN_CLOSE_GROUP_TITLE: Readonly<Record<RunCloseGroup, string>> = {
   'never-started': 'Planned waves that never started',
   'claimant-crashed': 'Runs of a coordinator that crashed',
   'claimant-gone': 'Runs of a coordinator that was removed or stopped',
+  idle: 'Runs nobody has moved for days',
 };
 
 /** The state word a row shows. */
@@ -66,6 +67,7 @@ export const RUN_CLOSE_WHY_WORD: Readonly<Record<RunCloseWhy, string>> = {
   [RUN_CLOSE_WHY.claimantGone]: 'Its coordinator was removed',
   [RUN_CLOSE_WHY.claimantStopped]: 'Its coordinator was stopped by a person',
   [RUN_CLOSE_WHY.nameReused]: 'Its session now belongs to a later run',
+  [RUN_CLOSE_WHY.idle]: 'Nobody has moved it for the programme\'s idle days',
 };
 
 /** Why the lane would not close a run the row fits (its words), as a clause after the run's name. */
@@ -74,6 +76,7 @@ const NAMED_WORD: Readonly<Record<string, string>> = {
   'open-pr': 'its branch has an open pull request',
   'unpushed-commits': 'its branch has commits that are not pushed',
   'unmeasured': 'Overlord could not measure it',
+  'turn-running': 'one of its sessions is in a turn right now',
   'busy-worker': 'its worker is still running, so it comes to you as Open the worker',
   'breaker-held': 'its coordinator went away together with another, so Overlord leaves it for you',
   'child-marker-unreadable': 'its workspace marker could not be read',

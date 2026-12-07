@@ -265,6 +265,8 @@ describe('the migrations from a database at the face-names version (review 4869 
     const { dir, db } = openDb();
     // Rewind to the face-names version, newest first. The produced clock's tip table (167, collaboration 6.1 A) goes
     // first; its `stall-produced` row may stay (INSERT OR IGNORE).
+    // Programme limits (168, the newest): its four tables, the would index and its three columns.
+    db.exec('DROP TABLE run_close_idle_warnings; ALTER TABLE run_close_settings DROP COLUMN idle; ALTER TABLE review_cap DROP COLUMN extensions; ALTER TABLE plan_tickets DROP COLUMN fromRun; DROP TABLE programme_limit_would; DROP TABLE programme_limits_settings; DROP TABLE programme_limits;');
     db.exec('DROP TABLE run_tip_seen;');
     // Then undo the flow entry columns, their index and the flows-engine row (166, Kit wave 15).
     db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;

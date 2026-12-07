@@ -76,6 +76,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const first = openCoordDb(file);
     // Undo newest first, so the reopen replays 156 through 167. Undo 167 first (the produced clock's tip table,
     // collaboration 6.1 A); its `stall-produced` row is an INSERT OR IGNORE. Then undo 166's entry columns, index and Flows seed.
+    // Programme limits (168, the newest): its four tables, the would index and its three columns.
+    first.exec('DROP TABLE run_close_idle_warnings; ALTER TABLE run_close_settings DROP COLUMN idle; ALTER TABLE review_cap DROP COLUMN extensions; ALTER TABLE plan_tickets DROP COLUMN fromRun; DROP TABLE programme_limit_would; DROP TABLE programme_limits_settings; DROP TABLE programme_limits;');
     first.exec('DROP TABLE run_tip_seen');
     first.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
       ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);

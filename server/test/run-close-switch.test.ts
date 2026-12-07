@@ -76,7 +76,7 @@ const rig = async (o: { names?: string[] | null; verdicts?: Record<string, Claim
 describe('the store: three states per group, default shadow', () => {
   it('a fresh database reads shadow for both groups, and only an exact on or off is anything else', async () => {
     const r = await rig();
-    expect(r.coord.runCloseSetting()).toEqual({ kind: 'row', neverStarted: 'shadow', claimantCrashed: 'shadow', claimantGone: 'shadow', updatedAt: 0 });
+    expect(r.coord.runCloseSetting()).toEqual({ kind: 'row', neverStarted: 'shadow', claimantCrashed: 'shadow', claimantGone: 'shadow', idle: 'shadow', updatedAt: 0 });
     expect(r.coord.runCloseChoice('never-started')).toBe('shadow');
     expect(r.coord.runCloseChoice('claimant-gone')).toBe('shadow');
     r.coord.setRunCloseChoice('never-started', 'on', 5);
@@ -159,6 +159,8 @@ describe('the store: three states per group, default shadow', () => {
     // Newest first: 167 (run_tip_seen, collaboration 6.1 A, its stall-produced row gone with lane_arm_settings), then 166
     // (Flows columns, index and row), 165 (work_state_entries and the work-state row, the row gone with
     // lane_arm_settings), then 163 (its row gone with lane_arm_settings too), then 162.
+    // Programme limits (168, the newest): its four tables, the would index and its three columns.
+    fresh.exec('DROP TABLE run_close_idle_warnings; ALTER TABLE run_close_settings DROP COLUMN idle; ALTER TABLE review_cap DROP COLUMN extensions; ALTER TABLE plan_tickets DROP COLUMN fromRun; DROP TABLE programme_limit_would; DROP TABLE programme_limits_settings; DROP TABLE programme_limits;');
     fresh.exec('DROP TABLE run_tip_seen;');
     fresh.exec('DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey; '
       + "ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'");
@@ -243,7 +245,7 @@ describe('the store: three states per group, default shadow', () => {
     fresh.close();
     const coord = new CoordStore(openCoordDb(file));
     expect(coord.readDocsSettings()).toEqual({ kind: 'absent' });
-    expect(coord.runCloseSetting()).toEqual({ kind: 'row', neverStarted: 'on', claimantCrashed: 'off', claimantGone: 'shadow', updatedAt: 9 });
+    expect(coord.runCloseSetting()).toEqual({ kind: 'row', neverStarted: 'on', claimantCrashed: 'off', claimantGone: 'shadow', idle: 'shadow', updatedAt: 9 });
     coord.setRunCloseChoice('claimant-gone', 'on', 10);
     expect(coord.runCloseChoice('claimant-gone')).toBe('on');
     expect(coord.runCloseChoice('never-started')).toBe('on');
@@ -369,17 +371,17 @@ describe('the would-close reading', () => {
 
 describe('the view', () => {
   const base = {
-    choices: { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow' } as const, updatedAt: 0, reading: null,
-    closed7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 }, refused7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 }, nowMs: T0,
+    choices: { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow', idle: 'shadow' } as const, updatedAt: 0, reading: null,
+    closed7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 }, refused7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 }, nowMs: T0,
   };
   const reading = { at: T0, groups: { 'never-started': { would: [{ runId: 1, program: 'p', why: 'never-started' as const, at: T0 - 1 }], named: [] } } };
 
   it('three states per group: off, shadow, on, with the list only when the group is read and not off', () => {
-    const states = (c: 'off' | 'shadow' | 'on') => runCloseViewOf({ ...base, names: [], choices: { 'never-started': c, 'claimant-crashed': c, 'claimant-gone': c }, reading })
+    const states = (c: 'off' | 'shadow' | 'on') => runCloseViewOf({ ...base, names: [], choices: { 'never-started': c, 'claimant-crashed': c, 'claimant-gone': c, idle: c }, reading })
       .groups.map((g) => [g.group, g.state, g.list === null]);
-    expect(states('shadow')).toEqual([['never-started', 'shadow', false], ['claimant-crashed', 'shadow', true], ['claimant-gone', 'shadow', true]]);
-    expect(states('on')).toEqual([['never-started', 'on', false], ['claimant-crashed', 'on', true], ['claimant-gone', 'on', true]]);
-    expect(states('off')).toEqual([['never-started', 'off', true], ['claimant-crashed', 'off', true], ['claimant-gone', 'off', true]]);
+    expect(states('shadow')).toEqual([['never-started', 'shadow', false], ['claimant-crashed', 'shadow', true], ['claimant-gone', 'shadow', true], ['idle', 'shadow', true]]);
+    expect(states('on')).toEqual([['never-started', 'on', false], ['claimant-crashed', 'on', true], ['claimant-gone', 'on', true], ['idle', 'on', true]]);
+    expect(states('off')).toEqual([['never-started', 'off', true], ['claimant-crashed', 'off', true], ['claimant-gone', 'off', true], ['idle', 'off', true]]);
   });
 
   it('the crash row lists what the dead-coordinator lane read, beside the never-started group, and the run-close lane never clears it', () => {
@@ -397,12 +399,12 @@ describe('the view', () => {
   it('while coordination is paused every row reads held with no list; so do a reclaim pause and an unreadable registry', () => {
     for (const names of [[COORDINATOR_PAUSE_MARKER], [RECLAIM_PAUSE_MARKER], null]) {
       const v = runCloseViewOf({ ...base, names, reading });
-      expect(v.groups.map((g) => [g.state, g.list])).toEqual([['held', null], ['held', null], ['held', null]]);
+      expect(v.groups.map((g) => [g.state, g.list])).toEqual([['held', null], ['held', null], ['held', null], ['held', null]]);
     }
   });
 
   it('a standing marker shows on whatever the row says, naming the override', () => {
-    const v = runCloseViewOf({ ...base, names: [RUNS_EXPIRE_NEVER_STARTED_MARKER], choices: { 'never-started': 'off', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow' }, reading });
+    const v = runCloseViewOf({ ...base, names: [RUNS_EXPIRE_NEVER_STARTED_MARKER], choices: { 'never-started': 'off', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow', idle: 'shadow' }, reading });
     expect(v.groups[0]).toMatchObject({ state: 'on', choice: 'off', marker: 'set' });
     expect(v.groups[1]).toMatchObject({ state: 'shadow', marker: 'clear' });
   });
@@ -413,21 +415,21 @@ describe('the view', () => {
     r.coord.db.prepare("UPDATE runs SET state = 'failed', closedAt = ?, closedBy = 'sweep', closeDetail = 'expired:never-started quiet-since=1' WHERE id = ?").run(T0 - H, id);
     const other = r.open('programme-b', 1);
     r.coord.db.prepare("UPDATE runs SET state = 'failed', closedAt = ?, closedBy = 'sweep', closeDetail = NULL WHERE id = ?").run(T0 - H, other);
-    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 0 });
+    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 0, idle: 0 });
     // A dispatch-abandon close is its own switch's: it counts under neither group.
     const dead = r.open('programme-c', 1);
     r.coord.db.prepare("UPDATE runs SET state = 'failed', closedAt = ?, closedBy = 'sweep', closeDetail = ? WHERE id = ?").run(T0 - H, DISPATCH_ABANDON_CLOSE_DETAIL, dead);
-    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 0 });
+    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 0, idle: 0 });
     // The claimant-gone rows name themselves in their close detail, and each row counts under the group that holds it (D-8078).
     for (const row of ['claimant-gone', 'claimant-stopped', 'name-reused']) {
       const gone = r.open(`programme-${row}`, 1);
       r.coord.db.prepare("UPDATE runs SET state = 'failed', closedAt = ?, closedBy = 'sweep', closeDetail = ? WHERE id = ?").run(T0 - H, `expired:${row}`, gone);
     }
-    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 3 });
+    expect(closedByGroup(r.coord.sweepClosesBetween(T0 - 7 * 24 * H, T0 + 1))).toEqual({ 'never-started': 1, 'claimant-crashed': 1, 'claimant-gone': 3, idle: 0 });
     r.coord.recordRunCloseRefusal('never-started', id, 'claimant-changed', T0 - H);
     r.coord.recordRunCloseRefusal('never-started', id, 'claimant-changed', T0 - 30 * 60_000);   // the same refusal again: one row
     r.coord.recordRunCloseRefusal('claimant-crashed', other, 'x', T0 - 9 * 24 * H);               // older than 7 days
-    expect(r.coord.runCloseRefusalCounts(T0 - 7 * 24 * H)).toEqual({ 'never-started': 1, 'claimant-crashed': 0, 'claimant-gone': 0 });
+    expect(r.coord.runCloseRefusalCounts(T0 - 7 * 24 * H)).toEqual({ 'never-started': 1, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 });
   });
 });
 
@@ -448,7 +450,7 @@ describe('GET and POST /api/coord/run-close', () => {
     const { app } = await setup();
     const res = await app.inject({ method: 'GET', url: '/api/coord/run-close' });
     expect(res.statusCode).toBe(200);
-    expect(res.json().groups.map((g: { group: string; state: string }) => [g.group, g.state])).toEqual([['never-started', 'shadow'], ['claimant-crashed', 'shadow'], ['claimant-gone', 'shadow']]);
+    expect(res.json().groups.map((g: { group: string; state: string }) => [g.group, g.state])).toEqual([['never-started', 'shadow'], ['claimant-crashed', 'shadow'], ['claimant-gone', 'shadow'], ['idle', 'shadow']]);
   });
 
   it('POST stores each choice for its group, answers the view, and records a change in the feed once', async () => {
@@ -475,7 +477,7 @@ describe('GET and POST /api/coord/run-close', () => {
       expect(res.statusCode, JSON.stringify(body)).toBe(400);
       expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
     }
-    expect(coord.runCloseSetting()).toMatchObject({ neverStarted: 'shadow', claimantCrashed: 'shadow', claimantGone: 'shadow', updatedAt: 0 });
+    expect(coord.runCloseSetting()).toMatchObject({ neverStarted: 'shadow', claimantCrashed: 'shadow', claimantGone: 'shadow', idle: 'shadow', updatedAt: 0 });
   });
 
   it('while coordination is paused POST refuses to arm, and off and shadow still go through', async () => {
@@ -488,7 +490,7 @@ describe('GET and POST /api/coord/run-close', () => {
       expect((await post(app, { group: 'never-started', choice: 'off' })).statusCode).toBe(200);
       expect((await post(app, { group: 'never-started', choice: 'shadow' })).statusCode).toBe(200);
       const view = (await app.inject({ method: 'GET', url: '/api/coord/run-close' })).json();
-      expect(view.groups.map((g: { state: string; list: unknown }) => [g.state, g.list])).toEqual([['held', null], ['held', null], ['held', null]]);
+      expect(view.groups.map((g: { state: string; list: unknown }) => [g.state, g.list])).toEqual([['held', null], ['held', null], ['held', null], ['held', null]]);
     }
   });
 

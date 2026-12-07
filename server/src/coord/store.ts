@@ -156,8 +156,8 @@ import type { LaneArmChoice, LaneArmImport, LaneArmLane } from '../../../shared/
 import { isRunCloseGroup, runCloseChoiceOf, type RunCloseChoice, type RunCloseGroup } from '../../../shared/run-close.js';
 
 /** The `run_close_settings` column each group's choice lives in. */
-const RUN_CLOSE_GROUP_FIELD: Readonly<Record<RunCloseGroup, 'neverStarted' | 'claimantCrashed' | 'claimantGone'>> = {
-  'never-started': 'neverStarted', 'claimant-crashed': 'claimantCrashed', 'claimant-gone': 'claimantGone',
+const RUN_CLOSE_GROUP_FIELD: Readonly<Record<RunCloseGroup, 'neverStarted' | 'claimantCrashed' | 'claimantGone' | 'idle'>> = {
+  'never-started': 'neverStarted', 'claimant-crashed': 'claimantCrashed', 'claimant-gone': 'claimantGone', idle: 'idle',
 };
 // The coordination fence's claim shape is declared by its CONSUMER, the L1
 // sweep file's `childReclaimCoordinated` (the same port rule as above); the
@@ -5142,14 +5142,14 @@ export class CoordStore {
   // ── the run-close lanes' arming (D-8077; spec 2026-11-04 §12.3; Task 26) ────────────────────────────────────
   /** `run_close_settings` (migration 49), read: both groups' choices (a lost row, or a token this build does not know, reads
    *  shadow, which arms nothing) and the write time; `unreadable` with the driver's detail when the read failed. Never throws. */
-  runCloseSetting(): { kind: 'row'; neverStarted: RunCloseChoice; claimantCrashed: RunCloseChoice; claimantGone: RunCloseChoice; updatedAt: number | null }
+  runCloseSetting(): { kind: 'row'; neverStarted: RunCloseChoice; claimantCrashed: RunCloseChoice; claimantGone: RunCloseChoice; idle: RunCloseChoice; updatedAt: number | null }
     | { kind: 'unreadable'; detail: string } {
     try {
-      const r = this.db.prepare('SELECT neverStarted, claimantCrashed, claimantGone, CAST(updatedAt AS TEXT) AS updatedText FROM run_close_settings WHERE id = 1')
-        .get() as { neverStarted: unknown; claimantCrashed: unknown; claimantGone: unknown; updatedText: unknown } | undefined;
+      const r = this.db.prepare('SELECT neverStarted, claimantCrashed, claimantGone, idle, CAST(updatedAt AS TEXT) AS updatedText FROM run_close_settings WHERE id = 1')
+        .get() as { neverStarted: unknown; claimantCrashed: unknown; claimantGone: unknown; idle: unknown; updatedText: unknown } | undefined;
       const at = r !== undefined && typeof r.updatedText === 'string' ? Number(r.updatedText) : NaN;
       return { kind: 'row', neverStarted: runCloseChoiceOf(r?.neverStarted), claimantCrashed: runCloseChoiceOf(r?.claimantCrashed),
-        claimantGone: runCloseChoiceOf(r?.claimantGone), updatedAt: Number.isSafeInteger(at) ? at : null };
+        claimantGone: runCloseChoiceOf(r?.claimantGone), idle: runCloseChoiceOf(r?.idle), updatedAt: Number.isSafeInteger(at) ? at : null };
     } catch (err) {
       return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
     }
@@ -5182,7 +5182,7 @@ export class CoordStore {
 
   /** How many (run, reason) refusals each group met at or after `sinceMs`. */
   runCloseRefusalCounts(sinceMs: number): Record<RunCloseGroup, number> {
-    const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 };
+    const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 };
     try {
       const rows = this.db.prepare('SELECT groupName, COUNT(*) AS n FROM run_close_refusals WHERE at >= ? GROUP BY groupName')
         .all(sinceMs) as { groupName: string; n: unknown }[];
