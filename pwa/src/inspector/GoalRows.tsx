@@ -1,5 +1,5 @@
 // The overview card's goal rows (desktop polish wave 233; spec 2026-11-29 §2.8, "Programme lists its goals"; plan
-// 2026-12-05-overview-card-goals.md). Ring L4: it draws what `goalRows.ts` decides and `useProgrammeGoals` reads.
+// 2026-12-05-overview-card-goals.md). Ring L4: it draws what `goalRowsWords.ts` decides and `useProgrammeGoals` reads.
 //
 // Under the Programme section's coordination line: a list named "Goals of <programme>", one row per plan epic, each its title
 // (one line, cut), a small bar and the percentage, with the done and total counts on hover and in the row's accessible name.
@@ -14,7 +14,7 @@ import { useTabLink, type TabLinkProps } from '../lib/useTabLink';
 import {
   GOALS_FAILED, goalCountsWords, goalFill, goalListOf, goalPercentWords, goalRowName, goalsListLabel, seeAllGoalsName,
   type GoalRow,
-} from './goalRows';
+} from './goalRowsWords';
 import { SEE_ALL_LABEL } from './overviewWords';
 import { useProgrammeGoals } from './useProgrammeGoals';
 
@@ -32,17 +32,17 @@ function GoalRowBody({ row }: { row: GoalRow }): ReactNode {
 
 function GoalRowView({ row, link }: { row: GoalRow; link: TabLinkProps | null }): ReactNode {
   const name = goalRowName(row);
-  const counts = goalCountsWords(row);
+  const hover = `${row.title}\n${goalCountsWords(row)}`;
   if (link === null) {
     return (
-      <span className="insp-goal" data-goal={row.key} title={counts}>
+      <span className="insp-goal" data-goal={row.key} title={hover}>
         <span className="sr-only">{name}</span>
         <span className="insp-goal-face" aria-hidden="true"><GoalRowBody row={row} /></span>
       </span>
     );
   }
   return (
-    <a className="insp-goal insp-goal-link" data-goal={row.key} title={counts} aria-label={name} {...link}>
+    <a className="insp-goal insp-goal-link" data-goal={row.key} title={hover} aria-label={name} href={link.href} onClick={link.onClick}>
       <GoalRowBody row={row} />
     </a>
   );
@@ -55,6 +55,7 @@ export function GoalRows({ slug, title }: { slug: string; title: string }): Reac
   if (section.kind === 'quiet') return null;
   if (section.kind === 'failed') return <p className="insp-goals-failed">{GOALS_FAILED}</p>;
   const { shown, more } = goalListOf(section.rows);
+  const all = more > 0 ? tabLink(programmePath(slug)) : null;
   return (
     <>
       <ul className="insp-goals" aria-label={goalsListLabel(title)}>
@@ -63,8 +64,8 @@ export function GoalRows({ slug, title }: { slug: string; title: string }): Reac
           return <li key={row.key}><GoalRowView row={row} link={href === null ? null : tabLink(href)} /></li>;
         })}
       </ul>
-      {more > 0 && (
-        <a className="insp-link insp-more" aria-label={seeAllGoalsName(section.rows.length)} {...tabLink(programmePath(slug))}>
+      {all !== null && (
+        <a className="insp-link insp-more" aria-label={seeAllGoalsName(section.rows.length)} href={all.href} onClick={all.onClick}>
           {SEE_ALL_LABEL}
         </a>
       )}

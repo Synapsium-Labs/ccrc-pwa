@@ -16,6 +16,15 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
   host paths did not change.
 - Scratch mutation pass before placement: 29 of 29 mutants killed across the row and section rules, the goal link and
   the rounding.
+- Red first for the row layout, touch target and hover text. The focused control and layout checks passed 157 checks;
+  the contrast gate passed all 388. The shape, skin-axis and browser build guards passed all 33.
+- The full Overview card, phone Overview, Waiting on you, session header, session polish and session panel wording browser
+  files passed all 338 checks. The card cases measured the 44 px touch floor at 390, no sideways scroll at 390 or 1280,
+  both skins in Light and Phosphor, and anchored and unanchored Docs drawer arrivals. Before and after images were captured
+  for all eight combinations.
+- The case-only module clash guard caught `GoalRows.tsx` and `goalRows.ts`. Renaming the pure module to `goalRowsWords.ts`
+  removed the clash without changing the policy. The guard and four focused files then passed all 240 checks; the PWA
+  typecheck, PWA scope guards and delegation and hibernation censuses also passed.
 
 ## For the ledger
 

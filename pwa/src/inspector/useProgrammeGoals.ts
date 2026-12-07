@@ -13,7 +13,7 @@ import { programmeSpecHref } from '../ledgers/ledgerLinks';
 import { useWorkRead } from '../ledgers/useWorkRead';
 import { planKey } from '../ledgers/workRead';
 import { useFleetStore } from '../stores/fleet';
-import { goalSectionOf, type GoalSection } from './goalRows';
+import { goalSectionOf, type GoalSection } from './goalRowsWords';
 
 const NO_RUNS: readonly RunSummary[] = [];
 

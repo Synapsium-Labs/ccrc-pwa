@@ -255,6 +255,86 @@
 .overview .insp-more {
   justify-self: start;
 }
+/* Programme goals (wave 233): the title takes only the remaining space; the bar and percentage stay aligned.
+   The hidden name on an unlinked row is positioned within that row, not relative to the sheet. */
+.overview .insp-goals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview .insp-goal {
+  position: relative;
+  display: block;
+  padding-block: var(--sp-1);
+  font-size: var(--fs-meta);
+  color: var(--ink-primary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-goal {
+  color: var(--ink-primary);
+  background: var(--bg-sheet);
+}
+.overview .insp-goal-link,
+.overview .insp-goal-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sp-10) 8ch;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.overview .insp-goal-link {
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+.overview .insp-goal-link:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .overview .insp-goal-link:hover .insp-goal-title { text-decoration: underline; }
+}
+@media (pointer: coarse) {
+  .overview .insp-goal-link {
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+  }
+}
+.overview .insp-goal-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .insp-goal-bar {
+  display: block;
+  height: var(--sp-2);
+  overflow: hidden;
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-full);
+  background: var(--bg-raised);
+}
+.overview .insp-goal-fill {
+  display: block;
+  height: 100%;
+  background: var(--status-done);
+}
+.overview .insp-goal-pct {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.overview .insp-goals-failed {
+  margin: 0;
+  font-size: var(--fs-meta);
+}
+.overview .insp-goal-pct,
+.overview .insp-goals-failed {
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-goal-pct,
+.overview--sheet .insp-goals-failed {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+
 /* The Session section (wave 231): the chips' row, the lane's meter under it, then the details, one under the other. */
 .overview .insp-session-facts {
   display: grid;

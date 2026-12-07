@@ -6,7 +6,7 @@ import { WORK_GROUPS, type WorkEpicView, type WorkGroup, type WorkMapView } from
 import {
   GOALS_FAILED, goalCountsWords, goalFill, goalListOf, goalPercentWords, goalRowName, goalRowsOf, goalSectionOf, goalsListLabel,
   seeAllGoalsName, type GoalRow,
-} from '../src/inspector/goalRows';
+} from '../src/inspector/goalRowsWords';
 import type { WorkMapRead } from '../src/ledgers/workRead';
 
 const zero = (): Record<WorkGroup, number> => Object.fromEntries(WORK_GROUPS.map((g) => [g, 0])) as Record<WorkGroup, number>;

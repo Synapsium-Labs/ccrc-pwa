@@ -22,7 +22,7 @@ import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-libra
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { CoordStatus, FleetSession, MailSummary, NotifyEvent, PrState, RunSummary, WsAudit } from '../../shared/api';
-import { declValue, norm, rootBody, ruleIn, stripComments } from './cssRule';
+import { atBlock, declValue, norm, rootBody, ruleIn, stripComments } from './cssRule';
 import { api } from '../src/lib/api';
 import { createFleetStore, useFleetStore, type FleetStore } from '../src/stores/fleet';
 import { ArchiveScreen } from '../src/screens/ArchiveScreen';
@@ -1285,6 +1285,13 @@ describe('the Overview section\'s switch and closing rows (wave 232)', () => {
       expect(section.querySelector(`[data-command="${id}"]`), id).toHaveClass('insp-link');
     }
   });
+});
+
+// A linked Programme goal is a single touch target across the full row. Browser coverage measures the drawn box.
+it('keeps both touch dimensions of a goal link at the tap floor', () => {
+  const row = ruleIn(atBlock(overviewCss, '@media (pointer: coarse)'), '.overview .insp-goal-link');
+  expect(declValue(row, 'min-width')).toBe('var(--tap-min)');
+  expect(declValue(row, 'min-height')).toBe('var(--tap-min)');
 });
 
 // — native Docs reader W5, Share: the header's Share, the share sheet's two buttons, and the field a refused copy

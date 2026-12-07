@@ -76,7 +76,7 @@ does not draw, and the card's rows are the plan's epics in plan order, which `wo
 
 | File | New or changed | Owns |
 |---|---|---|
-| `pwa/src/inspector/goalRows.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the row's words** (the accessible name, the hover counts, the bar's fill, the list's name, See all's name, the failed line) |
+| `pwa/src/inspector/goalRowsWords.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the row's words** (the accessible name, the hover counts, the bar's fill, the list's name, See all's name, the failed line) |
 | `pwa/src/ledgers/workTreeWords.ts` | existing, L1 | **the percentage and its rounding**: `percentDown(n, m)`, floor on `n × 100 / m` so a whole share stays whole, held to 0 and 100, null with nothing to count. Wave 235 landed the peer packet that puts it here with `barWords` calling it; this wave reuses it (section 7, step 2) |
 | `pwa/src/ledgers/ledgerLinks.ts` | changed | **the link's address**: `goalHref(specAddress, epicKey)`, the spec's Docs address plus `#` and the key encoded once; null without a spec address |
 | `pwa/src/inspector/useProgrammeGoals.ts` | new, L4 | the hook `GoalRows` calls: `useWorkRead(slug, planKey(...))`, one store selector for `planKey`'s runs and items and one for `programmeSpecHref`, then `goalSectionOf`; it decides nothing |
@@ -88,7 +88,7 @@ does not draw, and the card's rows are the plan's epics in plan order, which `wo
 | `pwa/src/session/chat.css` | changed (held by wave 232) | the `.chat-coord-goals` rules go |
 | `pwa/src/inspector/overview.css` | changed (held by wave 232) | the goal row's layout: title cut with an ellipsis, the bar (in rem, no pixel inline size), the percentage; the tap floor on a touch screen; tokens only |
 
-Deciders are pure (`goalRows.ts`, `ledgerLinks.ts`, `percentDown.ts`); `useProgrammeGoals`, `GoalRows` and the section
+Deciders are pure (`goalRowsWords.ts`, `ledgerLinks.ts`, `workTreeWords.ts`); `useProgrammeGoals`, `GoalRows` and the section
 only read and draw. `useWorkRead` is unchanged: the plan proposed a null slug for a session in no programme, but a child
 component that is drawn only for a programme, and only in an open section, needs none. No new colour token, font, package
 or animation; `tokens.css` is untouched; no new storage key (the section's fold is the existing `programme` key, open by
@@ -102,7 +102,7 @@ default).
 - **The row:** the title (one line, cut with an ellipsis), a small bar (the Work map's mini bar's look: track
   `--bg-raised` with `--edge-subtle`, fill `--status-done`, `aria-hidden`), and the percentage rounded down ("77%"). An
   epic with no counted ticket draws an empty bar and "none yet". A done epic reads "100%" only when done equals total.
-- **The counts:** "17 of 22 tickets done" in the row's `title` (hover) and in its accessible name, which reads
+- **The counts:** the hover text shows the full title and "17 of 22 tickets done". The accessible name reads
   "Readable session chats, 77%, 17 of 22 tickets done" (an epic with none: "<title>, no tickets yet"; one ticket: "1 of 1
   ticket done").
 - **Bounded:** four rows (`OVERVIEW_ROWS`), then "See all", a link to the programme screen (`programmePath`), which opens
@@ -167,7 +167,7 @@ default).
 
 ## 7. Collisions
 
-Two waves hold files this one needs.
+At go, two waves held files this one needed. The placements below waited for those claims to be released.
 
 | File | Held by | Need |
 |---|---|---|
@@ -178,7 +178,7 @@ Two waves hold files this one needs.
 | `pwa/src/inspector/OverviewSections.tsx` | wave 232 | not needed: the section takes `view` as today |
 | `pwa/src/ledgers/workTreeWords.ts`, `pwa/test/contrast.test.ts` | wave 235 | `barWords` onto `percentDown`, one hunk; contrast needs no edit if the rows' rules sit in `overview.css`, which the gate already reads |
 
-Free at go: `goalRows.ts`, `GoalRows.tsx`, `useProgrammeGoals.ts` and `percentDown.ts` (new), `ledgerLinks.ts`, and new
+Free at go: `goalRowsWords.ts`, `GoalRows.tsx`, `useProgrammeGoals.ts` and `percentDown.ts` (new), `ledgerLinks.ts`, and new
 unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, but their change reads the header view's
 `programme` (wave 232's file) and turns cases in wave 232's suites, so they move with the rest.
 
@@ -189,9 +189,10 @@ unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, b
 2. `percentDown` went into `workTreeWords.ts` by a peer packet to wave 235, with `barWords` calling it and a test for
    29 of 100. While waiting for the merge from main, the goal rows read the identical function from a temporary module.
    After the merge they import the landed function, with the temporary module and its superseded tests removed.
-3. Every file wave 232 holds waits for wave 232 to land; then main is merged into this branch once and the wave finishes:
-   the header view's `programme`, `ProgrammeSection` drawing `GoalRows`, the Goals door out with every reader, the row CSS,
-   the census rows, the browser cases and the pictures. No peer packets go to wave 232.
+3. After the Browser tools and Overview acts change landed, the branch absorbed its base once. The shared card files
+   waited for their actual claim releases and were then claimed for placement. The header view now supplies `programme`,
+   `ProgrammeSection` draws `GoalRows`, and the old Goals button, its active readers and its CSS are removed. No peer
+   packet was needed for the card.
 
 ## Deviations found
 
@@ -206,11 +207,11 @@ unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, b
 - The scope: section 2.8's "Programme lists its goals", and only that.
 - The card's one new read, bounded by the section's fold (section 1.1).
 - The owners in section 2, and See all to the programme screen's Work map.
-- The order in section 7: the free files now, the rest after wave 232 lands.
+- Placement and removal of the old button after the shared card files became available.
 
 ### Waiting on you
 
-- Nothing until wave 232 lands.
+- No product decision. The pre-push checks in section 6 still gate the handoff.
 
 ### Later
 

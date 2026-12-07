@@ -73,7 +73,8 @@ describe('the goal rows', () => {
       `${FIVE[4]!.title}, 33%, 1 of 3 tickets done`,
     ]);
     expect(links[0]).toHaveAttribute('href', `${SPEC_HREF}#readable-chats`);
-    expect(links[0]).toHaveAttribute('title', '17 of 22 tickets done');
+    expect(links[0]).toHaveAttribute('title', 'Readable session chats\n17 of 22 tickets done');
+    expect(links[3]).toHaveAttribute('title', `${FIVE[4]!.title}\n1 of 3 tickets done`);
     expect(links[0]).toHaveTextContent('Readable session chats77%');
     expect(links[2]).toHaveTextContent('none yet');
     expect(within(list).queryByText('Epic dropped-one')).toBeNull();

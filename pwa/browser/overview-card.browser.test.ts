@@ -35,9 +35,15 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
+import { WORK_GROUPS, type WorkEpicView, type WorkMapView } from '../../shared/plan';
 import { resolveChrome } from './harness';
-import { backlogFrame, longTranscript, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
+import { backlogFrame, longTranscript, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { fleetSession } from '../test/fleetFixture';
+import { waitingView } from '../test/ledgersFixture';
+import { run } from '../test/rollupFixture';
+import { withRunBinding } from '../test/runBindingFixture';
 import { OVERVIEW_FLOAT_WIDTH, overviewPlacement } from '../src/inspector/overviewPlacement';
 
 const NOW = 1_792_362_479;
@@ -222,7 +228,7 @@ async function openSession(v: AppView, id = ID, fixture: AppFixture = FIXTURE) {
   const opened = await openApp(browser!, v, fixture);
   await opened.page.goto(`${server!.origin}/s/${id}`);
   await opened.page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
-  await opened.page.waitForSelector(DOOR, { timeout: 20_000 });
+  await opened.page.waitForSelector(v.width < 900 ? '.chat .overview-handle' : DOOR, { timeout: 20_000 });
   await opened.page.waitForTimeout(600); // the first paint, the frames and the scroll to the newest turn settle
   return opened;
 }
@@ -276,6 +282,158 @@ const shoot = async (page: Page, name: string): Promise<void> => {
 const SKINS = [REFINED, INSTRUMENT] as const;
 const THEMES = [PHOSPHOR, 'light'] as const;
 const WIDTHS = [900, 1280, 1440, 1920] as const;
+
+// Desktop polish wave 233: 30 eligible goals, plus a dropped one ahead of the finished and empty rows.
+// A long unbroken tail makes a title that doesn't yield its width overflow even a desk card.
+const LONG_GOAL = `A goal whose title must fit one line ${'long'.repeat(43)}`;
+const GOAL_DOC = 'goals.md';
+const GOAL_DOC_URL = `/docs/project-a/specs/${GOAL_DOC}`;
+const GOAL_DOC_TEXT = '# Programme goals\n\n' + Array.from({ length: 20 }, (_, i) =>
+  `Paragraph ${i + 1}. ${'An introduction to the programme. '.repeat(5)}\n\n`).join('')
+  + '## Readable session chats\n<!-- id:readable -->\n\n' + 'A paragraph beneath the goal.\n\n'.repeat(60);
+const GOAL_BLOB = 'b'.repeat(40);
+const GOAL_PLAN = '/api/programmes/prog-a/plan';
+const epic = (key: string, title: string, done: number, total: number, dropped = false): WorkEpicView => ({
+  key, title, done, total, dropped, url: null, checkpointsMet: 0, checkpointsTotal: 0, checkpoints: [], items: [],
+});
+const GOAL_EPICS = [
+  epic('readable', 'Readable session chats', 17, 22),
+  epic('dropped', 'Dropped goal', 1, 2, true),
+  epic('finished', 'Finished goal', 5, 5),
+  epic('empty', 'Goal with no tickets', 0, 0),
+  epic('long', LONG_GOAL, 1, 3),
+  ...Array.from({ length: 26 }, (_, i) => epic(`later-${i}`, `Later goal ${i + 1}`, 0, 1)),
+];
+const GOAL_WORK: WorkMapView = {
+  source: 'plan', end: null, verdicts: 'read', items: [], phases: [], notInPhase: [], epics: GOAL_EPICS, initiatives: [],
+  counts: Object.fromEntries(WORK_GROUPS.map((g) => [g, 0])) as WorkMapView['counts'], doneWhen: [], beforePlan: null, runs: null,
+};
+const GOAL_COORD = 'lane-a-project-a';
+const GOAL_RUNS = [run(7, GOAL_COORD, ID, { program: 'prog-a', programTitle: 'Programme A', project: 'project-a', homeProject: 'project-a' })];
+const GOAL_WAITING = waitingView({ goals: [{ program: 'prog-a', specPath: `docs/superpowers/specs/${GOAL_DOC}`,
+  inShort: null, inShortAt: null, modifications: [] }] });
+const GOAL_FIXTURE: AppFixture = {
+  ...FIXTURE,
+  api: {
+    ...FIXTURE.api,
+    '/api/runs': { runs: GOAL_RUNS, nextBefore: null },
+    '/api/waiting': { ok: true, waiting: GOAL_WAITING },
+    '/api/programmes/prog-a/goals': { ok: true, goals: GOAL_WAITING.goals[0] },
+    [GOAL_PLAN]: { ok: true, plan: { program: 'prog-a', planned: true, initiatives: [], epics: [], doneWhen: [] }, work: GOAL_WORK },
+  },
+  fleetFrames: [
+    { type: 'fleet', sessions: withRunBinding([row(ID, 'quiet-basin'), fleetSession({ id: GOAL_COORD, wrapper: 'lane-a',
+      home: 'lane-a', project: 'project-a', name: 'the coordinator', role: 'coordinator' })], GOAL_RUNS) },
+    { type: 'runs', runs: GOAL_RUNS }, { type: 'waiting', waiting: GOAL_WAITING },
+  ],
+};
+
+const GOAL_SECTION = '.overview [data-section="programme"]';
+async function openProgrammeCard(page: Page, width: number): Promise<void> {
+  if (!(await page.locator(GOAL_SECTION).isVisible())) {
+    await page.locator(width < 900 ? '.chat .overview-handle' : DOOR).click();
+  }
+  await page.locator(GOAL_SECTION).waitFor({ timeout: 15_000 });
+}
+
+async function routeGoalDoc(app: OpenedApp): Promise<void> {
+  const size = Buffer.byteLength(GOAL_DOC_TEXT);
+  const tree = treeResponse(treeOk({ entries: [entry('specs', GOAL_DOC, { committed: { kind: 'file', blob: GOAL_BLOB, size } })] }));
+  await app.ctx.route((url) => url.pathname.startsWith('/api/docs/'), async (route) => {
+    if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
+    const show = {
+      v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: GOAL_DOC,
+      size, sha256: GOAL_BLOB.padEnd(64, '0'), encoding: 'utf8', text: GOAL_DOC_TEXT, commit: COMMIT_A, blob: GOAL_BLOB, onRef: 'contains',
+    };
+    await route.fulfill({ headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json' },
+      body: JSON.stringify(new URL(route.request().url()).pathname.endsWith('/tree') ? tree : { ok: true, contentClass: 'markdown', from: 'ccd', show }) });
+  });
+}
+
+describe.each(SKINS)('Programme goals in %s', (skin) => {
+  for (const width of [390, 1280]) {
+    for (const theme of THEMES) {
+      it(`${theme} at ${width}: four goal rows fit; the title yields to the bar and percentage`, async () => {
+        const { ctx, page, errors } = await openSession({ skin, theme, width }, ID, GOAL_FIXTURE);
+        try {
+          await openProgrammeCard(page, width);
+          const section = page.locator(GOAL_SECTION);
+          const list = section.getByRole('list', { name: 'Goals of Programme A' });
+          await list.waitFor({ timeout: 10_000 });
+          await page.evaluate(async () => { await document.fonts.ready; });
+          await section.scrollIntoViewIfNeeded();
+          await shoot(page, `card-goals-${skin}-${theme}-${width}`);
+          expect(await section.getByRole('button', { name: /^Goals:/ }).count()).toBe(0);
+          expect(await list.getByRole('listitem').count()).toBe(4);
+          const rows = await list.getByRole('link').evaluateAll((links) => links.map((link) => {
+            const title = link.querySelector<HTMLElement>('.insp-goal-title')!;
+            const bar = link.querySelector('.insp-goal-bar')!.getBoundingClientRect();
+            const fill = link.querySelector('.insp-goal-fill')!.getBoundingClientRect();
+            const pct = link.querySelector('.insp-goal-pct')!.getBoundingClientRect();
+            const { width, height, right } = link.getBoundingClientRect();
+            return {
+              key: link.getAttribute('data-goal'), width, height, barWidth: bar.width, pctWidth: pct.width,
+              titleCut: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+              onRow: title.getBoundingClientRect().right <= bar.left && bar.right <= pct.left && pct.right <= right + 1,
+              fill: fill.width,
+            };
+          }));
+          expect(rows.map((r) => r.key)).toEqual(['readable', 'finished', 'empty', 'long']);
+          expect(rows.every((r) => r.onRow)).toBe(true);
+          expect(rows.at(-1)?.titleCut).toBe(true);
+          expect(rows[0]!.barWidth).toBeGreaterThan(0);
+          expect(rows.every((r) => r.barWidth === rows[0]!.barWidth && r.pctWidth === rows[0]!.pctWidth)).toBe(true);
+          expect(rows[2]!.fill).toBe(0);
+          expect(rows[1]!.fill).toBeGreaterThan(rows[0]!.fill);
+          expect(rows[1]!.barWidth - rows[1]!.fill).toBeLessThanOrEqual(2);
+          if (width === 390) {
+            expect(rows.every((r) => Math.min(r.width, r.height) >= 44)).toBe(true);
+            expect(await section.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(380);
+          }
+          expect(await section.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+          expect(await section.getByRole('link', { name: `${LONG_GOAL}, 33%, 1 of 3 tickets done` }).count()).toBe(1);
+          const all = section.getByRole('link', { name: 'See all 30 goals on the Work map' });
+          await all.click();
+          await page.waitForURL('**/programmes/prog-a');
+          expect(await page.getByRole('tab', { name: 'Work map' }).getAttribute('aria-selected')).toBe('true');
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      }, 60_000);
+    }
+  }
+});
+
+for (const [width, key, anchored] of [[1280, 'readable', true], [390, 'finished', false]] as const) {
+  it(`Programme goals at ${width}: the spec opens ${anchored ? 'marked at its goal' : 'quietly at the top without an anchor'}`, async () => {
+    const app = await openSession({ skin: REFINED, theme: 'light', width }, ID, GOAL_FIXTURE);
+    try {
+      await routeGoalDoc(app);
+      await openProgrammeCard(app.page, width);
+      const link = app.page.locator(`${GOAL_SECTION} a[data-goal="${key}"]`);
+      expect(await link.getAttribute('href', { timeout: 10_000 })).toBe(`${GOAL_DOC_URL}#${key}`);
+      const sessionUrl = app.page.url();
+      await link.click();
+      const doc = app.page.frameLocator('.docs-drawer .docs-reader iframe');
+      await doc.getByRole('heading', { name: 'Programme goals', exact: true }).waitFor({ timeout: 30_000 });
+      if (anchored) {
+        const goal = doc.getByRole('heading', { name: 'Readable session chats', exact: true });
+        await expect.poll(() => goal.evaluate((el) => ({
+          marked: el.matches('.flash, [data-arrival-mark]'), top: el.getBoundingClientRect().top,
+        })).then(({ marked, top }) => marked && top >= 0 && top < 120), { timeout: 10_000 }).toBe(true);
+      } else {
+        expect(await doc.locator('body').evaluate((body) => body.ownerDocument.scrollingElement?.scrollTop)).toBe(0);
+        expect(await doc.locator('.flash, [data-arrival-mark]').count()).toBe(0);
+      }
+      expect(app.page.url()).toBe(sessionUrl);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 90_000);
+}
 
 describe.each(SKINS)('the card placed at a desk in %s', (skin) => {
   for (const theme of THEMES) {
