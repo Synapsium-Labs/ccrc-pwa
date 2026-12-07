@@ -55,6 +55,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/continuity/workStateRoutes.ts': { reason: "the work state's two doors (collaboration section 3): a session's own typed state, its box-token append and its read by the session hook and the console", since: '2026-12-05' },
   'server/src/testboxAdmin.ts': { reason: "the test box connect routes (D-8166): the status read and the act behind the account gate, with the TestboxAdminOps port they run", since: '2026-11-10' },
   'server/src/testboxFramesRoutes.ts': { reason: "the box frames read, GET /api/testbox/frames: a session or the box token, as the test box status read takes them (Desktop polish wave 187)", since: '2026-11-26' },
+  'server/src/setup/routes.ts': { reason: "the first-run panel's read, GET /api/setup (effortless install wave 10)", since: '2026-12-06' },
   'server/src/update/routes.ts': { reason: "the update control plane's HTTP routes", since: '2026-10-20' },
   'server/src/readerLab/routes.ts': { reason: "the reader lab door's counter hook and HTTP routes (the reader lab plan, Task 3)", since: '2026-11-04' },
   'server/src/face/routes.ts': { reason: "the character choice's two HTTP routes (the face plan, Task 6)", since: '2026-11-13' },

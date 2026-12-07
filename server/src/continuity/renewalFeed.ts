@@ -98,6 +98,17 @@ export function beforeDeadline(at: number, deadlineAt: number | null): boolean {
   return deadlineAt === null || at < deadlineAt;
 }
 
+/** A `carded` generation's card read, as the lane feeds it (THE CARD READ): the newest full read by the conversation its start
+ *  reported (`cardReadOfStart`), fed as `card-read` with `hashMatches` true only when that read was of the session's current
+ *  card; null when there is no read, or when it was made at or after the state's deadline (the deadline wins, m6). One rule for
+ *  the lane's feed (`cardReadFeed`) and the probe door's `carded` window (`noRoundAnswer`, which waits only for a matching
+ *  event), so the two cannot drift (wave 351, F2). */
+export function cardReadEventOf(read: { readonly at: number; readonly current: boolean } | null, deadlineAt: number | null):
+  Extract<GenEvent, { kind: 'card-read' }> | null {
+  if (read === null || !beforeDeadline(read.at, deadlineAt)) return null;
+  return { kind: 'card-read', hashMatches: read.current };
+}
+
 /** The nudge point of `carded`: its deadline less the lane period (review 1912 F3), never a second stored fact. */
 export function nudgeAtOf(deadlineAt: number): number {
   return deadlineAt - RENEWAL_LANE_PERIOD_MS;
@@ -159,6 +170,9 @@ export type RenewalAct =
   | { readonly kind: 'raise-item'; readonly why: string; readonly about?: ItemAbout }
   | { readonly kind: 'set-hold-off' }
   | { readonly kind: 'spot-probe' }
+  // The start probe race (wave 350): a start round still unanswered a lane period after it opened (`startNoticeOf`), announced
+  // by the spot round's notice, once a round. The renewing gate lets it through in `probing` (`renewalHoldsMail`).
+  | { readonly kind: 'start-probe'; readonly roundId: string }
   // The PreCompact arm's route field (the renewal hand-offs, Task 6): planned only on a change, live only.
   | { readonly kind: 'precompact-field'; readonly value: 'refuse' | 'allow' };
 
@@ -239,7 +253,7 @@ export function standingActs(state: GenerationState, item: ItemStanding): readon
   return state === 'degraded' && item === 'none' ? [{ kind: 'raise-item', why: 'its renewal did not complete' }] : [];
 }
 
-/** The handover ask's subject (the one mail the renewing gate lets through) and its body (notes review 2039 F11). */
+/** The handover ask's subject (the gate lets it through while the note is asked for) and its body (notes review 2039 F11). */
 export const RENEWAL_HANDOVER_SUBJECT = 'handover';
 export const RENEWAL_HANDOVER_BODY = 'Your renewal is starting. Write your handover note now with `ccrc-api note handover`.';
 /** The spot round's notice (ask 415): one system mail telling the session to answer its round. */
@@ -269,12 +283,16 @@ export const RENEWING_STATES: ReadonlySet<GenerationState> = new Set<GenerationS
 const HANDOVER_STATES: ReadonlySet<GenerationState> = new Set<GenerationState>(['draining', 'checkpointed']);
 
 /** Does the renewal hold this delivery? Only while the recipient's generation's `state` column (never `shadowState`: shadow
- *  holds nothing, slug gate-reads-state-only) is renewing, and never the handover ask itself, the operator's mail with
- *  the subject `handover`, while the note is asked for. A delivery whose mail row could not be read is held: an unread
- *  origin is not the ask. */
+ *  holds nothing, slug gate-reads-state-only) is renewing, and never the two notices that ask for what the renewal waits on:
+ *  the handover ask, the operator's mail with the subject `handover`, while the note is asked for, and the probe notice, the
+ *  operator's mail with the subject `probe`, in `probing`, where the start round waits on the session (wave 350, the start
+ *  probe race: before it, every delivery in `probing` was held, so a start round the session missed was never announced). A
+ *  delivery whose mail row could not be read is held: an unread origin is neither notice. */
 export function renewalHoldsMail(state: GenerationState | undefined, origin: { readonly fromId: string; readonly subject: string } | null): boolean {
   if (state === undefined || !RENEWING_STATES.has(state)) return false;
-  return !(HANDOVER_STATES.has(state) && origin !== null && origin.fromId === 'operator' && origin.subject === RENEWAL_HANDOVER_SUBJECT);
+  if (origin === null || origin.fromId !== 'operator') return true;
+  if (HANDOVER_STATES.has(state) && origin.subject === RENEWAL_HANDOVER_SUBJECT) return false;
+  return !(state === 'probing' && origin.subject === SPOT_PROBE_SUBJECT);
 }
 
 /** A handover note belongs to the renewal it was written in (slug handover-belongs-to-its-renewal): the notes door keeps one

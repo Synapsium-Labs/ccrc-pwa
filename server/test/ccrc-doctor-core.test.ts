@@ -723,26 +723,93 @@ describe('ccrc doctor: tmux_skew', () => {
 // ── gh's authentication ───────────────────────────────────────────────────
 
 describe('ccrc doctor: gh_auth', () => {
-  it('goes red when gh is logged out', () => {
+  // Effortless install wave 10 (spec §2.5): a missing GitHub sign-in is a WARN with its remedy, never a FAIL, so a
+  // clean box that has not signed in yet still passes doctor.
+  const GH_REMEDY = /^ {2}remedy: .*overlord setup --github/m;
+  // The no-'repo'-scope branch is reached only on a token already signed in, where the setup step's GitHub arm adds no
+  // scope, so its remedy must LEAD with the refresh command: pin the order, not only the presence.
+  const expectRefreshFirst = (stdout: string): void => {
+    const lines = stdout.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('WARN gh_auth: '));
+    const line = at >= 0 ? (lines[at + 1] ?? '') : '';   // gh_auth's own remedy, the line under its WARN
+    expect(line).toMatch(/^ {2}remedy: run: gh auth refresh -h github\.com -s repo/);
+    expect(line.indexOf('gh auth refresh')).toBeLessThan(line.indexOf('overlord setup --github'));
+  };
+
+  it('WARNS, with its remedy, when gh is logged out', () => {
     const home = healthy('ccrc-doctor-ghauth-out-');
     ghStub(home, ['You are not logged into any GitHub hosts. To log in, run: gh auth login'], 1);
     const r = runDoctor(home);
-    expect(r.stdout).toMatch(/^FAIL gh_auth: /m);
-    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^WARN gh_auth: /m);
+    expect(r.stdout).not.toMatch(/^FAIL gh_auth: /m);
+    expect(r.stdout).toMatch(GH_REMEDY);
+    expect(r.code).toBe(0);
   });
 
-  it('goes red when the token is missing the repo scope', () => {
+  it('WARNS, with its remedy, when gh is not on PATH', () => {
+    const home = healthy('ccrc-doctor-ghauth-nogh-');
+    rmSync(join(home, '.local', 'bin', 'gh'), { force: true });
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'gh_auth')).toMatch(/^WARN gh_auth: gh is not on PATH/);
+    expect(r.stdout).toMatch(GH_REMEDY);
+  });
+
+  it('WARNS, with its remedy, when the token is missing the repo scope', () => {
     const home = healthy('ccrc-doctor-ghauth-scope-');
     ghStub(home, [...GH_OK.slice(0, -1), "  - Token scopes: 'gist', 'read:org'"], 0);
     const r = runDoctor(home);
-    expect(r.stdout).toMatch(/^FAIL gh_auth: .*repo/m);
-    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^WARN gh_auth: .*repo/m);
+    expect(r.stdout).toMatch(GH_REMEDY);
+    expect(r.code).toBe(0);
+    expectRefreshFirst(r.stdout);
+  });
+
+  it('WARNS, with its remedy, when gh auth status does not answer in time (not measured)', () => {
+    const home = healthy('ccrc-doctor-ghauth-timeout-');
+    ghStub(home, ['github.com'], 124);
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'gh_auth')).toMatch(/^WARN gh_auth: .*could not be measured/);
+    expect(r.stdout).toMatch(GH_REMEDY);
+    expect(r.code).toBe(0);
   });
 
   it("does not mistake 'repo:status' for the repo scope", () => {
     const home = healthy('ccrc-doctor-ghauth-substring-');
     ghStub(home, [...GH_OK.slice(0, -1), "  - Token scopes: 'repo:status', 'read:org'"], 0);
-    expect(runDoctor(home).stdout).toMatch(/^FAIL gh_auth: /m);
+    const out = runDoctor(home).stdout;
+    expect(out).toMatch(/^WARN gh_auth: /m);
+    expectRefreshFirst(out);
+  });
+
+  // The whole-box property: no GitHub sign-in, and nothing else wrong, exits 0 with that one WARN. Linux only: a
+  // darwin box also differs in its skips.
+  describeLinux('a clean box with no GitHub sign-in', () => {
+    const warnedCount = (out: string): number => {
+      const m = /^summary: .* (\d+) warned, (\d+) failed$/m.exec(out);
+      expect(m, out).toBeTruthy();
+      expect(Number(m![2]), out).toBe(0);
+      return Number(m![1]);
+    };
+
+    it('exits 0 with exactly one WARN, for gh_auth', () => {
+      const home = healthy('ccrc-doctor-ghauth-clean-');
+      ghStub(home, ['You are not logged into any GitHub hosts. To log in, run: gh auth login'], 1);
+      const r = runDoctor(home);
+      expect(r.code, r.stdout).toBe(0);
+      expect(warnedCount(r.stdout)).toBe(1);
+      expect(r.stdout.split('\n').filter((l) => l.startsWith('WARN ')).map((l) => l.split(':')[0])).toEqual(['WARN gh_auth']);
+    });
+
+    it('with linger off too, exits 0 with exactly two WARNs: gh_auth and linger', () => {
+      const home = healthy('ccrc-doctor-ghauth-clean-nolinger-');
+      ghStub(home, ['You are not logged into any GitHub hosts. To log in, run: gh auth login'], 1);
+      writeFileSync(join(home, 'fixture-linger'), 'no\n');
+      const r = runDoctor(home);
+      expect(r.code, r.stdout).toBe(0);
+      expect(warnedCount(r.stdout)).toBe(2);
+      expect(r.stdout.split('\n').filter((l) => l.startsWith('WARN ')).map((l) => l.split(':')[0]).sort())
+        .toEqual(['WARN gh_auth', 'WARN linger']);
+    });
   });
 
   it("does not let a SECOND host's 'repo' scope mask github.com lacking it (D-82's neighbour)", () => {
@@ -767,8 +834,9 @@ describe('ccrc doctor: gh_auth', () => {
       "  - Token scopes: 'repo'",
     ], 0);
     const r = runDoctor(home);
-    expect(r.stdout).toMatch(/^FAIL gh_auth: .*repo/m);
-    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^WARN gh_auth: .*repo/m);
+    expect(r.code).toBe(0);
+    expectRefreshFirst(r.stdout);
   });
 
   it('WARNS, not passes, when gh reports no scopes line at all — unknown is not fine', () => {
@@ -811,7 +879,7 @@ describe('ccrc doctor: gh_auth', () => {
     const home = broken('ccrc-doctor-ghauth-poison-');
     const r = runDoctor(home);
     expect(ghPoisonAt(home).some((l) => l.includes('auth status'))).toBe(true);
-    expect(r.stdout).toMatch(/^FAIL gh_auth: /m);
+    expect(r.stdout).toMatch(/^WARN gh_auth: /m);
   });
 });
 
@@ -947,29 +1015,41 @@ describe('ccrc doctor: git_email', () => {
 // answer is a standing property of the platform rather than a setting. macOS
 // gets its own case immediately after.
 describeLinux('ccrc doctor: linger', () => {
-  it('goes red when linger is off for this user', () => {
+  // Spec §2.4: a box set up without sudo keeps linger as a WARN with its command, so linger off or unknown never
+  // fails doctor; a box with no loginctl at all is a FAIL, and so is a Linger value that cannot be read.
+  it('WARNS, with its command, when linger is off for this user', () => {
     const home = healthy('ccrc-doctor-linger-off-');
     writeFileSync(join(home, 'fixture-linger'), 'no\n');
     const r = runDoctor(home);
-    expect(r.stdout).toMatch(/^FAIL linger: not enabled/m);
-    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^WARN linger: not enabled/m);
+    expect(r.stdout).toMatch(/^ {2}remedy: run: sudo loginctl enable-linger \d+$/m);
+    expect(r.code).toBe(0);
   });
 
-  it('goes red when logind does not know this user at all', () => {
+  it('WARNS, with its command, when logind does not know this user at all', () => {
     // The measured shape of a box that never had linger: `loginctl show-user`
     // exits nonzero for a user with neither a live session nor linger, so the
     // absent answer arrives as an error, not as `Linger=no`.
     const home = healthy('ccrc-doctor-linger-unknown-');
     rmSync(join(home, 'fixture-linger'), { force: true });
     const r = runDoctor(home);
-    expect(r.stdout).toMatch(/^FAIL linger: /m);
-    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^WARN linger: /m);
+    expect(r.stdout).toMatch(/^ {2}remedy: run: sudo loginctl enable-linger \d+$/m);
+    expect(r.code).toBe(0);
   });
 
-  it('goes red when the box has no loginctl at all', () => {
+  it('still goes red when the box has no loginctl at all', () => {
     const home = healthy('ccrc-doctor-linger-nologinctl-');
     unstub(home, 'loginctl');
     expect(runDoctor(home).stdout).toMatch(/^FAIL linger: loginctl is not on PATH/m);
+  });
+
+  it('still goes red when logind answers but the Linger value cannot be read', () => {
+    const home = healthy('ccrc-doctor-linger-unreadable-');
+    writeFileSync(join(home, 'fixture-linger'), 'maybe\n');
+    const r = runDoctor(home);
+    expect(r.stdout).toMatch(/^FAIL linger: could not read Linger from loginctl/m);
+    expect(r.code).not.toBe(0);
   });
 
   it('passes when linger is enabled', () => {
@@ -980,19 +1060,18 @@ describeLinux('ccrc doctor: linger', () => {
 
 
 describeDarwin('ccrc doctor: linger, on a platform that has none', () => {
-  it('WARNS rather than fails, and names the guarantee that is missing', () => {
-    // A FAIL says "fix this", and there is nothing to fix: a LaunchAgent runs
-    // in the login session, and the only thing on macOS that survives a
-    // logout is a root-owned LaunchDaemon — a posture `ccrc install`
-    // deliberately does not choose. So the standing fact is reported as a
-    // WARN, with a remedy an operator can actually act on.
+  it('SKIPS as not applicable, and never WARNS', () => {
+    // Spec §2.4 marks linger not applicable on macOS: a LaunchAgent runs in
+    // the login session, and launchd has no linger. Nothing to fix and
+    // nothing to warn about, so the row is a SKIP, which prints no remedy.
     const home = healthy('ccrc-doctor-linger-darwin-');
-    const line = lineFor(runDoctor(home).stdout, 'linger');
-    expect(line).toMatch(/^WARN linger: not a macOS concept/);
-    expect(line).toMatch(/stop at logout and start again at login/);
+    const out = runDoctor(home).stdout;
+    expect(anyVerdictFor(out, 'linger')).toBe(
+      'SKIP linger: not applicable on macOS: a LaunchAgent runs in the login session, and launchd has no linger');
+    expect(out).not.toMatch(/^WARN linger: /m);
   });
 
-  it('does not fail the run — a by-design WARN is not a broken box', () => {
+  it('does not fail the run', () => {
     const home = healthy('ccrc-doctor-linger-darwin-ok-');
     const r = runDoctor(home);
     expect(r.code, r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join('\n')).toBe(0);

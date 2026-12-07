@@ -6869,7 +6869,8 @@ export type MailGate =
   // empty after `C-s` (`stash-failed`). Recorded after the send, beside its `lastError`.
   | 'stash-failed' | 'stash-occupied'
   // Overlord W1a, the renewal act: the recipient's generation is renewing (`draining` to `probing`), so its mail waits
-  // until it is proven again (`renewalHoldsMail`); the handover ask alone passes.
+  // until it is proven again (`renewalHoldsMail`); the handover ask passes while the note is asked for, and the probe notice
+  // in `probing` (wave 350).
   | 'renewing';
 
 /** Total, so a refusal path added to `sweepMail` without a member here is a

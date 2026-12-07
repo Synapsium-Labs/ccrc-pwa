@@ -621,11 +621,20 @@ _check_flock() {
 # `--show-token` is NEVER passed, and only the FIRST line of gh's output is
 # ever quoted back: gh redacts the token itself (`Token: gho_****`), and this
 # file must not be the thing that un-redacts it.
+#
+# EVERY BRANCH THAT FOUND NO USABLE GITHUB SIGN-IN IS A WARN, NOT A FAIL
+# (effortless install, spec 2026-12-05 §2.5): a clean box that has not signed
+# in to GitHub yet is a box still being set up, and its remedy is one command,
+# `overlord setup --github`. A FAIL here would make doctor red on exactly the
+# box the first-run screen is guiding. The PASS and the "no Token scopes line"
+# WARN are unchanged. One branch leads with another command: a token already
+# signed in but lacking 'repo' gets `gh auth refresh`, because the setup step's
+# GitHub arm finds the sign-in and adds no scope.
 _check_gh_auth() {
   if ! command -v gh >/dev/null 2>&1; then
-    _dr_fail gh_auth "gh is not on PATH, so this box's GitHub credentials cannot be checked" \
-      "install gh first — see the 'gh' check above; then: gh auth login --scopes repo"
-    return 1
+    _dr_warn gh_auth "gh is not on PATH, so this box's GitHub credentials cannot be checked" \
+      "run: overlord setup --github (install gh first — see the 'gh' check above)"
+    return 2
   fi
 
   # `--hostname github.com`: this check's job is one host's credential, and
@@ -640,14 +649,14 @@ _check_gh_auth() {
     out="$(_plat_timeout "$CCRC_DOCTOR_GH_TIMEOUT" gh auth status --hostname github.com 2>&1)"; rc=$?
 
   if [ "$rc" -eq 124 ]; then
-    _dr_fail gh_auth "gh auth status did not answer within ${CCRC_DOCTOR_GH_TIMEOUT}s" \
-      "check this box's network/proxy — an authenticated gh answers in well under a second"
-    return 1
+    _dr_warn gh_auth "gh auth status did not answer within ${CCRC_DOCTOR_GH_TIMEOUT}s, so GitHub's sign-in could not be measured" \
+      "run: overlord setup --github (and check this box's network/proxy — an authenticated gh answers in well under a second)"
+    return 2
   fi
   if [ "$rc" -ne 0 ]; then
-    _dr_fail gh_auth "gh auth status exited $rc: $(_dr_first_line "$out")" \
-      "run: gh auth login --scopes repo (and re-run $DR_CCRC doctor)"
-    return 1
+    _dr_warn gh_auth "gh auth status exited $rc: $(_dr_first_line "$out")" \
+      "run: overlord setup --github (and re-run $DR_CCRC doctor)"
+    return 2
   fi
 
   case "$out" in
@@ -658,9 +667,9 @@ _check_gh_auth() {
         *"'repo'"*)
           _dr_pass gh_auth "authenticated, and the token carries the 'repo' scope" ;;
         *)
-          _dr_fail gh_auth "authenticated, but the token has no 'repo' scope — this box could not open or merge a PR" \
-            "run: gh auth refresh -h github.com -s repo"
-          return 1 ;;
+          _dr_warn gh_auth "authenticated, but the token has no 'repo' scope — this box could not open or merge a PR" \
+            "run: gh auth refresh -h github.com -s repo (overlord setup --github signs in, but adds no scope to a token already signed in)"
+          return 2 ;;
       esac
       ;;
     *)
@@ -759,15 +768,14 @@ _check_linger() {
   # keychain — which is a posture nobody asked for and `ccrc install`
   # deliberately does not choose.
   #
-  # SO THIS IS A WARN, NOT A FAIL, and the distinction is the whole point of
-  # this arm: a FAIL says "fix this", and there is nothing to fix. The
-  # operator's box is correctly installed and has one guarantee less than a
-  # Linux fleet host does. The remedy names the two settings that come closest
-  # to the missing guarantee rather than a command that does not exist.
+  # SO THIS IS A SKIP, NOT A WARN OR A FAIL: spec 2026-12-05 §2.4 marks linger
+  # not applicable on macOS. There is nothing to fix and no command to run, so
+  # a verdict of any strength would be noise on a correctly installed box. A
+  # SKIP prints no remedy. (It was a standing WARN before effortless install
+  # wave 10.)
   if [ "${CCD_OS:-linux}" = darwin ]; then
-    _dr_warn linger "not a macOS concept — a LaunchAgent runs in your login session, so this box's server and its sessions stop at logout and start again at login. A Linux fleet host keeps them running with nobody logged in; this box cannot" \
-      "for an always-on box: stay logged in, and turn off sleep (System Settings > Lock Screen, and 'Prevent automatic sleeping' in Energy/Battery)"
-    return 2
+    _dr_skip linger "not applicable on macOS: a LaunchAgent runs in the login session, and launchd has no linger"
+    return 3
   fi
   if ! command -v loginctl >/dev/null 2>&1; then
     _dr_fail linger "loginctl is not on PATH — this box has no logind, but every ccd session is a systemd --user unit" \
@@ -781,17 +789,21 @@ _check_linger() {
     # a user with neither a live session nor linger, so "not enabled" arrives
     # as an error rather than as `Linger=no`. Same verdict, different detail —
     # collapsing the two would hide which one an operator is looking at.
-    _dr_fail linger "logind does not know uid $UID (loginctl show-user exited $rc) — a user with neither a live session nor linger answers exactly this way" \
+    # A WARN, not a FAIL (spec 2026-12-05 §2.4): a box set up without sudo keeps
+    # linger as a WARN with its command.
+    _dr_warn linger "logind does not know uid $UID (loginctl show-user exited $rc) — a user with neither a live session nor linger answers exactly this way" \
       "run: sudo loginctl enable-linger $UID"
-    return 1
+    return 2
   fi
   case "${out#Linger=}" in
     yes)
       _dr_pass linger "enabled for uid $UID — /run/user/$UID survives logout, so the session units keep running" ;;
     no)
-      _dr_fail linger "not enabled for uid $UID — the fleet's systemd --user units die with the last login session" \
+      # WARN (spec 2026-12-05 §2.4): the units still run while a login session
+      # lasts, and the command that cures it needs sudo this box may not have.
+      _dr_warn linger "not enabled for uid $UID — the fleet's systemd --user units die with the last login session" \
         "run: sudo loginctl enable-linger $UID"
-      return 1 ;;
+      return 2 ;;
     *)
       _dr_fail linger "could not read Linger from loginctl (it printed \"$out\")" \
         "check by hand: loginctl show-user $UID --property=Linger"

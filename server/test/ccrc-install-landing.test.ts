@@ -35,14 +35,15 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     expect(r.stdout).toMatch(/^install: linger: enabled for uid \d+ — this box's units survive logout$/m);
   });
 
-  itLinux('reports a linger it cannot enable and CONTINUES — doctor is what says so', () => {
+  itLinux('reports a linger it cannot enable and CONTINUES — doctor is what says so, as a WARN', () => {
     // THE ONE STEP THAT SURVIVES ITS OWN FAILURE. Enabling linger needs a
     // privilege the operator may not have (`sudo loginctl enable-linger` is the
     // remedy, and this process is not root). Dying here would abort an install
     // at its tenth step, on a box where everything before it converged, over a
     // thing one command fixes — so the step prints that command and returns 0,
     // and the four steps after it still run. The verdict comes from doctor,
-    // which is the last word by design: FAIL linger, exit 1.
+    // which is the last word by design: WARN linger with the same command, and
+    // exit 0, since a box set up without sudo keeps linger as a WARN (spec §2.4).
     const home = freshBox('ccrc-install-linger-refused-');
     writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
     const r = runInstall(home);
@@ -54,11 +55,11 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
       expect(r.stdout, `the install stopped at linger: no "install: ${step}" line`)
         .toMatch(new RegExp(`^install: ${step}`, 'm'));
     }
-    // …and the box is still reported honestly: doctor's own linger check FAILs,
+    // …and the box is still reported honestly: doctor's own linger check WARNs,
     // with the same remedy, and its exit code is the verb's.
-    expect(r.stdout).toMatch(/^FAIL linger: /m);
+    expect(r.stdout).toMatch(/^WARN linger: /m);
     expect(r.stdout).toMatch(/^ {2}remedy: run: sudo loginctl enable-linger \d+$/m);
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(0);
   });
 
   // macOS's half of the same step. There is nothing to ask and nothing that
@@ -536,21 +537,21 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // every clean install yellow and taught operators to skim the colour that
     // is supposed to mean something. It PASSes now, carrying the arming
     // instructions as next-steps text, and this line is back to `0 warned`.
-    // A macOS box closes green with EXACTLY ONE warn, and it is not a fault
-    // this verb could have avoided: `linger` has no counterpart on a platform
-    // where a LaunchAgent lives and dies with the login session. `0 failed` is
-    // the part that means "this install worked", and it holds on both.
+    // A macOS box closes green with no warn too: `linger` has no counterpart on
+    // a platform where a LaunchAgent lives and dies with the login session, so
+    // doctor SKIPs it there (wave 10). `0 failed` is the part that means "this
+    // install worked", and it holds on both.
     // The box-token arming (row 2a, 4553) keeps that: a fresh BOTH-role install has neither the server's token and state
     // files nor a fleet token file, and `box-token` reads PASS with its sentence (operator, D-139 over Decision 2 (a),
     // 2026-10-12): no value has been minted here yet and the server mints one at boot, or its log says why that mint
     // failed (a failed first mint leaves the same disk as a fresh box, so the sentence names it, review 391 F3). Only a
-    // box that once held a value and lost it is a FAIL. So the count is `0 warned` again (the one `linger` warn on macOS), and `0 failed`.
-    const warned = process.platform === 'darwin' ? 1 : 0;
+    // box that once held a value and lost it is a FAIL. So the count is `0 warned` again (macOS no longer warns on `linger`: it SKIPs, wave 10), and `0 failed`.
+    const warned = 0;
     expect(r.stdout).toMatch(new RegExp(
       `^summary: \\d+ checks \\(\\d+ skipped\\), \\d+ verdicts — \\d+ passed, ${warned} warned, 0 failed$`, 'm'));
     expect(r.stdout, 'box-token reads PASS on a fresh box, naming the fact').toMatch(
       /^PASS box-token: server: token-absent — .* no value has been minted here yet, and the server mints one at boot, or its log says why that mint failed; fleet: fleet-token-absent — .* no value has been handed to this box yet, and the server's next rotation hands one$/m);
-    expect(r.stdout.split('\n').filter((l) => /^WARN /.test(l)).filter((l) => !l.startsWith('WARN linger: '))).toEqual([]);
+    expect(r.stdout.split('\n').filter((l) => /^WARN /.test(l))).toEqual([]);
     // …and the gate check really RAN and really found the box uncredentialed:
     // `0 warned` must not be reachable by the check having vanished.
     expect(r.stdout).toMatch(/^PASS auth: no passphrase file at .*nothing is gated/m);
@@ -1133,9 +1134,9 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // FAIL, or a 1 with no record of what converged — leaves an operator with a
     // number and no way to tell which half of the run it is about.
     const home = freshBox('ccrc-install-doctor-fails-');
-    // THE LEVER IS PLATFORM-SPECIFIC, THE CONTRACT IS NOT. Linger is how a
-    // Linux box is made to fail doctor; on macOS linger is a standing WARN by
-    // construction and can never be a FAIL. The first cut's Darwin lever was
+    // THE LEVER WAS PLATFORM-SPECIFIC, THE CONTRACT IS NOT. Linger once made a
+    // Linux box fail doctor; it is a WARN now, on both platforms a WARN or a
+    // SKIP, never a FAIL. The first cut's Darwin lever was
     // a downed service (`fixture-unit-…` = inactive) — which stopped being a
     // doctor-only lever the day `_inst_enable_darwin` gained its stay-up
     // gate: ONE launchctl stub serves the install spine and the doctor tail
@@ -1144,15 +1145,16 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     // because the fix script asserted this block existed and forgot to
     // replace it). The lever is now a world-readable exposure.env: doctor's
     // exposure check FAILs on the mode, and no install step ever reads it.
-    const failing = process.platform === 'darwin' ? 'exposure' : 'linger';
-    if (failing === 'exposure') {
-      mkdirSync(join(home, '.ccrc'), { recursive: true });
-      writeFileSync(join(home, '.ccrc', 'exposure.env'),
-        'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n',
-        { mode: 0o644 });
-    } else {
-      writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
-    }
+    // Wave 10 made linger a WARN on Linux (spec §2.4), so a refused linger no
+    // longer fails doctor: the exposure lever serves both platforms. On Linux
+    // the refused linger stays planted as well, only so the closing line's
+    // "degraded step" half below still has a step to count.
+    const failing = 'exposure';
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'exposure.env'),
+      'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n',
+      { mode: 0o644 });
+    if (process.platform !== 'darwin') writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
     const r = runInstall(home);
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(new RegExp(`^FAIL ${failing}: `, 'm'));

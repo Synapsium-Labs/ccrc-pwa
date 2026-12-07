@@ -1959,8 +1959,9 @@ describe('ccrc doctor: docs-sw', () => {
     }
   });
 
-  // Linux only, like the whole-run `0 warned` case before it: a healthy macOS doctor run WARNs `linger` (review 408's
-  // r-own; the plan's Task 10 wrote this case as it()).
+  // Linux only, like the whole-run `0 warned` case before it. (A healthy macOS doctor run once WARNed `linger`, which is
+  // why this case is Linux-only; since wave 10 that row SKIPs on macOS, but the case stays Linux-only until a Mac run
+  // shows it passing there.)
   itLinux('a whole healthy doctor run PASSes docs-sw, and the healthy skip count does not move (M7.6)', () => {
     const home = healthy('ccrc-doctor-docs-sw-whole-');
     const r = runDoctor(home);

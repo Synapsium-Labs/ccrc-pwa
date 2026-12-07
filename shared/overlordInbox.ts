@@ -36,7 +36,7 @@ export const isInboxKind = (v: unknown): v is InboxKind =>
 /** What nudges a row of each kind besides the wake (question 7). `none` is what the wake covers. */
 const ROW_NUDGE_MAP = {
   'message-nudge': "the private store's own nudge, naming the message's id",
-  'renewal-feed': "the renewal act's ordered feed, while the generation is probing",
+  'renewal-feed': "the renewal act's ordered feed, while the generation is probing, and its notice for a start round left unanswered a lane period",
   'spot-probe-notice': "the renewal act's system mail for a spot round opened while live",
   none: 'no nudge of its own: the wake covers the row',
 } as const;

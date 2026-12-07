@@ -166,6 +166,8 @@ _ws_project_valid	C4
 _ws_private_family	C4
 _ws_slug_free	C4
 _ws_slug_residue	C4
+_ws_slug_leftover	C4
+_ws_slug_tail	C4
 _ws_slug_new	C4
 _ws_lane_cannot_spawn	C1
 _ws_least_loaded	C1
@@ -722,6 +724,7 @@ _ws_reclaim_kept_json	C4
 _ws_tombstone_patch	C4
 _ws_reclaim_pin_absent	C4
 _ws_reclaim_pin_absent_contained	C4
+_ws_claude_tmpdir	C4
 _ws_reclaim_residue	C4
 _ws_reclaim_failed_json	C4
 _ws_reclaim_children_merge	C4
