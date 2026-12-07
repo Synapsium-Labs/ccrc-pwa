@@ -13,7 +13,8 @@ import { CONTAINED_TOOLS, assertNoRealTool, plantPoison } from './containedTools
 import { describeLinux, describeDarwin, itLinux, itDarwin } from './platformFixtures.js';
 import { TREE_STUBS, installFixtureTree, rsyncRecorder } from './installTreeFixture.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
-import { INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
+import { PN_PIN_VERSION, NO_DIST, ensurePnFiles, plantPrivateNode, npmRan } from './privateNodeFixture.js';
+import { realPath, INSTALL_FAMILY_FILES, here, REPO, LANE_BINS_IN_LINE, treeRoot, ccrcIn, treeFile, placed, versionDir, healthyDoctorBox, FIXTURE_BINS, freshBox, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, installBudgetMs, LANDING_TWO_INSTALL_MS, SLOWEST_HOSTED_MS, SUITE_CASE_MS, runLauncherVersion, pathWithout, read, dotCcrc, mtime, preexisting, strays, DEFAULT_SEED, FIVE_ACCOUNT_ROSTER, gitInit, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -1768,5 +1769,155 @@ describe('ccrc install: the executables and files it installs', () => {
     expect(runInstall(home).code).toBe(0);
     expect(runInstall(home).code).toBe(0);
     expect(readdirSync(home).filter((f) => f.startsWith('.tmux.conf.pre-ccrc-')).length).toBe(1);
+  });
+});
+
+// Effortless install wave 6: a bundle tree (`bundle.json` at its root, `node_modules` inside `server/` and `agent/`) keeps
+// its modules when its `abi` matches the private Node the tree will run, and runs `npm ci` on that Node when it does not.
+// The checkout fixture stands in for the extracted bundle; the private Node is `privateNodeFixture.ts`'s wrapper, a v22.x
+// that is the host's Node underneath (so `process.versions.napi` here is the host's).
+describe('ccrc install --private-node: a bundle tree keeps its modules only when its abi matches (effortless install wave 6)', () => {
+  const MAJOR = Number(PN_PIN_VERSION.split('.')[0]);
+  const NAPI = Number(process.versions.napi);
+  const NAME = 'v7.7.7';
+  const MATCH_LINE = new RegExp(`^install: tree: the bundle's modules match the private Node ${PN_PIN_VERSION.replaceAll('.', '\\.')} \\(Node ${MAJOR}, N-API ${NAPI} needed, ${NAPI} here\\) — no npm ci$`, 'm');
+  // A loaded box runs one install in well over the default bound (measured: a case timed out at 30 s on a box at load 24).
+  const itB = (n: number) => itInstalls(n, it, 300_000);
+  const npmCwds = (home: string): string[] => npmRan(home).map((c) => c.cwd);
+
+  /** A box whose checkout is a bundle tree. `agent: false` leaves the agent without modules; `raw` replaces bundle.json. */
+  function bundleBox(prefix: string, opts: { major?: number; napi?: number; agent?: boolean; raw?: string; helper?: boolean } = {}): string {
+    const home = freshBox(prefix);
+    ensurePnFiles(treeRoot(home));
+    writeFileSync(treeFile(home, 'build.json'),
+      `{"sha":"${'7'.repeat(40)}","ref":"release","builtAt":"2026-12-01T00:00:00Z","dirty":false,"version":"${NAME}"}\n`);
+    plantPrivateNode(home, PN_PIN_VERSION);
+    writeFileSync(treeFile(home, 'bundle.json'), opts.raw
+      ?? `${JSON.stringify({ platform: 'linux-amd64', node: `${MAJOR}.0.0`, abi: { nodeMajor: opts.major ?? MAJOR, napi: opts.napi ?? NAPI } })}\n`);
+    for (const pkg of opts.agent === false ? ['server'] : ['server', 'agent']) {
+      mkdirSync(treeFile(home, `${pkg}/node_modules/pkg`), { recursive: true });
+      writeFileSync(treeFile(home, `${pkg}/node_modules/pkg/index.js`), '// a bundled module\n');
+    }
+    if (opts.helper === true) {
+      const h = treeFile(home, 'agent/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper');
+      mkdirSync(join(h, '..'), { recursive: true });
+      writeFileSync(h, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      chmodSync(h, 0o755);
+    }
+    return home;
+  }
+  const noNodePath = (home: string): string => {
+    const path = pathWithout(home, 'node');
+    const d = join(home, 'no-node-bin');
+    for (const b of ['sed', 'tar', 'tr', 'cut', 'sort', 'uniq', 'find', 'xargs', 'ls', 'wc', 'tail', 'id', 'uname', 'touch', 'dirname', 'sha256sum', 'shasum', 'od']) {
+      if (existsSync(join(d, b))) continue;
+      try { symlinkSync(realPath(b), join(d, b)); } catch { /* the tool is not on this platform */ }
+    }
+    return path;
+  };
+  const MISMATCH = (why: string): RegExp => new RegExp(`^install: tree: the bundle's modules do not match \\(${why}\\) — npm ci on the private Node$`, 'm');
+
+  itB(1)('a matching bundle: the npm recorder is empty, node_modules is in place, bundle.json is in the version tree and a stale one is replaced', () => {
+    // RED on main: rsync excludes node_modules, bundle.json is never copied, and `npm ci` runs.
+    const home = bundleBox('ccrc-install-bundle-match-');
+    mkdirSync(join(home, 'ccrc-versions', NAME), { recursive: true });
+    writeFileSync(join(home, 'ccrc-versions', NAME, 'bundle.json'), '{"stale":true}\n');
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home), 'npm ran').toEqual([]);
+    expect(existsSync(join(home, 'npm-argv')), 'the fixture npm ran').toBe(false);
+    expect(readFileSync(versionDir(home, 'server', 'node_modules', 'pkg', 'index.js'), 'utf8')).toBe('// a bundled module\n');
+    const bj = versionDir(home, 'bundle.json');
+    expect(JSON.parse(readFileSync(bj, 'utf8')).abi).toEqual({ nodeMajor: MAJOR, napi: NAPI });
+    expect(statSync(bj).mode & 0o777).toBe(0o644);
+    expect(r.stdout).toMatch(MATCH_LINE);
+  });
+
+  itB(1)('a private Node of the same major at another patch version still matches (the abi names a major and an N-API level, never a patch)', () => {
+    // RED on main: `npm ci` runs.
+    const home = bundleBox('ccrc-install-bundle-patch-', { raw: `${JSON.stringify({ platform: 'linux-amd64', node: `${MAJOR}.0.0`, abi: { nodeMajor: MAJOR, napi: 1 } })}\n` });
+    expect(`${MAJOR}.0.0`).not.toBe(PN_PIN_VERSION);
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home)).toEqual([]);
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg', 'index.js'))).toBe(true);
+    expect(r.stdout).toMatch(/the bundle's modules match the private Node .* — no npm ci$/m);
+  });
+
+  itB(1)('another major: the bundle\'s modules are removed and `npm ci --omit=dev` runs once, on the private Node', () => {
+    // RED on main: the modules were never copied, so nothing says they do not match.
+    const home = bundleBox('ccrc-install-bundle-major-', { major: MAJOR - 2 });
+    const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const ran = npmRan(home);
+    expect(ran).toHaveLength(1);
+    expect(ran[0]!.args).toMatch(/^ci --omit=dev\b/);
+    expect(ran[0]!.node).toBe(PN_PIN_VERSION);
+    expect(ran[0]!.cwd).toBe(versionDir(home, 'server'));
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), 'the bundle\'s modules were left under npm ci').toBe(false);
+    expect(r.stdout).toMatch(MISMATCH(`the bundle was built for Node ${MAJOR - 2}, the tree runs Node ${MAJOR}`));
+  });
+
+  itB(2)('an N-API level above the private Node\'s and an unreadable abi each fall to `npm ci`, never a failed install', () => {
+    // RED on main: no bundle is recognised, so no line says why.
+    const cases: Array<[string, Parameters<typeof bundleBox>[1], RegExp]> = [
+      ['napi', { napi: NAPI + 1 }, MISMATCH(`needs N-API ${NAPI + 1}, this Node has ${NAPI}`)],
+      ['abi', { raw: '{"platform":"linux-amd64","abi":{"nodeMajor":"22"}}\n' }, MISMATCH('bundle\\.json names no integer abi\\.nodeMajor and abi\\.napi')],
+    ];
+    for (const [what, o, line] of cases) {
+      const home = bundleBox(`ccrc-install-bundle-${what}-`, o);
+      const r = runInstall(home, ['install', '--private-node'], { ...NO_DIST });
+      expect(r.code, `${what}: stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+      expect(npmRan(home), what).toHaveLength(1);
+      expect(r.stdout, what).toMatch(line);
+      expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), what).toBe(false);
+    }
+  });
+
+  itB(1)('a fleet box wants the agent\'s modules too: a bundle with none runs npm ci in server and agent; with both it runs none', () => {
+    // RED on main: `npm ci` runs in both with a matching bundle too.
+    const home = bundleBox('ccrc-install-bundle-fleet-', { agent: false });
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'agent.env'), 'CCRC_SERVER_URL=http://127.0.0.1:7788\nCCRC_AGENT_TOKEN=fixture-not-a-real-token\n');
+    const r = runInstall(home, ['install', '--role', 'fleet', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmCwds(home)).toEqual([versionDir(home, 'server'), versionDir(home, 'agent')]);
+    expect(r.stdout).toMatch(MISMATCH('the bundle holds no agent/node_modules'));
+  });
+
+  itB(1)('a fleet box with a full bundle runs no npm at all', () => {
+    // RED on main: `npm ci` runs in both.
+    const home = bundleBox('ccrc-install-bundle-fleet-ok-', { helper: true });
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'agent.env'), 'CCRC_SERVER_URL=http://127.0.0.1:7788\nCCRC_AGENT_TOKEN=fixture-not-a-real-token\n');
+    const r = runInstall(home, ['install', '--role', 'fleet', '--private-node'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(npmRan(home)).toEqual([]);
+    expect(r.stdout).toMatch(MATCH_LINE);
+    // Carry 8: a darwin bundle's node-pty helper keeps its execute bit through the copy.
+    const h = versionDir(home, 'agent', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper');
+    expect(statSync(h).mode & 0o111, 'spawn-helper lost its execute bit').toBe(0o111);
+  });
+
+  itB(1)('a mismatch with NO Node on PATH: the fallback `npm ci` runs on the private Node (wave 5\'s form), and the install still succeeds', () => {
+    // RED on main: the modules are never copied, so nothing is decided; the case is the fallback's own proof.
+    const home = bundleBox('ccrc-install-bundle-nonode-', { major: MAJOR - 2 });
+    const r = runInstall(home, ['install', '--private-node'], { PATH: noNodePath(home), ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    const ran = npmRan(home);
+    expect(ran.length).toBeGreaterThan(0);
+    expect(ran.every((c) => c.node === PN_PIN_VERSION), JSON.stringify(ran)).toBe(true);
+    expect(r.stdout).toMatch(MISMATCH(`the bundle was built for Node ${MAJOR - 2}, the tree runs Node ${MAJOR}`));
+  });
+
+  itB(1)('a box that does not opt in keeps today\'s path: a bundle tree takes `npm ci` on the system Node, whatever its abi says', () => {
+    // A characterization (green on main for the npm call; red for the removed modules): no private Node, no target to match.
+    const home = bundleBox('ccrc-install-bundle-plain-');
+    const r = runInstall(home, ['install'], { ...NO_DIST });
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(read(join(home, 'npm-argv')).trim()).toBe('ci --omit=dev --no-audit --no-fund');
+    expect(npmRan(home)).toEqual([]);
+    expect(existsSync(versionDir(home, 'server', 'node_modules', 'pkg')), 'the bundle\'s modules sat under npm ci').toBe(false);
+    expect(r.stdout).toMatch(MISMATCH('this box runs no private Node'));
   });
 });
