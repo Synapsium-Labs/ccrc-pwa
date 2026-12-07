@@ -62,7 +62,11 @@ import { answerAsk, type AskDeps } from './inject/ask.js';
 import { measuredIdentity, measuredProjectOf, readRegistryMeasured, readSessionRecord } from './registry.js';
 import type { SessionRecord } from './registry.js';
 import { readHookState } from './hookstate.js';
-import { FLEET_ROWS_MAX_AGE_MS, fleetRowsUsable, listProjects, ProjectWalkCache, type CcdResult } from './lifecycle.js';
+import { FLEET_ROWS_MAX_AGE_MS, fleetRowsUsable, listProjects, listProjectsWalked, ProjectWalkCache, type CcdResult } from './lifecycle.js';
+import { localIO } from './io.js';
+import { registerSetupRoutes } from './setup/routes.js';
+import { firstRunServedIn } from './setup/firstRun.js';
+import { anyStartOf, fleetCountOf, projectCountOf } from './setup/firstRunRead.js';
 import { projectReadiness } from './readiness.js';
 import { sessionCommands } from './commands.js';
 import { CLIP_MIME, CLIP_NAME_RE, clipPath, clipStem, isSafeSessionId, stageUpload } from './clip.js';
@@ -182,7 +186,7 @@ import { registerOverlordResearchRoutes } from './coord/overlordResearchRoutes.j
 import { fleetBoxNamesOf, researchFactsOf, serverResearchSourcesOf } from './coord/researchFacts.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
-import { generationsOf } from './continuity/continuityStore.js';
+import { anyStart, generationsOf } from './continuity/continuityStore.js';
 import { placeMarkReporter } from './continuity/placeMarkReport.js';
 import { registerResponseRoutes } from './responses/routes.js';
 import { readLinearStore } from './linear/store.js';
@@ -2339,6 +2343,17 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // `box-token-census.test.ts`'s lane sources read by name. `deps.tokenDriver`
   // is read at request time, so a box with no driver answers `no-claim`/`501`.
   registerTokenRoutes(app, deps);
+  // The first-run panel's read, `GET /api/setup`: session-gated when armed, no box token (`setup/routes.ts`). The record is
+  // on the box that ran the terminal finish, so the read is served only where `firstRunServedIn` says (local mode); a
+  // remote-mode server has no such route, and the console reads its 404 as absent and draws no panel.
+  if (firstRunServedIn(deps.cfg.fleetMode)) registerSetupRoutes(app, () => ({
+    readSetup: () => localIO.readFileMeasured(path.join(deps.cfg.ccrcDir, 'setup.json')),
+    projectCount: async () => projectCountOf(await listProjectsWalked(deps.io, deps.cfg,
+      fleetRowsUsable(watcher?.currentFleetListing() ?? null, Date.now(), FLEET_ROWS_MAX_AGE_MS) ?? undefined, projectWalk)),
+    fleetSessions: () => fleetCountOf(watcher?.currentFleetListing() ?? null),
+    anyStart: () => (deps.coord === undefined ? 'unmeasured' : anyStartOf(anyStart(deps.coord.db))),
+    signInArmed: deps.cfg.authEnabled,
+  }));
   // The Models sheet's write door, `POST /api/models/:lane` (model-class-advance R4): Revert only, registered
   // from its own file, which `auth-gate.test.ts`'s `ROUTES` and the box-token census (`MODELS_DOORS`) read by name.
   registerLaneModelsRoutes(app, {

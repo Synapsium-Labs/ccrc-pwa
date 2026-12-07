@@ -503,11 +503,12 @@ describe('.fleet-runs-row — the only door to /runs', () => {
   // EVERY arm of the `sessions.length` ternary, not only the populated one —
   // including spec §8's "fleet host unreachable" case, which renders the
   // first-run panel (an honest `sessions: []`, `conn: 'open'`).
-  it('renders in the first-run (zero-session) arm, not only the populated one', () => {
+  it('renders in the first-run (zero-session) arm, not only the populated one', async () => {
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     act(() => { store.setState({ conn: 'open', sessions: [] }); });
-    expect(screen.getByText('No sessions yet')).toBeTruthy();
+    // The empty block is drawn once the first-run read settles, never before (effortless install wave 10, fix round 2).
+    expect(await screen.findByText('No sessions yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: /runs ·/i })).toHaveClass('fleet-runs-row');
   });
 });

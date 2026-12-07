@@ -1379,6 +1379,8 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/overlord/restore': "the authority guard's state: one of three closed words and a closed cause or reason word (AUTHORITY_STATE_WORDS, AUTHORITY_STATE_CAUSES, AUTHORITY_STATE_WHYS); no session-written text (Overlord W1 authority journal C)",
     '/api/overlord/act-head': "the act journal's newest head and nothing else: a version, the head (a day, a sequence, the journal id, a hex digest, and a base64 signature or a closed unsigned word) or absent, the server key's PEM public half or null, and the asked sequence with its hex digest or a closed word. No session-written text and no other field rides that answer. The console checks the signature against the head and the key byte for byte, so a mask that rewrote any run of them would break that check (Overlord W2, act journal A)",
     '/api/linking': "the caller's project name, the operator's team key and override, and the measured visibility: closed words, a repository slug, a time; no session text (D-8147)",
+    // The first-run steps' read (effortless install wave 10): `FirstRunWire`, decided by `firstRunOf`, carries closed words only.
+    '/api/setup': "the first-run steps: two booleans, three closed step words (FIRST_RUN_STEPS) and one constant command (FIRST_RUN_CLAUDE_COMMAND); no session text and no file text (effortless install wave 10)",
   };
 
   it('every GET route and websocket is masked by the hook, masked inline, or exempt with a reason', () => {

@@ -79,13 +79,11 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
   /** Makes this box's doctor FAIL on a check no install step touches — the
    *  per-platform lever `a box doctor fails on exits 1` uses. */
   const failDoctor = (home: string): void => {
-    if (process.platform === 'darwin') {
-      mkdirSync(join(home, '.ccrc'), { recursive: true });
-      writeFileSync(join(home, '.ccrc', 'exposure.env'),
-        'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n', { mode: 0o644 });
-    } else {
-      writeFileSync(join(home, 'fixture-linger-refuse'), 'yes\n');
-    }
+    // A world-readable exposure file, on both platforms: a refused linger was the Linux lever until wave 10 made
+    // linger a WARN, which no longer fails doctor.
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'exposure.env'),
+      'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n', { mode: 0o644 });
   };
   const healDoctor = (home: string): void => {
     rmSync(join(home, '.ccrc', 'exposure.env'), { force: true });
