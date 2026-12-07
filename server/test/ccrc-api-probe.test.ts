@@ -119,6 +119,20 @@ describe('ccrc-api probe: one page per call', () => {
     expect(seen.every((s) => s.url.searchParams.get('door') === '1')).toBe(true);
   });
 
+  it('the default bound is 75 s from a shell and 20 s through the door process, whose call times out at 35 s', async () => {
+    const once = () => { let calls = 0; const page = pages(['the round']); return (u: URL) => { calls += 1; return calls === 1 ? notYet : page(u); }; };
+    answer = once();
+    const shell = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1' });
+    expect(shell.stderr).toContain('waiting up to 75 s for it');
+    answer = once();
+    const door = await runFast(['probe', '--door'], { CCRC_PROBE_POLL_S: '0.1' });
+    expect(door.stderr).toContain('waiting up to 20 s for it');
+    // An unreadable setting falls back to the default, never to no wait at all.
+    answer = once();
+    const bad = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: 'soon' });
+    expect(bad.stderr).toContain('waiting up to 75 s for it');
+  });
+
   it('probe-none-open while waiting ends the wait with the none-open line', async () => {
     let calls = 0;
     answer = () => { calls += 1; return calls === 1 ? notYet : { code: 409, body: { ok: false, error: 'probe-none-open' } }; };
