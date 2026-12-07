@@ -10609,5 +10609,137 @@
     },
     "class": "escalate",
     "why": "rebrand phase 3: a longer name than the client's second name is not the client"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb, first name, bare"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb, second name, bare"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc setup --github"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb with a flag after it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord --verbose setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the terminal finish verb with a flag before it, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script run by a shell"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "./ccd/ccrc-setup --github"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script run directly with a flag"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb, first name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc sizing --json apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing --json apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply, second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ccd/ccrc-sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing script run by a shell with apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "./ccd/ccrc-sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing script run directly with apply"
   }
 ]
