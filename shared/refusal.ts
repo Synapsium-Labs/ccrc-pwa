@@ -238,9 +238,11 @@ export type NoteRefusal = (typeof NOTE_REFUSALS)[keyof typeof NOTE_REFUSALS];
  *  (none named, or gone) it is refused and the item stays open. */
 export const HIERARCHY_ITEM_REFUSALS = { noLinearOwner: 'no-linear-owner' } as const;
 export type HierarchyItemRefusal = (typeof HIERARCHY_ITEM_REFUSALS)[keyof typeof HIERARCHY_ITEM_REFUSALS];
-/** The probe door's own words (Overlord W1a, the probes piece; spec Table 11.6, m5): no round of the caller's is open, and a
- *  round already answered. Box-facing, so the console has no sentence for them. */
-export const PROBE_REFUSALS = { noneOpen: 'probe-none-open', closed: 'probe-closed' } as const;
+/** The probe door's own words (Overlord W1a, the probes piece; spec Table 11.6, m5): no round of the caller's is open, a
+ *  round already answered, and (wave 350, the start probe race) a start round that is about to open: the caller's generation
+ *  is `carded` or `probing` and the round for its step has not opened yet, so a client may wait for it. Box-facing, so the
+ *  console has no sentence for them. */
+export const PROBE_REFUSALS = { noneOpen: 'probe-none-open', closed: 'probe-closed', notYet: 'probe-not-yet-open' } as const;
 export type ProbeRefusal = (typeof PROBE_REFUSALS)[keyof typeof PROBE_REFUSALS];
 /** The timer doors' own words (Overlord W1a, the timers piece; spec §11.6, the `timer-*` words), each with its one status,
  *  declared once here and spread into `REFUSAL_STATUS` (`LEASE_DOOR_REFUSALS`' idiom). CHOSEN, not measured: 409 for the
@@ -851,9 +853,9 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // its cap and for a handover thread naming no live row (the caller's text to fix).
   [NOTE_REFUSALS.keyUnknown]: 403, [NOTE_REFUSALS.cap]: 409, [NOTE_REFUSALS.tooLong]: 400,
   [NOTE_REFUSALS.referenceUnknown]: 400, [NOTE_REFUSALS.notAsked]: 409,
-  // The probe door (Overlord W1a): CHOSEN, not measured. 409 for both, as `note-not-asked`: no round open and a round already
-  // answered are each a state of the world, not a fault in the body.
-  [PROBE_REFUSALS.noneOpen]: 409, [PROBE_REFUSALS.closed]: 409,
+  // The probe door (Overlord W1a): CHOSEN, not measured. 409 for all three, as `note-not-asked`: no round open, a round already
+  // answered and a start round not open yet are each a state of the world, not a fault in the body.
+  [PROBE_REFUSALS.noneOpen]: 409, [PROBE_REFUSALS.closed]: 409, [PROBE_REFUSALS.notYet]: 409,
   // The hierarchy item acts' word (D-8736, review 2394 A-7): CHOSEN, not measured. 409: the item is there and the act is a valid one; the
   // project has no live Linear owner to hand it to, a state of the world the operator cures by naming one.
   [HIERARCHY_ITEM_REFUSALS.noLinearOwner]: 409,
