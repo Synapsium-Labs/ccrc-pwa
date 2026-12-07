@@ -254,8 +254,10 @@ describe('the reads', () => {
     expect(text).not.toContain('old-key-text');
   });
 
-  // Review 5105's F2: a batch refused for its epoch is not recorded, so the same stale send, repeated, changes nothing about
-  // the page, and the same id with the same changes then sent at the page's epoch is a fresh batch that lands.
+  // Review 5105's F2: a batch refused for its epoch is not recorded, so the same stale send, repeated, leaves the page row as
+  // it was (the store still runs its update on the row, writing back the same revision, the recounted totals and the kept
+  // list serialised again: design §6.3 step 1, amended 2026-12-07), and the same id with the same changes then sent at the
+  // page's epoch is a fresh batch that lands.
   it('one stale batch sent three times leaves the kept list as it was; the same send at the current epoch lands', () => {
     const { db } = fresh();
     const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };

@@ -350,9 +350,13 @@ export function verdictOfBatch(
   const nothingLands = { removals: [], sets: [], anchor: null, defaultRef: null } as const;
 
   // 1. Epoch: a batch of another epoch is refused whole (a page with no row has epoch 0), and is not recorded: the row's
-  //    kept answers are left as they are, so the same stale send, repeated, changes nothing about the page and is refused the
-  //    same way again, and its id never makes the same body sent at the row's epoch read as a retry (review 5105's F2;
-  //    design §6.3, amended 2026-12-06; D-9457).
+  //    kept answers are left as they are, so the same stale send, repeated, is refused the same way again, and its id never
+  //    makes the same body sent at the row's epoch read as a retry (review 5105's F2; design §6.3, amended 2026-12-06;
+  //    D-9457). Nothing about the page changes in this verdict: no value, no revision, no epoch, no anchor or default ref, no
+  //    kept answer. On a row that exists the store still runs its one update with it (`pageMemoryStore.ts#applyBatch`): it
+  //    writes back the same revision, the totals counted again from the values, and the kept answers serialised again, so a
+  //    first build's kept shape is written back in this build's shape, its keys dropped (design §6.3 step 1, amended
+  //    2026-12-07).
   if (batch.epoch !== (page?.epoch ?? 0)) {
     return { kind: 'apply', answer: refuseAll('cleared-elsewhere'), ...nothingLands, landed: false, recentBatches: page?.recentBatches ?? [] };
   }
