@@ -22,6 +22,9 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
   files passed all 338 checks. The card cases measured the 44 px touch floor at 390, no sideways scroll at 390 or 1280,
   both skins in Light and Phosphor, and anchored and unanchored Docs drawer arrivals. Before and after images were captured
   for all eight combinations.
+- Six browser regression files were still unverified at push. Both attempts to start the next production browser run
+  stopped before any cases ran, with an out-of-memory kill reported by the shared test runner each time. The draft push
+  was approved without that local proof. A skipped CI test step does not count as a pass.
 - The case-only module clash guard caught `GoalRows.tsx` and `goalRows.ts`. Renaming the pure module to `goalRowsWords.ts`
   removed the clash without changing the policy. The guard and four focused files then passed all 240 checks; the PWA
   typecheck, PWA scope guards and delegation and hibernation censuses also passed.
