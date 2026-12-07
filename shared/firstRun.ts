@@ -19,7 +19,7 @@ export interface FirstRunWire {
   claude: FirstRunStep;
   /** Decided by the count of projects the console lists: one or more is `done`. */
   project: FirstRunStep;
-  /** Decided by `everRan`; `unmeasured` when neither the fleet nor the start rows could be read and none showed a start. */
+  /** Decided by `everRan`; `unmeasured` when either the fleet or the start rows could not be read and no measured count shows a session ran. */
   session: FirstRunStep;
   /** The command that finishes step 1. */
   claudeCommand: typeof FIRST_RUN_CLAUDE_COMMAND;

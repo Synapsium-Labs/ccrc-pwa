@@ -5,7 +5,7 @@ import path from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
-import { readFirstRunFacts, type FirstRunPorts } from '../src/setup/firstRunRead.js';
+import { projectCountOf, readFirstRunFacts, type FirstRunPorts } from '../src/setup/firstRunRead.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { EXEMPT, exemptKey } from '../src/auth/gate.js';
 import { testDeps } from './helpers.js';
@@ -56,6 +56,27 @@ describe('readFirstRunFacts', () => {
   it('the other ports pass through', async () => {
     const facts = await readFirstRunFacts(ports(ok('{}'), { projectCount: async () => 3, fleetSessions: () => 'unmeasured', anyStart: () => true, signInArmed: true }));
     expect(facts).toMatchObject({ projects: 3, fleetSessions: 'unmeasured', anyStart: true, signInArmed: true });
+  });
+});
+
+describe('projectCountOf', () => {
+  const walked = (over: Partial<Parameters<typeof projectCountOf>[0]>): Parameters<typeof projectCountOf>[0] =>
+    ({ projects: [], registry: 'listed', walk: 'measured', unreadable: [], ...over });
+
+  it('a listed registry and a measured walk that found nothing is a measured 0 (control)', () => {
+    expect(projectCountOf(walked({}))).toBe(0);
+  });
+  it('an unlistable registry with an empty measured walk is unmeasured, not 0', () => {
+    expect(projectCountOf(walked({ registry: 'unlistable' }))).toBe('unmeasured');
+  });
+  it('an unreadable entry under the root with nothing listed is unmeasured, not 0', () => {
+    expect(projectCountOf(walked({ unreadable: ['project-a'] }))).toBe('unmeasured');
+  });
+  it('an unmeasured walk with nothing listed is unmeasured', () => {
+    expect(projectCountOf(walked({ walk: 'unmeasured' }))).toBe('unmeasured');
+  });
+  it('a project that was listed stands, whatever else was unread', () => {
+    expect(projectCountOf(walked({ projects: [{}], registry: 'unlistable', walk: 'unmeasured', unreadable: ['project-b'] }))).toBe(1);
   });
 });
 

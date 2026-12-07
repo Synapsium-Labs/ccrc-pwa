@@ -36,9 +36,16 @@ export async function readFirstRunFacts(ports: FirstRunPorts): Promise<FirstRunF
   return { setup, projects, fleetSessions: ports.fleetSessions(), anyStart: ports.anyStart(), signInArmed: ports.signInArmed };
 }
 
-/** The project count from one walk: a walk that could not be measured and listed nothing says nothing, it is not zero. */
-export function projectCountOf(walked: { projects: readonly unknown[]; walk: 'measured' | 'unmeasured' }): number | 'unmeasured' {
-  return walked.walk === 'unmeasured' && walked.projects.length === 0 ? 'unmeasured' : walked.projects.length;
+/**
+ * The project count from one listing: when no project was listed, a walk that could not be measured, a registry that could
+ * not be listed, or an entry under the projects root that could not be read says nothing, so the count is not zero. A
+ * listed project stands whatever else went unread.
+ */
+export function projectCountOf(walked: {
+  projects: readonly unknown[]; walk: 'measured' | 'unmeasured'; registry: 'listed' | 'unlistable'; unreadable: readonly string[];
+}): number | 'unmeasured' {
+  if (walked.projects.length > 0) return walked.projects.length;
+  return walked.walk === 'unmeasured' || walked.registry === 'unlistable' || walked.unreadable.length > 0 ? 'unmeasured' : 0;
 }
 
 /** The fleet listing's session count; no current listing is unmeasured. */

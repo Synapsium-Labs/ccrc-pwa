@@ -18,8 +18,10 @@ export type FirstRunRead =
   | { kind: 'failed' }
   | { kind: 'ready'; wire: FirstRunWire };
 
-/** Reads `api.setup()` on mount and again whenever the known-project count changes (step 2 turns done after an add). */
-export function useFirstRun(): FirstRunRead {
+/** Reads `api.setup()` on mount and again whenever the known-project count changes (step 2 turns done after an add) or,
+ *  when the caller passes it, the fleet's session count changes (step 3 turns done once a session has run, and the panel
+ *  must not come back from an old answer). `/setup` passes none. */
+export function useFirstRun(sessionCount?: number): FirstRunRead {
   const { projects } = useFleetChrome();
   const count = projects.knownProjects.length;
   const [read, setRead] = useState<FirstRunRead>({ kind: 'loading' });
@@ -30,7 +32,7 @@ export function useFirstRun(): FirstRunRead {
       () => { if (live) setRead({ kind: 'failed' }); },
     );
     return () => { live = false; };
-  }, [count]);
+  }, [count, sessionCount]);
   return read;
 }
 

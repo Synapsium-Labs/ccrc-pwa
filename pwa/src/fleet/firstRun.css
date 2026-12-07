@@ -1,6 +1,7 @@
 /* The console's first-run panel and the `/setup` page (effortless install wave 10). Tokens only, no colour of its own:
-   every rule that sets an ink sets its ground beside it, so the contrast gate measures each pair: the page's --bg-page
-   for the `/setup` heading, and a step card's --bg-surface for the step's title and state. A new sheet, not fleet.css,
+   the contrast gate measures each ink against a ground: the page's --bg-page for the `/setup` heading, and a step
+   card's --bg-surface for the step's title and state. The base `.first-run-state` rule sets both ink and ground; its
+   data-state variants set `color` only and the gate recovers their ground from that base rule. A new sheet, not fleet.css,
    which is capped (growth-caps). */
 
 /* The `/setup` page: one wrapper in every state, headed by its own h1 (like `.digest-title`). */
@@ -48,7 +49,8 @@
   background: var(--bg-surface);
   margin: 0;
 }
-/* The state is words first; the data-state marks only add a weight and a glyph, never colour alone. */
+/* The state is words first; the data-state marks only add a weight and a glyph, never colour alone. This base rule sets
+   both ink and ground; the `done` and `unmeasured` variants below set `color` only, and take their ground from here. */
 .first-run-state {
   font: var(--weight-medium) var(--fs-xs) / var(--lh-tight) var(--family-ui);
   color: var(--ink-secondary);

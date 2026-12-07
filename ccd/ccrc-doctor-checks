@@ -593,7 +593,9 @@ _check_flock() {
 # in to GitHub yet is a box still being set up, and its remedy is one command,
 # `overlord setup --github`. A FAIL here would make doctor red on exactly the
 # box the first-run screen is guiding. The PASS and the "no Token scopes line"
-# WARN are unchanged.
+# WARN are unchanged. One branch leads with another command: a token already
+# signed in but lacking 'repo' gets `gh auth refresh`, because the setup step's
+# GitHub arm finds the sign-in and adds no scope.
 _check_gh_auth() {
   if ! command -v gh >/dev/null 2>&1; then
     _dr_warn gh_auth "gh is not on PATH, so this box's GitHub credentials cannot be checked" \
@@ -632,7 +634,7 @@ _check_gh_auth() {
           _dr_pass gh_auth "authenticated, and the token carries the 'repo' scope" ;;
         *)
           _dr_warn gh_auth "authenticated, but the token has no 'repo' scope — this box could not open or merge a PR" \
-            "run: overlord setup --github (or: gh auth refresh -h github.com -s repo)"
+            "run: gh auth refresh -h github.com -s repo (overlord setup --github signs in, but adds no scope to a token already signed in)"
           return 2 ;;
       esac
       ;;

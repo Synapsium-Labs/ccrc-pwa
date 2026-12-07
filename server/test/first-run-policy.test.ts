@@ -60,10 +60,13 @@ describe('firstRunOf', () => {
   });
 });
 
-const importLines = (text: string): string[] => text.split('\n').filter((l) => /^\s*(import|export)\b.*\bfrom\b|^\s*import\s*['"(]/.test(l));
+// Whole import and re-export statements, from the keyword to the module string, so a clause split over lines is seen.
+const IMPORT_STATEMENT = /^[ \t]*(?:(?:import|export)\b[^'"]*?\bfrom\s*|import\s*)(['"])([^'"]+)\1/gm;
+const importSpecifiers = (text: string): string[] => [...text.matchAll(IMPORT_STATEMENT)].map((m) => m[2]!);
+const CLOCK_OR_PROCESS = /\bnew\s+Date\b|\bDate\.now\b|\bperformance\.now\b|\bprocess\./;
 const impure = (text: string): string[] => {
-  const bad = importLines(text).filter((l) => !/from\s+'(\.\.\/){3}shared\/[^']+'/.test(l));
-  if (/Date\.now|process\./.test(text)) bad.push('Date.now/process.');
+  const bad = importSpecifiers(text).filter((s) => !/^(\.\.\/){3}shared\/[^']+$/.test(s));
+  if (CLOCK_OR_PROCESS.test(text)) bad.push('clock/process');
   return bad;
 };
 
@@ -83,5 +86,15 @@ describe('the purity scan', () => {
   it('control: a planted node:fs import is seen', () => {
     expect(impure("import { readFileSync } from 'node:fs';\nexport const x = 1;")).toHaveLength(1);
     expect(impure('export const t = Date.now();')).toHaveLength(1);
+  });
+  it('control: a planted multi-line node:fs import is seen', () => {
+    expect(impure("import {\n  readFileSync,\n} from 'node:fs';\nexport const x = 1;")).toEqual(['node:fs']);
+  });
+  it('control: a planted new Date() and performance.now() are seen', () => {
+    expect(impure('export const t = new Date();')).toHaveLength(1);
+    expect(impure('export const t = performance.now();')).toHaveLength(1);
+  });
+  it('control: a shared import split over lines is accepted', () => {
+    expect(impure("import type {\n  A,\n} from '../../../shared/firstRun.js';\nexport const x = 1;")).toEqual([]);
   });
 });

@@ -410,8 +410,8 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
 
     fleet: () => getJson<{ sessions: FleetSession[]; stale?: boolean; downSince?: number | null }>('/api/fleet'),
     fleetHealth: () => getJson<FleetHealth>('/api/fleet/health'),
-    /** The first-run steps (effortless install wave 10, spec §2.7), read by the first-run panel alone; `absent` is an older
-     *  server, which has no such read. */
+    /** The first-run steps (effortless install wave 10, spec §2.7), read by the first-run panel alone; `absent` (404) is an older
+     *  server, which has no such read, or a current server in remote fleet mode, which registers none. */
     setup: (opts?: ReadOpts) => getJsonOrAbsent<FirstRunWire>('/api/setup', opts),
     /** The Overlord's reads (Overlord W1 home, Task 2), each read only by `stores/overlord.ts`: the designation row, the ladder,
      *  and `GET /health`'s capability words (an older server's body has no `caps`). */

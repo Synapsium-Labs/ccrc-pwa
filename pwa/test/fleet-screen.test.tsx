@@ -3618,6 +3618,28 @@ describe('the empty fleet and the first-run panel (effortless install wave 10)',
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByText('Overlord is installed.')).toBeNull();
   });
+  it('does not bring the panel back when the session that ran leaves the list', async () => {
+    let ever = false;
+    let reads = 0;
+    stubSetup(() => { reads += 1; return json(setupWire(ever)); });
+    const store = createFleetStore({ makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket });
+    renderFleet(<FleetScreen store={store} />);
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+    expect(await screen.findByText('Overlord is installed.')).toBeInTheDocument();
+    // A session appears (the person started one from the panel).
+    act(() => { store.setState({ conn: 'open', sessions: [session({ id: 'first-one', project: 'project-a', workdir: '/work/project-a' })], roster: TEST_ROSTER }); });
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    // The session leaves the list while the server now says a session has run.
+    ever = true;
+    const readsBefore = reads;
+    act(() => { store.setState({ conn: 'open', sessions: [], roster: TEST_ROSTER }); });
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Overlord is installed.')).toBeNull();
+    expect(screen.getByText('No sessions yet')).toBeInTheDocument();
+  });
   it.each([404, 500])('keeps "No sessions yet" when /api/setup answers %i', async (status) => {
     stubSetup(() => json({ error: 'x' }, status));
     mountEmpty();

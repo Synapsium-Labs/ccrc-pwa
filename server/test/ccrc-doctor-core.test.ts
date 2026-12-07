@@ -726,6 +726,15 @@ describe('ccrc doctor: gh_auth', () => {
   // Effortless install wave 10 (spec §2.5): a missing GitHub sign-in is a WARN with its remedy, never a FAIL, so a
   // clean box that has not signed in yet still passes doctor.
   const GH_REMEDY = /^ {2}remedy: .*overlord setup --github/m;
+  // The no-'repo'-scope branch is reached only on a token already signed in, where the setup step's GitHub arm adds no
+  // scope, so its remedy must LEAD with the refresh command: pin the order, not only the presence.
+  const expectRefreshFirst = (stdout: string): void => {
+    const lines = stdout.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('WARN gh_auth: '));
+    const line = at >= 0 ? (lines[at + 1] ?? '') : '';   // gh_auth's own remedy, the line under its WARN
+    expect(line).toMatch(/^ {2}remedy: run: gh auth refresh -h github\.com -s repo/);
+    expect(line.indexOf('gh auth refresh')).toBeLessThan(line.indexOf('overlord setup --github'));
+  };
 
   it('WARNS, with its remedy, when gh is logged out', () => {
     const home = healthy('ccrc-doctor-ghauth-out-');
@@ -752,6 +761,7 @@ describe('ccrc doctor: gh_auth', () => {
     expect(r.stdout).toMatch(/^WARN gh_auth: .*repo/m);
     expect(r.stdout).toMatch(GH_REMEDY);
     expect(r.code).toBe(0);
+    expectRefreshFirst(r.stdout);
   });
 
   it('WARNS, with its remedy, when gh auth status does not answer in time (not measured)', () => {
@@ -766,7 +776,9 @@ describe('ccrc doctor: gh_auth', () => {
   it("does not mistake 'repo:status' for the repo scope", () => {
     const home = healthy('ccrc-doctor-ghauth-substring-');
     ghStub(home, [...GH_OK.slice(0, -1), "  - Token scopes: 'repo:status', 'read:org'"], 0);
-    expect(runDoctor(home).stdout).toMatch(/^WARN gh_auth: /m);
+    const out = runDoctor(home).stdout;
+    expect(out).toMatch(/^WARN gh_auth: /m);
+    expectRefreshFirst(out);
   });
 
   // The whole-box property: no GitHub sign-in, and nothing else wrong, exits 0 with that one WARN. Linux only: a
@@ -824,6 +836,7 @@ describe('ccrc doctor: gh_auth', () => {
     const r = runDoctor(home);
     expect(r.stdout).toMatch(/^WARN gh_auth: .*repo/m);
     expect(r.code).toBe(0);
+    expectRefreshFirst(r.stdout);
   });
 
   it('WARNS, not passes, when gh reports no scopes line at all — unknown is not fine', () => {
@@ -1003,7 +1016,7 @@ describe('ccrc doctor: git_email', () => {
 // gets its own case immediately after.
 describeLinux('ccrc doctor: linger', () => {
   // Spec §2.4: a box set up without sudo keeps linger as a WARN with its command, so linger off or unknown never
-  // fails doctor; only a box with no loginctl at all is a FAIL.
+  // fails doctor; a box with no loginctl at all is a FAIL, and so is a Linger value that cannot be read.
   it('WARNS, with its command, when linger is off for this user', () => {
     const home = healthy('ccrc-doctor-linger-off-');
     writeFileSync(join(home, 'fixture-linger'), 'no\n');
@@ -1029,6 +1042,14 @@ describeLinux('ccrc doctor: linger', () => {
     const home = healthy('ccrc-doctor-linger-nologinctl-');
     unstub(home, 'loginctl');
     expect(runDoctor(home).stdout).toMatch(/^FAIL linger: loginctl is not on PATH/m);
+  });
+
+  it('still goes red when logind answers but the Linger value cannot be read', () => {
+    const home = healthy('ccrc-doctor-linger-unreadable-');
+    writeFileSync(join(home, 'fixture-linger'), 'maybe\n');
+    const r = runDoctor(home);
+    expect(r.stdout).toMatch(/^FAIL linger: could not read Linger from loginctl/m);
+    expect(r.code).not.toBe(0);
   });
 
   it('passes when linger is enabled', () => {
