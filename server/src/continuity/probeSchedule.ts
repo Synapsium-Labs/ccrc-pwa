@@ -177,6 +177,20 @@ export function probeSchedule(i: ProbeScheduleInput): ProbeSchedule {
   return none;
 }
 
+/** The empty start round (wave 350, shape 2; the coordinator's ruling on ask 1019, run 5264, a departure from slug
+ *  an-empty-round-is-not-opened, which assumed every coordinator has an open run to be asked about): what a round whose
+ *  composition asked nothing does. A start round over a carded snapshot that was read and measured empty has nothing on the
+ *  card to recall, so the matching card read that moved the generation to `probing` stands as the proof: `pass`, fed as a
+ *  passed round. One that failed reads made empty (`unmeasured`) is never folded into empty: `wait-unmeasured`, nothing is
+ *  fed and the generation waits, as a round graded `unmeasured` does (review 1999 F4b, slug unmeasured-round-waits). A
+ *  snapshot the lane could not read at all never reaches this: it composes nothing and waits for the next pass. Any other
+ *  kind is `not-asked`: an empty compaction or spot round is not asked, as before. */
+export type EmptyRoundAnswer = { readonly kind: 'pass' } | { readonly kind: 'wait-unmeasured' } | { readonly kind: 'not-asked' };
+export function emptyRoundFeed(kind: ProbeRoundKind, unmeasured: boolean): EmptyRoundAnswer {
+  if (kind !== 'start') return { kind: 'not-asked' };
+  return unmeasured ? { kind: 'wait-unmeasured' } : { kind: 'pass' };
+}
+
 /** How long a start round stands unanswered before its notice is sent: one lane period. A session that follows its first
  *  prompt asks for its round at the door, which answers `probe-not-yet-open` until the round opens, and its client asks again
  *  every few seconds; one that did not, or gave up, is mailed. Not on the pass that opens it, so a session already waiting is

@@ -1104,13 +1104,47 @@ describe('the probes (the probes piece, PR B, Tasks 5 and 6)', () => {
     f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
     f.start('startup', U1);
     f.pass();
-    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } }));
+    // Failed reads made it empty, so it is remembered (one over a measured snapshot is fed passed instead, wave 350, below).
+    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'unmeasured', what: 'the runs' }, itemsRaised: { kind: 'read', value: [] } }));
     expect(f.pass()).toMatchObject({ cardRead: 1, roundsOpened: 0, unread: null });
     expect(f.pass()).toMatchObject({ roundsOpened: 0, unread: null });
     expect(f.pass()).toMatchObject({ roundsOpened: 0, unread: null });
     expect(rounds(f.s)).toEqual([]);
     // Remembered by its snapshot: drawn and logged once, not every pass (review 2063 F4).
     expect(f.logs.filter((l) => l.includes('had no question to ask'))).toHaveLength(1);
+  });
+
+  // The empty start round (wave 350, shape 2; the coordinator's ruling on run 5264): a start round that composes no question
+  // over a snapshot whose every read was measured has nothing on the card to recall, so the matching card read stands as the
+  // proof and the round is fed passed on the pass that composes it. Before, `probing` had no exit but its deadline, and every
+  // such renewal degraded and raised an operator item.
+  it('a start round with nothing to ask over a measured snapshot is fed passed: the generation is active on the card read\'s pass', () => {
+    const f = fixture();
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
+    f.start('startup', U1);
+    f.pass();
+    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } }));
+    expect(f.pass()).toMatchObject({ cardRead: 1, roundsOpened: 0, probesFed: 1, emptyStarts: { passed: 1, waiting: 0 } });
+    expect(gen(f)).toMatchObject({ state: 'active', probeRounds: 0, proven: true });
+    expect(rounds(f.s)).toEqual([]);
+    expect(f.logs.filter((l) => l.includes('had nothing to ask'))).toEqual([
+      `ccrc-server: generations: generation ${gen(f).id}'s start round had nothing to ask over a measured snapshot, so its card read stands as the proof (wave 350)`,
+    ]);
+  });
+
+  it('a start round with nothing to ask because its snapshot\'s reads failed is not fed: it waits as an unmeasured round does (review 1999 F4b)', () => {
+    const f = fixture();
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
+    f.start('startup', U1);
+    f.pass();
+    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'unmeasured', what: 'the runs' }, itemsRaised: { kind: 'read', value: [] } }));
+    expect(f.pass()).toMatchObject({ cardRead: 1, roundsOpened: 0, probesFed: 0, emptyStarts: { passed: 0, waiting: 1 } });
+    // Remembered by its snapshot: said once, not every pass.
+    expect(f.pass()).toMatchObject({ roundsOpened: 0, probesFed: 0, emptyStarts: { passed: 0, waiting: 0 } });
+    expect(gen(f)).toMatchObject({ state: 'probing', probeRounds: 0, proven: false });
+    const said = f.logs.filter((l) => l.includes('had nothing to ask'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(new RegExp(`^ccrc-server: generations: generation ${gen(f).id}'s start round had nothing to ask because its snapshot's reads failed \\(.*not read: the runs.*\\), so it waits as an unmeasured round does \\(wave 350\\)$`));
   });
 
   it('an empty try is remembered per generation and key: a spot step with nothing to ask is drawn once, and the next step is tried again (review 2063 F4)', () => {
@@ -1385,7 +1419,8 @@ describe('the probes (the probes piece, PR B, Tasks 5 and 6)', () => {
     f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
     f.start('startup', U1);
     f.pass();
-    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } }));
+    // A start try is remembered only when failed reads made it empty: one over a measured snapshot is fed passed (wave 350).
+    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'unmeasured', what: 'the runs' }, itemsRaised: { kind: 'read', value: [] } }));
     const tries: EmptyTries = new Map();
     const deps = { coord: f.s, clock: f.t.ports.clock, entropy: f.t.ports.entropy, proc: 'p9', log: () => {}, retried: new Set<number>(), emptyTries: tries, gate: () => null };
     generationsPass(deps, { registry: f.registry, readings: new Map(), listedAt: f.t.ports.clock.wall() + 1 });

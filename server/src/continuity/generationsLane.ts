@@ -39,7 +39,8 @@
 // (`openRound`, one open round per generation, compared and set there). A spot round is RECORDED ONLY: no mail announces it
 // in this piece (the coordinator's ruling, slug spot-mail-waits-on-the-renewal-act), so the lane still sends nothing. The
 // graded compaction rounds give `renewalDue` its `probe-failed` input (`probeFailedUnfixedOf`). A composition with no question
-// opens nothing, and is remembered by its key (`emptyTryKey`, in `emptyTries`, one per round kind) so it is neither drawn
+// opens nothing; a start round's over a measured snapshot is fed passed, the card read standing as the proof (`emptyRoundFeed`,
+// wave 350: before, `probing` had no exit but its deadline), and every other is remembered by its key (`emptyTryKey`, in `emptyTries`, one per round kind) so it is neither drawn
 // nor logged again until the key changes (review 2063 F4); a compaction round remembered so does not hold the spot branch
 // (`compactionStalled`, review 2068 F4). The compactions that open a round are those that BEGAN in its window
 // (`compactionsBegunSince`, review 2068 F7), and a usage reading counts after a compaction only when it is newer than the
@@ -92,7 +93,7 @@ import { generationStep, type GenEvent } from './generationMachine.js';
 import { snapshotFactsOf } from './card.js';
 import { probeRound } from './probes.js';
 import {
-  compactionWindowStart, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, startNoticeOf, type CtxReading, type ProbeScheduleInput,
+  compactionWindowStart, emptyRoundFeed, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, startNoticeOf, type CtxReading, type ProbeScheduleInput,
 } from './probeSchedule.js';
 import type { StartRow } from '../../../shared/continuity.js';
 import {
@@ -261,6 +262,9 @@ export interface GenerationsResult {
   /** Graded probe rounds fed to the machine as a written step, and rounds opened (the probes piece). */
   readonly probesFed: number;
   readonly roundsOpened: number;
+  /** Start rounds that composed no question (wave 350, `emptyRoundFeed`): fed passed over a measured snapshot, and left waiting
+   *  because failed reads made them empty. Two counts, never one, so neither side is folded into the other. */
+  readonly emptyStarts: { readonly passed: number; readonly waiting: number };
   /** The acts this pass planned (live only; the caller takes them), the steps it recorded in shadow (log lines, each naming
    *  the would-be acts), and the due generations whose renewal waited, by why. */
   readonly planned: readonly PlannedAct[];
@@ -292,6 +296,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   const gaps: (ObservedGap & { identity: string })[] = [];
   let read = 0; let minted = 0; let firstMinted = 0; let held = 0; let superseded = 0; let due = 0; let blind = 0; let cleared = 0;
   let cardRead = 0; let probesFed = 0; let roundsOpened = 0; let emptyRounds = 0;
+  const emptyStarts = { passed: 0, waiting: 0 };
   let stopped = false;
   const planned: PlannedAct[] = [];
   const retract: string[] = [];
@@ -345,7 +350,7 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   }
   const result = (): GenerationsResult => {
     logPass(deps.log, { skipped, held, superseded, stopped, failures, gaps, emptyRounds, waits });
-    return { live, read, minted, firstMinted, skipped, held, superseded, gaps, due, cardRead, probesFed, roundsOpened, planned,
+    return { live, read, minted, firstMinted, skipped, held, superseded, gaps, due, cardRead, probesFed, roundsOpened, emptyStarts: { ...emptyStarts }, planned,
       retract, recorded, waits, blind, cleared, unread: failures[0]?.what ?? null, stopped, attempt };
   };
 
@@ -572,7 +577,25 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         // A spot round opened while live is announced by system mail (subject `probe`); in shadow it is recorded only.
         if (spot && live) planned.push({ target: targetOf(g), act: { kind: 'spot-probe' } });
       }
-      else if (w.kind === 'empty') { emptyRounds += 1; deps.emptyTries.set(g.id, new Map(tried).set(s.open.kind, key)); }
+      else if (w.kind === 'empty') {
+        emptyRounds += 1;
+        // An empty start round over a measured snapshot is fed passed (`emptyRoundFeed`, wave 350), never remembered, so a step
+        // the store refuses is composed and fed again next pass; one that failed reads made empty waits, said once, and every
+        // other empty try is remembered as before.
+        const empty = emptyRoundFeed(s.open.kind, composed.unmeasured);
+        if (empty.kind === 'pass' && beforeDeadline(now, eff.deadlineAt)) {
+          emptyStarts.passed += 1;
+          events.push({ gen: g, event: { kind: 'probes', passed: true }, card: null });
+          deps.log(`ccrc-server: generations: generation ${g.id}'s start round had nothing to ask over a measured snapshot, so its card read stands as the proof (wave 350)`);
+        } else {
+          deps.emptyTries.set(g.id, new Map(tried).set(s.open.kind, key));
+          if (empty.kind === 'wait-unmeasured') {
+            emptyStarts.waiting += 1;
+            const unread = composed.skipped.filter((k) => k.unmeasured).map((k) => `${k.cls}: ${k.why}`).join('; ');
+            deps.log(`ccrc-server: generations: generation ${g.id}'s start round had nothing to ask because its snapshot's reads failed (${unread}), so it waits as an unmeasured round does (wave 350)`);
+          }
+        }
+      }
       else if (w.kind === 'write-failed') fail('probes', 'continuity_probes could not be written', `generation ${g.id}'s round waits for the next pass, and`);
     }
     probesFed += applyFedEvents(stepper, events, live, now, onStep, D.generationStep);
