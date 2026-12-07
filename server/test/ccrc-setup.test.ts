@@ -25,7 +25,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import * as pty from 'node-pty';
+import { runPtyIn, type PtyRun, type PtyStep as Step } from './ptyRun.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
 import { spawnSyncGroup } from './spawnGroup.js';
@@ -211,46 +211,10 @@ function envOf(home: string, extra: Extra = {}, tmuxPane?: string): Record<strin
 
 // ── running the verb ──────────────────────────────────────────────────────────────────────────────────────────────
 
-interface Step { expect: RegExp; send?: string; raw?: string; after?: () => Promise<void> }
-interface PtyRun { code: number; out: string; unmatched: string[]; ms: number }
-
-/** A command on a real terminal. Each step waits for its pattern in the output AFTER the previous step's match, then
- *  types `send` and Enter (or `raw`). A pty merges the two streams. `unmatched` lists the steps that never matched. */
-function runPty(home: string, file: string, args: string[], steps: Step[], extra: Extra = {}, tmuxPane?: string): Promise<PtyRun> {
-  const env = envOf(home, extra, tmuxPane);
-  const t0 = Date.now();
-  return new Promise((resolve) => {
-    const p = pty.spawn(file, args, { name: 'xterm-color', cols: 300, rows: 40, cwd: home, env });
-    let out = '';
-    let pos = 0;
-    let next = 0;
-    let busy = false;
-    let done = false;
-    const finish = (code: number): void => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve({ code, out, unmatched: steps.slice(next).map((s) => String(s.expect)), ms: Date.now() - t0 });
-    };
-    const timer = setTimeout(() => { p.kill(); finish(-1); }, scaled(60_000));
-    const pump = async (): Promise<void> => {
-      if (busy) return;
-      busy = true;
-      while (next < steps.length) {
-        const s = steps[next]!;
-        const m = s.expect.exec(out.slice(pos));
-        if (m === null) break;
-        pos += m.index + m[0].length;
-        next++;
-        if (s.after) await s.after();
-        if (s.raw !== undefined) p.write(s.raw); else if (s.send !== undefined) p.write(`${s.send}\r`);
-      }
-      busy = false;
-    };
-    p.onData((d) => { out += d; void pump(); });
-    p.onExit(({ exitCode }) => finish(exitCode));
-  });
-}
+/** A command on a real terminal in `home`, with `envOf`'s env: `ptyRun.ts`'s driver, which reads the output that arrives
+ *  after the exit before it resolves (guards-fix-1, call 3889). */
+const runPty = (home: string, file: string, args: string[], steps: Step[], extra: Extra = {}, tmuxPane?: string): Promise<PtyRun> =>
+  runPtyIn(file, args, steps, home, envOf(home, extra, tmuxPane));
 
 const setupPty = (home: string, args: string[], steps: Step[], extra: Extra = {}, tmuxPane?: string): Promise<PtyRun> =>
   runPty(home, BASH, [ccrcIn(treeRoot(home)), 'setup', ...args], steps, extra, tmuxPane);
