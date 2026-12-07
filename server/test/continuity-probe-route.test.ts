@@ -11,6 +11,7 @@ import { genExpectOf, type GenRow, type MintInput, type RoundInsert } from '../s
 import { PROBE_BLOCK_CAP_BYTES } from '../src/continuity/probeDoor.js';
 import { SECRET_MASK } from '../../shared/api.js';
 import { TOOL_RESULT_CUT_BYTES } from '../../shared/continuity-card.js';
+import { STATE_DEADLINE_S } from '../../shared/continuity.js';
 import { fakeTime, type FakeTime } from './fakeTime.js';
 import { ID_GATE_TOKEN, appFor, recorder, seedRow } from './idGateFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -158,7 +159,10 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
   });
 
-  it('answers probe-not-yet-open after a failed first round, while the second waits for a card read, and none open at rest', async () => {
+  // Wave 351 (A): after a failed first round the lane opens the second only once the card was read again after the first was
+  // answered (`startRoundOpens`, probeSchedule.ts, the lane's own rule), so until that read the door answers none open, and a
+  // session that asks without re-reading is not held in the client's wait. A failed read of that card read is unmeasured.
+  it('after a failed first round, answers probe-none-open until the card is read again, then probe-not-yet-open, and none open at rest', async () => {
     app = await open();
     const g = mint();
     const r = round(g);
@@ -166,7 +170,20 @@ describe('the probe door: who may read and answer', () => {
     const now1 = c().liveGenerations() as { rows: GenRow[] };
     const g1 = now1.rows[0]!;
     expect(c().stepGeneration(g1.id, genExpectOf(g1), { state: 'probing', tries: 0, cls: null, renudged: false, probeRounds: 1, hostEnded: false, proven: false }, true, now(), { hash: 'a'.repeat(64), snapshotId: 'snap-1' }).changed).toBe(true);
+    const none = await get(app);
+    expect([none.statusCode, none.json().error, none.json().detail]).toEqual([409, 'probe-none-open', 'no probe round of yours is open']);
+    // A read at the instant the round was answered is not after it.
+    readCard();
+    expect((await get(app)).json().error).toBe('probe-none-open');
+    time.advance(1_000);
+    readCard();
     expect((await get(app)).json().error).toBe('probe-not-yet-open');
+    const store = c();
+    const cardReadOfStart = store.cardReadOfStart.bind(store);
+    store.cardReadOfStart = () => ({ ok: false, detail: 'continuity_card_reads read failed: stubbed' });
+    const unread = await get(app);
+    expect([unread.statusCode, unread.json().error, unread.json().detail]).toEqual([502, 'unmeasured', 'could not check: continuity_card_reads could not be read']);
+    store.cardReadOfStart = cardReadOfStart;
     const g2 = (c().liveGenerations() as { rows: GenRow[] }).rows[0]!;
     expect(c().stepGeneration(g2.id, genExpectOf(g2), { state: 'active', tries: 0, cls: null, renudged: false, probeRounds: 0, hostEnded: false, proven: true }, true, now()).changed).toBe(true);
     expect((await get(app)).json().error).toBe('probe-none-open');
@@ -208,6 +225,22 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
     readCard();
     expect((await get(app)).json().error).toBe('probe-not-yet-open');
+  });
+
+  // Wave 351 (F1): the route hands the decider the carded deadline (`deadlineAt: g.deadlineAt`). A full read of the current card
+  // made at or after it is not fed (the deadline wins, m6), so the round is not about to open: measured red with the field
+  // replaced by null.
+  it('a carded generation whose current card was read past its carded deadline answers probe-none-open', async () => {
+    app = await open();
+    const g = mint();
+    expect(g.state).toBe('carded');
+    expect(g.deadlineAt).toBe(now() + STATE_DEADLINE_S.carded * 1_000);
+    time.advance(STATE_DEADLINE_S.carded * 1_000 + 1_000);
+    readCard();
+    const res = await get(app);
+    expect([res.statusCode, res.json().error, res.json().detail]).toEqual([409, 'probe-none-open', 'no probe round of yours is open']);
+    // Nothing walked the generation meanwhile: the answer is the deadline's, not a state the door does not wait in.
+    expect((c().liveGenerations() as { rows: GenRow[] }).rows[0]).toMatchObject({ id: g.id, state: 'carded' });
   });
 
   // A read that fails is unmeasured (502), never folded into either word (review 5311 F1): each arm is measured red against

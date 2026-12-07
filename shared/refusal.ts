@@ -239,9 +239,10 @@ export type NoteRefusal = (typeof NOTE_REFUSALS)[keyof typeof NOTE_REFUSALS];
 export const HIERARCHY_ITEM_REFUSALS = { noLinearOwner: 'no-linear-owner' } as const;
 export type HierarchyItemRefusal = (typeof HIERARCHY_ITEM_REFUSALS)[keyof typeof HIERARCHY_ITEM_REFUSALS];
 /** The probe door's own words (Overlord W1a, the probes piece; spec Table 11.6, m5): no round of the caller's is open, a
- *  round already answered, and (wave 350, the start probe race) a start round that is about to open: the caller's generation
- *  is `carded` or `probing` and the round for its step has not opened yet, so a client may wait for it. Box-facing, so the
- *  console has no sentence for them. */
+ *  round already answered, and (waves 350 and 351, the start probe race) a start round that is about to open: the caller's
+ *  generation is `probing` with no failed start round, or `probing` with a failed one and a full read of its card made after
+ *  that round was answered, or `carded` with a full read of its current card made before its deadline, and the round for its
+ *  step has not opened yet, so a client may wait for it. Box-facing, so the console has no sentence for them. */
 export const PROBE_REFUSALS = { noneOpen: 'probe-none-open', closed: 'probe-closed', notYet: 'probe-not-yet-open' } as const;
 export type ProbeRefusal = (typeof PROBE_REFUSALS)[keyof typeof PROBE_REFUSALS];
 /** The timer doors' own words (Overlord W1a, the timers piece; spec §11.6, the `timer-*` words), each with its one status,

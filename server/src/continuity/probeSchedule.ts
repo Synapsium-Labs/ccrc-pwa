@@ -135,25 +135,30 @@ export function probeFailedUnfixedOf(rounds: readonly RoundSummary[]): Reading<b
   return measured(last.verdict === 'failed' && done[done.length - 2]?.verdict === 'failed');
 }
 
+/** A `probing` generation's start round for this step opens on this pass: no start round stands past the failed ones it counts
+ *  (`probeRounds`), none of its rounds is open, and either no start round has failed yet or the card was read again after the
+ *  failed one was answered. One rule for the lane (`probeSchedule`'s `probing` branch) and the probe door (`noRoundAnswer`, which
+ *  answers `probe-not-yet-open` for `probing` only while it holds; wave 351, A), so the door says a round is about to open exactly
+ *  when the lane's next pass would open it. */
+export function startRoundOpens(probeRounds: number, rounds: readonly RoundSummary[], cardReadAt: Reading<number | null>): boolean {
+  const starts = rounds.filter((r) => r.kind === 'start');
+  if (starts[probeRounds] !== undefined || rounds.some((r) => r.answeredAt === null)) return false;
+  const prev = starts[probeRounds - 1];
+  return probeRounds === 0 || (prev?.answeredAt != null && reReadAfter(cardReadAt, prev.answeredAt));
+}
+
 /** One generation's probe step this pass. */
 export function probeSchedule(i: ProbeScheduleInput): ProbeSchedule {
   const probeFailedUnfixed = probeFailedUnfixedOf(i.rounds);
   const none: ProbeSchedule = { feed: null, open: null, probeFailedUnfixed };
-  const isOpen = i.rounds.some((r) => r.answeredAt === null);
 
   if (i.state === 'probing') {
-    const starts = i.rounds.filter((r) => r.kind === 'start');
-    const target = starts[i.probeRounds];
+    const target = i.rounds.filter((r) => r.kind === 'start')[i.probeRounds];
     if (target !== undefined) {
       if (target.verdict === 'passed' || target.verdict === 'failed') return { ...none, feed: { passed: target.verdict === 'passed' } };
       return none;
     }
-    if (isOpen) return none;
-    const prev = starts[i.probeRounds - 1];
-    if (i.probeRounds === 0 || (prev?.answeredAt != null && reReadAfter(i.cardReadAt, prev.answeredAt))) {
-      return { ...none, open: { kind: 'start', depthTokens: null, supersedes: null } };
-    }
-    return none;
+    return startRoundOpens(i.probeRounds, i.rounds, i.cardReadAt) ? { ...none, open: { kind: 'start', depthTokens: null, supersedes: null } } : none;
   }
 
   if (i.state !== 'active') return none;

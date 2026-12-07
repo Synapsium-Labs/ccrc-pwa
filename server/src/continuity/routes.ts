@@ -1283,9 +1283,11 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
    * `GET /api/sessions/:id/probe?byId&byUuid[&page][&door=1]`: the caller's open round (its newest with no answer), every question
    * masked and rendered as untrusted data, never with what it expects. One page per call (`probePages`, the card's pager):
    * `200 { ok, roundId, kind, page, pages, questions: [{ id, cls }], text }`. `probe-none-open` 409 when no round of the
-   * caller's is open, and `probe-not-yet-open` 409 when none is but its start round is about to (`noRoundAnswer`, wave 350: its
-   * generation is `probing`, or `carded` with its current card read, and the round for its step has not opened), so a client may wait for it; `unmeasured`
-   * 502 when the rounds, or the generation that decides between the two, could not be read. The text carries session-written text and is masked
+   * caller's is open, and `probe-not-yet-open` 409 when none is but its start round is about to (`noRoundAnswer`, waves 350 and
+   * 351: its generation is `probing` with no failed start round, or `probing` with a failed one and a full read of its card made
+   * after that round was answered, or `carded` with a full read of its current card made before its deadline, and the round for
+   * its step has not opened), so a client may wait for it; `unmeasured` 502 when the rounds, the generation or its card read,
+   * which decide between the two, could not be read. The text carries session-written text and is masked
    * here, field by field before it is rendered (`secret-mask.test.ts` lists the route under INLINE, as the card). `door=1` (the
    * door process's read) phrases the page's tail as the `probe_answer` door, not a shell command.
    */
@@ -1309,7 +1311,8 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     const first = open.rows[0];
     if (first === undefined) {
       // No round is open: is one about to open (the start probe race, wave 350)? `noRoundAnswer` decides from the caller's live
-      // generation and its start rounds; a read that fails is unmeasured, never folded into either answer.
+      // generation, its start rounds and, for `carded` and for `probing` after a failed round, its card read; a read that fails
+      // is unmeasured, never folded into either answer.
       const facts = noRoundFactsOf(coord, c.id);
       if (facts.kind === 'unread') return refuseRoute(reply, 'unmeasured', { detail: `could not check: ${facts.what} could not be read` });
       const none = noRoundAnswer(facts.value);
@@ -1389,10 +1392,12 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
 }
 
 /** The read door's facts for `noRoundAnswer` (wave 350): the caller's live generation, the newest of its that has not ended (as
- *  `openProbeRound` finds it; `sessionLiveGeneration`, the one lookup the prompt route and the Renew now door share), with its `state` column, its failed start rounds and how many start rounds it was asked; null
- *  when it has none. A `carded` one also carries its deadline and its card read (`cardReadOfStart`, the lane's own read;
- *  review 5311), read only in that state. A read that fails answers `unread` with what failed, so the door reports it rather
- *  than guessing. */
+ *  `openProbeRound` finds it; `sessionLiveGeneration`, the one lookup the prompt route and the Renew now door share), with its
+ *  `state` column; null when it has none. A `carded` one also carries its failed start rounds, how many start rounds it was
+ *  asked, its deadline and its card read (`cardReadOfStart`, the lane's own read; review 5311). A `probing` one carries its
+ *  failed start rounds, its rounds and, after a failed round, when its card was last read (`cardReadOfStart`'s `at`, as the
+ *  lane's `probeSchedule` reads it; wave 351, A). The card read is made only in those two cases. A read that fails answers
+ *  `unread` with what failed, so the door reports it rather than guessing. */
 function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' | 'cardReadOfStart'>, sessionId: string):
   { readonly kind: 'read'; readonly value: NoRoundFacts | null } | { readonly kind: 'unread'; readonly what: string } {
   const gens = coord.liveGenerations();
@@ -1401,11 +1406,21 @@ function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' 
   if (g === null) return { kind: 'read', value: null };
   const rows = coord.probeRows(g.id);
   if (!rows.ok) return { kind: 'unread', what: 'continuity_probes' };
-  const counts = { probeRounds: g.probeRounds, startRounds: roundsOf(rows.rows).filter((r) => r.kind === 'start').length };
-  if (g.state !== 'carded') return { kind: 'read', value: { ...counts, state: g.state } };
+  const rounds = roundsOf(rows.rows);
+  if (g.state === 'probing') {
+    // Before any failed round the rule asks no card read, so none is made (and none can fail).
+    if (g.probeRounds === 0) {
+      return { kind: 'read', value: { state: 'probing', probeRounds: 0, rounds, cardReadAt: { kind: 'unmeasured', why: 'not read: no failed start round to re-read after' } } };
+    }
+    const card = coord.cardReadOfStart(g.startId);
+    if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };
+    return { kind: 'read', value: { state: 'probing', probeRounds: g.probeRounds, rounds, cardReadAt: { kind: 'measured', value: card.read?.at ?? null } } };
+  }
+  if (g.state !== 'carded') return { kind: 'read', value: { state: g.state } };
   const card = coord.cardReadOfStart(g.startId);
   if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };
   const cardRead = card.read === null ? null : { current: card.read.current, at: card.read.at };
+  const counts = { probeRounds: g.probeRounds, startRounds: rounds.filter((r) => r.kind === 'start').length };
   return { kind: 'read', value: { ...counts, state: 'carded', deadlineAt: g.deadlineAt, cardRead } };
 }
 

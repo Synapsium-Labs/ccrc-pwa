@@ -98,6 +98,17 @@ export function beforeDeadline(at: number, deadlineAt: number | null): boolean {
   return deadlineAt === null || at < deadlineAt;
 }
 
+/** A `carded` generation's card read, as the lane feeds it (THE CARD READ): the newest full read by the conversation its start
+ *  reported (`cardReadOfStart`), fed as `card-read` with `hashMatches` true only when that read was of the session's current
+ *  card; null when there is no read, or when it was made at or after the state's deadline (the deadline wins, m6). One rule for
+ *  the lane's feed (`cardReadFeed`) and the probe door's `carded` window (`noRoundAnswer`, which waits only for a matching
+ *  event), so the two cannot drift (wave 351, F2). */
+export function cardReadEventOf(read: { readonly at: number; readonly current: boolean } | null, deadlineAt: number | null):
+  Extract<GenEvent, { kind: 'card-read' }> | null {
+  if (read === null || !beforeDeadline(read.at, deadlineAt)) return null;
+  return { kind: 'card-read', hashMatches: read.current };
+}
+
 /** The nudge point of `carded`: its deadline less the lane period (review 1912 F3), never a second stored fact. */
 export function nudgeAtOf(deadlineAt: number): number {
   return deadlineAt - RENEWAL_LANE_PERIOD_MS;
