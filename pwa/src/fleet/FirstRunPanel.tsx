@@ -20,12 +20,13 @@ export type FirstRunRead =
   | { kind: 'ready'; wire: FirstRunWire };
 
 /** Reads `api.setup()` on mount and again whenever the known-project count changes (step 2 turns done after an add) or,
- *  when the caller passes it, the fleet's session count changes (step 3 turns done once a session has run, and the panel
- *  must not come back from an old answer). `/setup` passes none. An answer that is not the wire (`readFirstRunWire`) is
- *  `failed`, never steps with no states. A re-read that fails, or answers no wire, keeps a ready answer already drawn, so
- *  a block on the screen is never swapped for another under a click (fix round 2); an absent re-read is a server that no
- *  longer serves the read, and is taken as said. */
-export function useFirstRun(sessionCount?: number): FirstRunRead {
+ *  when the caller passes it, whether the fleet lists any session changes (step 3 turns done once a session has run, and
+ *  the panel must not come back from an old answer; a count going from 3 to 4 changes no step, so it reads nothing).
+ *  `/setup` passes none. An answer that is not the wire (`readFirstRunWire`) is `failed`, never steps with no states. A
+ *  re-read that fails, or answers no wire, keeps a ready answer already drawn, so a drawn panel is never swapped for the
+ *  plain block under a click (fix round 2); an absent re-read is a server that no longer serves the read, and is taken
+ *  as said. The read has its own short limit (`SETUP_READ_MS`), after which it is `failed`. */
+export function useFirstRun(hasSessions?: boolean): FirstRunRead {
   const { projects } = useFleetChrome();
   const count = projects.knownProjects.length;
   const [read, setRead] = useState<FirstRunRead>({ kind: 'loading' });
@@ -35,14 +36,15 @@ export function useFirstRun(sessionCount?: number): FirstRunRead {
     api.setup().then(
       (a) => {
         if (!live) return;
-        if ('absent' in a) { setRead({ kind: 'absent' }); return; }
+        // A 200 whose body is null or a primitive is no object to ask `in` of: it is no wire, so it falls to the reader.
+        if (typeof a === 'object' && a !== null && 'absent' in a) { setRead({ kind: 'absent' }); return; }
         const wire = readFirstRunWire(a);
         if (wire === null) failed(); else setRead({ kind: 'ready', wire });
       },
       failed,
     );
     return () => { live = false; };
-  }, [count, sessionCount]);
+  }, [count, hasSessions]);
   return read;
 }
 

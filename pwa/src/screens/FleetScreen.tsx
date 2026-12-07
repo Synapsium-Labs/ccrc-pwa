@@ -158,7 +158,7 @@ export function FleetScreen({
   // One session opener for both skins' lists (`openers.ts`), the same function on every render (C9, D-6441).
   const open = onOpen ?? openSession;
   const flows = useFleetFlows();
-  const firstRun = useFirstRun(sessions.length);
+  const firstRun = useFirstRun(sessions.length > 0);
   // The server's answer is the truth; this only keeps an old answer from drawing the panel while the re-read is in flight.
   const sawSession = useRef(false);
   if (sessions.length > 0) sawSession.current = true;

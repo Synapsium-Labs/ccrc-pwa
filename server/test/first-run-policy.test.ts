@@ -62,7 +62,11 @@ describe('firstRunOf', () => {
 
 // Whole import and re-export statements, from the keyword to the module string, so a clause split over lines is seen.
 const IMPORT_STATEMENT = /^[ \t]*(?:(?:import|export)\b[^'"]*?\bfrom\s*|import\s*)(['"])([^'"]+)\1/gm;
-const importSpecifiers = (text: string): string[] => [...text.matchAll(IMPORT_STATEMENT)].map((m) => m[2]!);
+// A dynamic `import('x')` anywhere in the text, at the start of a line or after `await`, `=` or `(` (wave 6, m1: the
+// statement form above needs the module string right after the keyword, and `(` stands between them).
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*(['"`])([^'"`]*)\1/g;
+const importSpecifiers = (text: string): string[] =>
+  [...[...text.matchAll(IMPORT_STATEMENT)].map((m) => m[2]!), ...[...text.matchAll(DYNAMIC_IMPORT)].map((m) => m[2]!)];
 const CLOCK_OR_PROCESS = /\bnew\s+Date\b|\bDate\.now\b|\bperformance\.now\b|\bprocess\./;
 const impure = (text: string): string[] => {
   const bad = importSpecifiers(text).filter((s) => !/^(\.\.\/){3}shared\/[^']+$/.test(s));
@@ -70,7 +74,7 @@ const impure = (text: string): string[] => {
   return bad;
 };
 
-const NO_IMPORT = /^\s*import\b/m;
+const NO_IMPORT = /^\s*import\b|\bimport\s*\(/m;
 
 describe('the purity scan', () => {
   const root = path.resolve(__dirname, '..', '..');
@@ -86,6 +90,13 @@ describe('the purity scan', () => {
   it('control: a planted node:fs import is seen', () => {
     expect(impure("import { readFileSync } from 'node:fs';\nexport const x = 1;")).toHaveLength(1);
     expect(impure('export const t = Date.now();')).toHaveLength(1);
+  });
+  it('control: a planted dynamic import is seen, at the start of a line and after await (wave 6, m1)', () => {
+    expect(impure("import('node:fs');\nexport const x = 1;")).toEqual(['node:fs']);
+    expect(impure("export const x = 1;\n  import(\"node:fs\").then(() => 1);")).toEqual(['node:fs']);
+    expect(impure("export async function f() { return await import('node:fs'); }")).toEqual(['node:fs']);
+    expect("export const x = 1;\nimport('./a.js');").toMatch(NO_IMPORT);
+    expect("export async function f() { return await import('./a.js'); }").toMatch(NO_IMPORT);
   });
   it('control: a planted multi-line node:fs import is seen', () => {
     expect(impure("import {\n  readFileSync,\n} from 'node:fs';\nexport const x = 1;")).toEqual(['node:fs']);
