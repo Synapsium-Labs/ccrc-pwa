@@ -16,6 +16,8 @@ import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import {
   durationsFromVitestJson,
+  macosDurations,
+  planMacosShards,
   planShards,
   toMatrix,
   PROFILES,
@@ -92,31 +94,96 @@ describe('PROFILES', () => {
     expect(PROFILES).toEqual({
       linux: { targetMs: 240_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
       linuxFast: { targetMs: 120_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
-      macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.5 },
-      macosFull: { targetMs: 900_000, min: 1, max: 8, workers: 2, defaultMs: 5000, scale: 1.2 },
+      macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.6 },
+      macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
       trace: { targetMs: 900_000, min: 1, max: 8, workers: 2, defaultMs: 5000, scale: 6, budgetMs: 2_700_000 },
       traceRebuild: { targetMs: 2_400_000, min: 1, max: 24, workers: 2, defaultMs: 5000, scale: 6 },
     });
   });
 });
 
-describe('macosFull: the daily full suite fits the macOS job timeout (D-8265)', () => {
-  // The daily runs of 2026-11-08 to 11-10 planned 4 shards and every one ran 46-53 minutes of `Test` against
-  // macos.yml's 55-minute timeout, so most were cancelled. Measured on those runs, a file's macOS time over its Linux
-  // time (the same commit's testtimes): 1.20 over all four shards' files, 1.56 on the shard of the heaviest files.
+describe('macosFull: the daily full suite fits the macOS job timeout (D-8265, D-9360)', () => {
+  // D-8265 set 8 shards at a measured scale of 1.20, for a suite of 368 Linux minutes. macos.yml run 47343601094
+  // (2026-12-04) measured the macOS time of the 1,452 files that finished at 1.61 times their Linux time, and 1.69
+  // over the 30 heaviest, with the suite at 531 Linux minutes: 8 shards ran past the 55-minute timeout and five of
+  // them were cancelled. With no macOS times yet, the plan packs by Linux time times the scale.
   const TIMEOUT_MS = 55 * 60_000;
   const SETUP_MS = 10 * 60_000; // checkout, Homebrew, npm ci, and the spread of a variable runner
-  const WORST_RATIO = 1.56;
-  // About the suite of 2026-11-09: 1,420 files and 368 minutes of Linux file time.
-  const files = Array.from({ length: 1420 }, (_, i) => `server/test/m${String(i).padStart(4, '0')}.test.ts`);
-  const durations = Object.fromEntries(files.map((f) => [f, 15_550]));
+  const WORST_RATIO = 1.69;
+  // About the suite of 2026-12-04: 1,500 files and 531 minutes of Linux file time.
+  const files = Array.from({ length: 1500 }, (_, i) => `server/test/m${String(i).padStart(4, '0')}.test.ts`);
+  const durations = Object.fromEntries(files.map((f) => [f, 21_240]));
 
-  it('plans 8 shards, each inside the timeout at the worst measured macOS ratio', () => {
-    const plan = planShards(files, durations, PROFILES.macosFull);
-    expect(plan).toHaveLength(8);
+  it('plans 16 shards, each inside the timeout at the worst measured macOS ratio', () => {
+    const plan = planMacosShards(files, durations, null, PROFILES.macosFull);
+    expect(plan).toHaveLength(16);
     const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + durations[f], 0) / s.workers));
     expect(longest * WORST_RATIO + SETUP_MS).toBeLessThan(TIMEOUT_MS);
     expect(plan.flatMap((s) => s.files).sort()).toEqual([...files].sort());
+  });
+
+  // macos.yml run 47581060500 (2026-12-05), the first plan packed by the Mac's own times: its 12 Test steps ran 37.0,
+  // 31.7, 38.8, 36.2, 45.2 (cut at the step's 45), 36.1, 21.1, 40.9, 37.8, 34.6, 38.3 and 34.7 minutes, 432.4 in all, and
+  // the longest step ran 1.254 times the mean; both are derived below from the twelve. Packed by those times, every
+  // shard's mean share at that spread must stay inside the step's 45 minutes: at 12 it does not (the measured cut, by
+  // 0.44 percent), at 16 it does (about 33.9 minutes).
+  it('the measured macOS suite, packed by its own times, keeps every shard inside the Test step at the measured spread', () => {
+    const STEP_MS = 45 * 60_000;
+    const STEPS_MIN = [37.0, 31.7, 38.8, 36.2, 45.2, 36.1, 21.1, 40.9, 37.8, 34.6, 38.3, 34.7];
+    const TOTAL_MIN = STEPS_MIN.reduce((a, b) => a + b, 0);
+    const SPREAD = Math.max(...STEPS_MIN) / (TOTAL_MIN / STEPS_MIN.length);
+    expect(TOTAL_MIN).toBeCloseTo(432.4, 6);
+    expect(SPREAD).toBeCloseTo(1.254, 3);
+    const macFiles = Array.from({ length: 1500 }, (_, i) => `server/test/n${String(i).padStart(4, '0')}.test.ts`);
+    const macos = Object.fromEntries(macFiles.map((f) => [f, (TOTAL_MIN * 60_000 * 2) / 1500]));   // the wall minutes at 2 workers
+    const plan = planMacosShards(macFiles, null, macos, PROFILES.macosFull);
+    const longest = Math.max(...plan.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers));
+    expect(longest * SPREAD).toBeLessThan(STEP_MS);
+    const at12 = planMacosShards(macFiles, null, macos, { ...PROFILES.macosFull, max: 12 });
+    expect(Math.max(...at12.map((s) => s.files.reduce((sum, f) => sum + macos[f]!, 0) / s.workers)) * SPREAD)
+      .toBeGreaterThan(STEP_MS);
+  });
+});
+
+describe('the macOS plan packs by macOS durations where they are known (D-9360)', () => {
+  it('a file with a macOS time takes that time; a file without one takes its Linux time times the scale', () => {
+    expect(macosDurations(
+      { 'server/test/a.test.ts': 1000, 'server/test/b.test.ts': 1000 },
+      { 'server/test/a.test.ts': 1500, 'server/test/c.test.ts': 700 },
+      1.6,
+    )).toEqual({ 'server/test/a.test.ts': 1500, 'server/test/b.test.ts': 1600, 'server/test/c.test.ts': 700 });
+  });
+
+  it('with no Linux times, the macOS times alone', () => {
+    expect(macosDurations(null, { 'server/test/a.test.ts': 1500 }, 1.6)).toEqual({ 'server/test/a.test.ts': 1500 });
+  });
+
+  it('orders and packs by those durations: a file whose macOS time is short goes after one planned at Linux times scale', () => {
+    const profile = { targetMs: 1000, min: 1, max: 10, workers: 1, defaultMs: 5000, scale: 2 };
+    const files = ['server/test/a.test.ts', 'server/test/b.test.ts'];
+    const linux = { 'server/test/a.test.ts': 1000, 'server/test/b.test.ts': 1000 };
+    // a: 1000 measured on the Mac; b: 1000 x 2. Without macOS times both are 2000, and the tie goes to a by path.
+    expect(planMacosShards(files, linux, { 'server/test/a.test.ts': 1000 }, profile).map((s) => s.files))
+      .toEqual([['server/test/b.test.ts'], ['server/test/a.test.ts']]);
+    expect(planMacosShards(files, linux, null, profile).map((s) => s.files))
+      .toEqual([['server/test/a.test.ts'], ['server/test/b.test.ts']]);
+  });
+
+  it('a macOS time is packed at scale 1: it is already the Mac\'s time', () => {
+    const profile = { ...PROFILES.macosFull, max: 100 };
+    const files = Array.from({ length: 30 }, (_, i) => `server/test/m${i}.test.ts`);
+    const macos = Object.fromEntries(files.map((f) => [f, 900_000]));
+    // 30 x 900 s over 2 workers at a 900 s target: 15 shards at scale 1; scaled again by 1.6, 24.
+    expect(planMacosShards(files, {}, macos, profile)).toHaveLength(15);
+  });
+
+  it('without macOS times the plan is exactly today\'s', () => {
+    const files = Array.from({ length: 40 }, (_, i) => `server/test/m${i}.test.ts`);
+    const linux = Object.fromEntries(files.map((f, i) => [f, 60_000 + i * 7_000]));
+    for (const profile of [PROFILES.macosFull, PROFILES.macosSelected]) {
+      expect(planMacosShards(files, linux, null, profile)).toEqual(planShards(files, linux, profile));
+      expect(planMacosShards(files, null, null, profile)).toEqual(planShards(files, null, profile));
+    }
   });
 });
 

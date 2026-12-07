@@ -63,6 +63,10 @@ export interface SessionHeaderViewInput {
 export interface ChipMarks {
   readonly model: string | null;
   readonly effort: string | null;
+  /** The effort chip's word for an effort the pane has not read (desktop polish wave 232, carry F5 of the card trim review,
+   *  the coordinator's ruling): the lane's word when the lane sets effort, as the Routing section's effort door said it,
+   *  and then `effort` is null, so it is said once. Absent or null: the view's own `UNREAD_EFFORT`. */
+  readonly effortWord?: string | null;
 }
 
 const NO_MARKS: ChipMarks = { model: null, effort: null };
@@ -96,7 +100,8 @@ export type HeaderChip =
   | { kind: 'effort'; text: string; ultra: boolean; queued: boolean; mark: string | null }
   | { kind: 'branch'; text: string }
   /** D-5545: every other fact (the context fact among them), `SessionDetails`. The header's PR cap chip went with the
-   *  header's PR door (desktop polish wave 229): the overview card's PR section reads the row itself (`PrSection`). */
+   *  header's PR door (desktop polish wave 229), and the overview card's PR section went in wave 232: the card's Landing
+   *  section shows where the PR stands. */
   | { kind: 'details'; facts: SessionFactSet; coordination: Coordination | null };
 
 export type HeaderChipKind = HeaderChip['kind'];
@@ -120,8 +125,13 @@ export interface SessionHeaderView {
    *  role badge right after the name (desktop polish C51, D-8834). False before the first fleet frame, when no facts are known. */
   coordinatorRole: boolean;
   chips: HeaderChip[];
-  /** The ⋯ menu's items, each with its command id: `sessionMenu`, the one reader the menu sheet renders. */
+  /** The session's acts, each with its command id and gate: `sessionMenu`, the one reader of their gates (the ⋯ menu's items
+   *  until desktop polish wave 232 removed the menu). The overview card's Overview rows and the Session chips draw them, and
+   *  the commands the palette runs ask the same gate. */
   menu: SessionMenuEntry[];
+  /** What the Browser tools switch reads of the row (desktop polish wave 232): its route and what its run's spawn applied,
+   *  or null before the first fleet frame. The switch adds the box default (`browserMcpView`). */
+  browserRow: Pick<FleetSession, 'route' | 'browserMcp'> | null;
   /** The interrupt: shown where no Escape key exists, enabled only while the LIVE status is busy. */
   stop: { shown: boolean; enabled: boolean };
   /** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the door to the Goals page of the programme this
@@ -355,7 +365,8 @@ export function sessionHeaderView({
   if (session !== null) {
     chips.push({ kind: 'model', text: model ?? UNREAD_MODEL, queued: queuedField === 'class', mark: marks.model });
     chips.push({
-      kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? UNREAD_EFFORT), ultra: ultracode, queued: queuedField === 'effort',
+      kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? marks.effortWord ?? UNREAD_EFFORT), ultra: ultracode,
+      queued: queuedField === 'effort',
       mark: marks.effort,
     });
   }
@@ -368,6 +379,7 @@ export function sessionHeaderView({
   const fault = facts === null ? null : cardFacts(facts).marker;
   return {
     title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session),
+    browserRow: session,
     stop: { shown: !finePointer, enabled: busy }, goals, fault,
   };
 }

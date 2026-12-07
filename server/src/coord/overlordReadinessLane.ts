@@ -32,11 +32,15 @@ import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { EarliestReset } from '../../../shared/loadLines.js';
 import type { Rung } from '../../../shared/overlord-ladder.js';
 import type { FleetSession, MarkerState } from '../../../shared/api.js';
-import { READINESS_PRUNE_EVERY_MS, READINESS_KEEP_MS, READINESS_RESTART_WINDOW_MS, type ReadinessWire } from '../../../shared/overlord-readiness.js';
-import { overlordBodyOf } from './overlordDesignation.js';
 import {
-  overlordReadiness, readinessCountOf, readinessFactsOf, readinessItemTextOf, readinessNotices, readinessPushOf, readinessSubjectOf,
-  servedReadiness, type GenerationReading, type NoticeInputs, type ReadinessAnswer, type ReadinessPush, type SubjectReadings,
+  READINESS_PRUNE_EVERY_MS, READINESS_KEEP_MS, READINESS_RESTART_WINDOW_MS, type ReadinessStart, type ReadinessWire,
+} from '../../../shared/overlord-readiness.js';
+import { overlordBodyOf } from './overlordDesignation.js';
+import type { AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
+import {
+  overlordReadiness, readinessCountOf, readinessFactsOf, readinessItemTextOf, readinessNotices, readinessPushOf, readinessStartOf,
+  readinessSubjectOf, servedReadiness, type GenerationReading, type NoticeInputs, type ReadinessAnswer, type ReadinessPush,
+  type SubjectReadings,
 } from './overlordReadiness.js';
 import {
   closeReadinessItem, openReadinessItems, pruneReadiness, raiseReadinessItem, readinessNow, recordReadiness, settleReadinessItem,
@@ -90,6 +94,12 @@ export interface ReadinessLanePort {
   /** Renewal readings PR H's holds (`CoordStore.accountHolds`): the held lanes, or `unmeasured` when they could not be read;
    *  `not-wired` only where a port has no holds read (a test). Read once a pass, for the candidates, the word and the items. */
   holds(): NoticeInputs['holds'];
+  /** The start lane's row (`CoordStore.autoStartRow`, auto-start PR 3 Task 10): read when the wire is served and on each pass, for
+   *  the lane's cause beside the word (D-9345). A read that throws is served as `unmeasured`, never as no row. */
+  autoStartRow(): AutoStartRowSeen;
+  /** The start consent's read (`CoordStore.consentRead`, auto-start PR 4, review 5078 F2): its waiting Try again (`on` only)
+   *  resets the recoveries count the wire carries, as it resets the lane's own. A read that throws counts no Try again. */
+  consentRead(): ConsentRead;
   /** The dead push, sent after the commit that marked it (the push outbox's one sender, behind `notify`). */
   push(p: ReadinessPush): void;
   log(line: string): void;
@@ -120,7 +130,15 @@ export class ReadinessLane {
   read(): { ok: true; wire: ReadinessWire } | { ok: false; detail: string } {
     const now = readinessNow(this.port.db);
     if (!now.ok) return { ok: false, detail: now.detail };
-    return { ok: true, wire: servedReadiness(now.now, { lastPassMono: this.lastPassMono, nowMono: this.port.clock.mono(), nowWall: this.port.clock.wall() }) };
+    return { ok: true, wire: servedReadiness(now.now, { lastPassMono: this.lastPassMono, nowMono: this.port.clock.mono(), nowWall: this.port.clock.wall() }, this.startNow(this.port.clock.wall())) };
+  }
+
+  /** The start lane's cause, read from its row now (D-9345): a read that throws is `unmeasured` with its detail. `now` is the
+   *  lane's wall clock; the consent's waiting Try again is `on` only, and a consent read that throws counts none. */
+  private startNow(now: number): ReadinessStart | null {
+    const consent = safe((): ConsentRead | null => this.port.consentRead(), (): ConsentRead | null => null);
+    const tryAgainAt = consent !== null && consent.word === 'on' ? consent.tryAgainAt : null;
+    return readinessStartOf(safe(() => this.port.autoStartRow(), (detail): AutoStartRowSeen => ({ kind: 'unreadable', detail })), { now, tryAgainAt });
   }
 
   /** One pass. Never throws: a failure is logged once per kind and leaves the previous word standing. A pass that a newer one
@@ -221,6 +239,7 @@ export class ReadinessLane {
       written: { answer, episodeFirst: written.episodeFirst, rowId: written.rowId },
       records: records.ok ? records.rows : [], count,
       holds: !records.ok ? { kind: 'unmeasured' } : s !== null ? s.holds : safe(() => p.holds(), () => ({ kind: 'unmeasured' as const })),
+      start: this.startNow(at),
     });
     for (const n of notices) {
       safe(() => {

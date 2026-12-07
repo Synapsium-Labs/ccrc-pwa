@@ -72,7 +72,7 @@ describe('the maps and their derived lists', () => {
   });
   it('READ_CEILINGS has a row for exactly READ_DOORS, sequence, the chat\'s two, the open door\'s citation read and the mail fetch\'s quote read included, each a positive integer', () => {
     expect([...READ_DOORS].sort()).toEqual(['board', 'chat', 'chat-history', 'docs', 'feed', 'history', 'inbox', 'item', 'landing',
-      'mail-quote', 'messages', 'name-pool-read', 'open-request', 'programme-story', 'sequence']);
+      'mail-quote', 'messages', 'name-pool-read', 'open-request', 'programme-story', 'research', 'sequence']);
     expect(Object.keys(vocab.READ_CEILINGS).sort()).toEqual([...READ_DOORS].sort());
     for (const door of READ_DOORS) {
       const n = vocab.READ_CEILINGS[door].perHour;
@@ -85,6 +85,8 @@ describe('the maps and their derived lists', () => {
       docs: 120, item: 240, 'programme-story': 120, landing: 120, feed: 60,
       // The name pool read (delegated rulings PR 13, Q4 ruled by call 3233).
       'name-pool-read': 30,
+      // The research ask door (W2r PR 3): Table 3.9c's day budget as an hour's ceiling; a shadow line is never a served one.
+      research: 20,
     });
   });
   it('the constants hold their plan values', () => {

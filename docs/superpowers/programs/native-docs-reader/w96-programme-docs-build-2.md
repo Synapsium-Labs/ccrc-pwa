@@ -225,6 +225,8 @@ so a false red there could only be cleared by rewording honest code.
   the address by its query alone, `docsApi` imported under another name, and an alias of an alias. Each address arm
   and each client arm has a row (W96-M32 to M39). The reader cases are planted into reader C5 files that hold no
   `programme` word of their own, and a case holds that. Row W96-M40.
+  *Narrowed 2026-12-04 (wave 98):* every alternation arm is pinned; the ten optional sub-arms inside an arm are not
+  each pinned by a row of their own. See `w98-programme-docs-build-3.md`, task 3.0, A1.
 - **A5, A6.** The scanner's no-import pin reads the code exactly stripped (`growthCheck.ts#stripTs`, loaded inside the
   describe so that nothing above it in the ring file moves), and it sees an import wherever the import starts on its
   line. Between `import` or `export` and `from`, only names, braces, commas, `*` and space may stand, so the quoted

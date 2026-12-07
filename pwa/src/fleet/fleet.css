@@ -513,7 +513,8 @@
    NewSessionSheet via the same list), so scoping here fixes it at the source and
    costs the readout nothing. */
 /* `.acct-list .acct-row` is `<ListRow>` now, worn as `acct-pick`. It declared
-   the same twelve as chat.css's `.menu-item`, and the DESCENDANT selector was
+   the same twelve as chat.css's `.menu-item` did (that rule went with the
+   session's ⋯ menu in desktop polish wave 232), and the DESCENDANT selector was
    doing a second job shell.css still describes: containing the collision with
    `AccountMeterRow`'s own `.acct-row`, a mono gauge line that must never
    inherit a 52px touch target.
@@ -3178,7 +3179,8 @@ button.proj-card-pool::before {
 /* What the cap is and why ("Automatic: 16 (from 64 GB and 16 cores)"): a line
    of its own under the dial (`CONTROL_ROW_NOTE`), in the row's own ink. Named-
    ancestor descendant, so the audit measures it against `.caps-control`'s ground. */
-.caps-control .caps-source {
+.caps-control .caps-source,
+.caps-control .caps-adaptive {
   color: var(--ink-secondary);
 }
 

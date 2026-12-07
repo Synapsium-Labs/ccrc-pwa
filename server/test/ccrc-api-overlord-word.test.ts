@@ -4,9 +4,10 @@
 //   and the table's one check reads every row of it. A CURRENT, well-formed cap file that omits the word refuses
 //   `capability-missing`, exit 2, unsent; an absent, stale or torn file sends, as every gate in the client does. A stub server
 //   records each request; FIXTURE HOMEs only, the client runs with the contained PATH `ccrcApiClient.ts` builds.
-// - THE CENSUS, strict in both directions with no exception list (ruled, F1; call 1358): every Overlord door of the word has a
-//   client row (by method and path), a row of the gated table, and a door tool whose verb is that row's key; every gated row of
-//   the word is such a row; among the word's doors the tools marked readable are exactly `READABLE_DOORS`, the one hand list;
+// - THE CENSUS, strict in both directions (ruled, F1; call 1358): every client-facing Overlord door of the word has a client
+//   row (by method and path), a row of the gated table, and a door tool whose verb is that row's key; every gated row of the
+//   word is such a row. Until W2r PR 6, the shadow research ask is the sole server-only door of the word and must have none
+//   of those client entries. Among the word's doors the tools marked readable are exactly `READABLE_DOORS`, the one hand list;
 //   and the read tool admits each of them, asked through the door process's own predicate, `readableDoorRow`. Each reader check
 //   is a function over a table passed in, so it is also run on synthetic tables that must go red.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -23,6 +24,7 @@ import { runClient, writeClientHome, type Run } from './ccrcApiClient.js';
 import { mkTmp } from './tmpHelpers.js';
 
 const WORD = 'overlord-v1';
+const researchClientKey = (key: string) => /^overlord\.research(?:$|[-_.])/.test(key);
 const DETAIL = "the server this box talks to does not answer the Overlord's doors yet (it does not advertise overlord-v1); nothing was sent";
 /** The census's one hand list: the doors the door-process plan marks readable (its question 9). */
 const READABLE_DOORS = ['board', 'history'] as const;
@@ -72,17 +74,32 @@ describe('the client census of overlord-v1 (strict, both directions; ruled F1 an
   const src = fs.readFileSync(CCRC_API, 'utf8');
   const routes = clientRoutes(src);
   const table = gatedTable(src);
-  const doors = wordDoors(OVERLORD_DOORS);
+  const allDoors = wordDoors(OVERLORD_DOORS);
+  // Task 8(a): only the server has the research ask until PR 6. Filter by the named row, never by whether a client row is missing.
+  const doors = allDoors.filter(([k]) => k !== 'research');
   const tools = DOOR_TOOLS as readonly Tool[];
 
-  it('reads the table and the doors it is held to: nine doors on main at this build', () => {
-    expect(doors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'name-pool', 'name-pool-read', 'sequence']);
+  it('reads the table and all ten server doors it is held to', () => {
+    expect(allDoors.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'name-pool', 'name-pool-read', 'research', 'sequence']);
     // The plan rows' entries read too, so the parser reads the block it means.
     expect(table.get('plan.phase-ref')).toBe('plan-phases-v1');
     expect(table.get('plan.triage')).toBe('plan-inbound-v1');
   });
 
-  it('every Overlord door of the word has a client row by its method and path, and a gated row of the word', () => {
+  it('research is the sole server-only door: no client route, gated or otherwise', () => {
+    expect(allDoors.filter(([, d]) => clientRowOf(routes, d) === undefined).map(([k]) => k)).toEqual(['research']);
+    expect(routes.filter((r) => r.path === OVERLORD_DOORS.research.path || researchClientKey(r.key))).toEqual([]);
+  });
+
+  it('shadow research has no client capability key', () => {
+    expect([...table.keys()].filter(researchClientKey)).toEqual([]);
+  });
+
+  it('shadow research has no door tool, by either name or client verb', () => {
+    expect(tools.filter((t) => /^research(?:$|[-_.])/.test(t.name) || (t.verb !== null && researchClientKey(t.verb)))).toEqual([]);
+  });
+
+  it('every client-facing Overlord door of the word has a client row by its method and path, and a gated row of the word', () => {
     for (const [k, d] of doors) {
       const r = clientRowOf(routes, d);
       expect(r, k).toBeDefined();

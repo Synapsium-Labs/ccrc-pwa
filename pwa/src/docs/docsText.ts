@@ -927,6 +927,9 @@ export const MOCKUP_TEXT = {
   notLoaded: '{n} not loaded',
   runScripts: 'Run scripts',
   stopScripts: 'Stop scripts',
+  /** Wave TW (interactive pages design §1.3 row T18, §6.5): the note directly under a frame whose scripts run, inline only. A
+   *  peer connection is a channel the frame's policy does not govern, so a running page can send what it shows. */
+  scriptsCanSend: 'Its scripts can send what this page shows to a host they name.',
   loadExternal: 'Load external ({n})',
   fullScreen: 'Full screen',
   newTab: 'New tab',
@@ -990,6 +993,18 @@ export const MOCKUP_VERDICT_SENTENCE = {
   },
   failed: 'failed: {sentence}',
   dropped: 'a srcset candidate that could not be read',
+  /** Interactive pages plan, LIB.2 (the plan's words; the design's Figure 2 gives "this library could not be loaded"). A listed
+   *  library written in from the console's own copy. */
+  listed: 'shipped with the console as {library} {version}',
+  /** A listed library not written in: its text did not match its digest, or its chunk could not be loaded (the coordinator's
+   *  rulings of 2026-12-05 on reviews 5050 G9 and 5052 F2: the sentence names an act that always reads again). */
+  listedFailed: {
+    'digest': '{library} could not be loaded',
+    'load': '{library} could not be loaded, so this page was shown without it. Reload the console once this device has a '
+      + 'connection, then open this page again.',
+  },
+  /** After an external row's sentence, when its address names a listed library at another version. */
+  listedShips: 'the console ships {library} {version}',
 } as const;
 
 /** A `failed` row's reason: a client slot's or docs word's own sentence, else the two words only the viewer raises. */
@@ -1024,5 +1039,9 @@ export function mockupVerdictSentence(v: MockupRefVerdict, offered: boolean): st
       return MOCKUP_VERDICT_SENTENCE.skipped[v.why];
     case 'failed':
       return fillSentence(MOCKUP_VERDICT_SENTENCE.failed, { sentence: mockupFailedSentence(v.failure) });
+    case 'listed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: v.file.library, version: v.file.version });
+    case 'listed-failed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listedFailed[v.why], { library: v.file.library });
   }
 }

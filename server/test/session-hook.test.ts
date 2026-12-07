@@ -12,6 +12,7 @@ import { tl, GRAPH, type GraphContent } from './compactCardFixtures.js';
 import { isScratchSlug } from './scratchSlugs.js';
 import { hasCommit, isAncestorOfHead, isShallow, readAtSha } from './frozenSource.js';
 import { itLinux, IS_DARWIN } from './platformFixtures.js'; import { anchorCites } from './anchors.js';
+import { WORK_STATE_CUT_LINE } from '../../shared/work-state.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 const realTool = (name: string): string => execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
@@ -596,6 +597,53 @@ describe('the fleet gate and failure polarity', () => {
     times.sort((a, b) => a - b);
     expect(times[37]).toBeLessThan(150);   // p95 of 40 = the third-largest (times[37]); the threshold is unchanged
   }, 60000);
+  // A MEASUREMENT, NOT A GATE (collaboration section 2, task 7): what a main-thread Stop costs, on a child row (the turn-end read:
+  // the marker line's `stopAt` read, the tail and one jq, then the door send through a stub client) and on a plain row (which pays
+  // none of it). Each timed run starts from the same state (the previous Stop's marker line and the key file are put back outside
+  // the clock), prints its median and p95 of 30 runs, and asserts only a sanity ceiling, so a loaded box cannot turn it red.
+  it.runIf(process.env['CCRC_PERF'] === '1')('what a main-thread Stop costs on a child row and on a plain row: median and p95 of 30 runs each, printed (perf job only)', () => {
+    const sid = '00000000-0000-4000-8000-000000000001';
+    const reg = path.join(home, '.cc-sessions');
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'),
+      '#!/bin/sh\ncat >/dev/null\nprintf "{\\"ok\\":true}\\n"\nprintf "http 200\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const tu = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const tx = path.join(home, 'transcript.jsonl');
+    fs.writeFileSync(tx, [
+      { type: 'user', uuid: tu(1), timestamp: '2026-12-05T10:00:00.000Z', message: { role: 'user', content: 'the prompt' } },
+      { type: 'assistant', uuid: tu(2), message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'c1', name: 'Bash', input: { command: 'npm test' } }] } },
+      { type: 'user', uuid: tu(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'ok' }] } },
+      { type: 'assistant', uuid: tu(4), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const marker = path.join(reg, 'demo-quiet-basin.turn.json');
+    const key = path.join(reg, 'demo-quiet-basin.turnendkey');
+    const before = (): void => {
+      fs.writeFileSync(marker, JSON.stringify({ v: 1, sessionId: sid, state: 'done', event: 'Stop', at: 1, turnAt: null, stopAt: 1000, bg: -1, bgKinds: '',
+        bgIds: '', err: null, restartAt: null, lostBg: 0, lostKinds: '', lostIds: '', crons: -1, failAts: [] }) + '\n');
+      fs.rmSync(key, { force: true });   // no key: the turn is read from its prompt, as a first Stop is
+    };
+    const stop = { hook_event_name: 'Stop', session_id: sid, transcript_path: tx, stop_hook_active: false };
+    const measure = (label: string, isChild: boolean): number[] => {
+      if (isChild) fs.writeFileSync(path.join(reg, 'demo-quiet-basin.child'), '11\n'); else fs.rmSync(path.join(reg, 'demo-quiet-basin.child'), { force: true });
+      const env = { CLAUDE_CODE_SESSION_ID: sid };
+      before(); run(stop, env);   // one warm-up, discarded
+      const times: number[] = [];
+      for (let i = 0; i < 30; i++) {
+        before();
+        const t0 = process.hrtime.bigint();
+        run(stop, env);
+        times.push(Number(process.hrtime.bigint() - t0) / 1e6);
+      }
+      if (isChild) expect(fs.readFileSync(key, 'utf8'), 'the child arm ran: the key moved to the turn\'s last row').toBe(`${tu(4)}\n`);
+      times.sort((x, y) => x - y);
+      console.log(`stop-cost ${label}: median ${times[15]!.toFixed(1)} ms, p95 ${times[28]!.toFixed(1)} ms (n=30, min ${times[0]!.toFixed(1)}, max ${times[29]!.toFixed(1)})`);
+      return times;
+    };
+    const child = measure('child row', true);
+    const plain = measure('plain row', false);
+    expect(child[15], 'sanity only: a child Stop that takes seconds is a hang, not a cost').toBeLessThan(5000);
+    expect(plain[15], 'sanity only').toBeLessThan(5000);
+  }, 120000);
   // R1 FIX (D-1898): an absolute ms budget was tried first and rejected — see the
   // measurement below for why. This asserts a RATIO of SessionStart's median to
   // PostToolUse's median, both measured IN THE SAME RUN (interleaved, same
@@ -2908,6 +2956,25 @@ describe('the compaction card — which context is compacting (spec §3.0)', () 
     expect(10_000 - sum, 'the characters left under Claude Code\'s cap on hook context').toBe(49);
     // The server fits the anchor under the same number (`shared/continuity-card.ts`), so its answer never meets this clip.
     expect(src).toContain('[ -z "${4:-}" ] || text="${4:0:$ANCHOR_CARD_MAX_CHARS}${text:+$\'\\n\'$text}"');
+  });
+
+  it('the work state\'s fifth argument keeps the emitter\'s worst case under 10000, and the hook\'s cut line is the L0 copy (collaboration section 3)', () => {
+    const src = fs.readFileSync(HOOK, 'utf8');
+    const decl = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'ANCHOR_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS', 'WORK_STATE_CUT_LINE']
+      .map((n) => new RegExp(`^ *${n}=.*$`, 'm').exec(src)?.[0] ?? '').join('\n');
+    const emitter = /^_hook_emit_context\(\) \{[\s\S]*?^\}/m.exec(src)?.[0] ?? '';
+    expect(emitter).not.toBe('');
+    // Every slot at its ceiling and the state at 5000 characters, then the slots that leave the most room for the state to fill.
+    for (const [s, c, r, a] of [[5000, 5000, 5000, 5000], [5000, 5000, 2048, 1292], [5000, 5000, 2048, 1291], [2400, 0, 0, 0], [0, 0, 0, 0]] as const) {
+      const out = spawnSync('bash', ['-c', `${decl}\n${emitter}\n_hook_emit_context "$S" "$C" "$R" "$A" "$W"`], {
+        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(s), C: 'c'.repeat(c), R: 'r'.repeat(r), A: 'a'.repeat(a), W: `ccrc-work-state: ${'w'.repeat(5000)}` },
+      });
+      expect(out.status, out.stderr).toBe(0);
+      const ctx = (JSON.parse(out.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+      expect(ctx.length, JSON.stringify([s, c, r, a])).toBeLessThan(10_000);
+    }
+    const line = /^WORK_STATE_CUT_LINE="(.*)"/m.exec(src)?.[1];
+    expect(line).toBe(WORK_STATE_CUT_LINE);
   });
 });
 

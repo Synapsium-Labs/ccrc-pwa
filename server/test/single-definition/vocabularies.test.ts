@@ -1743,6 +1743,20 @@ describe('the programme slug predicate is defined once, and inline copies only g
   });
 });
 
+// — Collaboration section 3 (plan 2026-12-05 Task 1): the work state's eight phase words are listed once, in
+// `shared/work-state.ts`'s map; every other reader derives from `WORK_STATE_PHASES`. —
+describe("the work state's phase words are written as a list once", () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it('no source file but shared/work-state.ts spells the phase words as a literal list', () => {
+    // Four DIFFERENT phase words quoted back to back is a list; a lone `'done'`, or a run that repeats a word, is another vocabulary.
+    const W = "'(?:reading|planning|building|checking|publishing|waiting|blocked|done)'";
+    const RUN = new RegExp(`${W}(?:[^'\\n]{0,6}${W})+`, 'g');
+    const isList = (text: string): boolean => (text.match(RUN) ?? []).some((run) => new Set(run.match(/'[a-z]+'/g)).size >= 4);
+    const holders = ALL.filter((f) => isList(codeOf(f))).map(rel).filter((r) => r !== 'shared/work-state.ts').sort();
+    expect(holders).toEqual([]);
+  });
+});
+
 // — Collaboration G (plan 2026-12-04 Task 2): the hook's deny arms, the turn-end words and the loop sources are each
 // declared once, in L0, and every reader derives from that map. —
 describe("collaboration G's three lists are each declared once", () => {

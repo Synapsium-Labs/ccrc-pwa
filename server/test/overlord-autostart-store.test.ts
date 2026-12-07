@@ -74,15 +74,26 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const file = path.join(dir, 'coord.db');
     copyFileSync(template, file);
     const first = openCoordDb(file);
-    for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
-      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
-    first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
-    // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156, 157 and 158.
-    first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    // Undo newest first, so the reopen replays 156 through 166. Undo 166's entry columns, index and Flows seed.
+    first.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
+      ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).
+    first.exec('DROP TABLE work_state_entries');
+    // Undo the research seed (163), page memory (162) and the start lane's failed item (161, auto-start PR 3).
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    first.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    first.exec('ALTER TABLE overlord_autostart DROP COLUMN failedItemId;');
+    // Undo 160 (operator_items.effect) before 159 (the adaptive cap's table; its row is an INSERT OR IGNORE).
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    first.exec('DROP TABLE adaptive_cap_state');
+    // Undo 158 (the ask list), 157 (the name pool) and 156 (the start lane's counts).
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
+    first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
+    first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
     first.exec('PRAGMA user_version = 155');
     first.close();
     const db = openCoordDb(file);

@@ -303,8 +303,6 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
     '.reap-note': META,
     '.reap-sensitive': META,
     '.reap-children-list': META,
-    '.menu-item': UI,
-    '.menu-hint': META,
     '.chat-banner--offline': META,
     '.chat-banner--missing .banner-path': META,
     '.pending-error': META,

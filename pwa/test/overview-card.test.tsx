@@ -376,13 +376,13 @@ describe('the column (B3)', () => {
     expect(cardOpen()).toBe(false);
     expect(document.activeElement, 'the button: on the button').toBe(button());
 
-    // Focus elsewhere: the More door keeps it.
+    // Focus elsewhere: the Terminal door keeps it (the More door, which held this place, went in desktop polish wave 232).
     act(() => { fireEvent.click(button()!); });
-    const more = within(header()).getByRole('button', { name: 'More' });
-    act(() => more.focus());
-    press('i', more);
+    const terminal = within(header()).getByRole('button', { name: 'Terminal' });
+    act(() => terminal.focus());
+    press('i', terminal);
     expect(cardOpen()).toBe(false);
-    expect(document.activeElement, 'focus outside the card moves nowhere').toBe(more);
+    expect(document.activeElement, 'focus outside the card moves nowhere').toBe(terminal);
   });
 
   it('closing a float with focus inside it puts focus on the Overview button', () => {
@@ -526,11 +526,12 @@ describe('the command and the button (B2)', () => {
         expect(door.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING, other.className).toBeTruthy();
       }
       // The last of the header's one action family (desktop polish wave 219, review 4645 F1): the group holds exactly the
-      // three doors, in order (the PR door left the header in desktop polish wave 229), and this door is its last child.
+      // two doors, in order (the PR door left the header in desktop polish wave 229, the More door in wave 232), and this
+      // door is its last child.
       const group = header().querySelector<HTMLElement>('.chat-head-actions')!;
       expect(group.getAttribute('role')).toBe('group');
       expect([...group.querySelectorAll('.keycap')].map((k) => k.getAttribute('data-command')))
-        .toEqual(['open-terminal', null, 'toggle-overview']);
+        .toEqual(['open-terminal', 'toggle-overview']);
       expect(group.lastElementChild).toBe(door);
       // One tap, one door event naming the command: the layer runs it.
       const heard: unknown[] = [];
@@ -634,7 +635,8 @@ describe('the float (B4)', () => {
     open(1280, 950);
     act(() => { fireEvent.click(button()!); });
     expect(cardOpen()).toBe(true);
-    act(() => { fireEvent.click(within(header()).getByRole('button', { name: 'More' })); });
+    // The float's own Move row opens the swap sheet over it (the ⋯ menu that did this went in desktop polish wave 232).
+    act(() => { fireEvent.click(card()!.querySelector<HTMLElement>('[data-command="session-swap"]')!); });
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('data-state'), 'an open dialog').toBe('open');
     press('Escape', dialog);
@@ -666,21 +668,23 @@ describe('the float (B4)', () => {
     expect(interrupt).toHaveBeenCalledTimes(1);
   });
 
-  it('a press in the chat closes the float and still does what it does: the More door opens its menu', () => {
+  // The More door this case pressed went in desktop polish wave 232: the Terminal door, the header's other door, opens its
+  // drawer the same way.
+  it('a press in the chat closes the float and still does what it does: the Terminal door opens its drawer', () => {
     open(1280, 950);
     act(() => { fireEvent.click(button()!); });
     expect(cardOpen()).toBe(true);
-    const more = within(header()).getByRole('button', { name: 'More' });
+    const terminal = within(header()).getByRole('button', { name: 'Terminal' });
     // The pressed control's own pointerdown handler runs: the press was neither stopped on its way down nor prevented.
     const heard = vi.fn();
-    more.addEventListener('pointerdown', heard);
-    const down = fireEvent.pointerDown(more);
-    more.removeEventListener('pointerdown', heard);
+    terminal.addEventListener('pointerdown', heard);
+    const down = fireEvent.pointerDown(terminal);
+    terminal.removeEventListener('pointerdown', heard);
     expect(down, 'the press was not prevented').toBe(true);
     expect(heard, 'the press reached the control (not stopped)').toHaveBeenCalledTimes(1);
     expect(card(), 'closed by the press').toBeNull();
-    act(() => { fireEvent.click(more); });
-    expect(screen.getByRole('dialog'), 'and the press still opened the menu').toBeInTheDocument();
+    act(() => { fireEvent.click(terminal); });
+    expect(screen.getByRole('dialog', { name: 'Terminal' }), 'and the press still opened the drawer').toBeInTheDocument();
   });
 
   it('a press on the Overview button itself is the toggle, not a press in the chat', () => {

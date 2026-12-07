@@ -228,8 +228,10 @@ describe('the timeline: one sentence per event, grouped by day', () => {
   });
 });
 
-describe('SessionScreen opens the history from the header overflow', () => {
-  it('the History menu item mounts the tab and it fetches this session', async () => {
+// The header's overflow menu is gone (desktop polish wave 232): History is a row of the overview card's Overview section,
+// a sheet below the desk, opened by its handle.
+describe('SessionScreen opens the history from the overview card', () => {
+  it('the card\'s History row mounts the tab and it fetches this session', async () => {
     const spy = stub({ events: [], gaps: [] });
     const store = createSessionStore('claude:demo', {
       makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close() {} }) as unknown as WebSocket,
@@ -239,8 +241,8 @@ describe('SessionScreen opens the history from the header overflow', () => {
       store.getState().apply({ type: 'backlog', uuid: 'u1', events: [], offset: 0, file: '/t.jsonl', missing: false });
     });
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id="claude:demo" store={store} /></>);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(await screen.findByText('History'));
+    fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Overview' })).getByRole('button', { name: 'History' }));
     await waitFor(() => expect(spy).toHaveBeenCalledWith('claude:demo'));
   });
 });

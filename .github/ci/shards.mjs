@@ -60,12 +60,18 @@ export const PROFILES = {
   // A fast pull request (fast-plan.mjs, operator ruling 2026-10-28): half the full run's target, so the related
   // tests and the guard suites finish inside the fast run's ~5 minutes; one file longer than that still takes its own.
   linuxFast: { targetMs: 120_000, min: 1, max: 12, workers: 2, defaultMs: 5000 },
-  macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.5 },
-  // The daily full run (D-8265): at 4 shards every shard ran 46-53 minutes of `Test` against macos.yml's 55-minute
-  // timeout (2026-11-08 to 11-10, the server suite at about 368 minutes of file time), and most were cancelled. 8
-  // shards, about 28 minutes each today. `scale` is the measurement, not a guess: on those runs a file's macOS time
-  // over its Linux time was 1.20 across every shard's files (1.56 on the shard of the heaviest files alone).
-  macosFull: { targetMs: 900_000, min: 1, max: 8, workers: 2, defaultMs: 5000, scale: 1.2 },
+  // A pull request's macOS run keeps 2 shards; its scale is the same measurement as macosFull's (D-9360).
+  macosSelected: { targetMs: 900_000, min: 1, max: 2, workers: 2, defaultMs: 5000, scale: 1.6 },
+  // The daily full run. D-8265 set 8 shards at a measured scale of 1.20, for a suite of about 368 minutes of Linux
+  // file time. D-9360: macos.yml run 47343601094 (2026-12-04) measured the macOS time of the 1,452 files that finished
+  // at 1.61 times their Linux time (1.69 over the 30 heaviest), with the suite at 531 Linux minutes, so 8 shards ran
+  // past the 55-minute timeout and five were cancelled. About 850 macOS minutes over 12 shards at 2 workers is about
+  // 35 minutes a shard. `scale` now applies only to a file the Mac has no time for: planMacosShards packs by the
+  // `testtimes-macos` artifact where it has one. 16 since macos.yml run 47581060500 (2026-12-05), the first packed by
+  // those times: its 12 Test steps ran 21.1 to 40.9 minutes and one was cut at its 45, 432.4 minutes in all, so 12
+  // shards average about 36 minutes and the longest ran 1.254 times that, past 45. Over 16 they average about 27, and
+  // at that spread the longest about 34.
+  macosFull: { targetMs: 900_000, min: 1, max: 16, workers: 2, defaultMs: 5000, scale: 1.6 },
   // `budgetMs`: what ONE trace shard may be planned to take. The job's own timeout is 60 minutes; a refresh plans to
   // 45 and defers the rest (planTraceBatch), because a shard that hits the timeout is cancelled, leaves no records,
   // and the map is not published at all.
@@ -200,6 +206,39 @@ export function planShards(files, durations, { targetMs, min, max, workers, defa
     vitestShard: null,
     workers,
   }));
+}
+
+/**
+ * The durations the macOS plan packs by (D-9360): a file's macOS time where the `testtimes-macos` artifact has one,
+ * and its Linux time times `scale` where it has none. Every value is then a macOS time, so the plan packs them at
+ * scale 1.
+ *
+ * @param {Record<string, number>|null} linux repo-relative path -> Linux ms, or null when none are known
+ * @param {Record<string, number>} macos repo-relative path -> macOS ms
+ * @param {number} scale
+ * @returns {Record<string, number>}
+ */
+export function macosDurations(linux, macos, scale) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const [f, ms] of Object.entries(linux ?? {})) out[f] = ms * scale;
+  return Object.assign(out, macos);
+}
+
+/**
+ * The macOS plan. With no macOS times (`macos` null: no artifact, or one that cannot be read) it is exactly
+ * `planShards(files, linux, profile)`, the Linux times scaled by the profile. With them, it packs `macosDurations`
+ * at scale 1.
+ *
+ * @param {string[]} files
+ * @param {Record<string, number>|null} linux
+ * @param {Record<string, number>|null} macos
+ * @param {ShardProfile} profile
+ * @returns {ShardPlan}
+ */
+export function planMacosShards(files, linux, macos, profile) {
+  if (macos == null) return planShards(files, linux, profile);
+  return planShards(files, macosDurations(linux, macos, profile.scale ?? 1), { ...profile, scale: 1 });
 }
 
 /**

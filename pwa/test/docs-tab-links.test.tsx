@@ -243,7 +243,11 @@ describe('the actions sheet’s Docs row', () => {
   });
 });
 
-describe('the session menu’s Docs item', () => {
+// The session menu's Docs item went with the ⋯ menu (desktop polish wave 232): the session's Docs is the overview card's
+// Docs row, and it keeps what the item was, a link at the session's Docs address with an in-app link's props, so the
+// browser's middle click, copy link and context menu work on it, and a modified click is the browser's. RED FIRST: the
+// card's Docs row was a button (wave A), not a link.
+describe('the overview card’s Docs row', () => {
   const s: FleetSession = fleetSession({
     id: 'lane-a-demo', wrapper: 'lane-a', home: 'lane-a', project: 'demo', workdir: '/repo/wt/ws-old', workspace: 'ws-old', branch: 'feat/renamed',
   });
@@ -252,27 +256,25 @@ describe('the session menu’s Docs item', () => {
     session: s, status: 'idle', statusUpdatedAt: null,
     onInterrupt: vi.fn(), onOpenTerminal: vi.fn(), onBack: vi.fn(), onChangeModel: vi.fn(), onChangeEffort: vi.fn(),
     onMoveAccount: vi.fn(), onArchive: vi.fn(), onRestore: vi.fn(), onOpenHistory: vi.fn(), onReapWorkspace: vi.fn(), roster: [],
+    card: true,
   });
-  it('at a desk is an in-tab anchor, a plain click moves this tab, and the menu closes', () => {
+  const row = (): HTMLElement => within(document.querySelector<HTMLElement>('[data-section="overview"]')!).getByRole('link', { name: 'Docs' });
+  it('at a desk is an in-tab anchor, and a plain click moves this tab', () => {
     stubWidth(true);
     render(<SessionHeaderHost {...props()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expectSameTab(screen.getByRole('link', { name: 'Docs' }), HREF);
-    expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
+    expect(row()).toHaveAttribute('data-command', 'session-docs');
+    expectSameTab(row(), HREF);
   });
-  it('at a desk leaves a Ctrl or Meta click to the browser: nothing moves and the menu stays', () => {
+  it('at a desk leaves a Ctrl or Meta click to the browser: nothing moves and the row stays', () => {
     stubWidth(true);
     render(<SessionHeaderHost {...props()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expectModifiedLeftToBrowser(screen.getByRole('link', { name: 'Docs' }));
-    expect(screen.getByRole('link', { name: 'Docs' })).toBeInTheDocument();
+    expectModifiedLeftToBrowser(row());
+    expect(row()).toBeInTheDocument();
   });
-  it('on a phone moves within the app and the menu closes', () => {
+  it('on a phone moves within the app', () => {
     stubWidth(false);
     render(<SessionHeaderHost {...props()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expectSameTab(screen.getByRole('link', { name: 'Docs' }), HREF);
-    expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
+    expectSameTab(row(), HREF);
   });
 });
 

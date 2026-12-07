@@ -4,7 +4,7 @@
 // (e.g. 409 { error: 'draft-present', draft } from prompt).
 import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowProgrammeRow, FlowsListAnswer } from '../../../shared/flows';
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
-import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
+import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, ClaimsListAnswer, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
 import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
@@ -32,7 +32,9 @@ import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
 import type { Character as CharacterName, FaceNames } from '../../../shared/face';
-import { LONG_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
+import { LONG_READ_MS, READ_TIMEOUT_MS, limitedFetch, type ReadOpts } from './readLimit';
+import type { PageMemoryBatch } from '../../../shared/pageMemory';
+import type { PageMemoryTarget } from '../docs/mockup/memoryWire';
 import { questionAnswerRequest } from '../session/answerLifecycle';
 import { ANSWERED, readDoorAnswer, readDoorRefusal, type DoorAnswer, answered, linearViewOf, linearWorkspacesOf, linearWorkspacesNotConnectedOf, rotateRefusalOf, readRotateStarted, linearNotConnectedOf, readResolve, readProjectAdd, readWorkspaceAdd, readWorkspaceTitle, archiveBody, workspaceAddBody, type ArchiveOptions, type UpdateIntentRequest, type WorkspaceAddAnswer, type WorkspaceAddOptions, type WorkspaceTitleAnswer, type WorkspaceTitleChange, type LinearWorkspacesRead } from './wireReaders';
 import { TOKEN_ROTATE_PATH } from '../../../shared/box-token';
@@ -65,6 +67,7 @@ import type { TestboxAdminFields, TestboxAdminSub } from '../../../shared/testbo
 import type { ProjectAddAnswer, ProjectAddBody } from '../../../shared/projectAdd';
 import type { LinkingWriteBody, ProjectLinkingWire } from '../../../shared/linking';
 import type { DesignateBody, DesignationView, OverlordModelClass, RebindSaw } from '../../../shared/overlord-designation';
+import type { ConsentAnswer, ConsentDoorBody, StartNowConsent } from '../../../shared/overlord-consent';
 import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
 import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
@@ -127,6 +130,8 @@ export interface RunSignalsAnswer { readonly ok: true; readonly signals: RunSign
 export { ApiError };
 // The read time limit (console speed, task C1) lives in `./readLimit`, this file being one the growth check holds.
 export { ApiTimeout, LONG_READ_MS, READ_TIMEOUT_MS, type ReadOpts } from './readLimit';
+/** What a page memory call answers: the status and body of the server's answer, both null when none arrived. */
+type PageMemoryCall = { readonly status: number | null; readonly body: unknown };
 // The refusal tables and the readers left this file (ARCH-13b): re-exported, so no importer changes a line.
 export * from './refusalWords';
 export * from './wireReaders';
@@ -185,6 +190,22 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
 
   const getJson = async <T>(path: string, opts?: ReadOpts): Promise<T> =>
     (await request(path, undefined, opts)).json() as Promise<T>;
+
+  // Page memory's two calls (interactive pages M2a.2, design §6.2, §6.3): through `request`, so a 401 raises the one sign-in
+  // screen, and never rejecting: every answer is `{status, body}` and no answer is `{status: null, body: null}`.
+  const pageMemory = async (target: PageMemoryTarget, init: RequestInit, opts?: ReadOpts): Promise<PageMemoryCall> => {
+    const query = new URLSearchParams(target.kind === 'project'
+      ? { project: target.project, view: target.view, section: target.section, path: target.path }
+      : { label: target.label, section: target.section, path: target.path });
+    const door = target.kind === 'project' ? '/api/docs-page-memory' : '/api/docs-page-memory/folder';
+    const headers = { ...init.headers, [DOCS_REQUEST_HEADER]: DOCS_REQUEST_HEADER_VALUE };
+    try {
+      const res = await request(`${door}?${query}`, { ...init, headers }, opts);
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch (err) {
+      return err instanceof ApiError ? { status: err.status, body: err.body } : { status: null, body: null };
+    }
+  };
 
   /** `getJson`, with a 404 from the read's own path answered as `{ absent: true }`: only an older server, which has no such
    *  read, sends one (Overlord W1 home, plan question 3). Every other failure throws exactly as `getJson` does. */
@@ -390,7 +411,8 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     fleetHealth: () => getJson<FleetHealth>('/api/fleet/health'),
     /** The Overlord's reads (Overlord W1 home, Task 2), each read only by `stores/overlord.ts`: the designation row, the ladder,
      *  and `GET /health`'s capability words (an older server's body has no `caps`). */
-    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null }>('/api/overlord/designation', opts),
+    /** `consent` (auto-start PR 4, D-9424) is additive: an older server sends none, and the store reads that as "not served". */
+    overlordDesignation: (opts?: ReadOpts) => getJsonOrAbsent<{ readonly designation: DesignationView | null; readonly consent?: ConsentAnswer }>('/api/overlord/designation', opts),
     overlordLadder: (opts?: ReadOpts) => getJsonOrAbsent<LadderWire>('/api/overlord/ladder', opts),
     serverCaps: (opts?: ReadOpts) => getJson<{ readonly caps?: readonly string[] }>('/health', opts),
     /** The readiness word (Overlord W1 home B, Task 4), read only by `stores/overlord.ts`: `ReadinessWire` as served, `absent` on
@@ -408,7 +430,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     clearLatch: (cause: string) => postJson<{ readonly changed: boolean }>(`/api/overlord/latches/${encodeURIComponent(cause)}/clear`),
     /** Start, Rebind and Restart (home B, Task 5). Designate and Rebind ask the step-up; Restart does not. */
     overlordDesignate: (body: DesignateBody) =>
-      postJson<{ readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[] }>('/api/overlord/designate', body),
+      postJson<{
+        readonly sessionId: string; readonly deadlineAt: number; readonly warnings: readonly { readonly warning: string; readonly pool?: string }[];
+        readonly consent?: StartNowConsent;
+      }>('/api/overlord/designate', body),
     overlordRebind: (force: boolean, saw?: RebindSaw) => postJson<{ readonly sessionId: string; readonly deadlineAt: number }>('/api/overlord/rebind', { force, ...saw }),
     overlordRestart: () => postJson<{ readonly sessionId: string }>('/api/overlord/restart'),
     /** Settings › Overlord (home C): Retire, the model class and the account set (each door asks its own step-up), the backstop
@@ -416,6 +441,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     overlordRetire: async () => (await request('/api/overlord/designate', { method: 'DELETE' })).json() as Promise<unknown>,
     overlordModel: (model: OverlordModelClass) => postJson<unknown>('/api/overlord/model', { model }),
     overlordAccountSet: (accountPools: PoolSet) => postJson<unknown>('/api/overlord/account-set', { accountPools }),
+    /** The start consent's door (auto-start PR 4): `on` with its values (the door asks the step-up), `off`, or Try again (neither
+     *  asks one). A refusal rejects with its `ApiError`; the answer is `unknown`, read by `overlord/consentWords.ts`. */
+    overlordAutoStart: (body: ConsentDoorBody) => postJson<unknown>('/api/overlord/auto-start', body),
     renewalBackstop: () => getJsonOrAbsent<unknown>('/api/continuity/renewal-backstop'),
     setRenewalBackstop: (body: { readonly hour: number; readonly zone: string }) => postJson<unknown>('/api/continuity/renewal-backstop', body),
     accountHolds: () => getJsonOrAbsent<unknown>('/api/continuity/account-holds'),
@@ -1070,14 +1098,26 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         `/api/lifecycle?session=${encodeURIComponent(session)}` +
           (limit === undefined ? '' : `&limit=${limit}`)),
     /** `GET /api/claims` — the fleet's hot-file claims (Build 9 D12:
-     *  ADVISORY, never enforcing — this client renders them and offers no
-     *  way to release or break one; release is the holding session's own
-     *  door, and the break door is the operator's, deliberately unnamed).
+     *  ADVISORY, never enforcing — this read offers no way to release or
+     *  break one; release is the holding session's own door, and the break
+     *  door is the operator's, `breakClaim` below, offered only on the
+     *  programme screen behind a confirmation).
      *  `all` includes ended rows — "held by X until it died" is an answer,
      *  which is why a lapsed claim is a row and not a deletion. */
     claims: (opts?: { all?: boolean }): Promise<{ claims: ClaimSummary[] }> =>
       getJson<{ claims: ClaimSummary[] }>(
         opts?.all === true ? '/api/claims?all=1' : '/api/claims'),
+    /** `GET /api/claims?project=` (desktop polish wave 235): one project's live claims plus `recentlyLapsed` (D-8392), the
+     *  programme screen's Claims panel's read. Read raw: `claimsTable.ts#programmeClaimsOf` reads the answer. */
+    projectClaims: (project: string, opts?: ReadOpts): Promise<ClaimsListAnswer> =>
+      getJson<ClaimsListAnswer>(`/api/claims?project=${encodeURIComponent(project)}`, opts),
+    /** `POST /api/claims/:id/break` (Build 9 D12, D16): the operator's break door, one of the four ungated operator doors
+     *  (session-gated when sign-in is armed). It reads no body, so none is sent. A refusal rejects with its `ApiError`, whose
+     *  body `runsClaimsWords.ts#breakRefusalOf` reads into one sentence; a request that never left rejects as it failed.
+     *  `postJsonOr` (D-1150, review 5045 F7): a 2xx whose body cannot be read answers `unreadable`, because the exchange
+     *  completed and the break may have landed, which is never "could not be sent". */
+    breakClaim: (id: number): Promise<{ ok: true; state: 'broken' } | 'unreadable'> =>
+      postJsonOr<{ ok: true; state: 'broken' } | 'unreadable'>(`/api/claims/${id}/break`, 'unreadable'),
     /** `GET /api/landing?project=` (wave 5j), read raw: `fleet/landingLineView.ts#readLandingLine` is its guard (wave 5k). */
     landingLine: (project: string, opts?: ReadOpts) => getJson<unknown>(`/api/landing?project=${encodeURIComponent(project)}`, opts),
     /** The operator's two landing doors (wave 5j-b); every answer, refusal or not, re-reads the line (wave 5k). */
@@ -1434,6 +1474,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `GET /api/sessions/:id/timers` (Overlord W1a, timers Task 13): the session's pending timers, notes masked and marked
      *  untrusted. `unknown`: `timersWords.ts`' `readTimers` is the one reader. Session-gated when armed. */
     sessionTimers: (id: string) => getJson<unknown>(`${sid(id)}/timers`),
+    /** `GET /api/sessions/:id/work-state` (collaboration section 3, Task 10): the session's folded work state, the run and
+     *  the thread note. `unknown`: `workStateWords.ts`' `readWorkState` is the one reader. Session-gated when armed. */
+    workState: (id: string) => getJson<unknown>(`${sid(id)}/work-state`),
     /** `POST /api/sessions/:id/timers/:timerId/cancel`: the operator cancels one; a refusal rejects with its `ApiError`. */
     cancelSessionTimer: (id: string, timerId: number) => postJson<unknown>(`${sid(id)}/timers/${timerId}/cancel`),
     /** `GET /api/overlord/restore` (authority journal C): the authority guard's state; `RestoreBanner`'s `readAuthority` reads it. */
@@ -1590,6 +1633,14 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         },
       };
     })(),
+    /** `GET` of one page's memory (design §6.2): the folder door for a folder target. */
+    readPageMemory: (target: PageMemoryTarget): Promise<PageMemoryCall> => pageMemory(target, {}),
+    /** `PUT` of one batch (design §6.3). It carries a time limit, which a write has none of by default: a retry sends the same
+     *  batch id and the server answers it from its kept answers, so a hung request must end and be tried again, not hold the
+     *  one batch in flight for ever. */
+    writePageMemory: (target: PageMemoryTarget, batch: PageMemoryBatch): Promise<PageMemoryCall> =>
+      pageMemory(target, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
+        { timeoutMs: READ_TIMEOUT_MS }),
     /** `POST /api/leases/:lease/operator-retain` (delegation broker wave 5, PR8; PR10's "Keep worktree"): the operator keeps a
      *  worktree for another 7 days. Session-gated when armed; no box token. Body `{}`. */
     operatorRetainLease: (leaseId: string): Promise<DoorAnswer> =>

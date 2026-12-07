@@ -165,7 +165,7 @@ _hook_net_bound() {   # <max ms> -> NET_LEFT_MS, and NET_B (seconds, for `_hook_
 # the header states — the hookstate-first bounded helper wait, D-2605's bounded
 # stable-lock acquisition, and the roster card's one bounded server read. Every
 # other read below is a local file or a git ref.
-_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] -> one JSON line on stdout, or nothing at all
+_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] [<work state>, after the anchor, in the room under HOOK_CONTEXT_MAX_CHARS] -> one JSON line on stdout, or nothing at all
   local j="" text=""
   # THE STANDING CLIP LIVES HERE, at the ONE site every subject passes through.
   # A per-subject clip is one each new subject can forget; this one cannot be.
@@ -186,6 +186,20 @@ _hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both
   # THE ANCHOR'S SLOT (Overlord C38, the anchor piece): FIRST, before the standing clip's text, under its own ceiling, so
   # every other slot keeps its clip and the sum `session-hook.test.ts` pins is 1500 + 1 + 2400 + 1 + 4000 + 1 + 2048. The
   # one character between the anchor and the next slot is a newline, so the anchor's own lines stay lines (fix round 1, F9).
+  # THE WORK STATE'S SLOT (collaboration section 3, F1): after the anchor, before the rest, in the room left under the spill
+  # (HOOK_CONTEXT_MAX_CHARS) once everything else is counted, never over WORK_STATE_CARD_MAX_CHARS; under WORK_STATE_MIN_CHARS
+  # of room it prints nothing, and a longer text prints WORK_STATE_CUT_LINE alone. The door's text is fenced, so it is never
+  # cut here: a cut would drop its closing fence and leave every slot after it inside an open untrusted block (fix round 1,
+  # F2). The door fits its own text under WORK_STATE_CARD_MAX_CHARS, so only a narrower room reaches this arm.
+  if [ -n "${5:-}" ]; then
+    local pre="" take ws="$5"
+    [ -z "${4:-}" ] || pre="${4:0:$ANCHOR_CARD_MAX_CHARS}"$'\n'
+    take=$(( HOOK_CONTEXT_MAX_CHARS - 1 - ${#pre} - ${#text} - 1 )); (( take <= WORK_STATE_CARD_MAX_CHARS )) || take=$WORK_STATE_CARD_MAX_CHARS
+    if (( take >= WORK_STATE_MIN_CHARS )); then
+      (( ${#ws} <= take )) || ws="$WORK_STATE_CUT_LINE"
+      text="$ws${text:+$'\n'$text}"
+    fi
+  fi
   [ -z "${4:-}" ] || text="${4:0:$ANCHOR_CARD_MAX_CHARS}${text:+$'\n'$text}"
   # RETURNS 1 when the envelope could not be built — nothing was printed, and
   # the SessionStart arm must not stamp `served` for a card that never went
@@ -1500,7 +1514,8 @@ _hook_lock_acquire() {   # <wait-seconds> -> 0 acquired (HOOK_LOCK_FD set); 1 re
   # zero owned artifacts and a crash leaves at most one aged, exact-family name.
   rm -f "$al" 2>/dev/null || true
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$1" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  # Flock's stdout goes to /dev/null: Homebrew's flock (macOS) exits 1 when its stdout is closed, after taking the lock.
+  flock -w "$1" "$fd" >/dev/null 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   HOOK_LOCK_FD="$fd"
   return 0
@@ -3371,6 +3386,19 @@ _hook_anchor_fetch() {   # <form: start|prompt|fork> -> ANCHOR_WORD (text, dark,
     elif .live == true and $f == "fork" then "live\n" elif (.text | type) == "string" and (.text | startswith("ccrc-anchor: ")) then "text\n", .text else empty end' <<<"$out" 2>/dev/null) 2>/dev/null
   return 0
 }
+# THE WORK STATE'S SLOT (collaboration section 3): the door renders, this file only proves the answer's shape and prints it.
+HOOK_CONTEXT_MAX_CHARS=10000 WORK_STATE_CARD_MAX_CHARS=2048 WORK_STATE_MIN_CHARS=256   # the spill, the slot's ceiling, its floor
+WORK_STATE_CUT_LINE="ccrc-work-state: cut to fit; the whole state is on the console's Work state card and in ccrc-api work-state show."   # = shared/work-state.ts
+_hook_work_state_uncarded() {   # 0 unless this start served the anchor: the card the anchor names carries the state (fix round 1, F1)
+  [ -z "${CARD_ANCHOR:-}" ]
+}
+_hook_work_state_fetch() {   # -> CARD_WORK_STATE, only from an answer that is ok, names part work-state and starts with the prefix; 0 always
+  local out=""
+  _hook_net_bound 4000 || return 0
+  out=$(_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" work-state show --hook 2>/dev/null) || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }
+  CARD_WORK_STATE=$(jq -r 'if .ok == true and .part == "work-state" and (.text | type) == "string" and (.text | startswith("ccrc-work-state: ")) then .text else empty end' <<<"$out" 2>/dev/null) || CARD_WORK_STATE=""
+  return 0
+}
 _hook_roster_card() {   # <event word> -> sets CARD_ROSTER (armed) or appends the shadow log (unarmed); 0 on every path
   local body="" card="" log="$HOME/.ccrc/roster-card-shadow.log"
   CARD_ROSTER=""
@@ -3474,27 +3502,38 @@ _hook_deny_tail() {   # -> the deny report; on the main thread the loop fold and
 # (`toolsCut` on the body and the done line). A read that fails or passes its deadline sends nothing and writes no counts, and it
 # records the span as SKIPPED: a second read, of the last 256 KiB under a 1 s bound, keeps that tail's last assistant row as the key
 # (`turn_end_skip_key`), so the next Stop reads only what follows and one long turn costs at most one bounded read, not one a Stop.
+# When the skip read itself fails or answers no key, the old key stands and the next turn-end covers the skipped span too.
+# X5 (D-9411 to D-9413): the read also takes the PREVIOUS Stop's `stopAt` from this session's marker line (a builtin read, no fork) and
+# hands it to the jq as `$since`, so a fallback prompt that does not postdate it is `start-not-in-tail`; the body carries it as
+# `sinceAt`. A key with nothing after it answers no report (`tet_word=nothing`: no body, no counts, the key stands). `tet_word` keeps
+# the read's outcome (`text`, `no-text`, `start-not-in-tail`, `nothing`; empty when the read failed or did not run) for the marker.
 TURN_END_TEXT_MAX_BYTES=16384   # shared/continuity-reports.ts's TURN_END_TEXT_MAX_BYTES, held equal by session-hook-collab-g.test.ts
-TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut=""
-_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut on a child's main-thread Stop; 0 always
-  local kf="$REG/$id.turnendkey" k="" tp="" out="" l1=""
+TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""
+_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut, tet_word on a child's main-thread Stop; 0 always
+  local kf="$REG/$id.turnendkey" mf="$REG/$id.turn.json" k="" tp="" out="" l1="" ml="" since=null re='"stopAt":([1-9][0-9]{0,15})[,}]'
   [[ "$event" == Stop && -z "$paid" && "$id" =~ ^[A-Za-z0-9_-]+$ && -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] || return 0
   [[ -f "$kf" && ! -L "$kf" ]] && { IFS= read -r k < "$kf"; } 2>/dev/null
+  # The PREVIOUS Stop's stamp (this Stop's done line is not written yet): the marker line's `stopAt`, this session's own line only.
+  [[ -f "$mf" && ! -L "$mf" ]] && { IFS= read -r ml < "$mf"; } 2>/dev/null
+  [[ "$ml" == *"\"sessionId\":\"$msid\","* && "$ml" =~ $re ]] && since=${BASH_REMATCH[1]}
   tp=$(jq -r '.transcript_path | strings' <<<"$payload" 2>/dev/null)
   [[ "$tp" == /* && -f "$tp" ]] || return 0
   # The tail and the jq run side by side in one pipeline, so each bound by REPORT_TIMEOUT_S is the read's one deadline
   # (`_hook_left`, the reply arm's, is defined below the marker block that calls this).
   out=$(_hook_timeout "$REPORT_TIMEOUT_S" tail -c "$REPLY_READ_MAX_BYTES" -- "$tp" 2>/dev/null | _hook_timeout "$REPORT_TIMEOUT_S" jq -Rsr -L "$ROSTER_CARD_LIB" \
-    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)' 2>/dev/null) \
+    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" --argjson since "$since" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)' 2>/dev/null) \
     || { l1=$(_hook_timeout 1 tail -c 262144 -- "$tp" 2>/dev/null | _hook_timeout 1 jq -Rsr -L "$ROSTER_CARD_LIB" 'include "transcript"; turn_end_skip_key(.)' 2>/dev/null); [[ "$l1" =~ ^[0123456789abcdef-]{36}$ ]] && TET_KEY=$l1; return 0; }
   l1=${out%%$'\n'*} out=${out#*$'\n'}
+  [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
   [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
   TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
+  # shellcheck disable=SC2034  # tet_word is a seam for the produced clock (#4355 reads it); nothing in this file does
+  k=${out#*\"word\":\"} tet_word=${k%%\"*}
   return 0
 }
 _hook_turn_end_report() {   # 0 on every path
   local kf="$REG/$id.turnendkey"
-  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing
+  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing (no skip key read: the old key stands, and the next turn-end covers the span)
   [[ -n "$TET_KEY" ]] && { ( umask 077; printf '%s\n' "$TET_KEY" > "$kf$$" ) && mv -f -- "$kf$$" "$kf"; } 2>/dev/null
   [[ -n "$TET_BODY" && "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
   [[ -e "$REG/$id.generation" ]] || rm -f -- "$kf" "$kf$$" 2>/dev/null   # a purge during the arm, as the reply arm's side (a)
@@ -3729,19 +3768,21 @@ case "$event" in
     }
     # THE ROSTER CARD (D4, #757): `_hook_roster_card`, above the `case` (R-5a, D-8201), on compact, resume and clear
     # of a main-thread session; the wake arm in the tail is its other caller.
-    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""
+    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""; CARD_WORK_STATE=""
     # THE ANCHOR'S SLOT (the anchor piece): a start's anchor, or a fork's one line only on the door's `live` (ruling R6); a
     # `dark` answer or none leaves the slot empty, and the role card below prints as it did before the anchor.
     case "$src" in startup|resume|clear|compact) _hook_anchor_fetch start; [[ "$ANCHOR_WORD" == text ]] && CARD_ANCHOR="$ANCHOR_TEXT" ;;
       fork) _hook_anchor_fetch fork; [[ "$ANCHOR_WORD" == live ]] && CARD_ANCHOR='ccrc-anchor: a forked copy is not this session; it has no card.' ;; esac
-    # THE WORK STATE'S SLOT (collaboration G, D-9332): on compact, resume and clear of an eligible main thread, children
-    # included, it asks `work-state-v1` with builtins, and in G does nothing else. Section 3 adds the fetch and the print
-    # behind the same word, which no server advertises yet, so the slot stays dark and the stdout is main's.
-    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_server_cap work-state-v1; } || true ;; esac
     _hook_graph_card || true
     _hook_hold_card  || true
     [ -n "$CARD_ANCHOR" ] || _hook_role_card  || true
     _hook_ccrc_card  || true; case "$src" in compact|resume|clear) _hook_roster_card "$src" || true ;; esac
+    # THE WORK STATE'S SLOT (collaboration G, D-9332; section 3): eligible main thread (children included), then no anchor
+    # served this start (the card an anchor names carries the state, so no role gets it twice and none goes without it on
+    # compact: fix round 1, F1), then `work-state-v1`, then the one bounded read, made AFTER the roster read so a slow door
+    # loses only its own slot. The word is advertised from landing, so the read runs in shadow too; the door answers dark
+    # until the row is Live, and dark prints nothing.
+    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac
     # THE FOURTH SUBJECT, compact only (compaction-card spec §3.3): a card
     # describes the compacted context and nothing else, so startup, resume
     # and clear never read the file. It is passed to the emitter SEPARATELY —
@@ -3754,8 +3795,8 @@ case "$event" in
     # The stamp follows the PRINT, never the intent: only an emitter that
     # returned 0 with a compact subject in hand records `served`.
     if _hook_is_researcher; then printf '{}\n'
-    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR" ]; then
-      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
+    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR$CARD_WORK_STATE" ]; then
+      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" "$CARD_WORK_STATE" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
     fi
     # A start the door answered owes no prompt anchor (Task 3), whatever its source (fix round 1, F4): its own start carried
     # it, or the slot is dark, or it is a fork, whose prompt must never carry the original's anchor.
@@ -3990,7 +4031,7 @@ _hook_join_record() {   # $aid -> 0 appended; 1 refused (never fatal: the caller
     # is never true there and the rotation never ran (measured, D-5435). Both sides through `/dev/fd` carry the same device on either
     # platform, so the inode decides. A failed open (the path was renamed away) skips; fd2 is closed on every path.
     same=0
-    if flock -n "$fd" 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
+    if flock -n "$fd" >/dev/null 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
       [[ "/dev/fd/$fd2" -ef "/dev/fd/$fd" ]] && same=1
       { exec {fd2}<&-; } 2>/dev/null
     fi
@@ -5888,7 +5929,7 @@ fi
 # `ccrc doctor`'s `jq_regex` check names that box.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
-# (`ccrc account <ACCTV>` in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
+# (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
 # `ccd-account-auth` program, never a file merely named like it), read as written and as bash runs it (`norm`), and
 # `apmatch`: a Bash call naming a secret or scratch path (`~/.cc-secrets`, `~/.ccrc/auth-scratch`,
 # `~/.ccrc/codex/<x>/runtime.env`, `~/.ccrc/agent.env`, D-7675's Linear slot store `~/.ccrc/linear/` and legacy key
@@ -5987,7 +6028,8 @@ fi
 # a command word followed by a space, so jq's `split(` is no writer). Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
-# segment's program, bare or after a runtime, by any path; a read of it passes), and a
+# segment's program, bare or after a runtime, by any path; a read of it passes), a direct run of `ccd/ccrc-setup`
+# (`SETUPRUN`, the same shape after a shell, effortless install wave 9, D-9454), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
 # `printenv TMUX` pass); and `acctpath` for Read, Grep, Glob and the edit tools. A child's `deny` mode answers the same
 # category beside its own. `class` mode gains only the verb rows (the classifier's `FORBIDDEN_PATTERNS` hold the same).
@@ -6074,6 +6116,7 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "setup" + NW)) | "account\tccrc setup"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
@@ -6177,6 +6220,7 @@ def xmatch:
   (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (select(test(EXPV + "approvals" + NW)) | "surface\tthe approval surface"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "setup" + NW)) | "account\tccrc setup"),
   (select(test(WB + "(?:ccd|ovd)" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
 def QZV: "record", "confirm", "status";
 def QZP: "(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
@@ -6304,6 +6348,7 @@ def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if (
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
+def SETUPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
@@ -6390,6 +6435,7 @@ def apmatch:
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
+  (select(test("ccrc-setup") and any(split(SEG; null)[]; test(SETUPRUN))) | "account\ta direct run of the setup script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
 def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
@@ -6471,7 +6517,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     # symbolic-link rows.
     [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
        || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" == *grep* || "$apf" == *rg* || "${tool:-}" == Grep || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
-    [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
+    [[ -n "$apf_cs" || "$apf" == *account* || ( "$apf" == *setup* && ( "$apf" == *ccrc* || "$apf" == *overlord* ) ) || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
        || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "${apf,,}" == *launchcred* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" == *gateway[[:space:]tn\\]* || "$apf" =~ $APF_ENV_RE ]] || apf=""

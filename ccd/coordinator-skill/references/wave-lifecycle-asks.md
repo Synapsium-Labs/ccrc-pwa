@@ -89,7 +89,8 @@ had already lapsed.
 JSON
 ```
 
-Decline to rule on it with that body, naming the ask's class, O1 to O8 (`shared/overlord.ts`). O7 also carries
+Decline to rule on it with that body, naming the ask's class, O1 to O8, or `none` for a routine preference that
+touches no operator-only class (`shared/overlord.ts`). O7 also carries
 `"notInferable"` (what you read, and why it still does not decide), and O8 `"reservedBy"` (where the operator
 reserved it). An N case (N1 to N8) is not an ask: rule it yourself, because a release naming one is refused
 `not-an-ask` and the ask stays held. While the `ask-class` lane is Live a release with no class is refused

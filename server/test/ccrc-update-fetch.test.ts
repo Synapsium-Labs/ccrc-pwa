@@ -2703,6 +2703,39 @@ describe('ccrc update: SHA256SUMS is checked for the tarball\'s own line alone (
   });
 });
 
+// The old updater reads line 1 of SHA256SUMS as THE tarball (`read -r _sum UPD_TARNAME`, `_upd_resolve`). A release that also
+// ships per-platform bundles and `install.sh` lists them after it, so an updater already on a box must keep resolving the
+// platform-free tarball. This pins that reading against the bundles release: bundles are never line 1.
+describe('ccrc update: the old updater reads line 1 of a multi-line SHA256SUMS (bundles release contract)', () => {
+  const sumsAt = (home: string, dir: string): string => join(home, 'releases', ...dir.split('/'), 'SHA256SUMS');
+  for (const [arm, args, dir, latest] of [
+    ['--to vX.Y.Z', ['--to', 'v2.0.0'], 'download/v2.0.0', false],
+    ['latest', [], 'latest/download', true],
+  ] as const) {
+    it(`${arm}: five lines (platform-free tarball first, then three bundles and install.sh) resolve the platform-free tarball and the same version as the one-line file`, () => {
+      const home = freshUpdateBox(`ccrc-update-sums-five-${latest ? 'latest' : 'to'}-`);
+      plantOldBox(home, { version: 'v1.0.0' });
+      packRelease(home, stubTree(home, { version: 'v2.0.0' }), { tag: 'v2.0.0', latest });
+      const first = readFileSync(sumsAt(home, dir), 'utf8').split('\n')[0]!;
+      expect(first).toMatch(/^[0-9a-f]{64} {2}ccrc-v2\.0\.0\.tar\.gz$/);
+      const d = (c: string): string => c.repeat(64);
+      writeFileSync(sumsAt(home, dir), [
+        first,
+        `${d('1')}  ccrc-v2.0.0-darwin-arm64.tar.gz`,
+        `${d('2')}  ccrc-v2.0.0-linux-amd64.tar.gz`,
+        `${d('3')}  ccrc-v2.0.0-linux-arm64.tar.gz`,
+        `${d('4')}  install.sh`,
+      ].join('\n') + '\n');
+      const r = runUpdate(home, [...args]);
+      expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+      expect(r.stderr).not.toMatch(/refusing|checksum verification FAILED/);
+      // Resolved the platform-free tarball, at the version the one-line file gives.
+      expect(localUrls(home)).toContain(`local://${home}/releases/${dir}/ccrc-v2.0.0.tar.gz`);
+      expect(r.stdout).toMatch(/^update: installing v2\.0\.0 from the verified staged tree$/m);
+    });
+  }
+});
+
 describe('_upd_release_base [file]: the release base in either reading (D-7457)', () => {
   // The test box's tools unit reads the base the way box mode reads every box key (`ccd/testbox-knobs#_tb_release_base`):
   // `file` mode, so the environment's value is not read. Every existing caller passes no mode and reads as before.

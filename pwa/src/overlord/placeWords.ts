@@ -131,6 +131,7 @@ export const ATTEMPT_OUTCOME_TEXT: Readonly<Record<AttemptOutcome, string>> = {
   'deadline-passed': 'The last start failed: the session never reported before its deadline.',
   'authority-unrecorded': 'The last start failed: the sandbox check held, but the authority journal would not record it before the deadline.',
   retired: 'The last Overlord was retired while its start was pending.',
+  'consent-off': 'The last automatic start was stopped: the start consent was off when it would have gone live.',
 };
 
 /** The outcome as a sentence. `ATTEMPT_OUTCOME_MAP` is the wire's vocabulary: a word outside it is drawn raw. */
@@ -148,6 +149,8 @@ export const THRONE_WORDS = {
   name: 'The Overlord',
   /** The gear's accessible name. */
   gear: "The Overlord's settings",
+  /** What the place's one step-up is for, in "Changing … needs a fresh check": the restore's confirm or the start consent. */
+  stepSubject: "the Overlord's records",
   /** The link to the settings screen, inside a sentence. */
   settingsLink: 'Settings › The Overlord',
   /** Before the link, when no Overlord is designated. */
@@ -220,7 +223,10 @@ export const DEAD_WHY_LINE: Readonly<Record<ReadinessDeadWhy, 'repeated' | 'boun
 };
 const isDeadWhy = (why: string): why is ReadinessDeadWhy => Object.hasOwn(DEAD_WHY_LINE, why);
 export function stoppedNoteOf(d: DesignationState, readiness: ReadState<ReadinessWire>, pending: PendingFacts | null,
-  now: number): StoppedNote {
+  now: number, startLineDrawn: boolean): StoppedNote {
+  // While the start line is drawn it is the slot's one line (§4; auto-start PR 4, F8): the lane recovering a bound dead body
+  // says "Bringing the Overlord back", so this note's "It has stopped" yields.
+  if (startLineDrawn) return null;
   if (d.kind !== 'bound') return null;
   if ((readiness.state !== 'answered' && readiness.state !== 'stale') || STOPPED_WORDS[readiness.value.word] !== true) return null;
   if (pending !== null && now < pending.deadlineAt) return { kind: 'pending', attempt: pending.kind };
@@ -247,7 +253,9 @@ export function pendingStoppedWords(attempt: PendingKind): { readonly lead: stri
 /** What the place says of Start in a state: nothing while an Overlord is bound or starting, or while the read is unanswered (the
  *  header's designation word says it); `none` with no Overlord designated, and `failed` with the failed first start's sentence. */
 export type StartNote = { readonly kind: 'none' } | { readonly kind: 'failed'; readonly outcome: string } | null;
-export function startNoteOf(d: DesignationState): StartNote {
+export function startNoteOf(d: DesignationState, startLineDrawn: boolean): StartNote {
+  // The start line says it instead, with the consent on (F8): the slot holds one line.
+  if (startLineDrawn) return null;
   if (d.kind === 'none') return { kind: 'none' };
   if (d.kind === 'failed-start') return { kind: 'failed', outcome: attemptOutcomeText(d.outcome) };
   return null;

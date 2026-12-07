@@ -10786,9 +10786,10 @@ export type BoxSettingState = 'ok' | 'refused' | 'unmeasured';
 const BOX_SETTING_STATE_MAP: Record<BoxSettingState, true> = { ok: true, refused: true, unmeasured: true };
 export const BOX_SETTING_STATES: readonly BoxSettingState[] = Object.keys(BOX_SETTING_STATE_MAP) as BoxSettingState[];
 
-/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. */
-export type BoxSettingSource = 'environment' | 'file' | 'empty' | 'default';
-const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, empty: true, default: true };
+/** Where a setting's value came from: `_ccrc_knob`'s `KNOB_FROM` words. `sized` is `~/.ccrc/sized.env`, the derived layer below
+ *  `ccrc.env` and above the default (effortless install, spec 2026-12-05 §2.6). */
+export type BoxSettingSource = 'environment' | 'file' | 'sized' | 'empty' | 'default';
+const BOX_SETTING_SOURCE_MAP: Record<BoxSettingSource, true> = { environment: true, file: true, sized: true, empty: true, default: true };
 export const BOX_SETTING_SOURCES: readonly BoxSettingSource[] = Object.keys(BOX_SETTING_SOURCE_MAP) as BoxSettingSource[];
 
 /** Which environment the verb read: the timer's own run, or an interactive shell's (which can disagree with the card). */
@@ -10827,10 +10828,7 @@ export const BOX_SETTING_CLASSES: readonly BoxSettingClass[] = Object.keys(BOX_S
 export type BoxSettingFamily = 'updates' | 'session-slice' | 'test-runs' | 'graph' | 'testbox' | 'keepalive' | 'usage-sweep' | 'carry-copies' | 'browser-tools' | 'memory-gate' | 'limit-rescue' | 'admin-merge';
 const BOX_SETTING_FAMILY_MAP: Record<BoxSettingFamily, true> = {
   updates: true, 'session-slice': true, 'test-runs': true, graph: true, keepalive: true, 'usage-sweep': true, testbox: true, 'carry-copies': true,
-  'browser-tools': true,
-  'memory-gate': true,
-  'limit-rescue': true,
-  'admin-merge': true,
+  'browser-tools': true, 'memory-gate': true, 'limit-rescue': true, 'admin-merge': true,
 };
 export const BOX_SETTING_FAMILIES: readonly BoxSettingFamily[] = Object.keys(BOX_SETTING_FAMILY_MAP) as BoxSettingFamily[];
 
@@ -10852,6 +10850,10 @@ export const BOX_SETTING_TABLE = {
   CCRC_MODELS_ADVANCE_BUDGET_S: { cls: 'value', family: 'updates', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_SESSION_SLICE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
   CCRC_SESSION_SLICE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'update' },
+  // Effortless install wave 2: the per-session pane scope's limits, which `ccd/ccd-cap-scopes` applies on its timer.
+  CCRC_PANE_SCOPE_MEMORY_HIGH: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_MEMORY_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
+  CCRC_PANE_SCOPE_SWAP_MAX: { cls: 'value', family: 'session-slice', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_MEMORY_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_SWAP_MAX: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
   CCRC_TEST_SLICE_CPU_WEIGHT: { cls: 'value', family: 'test-runs', roles: ['fleet', 'both'], applies: 'run' },
@@ -12459,7 +12461,7 @@ export function backgroundOnlyRefusal(body: unknown): { count: number | null; ki
 
 /** One capability word the server advertises. Spelled once, as the keys of `SERVER_CAP_MAP`. */
 export type ServerCap = 'dispatch-live-gate-v1' | 'hook-main-state-v1' | 'ask-pairing-v1' | 'questions-v1' | 'review-rounds-v1' | 'goals-read-v1' | 'calls-v1' | 'plan-v1'
-  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1';
+  | 'timers-v1' | 'push-outbox-v1' | 'plan-phases-v1' | 'plan-inbound-v1' | 'plan-ticket-done-v1' | 'continuity-v1' | 'overlord-v1' | 'overlord-readers-v1' | 'work-state-v1';
 
 /** Every word, with what it promises. The value is `true`; the promise is the comment, which a word's reader may
  *  rely on and nothing weaker. `PR_REASON_MAP`'s idiom: a word added to `ServerCap` and not here is TS2741. */
@@ -12549,8 +12551,14 @@ const SERVER_CAP_MAP: Readonly<Record<ServerCap, true>> = {
    *
    *  `overlord-readers-v1` (Overlord W2r PR 1, C94; on this line for the growth cap): the Overlord's five reader doors
    *  (`coord/overlordReaderRoutes.ts`: documents, one item, a programme's story, the landing line, the feed) pass step 2 of the
-   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent. */
-  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true,
+   *  gate, and `ccrc-api`'s five reader rows send rather than refuse `capability-missing` unsent.
+   *
+   *  `work-state-v1` (collaboration section 3, D-9401; on this line because a cap word rides an existing line): this server
+   *  answers the work state's two doors (`POST` and `GET /api/sessions/:id/work-state`) and the hook's `?form=hook` answer
+   *  (`{ok, part:'work-state', dark:true}` while the work-state Shadow lanes row is not live), `ccrc-api`'s `work-state`
+   *  rows send rather than refuse `capability-missing` unsent, and the session hook's work-state slot asks it. Listed only
+   *  once the doors, the client rows and the hook's print all exist. */
+  'continuity-v1': true, 'overlord-v1': true, 'overlord-readers-v1': true, 'work-state-v1': true,
 };
 
 /** The words this server advertises, in `GET /health`'s `caps`, and in the file a `server` or `both` node writes. */
@@ -13395,7 +13403,7 @@ const childDenyHeads = (prog: string): readonly string[] =>
   CHILD_DENY_PATH_QUALIFIED ? [prog, `*/${prog}`, `~/.local/bin/${prog}`] : [prog];
 
 /** The deny list for a box whose roster's upstream id is `upstreamId` (D-5696, spec §7.6): the forbidden `ccd` verbs
- *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback` and `rollout`, then Claude
+ *  (`roll` and the operator's `claude …` switches among them), then the child-scope verbs (`ws-add`, D-8978), then `ccrc update`, `rollback`, `rollout`, `setup` (the operator's terminal finish, effortless install wave 9) and `sizing apply` (wave 3), then Claude
  *  Code's own `install` and `update` under its name and, when the roster names the upstream account otherwise, under
  *  that id too. `upstreamId` is a roster id `parseRoster` has already admitted, or `null` for no roster. The bash twin
  *  reads the id from the generated roster (`CCRC_UPSTREAM`) and is held equal to this by iteration. */
@@ -13404,7 +13412,7 @@ export function childDenyRules(upstreamId: string | null): readonly string[] {
   return [
     ...CHILD_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...CHILD_SCOPE_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
-    ...['update', 'rollback', 'rollout'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
+    ...['update', 'rollback', 'rollout', 'setup', 'sizing apply'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...claudes.flatMap((p) => ['install', 'update'].flatMap((v) => childDenyHeads(p).map((h) => `Bash(${h} ${v}:*)`))),
   ];
 }
@@ -14127,7 +14135,8 @@ export const LINEAR_MCP_DENY: readonly string[] = ['mcp__claude_ai_Linear'];
  *  `ccrc`'s, no parent directory. The installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
 export const ACCOUNT_DENY_RULES: readonly string[] = [
   ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].flatMap((w) => commandNames('ccrc').map((c) => `Bash(${c} account ${w}:*)`)),   // `ceiling` named on its own
-  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),   // one line: the file's growth cap
+  // then the operator's terminal finish (`ccrc setup`, which signs Claude and GitHub in) and its script run directly, the hook reading any path (effortless install wave 9, D-9454)
+  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`), ...[...commandNames('ccrc').map((c) => `${c} setup`), 'bash ccd/ccrc-setup', 'bash ./ccd/ccrc-setup', './ccd/ccrc-setup'].map((r) => `Bash(${r}:*)`),   // one line: the file's growth cap
   ...ACCOUNT_SECRET_PATHS.map((p) => `Read(${p})`),
   ...ACCOUNT_WRITE_DIRS.map((p) => `Edit(${p})`),
   ...ACCOUNT_ROSTER_FILES.map((p) => `Edit(${p})`),

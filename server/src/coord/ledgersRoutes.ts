@@ -39,7 +39,7 @@ import {
   type StoredSecret, type StoredSecretsAnswer, type WaitingView,
 } from '../../../shared/ledgers.js';
 import { ASK_CLASS_LANE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
-import { classMixOf, classToStore, readStatedClass } from './askClass.js';
+import { classMixOf, classToStore, readStatedClass, readStatedEffect } from './askClass.js';
 import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
 import { operatorWasShown } from './ledgersStore.js';
 import { laneArmRowViewOf } from './laneArm.js';
@@ -138,6 +138,8 @@ export function itemViewOf(row: ItemRow, events: readonly ItemEventRow[], stale:
     // The ask list (collaboration spec §4.3): the stored class and its proof, copied; absent on an item from before the column.
     ...(row.operatorClass === null ? {} : { operatorClass: row.operatorClass }),
     ...(row.classProof === null ? {} : { classProof: row.classProof }),
+    // The effect (delegated rulings spec §2.2): spread only when stored, so an older console reads nothing new (open question Q8).
+    ...(row.effect === null ? {} : { effect: row.effect }),
   };
 }
 
@@ -402,6 +404,11 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
     const b = body as Body;
     const stated = readStatedClass({ cls: b['operatorClass'], notInferable: b['notInferable'], reservedBy: b['reservedBy'] }, parsed.v.kind);
     if (!stated.ok) return refuseRoute(reply, stated.why, { detail: stated.detail });
+    // The effect (delegated rulings spec 2026-12-02 §2.3; plan 2026-12-04-dr-stated-none-effect.md Task 4), read after the class it
+    // goes with by the one decider: a stated none needs `pick-option`, which needs a stated none on a `decide` item. Refused
+    // here, before any write, in shadow as in live.
+    const stateEffect = readStatedEffect({ effect: b['effect'] }, parsed.v.kind, stated.stated);
+    if (!stateEffect.ok) return refuseRoute(reply, stateEffect.why, { detail: stateEffect.detail });
     // A link to a document is its repository path, which the console opens in the Docs reader (desktop-polish PL10, D-7952;
     // spec D28): an artifact page or an outside document server in any field the operator reads is refused before any write.
     const outside = outsideDocLink([parsed.v.title, parsed.v.why, ...parsed.v.how, ...(parsed.v.options ?? []),
@@ -440,7 +447,7 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
     const now = deps.now();
     const input = {
       program: slug, raisedBy: who.byId, ...fields, ...(action === null ? {} : { action }),
-      operatorClass: store.cls, classProof: store.proof,
+      operatorClass: store.cls, classProof: store.proof, effect: stateEffect.effect,
     };
     const { id, row } = deps.outbox === undefined ? { id: coord.raiseItem(input, now), row: null }
       : coord.raiseItemReached(input, now, 'coordinator', itemBoundOf(deps.outbox.deps, fields, 'reach'));
@@ -1178,7 +1185,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (!body.ok) return bad(reply, body.detail);
     const actor = deps.identity.operator(g.actor);
     const before = laneArmRowViewOf(action.lane, coord.laneArmSetting(action.lane));
-    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: coord.quizBaseline(), confirm: body.confirm });
+    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: coord.quizBaseline(), recorded: coord.flowShadowSends(),
+      confirm: body.confirm });
     if (decided.kind === 'unentrusted') return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.actorNotEntrusted, { detail: decided.detail });
     let note: string;
     let switched = false;

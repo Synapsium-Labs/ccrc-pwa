@@ -4,27 +4,28 @@
 // `workMapWords.ts` hold every word. It keeps three pieces of local state: the folds for this visit (seeded from the memory), the
 // filter, and which done folds are open.
 //
-// WHAT IT DRAWS, top to bottom: the goals panel (the screen's `goals` slot, handed the figures it needs), the documents slot (a
-// later Docs reader panel's place, drawn empty), the note over the last view when a read failed, the headline and outstanding
+// WHAT IT DRAWS, top to bottom: the goals panel (the screen's `goals` slot, handed the figures it needs), the documents slot (the
+// screen's key documents panel, `ProgrammeDocsPanel`, wave 239; hidden and empty without one), the note over the last view when a read failed, the headline and outstanding
 // line, the source line and the plan state's note, then the tree (phases, epics, checkpoints, tickets) under its filter row, or
 // for a programme with no plan the work runs so far; then "Before the plan" and the initiative links. Everything the Work card
 // drew is here: its epic strip became the tree's epic rows, its phase blocks the phase rows, its segmented bar the goals panel's
 // Tickets bar, its folded "Done when" the goals panel's definition of done.
 //
 // The links are given, as they were to the card: `runHref` and `itemHref` are functions of an id, `epicHref` the epic's page.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button, TextInput, TextLink, cn, useNow } from '@overlord/ui';
 import type { WorkItemView, WorkMapView } from '../../../shared/plan';
 import { inAppClick } from '../fleet/settingsText';
 import {
   CHECKPOINT_KIND_WORD, LAST_RUN_FAILED, NOTES, NOT_IN_PHASE_WORD, OPEN_EPIC, OPEN_IN_LINEAR, beforePlanLine, carriedTargetsOf,
   carriedWords, doneOnWords, evidenceWord, foldLabel, headline, initiativeNote, itemLinkWord, movedWords, outstandingLine,
-  phaseHeading, phaseLine, readFailedNote, runLinkWord, sourceLine, statusWord, unreadableNote, untitledWords, wholeEpicLine,
+  phaseHeading, phaseLine, readFailedNote, runLinkWord, sourceLine, statusWord, unreadableNote, untitledWords, wholeEpicLine, WORK_TITLE,
 } from './workMapWords';
 import {
   CLEAR_FILTER, EVIDENCE_WORD, FILTER_LABEL, FILTER_TEXT_LABEL, FILTER_WORDS, NOTHING_MATCHES, OTHER_TICKETS, RUNNING_MARK, WORK_MAP_NEEDS_SERVER,
-  epicCarriedWords, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, toneOf, wavesWords, type StateFilter,
+  epicCarriedWords, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, wavesWords, type StateFilter,
 } from './workTreeWords';
+import { toneOf } from './stateTone';
 import {
   epicCarriedFrom, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, workTreeOf, type RunFact, type TreeEpic, type TreeFilter,
   type TreeGroup, type TreePhase, type TreeTicket, type WorkTree,
@@ -53,6 +54,9 @@ export interface WorkMapTabProps {
   epicHref: (epicKey: string) => string | null;
   /** The goals panel, drawn by the screen with the figures this tab reads off the view and where its definition of done comes from. */
   goals: (figures: GoalsFigures | null, source: DoneWhenSource) => ReactNode;
+  /** The key documents panel (`ProgrammeDocsPanel`, wave 239), drawn by the screen, which holds its read; the slot stays hidden
+   *  and empty without it. */
+  documents?: ReactNode;
 }
 
 const NO_FILTER: TreeFilter = { state: 'all', text: '' };
@@ -82,8 +86,9 @@ interface Ctx {
 /** The fold control of a row: the whole head is one button (44 px tall), with the state the row's region is in. `aria-controls`
  *  names the region only while it is drawn (review 4952 C7). While a filter is on (`disabled`) every row is open to show its
  *  matches, so the head is disabled for that time: a tap neither folds it nor writes the fold memory, and once the filter clears
- *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order. */
-function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
+ *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order.
+ *  Exported for the key documents panel (`ProgrammeDocsPanel.tsx`, wave 239), the one other fold drawn on this tab. */
+export function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
   rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode;
   /** The region's id, or null for a row whose open region draws nothing (an epic with no groups). */
   regionId: string | null; disabled?: boolean;
@@ -187,10 +192,13 @@ function Evidence({ g, ctx }: { g: TreeGroup; ctx: Ctx }): ReactNode {
   if (cp.state !== 'met' || cp.evidence === null) return null;
   const ev = cp.evidence;
   const href = 'itemId' in ev ? ctx.itemHref(ev.itemId) : null;
+  // The exact time it was met rides here too, as a <time>: the row's "met 2d ago" carries it as a title, which no touch shows
+  // (review 4952 C7).
   return (
     <details className="pw-evidence">
       <summary>{EVIDENCE_WORD}</summary>
       {href !== null ? <Link href={href}>{evidenceWord(ev)}</Link> : <span className="wk-cp-facts">{evidenceWord(ev)}</span>}
+      {cp.metAt !== null && <time className="pw-met-at" dateTime={new Date(cp.metAt).toISOString()}>{exactWhen(cp.metAt)}</time>}
     </details>
   );
 }
@@ -321,7 +329,9 @@ function TreeView({ tree, ctx, view }: { tree: WorkTree; ctx: Ctx; view: WorkMap
 }
 
 /** The filter row: All, Open, Started, Waiting on you, Failed, and a text box over keys and titles. */
-function FilterRow({ filter, onFilter }: { filter: TreeFilter; onFilter: (f: TreeFilter) => void }): ReactNode {
+function FilterRow({ filter, onFilter, textRef }: {
+  filter: TreeFilter; onFilter: (f: TreeFilter) => void; textRef: RefObject<HTMLInputElement | null>;
+}): ReactNode {
   return (
     <div className="pw-filter" role="group" aria-label={FILTER_LABEL}>
       <div className="pw-segments">
@@ -330,7 +340,7 @@ function FilterRow({ filter, onFilter }: { filter: TreeFilter; onFilter: (f: Tre
             onClick={() => onFilter({ ...filter, state: s })}>{FILTER_WORDS[s]}</Button>
         ))}
       </div>
-      <TextInput className="pw-filter-text" type="search" aria-label={FILTER_TEXT_LABEL} placeholder={FILTER_TEXT_LABEL}
+      <TextInput ref={textRef} className="pw-filter-text" type="search" aria-label={FILTER_TEXT_LABEL} placeholder={FILTER_TEXT_LABEL}
         value={filter.text} onChange={(ev) => onFilter({ ...filter, text: ev.target.value })} />
     </div>
   );
@@ -429,6 +439,7 @@ function Body({ slug, view, plan, readAt, runs, runHref, itemHref, epicHref }: {
   // The first started ticket is scrolled into view once on arrival (per programme), never again on a re-read.
   const scrolled = useRef<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (running === null || scrolled.current === slug) return;
     scrolled.current = slug;
@@ -450,15 +461,18 @@ function Body({ slug, view, plan, readAt, runs, runHref, itemHref, epicHref }: {
       {view.source === 'runs' && view.runs !== null && <RunsList runs={view.runs.items} ctx={ctx} />}
       {hasTree && (
         <div ref={treeRef}>
-          <FilterRow filter={filter} onFilter={setFilter} />
-          {shown.empty
-            ? (
-              <p className="pw-nomatch" role="status">
+          <FilterRow filter={filter} onFilter={setFilter} textRef={textRef} />
+          {/* The status region is mounted empty, so its words are announced when a filter matches nothing; Clear takes its
+              button away, so focus goes to the text box (review 4952 C7). */}
+          <p className="pw-nomatch" role="status">
+            {shown.empty && (
+              <>
                 {NOTHING_MATCHES}{' '}
-                <Button variant="ghost" size="fit" onClick={() => setFilter(NO_FILTER)}>{CLEAR_FILTER}</Button>
-              </p>
-            )
-            : <TreeView tree={shown.tree} ctx={ctx} view={view} />}
+                <Button variant="ghost" size="fit" onClick={() => { setFilter(NO_FILTER); textRef.current?.focus(); }}>{CLEAR_FILTER}</Button>
+              </>
+            )}
+          </p>
+          {!shown.empty && <TreeView tree={shown.tree} ctx={ctx} view={view} />}
         </div>
       )}
       {view.beforePlan !== null && <p className="wk-before">{beforePlanLine(view.beforePlan.runs)}</p>}
@@ -472,7 +486,7 @@ export function goalsFiguresOf(view: WorkMapView, plan: Parameters<typeof projec
   return { progress: progressOf(view), doneWhen: view.doneWhen, projects: projectCountOf(plan), runsHeadline: view.source === 'runs' ? headline(view) : null };
 }
 
-export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goals }: WorkMapTabProps): ReactNode {
+export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goals, documents }: WorkMapTabProps): ReactNode {
   const card = read.state === 'card' ? read : null;
   // `{ unreadable }` is the server's word, `{ readFailed }` the page's: each draws the note over the last view the page holds.
   const work = card?.answer ?? null;
@@ -483,8 +497,10 @@ export function WorkMapTab({ slug, read, runs, runHref, itemHref, epicHref, goal
   return (
     <div className="wk-card pw-map" data-work={read.state}>
       {goals(figures, doneWhenSourceOf(read))}
-      {/* The documents slot: a later Docs reader panel (the programme's key specs and plans, collapsed) is drawn here. Empty in this wave. */}
-      <div className="pw-docs-slot" data-slot="programme-documents" hidden />
+      {/* The documents slot: the key documents panel (the programme's key specs and plans, folded), when the screen hands one. */}
+      <div className="pw-docs-slot" data-slot="programme-documents" hidden={documents === undefined}>{documents}</div>
+      {/* The tree's own heading, after the goals panel's, so a screen reader can jump to the work (review 4952 C7). */}
+      <h2 className="pw-work-head">{WORK_TITLE}</h2>
       {read.state === 'absent' && <p className="wk-note">{WORK_MAP_NEEDS_SERVER}</p>}
       {note !== null && <p className="wk-note wk-unreadable" role="alert">{note}</p>}
       {view !== null && card !== null && (

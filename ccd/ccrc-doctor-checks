@@ -32,6 +32,12 @@
 # complains sends an operator to a search engine; the remedy is the half that
 # makes doctor an instrument instead of an alarm.
 #
+# A check may also print NOTES, indented lines `  <label>: <text>` through `_dr_note`, after its verdict line (after its
+# remedy, when it has one). A note is a fact about the check above it and never a verdict: the line immediately after a
+# non-PASS verdict is still its remedy, and `cmd_doctor` counts only lines that begin `PASS|WARN|FAIL|SKIP <name>: `,
+# so a reader of doctor's output treats any other indented line as a continuation of the check above it. The `sizing`
+# check prints `  value:` and `  would change:` notes.
+#
 # ── THE FOURTH OUTCOME: A CHECK WITH NOTHING TO MEASURE ───────────────────
 # A check whose SUBJECT does not exist on this box prints, instead,
 #
@@ -221,7 +227,7 @@ CCRC_DOCTOR_CHECKS=(
   caddyfile
   cert
   name artifacts   # one line, as `flock timeout`: _check_artifacts follows _check_name
-  disk box-settings carry-copies   # one line, as `flock timeout`: _check_box-settings and then _check_carry-copies are at the END of this file
+  disk box-settings carry-copies cleanup-lanes sizing   # one line, as `flock timeout`: _check_box-settings and then _check_carry-copies are at the END of this file, and _check_cleanup-lanes sits just before _check_pane-scope-stop; _check_sizing (effortless install wave 2) sits just before the model-advance checks at the end of this file
   wrappers
   skills
   accounts
@@ -249,6 +255,11 @@ _dr_line() { printf '%s %s: %s\n' "$1" "$2" "${3//$'\n'/ }"; }
 _dr_pass() { _dr_line PASS "$1" "$2"; return 0; }
 _dr_warn() { _dr_line WARN "$1" "$2"; printf '  remedy: %s\n' "${3//$'\n'/ }"; return 2; }
 _dr_fail() { _dr_line FAIL "$1" "$2"; printf '  remedy: %s\n' "${3//$'\n'/ }"; return 1; }
+# A NOTE is an indented line under a verdict (and under its remedy, when it has one): `  <label>: <text>`, a fact the
+# verdict's reader may want beside it, never a verdict itself. It starts with two spaces, so `cmd_doctor`'s tally, which
+# counts only lines that begin `PASS|WARN|FAIL|SKIP <name>: `, cannot read one as a check; newlines are squashed as in
+# `_dr_line`. Always rc 0: a note never changes a check's class. `_check_sizing` is its one caller.
+_dr_note() { printf '  %s: %s\n' "$1" "${2//$'\n'/ }"; return 0; }
 # No remedy, by contract — see "THE FOURTH OUTCOME" in this file's header.
 _dr_skip() { _dr_line SKIP "$1" "$2"; return 3; }
 
@@ -1133,7 +1144,8 @@ _check_services() {
 # ── scopes ────────────────────────────────────────────────────────────────
 # IS A PANE SCOPE CURRENTLY STRANGLING ITS OWN SESSION?
 #
-# `ccd-cap-scopes` caps every tmux pane scope at MemoryHigh=8G/MemoryMax=12G,
+# `ccd-cap-scopes` caps every tmux pane scope at its pane-scope settings (MemoryHigh=8G/MemoryMax=12G
+# by default; the environment, then ccrc.env, then sized.env, then the default, as every setting reads),
 # and it is right to: an uncapped scope once hit 24G and stalled the fleet for
 # 25 minutes (that script's own header). But `MemoryHigh` THROTTLES rather than
 # kills, so a scope living between high and max is put into reclaim and left
@@ -11695,16 +11707,22 @@ _check_snapshot-posture() {
 # settings the sweeps' own `_ccrc_knob` calls take. The graph check still relays `GK_WARN` (`_check_graphify`).
 _check_box-settings() {
   local k v o rc cls shown set="" unset="" why="" fix="" other=0 none="none of ccrc's settings" role=""   # a `'` inside "${set:-…}" would open a quote in bash
-  local sweeps=" CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS "
+  local sweeps=" CCRC_KEEPALIVE_MODEL CCRC_KEEPALIVE_PROMPT CCRC_KEEPALIVE_FRESH CCRC_USAGE_SWEEP_DAYS CCRC_PANE_SCOPE_MEMORY_HIGH CCRC_PANE_SCOPE_MEMORY_MAX CCRC_PANE_SCOPE_SWAP_MAX "
   [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
   _set_libs
   local plain="rewrite each named line in the box's ccrc.env as a plain KEY=value line (deploy/ccrc.env.example shows each), or make the file itself readable when it cannot be read or scanned"
   for k in "${CCRC_SETTINGS[@]}"; do
     BUE_FIX=""; BEW_CAUSE=""
-    if ! _ccrc_knob "$k" "" file; then why+="${why:+; }$KNOB_WHY"
+    if ! _ccrc_knob "$k" "" file; then
+      # The sized layer (`~/.ccrc/sized.env`, effortless install wave 2) is ccrc-owned, and the `sizing` check owns it: a refusal
+      # that it made (the reader's KNOB_REFUSER, never a match on its sentence: review 5152 M6) is no fault of ccrc.env, so it
+      # is neither a WARN here nor a ccrc.env remedy.
+      [ "${KNOB_REFUSER:-}" != "$CCRC_SIZED_FILE" ] || continue
+      why+="${why:+; }$KNOB_WHY"
       if [ -n "$BUE_FIX" ] && { [ "${CCD_OS:-linux}" = darwin ] || [ -n "$BEW_CAUSE" ]; }; then
         case "$fix" in *"$BUE_FIX"*) ;; *) fix+="${fix:+; }$BUE_FIX" ;; esac
       else other=1; fi
+    elif [ "$KNOB_FROM" = sized ]; then :   # read from `~/.ccrc/sized.env`: neither set in ccrc.env nor unset, the `sizing` check lists it
     elif [ "$KNOB_FROM" = file ]; then
       v="$KNOB"; _set_spec "$k"; cls="$SET_CLASS"; shown=""
       case "$cls" in
@@ -12045,6 +12063,33 @@ _check_transcript_work() {
     return 0
   fi
   _dr_pass transcript_work "$detail, within the warn bound ($bounds)$largest_s"
+}
+
+# ── cleanup-lanes (#4395) ─────────────────────────────────────────────────
+# WHICH CLEANUP LANES STILL RUN IN SHADOW. Each lane in `ccrc`'s `CCRC_CLEANUP_MARKERS` and `CCRC_CLEANUP_CCRC_FILES`
+# only records what it would do until its arming file stands (`-e` or `-L`, a dangling link included); a first install
+# creates every one unless `--cleanup=shadow`. WARN names each absent file by path (a box installed before #4395, or a
+# lane left in shadow on purpose); PASS when all stand. It reads and never writes. SKIP on a `server`-role box, which
+# runs no session, and with no registry, as `_check_pane-scope-stop`. Placed just before `_check_pane-scope-stop`, the other registry-marker reader.
+_check_cleanup-lanes() {
+  local role="" p total=0
+  local -a shadow=()
+  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
+  if [ "$role" = server ]; then
+    _dr_skip cleanup-lanes "this box records CCRC_ROLE=server, so it runs no session and no cleanup lane"; return 3
+  fi
+  if [ ! -d "$HOME/.cc-sessions" ]; then
+    _dr_skip cleanup-lanes "no session registry at ~/.cc-sessions, so no cleanup lane has anything to clean here"; return 3
+  fi
+  while IFS= read -r p; do
+    total=$((total + 1))
+    [ -e "$p" ] || [ -L "$p" ] || shadow+=("~${p#"$HOME"}")
+  done < <(_cleanup_arm_paths)
+  if [ "${#shadow[@]}" -eq 0 ]; then
+    _dr_pass cleanup-lanes "all $total cleanup lanes are armed"; return 0
+  fi
+  _dr_warn cleanup-lanes "${#shadow[@]} of $total cleanup lanes are in shadow, recording what they would do and doing nothing: $(_dr_join "${shadow[@]}")" \
+    "touch each file named to arm its lane (README, 'Install (single box)'), or leave it absent to keep that lane in shadow"
 }
 
 # ── pane-scope-stop (D-7902) ──────────────────────────────────────────────
@@ -13043,6 +13088,140 @@ _check_second-names() {
   if [ "${#ok[@]}" -eq 0 ]; then _dr_pass second-names "none of ccrc, ccd and ccrc-api is installed in \$HOME/.local/bin, so no second name is owed"; return 0; fi
   list="$(_dr_join "${ok[@]}")"; list="${list//; /, }"
   _dr_pass second-names "$list: each a link to the installed file, so both names run one file"
+}
+
+# `sizing` (effortless install wave 2, spec §2.6): the nine settings Overlord derives from the machine (`SIZED_KEYS`, which
+# `shared/sizing.mjs` decides and `deploy/sizing-op.mjs` measures), each with the value this box reads, where it comes from
+# and why, and, on a box that is not sized, what sizing would change. The value is read the way doctor reads every
+# other setting, through ccrc's one reader in `file` mode (ccrc.env, then `~/.ccrc/sized.env`, then the built-in default),
+# so the line says what the file layers alone give, as the `box-settings` check does. `_dr_sizing_reads` takes
+# each key by its literal name, in `SIZED_KEYS`' order, with the built-in default its reader passes to `_ccrc_knob` (the
+# doctor test holds the two equal). Four verdicts: `sized (<n> values from sized.env)` when the file exists and every key reads (n counts the keys
+# the file supplies, the ones a ccrc.env pin does not beat); WARN `sized.env unreadable` when the file exists and a key
+# refuses (the remedy is `sizing apply`, which writes the file afresh; review 5167 A3 says why moving it aside is not); on
+# a box with no sized.env, PASS `not sized: <n> values would change; run <ccrc> sizing apply` or `not sized, nothing would
+# change`, from the decider's own derive text: the plan's words, which wave 3 restored once its verb existed (review 5152
+# F1). A box that records CCRC_ROLE=server SKIPs: it reads none of the sized settings (review 5152 M12). When the derive
+# cannot run, PASS `not sized; what sizing would change could not be measured: <why>` (controller ruling R3: a box that was
+# never sized has nothing wrong, so this is no WARN). A key pinned in ccrc.env is not counted as a change: sizing
+# writes sized.env, which ccrc.env beats. A refusal that does not name sized.env is the `box-settings` check's, so it SKIPs
+# here with its words. The notes follow the verdict (and its remedy), one `  value:` line per key and, when not sized, one
+# `  would change:` line per key that would, each through `_dr_note`; on macOS the five memory keys are left out (no
+# cgroups there). The derive text is read line by line (`# term <KEY> <words>`, then `<KEY>=<value>`), never as JSON.
+# These functions sit just before the model-advance checks, whose functions are pinned as the last five in this file.
+# <KEY> <default> <_ccrc_knob's rc> -> records one key's reading in DRS_KEYS, DRS_DEFS, DRS_VALS and DRS_FROMS (`refused` for a
+# key the reader refused, with DRS_BAD_SIZED set when the reader's KNOB_REFUSER is the sized file, never by matching its
+# sentence (review 5152 M6), and DRS_BAD_OTHER holding the first other one); nothing on macOS for the five memory keys.
+_dr_sizing_got() {
+  local k="$1" def="$2" rc="$3"
+  case "${CCD_OS:-linux}:$k" in darwin:CCRC_SESSION_SLICE_*|darwin:CCRC_PANE_SCOPE_*) return 0 ;; esac   # no cgroups on macOS
+  DRS_KEYS+=("$k"); DRS_DEFS+=("$def")
+  if [ "$rc" -eq 0 ]; then DRS_VALS+=("$KNOB"); DRS_FROMS+=("$KNOB_FROM")
+  else
+    DRS_VALS+=(""); DRS_FROMS+=(refused)
+    if [ "${KNOB_REFUSER:-}" = "$CCRC_SIZED_FILE" ]; then DRS_BAD_SIZED=1; else [ -n "$DRS_BAD_OTHER" ] || DRS_BAD_OTHER="$KNOB_WHY"; fi
+  fi
+  return 0
+}
+# The nine reads, each by its literal name and in `SIZED_KEYS`' order (ccrc-settings-census.test.ts holds a setting to its literal
+# call), with the built-in default each reader passes (the doctor test holds the two equal). The order is the order of the notes.
+_dr_sizing_reads() {
+  DRS_KEYS=(); DRS_DEFS=(); DRS_VALS=(); DRS_FROMS=(); DRS_BAD_SIZED=0; DRS_BAD_OTHER=""
+  _ccrc_knob CCRC_SESSION_SLICE_MEMORY_MAX 24G file; _dr_sizing_got CCRC_SESSION_SLICE_MEMORY_MAX 24G $?
+  _ccrc_knob CCRC_SESSION_SLICE_SWAP_MAX 6G file; _dr_sizing_got CCRC_SESSION_SLICE_SWAP_MAX 6G $?
+  _ccrc_knob CCRC_PANE_SCOPE_MEMORY_HIGH 8G file; _dr_sizing_got CCRC_PANE_SCOPE_MEMORY_HIGH 8G $?
+  _ccrc_knob CCRC_PANE_SCOPE_MEMORY_MAX 12G file; _dr_sizing_got CCRC_PANE_SCOPE_MEMORY_MAX 12G $?
+  _ccrc_knob CCRC_PANE_SCOPE_SWAP_MAX 2G file; _dr_sizing_got CCRC_PANE_SCOPE_SWAP_MAX 2G $?
+  _ccrc_knob CCRC_TEST_HEAVY_SLOTS 2 file; _dr_sizing_got CCRC_TEST_HEAVY_SLOTS 2 $?
+  _ccrc_knob CCRC_GRAPH_MAX_WORKERS 4 file; _dr_sizing_got CCRC_GRAPH_MAX_WORKERS 4 $?
+  _ccrc_knob CCRC_GRAPH_BUDGET 4 file; _dr_sizing_got CCRC_GRAPH_BUDGET 4 $?
+  _ccrc_knob CCRC_SWEEP_BATCH 5 file; _dr_sizing_got CCRC_SWEEP_BATCH 5 $?
+}
+# <KEY> <text> -> sets DRS_VAL and DRS_TERM from the `KEY=value` and `# term KEY words` lines of <text>; rc 0 when a value line was found.
+_dr_sizing_line() {
+  local key="$1" line found=1
+  DRS_VAL=""; DRS_TERM=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "# term $key "*) DRS_TERM="${line#"# term $key "}" ;;
+      "$key="*) DRS_VAL="${line#"$key="}"; found=0 ;;
+    esac
+  done <<< "$2"
+  return "$found"
+}
+_check_sizing() {
+  local file="$CCRC_SIZED_FILE" k i n
+  local have=0 bad_sized=0 bad_other="" nsized=0 nchange=0 text="" derive="" drc=0 why="" rc=0
+  local -a keys=() vals=() froms=()
+  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && [ "$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)" = server ] \
+    && { _dr_skip sizing "this box records CCRC_ROLE=server, which reads none of the sized settings"; return 3; }
+  if [ -e "$file" ] || [ -L "$file" ]; then have=1; fi
+  _dr_sizing_reads
+  keys=("${DRS_KEYS[@]}"); vals=("${DRS_VALS[@]}"); froms=("${DRS_FROMS[@]}")
+  bad_sized="$DRS_BAD_SIZED"; bad_other="$DRS_BAD_OTHER"
+  n=${#keys[@]}
+  if [ "$bad_sized" -eq 0 ] && [ -n "$bad_other" ]; then
+    _dr_skip sizing "a setting could not be read, which the box-settings check reports: $(_upd_redact "$bad_other")"; return 3
+  fi
+  [ "$bad_sized" -eq 0 ] && [ -f "$file" ] && text="$(<"$file")"
+  for ((i = 0; i < n; i++)); do [ "${froms[$i]}" = sized ] && nsized=$((nsized + 1)); done
+
+  if [ "$bad_sized" -eq 1 ]; then
+    _dr_warn sizing "sized.env unreadable" "run $DR_CCRC sizing apply, which writes $(_upd_redact "${file/#"$HOME"/\~}") afresh from this machine and re-renders the units that read it (anything there that is not a regular file must be moved aside first). Moving the file aside alone is not the fix: the session slice's drop-in and the graph sweep's unit keep their installed values until the next install, and a box with no sized.env reads as never sized, so no update sizes it again. Until then the settings it sizes cannot be read from it, so each act that reads one falls back or refuses as its own line says (the box-settings check does not report a sized.env refusal: this check owns it)"; rc=$?
+  elif [ "$have" -eq 1 ]; then
+    _dr_pass sizing "sized ($nsized values from sized.env)"; rc=$?
+  else
+    # Not sized: ask the decider what it would write. A failed derive is no finding (R3), it is a measurement not made.
+    derive="$("${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" derive </dev/null 2>&1)"; drc=$?
+    if [ "$drc" -eq 127 ]; then why="node was not found"
+    elif [ "$drc" -eq 3 ]; then why="the machine's memory, cores or swap could not be read"
+    elif [ "$drc" -ne 0 ]; then why="sizing-op exited $drc"
+    elif [ -z "$derive" ]; then why="sizing-op printed nothing"
+    elif [[ "$derive" != *$'\n'CCRC_*=* && "$derive" != CCRC_*=* ]]; then why="sizing-op printed no values"
+    fi
+    if [ -n "$why" ]; then
+      derive=""
+      _dr_pass sizing "not sized; what sizing would change could not be measured: $why"; rc=$?
+    else
+      for ((i = 0; i < n; i++)); do
+        _dr_sizing_line "${keys[$i]}" "$derive" || continue
+        # Only a key nothing pins moves: ccrc.env (and the environment) beat sized.env, so `sizing apply` leaves them be.
+        [ "${froms[$i]}" = default ] && [ "$DRS_VAL" != "${vals[$i]}" ] && nchange=$((nchange + 1))
+      done
+      if [ "$nchange" -gt 0 ]; then _dr_pass sizing "not sized: $nchange values would change; run $DR_CCRC sizing apply"; rc=$?
+      else _dr_pass sizing "not sized, nothing would change"; rc=$?; fi
+    fi
+  fi
+
+  # The notes, after the verdict (and its remedy): what each key reads and why, then, when not sized, what would move.
+  local word term shown
+  for ((i = 0; i < n; i++)); do
+    k="${keys[$i]}"
+    [ "${froms[$i]}" != refused ] || continue
+    shown="${vals[$i]}"; [ "${#shown}" -le 64 ] || shown="(a value wider than this view records)"
+    term=""
+    case "${froms[$i]}" in
+      sized) _dr_sizing_line "$k" "$text" || :; term="${DRS_TERM:-derived from this machine}" ;;
+      file|empty) term="pinned in ccrc.env" ;;
+      environment) term="set in the environment" ;;
+      *) term="built-in default" ;;
+    esac
+    # Redact only what an operator typed (a ccrc.env pin, the environment): a default and what the decider wrote are ours, and
+    # the check runs on every doctor pass, where a subshell per line is time the whole run pays.
+    case "${froms[$i]}" in
+      file|empty|environment) _dr_note value "$(_upd_redact "$k=$shown from ${froms[$i]}: $term")" ;;
+      *) _dr_note value "$k=$shown from ${froms[$i]}: $term" ;;
+    esac
+  done
+  if [ -n "$derive" ]; then
+    for ((i = 0; i < n; i++)); do
+      [ "${froms[$i]}" = default ] || continue
+      _dr_sizing_line "${keys[$i]}" "$derive" || continue
+      [ "$DRS_VAL" != "${vals[$i]}" ] || continue
+      _dr_note "would change" "${keys[$i]} ${vals[$i]} -> $DRS_VAL: ${DRS_TERM:-derived from this machine}"   # a default, and the decider's own words
+    done
+  fi
+  return "$rc"
 }
 
 _check_model-advance-held-back() {

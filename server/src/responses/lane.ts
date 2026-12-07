@@ -2,13 +2,17 @@
 // w1-responses.md`, Task 7). L4, context C6: it GATHERS each open row's facts through the owners' existing reads and the
 // response store, asks `responseSealDue` (L1), and writes what it answers through `sealResponse`, once; then it keeps the
 // operator's retention through the deleter by time. It decides nothing. Each step has its own `try`, so a failed seal never
-// stops retention. A response is never an answer and never authority: the lane writes the response tables only.
+// stops retention. A response is never an answer and never authority: the lane writes the response tables only, and, on the
+// same setting and pass (§9.4 rule 10; Overlord W2r PR 3), asks the private store's port to delete the research rows past their
+// cutoffs, in a step of its own.
 import { parseDigestLineKey, type ResponseStamp } from '../../../shared/responses.js';
 import { ITEM_ACTORS, ITEM_ACTS, isItemNonMove, type ItemEventAct } from '../../../shared/ledgers.js';
 import { responseSealDue, responseWindowEnded, type OwnerFacts, type SealFacts } from '../responses.js';
 import type { WatcherCoordPort } from '../coord/ports.js';
 import { approvalForResponse, askCorrectionForResponse, askForResponse } from '../coord/questions.js';
 import type { OpenResponseRow } from '../coord/responsesStore.js';
+import { researchRetentionCutoffs } from '../coord/researchRetention.js';
+import type { OperatorModelStore } from '../operatorModel/store.js';
 
 const DAY_MS = 86_400_000;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -73,8 +77,12 @@ export const RESPONSES_LANE_CAUSES_MAX = 32;
 
 /** One lane: its pass, and the latch that logs each failing cause once while it recurs, pass after pass. */
 export interface ResponsesLane {
-  run(port: ResponsesLanePort, stamp: (() => ResponseStamp) | undefined, now: number): void;
+  run(port: ResponsesLanePort, stamp: (() => ResponseStamp) | undefined, now: number, research?: ResearchRetentionPort): void;
 }
+
+/** The private store's research retention (Overlord W2r PR 3, §9.4 rule 10: the research rows are kept "under the same setting
+ *  and sweep" as the response rows, ruling 2), or undefined on a server that never opened the private store. */
+export type ResearchRetentionPort = Pick<OperatorModelStore, 'deleteResearchThrough'>;
 
 export function responsesLane(warn: (line: string) => void = (l) => console.warn(l)): ResponsesLane {
   // The causes logged and still failing as of the last pass. A pass keeps only the causes it met again, so every cause
@@ -129,10 +137,20 @@ export function responsesLane(warn: (line: string) => void = (l) => console.warn
     port.deleteResponsesThrough(now - r.days * DAY_MS);
   }
 
+  // The research rows, on the same setting: `researchRetentionCutoffs` (L1) decides each cutoff, an unreadable setting deleting no
+  // question and still the old pages. Its own step, so neither retention stops the other.
+  function retainResearch(port: ResponsesLanePort, research: ResearchRetentionPort, now: number): void {
+    const w = research.deleteResearchThrough(researchRetentionCutoffs(now, port.responseRetention()));
+    if (!w.ok) once(`research:${w.error}:${w.detail}`, `the research retention step failed (${w.error}: ${w.detail}); the next pass tries again`);
+  }
+
   return {
-    run(port, stamp, now) {
+    run(port, stamp, now, research) {
       try { seal(port, stamp, now); } catch (e) { once(`pass:${message(e)}`, `the seal step failed (${message(e)})`); }
       try { retain(port, now); } catch (e) { once(`delete:${message(e)}`, `the retention step failed (${message(e)}); the next pass tries again`); }
+      if (research !== undefined) {
+        try { retainResearch(port, research, now); } catch (e) { once(`research:${message(e)}`, `the research retention step failed (${message(e)}); the next pass tries again`); }
+      }
       if (overflow > 0 && !latched.has('overflow')) warn(`ccrc-server: responses: ${overflow} more failing causes this pass were not logged`);
       if (overflow > 0) met.add('overflow');
       latched = met;

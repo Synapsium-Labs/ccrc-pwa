@@ -19,6 +19,7 @@ import type { CapsCountedRun, RunReadResult, RunRow } from './store.js';
 import type { DispatchOutcome, SpawnPollTarget } from './dispatch.js';
 import { trackerIdsIn } from '../linking/policy.js';
 import type { LinkingMode } from '../../../shared/linking.js';
+import type { CapSignal } from '../../../shared/runCap.js';
 
 /**
  * `dispatchRun`'s decisions, as data (ARCH-22, GitHub #553; architecture doc increment 4, the half
@@ -86,6 +87,10 @@ const orphaned = (res: SpawnEnding, kind: 'registry-unmeasurable' | 'ambiguous-d
 export interface CapsReading {
   limit: number; usage: CoordCapsUsage;
   overConcurrency: { limit: number; running: number } | null;
+  /** The adaptive cap (collaboration spec 2026-12-01 section 5.3), present exactly when the limit above is the LIVE effective
+   *  cap and it is below the ceiling: a refusal at this reading is the adaptive cap's, and says so (`source`, `signals`).
+   *  Set by `dispatch.ts#capsMeasured` from `capNow`; absent everywhere else, so every older reading is unchanged. */
+  adaptive?: { signals: readonly CapSignal[] };
   /** D-8792, armed only: the raw count is at or above the limit but the runs whose worker still works are below it, so the
    *  worker readings freed a slot. It carries the RAW numbers a refusal says. `freedSlotPending` says so as data, the
    *  caller asks the freed-slot window, and `capRefusalOf` hands the slot out only on its yes. Absent or null: no slot was
@@ -197,12 +202,16 @@ export function freedSlotPending(c: CapsReading): boolean {
  * `freedSlotPending`) goes on only when the freed-slot window admitted it (`WAKE_BURST` per `WAKE_WINDOW_MS`), its answer
  * passed in as `freedSlotAdmitted`; refused there, or with no window, it refuses with the raw numbers. Pure.
  */
-export function capRefusalOf(c: CapsReading, freedSlotAdmitted: boolean): { limit: number; running: number } | null {
-  if (c.overConcurrency !== null) return c.overConcurrency;
-  const freed = c.freedSlot ?? null;
-  if (freed === null) return null;
-  return freedSlotAdmitted ? null : freed;
+export function capRefusalOf(c: CapsReading, freedSlotAdmitted: boolean): CapRefusal | null {
+  const raw = c.overConcurrency ?? ((c.freedSlot ?? null) !== null && !freedSlotAdmitted ? c.freedSlot! : null);
+  if (raw === null) return null;
+  // The adaptive fields ride along when the reading says the effective cap set the limit; absent otherwise.
+  return c.adaptive === undefined ? raw : { ...raw, adaptive: c.adaptive };
 }
+
+/** A cap refusal's numbers, and, when the live adaptive cap set the limit, the signals that moved it (`CapsReading.adaptive`).
+ *  The two doors spell `source: 'adaptive'` and `signals` from it (`decideAdmit`, `advance.ts`'s `cap` row). */
+export interface CapRefusal { limit: number; running: number; adaptive?: { signals: readonly CapSignal[] } }
 
 /** What the send-back door does about the cap (review 2875 F3): `today`, the gate's own lazy check as before; `free`, a
  *  resume the cap never refuses; `recount`, the count over the runs whose worker still works. */
@@ -488,7 +497,8 @@ function decideAdmit(f: AdmitFacts): DispatchDecision<null> {
   if (overConcurrency !== null) {
     // Fields spelled, not spread: coordinator-skill.test.ts harvests this frame's names.
     return refused({ ok: false, kind: 'refused', code: 'cap-concurrency',
-      limit: overConcurrency.limit, running: overConcurrency.running });
+      limit: overConcurrency.limit, running: overConcurrency.running,
+      ...(overConcurrency.adaptive === undefined ? {} : { source: 'adaptive' as const, signals: overConcurrency.adaptive.signals }) });
   }
   return go(null);
 }

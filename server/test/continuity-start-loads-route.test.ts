@@ -808,7 +808,11 @@ describe('the settle step at the loads door (Task 9)', { timeout: 90_000 }, () =
       const newLoads = (over: Record<string, unknown> = {}, reportId = 'r-nw1-abcd') => loads({ ...NEW_OVER, ...over }, reportId);
       /** The production port's go-live shape: `previous` is the old body a rebind unbound. */
       const livePort = (over: Partial<SandboxSettlePort> = {}): SandboxSettlePort => portOf({
-        goLive: (id, g, at) => { const r = coord!.goLive(journal, id, g, at); return r.ok ? { ok: true, previous: r.changed ? r.previous : null } : { ok: false, detail: r.detail }; },
+        goLive: (id, g, at) => {
+          const r = coord!.goLive(journal, id, g, at);
+          if (!r.ok) return { ok: false, detail: r.detail };
+          return 'failed' in r ? { ok: true, failed: r.failed } : { ok: true, previous: r.changed ? r.previous : null };
+        },
         ...over,
       });
       const rowSnapshot = (): string => JSON.stringify([

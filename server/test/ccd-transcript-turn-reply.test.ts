@@ -636,14 +636,14 @@ for (const jq of jqBinaries()) {
 // main-thread Stop, over the same window `turn_reply` reads, in the hook's own shape (`tail -c` into `jq -Rsr`). It answers two lines:
 // `<entryUuid|-> <tools|-> <plumb|->`, then the `turn-end` body. Three words, never folded; the counts by the §6.1 grammar, every
 // form §8.1 X2 leaves open counted as work (Q3); the turn bounded by the arm's own key first (Q1: the X5 constraint).
-const TE_PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m)';
+const TE_PROG = 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)';
 const bash = (command: string): Rec => ({ type: 'tool_use', id: `tu${seq++}`, name: 'Bash', input: { command } });
 type TurnEnd = { head: string; body: Rec };
-function turnEnd(jq: string, transcript: string, key = '', bytes = REPLY_READ_MAX_BYTES, prog = TE_PROG): { status: number | null; stdout: string; stderr: string } {
+function turnEnd(jq: string, transcript: string, key = '', bytes = REPLY_READ_MAX_BYTES, prog = TE_PROG, since: number | null = null): { status: number | null; stdout: string; stderr: string } {
   const f = path.join(dir, `e${seq++}.jsonl`);
   writeFileSync(f, transcript, 'utf8');
-  const r = spawnSyncGroup(BASH, ['-c', 'tail -c "$3" -- "$2" | "$1" -L "$L" -Rsr --arg k "$4" --arg id lane-a-child --argjson s 7 --argjson m "$5" "$P"',
-    '_', jq, f, String(bytes), key, String(TURN_END_TEXT_MAX_BYTES)],
+  const r = spawnSyncGroup(BASH, ['-c', 'tail -c "$3" -- "$2" | "$1" -L "$L" -Rsr --arg k "$4" --arg id lane-a-child --argjson s 7 --argjson m "$5" --argjson since "$6" "$P"',
+    '_', jq, f, String(bytes), key, String(TURN_END_TEXT_MAX_BYTES), String(since)],
     { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: prog }, { systemd: true, tmux: true }) });
   return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr) };
 }
@@ -651,11 +651,15 @@ function turnEnd(jq: string, transcript: string, key = '', bytes = REPLY_READ_MA
 for (const jq of jqBinaries()) {
   const version = spawnSync(jq, ['--version'], { encoding: 'utf8' }).stdout.trim() || 'unknown';
   describe(`turn_end_report on ${version} (${jq})`, () => {
-    const te = (rows: Array<Rec | string>, key = ''): TurnEnd => {
-      const r = turnEnd(jq, jsonl(rows), key);
+    const teLines = (rows: Array<Rec | string>, key = '', since: number | null = null): string[] => {
+      const r = turnEnd(jq, jsonl(rows), key, REPLY_READ_MAX_BYTES, TE_PROG, since);
       expect(r.status, r.stderr).toBe(0);
       const lines = r.stdout.split('\n').filter((l) => l !== '');
       expect(lines, 'two lines: the head, then the body').toHaveLength(2);
+      return lines;
+    };
+    const te = (rows: Array<Rec | string>, key = '', since: number | null = null): TurnEnd => {
+      const lines = teLines(rows, key, since);
       return { head: lines[0]!, body: JSON.parse(lines[1]!) as Rec };
     };
     /** The counts of one turn whose only tool calls are `calls`, its prompt first and its text last. */
@@ -677,13 +681,14 @@ for (const jq of jqBinaries()) {
         expect(got.body).toEqual({ kind: 'turn-end', word: 'no-text', tools: 1, plumb: 0, stopAt: 7, fromId: 'lane-a-child' });
       });
 
-      it('a window with neither the key row nor a prompt is `start-not-in-tail`: no key, no counts, never 0', () => {
-        const got = te([asst(2, [bash('npm test')]), toolResult(3, 'x', 'ok'), asst(4, [text('the tail of an older turn')])], U(99));
-        expect(got.head).toBe('- - -');
+      it('a window with neither the key row nor a prompt is `start-not-in-tail`: no counts, never 0, and the key moves to its newest assistant row', () => {
+        const got = te([asst(2, [bash('npm test')]), toolResult(3, 'x', 'ok'), asst(4, [text('the tail of an older turn')]), asst(5, [text('E')], { isApiErrorMessage: true })], U(99));
+        expect(got.head, 'the next turn starts after this one, never at an error row').toBe(`${U(4)} - -`);
         expect(got.body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, fromId: 'lane-a-child' });
       });
 
-      it('an empty window is `start-not-in-tail` too', () => {
+      it('an empty window is `start-not-in-tail` too, with no key', () => {
+        expect(te([]).head).toBe('- - -');
         expect(te([]).body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, fromId: 'lane-a-child' });
       });
 
@@ -706,12 +711,87 @@ for (const jq of jqBinaries()) {
         expect(got.body).toMatchObject({ word: 'text', text: 'reply B', tools: 0, plumb: 0 });
       });
 
-      it('with no key kept, the same window reads back to the newest prompt: the earlier turn\'s call and text are in it', () => {
-        expect(te(rows).body).toMatchObject({ word: 'text', text: 'A\n\nreply A\n\nreply B', tools: 1, plumb: 0 });
+      it('with no key kept and no previous Stop ($since null), the same window reads back to the newest prompt: the earlier turn\'s call and text are in it', () => {
+        const got = te(rows);
+        expect(got.body).toMatchObject({ word: 'text', text: 'A\n\nreply A\n\nreply B', tools: 1, plumb: 0 });
+        expect(Object.keys(got.body), 'no sinceAt when it is not known').not.toContain('sinceAt');
       });
 
-      it('the key row last in the window is a turn found with nothing after it: `no-text`, no key, counts 0', () => {
-        expect(te(rows, U(6))).toEqual({ head: '- 0 0', body: { kind: 'turn-end', word: 'no-text', tools: 0, plumb: 0, stopAt: 7, fromId: 'lane-a-child' } });
+      // X5b (plan 2026-12-05, D-9412): a key with nothing after it is no report at all.
+      const NOTHING = { head: '- - -', body: '-' };
+      const nothing = (rs: Array<Rec | string>, key: string, since: number | null = null): { head: string; body: string } => {
+        const l = teLines(rs, key, since);
+        return { head: l[0]!, body: l[1]! };
+      };
+
+      it('the key row last in the window is a Stop with nothing new: the head `- - -` and the body `-`, no counts', () => {
+        expect(nothing(rows, U(6))).toEqual(NOTHING);
+      });
+
+      it('the key followed only by a notice row and no assistant row is the same', () => {
+        expect(nothing([...rows, notice(7)], U(6))).toEqual(NOTHING);
+      });
+
+      it('the key followed by a newer prompt and no assistant row is the same: the key wins as the start', () => {
+        expect(nothing([...rows, user(7, 'a newer prompt')], U(6))).toEqual(NOTHING);
+      });
+
+      it('the key followed only by an API-error assistant row is the same', () => {
+        expect(nothing([...rows, asst(7, [text('overloaded')], { isApiErrorMessage: true })], U(6))).toEqual(NOTHING);
+      });
+
+      it('X5b is the key\'s: a PROMPT with no assistant row after it is still `no-text`, a measured silence', () => {
+        expect(te([user(1, 'the prompt')])).toEqual({ head: '- 0 0', body: { kind: 'turn-end', word: 'no-text', tools: 0, plumb: 0, stopAt: 7, fromId: 'lane-a-child' } });
+      });
+    });
+
+    // X5a (plan 2026-12-05, D-9411): the fallback prompt counts only when it postdates the previous Stop. Rows carry epoch-second
+    // timestamps: the prompt at t=10 s, the notice that opened the second turn at t=20 s.
+    describe('the fallback prompt must postdate the previous Stop ($since, epoch ms)', () => {
+      const ts = (sec: number): Rec => ({ timestamp: new Date(sec * 1000).toISOString() });
+      const notice = (n: number, sec: number): Rec => user(n, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>', ts(sec));
+      const rows = [user(1, 'the prompt', ts(10)), asst(2, [text('A')], ts(12)), asst(4, [text('reply A')], ts(14)), notice(5, 20), asst(6, [text('reply B')], ts(22))];
+
+      it('no key, a notice opened the turn, the previous Stop at 15 s: the start is not proven (never the earlier turn\'s text)', () => {
+        const got = te(rows, '', 15000);
+        expect(got.head, 'the key moves to the newest assistant row, so the next turn is keyed').toBe(`${U(6)} - -`);
+        expect(got.body).toEqual({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 7, sinceAt: 15000, fromId: 'lane-a-child' });
+      });
+
+      it('GUARD: the same rows with the previous Stop at 5 s keep the prompt: `text`, all of it, with `sinceAt` after `stopAt`', () => {
+        const got = te(rows, '', 5000);
+        expect(got.body).toMatchObject({ word: 'text', text: 'A\n\nreply A\n\nreply B', sinceAt: 5000 });
+        const keys = Object.keys(got.body);
+        expect(keys.slice(-3)).toEqual(['stopAt', 'sinceAt', 'fromId']);
+      });
+
+      it('a prompt in the same whole second as the previous Stop is not after it', () => {
+        expect(te(rows, '', 10000).body).toMatchObject({ word: 'start-not-in-tail' });
+        expect(te(rows, '', 10999).body).toMatchObject({ word: 'start-not-in-tail' });
+        expect(te(rows, '', 9999).body, 'one whole second earlier it is after').toMatchObject({ word: 'text' });
+      });
+
+      it('a prompt with no readable timestamp, with a number to compare it to, is not proven', () => {
+        const bare = [user(1, 'the prompt'), asst(2, [text('A')]), notice(5, 20), asst(6, [text('reply B')])];
+        expect(te(bare, '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
+        expect(te([user(1, 'the prompt', { timestamp: 'garbage-not-a-time' }), asst(2, [text('A')])], '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
+        // A stamp long enough to pass the length check that `strptime` cannot parse reaches the catch (review 5090 A4).
+        expect(te([user(1, 'the prompt', { timestamp: '2026-13-45T99:99:99Z' }), asst(2, [text('A')])], '', 5000).body).toMatchObject({ word: 'start-not-in-tail' });
+        expect(te(bare).body, 'and with null the same rows answer as today').toMatchObject({ word: 'text', text: 'A\n\nreply B' });
+      });
+
+      it('$since null keeps today\'s fallback answer, whatever the stamps', () => {
+        expect(te(rows).body).toMatchObject({ word: 'text', text: 'A\n\nreply A\n\nreply B' });
+      });
+
+      it('the key in the window ignores $since entirely: the key wins, as today', () => {
+        expect(te(rows, U(4), 15000).body).toMatchObject({ word: 'text', text: 'reply B', sinceAt: 15000 });
+        expect(te(rows, U(4), 99999999).body).toMatchObject({ word: 'text', text: 'reply B' });
+      });
+
+      it('X5b ignores $since too: the key last with a previous Stop is still nothing', () => {
+        const l = teLines(rows, U(6), 15000);
+        expect(l).toEqual(['- - -', '-']);
       });
     });
 

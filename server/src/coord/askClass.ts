@@ -7,8 +7,8 @@
 import type { AnswerMarkView, AnswerMarksView } from '../../../shared/answerMarks.js';
 import { ITEM_TEXT_MAX, type ItemAction, type ItemKind } from '../../../shared/ledgers.js';
 import {
-  ASK_CLASS_UNCHECKED, ASK_CLASS_UNCLASSED, NOT_AN_ASK_CODES, STATED_CLASSES, isNotAnAskCode, isStatedClass, notAnAskText,
-  type ClassMixCount, type ShownClass, type StatedClass, type StoredClass,
+  ASK_CLASS_UNCHECKED, ASK_CLASS_UNCLASSED, NOT_AN_ASK_CODES, PICK_OPTION, STATED_CLASSES, STATED_NONE, isItemEffect, isNotAnAskCode,
+  isStatedClass, notAnAskText, type ClassMixCount, type ItemEffect, type ShownClass, type StatedClass, type StoredClass,
 } from '../../../shared/overlord.js';
 import { ASK_CLASS_REFUSALS, type AskClassRefusal } from '../../../shared/refusal.js';
 
@@ -23,6 +23,8 @@ export type ClassRead = { readonly ok: true; readonly stated: StatedClassRead | 
 
 const refuse = (why: ClassRefusal['why'], detail: string): ClassRefusal => ({ ok: false, why, detail });
 const given = (v: unknown): boolean => v !== undefined && v !== null;
+/** The classes of the list proper, O1 to O8: the stated words but the stated none, which is no class. */
+const LISTED_CLASSES = STATED_CLASSES.filter((c) => c !== STATED_NONE);
 /** The proof field each class takes; a class with none takes neither. */
 const PROOF_OF: Partial<Record<StatedClass, 'notInferable' | 'reservedBy'>> = { O7: 'notInferable', O8: 'reservedBy' };
 
@@ -38,7 +40,9 @@ const proofText = (v: unknown): { ok: true; text: string | null } | { ok: false 
 /** The stated class of a raise or a release, or its refusal (§4.3, §4.5). A missing class reads as none stated, except on a
  *  `secret` item, which is O4 by its kind (D-9317). A present class is refused when it is wrong, in shadow too: shadow forgives
  *  only a missing one. An N code is the coordinator's to rule, refused `not-an-ask` with its own text (D-9316 at the raise).
- *  O7 needs `notInferable` and O8 `reservedBy`; a proof on any other class, or with no class, is `bad-request`. */
+ *  O7 needs `notInferable` and O8 `reservedBy`; a proof on any other class, or with no class, is `bad-request`. The stated `none`
+ *  (D-9355) is read as a class word on every subject but `secret`, where it is `bad-class` as any class but O4 is. Item raises
+ *  check its pairing through `readStatedEffect`; ask releases accept the class alone until the ask effect lands in PR 9. */
 export function readStatedClass(fields: ClassFields, subject: ClassSubject): ClassRead {
   const { cls } = fields;
   if (cls === undefined || cls === null) {
@@ -69,6 +73,28 @@ export function readStatedClass(fields: ClassFields, subject: ClassSubject): Cla
   return { ok: true, stated: { cls: stated, proof: proof.text } };
 }
 
+/** The effect a raise stated, or its refusal (delegated rulings spec 2026-12-02 §2.3; plan `2026-12-04-dr-stated-none-effect.md`
+ *  Task 2). Read after `readStatedClass`, with the class it stated. `null` is no effect: the body gave none, or gave null, which
+ *  is optional on O1 to O8 (Q4). An effect that is no item effect (unknown, a carrier, a server act, or not text) is
+ *  `bad-effect`. A stated `none` goes with the routine effect and nothing else, on a `decide` item only (D-9356); the
+ *  routine effect requires a stated `none` (D-9357). Any other pairing is `effect-mismatch`. */
+export type EffectRead = { readonly ok: true; readonly effect: ItemEffect | null } | ClassRefusal;
+export function readStatedEffect(fields: { readonly effect?: unknown }, subject: ClassSubject, stated: StatedClassRead | null): EffectRead {
+  const { effect } = fields;
+  const none = stated !== null && stated.cls === STATED_NONE;
+  if (effect === undefined || effect === null) {
+    if (none) return refuse('effect-mismatch', `a stated ${STATED_NONE} goes with the effect ${PICK_OPTION}, and no effect was given`);
+    return { ok: true, effect: null };
+  }
+  if (!isItemEffect(effect)) return refuse('bad-effect', 'the effect is an act kind of the Overlord catalogue, not a carrier or a server act (shared/overlord.ts)');
+  if (none && effect !== PICK_OPTION) return refuse('effect-mismatch', `a stated ${STATED_NONE} goes with the effect ${PICK_OPTION}, not ${effect}`);
+  if (effect === PICK_OPTION) {
+    if (!none) return refuse('effect-mismatch', `the effect ${PICK_OPTION} goes with a stated ${STATED_NONE}, and no other class`);
+    if (subject !== 'decide') return refuse('effect-mismatch', `the effect ${PICK_OPTION} is for a decide item, the one kind that has options to pick`);
+  }
+  return { ok: true, effect };
+}
+
 export type ClassToStore =
   | { readonly ok: true; readonly cls: StoredClass; readonly proof: string | null }
   | { readonly ok: false; readonly why: 'class-required'; readonly detail: string };
@@ -77,7 +103,7 @@ export type ClassToStore =
  *  row is live, and `unclassed` while it is shadow (D-9318), so the item or ask still reaches the operator. */
 export function classToStore(stated: StatedClassRead | null, laneLive: boolean): ClassToStore {
   if (stated !== null) return { ok: true, cls: stated.cls, proof: stated.proof };
-  if (laneLive) return { ok: false, why: 'class-required', detail: `state the class, ${STATED_CLASSES[0]} to ${STATED_CLASSES[STATED_CLASSES.length - 1]} (shared/overlord.ts)` };
+  if (laneLive) return { ok: false, why: 'class-required', detail: `state the class, ${LISTED_CLASSES[0]} to ${LISTED_CLASSES[LISTED_CLASSES.length - 1]}, or ${STATED_NONE} (shared/overlord.ts)` };
   return { ok: true, cls: ASK_CLASS_UNCLASSED, proof: null };
 }
 
@@ -100,7 +126,7 @@ export const SERVER_ITEM_CLASS: Readonly<Record<ItemAction['verb'], StatedClass 
   'lane-arm': 'raiser-states',
 };
 /** The kebab words this module spells as literals, for `mail-routes.test.ts`'s census of quoted tokens in `server/src/coord`:
- *  the five refusal words of the class (each a route's `error` with its status in `ASK_CLASS_REFUSALS`), the action verbs
+ *  the class and effect refusal words (each a route's `error` with its status in `ASK_CLASS_REFUSALS`), the action verbs
  *  `SERVER_ITEM_CLASS` is keyed by, and its `raiser-states`. Derived from the maps, never a hand list. */
 export function isAskClassKebab(tok: string): boolean {
   return Object.prototype.hasOwnProperty.call(ASK_CLASS_REFUSALS, tok)

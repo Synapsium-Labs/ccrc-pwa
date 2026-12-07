@@ -432,6 +432,18 @@ export const DOC_COMMENT_REFUSALS = {
   'section-no-comments': 400,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
+/** The page's own word for a place whose memory is not kept (design §5.1), its text written once, here: a folder twin's read or
+ *  revision of a label the folder list no longer holds is refused with it at 409 below, and `shared/pageMemory.ts`'
+ *  per-key `PAGE_MEMORY_WHY` takes it from here (the coordinator's ruling of 2026-12-05, condition a). */
+export const PAGE_MEMORY_NOT_HELD = 'no-memory-here' as const;
+/** Docs interactive pages' page memory, the three words its doors add (design 2026-12-04-docs-interactive-pages-design.md §6.2,
+ *  §6.3; plan M1.4), each with its one status, declared once here and spread into `REFUSAL_STATUS` (`DOC_COMMENT_REFUSALS`'
+ *  idiom). CHOSEN, not measured: 400 for a malformed batch, which the console would send the same way again; 503 for an
+ *  outside folder's list the server could not read, which can change; 409 for a folder twin's read or revision of a label the
+ *  folder list no longer holds (design §5.1: "answered `no-memory-here`", the page's own word; a write answers it per key
+ *  instead). Every other refusal a memory door answers reuses an older table's word with that table's status. */
+export const PAGE_MEMORY_REFUSALS = { 'bad-batch': 400, 'folder-unmeasured': 503, [PAGE_MEMORY_NOT_HELD]: 409 } as const;
+export type PageMemoryRefusal = keyof typeof PAGE_MEMORY_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
  *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). CHOSEN, not measured: 400 for a build or a frame id the caller can fix, 404 for a
  *  frame with no stored text (set aside past the newest four builds, or never stored), 503 for a frames store the box could
@@ -442,9 +454,12 @@ export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 /** The class an item raise and an ask release state (collaboration spec 2026-12-01 §4.5): a missing class while the
  *  `ask-class` Shadow lanes row is live, a class outside the list, a not-an-ask code (with its own text in the detail), and
  *  O8 or O7 without its proof. Decided by `server/src/coord/askClass.ts`. CHOSEN, not measured: 400 for each, a body the
- *  coordinator can fix, as `bad-request`. */
+ *  coordinator can fix, as `bad-request`. Item raises (delegated rulings spec 2026-12-02 §2.3, D-9355 to D-9357) add two,
+ *  each 400 for the same reason: `bad-effect` (not a catalogue effect, a carrier, or a server act) and `effect-mismatch` (a
+ *  stated `none` without `pick-option`, or `pick-option` without a stated `none` on a `decide` item). */
 export const ASK_CLASS_REFUSALS = {
   'class-required': 400, 'bad-class': 400, 'not-an-ask': 400, 'needs-reservation': 400, 'needs-reason': 400,
+  'bad-effect': 400, 'effect-mismatch': 400,
 } as const;
 export type AskClassRefusal = keyof typeof ASK_CLASS_REFUSALS;
 
@@ -461,6 +476,13 @@ export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
  *  for the second batch of a character within the hour, a rate. A batch longer than an ask allows reuses `too-many` (429). */
 export const NAME_POOL_REFUSALS = { 'not-asked': 409, 'pool-ceiling': 429, 'unknown-pool-name': 409 } as const;
 export type NamePoolRefusal = keyof typeof NAME_POOL_REFUSALS;
+
+/** The work state door's own words (collaboration section 3, plan 2026-12-05 Task 1, D-9407), each with its one status, spread
+ *  into `REFUSAL_STATUS` (`NAME_POOL_REFUSALS`' idiom). CHOSEN, not measured: 400, each a malformed write: a phase moved
+ *  without its reason, and a phase that is not one of `WORK_STATE_PHASES`. The door's other refusals reuse `too-large`,
+ *  `not-owner`, `run-closed`, `bad-request`, `unmeasured` and `unavailable`. */
+export const WORK_STATE_REFUSALS = { 'phase-needs-reason': 400, 'bad-phase': 400 } as const;
+export type WorkStateRefusal = keyof typeof WORK_STATE_REFUSALS;
 
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
@@ -510,13 +532,15 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | TestboxAdminRouteRefusal
   // The box frames read (Desktop polish wave 187): its four words, each with its status in `FRAMES_READ_REFUSALS`.
   | FramesReadRefusal
-  // The class on an item raise and an ask release (collaboration spec §4.5): five words, with their status in `ASK_CLASS_REFUSALS`.
+  // The class on an item raise and an ask release (collaboration spec §4.5), and the effect of a raise: seven words, with their status in `ASK_CLASS_REFUSALS`.
   | AskClassRefusal
   // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
   | FlowDoorRefusal
   // The name pool's doors and the face door's used mark (delegated rulings PR 13): their three words, each with its status in
   // `NAME_POOL_REFUSALS`.
   | NamePoolRefusal
+  // The work state door (collaboration section 3): its two words, each with its status in `WORK_STATE_REFUSALS`.
+  | WorkStateRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -537,13 +561,16 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | ArtifactMintRefusal
   // Comments on a document section (spec 2026-11-30 §10): declared once, `DOC_COMMENT_REFUSALS` above.
   | DocCommentRefusal
+  // Docs interactive pages' page memory (design 2026-12-04 §6.2, §6.3): declared once, `PAGE_MEMORY_REFUSALS` above.
+  | PageMemoryRefusal
   // The linking standard's words (D-8147): declared once, `linking.ts#LINKING_REFUSALS`, each with its status below.
   | LinkingRefusal
   // The plan verbs' and the hierarchy routes' words (Linear hierarchy design, D-8181): declared once, `plan.ts#PLAN_REFUSALS`.
   | PlanRefusal
   // The Shadow lanes card's own words, `lane-arm.ts#LANE_ARM_REFUSALS`: Live refused while a row's gate stands (review 2003
-  // F3), and Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28).
-  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing'>
+  // F3), Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28), and Live on a floored row
+  // whose shadow record is short of its floor (Kit wave 15, `LANE_ARM_RECORD_MIN`).
+  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing' | 'shadow-record-short'>
   // The kit doors' words (Kit W1 A8): declared once, `KIT_DOOR_REFUSALS` below, each with its status.
   | KitDoorRefusal
   // The credential gateway's words (Kit W4): declared once, `KIT_GATEWAY_REFUSALS` below, each with its status.
@@ -635,6 +662,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...ARTIFACT_MINT_REFUSALS,
   // Comments on a document section (spec 2026-11-30 §10): CHOSEN, each status declared once in `DOC_COMMENT_REFUSALS`.
   ...DOC_COMMENT_REFUSALS,
+  // Docs interactive pages' page memory (design 2026-12-04 §6.2, §6.3): CHOSEN, each status declared once in `PAGE_MEMORY_REFUSALS`.
+  ...PAGE_MEMORY_REFUSALS,
   // The programme lifecycle's doors (W2): CHOSEN, each status declared once in `PROGRAMME_DOOR_REFUSALS`.
   ...PROGRAMME_DOOR_REFUSALS,
   // The linking standard (D-8147): CHOSEN, not measured, new words. 400 for what the operator can retype (a team key or an
@@ -672,7 +701,7 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   'claim-conflict': 409, 'claim-terminal': 409, 'claimant-changed': 409, 'no-record': 409, 'no-session': 409,
   'not-held': 409, 'not-waiting': 409, 'not-remote': 409, 'not-seeded': 409, 'pool-mismatch': 409, 'run-closed': 409,
   'sweep-stopped': 409, 'floor': 409, 'no-effort-rungs': 409, 'unrouteable-record': 409, 'marker-still-controls': 409, 'conflict': 409,
-  'incarnation-changed': 409, 'fable-operator-only': 409, 'lane-gated': 409, 'baseline-missing': 409,
+  'incarnation-changed': 409, 'fable-operator-only': 409, 'lane-gated': 409, 'baseline-missing': 409, 'shadow-record-short': 409,
   [SWAP_REFUSALS.sessionBusy]: 409, [SWAP_REFUSALS.statusUnknown]: 409, [SWAP_REFUSALS.hibernated]: 409,
   // 413, 415, 429
   'oversize': 413, 'too-large': 413,
@@ -892,6 +921,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...FLOW_DOOR_REFUSALS,
   // The name pool (delegated rulings PR 13): CHOSEN, not measured, each status declared once in `NAME_POOL_REFUSALS`.
   ...NAME_POOL_REFUSALS,
+  // The work state door (collaboration section 3): CHOSEN, not measured, each status declared once in `WORK_STATE_REFUSALS`.
+  ...WORK_STATE_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

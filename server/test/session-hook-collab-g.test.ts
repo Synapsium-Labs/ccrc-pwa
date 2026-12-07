@@ -15,6 +15,9 @@ import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp } from './tmpHelpers.js';
 import { HOOK_DENY_ARMS } from '../../shared/hook-deny-arms.js';
 import { LOOP_THIRD, TOOL_NAME_MAX, TURN_END_TEXT_MAX_BYTES } from '../../shared/continuity-reports.js';
+import { RUNS_ROSTER_CARD_FIELD } from '../../shared/lane-arm.js';
+import { WORK_STATE_CUT_LINE, WORK_STATE_HOOK_MAX_BYTES, type WorkState } from '../../shared/work-state.js';
+import { renderWorkState } from '../src/continuity/workState.js';
 import { readTurnMarkMeasured } from '../src/turnmark.js';
 import { localIO } from '../src/io.js';
 
@@ -378,7 +381,7 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
     expect(Object.keys(of('turn-end')[0]!)).not.toContain('tools');
     expect(Object.keys(of('turn-end')[0]!)).not.toContain('plumb');
     expect(Object.keys(marker())).not.toContain('tools');
-    expect(fs.existsSync(reg(`${ID}.turnendkey`)), 'no key: nothing was found').toBe(false);
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8'), 'the key moves to the newest assistant row').toBe(`${TU(4)}\n`);
   });
 
   it('the Overlord\'s reply arm is unchanged beside it: a door\'s plain row sends its reply and no turn-end; a door\'s child the reverse', () => {
@@ -411,6 +414,150 @@ describe('the turn-end report and the turn\'s tool counts (a child\'s main-threa
     expect(of('turn-end')).toHaveLength(1);
     expect(fs.readdirSync(reg()).filter((f) => /spool|\.turnendkey\d/.test(f))).toEqual([]);
     expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
+  });
+
+  // X5 (plan 2026-12-05 Task 1, D-9411 to D-9413): the arm reads the previous Stop's stamp from the marker line, before this Stop's
+  // done line replaces it, and hands it to the jq as `$since`; the body carries it as `sinceAt`.
+  describe('the previous Stop\'s stamp: `sinceAt` (X5a, X5c)', () => {
+    const markerLine = (over: object): void => {
+      fs.writeFileSync(reg(`${ID}.turn.json`), JSON.stringify({ v: 1, sessionId: UUID, state: 'done', event: 'Stop', at: 1, turnAt: null, stopAt: null, bg: -1, bgKinds: '',
+        bgIds: '', err: null, restartAt: null, lostBg: 0, lostKinds: '', lostIds: '', crons: -1, failAts: [], ...over }) + '\n');
+    };
+    const sinceOf = (): unknown => of('turn-end')[0]!['sinceAt'];
+
+    it('a Stop after an earlier done line of the same session sends `sinceAt` equal to that line\'s stopAt, after `stopAt`', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      const first = marker()['stopAt'];
+      expect(typeof first).toBe('number');
+      transcript([...TURN(), u(5, 'the next prompt'), a(6, [said('later')])]);
+      run(stop());
+      const t = of('turn-end');
+      expect(Object.keys(t[0]!), 'the first Stop knew no earlier one').not.toContain('sinceAt');
+      expect(t[1]).toMatchObject({ word: 'text', text: 'later', sinceAt: first });
+      expect(Object.keys(t[1]!)).toEqual(['kind', 'word', 'text', 'truncated', 'tools', 'plumb', 'stopAt', 'sinceAt', 'fromId', 'fromUuid', 'at']);
+    });
+
+    it('a Stop after a `failed` line sends that failed Stop\'s stopAt (the failed turn runs no turn-end arm of its own)', () => {
+      child();
+      markerLine({ state: 'failed', event: 'StopFailure', stopAt: 123456, err: 'server_error' });
+      transcript(TURN());
+      run(stop());
+      expect(sinceOf()).toBe(123456);
+    });
+
+    for (const [name, line] of [
+      ['a clear line (stopAt null)', { state: 'done', event: 'SessionStart', stopAt: null }],
+      ['a foreign session\'s line', { sessionId: '11111111-1111-4111-8111-111111111111', stopAt: 123456 }],
+    ] as const) {
+      it(`after ${name}: no sinceAt`, () => {
+        child();
+        markerLine(line);
+        transcript(TURN());
+        run(stop());
+        expect(of('turn-end')).toHaveLength(1);
+        expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+      });
+    }
+
+    it('with no marker at all: no sinceAt', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+    });
+
+    it('a marker that is a symlink is not read: no sinceAt (review 5090 A4)', () => {
+      child();
+      markerLine({ stopAt: 123456 });
+      fs.renameSync(reg(`${ID}.turn.json`), reg(`${ID}.elsewhere.json`));
+      fs.symlinkSync(reg(`${ID}.elsewhere.json`), reg(`${ID}.turn.json`));
+      transcript(TURN());
+      run(stop());
+      expect(of('turn-end')).toHaveLength(1);
+      expect(Object.keys(of('turn-end')[0]!)).not.toContain('sinceAt');
+    });
+
+    it('X5a through the hook: no key, a notice opened the turn, the previous Stop after its prompt: start-not-in-tail, never the earlier text', () => {
+      child();
+      const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+      markerLine({ stopAt: 15000 });
+      transcript([at(u(1, 'the prompt'), 10), at(a(2, [said('A')]), 12), at(u(5, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'), 20), at(a(6, [said('reply B')]), 22)]);
+      run(stop());
+      expect(of('turn-end')).toEqual([expect.objectContaining({ word: 'start-not-in-tail', sinceAt: 15000 })]);
+      expect(JSON.stringify(of('turn-end'))).not.toContain('reply B');
+      // One refusal, not a run of them: the key moved to the newest assistant row, so the next turn is read from it.
+      expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(6)}\n`);
+      transcript([at(u(1, 'the prompt'), 10), at(a(2, [said('A')]), 12), at(u(5, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'), 20),
+        at(a(6, [said('reply B')]), 22), at(u(7, '<task-notification><task-id>b2</task-id><status>completed</status></task-notification>'), 30), at(a(8, [said('reply C')]), 32)]);
+      run(stop());
+      expect(of('turn-end').map((r) => [r['word'], r['text']])).toEqual([['start-not-in-tail', undefined], ['text', 'reply C']]);
+    });
+
+    it('X5b through the hook: a repeated Stop over the same rows sends no body, keeps the key, and its done line has no counts', () => {
+      child();
+      transcript(TURN());
+      run(stop());
+      expect(of('turn-end')).toHaveLength(1);
+      expect(marker()).toMatchObject({ tools: 1, plumb: 1 });
+      run(stop());
+      expect(of('turn-end'), 'nothing new: nothing sent').toHaveLength(1);
+      expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8'), 'the key stands').toBe(`${TU(4)}\n`);
+      expect(marker()['state']).toBe('done');
+      expect(Object.keys(marker()), 'unmeasured, never 0').not.toContain('tools');
+    });
+
+    // `tet_word` (F4): the read's outcome in one shell word, for the marker's other readers. The function is cut from the hook and run alone.
+    describe('`tet_word`, the function run alone', () => {
+      const fnBody = (): string => {
+        const m = /^_hook_turn_end_read\(\) \{[^]*?\n\}\n/m.exec(HOOK_TEXT);
+        expect(m, 'the function is in the hook').not.toBeNull();
+        return m![0];
+      };
+      const word = (rows: object[], opts: { key?: string; marker?: object; child?: boolean; failJq?: boolean; path?: string } = {}): string => {
+        const dir = mkTmp('ccrc-tet-word-');
+        const regDir = path.join(dir, 'reg');
+        fs.mkdirSync(regDir);
+        fs.writeFileSync(path.join(dir, 't.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        if (opts.child !== false) fs.writeFileSync(path.join(regDir, `${ID}.child`), '11\n');
+        if (opts.key) fs.writeFileSync(path.join(regDir, `${ID}.turnendkey`), `${opts.key}\n`);
+        if (opts.marker) fs.writeFileSync(path.join(regDir, `${ID}.turn.json`), JSON.stringify({ v: 1, sessionId: UUID, state: 'done', stopAt: null, ...opts.marker }) + '\n');
+        const script = [
+          `REG=./reg; id=${ID}; event=Stop; paid=''; msid=${UUID}; hts=99999999; REPLY_READ_MAX_BYTES=262144; REPORT_TIMEOUT_S=5; TURN_END_TEXT_MAX_BYTES=16384`,
+          `ROSTER_CARD_LIB=${JSON.stringify(path.join(path.dirname(HOOK), 'lib'))}; payload='{"transcript_path":"'"$PWD"'/${opts.path ?? 't.jsonl'}"}'`,
+          '_hook_timeout() { shift; "$@"; }',
+          ...(opts.failJq ? ['jq() { case "$*" in *turn_end_report*) return 1 ;; esac; command jq "$@"; }'] : []),
+          'TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""',
+          fnBody(), '_hook_turn_end_read', 'printf "%s" "$tet_word"',
+        ].join('\n');
+        fs.writeFileSync(path.join(dir, 'probe.sh'), `${script}\n`);
+        const r = spawnSync('/bin/bash', ['probe.sh'], { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } });
+        expect(r.status, r.stderr).toBe(0);
+        fs.rmSync(dir, { recursive: true, force: true });
+        return r.stdout;
+      };
+
+      it('`text` on a plain turn, `nothing` on the X5b window, `start-not-in-tail` on the X5a one, `no-text` on a silent prompt', () => {
+        expect(word(TURN())).toBe('text');
+        expect(word(TURN(), { key: TU(4) })).toBe('nothing');
+        const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { stopAt: 15000 } })).toBe('start-not-in-tail');
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { stopAt: 5000 } })).toBe('text');
+        expect(word([u(1, 'p')])).toBe('no-text');
+      });
+
+      it('a foreign session\'s marker line gives no since: the same rows read as text', () => {
+        const at = (row: object, sec: number): object => ({ ...row, timestamp: new Date(sec * 1000).toISOString() });
+        expect(word([at(u(1, 'p'), 10), at(a(2, [said('A')]), 12)], { marker: { sessionId: '11111111-1111-4111-8111-111111111111', stopAt: 15000 } })).toBe('text');
+      });
+
+      it('empty when the read failed, when it could not start and when the row is not a child\'s', () => {
+        expect(word(TURN(), { failJq: true })).toBe('');
+        expect(word(TURN(), { path: 'absent.jsonl' })).toBe('');
+        expect(word(TURN(), { child: false })).toBe('');
+      });
+    });
   });
 
   // Review 4958 F1: the read is bounded in work, and a read that fails or passes its deadline is not paid again on the next Stop.
@@ -506,23 +653,286 @@ describe('the work-state slot (it only asks)', () => {
     expect(eligible({ generation: false })).toBe(false);
   });
 
-  it('the slot asks only on compact, resume and clear, eligibility first, and asks `work-state-v1`', () => {
-    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_server_cap ([a-z0-9-]+); \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
+  it('the slot asks only on compact, resume and clear: eligibility, no anchor served, the word, then the one read', () => {
+    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap ([a-z0-9-]+) && _hook_work_state_fetch; \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
     expect(slot?.[1]).toBe('compact|resume|clear');
     expect(slot?.[2]).toBe('work-state-v1');
   });
 
-  for (const row of ['child', 'plain'] as const) {
-    for (const source of ['compact', 'resume', 'clear']) {
-      it(`with \`work-state-v1\` advertised, a ${row} row's ${source} start prints what it prints without it, and starts no client call more`, () => {
-        if (row === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n');
-        const without = run(start(source));
-        const before = args();
-        caps();
-        expect(run(start(source))).toBe(without);
-        expect(args()).toBe(before + before);
+  it('with `work-state-v1` advertised and a client that has no work-state answer, a start prints what it prints without it (the one extra call is the read)', () => {
+    caps();
+    const without = run(start('resume'));
+    fs.rmSync(path.join(home, '.ccrc', 'server-caps'));
+    expect(without).toBe(run(start('resume')));
+  });
+});
+
+// TASK 8: the hook prints the state (plan 2026-12-05 Task 8; design 2026-12-01 §3.5). A recording client answers `work-state show
+// --hook`, `card --anchor` and `runs list` from files in the fixture HOME, each after the delay a file names.
+describe('the work-state slot prints the state', () => {
+  const WS = 'ccrc-work-state: phase working; the thread: finish task 8.';
+  const LIVE = (text = WS): string => JSON.stringify({ ok: true, part: 'work-state', text });
+  const ANCHOR = 'ccrc-anchor: you are lane-a.';
+  const put = (name: string, body: string): void => { fs.writeFileSync(path.join(home, name), body); };
+  const caps = (): void => {
+    fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.ccrc', 'server-caps'), `at ${Math.floor(Date.now() / 1000)}\ncaps work-state-v1\nend\n`);
+  };
+  const stub = (): void => {
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'), [
+      '#!/bin/sh',
+      'printf "%s\\n" "$*" >> "$HOME/client-args"',
+      'case "$1 $2" in',
+      '  "work-state show") [ -f "$HOME/ws-sleep" ] && sleep "$(cat "$HOME/ws-sleep")"; [ -f "$HOME/ws-rc" ] && { cat "$HOME/ws-body" 2>/dev/null; exit "$(cat "$HOME/ws-rc")"; }; cat "$HOME/ws-body" 2>/dev/null ;;',
+      '  "runs list") [ -f "$HOME/runs-sleep" ] && sleep "$(cat "$HOME/runs-sleep")"; cat "$HOME/runs-body" 2>/dev/null ;;',
+      '  "card --anchor") [ -f "$HOME/card-sleep" ] && sleep "$(cat "$HOME/card-sleep")"; cat "$HOME/card-body" 2>/dev/null ;;',
+      '  "sessions report") cat > /dev/null; printf "{\\"ok\\":true}\\n"; echo "http 200" >&2 ;;',
+      '  *) exit 3 ;;',
+      'esac',
+    ].join('\n') + '\n', { mode: 0o755 });
+  };
+  const start = (source: string, extra: object = {}): object => ({ ...common, hook_event_name: 'SessionStart', source, ...extra });
+  const calls = (): string[] => {
+    const f = path.join(home, 'client-args');
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== '') : [];
+  };
+  const asked = (): boolean => calls().some((c) => c.startsWith('work-state show'));
+  const ctx = (out: string): string => out === '' ? '' : ((JSON.parse(out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext);
+  const row = (kind: 'child' | 'plain'): void => { if (kind === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n'); };
+  beforeEach(() => { stub(); });
+
+  for (const kind of ['child', 'plain'] as const) {
+    describe(`on a ${kind} row`, () => {
+      beforeEach(() => { row(kind); });
+
+      it('resume and clear, with an anchor to serve: a child prints the state; a row the anchor served prints the anchor alone', () => {
+        caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', text: ANCHOR }));
+        for (const source of ['resume', 'clear']) {
+          const out = run(start(source));
+          expect(JSON.parse(out).hookSpecificOutput.hookEventName).toBe('SessionStart');
+          // A child is no anchor's reader (the roster card's rule), so its context is the state alone. A row the anchor was
+          // served to reads its state on the card the anchor names, so the slot does not print it a second time (F1).
+          expect(ctx(out), source).toBe(kind === 'plain' ? ANCHOR : WS);
+        }
       });
-    }
+
+      it('with no anchor the state is first, then the rest', () => {
+        caps(); put('ws-body', LIVE());
+        const c = ctx(run(start('resume')));
+        expect(c.startsWith(`${WS}\n`) || c === WS).toBe(true);
+        if (kind === 'plain') expect(c).toContain('ccrc-role:');
+      });
+
+      it('dark: the stdout is byte-identical to the stdout with no cap word and no client answer', () => {
+        for (const source of ['resume', 'clear', 'compact']) {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start(source));
+          caps(); put('ws-body', JSON.stringify({ ok: true, part: 'work-state', dark: true }));
+          expect(run(start(source)), source).toBe(base);
+        }
+      });
+
+      it('carded (the Overlord, whose card carries the state; review 5147 F3): the stdout is byte-identical to no answer', () => {
+        for (const source of ['resume', 'clear', 'compact']) {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start(source));
+          caps(); put('ws-body', JSON.stringify({ ok: true, part: 'work-state', carded: true }));
+          expect(run(start(source)), source).toBe(base);
+        }
+      });
+
+      it('no cap word: the client is never asked', () => {
+        put('ws-body', LIVE());
+        for (const source of ['resume', 'clear', 'compact']) run(start(source));
+        expect(asked()).toBe(false);
+      });
+
+      for (const [name, body, rc] of [
+        ['a failing client', LIVE(), '1'],
+        ['no part', JSON.stringify({ ok: true, text: WS }), '0'],
+        ['another part', JSON.stringify({ ok: true, part: 'anchor', text: WS }), '0'],
+        ['no prefix', LIVE('phase working'), '0'],
+        ['ok false', JSON.stringify({ ok: false, part: 'work-state', text: WS }), '0'],
+        ['an empty answer', '', '0'],
+        ['a text that is not a string', JSON.stringify({ ok: true, part: 'work-state', text: 7 }), '0'],
+      ] as const) {
+        it(`${name}: nothing prints and the session starts normally`, () => {
+          fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+          const base = run(start('resume'));
+          caps(); put('ws-body', body); put('ws-rc', rc);
+          expect(run(start('resume'))).toBe(base);
+          expect(asked()).toBe(true);
+        });
+      }
+
+      it('a client that hangs past its bound: nothing prints, within the bound', () => {
+        fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+        const base = run(start('resume'));
+        caps(); put('ws-body', LIVE()); put('ws-sleep', '30');
+        const t0 = Date.now();
+        expect(run(start('resume'))).toBe(base);
+        expect(Date.now() - t0).toBeLessThan(9_000);
+      }, 30_000);
+
+      it('startup and fork are not asked; nor is a subagent event, nor a start with the card kill switch', () => {
+        caps(); put('ws-body', LIVE());
+        run(start('startup')); run(start('fork')); run(start('resume', { agent_id: AGENT, agent_type: 'general-purpose' }));
+        expect(asked()).toBe(false);
+        fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+        fs.writeFileSync(path.join(home, '.ccrc', 'ccrc-card-off'), '');
+        run(start('resume'));
+        expect(asked()).toBe(false);
+      });
+    });
   }
+
+  describe('the card or the slot, never both and never neither (F5; fix round 1, F1)', () => {
+    it('a row with no `.child` and no anchor served (the anchor row shadow) is asked and prints on compact, resume and clear', () => {
+      caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', dark: true }));
+      for (const source of ['compact', 'resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
+      expect(calls().filter((c) => c.startsWith('work-state show'))).toHaveLength(3);
+    });
+    it('a row the anchor was served to is not asked on compact, resume or clear: the card the anchor names carries the state', () => {
+      caps(); put('ws-body', LIVE()); put('card-body', JSON.stringify({ ok: true, part: 'anchor', form: 'start', text: ANCHOR }));
+      for (const source of ['compact', 'resume', 'clear']) {
+        const c = ctx(run(start(source)));
+        expect(c, source).toContain(ANCHOR);
+        expect(c, source).not.toContain(WS);
+      }
+      expect(asked()).toBe(false);
+    });
+    it('a worker (`.child`) is asked and prints on compact, resume and clear', () => {
+      fs.writeFileSync(reg(`${ID}.child`), '11\n'); caps(); put('ws-body', LIVE());
+      for (const source of ['compact', 'resume', 'clear']) expect(ctx(run(start(source))), source).toContain(WS);
+    });
+    it('a dangling `.child` link counts as a child', () => {
+      fs.symlinkSync(path.join(home, 'nowhere'), reg(`${ID}.child`)); caps(); put('ws-body', LIVE());
+      expect(ctx(run(start('compact')))).toContain(WS);
+    });
+  });
+
+  describe('the order (F2): the roster read comes first', () => {
+    const RUN = { id: 1, program: 'prog-a', programTitle: 'Programme A', wave: 1, waveOf: 3, project: 'project-a', sessionId: 'worker-a',
+      state: 'working', claimedBy: ID, openedAt: Date.now() - 3 * 3600_000, dispatchedAt: Date.now() - 3 * 3600_000, unreadMail: 0,
+      health: { mailOutstanding: 0, mailParked: 0 } };
+    const shadowLog = (): string => { const f = path.join(home, '.ccrc', 'roster-card-shadow.log'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+    for (const field of ['live', 'shadow']) {
+      it(`a work-state stub that hangs leaves the roster card's ${field === 'live' ? 'stdout' : 'shadow log'} what it is without the stub`, () => {
+        put('runs-body', JSON.stringify({ runs: [RUN], [RUNS_ROSTER_CARD_FIELD]: field }));
+        const base = run(start('resume'));
+        const baseLog = shadowLog();
+        expect(field === 'live' ? ctx(base) : baseLog).toContain('ccrc-roster');
+        fs.rmSync(path.join(home, '.ccrc'), { recursive: true, force: true });
+        caps(); put('ws-body', LIVE()); put('ws-sleep', '30');
+        expect(run(start('resume'))).toBe(base);
+        const noStamp = (l: string): string => l.replace(/^\d+ /gm, '');
+        expect(noStamp(shadowLog())).toBe(noStamp(baseLog));
+        expect(asked()).toBe(true);
+      }, 40_000);
+    }
+    it('with the anchor and the roster reads using the budget, the work-state read is not started', () => {
+      put('card-sleep', '3.7'); put('runs-sleep', '3.7'); put('runs-body', JSON.stringify({ runs: [RUN], [RUNS_ROSTER_CARD_FIELD]: 'live' }));
+      const base = run(start('resume'));
+      fs.rmSync(path.join(home, 'client-args'));
+      caps(); put('ws-body', LIVE());
+      expect(run(start('resume'))).toBe(base);
+      expect(asked(), 'the budget was spent first').toBe(false);
+    }, 40_000);
+  });
+
+  describe('the spill: the whole print stays under 10,000 characters', () => {
+    const CONST = (name: string): string => new RegExp(`^ *${name}=.*$`, 'm').exec(HOOK_TEXT)?.[0] ?? '';
+    const EMIT = /^_hook_emit_context\(\) \{[\s\S]*?^\}/m.exec(HOOK_TEXT)?.[0] ?? '';
+    /** The emitter alone, with the hook's own constants and five slots of the given lengths (standing, compact, roster, anchor, state). */
+    const emit = (n: [number, number, number, number, number], text?: string): { all: string; ws: string } => {
+      const names = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'ANCHOR_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS', 'WORK_STATE_CUT_LINE'];
+      const decl = names.map((x) => CONST(x)).join('\n');
+      const r = spawnSync('bash', ['-c', `${decl}\n${EMIT}\n_hook_emit_context "$S" "$C" "$R" "$A" "$W"`], {
+        encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', S: 's'.repeat(n[0]), C: 'c'.repeat(n[1]), R: 'r'.repeat(n[2]), A: 'a'.repeat(n[3]), W: text ?? `ccrc-work-state: ${'w'.repeat(Math.max(0, n[4] - 17))}` },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const all = ctx(r.stdout.trim());
+      return { all, ws: all.split('\n').filter((l) => l.startsWith('ccrc-work-state: ')).join('\n') };
+    };
+    it('every other slot at its ceiling (9951 characters): the slot prints nothing', () => {
+      const { all, ws } = emit([5000, 5000, 5000, 5000, 5000]);
+      expect(ws).toBe('');
+      expect(all.length).toBe(9951);
+    });
+    it('small slots, a 5000-character text: the cut line alone, never a cut of the text (fix round 1, F2)', () => {
+      const { all, ws } = emit([100, 0, 0, 0, 5000]);
+      expect(ws).toBe(WORK_STATE_CUT_LINE);
+      expect(all).not.toContain('w'.repeat(10));
+      expect(all.length).toBeLessThan(10_000);
+    });
+    it('a real fenced text longer than the room prints the cut line alone, so no fence is left open over the cards after it (F2)', () => {
+      const state: WorkState = {
+        goal: 'g'.repeat(250), phase: 'building', reason: 'r'.repeat(150), phaseAt: 1,
+        tried: Array.from({ length: 12 }, (_, i) => ({ what: `approach ${i} ${'w'.repeat(100)}`, why: `why ${'y'.repeat(100)}`, at: i })),
+        artifacts: [], updatedAt: 1, unreadable: 0,
+      };
+      const text = renderWorkState(state, { program: 'prog-a', wave: 3 }, { kind: 'note', next: 'push', waitsOn: '' }, WORK_STATE_HOOK_MAX_BYTES);
+      expect(text).toContain('```');
+      expect(text.length).toBeGreaterThan(1500);
+      // Room for 1095 characters: a standing card of 2400, a compact card of 4000, a roster card of 1000 and an anchor of 1500.
+      const { all, ws } = emit([2400, 4000, 1000, 1500, 0], text);
+      expect(ws).toBe(WORK_STATE_CUT_LINE);
+      expect(all).not.toContain('```');
+      expect(all).toContain('c'.repeat(4000));
+    });
+    /** One of the hook's numeric constants, as bash itself evaluates its declaration (`CARD_TOTAL_MAX_CHARS` is an expression). */
+    const NUM = (name: string): number => {
+      const decl = ['CARD_MAX_CHARS', 'COMPACT_CARD_MAX_CHARS', 'CARD_TOTAL_MAX_CHARS', 'ROSTER_CARD_MAX_CHARS', 'HOOK_CONTEXT_MAX_CHARS'].map((x) => CONST(x)).join('\n');
+      const r = spawnSync('bash', ['-c', `${decl}\nprintf '%s' "$${name}"`], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } });
+      expect(r.stdout, name).toMatch(/^\d+$/);
+      return Number(r.stdout);
+    };
+    // THE WORST ROOM A START CAN MEET (review 5147 F1, F2), built from the hook's own constants, never literal lengths. The
+    // slot is asked only when no anchor was served this start, so the anchor's slot is empty there. A child draws no roster
+    // card. So the narrowest room is a non-child row on compact with no anchor served: the standing and compact cards at
+    // their ceilings and a roster card at the emitter's ceiling for it, 1548 characters at today's constants (a bound: the
+    // roster builder is asked for 64 fewer, so a real start meets at least 1612, review 5239 A6), under the door's 2048. A state
+    // longer than that prints the cut line there, which is fence-safe; the room stays above the floor, so the slot never
+    // goes silent for want of room. Raising a ceiling until the room falls under the floor is a red here, and the choice
+    // between that and reserving the slot's room comes back to a ruling (D-9404).
+    const worstRoom = (): number =>
+      NUM('HOOK_CONTEXT_MAX_CHARS') - 1 - (NUM('CARD_TOTAL_MAX_CHARS') + 1 + NUM('ROSTER_CARD_MAX_CHARS')) - 1;
+    it('the worst room (no anchor, standing, compact and roster at their ceilings) is the emitter\'s own: a state of that length prints whole, one more prints the cut line', () => {
+      const room = worstRoom();
+      const slots = (n: number): [number, number, number, number, number] =>
+        [NUM('CARD_MAX_CHARS'), NUM('COMPACT_CARD_MAX_CHARS'), NUM('ROSTER_CARD_MAX_CHARS'), 0, n];
+      const whole = emit(slots(room));
+      expect(whole.ws.length).toBe(room);
+      expect(whole.ws).not.toContain('cut to fit');
+      expect(whole.all.length).toBeLessThan(10_000);
+      expect(emit(slots(room + 1)).ws).toBe(WORK_STATE_CUT_LINE);
+    });
+    it('the worst room is above the slot\'s floor, so a full state there prints the cut line, never nothing; the note, the plan and D-9404 cite 1548', () => {
+      const room = worstRoom();
+      expect(room).toBeGreaterThanOrEqual(NUM('WORK_STATE_MIN_CHARS'));
+      expect(room).toBeLessThan(WORK_STATE_HOOK_MAX_BYTES);
+      expect(room, 'the task note, the plan and D-9404 cite this number: change them with it').toBe(1548);
+    });
+    it('a child (no roster card, no anchor) has room for the door\'s whole text with the standing and compact cards at their ceilings', () => {
+      const { all, ws } = emit([NUM('CARD_MAX_CHARS'), NUM('COMPACT_CARD_MAX_CHARS'), 0, 0, WORK_STATE_HOOK_MAX_BYTES]);
+      expect(ws.length).toBe(WORK_STATE_HOOK_MAX_BYTES);
+      expect(ws).not.toContain('cut to fit');
+      expect(all.length).toBeLessThan(10_000);
+    });
+    it('a text that fits prints whole with no cut line', () => {
+      const { all, ws } = emit([100, 0, 0, 100, 500]);
+      expect(ws.length).toBe(500);
+      expect(ws).not.toContain('cut to fit');
+      expect(all.startsWith('a'.repeat(100) + '\nccrc-work-state: ')).toBe(true);
+    });
+    it('the minimum: 255 characters of room prints nothing, 256 prints a text of 256 whole and a longer one as the cut line', () => {
+      expect(emit([5000, 5000, 2048, 1292, 3000]).ws).toBe('');
+      expect(emit([5000, 5000, 2048, 1291, 3000]).ws).toBe(WORK_STATE_CUT_LINE);
+      const { all, ws } = emit([5000, 5000, 2048, 1291, 256]);
+      expect(ws.length).toBe(256);
+      expect(ws).not.toContain('cut to fit');
+      expect(all.length).toBeLessThan(10_000);
+    });
+  });
 });
 

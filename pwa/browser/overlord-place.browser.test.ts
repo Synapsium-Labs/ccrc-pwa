@@ -524,6 +524,89 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
   }, 60_000);
 });
 
+// Auto-start PR 4, Task 13: the start line with Try again on a stopped lane, and the consent's prompt with its confirm. The
+// designation answer carries the consent beside the row; the readiness word carries the lane's cause (`start`); the Shadow lanes
+// card's read is answered with three lanes in shadow and no baseline, so the confirm lists all three and says the baseline wait.
+const CONSENT_POOLS = { pools: ['pool-a'], untagged: false };
+const CONSENT_PROPOSAL = { model: 'opus', accountPools: CONSENT_POOLS };
+const LANE_ARM_READ = {
+  lanes: ['continuity', 'launch-profile', 'anchor-slot'].map((lane) => ({ lane, stored: 'shadow', detail: null, live: false, updatedAt: null, imported: null, marker: null })),
+  quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } },
+};
+type StartState = 'stopped' | 'prompt';
+function startFixture(state: StartState): AppFixture {
+  const base = fixtureFor(state === 'stopped' ? 'failed-start' : 'none');
+  const consent = state === 'stopped'
+    ? { read: { word: 'on', values: { model: 'opus', accountPools: CONSENT_POOLS, lanes: [] }, tryAgainPending: false }, proposal: CONSENT_PROPOSAL, startsWith: null }
+    : { read: { word: 'unconfirmed', why: 'never' }, proposal: CONSENT_PROPOSAL, startsWith: { ...CONSENT_PROPOSAL, from: 'proposal' } };
+  return {
+    ...base,
+    api: {
+      ...base.api,
+      '/api/overlord/designation': { ok: true, designation: DESIGNATIONS[state === 'stopped' ? 'failed-start' : 'none'], consent },
+      '/api/overlord/readiness': {
+        ...(READINESS.none as object),
+        ...(state === 'stopped' ? { start: { cause: 'failed', gate: null, until: null, stop: 'third' } } : {}),
+      },
+      '/api/coord/lane-arm': LANE_ARM_READ,
+    },
+  };
+}
+
+describe.each(SKINS)('the start line and the consent prompt in %s', (skin) => {
+  for (const width of [390, 1280] as const) {
+    it(`at ${width}: a stopped lane draws the line and Try again (44 px on a phone), and a tap posts {tryAgain:true}`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: 'light', width }, startFixture('stopped'));
+      try {
+        await page.goto(server!.origin + '/overlord');
+        await page.waitForSelector('[data-throne-start-line="failed"] [data-start-line-control="try-again"]', { timeout: 20_000 });
+        const line = await page.$eval('[data-throne-start-line]', (el) => el.textContent ?? '');
+        expect(line).toContain('Could not start');
+        expect(line).toContain('Stopped after three failed starts in a row.');
+        expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+        const box = await page.$eval('[data-start-line-control="try-again"]', (el) => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height, right: b.right }; });
+        expect(box.right, 'Try again ends inside the page').toBeLessThanOrEqual(width + 0.5);
+        if (width < 900) { expect(box.h).toBeGreaterThanOrEqual(44); expect(box.w).toBeGreaterThanOrEqual(44); }
+        const posted = page.waitForRequest((r) => r.url().endsWith('/api/overlord/auto-start') && r.method() === 'POST', { timeout: 20_000 });
+        await page.click('[data-start-line-control="try-again"]');
+        expect((await posted).postDataJSON()).toEqual({ tryAgain: true });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`at ${width}: the unconfirmed consent draws the prompt with its lanes and baseline wait, and Confirm posts on`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: 'light', width }, startFixture('prompt'));
+      try {
+        await page.goto(server!.origin + '/overlord');
+        await page.waitForSelector('[data-throne-consent-prompt] [data-consent-control="confirm"]', { timeout: 20_000 });
+        await page.waitForSelector('[data-throne-consent-prompt] [data-consent-baseline-wait="slot"]', { timeout: 20_000 });
+        expect(await page.$$eval('[data-throne-consent-prompt] [data-consent-lane]', (ls) => ls.map((l) => l.getAttribute('data-consent-lane')))).toEqual(
+          ['continuity', 'launch-profile', 'anchor-slot']);
+        expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+        const boxes = await page.$$eval('[data-throne-consent-prompt] button, [data-throne-consent-prompt] label', (els) => els.map((el) => {
+          const b = el.getBoundingClientRect();
+          return { name: el.textContent?.trim() ?? '', w: b.width, h: b.height, left: b.left, right: b.right };
+        }));
+        for (const b of boxes) {
+          expect(b.left, `"${b.name}" starts inside the page`).toBeGreaterThanOrEqual(0);
+          expect(b.right, `"${b.name}" ends inside the page`).toBeLessThanOrEqual(width + 0.5);
+          if (width < 900) expect(b.h, `"${b.name}" is at the tap floor`).toBeGreaterThanOrEqual(44);
+        }
+        const posted = page.waitForRequest((r) => r.url().endsWith('/api/overlord/auto-start') && r.method() === 'POST', { timeout: 20_000 });
+        await page.click('[data-consent-control="confirm"]');
+        expect((await posted).postDataJSON()).toEqual({
+          state: 'on', model: 'opus', accountPools: CONSENT_POOLS, lanes: ['anchor-slot', 'continuity', 'launch-profile'],
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
 describe.each(SKINS)('the portfolio strip\'s rank control in %s', (skin) => {
   const order = (): string[] => [...document.querySelectorAll('[data-portfolio-row]')].map((r) => r.getAttribute('data-portfolio-row') ?? '');
   for (const width of [320, 360] as const) {

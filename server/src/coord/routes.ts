@@ -69,6 +69,7 @@ import { kitRouteForDispatch } from '../kit/kitDispatch.js';   // Kit W2 (D-9193
 import { inPlaceRequest } from './dispatchDecide.js';   // D-6096: the in-place body, shaped in L1 (review 2993 F8)
 import { capCountsWorkingArmed, capNow, sendBackCapCheck, workerReadings, type CapPorts } from './dispatch.js';
 import { waitOnSendBackRefusal } from './dispatch.js';   // D-6095: a send-back the cap refused waits (capacity Task 4)
+import { kickoffPrefixFor } from './dispatch.js';   // Kit wave 15: the flows door's prefix, handed in (nothing under flows/ imports a run writer)
 import { abandonDetail, abandonRefusal, closeRun, type CloseOutcome, type CloseRunDeps, type SweepCloseGuard } from './close.js';
 import { childReclaimSessions, reclaimChild, withChildReclaim, type ChildReclaimRequest } from './childReclaim.js';
 import { programmesWithLifecycle } from './programmeLifecycleRoutes.js';
@@ -357,7 +358,10 @@ function sendDispatchOutcome(reply: FastifyReply, r: DispatchOutcome) {
       // not narrow a distinction it received, and this field distinguishes by
       // PRESENCE. Its own spread rather than a member of `extra`, whose value
       // type is `number` and must stay so: `by` is the project's NAME.
+      // Collaboration spec section 5.3: `cap-concurrency`'s adaptive fields, PRESENT together exactly when a live effective
+      // cap set the limit. Spread for the same reason as `by`: they distinguish by presence, and neither is a number.
       return reply.code(409).send({ ok: false, refused: r.code, ...extra,
+        ...(r.source === undefined ? {} : { source: r.source }), ...(r.signals === undefined ? {} : { signals: r.signals }),
         ...(r.by === undefined ? {} : { by: r.by }),
         ...(r.detail === undefined ? {} : { detail: r.detail }),
         ...(r.key === undefined ? {} : { key: r.key }), ...(r.holder === undefined ? {} : { holder: r.holder }) });
@@ -727,6 +731,8 @@ export function registerCoordRoutes(
     workerFacts: (sessionId: string) => workerFactsFor(turnReads, sessionId),
     ...(watcher?.admitFreedSlot === undefined ? {} : { admitFreedSlot: () => watcher.admitFreedSlot() }),
     ...(watcher?.hostMachine === undefined ? {} : { hostMachine: () => watcher.hostMachine() }),
+    // D-9364: when the adaptive cap's lane last finished a pass; its stored row is the cap in force only while the lane lives.
+    ...(watcher?.adaptiveLanePass === undefined ? {} : { adaptiveLanePass: () => watcher.adaptiveLanePass() }),
   };
 
   /** `closeRun`'s abandon arm exactly as `POST /api/runs/:id/abandon` runs it — `{intent:'abandon'}` built here and
@@ -2694,7 +2700,7 @@ export function registerCoordRoutes(
    *  asks (`dispatch.ts#capNow`), over the doors' own host port. `caps` stays the STORED number, as an older console
    *  reads it. */
   const capsView = (store: NonNullable<Deps['coord']>): CoordCapsView & { capNow: CoordCapNow } =>
-    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine) });
+    ({ caps: store.caps(), usage: store.capsUsage(), updatedAt: store.capsUpdatedAt(), capNow: capNow(store, capPorts.hostMachine, capPorts.adaptiveLanePass) });
   /** D-8792: `view` (by default `capsView`) with the cap reader's two additive fields, `usage.waiting` (how many of
    *  `running`'s runs have a worker measured waiting or gone, over the same worker port the two doors use) and
    *  `usage.workingOnly` (whether the armed `cap-counts-working` row leaves them out). The readings are bounded by
@@ -2703,7 +2709,7 @@ export function registerCoordRoutes(
   const capsViewMeasured = async (store: NonNullable<Deps['coord']>, view = capsView(store)): Promise<CoordCapsView> => {
     const readings = await workerReadings(store, capPorts.workerFacts);
     if (readings === null) return view;
-    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store)).usage;
+    const { waiting, workingOnly } = capsMeasured(store, capPorts.hostMachine, readings, capCountsWorkingArmed(store), capPorts.adaptiveLanePass).usage;
     return waiting === undefined ? view : { ...view, usage: { ...view.usage, waiting, workingOnly: workingOnly === true } };
   };
 
@@ -2797,7 +2803,7 @@ export function registerCoordRoutes(
       // timestamp belongs to the write that actually won the lock.
       // D-8920: the cap in force before the write, read under the lock for `before`'s reason, and the
       // mode the body asked for written in the same statement as the number (`setCaps`, the one writer of both).
-      const was = capNow(coord, capPorts.hostMachine);
+      const was = capNow(coord, capPorts.hostMachine, capPorts.adaptiveLanePass);
       coord.setCaps(merged.next, Date.now(), merged.mode);
       return { before: was, view: capsView(coord) };
     });
@@ -3233,7 +3239,9 @@ export function registerCoordRoutes(
    *  answers in the collector door's order: a bad body first; Live on a row whose gate stands is 409 `lane-gated`, its reason
    *  in `detail` (review 2003 F3); Live with no signed-in operator is 403 `sign-in-unarmed`
    *  (dark included), before any read; an unreadable row is 503 `state-unreadable`; Live on a W1a row before the replay quiz's
-   *  baseline row exists is 409 `baseline-missing` (W0-28; 503 `state-unreadable` when that cannot be read); Live whose key is missing or stale is
+   *  baseline row exists is 409 `baseline-missing` (W0-28; 503 `state-unreadable` when that cannot be read); Live on a floored
+   *  row (`flows-engine`) whose shadow record is below `LANE_ARM_RECORD_MIN` is 409 `shadow-record-short` (Kit wave 15; 503
+   *  `state-unreadable` when the count cannot be read); Live whose key is missing or stale is
    *  409 `confirm-required` with the facts the server read and the key that binds them; then the one write, a record-only
    *  feed row naming the actor on a change, and the rows read after it. */
   app.get('/api/coord/lane-arm', async (_req, reply) => {
@@ -3250,7 +3258,8 @@ export function registerCoordRoutes(
     const { lane } = parsed.request;
     const before = laneArmRowViewOf(lane, coord.laneArmSetting(lane));
     const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';
-    const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db) });
+    const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db),
+      recorded: coord.flowShadowSends() });
     if (decided.kind !== 'write') return sendLaneArmRefusal(reply, decided);
     const actor = deps.cfg.authEnabled ? deviceActor(sessionAuth(req).device) : 'flag-off';
     writeLaneArm(coord, notice, { lane: decided.lane, choice: decided.choice, before, actor, at: Date.now(),
@@ -5343,7 +5352,8 @@ export function registerCoordRoutes(
   // What a programme says is left (Overlord W2 remaining work A): its handler lives in `programmeRemainingRoute.ts`.
   registerProgrammeRemainingRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now(), build: deps.build?.version ?? null });
   // A coordinator's flow outcome, recorded in shadow (Flows wave 3b): its handler lives in `flows/outcomeRoute.ts`.
-  registerFlowOutcomeRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now() });
+  registerFlowOutcomeRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now(),
+    prefixFor: kickoffPrefixFor });
 
   // D-8125: the coordinator's review-cap door; its handler lives in `reviewRoundsRoute.ts`.
   registerReviewRoundsRoute(app, {

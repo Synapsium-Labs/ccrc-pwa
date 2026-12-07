@@ -4,9 +4,7 @@
 // and this suite holds it to its two sources so neither can drift alone:
 //   * the names equal `commandNames('api')`, in both directions;
 //   * every verb is a row of the client's verb table (`ROUTES` in ccd/ccrc-api, `[mail.inbox]=` for `mail inbox`), or the client's
-//     `whoami` builtin, but for the PENDING pair: `work-state set` and `work-state show` are §6.1's, and their rows arrive with the
-//     work-state door (design section 3). Each must NOT be a row today, so this suite goes red on the day section 3 adds them,
-//     and that change removes them from `PENDING` (D-9349).
+//     `whoami` builtin (`work-state set` and `work-state show` are rows since section 3's Task 7; D-9349's PENDING is gone).
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -17,7 +15,6 @@ const ROOT = path.resolve(__dirname, '../..');
 // A mutation run points this at a mutated copy of the whole `ccd/` directory in its own temp root; nothing else sets it.
 const LIB = process.env['COLLAB_G_CCD_UNDER_TEST'] ? path.join(process.env['COLLAB_G_CCD_UNDER_TEST'], 'lib') : path.join(ROOT, 'ccd/lib');
 const CLIENT = readFileSync(path.join(ROOT, 'ccd/ccrc-api'), 'utf8');
-const PENDING = ['work-state set', 'work-state show'];
 
 function plumbingList(): { names: string[]; verbs: string[] } {
   const r = spawnSync('jq', ['-n', '-c', '-L', LIB, 'include "transcript"; plumbing_list'], { encoding: 'utf8', timeout: 30_000 });
@@ -43,21 +40,12 @@ describe('plumbing_list (ccd/lib/transcript.jq) against its two sources', () => 
     expect(new Set(names).size, 'no name twice').toBe(names.length);
   });
 
-  it('every verb is a row of the client\'s verb table, or its whoami builtin, but the pending pair', () => {
+  it('every verb is a row of the client\'s verb table, or its whoami builtin', () => {
     const { verbs } = plumbingList();
     const rows = clientRows();
-    const missing = verbs.filter((v) => !PENDING.includes(v) && !rows.has(v) && !(v === 'whoami' && CLIENT.includes(`[[ "$1" == 'whoami' ]]`)));
+    const missing = verbs.filter((v) => !rows.has(v) && !(v === 'whoami' && CLIENT.includes(`[[ "$1" == 'whoami' ]]`)));
     expect(missing).toEqual([]);
     expect(new Set(verbs).size, 'no verb twice').toBe(verbs.length);
-  });
-
-  it('the pending pair is in the list and not yet a row: this goes red when the work-state door adds them', () => {
-    const { verbs } = plumbingList();
-    const rows = clientRows();
-    for (const v of PENDING) {
-      expect(verbs, v).toContain(v);
-      expect(rows.has(v), `${v} is a row now: remove it from PENDING`).toBe(false);
-    }
   });
 
   it('the list is §6.1\'s, exactly', () => {

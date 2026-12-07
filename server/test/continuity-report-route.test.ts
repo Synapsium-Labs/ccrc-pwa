@@ -504,13 +504,15 @@ describe('POST /api/sessions/:id/report: collaboration G\'s three kinds', () => 
     expect(await refused({ ...LOOP, source: 'other' })).toEqual([400, 'bad-request', 'source']);
     expect(await refused({ ...LOOP, firstAt: 1_001 })).toEqual([400, 'bad-request', 'lastAt']);
   });
-  it('a turn-end: 200 with no act, and no row in the hook reports, run events, mail, deliveries or feed', async () => {
+  it('a turn-end from a session that is not a run\'s worker: 200 with the verdict word, and no row in the hook reports, run events, mail, deliveries or feed', async () => {
     app = await open();
     const before = counts();
     const bootWarns = warns.length;
+    // The server's marker port reads no marker for this fixture row, so the verdict is the quiet `unmeasured`
+    // (a session with no open run would read `not-the-runs`); either way the answer carries a word and writes nothing.
     for (const b of [TURN, { ...TURN, word: 'no-text', text: null }, { ...TURN, word: 'start-not-in-tail', text: null, tools: null, plumb: null }]) {
       const res = await report(app, b);
-      expect([res.statusCode, res.json()], String(b.word)).toEqual([200, { ok: true }]);
+      expect([res.statusCode, res.json()], String(b.word)).toEqual([200, { ok: true, verdict: expect.stringMatching(/^(unmeasured|not-the-runs)$/) }]);
     }
     expect(counts()).toEqual(before);
     expect(warns.slice(bootWarns)).toEqual([]);
@@ -531,6 +533,14 @@ describe('POST /api/sessions/:id/report: collaboration G\'s three kinds', () => 
     expect(await refused({ ...TURN, tools: -1 })).toEqual([400, 'bad-request', 'tools']);
     expect(await refused({ ...TURN, plumb: 1.5 })).toEqual([400, 'bad-request', 'plumb']);
     expect(await refused({ ...TURN, truncated: 'yes' })).toEqual([400, 'bad-request', 'truncated']);
+  });
+  it('a turn-end\'s sinceAt: a count up to stopAt is taken, a G hook\'s body with none still is, anything else is refused naming it', async () => {
+    app = await open();
+    expect((await report(app, { ...TURN, sinceAt: 900 })).statusCode).toBe(200);
+    const res = await report(app, TURN);
+    expect([res.statusCode, (res.json() as { ok: boolean }).ok]).toEqual([200, true]);
+    expect(await refused({ ...TURN, sinceAt: 'x' })).toEqual([400, 'bad-request', 'sinceAt']);
+    expect(await refused({ ...TURN, sinceAt: 1_001 })).toEqual([400, 'bad-request', 'sinceAt']);
   });
   it('a turn-end from another session is not-owner, as every kind is', async () => {
     app = await open();

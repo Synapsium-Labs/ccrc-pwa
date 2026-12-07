@@ -136,6 +136,7 @@ _redrive_after_spawn -> _reg_get
 _redrive_after_spawn -> _tmux_at
 _redrive_after_spawn -> _tmx
 _reg_generation_read -> _compact_lock_same
+_reg_lock_drop -> _compact_lock_same
 _reg_purge -> _compact_lock_acquire
 _reg_purge -> _compact_lock_release
 _reg_purge -> _door_purge

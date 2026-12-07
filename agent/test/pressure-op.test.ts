@@ -4,12 +4,15 @@
 //  - the read (`measurePressure` with the file reads injected): both files parsed, and a missing or malformed one
 //    throws (unmeasured on the server), never a zero. No case reads the real /proc.
 import { describe, it, expect, afterEach } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { RunningAgent } from '../src/server.js';
+import { TEST_SLOTS_DIR } from '../src/testQueue.js';
 import {
   HEADROOM_FILES, SESSION_SLICE_DIR, measureHeadroom, measureMachine, measurePressure, measureSessions, PRESSURE_FILES, type PressureSeams,
 } from '../src/pressure.js';
 import { PRESSURE_OP, type AgentReady } from '../../shared/agent-protocol.js';
-import { parsePressureText, readHeadroomBytes, readHostMachine, readHostPsi } from '../../shared/pressure.js';
+import { parsePressureText, readHeadroomBytes, readHostMachine, readHostPsi, readTestQueue } from '../../shared/pressure.js';
 import { makeFixture, boot, TestClient } from './helpers.js';
 
 const MEM = 'some avg10=71.20 avg60=55.03 avg300=20.11 total=912345\nfull avg10=64.50 avg60=51.00 avg300=18.00 total=812345\n';
@@ -142,6 +145,64 @@ describe('the pressure op on the wire', () => {
     expect(readHostPsi(r)).toBeNull();
     expect(r['machine']).toBeNull();
     expect(readHostMachine(r)).toEqual({ kind: 'unmeasured', why: 'read-failed' });
+  });
+});
+
+// D-9334: the test slots' queue rides BOTH reply forms (adaptive dispatch cap, plan Task 2). The agent runs against a
+// fixture HOME, so its slot directory is the fixture's own: a real `wait-<pid>` file for a pid that is alive (this test
+// process), one for a pid that cannot exist, and no real home is read.
+describe('the pressure op carries the test queue (D-9334)', () => {
+  let agent: RunningAgent | undefined;
+  const clients: TestClient[] = [];
+  afterEach(async () => {
+    for (const c of clients.splice(0)) c.ws.close();
+    await agent?.close();
+    agent = undefined;
+  });
+  async function ask(f: Partial<PressureSeams>, plant: (slots: string) => void): Promise<Record<string, unknown>> {
+    const fixture = makeFixture();
+    plant(path.join(fixture.home, TEST_SLOTS_DIR));
+    agent = await boot(fixture, { pressureSeams: f });
+    const c = new TestClient(agent.port);
+    clients.push(c);
+    await c.hello();
+    c.send({ t: 'req', id: 21, op: 'pressure' });
+    return await c.waitFor((m) => (m as { t?: string; id?: number }).t === 'res' && (m as { id?: number }).id === 21) as Record<string, unknown>;
+  }
+  const waiters = (slots: string): void => {
+    mkdirSync(slots, { recursive: true });
+    writeFileSync(path.join(slots, `wait-${process.pid}`), 'pid\n');
+    writeFileSync(path.join(slots, `wait-${2 ** 22 + 99}`), 'pid\n');
+    writeFileSync(path.join(slots, 'slot-0'), '');
+  };
+
+  it('the reply with PSI carries the queue: the live waiter counted, the dead pid not', async () => {
+    const r = await ask(files(), waiters);
+    expect(r.ok).toBe(true);
+    expect(r['testQueue']).toEqual({ waiting: 1, oldestSince: expect.any(Number) });
+    expect(readTestQueue(r)).toMatchObject({ kind: 'measured', waiting: 1 });
+    expect(readHostPsi(r), 'the PSI still stands beside it').toEqual(measurePressure(files()));
+  });
+
+  it('the size-only reply (a kernel with no PSI) carries it too', async () => {
+    const r = await ask({ ...files({ [PRESSURE_FILES.memory]: new Error('ENOENT') }), totalmem: () => 64 * 2 ** 30, cores: () => 16 }, waiters);
+    expect(readHostPsi(r), 'no PSI on the wire').toBeNull();
+    expect(r['testQueue']).toEqual({ waiting: 1, oldestSince: expect.any(Number) });
+  });
+
+  it('no slot directory on the box: measured, nobody waits', async () => {
+    const r = await ask(files(), () => {});
+    expect(r['testQueue']).toEqual({ waiting: 0, oldestSince: null });
+    expect(readTestQueue(r)).toEqual({ kind: 'measured', waiting: 0, oldestSince: null });
+  });
+
+  it('a slot directory that cannot be read is null on the wire, and the PSI still answers', async () => {
+    // The slot "directory" is a file: ENOTDIR, which is neither a missing directory nor a queue.
+    const r = await ask(files(), (slots) => { mkdirSync(path.dirname(slots), { recursive: true }); writeFileSync(slots, 'not a directory'); });
+    expect(r.ok).toBe(true);
+    expect(r['testQueue']).toBeNull();
+    expect(readTestQueue(r)).toEqual({ kind: 'unmeasured', why: 'read-failed' });
+    expect(readHostPsi(r)).toEqual(measurePressure(files()));
   });
 });
 

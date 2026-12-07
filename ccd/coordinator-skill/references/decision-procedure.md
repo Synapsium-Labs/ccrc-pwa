@@ -86,6 +86,10 @@ included. Emphasis uses asterisks, never underscores.
   read, and why you still cannot choose), O8 `reservedBy` (where the operator reserved the choice). An N case is yours
   to rule and record as a call: the item door and the ask release refuse it `not-an-ask`. Every item you raise and every
   ask you release names its class (`operatorClass` on the item, `class` on the release).
+  A preference whose wrong pick would be costly and that you cannot infer is O7, with its `notInferable`, never `none`.
+  State `none` only on a `decide` item you chose to raise for the operator's preference that touches no operator-only
+  class, with `"effect":"pick-option"`; the item door refuses `none` without that effect, and that effect with any
+  other class, `effect-mismatch`. An item you raise with no class is never `none`: the server reads it as `unknown`.
 
 Plainly not outward-facing, because it is ordinary work on the programme's own repositories: pushing branches and
 opening, updating and landing PRs by the route clause 15 gives; replying to review bots on the programme's own PRs;

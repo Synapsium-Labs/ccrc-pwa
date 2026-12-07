@@ -1,5 +1,5 @@
-// The ⋯ menu's items and the predicates they read, held exactly (D-7573, ARCH-05). `sessionMenu` is the one reader of
-// every item's gate: Move, Archive and a main checkout's Restore refuse under a standing substrate fault (the swap and
+// The session's acts (the ⋯ menu's items until desktop polish wave 232, which gave each a home on the page) and the
+// predicates they read, held exactly (D-7573, ARCH-05). `sessionMenu` is the one reader of every act's gate: Move, Archive and a main checkout's Restore refuse under a standing substrate fault (the swap and
 // destructive path), and `isPutAway` / `restoreReachesEnsure` choose Archive against Restore and whether Restore is
 // gated. This pin was green against the definitions in their old files (`SessionFlows.tsx`, `PrKeycap.tsx`,
 // `ArchiveSheet.tsx`); each move commit changes one of its import lines and nothing else, so every row below is the
@@ -51,8 +51,8 @@ describe('sessionMenu: the exact entry list, in its order', () => {
   });
 
   // Desktop polish wave 229 (the console visual polish's round 2, row R2-C; the operator, 2026-12-03: "nobody is going to be
-  // opening PRs manually"): the menu has no PR door, whatever the workspace's PR is. The overview card's PR section shows
-  // the PR's state and opens its sheet.
+  // opening PRs manually"): the acts hold no PR door, whatever the workspace's PR is. The command palette opens the PR sheet
+  // (the overview card's PR section, which did, went in wave 232).
   it.each([
     ['no pr read yet (null)', null],
     ['none', pr('none')],

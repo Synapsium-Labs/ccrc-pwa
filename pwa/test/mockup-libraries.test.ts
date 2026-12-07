@@ -1,0 +1,229 @@
+// The listed libraries (interactive pages plan, wave LIB-1, Tasks LIB.1 and LIB.5; design 2026-12-04 §3.1 to §3.3). Reads the
+// installed packages from disk: each pinned digest and size against the bytes the build ships, the addresses the matcher
+// answers, the texts written inline, the module rows' own imports, and the notices file the build serves.
+import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { ts } from '../../server/test/scan/parse';
+import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
+import { listedDigest, loadListedFile } from '../src/docs/mockup/libraryAssets';
+
+const root = path.join(import.meta.dirname, '..');
+const READER_LIBRARY = '@synapsium-labs/pinax-lib';
+
+/** Where a row's bytes are installed: its own package, or for Mermaid the reader library's `assets/` directory. */
+const installedPath = (f: ListedFile): string => (f.library === 'mermaid'
+  ? path.join(root, 'node_modules', READER_LIBRARY, 'assets', f.file)
+  : path.join(root, 'node_modules', f.library, f.file));
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+/** Every pattern character of a text escaped, so the text matches only itself inside a RegExp. */
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const row = (library: ListedLibrary, file: string): ListedFile => {
+  const found = LISTED_FILES.find((f) => f.library === library && f.file === file);
+  if (found === undefined) throw new Error(`no row ${library} ${file}`);
+  return found;
+};
+
+describe('LIB.1: the list and its digests', () => {
+  it('digests: every row matches the installed bytes; Mermaid names the reader manifest entry instead', () => {
+    const manifest = JSON.parse(readFileSync(path.join(root, 'node_modules', READER_LIBRARY, 'assets', 'assets.json'), 'utf8')) as
+      { files: { path: string; sha256: string }[] };
+    expect(LISTED_FILES.map((f) => `${f.library} ${f.file}`)).toEqual([
+      'three build/three.core.min.js', 'three build/three.module.min.js', 'three build/three.webgpu.min.js',
+      'three build/three.tsl.min.js', 'three examples/jsm/controls/OrbitControls.js', 'three examples/jsm/loaders/GLTFLoader.js',
+      'three examples/jsm/utils/BufferGeometryUtils.js', 'three examples/jsm/utils/SkeletonUtils.js',
+      'chart.js dist/chart.umd.min.js', 'd3 dist/d3.min.js', 'mermaid mermaid/mermaid.mjs',
+    ]);
+    for (const f of LISTED_FILES) {
+      const bytes = readFileSync(installedPath(f));
+      expect(statSync(installedPath(f)).size, f.file).toBe(f.bytes);
+      if ('sha256' in f.digest) {
+        expect(f.library, f.file).not.toBe('mermaid');
+        expect(sha256(bytes), f.file).toBe(f.digest.sha256);
+      } else {
+        expect(f.library).toBe('mermaid');
+        expect(f.digest).toEqual({ from: 'reader-library-manifest', path: 'mermaid/mermaid.mjs' });
+        expect(manifest.files.find((e) => e.path === 'mermaid/mermaid.mjs')?.sha256).toBe(sha256(bytes));
+      }
+    }
+    // The versions are the plan's, exactly, and the manifest pins each package at that version with no range.
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+    expect([pkg.dependencies['three'], pkg.dependencies['chart.js'], pkg.dependencies['d3']]).toEqual(['0.185.1', '4.6.1', '7.9.2']);
+    for (const lib of ['three', 'chart.js', 'd3'] as const) {
+      const installed = JSON.parse(readFileSync(path.join(root, 'node_modules', lib, 'package.json'), 'utf8')) as { version: string };
+      for (const f of LISTED_FILES.filter((x) => x.library === lib)) expect(f.version).toBe(installed.version);
+    }
+    expect(row('mermaid', 'mermaid/mermaid.mjs').version).toBe('12.1.0');
+  });
+
+  it('loaders: each row has its literal import, answering the installed text, and its digest is the pinned one', async () => {
+    for (const f of LISTED_FILES) {
+      const text = await loadListedFile(f);
+      expect(text === readFileSync(installedPath(f), 'utf8'), f.file).toBe(true);
+      expect(await listedDigest(f), f.file).toBe(sha256(readFileSync(installedPath(f))));
+    }
+    await expect(loadListedFile({ ...row('d3', 'dist/d3.min.js'), file: 'dist/d3.js' })).rejects.toThrow(/no loader/);
+    await expect(listedDigest({ ...row('mermaid', 'mermaid/mermaid.mjs'), digest: { from: 'reader-library-manifest', path: 'mermaid/none.mjs' } }))
+      .rejects.toThrow(/names no mermaid\/none\.mjs/);
+  });
+
+  it('addresses: the exact jsDelivr and unpkg spellings at the listed version, and nothing near them', () => {
+    const module = row('three', 'build/three.module.min.js');
+    const mermaid = row('mermaid', 'mermaid/mermaid.mjs');
+    expect(listedFileOf('https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js')).toBe(module);
+    expect(listedFileOf('https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js')).toBe(module);
+    expect(listedFileOf('https://unpkg.com/three@0.185.1/build/three.module.js')).toBe(module);
+    expect(listedFileOf('https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.js'))
+      .toBe(row('three', 'examples/jsm/controls/OrbitControls.js'));
+    expect(listedFileOf('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js')).toBe(row('chart.js', 'dist/chart.umd.min.js'));
+    expect(listedFileOf('https://unpkg.com/d3@7.9.2/dist/d3.js')).toBe(row('d3', 'dist/d3.min.js'));
+    for (const spelling of [
+      'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs', 'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.mjs',
+      'https://unpkg.com/mermaid@12.1.0/dist/mermaid.esm.min.mjs', 'https://unpkg.com/mermaid@12.1.0/dist/mermaid.esm.mjs',
+    ]) expect(listedFileOf(spelling), spelling).toBe(mermaid);
+    for (const miss of [
+      'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js',
+      'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs',
+      'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.cjs',
+      'http://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js',
+      'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js?v=1',
+      'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js#x',
+      'https://cdn.jsdelivr.net.example.org/npm/three@0.185.1/build/three.module.js',
+      'https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.min.js',
+      'https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.min.js',
+      'https://cdn.jsdelivr.net/npm/three@0.185.1/build/../build/three.module.js',
+      'https://cdn.jsdelivr.net/npm/three@^0.185.1/build/three.module.js',
+      ' https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js',
+    ]) expect(listedFileOf(miss), miss).toBeNull();
+  });
+
+  it('classic texts: the two classic rows are written inline, so neither can close or comment out its script element', () => {
+    const classic = LISTED_FILES.filter((f) => f.kind === 'classic');
+    expect(classic.map((f) => f.library)).toEqual(['chart.js', 'd3']);
+    for (const f of classic) {
+      expect(f.mapName).toBeNull();
+      const text = readFileSync(installedPath(f), 'utf8');
+      expect(/<\/script/i.test(text), f.file).toBe(false);
+      expect(/<!--/.test(text), f.file).toBe(false);
+    }
+  });
+
+  it('relative imports: every import a module row makes names a map name the table holds', () => {
+    const names = new Set(LISTED_FILES.flatMap((f) => (f.mapName === null ? [] : [f.mapName])));
+    const modules = LISTED_FILES.filter((f) => f.kind === 'module');
+    expect(modules.every((f) => f.mapName !== null)).toBe(true);
+    expect(names.size).toBe(modules.length);
+    let relative = 0;
+    for (const f of modules) {
+      // Module syntax only (`import`, `export … from`, `import()`): the `require('util')` a bundled CommonJS guard in Mermaid's
+      // build spells is a call inside a `try`, never a module import, so it is not a name the frame's map must give.
+      const { importedFiles } = ts.preProcessFile(readFileSync(installedPath(f), 'utf8'), true, false);
+      for (const { fileName } of importedFiles) {
+        if (fileName.startsWith('.')) {
+          relative += 1;
+          const target = path.posix.normalize(path.posix.join(path.posix.dirname(f.file), fileName));
+          const named = LISTED_FILES.find((x) => x.library === f.library && x.file === target);
+          expect(named?.mapName, `${f.file} imports ${fileName}`).toBeTruthy();
+        } else {
+          expect(names.has(fileName), `${f.file} imports ${fileName}`).toBe(true);
+        }
+      }
+    }
+    // The rewrite has work to do: three.module and three.webgpu import the core build, GLTFLoader the two utilities.
+    expect(relative).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('LIB.5: the notices', () => {
+  const NOTICES = path.join(root, 'public', 'licenses', 'listed-libraries-NOTICES.txt');
+
+  /** Mermaid's own licence text, as the reader library's notices file carries it: its section's `LICENSE:` text. */
+  function mermaidLicence(): string {
+    const all = readFileSync(path.join(root, 'node_modules', READER_LIBRARY, 'THIRD-PARTY-NOTICES'), 'utf8');
+    const head = '\nmermaid 12.1.0 (MIT)\n' + '-'.repeat(80) + '\nLICENSE:\n\n';
+    const at = all.indexOf(head);
+    expect(at, 'the reader library carries Mermaid 12.1.0\'s licence').toBeGreaterThan(0);
+    const from = at + head.length;
+    const to = all.indexOf('\n\n' + '='.repeat(80), from);
+    expect(to).toBeGreaterThan(from);
+    return all.slice(from, to + 1);
+  }
+
+  it('notices: the file names every listed library at its version and holds each installed licence text exactly', () => {
+    const text = readFileSync(NOTICES, 'utf8');
+    const versions = new Map(LISTED_FILES.map((f) => [f.library, f.version]));
+    expect([...versions.keys()].sort()).toEqual(['chart.js', 'd3', 'mermaid', 'three']);
+    for (const [library, version] of versions) expect(text, library).toContain(`${library} ${version}`);
+    for (const licence of ['three/LICENSE', 'chart.js/LICENSE.md', 'd3/LICENSE']) {
+      const own = readFileSync(path.join(root, 'node_modules', licence), 'utf8');
+      expect(own.length).toBeGreaterThan(500);
+      expect(text.includes(own), licence).toBe(true);
+    }
+    const mermaid = mermaidLicence();
+    expect(mermaid).toMatch(/^The MIT License \(MIT\)\n\nCopyright \(c\) 2014 - 2022 Knut Sveidqvist\n/);
+    expect(text.includes(mermaid), 'Mermaid').toBe(true);
+    // Each licence's copyright line is there, so a cut or a rewrap of the text would be seen.
+    for (const line of ['Copyright © 2010-2026 three.js authors', 'Copyright (c) 2014-2024 Chart.js Contributors',
+      'Copyright 2010-2026 Mike Bostock', 'Copyright (c) 2014 - 2022 Knut Sveidqvist']) expect(text).toContain(line);
+  });
+
+  // LIB-1 fix round 1 (F3, the coordinator's ruling): the licence file, as installed, of every package whose code a shipped
+  // file bundles. The set is derived from the installed packages, never kept by hand.
+  const pkgDir = (name: string, from?: string): string => {
+    const nested = from === undefined ? null : path.join(from, 'node_modules', name);
+    return nested !== null && existsSync(path.join(nested, 'package.json')) ? nested : path.join(root, 'node_modules', name);
+  };
+  const pkgJson = (dir: string): { name: string; version: string; module?: string; main?: string; dependencies?: Record<string, string> } =>
+    JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  /** The packages `library`'s shipped file bundles: its own dependencies, and each one's dependencies in turn, less a
+   *  dependency only the package's command-line scripts (`bin/`) import, which its module build does not name (d3-dsv's). */
+  function bundledIn(library: string): Map<string, { readonly dir: string; readonly version: string }> {
+    const out = new Map<string, { dir: string; version: string }>();
+    const visit = (name: string, from: string): void => {
+      const dir = pkgDir(name, from);
+      if (out.has(name)) return;
+      const p = pkgJson(dir);
+      out.set(name, { dir, version: p.version });
+      const bin = path.join(dir, 'bin');
+      const scripts = existsSync(bin) ? readdirSync(bin).map((f) => readFileSync(path.join(bin, f), 'utf8')) : [];
+      const build = readFileSync(path.join(dir, p.module ?? p.main ?? 'index.js'), 'utf8');
+      for (const dep of Object.keys(p.dependencies ?? {})) {
+        const imports = new RegExp(`(?:from\\s*|require\\(\\s*|import\\(\\s*)["']${escapeRe(dep)}(?:/[^"']*)?["']`);
+        if (scripts.some((s) => imports.test(s)) && !imports.test(build)) continue;
+        visit(dep, dir);
+      }
+    };
+    const top = pkgDir(library);
+    for (const dep of Object.keys(pkgJson(top).dependencies ?? {})) visit(dep, top);
+    return out;
+  }
+  /** The file's entries, each as its header (the lines before the dashed line) and its body. */
+  const entriesOf = (text: string): Array<{ readonly header: string; readonly body: string }> =>
+    text.split(`\n${'='.repeat(80)}\n`).slice(1).map((e) => {
+      const at = e.indexOf(`\n${'-'.repeat(80)}\n`);
+      return { header: e.slice(0, at), body: e.slice(at) };
+    });
+
+  it('bundled code: each package inside a shipped file has one entry, which holds its installed licence file exactly', () => {
+    const entries = entriesOf(readFileSync(NOTICES, 'utf8'));
+    const d3 = bundledIn('d3');
+    const chart = bundledIn('chart.js');
+    // d3's own thirty modules, and the code packages they bring into the bundle; Chart.js's colour package.
+    const modules = Object.keys(pkgJson(pkgDir('d3')).dependencies ?? {});
+    expect(modules).toHaveLength(30);
+    for (const m of modules) expect(d3.has(m), m).toBe(true);
+    expect([...d3.keys()].filter((n) => !modules.includes(n)).sort()).toEqual(['delaunator', 'internmap', 'robust-predicates']);
+    expect([...chart.keys()]).toEqual(['@kurkle/color']);
+    for (const [name, { dir, version }] of [...d3, ...chart]) {
+      const named = new RegExp(`(?:^|[\\s,])${escapeRe(name)} ${escapeRe(version)}(?=[\\s,(]|$)`);
+      const holding = entries.filter((e) => named.test(e.header));
+      expect(holding.length, `${name} ${version}: one entry names it`).toBe(1);
+      const files = readdirSync(dir).filter((f) => /^licen[sc]e/i.test(f));
+      expect(files, `${name}: one licence file`).toHaveLength(1);
+      const own = readFileSync(path.join(dir, files[0]!), 'utf8');
+      expect(own.length).toBeGreaterThan(300);
+      expect(holding[0]!.body.includes(`\n${files[0]}:\n\n${own}`), `${name}: its entry holds ${files[0]} as installed`).toBe(true);
+    }
+  });
+});

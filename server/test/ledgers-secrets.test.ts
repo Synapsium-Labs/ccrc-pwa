@@ -113,11 +113,13 @@ interface Rig {
 /** The egress methods a blind rig answers from a masker that holds no fingerprint (shapes only): everything the server SENDS. */
 const EGRESS = new Set(['maskText', 'maskTextSliced', 'maskDeep', 'maskWithCarry', 'drawer', 'version', 'fingerprintMax']);
 /** Every other member of `SecretMasker`: registration, its lifecycle and the private helpers the egress methods call on
- *  themselves. With `EGRESS` it must name the whole prototype (review 1416 A-R4), so a new method is a red suite until it is
- *  placed: an egress method left out of `EGRESS` would let the real masker hide an echo from the scan. */
+ *  themselves, plus lookups whose results are used only for this box's own writes. With `EGRESS` it must name the whole
+ *  prototype (review 1416 A-R4), so an egress method left out of `EGRESS` would let the real masker hide an echo. */
 const NOT_EGRESS = new Set([
   'constructor', 'load', 'staleRows', 'syncKeys', 'scheduleRekey', 'attemptRekey', 'close', 'ingest', 'ingestSecret', 'catchesWhole',
   'retireSecret', 'retain', 'offer', 'flushHeld', 'write', 'liveKeys', 'fingerprintSpans', 'firstCandidate',
+  // Match offsets stay in-process and are used only to mask the private research write, not to form a response.
+  'researchSubstringSpans',
 ]);
 /** The real masker for every registration (`ingestSecret`, `retireSecret`, `ingest`, …), and a blind one for every egress. */
 function blindEgress(real: SecretMasker): SecretMasker {
@@ -1803,6 +1805,65 @@ describe('the start-up sweep removes every slot\'s leftover temps across the sto
     chmodSync(top, 0o700);
     sweepOperatorSecretTemps(r.ccrcDir);
     expect(existsSync(planted['gone1']!)).toBe(false);
+  });
+});
+
+describe('bounded research storage lookup', () => {
+  it('reloads and retires folded slot fingerprints without changing transcript masking', async () => {
+    const r = await rig();
+    const lane = 'operator-secret:prog-a:research-fixture';
+    const label = 'fixturestoragespelling';
+    expect(r.masker.ingestSecret(lane, `  ${label}  `)).toBe('not-one-run');
+    const reopen = () => {
+      const masker = new SecretMasker({ db: r.coord.db, token: () => r.token.value });
+      maskers.push(masker);
+      return masker;
+    };
+    const reloaded = reopen();
+    expect(reloaded.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(reloaded.maskText(label)).toBe(label);
+    expect(reloaded.retireSecret(lane)).toBe(true);
+    expect(reloaded.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(reopen().researchSubstringSpans()(label)).toEqual([]);
+  });
+
+  it('fails closed until the existing operator fingerprints have been refreshed', async () => {
+    const r = await rig();
+    const token = r.token.value;
+    const laneId = 'operator-secret:prog-a:research-fixture';
+    const label = 'fixture storage comparison marker';
+    const value = ` ${label} `;
+    const gen = fingerprintGeneration(token);
+    expect(r.masker.ingest({ gen, rows: [{ laneId, fp: fingerprintOf(token, value), len: Buffer.byteLength(value) }] })).toBe(true);
+    let ready = false;
+    const masker = new SecretMasker({ db: r.coord.db, token: () => token, operatorFingerprintsReady: () => ready });
+    maskers.push(masker);
+    expect(masker.researchSubstringSpans()(label)).toBeNull();
+    expect(masker.maskText('Plain text stays visible.')).toBe('Plain text stays visible.');
+    ready = masker.ingest({ gen, rows: [fingerprintRow(token, laneId, value)] }, { rekey: true });
+    expect(masker.researchSubstringSpans()(label)).toEqual([[0, label.length]]);
+    expect(masker.researchSubstringSpans()(value)).toContainEqual([0, value.length]);
+  });
+
+  it('returns unmeasured when a retained fingerprint generation has no held key', async () => {
+    const r = await rig();
+    const text = 'Where are the release notes?';
+    expect(r.masker.ingestSecret('operator-secret:prog-a:research-fixture', mark())).toBe('masked');
+    expect(r.masker.researchSubstringSpans()(text)).toEqual([]);
+
+    const restarted = new SecretMasker({ db: r.coord.db, token: () => 'b'.repeat(64), log: () => {} });
+    maskers.push(restarted);
+    expect(restarted.researchSubstringSpans()(text)).toBeNull();
+  });
+
+  it('returns unmeasured rather than partial matches when inspection runs out of budget', async () => {
+    const r = await rig();
+    const value = 'fixturecredentialonlyunit';
+    expect(r.masker.ingestSecret('operator-secret:prog-a:research-fixture', value)).toBe('masked');
+    const spans = r.masker.researchSubstringSpans();
+    expect(spans(value)).toEqual([[0, value.length]]);
+    expect(spans(`${value}${'x'.repeat(9000)}`)).toBeNull();
+    expect(r.masker.researchSubstringSpans()(value)).toEqual([[0, value.length]]);
   });
 });
 

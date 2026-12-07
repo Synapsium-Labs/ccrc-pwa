@@ -413,6 +413,100 @@ describe('the frame (M5.13)', () => {
   });
 });
 
+// Wave TW (interactive pages plan; design 2026-12-04 §1.3 row T18 and §6.5): a page whose scripts run can send what it
+// shows to a host it names, by a peer connection the frame's policy does not govern. The view says so in one sentence, in
+// a note directly under the frame: only inline, only while scripts run, only while a frame is drawn.
+describe('scripts can send (wave TW)', () => {
+  const SCRIPTED = '<p>a</p><script>x()</script>';
+  const sends = (): HTMLElement | null => screen.queryByText(MOCKUP_TEXT.scriptsCanSend);
+  /** The control each absence is read against: the same view, inline, with its scripts run over a drawn frame, says it. */
+  async function controlSays(): Promise<void> {
+    const c = mount({ html: SCRIPTED });
+    await waitFor(() => expect(c.frame()).not.toBeNull());
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    expect(sends()).not.toBeNull();
+    cleanup();
+  }
+
+  it('absent with scripts off; under the frame, inline, after Run scripts; absent again after Stop scripts', async () => {
+    const m = mount({ html: SCRIPTED });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    expect(sends()).toBeNull();
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    const note = sends();
+    expect(note).not.toBeNull();
+    expect(note!.tagName).toBe('P');
+    expect(note!.classList.contains('docs-note')).toBe(true);
+    // Directly under the frame: the sentence's paragraph follows the canvas that holds the scripted frame.
+    const canvas = note!.previousElementSibling;
+    expect(canvas?.classList.contains('docs-mockup-canvas')).toBe(true);
+    expect(canvas?.querySelector('iframe')).toBe(m.frame());
+    expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts');
+    fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+    expect(m.frame()!.getAttribute('sandbox')).toBe('');
+    expect(sends()).toBeNull();
+  });
+
+  it('absent in full screen (frame=full), which offers no Run scripts', async () => {
+    await controlSays();
+    const m = mount({ html: SCRIPTED, page: { ...PAGE, frame: 'full' } });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    expect(screen.queryByRole('button', { name: MOCKUP_TEXT.runScripts })).toBeNull();
+    expect(sends()).toBeNull();
+  });
+
+  it('absent under the over-budget note, with scripts run', async () => {
+    await controlSays();
+    const html = "<script>fetch('a.json');fetch('b.json');fetch('c.json');</script>";
+    const sized = (path: string, blob: string, size: number): DocsEntry => entry('specs', path, { committed: { kind: 'file', blob, size } });
+    const MIB = 1024 * 1024;
+    const files = [sized('a.json', 'a'.repeat(40), 2 * MIB), sized('b.json', 'b'.repeat(40), 2 * MIB), sized('c.json', 'c'.repeat(40), MIB + 1)];
+    const m = mount({ html, context: ctxOf(files) });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    expect(await screen.findByText(/^Not rendered: the modules and files this page loads are over the limit/)).toBeInTheDocument();
+    expect(m.frame()).toBeNull();
+    expect(button(MOCKUP_TEXT.stopScripts)).toBeInTheDocument();
+    expect(sends()).toBeNull();
+  });
+
+  it('absent under the page-cap note, with scripts run', async () => {
+    await controlSays();
+    const real = await vi.importActual<typeof import('../src/docs/mockup/load')>('../src/docs/mockup/load');
+    // A scripted build whose plan cut the script the load wrote in: the view reads it as over the page cap (`loaderUnfit`).
+    vi.mocked(buildMockupSrcdoc).mockImplementation((d, assets, extra, scripted) => {
+      const built = real.buildMockupSrcdoc(d, assets, extra, scripted);
+      if (!scripted || !built.ok) return built;
+      const rows = built.plan.rows.map((r) => (r.ref.kind === 'script' ? { ...r, verdict: { v: 'skipped' as const, why: 'over-budget' as const } } : r));
+      return { ...built, plan: { ...built.plan, rows } };
+    });
+    try {
+      const m = mount({ html: '<script src="a.js"></script>', context: ctxOf([entry('specs', 'a.js')]) });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      expect(await screen.findByText(/^Not rendered: with its scripts and files written in/)).toBeInTheDocument();
+      expect(m.frame()).toBeNull();
+      expect(button(MOCKUP_TEXT.stopScripts)).toBeInTheDocument();
+      expect(sends()).toBeNull();
+    } finally {
+      vi.mocked(buildMockupSrcdoc).mockImplementation(real.buildMockupSrcdoc);
+    }
+  });
+
+  it('absent under the navigated-away note, with scripts run', async () => {
+    const m = mount({ html: SCRIPTED });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    expect(sends()).not.toBeNull();
+    await flush();
+    fireEvent.load(m.frame()!);
+    expect(m.frame()).toBeNull();
+    expect(screen.getByText(MOCKUP_TEXT.navigatedAway)).toBeInTheDocument();
+    expect(button(MOCKUP_TEXT.stopScripts)).toBeInTheDocument();
+    expect(sends()).toBeNull();
+  });
+});
+
 describe('a second load tears the frame down (M5.15; base 5.6.6)', () => {
   it('the first load is the page; the second removes the frame, shows the notice, and nothing remounts until Reload mockup', async () => {
     const m = mount({ html: '<p>a</p>' });

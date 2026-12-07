@@ -36,7 +36,7 @@ No knowledge graph exists in this tree (the sweep's last pass is in backoff), so
 | The Work card | `WorkCard.tsx` (draws `WorkMapView`; epic strip, phase blocks, Done when fold) and its words `workMapWords.ts` (L1) |
 | Goals | `GoalsPanel.tsx` (in short, verdict and Ratify, Changed since approval, the stored definition of done placed by `doneWhenPlacement`) |
 | Runs | `ProgrammeRuns.tsx`: `useProgrammeRuns` (open runs, the programmes row through `usePrograms`, closed waves through `find`), `ProgrammeHeadFacts`, `ProgrammeRunsSection`, `HeadResumeSheet` (the coordinator resume) |
-| Counter facts | open runs `openRunsOf` (`ledgerWords.ts`); active `ACTIVE_RUN_STATES` (as `runsLineLabel`, `navBadges.ts`); stalled `isStuckRun` (`StuckBand.tsx`, the stuck band's predicate); waiting `programmeWaitingCount` (`ledgerWords.ts`, the chip's number); the cap `capInForce` (`capsWords.ts`) over `api.coordCaps()` |
+| Counter facts | open runs `openRunsOf` (`ledgerWords.ts`); active `isActiveRun` (`runWords.ts`, over `ACTIVE_RUN_STATES`; corrected in wave 235); stalled `isStuckRun` (`StuckBand.tsx`, the stuck band's predicate); waiting `programmeWaitingCount` (`ledgerWords.ts`, the chip's number); the cap `capInForce` (`capsWords.ts`) over `api.coordCaps()` |
 | Pause door | `POST /api/programmes/:slug/state` (programme lifecycle W2: `pause` works while sign-in is dark, `resume` takes the step-up, both need a `why`). The console has **no client for it yet**; programme lifecycle W6 plans the programme page's controls |
 | Lifecycle state | `ProgrammeRow.lifecycle` (`shared/programmeLifecycle.ts`), sent by `GET /api/programmes`; **no console reader yet** (W6 plans `pwa/src/screens/programmeLifecycleWords.ts` as its one reader) |
 | Docs drawer | `useSessionDocsDrawer` + `DocsDrawerOpenerContext` + `DocsDrawer`, mounted only by `SessionScreen.tsx`; `useTabLink` opens a Docs address in the drawer when an opener is above it |
@@ -79,7 +79,7 @@ token or animation; `ui/src/styles/tokens.css` untouched.
 |---|---|---|
 | Name | the programme's title, its slug in mono, the programme icon | `programmeTitle(slug, runs)`, as today |
 | Picker | a `Popover` list of every programme: title, slug in mono, state word; picking navigates to its page | `GET /api/programmes` rows, already read by `useProgrammeRuns` through `usePrograms`; the state word from `programmeLifecycleWords.ts` |
-| Active runs | "Active 2 / 6", hover: "2 of this programme's runs are active; the fleet's cap is 6, 4 in use" | this programme's open runs whose state is in `ACTIVE_RUN_STATES` (the rule `runsLineLabel` uses); the cap `capInForce(api.coordCaps())`, read once on arrival. The cap is fleet-wide, which the hover says; no cap read, no "/ 6" |
+| Active runs | "Active 2 / 6", hover: "2 of this programme's runs are active; the fleet's cap is 6, 4 in use" | this programme's open runs that `isActiveRun` counts (`runWords.ts`, over `ACTIVE_RUN_STATES`; corrected in wave 235); the cap `capInForce(api.coordCaps())`, read once on arrival. The cap is fleet-wide, which the hover says; no cap read, no "/ 6" |
 | Open runs | "Open 3" | `openRunsOf(slug, runs).length` |
 | Stalled | "Stalled 1", danger tone above zero | `isStuckRun` over the open runs, the stuck band's own predicate |
 | Waiting on you | "Waiting 2", warning tone, danger when one of them blocks | `programmeWaitingCount` (the chip's number); blocking = an open item of this programme with `neededBy: 'blocking'` in the waiting frame |

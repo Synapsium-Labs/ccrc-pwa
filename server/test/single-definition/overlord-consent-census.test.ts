@@ -2,11 +2,12 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Task 14). Four censuses over `server/src`, each with a CONTROL
 // that plants a violation and sees it:
 //   (a) the consent actor is minted only by the consent adapter (`auth/attributionIdentity.ts`): its mark and its lane's subject
-//       are spelled nowhere else, and no file under `server/src` calls the identity port's `consent()` yet (auto-start PR 3 adds
-//       the one caller, the start lane's actor, and this census names it then);
+//       are spelled nowhere else, and one file under `server/src` calls the identity port's `consent()`: the start lane's pass
+//       (`coord/overlordStartPass.ts`, auto-start PR 3 Task 8), which acts under the actor it mints;
 //   (b) the consent's writers (`setConsent`, `requestTryAgain`, `applyConsentRestoreInTx`) and the start lane's
-//       (`recordLaneBoot`, `armLaneUnderConsent…`) are called only from their own store, the `CoordStore` facade that wraps
-//       them, and the one composer each (the Overlord door module, Confirm the restore, the boot);
+//       (`recordLaneBoot`, `armLaneUnderConsent…`, `liftStops…`) are called only from their own store, the `CoordStore` facade
+//       that wraps them, and the one composer each (the Overlord door module, Confirm the restore, the boot, the start lane's
+//       pass);
 //   (c) every handler in the Overlord door module that calls a consent writer asks the account gate first, none of those
 //       routes is in the gate's EXEMPT table, and the module never reads the box token: no box-token route and no
 //       session-callable route writes the consent or starts the lane;
@@ -29,6 +30,7 @@ afterAll(() => removeTmpFixtures());
 const SERVER_SRC = ALL.map(rel).filter((f) => f.startsWith('server/src/'));
 const ADAPTER = 'server/src/auth/attributionIdentity.ts';
 const DOORS = 'server/src/coord/overlordRoutes.ts';
+const PASS = 'server/src/coord/overlordStartPass.ts';
 
 // ── (a) the actor's one minter ────────────────────────────────────────────────────────────────────────────────────────────
 const MARK = /\bCONSENT_MINTED\b|\bCONSENT_LANE\b|['"`]overlord-start['"`]/;
@@ -45,8 +47,9 @@ describe('(a) the consent actor is minted only by the consent adapter', () => {
     expect(holders).toEqual([ADAPTER]);
   });
 
-  it('no file under server/src calls the identity port\'s consent() (PR 3 adds the start lane\'s one call)', () => {
-    expect(SERVER_SRC.filter((f) => identityConsentCalls(parsedFile(f)) > 0)).toEqual([]);
+  it('one file under server/src calls the identity port\'s consent(), once: the start lane\'s pass (PR 3, Task 8)', () => {
+    const callers = Object.fromEntries(SERVER_SRC.flatMap((f) => { const n = identityConsentCalls(parsedFile(f)); return n > 0 ? [[f, n] as const] : []; }));
+    expect(callers).toEqual({ [PASS]: 1 });
   });
 
   it('CONTROL: a planted mint and a planted call are seen; a comment or the board\'s reader is not', () => {
@@ -62,11 +65,13 @@ describe('(a) the consent actor is minted only by the consent adapter', () => {
 
 // ── (b) the writers' callers ──────────────────────────────────────────────────────────────────────────────────────────────
 const CONSENT_WRITERS = ['setConsent', 'requestTryAgain', 'applyConsentRestoreInTx'];
-const LANE_WRITERS = ['recordLaneBoot', 'armLaneUnderConsent', 'armLaneUnderConsentInTx'];
+const LANE_WRITERS = ['recordLaneBoot', 'armLaneUnderConsent', 'armLaneUnderConsentInTx', 'liftStops', 'liftStopsInTx'];
 const CONSENT_WRITER_HOMES = [
   'server/src/coord/overlordConsentStore.ts', 'server/src/coord/overlordRestoreState.ts', DOORS, 'server/src/coord/store.ts',
 ];
-const LANE_WRITER_HOMES = ['server/src/coord/overlordAutoStartStore.ts', 'server/src/coord/store.ts', 'server/src/index.ts'];
+/** The lane's writers' homes: its store, the facade, the boot (`recordLaneBoot`), the Overlord doors (Retire's lift, PR 3 Task 7)
+ *  and the start lane's pass (the arm under the consent, PR 3 Task 8). */
+const LANE_WRITER_HOMES = ['server/src/coord/overlordAutoStartStore.ts', 'server/src/coord/store.ts', 'server/src/index.ts', DOORS, PASS];
 /** Files that call (or define, as a method or a function) any of `names`. */
 const callers = (files: readonly string[], names: readonly string[], parse: (f: string) => ParsedFile): string[] =>
   files.filter((f) => {
@@ -80,7 +85,7 @@ describe('(b) the consent and the start lane each have their writers\' homes, an
     expect(callers(SERVER_SRC, CONSENT_WRITERS, parsedFile)).toEqual([...CONSENT_WRITER_HOMES].sort());
   });
 
-  it('the start lane\'s writers are named only in their store, the facade and the boot', () => {
+  it('the start lane\'s writers are named only in their store, the facade, the boot, the Overlord doors and the pass', () => {
     expect(callers(SERVER_SRC, LANE_WRITERS, parsedFile)).toEqual([...LANE_WRITER_HOMES].sort());
   });
 
@@ -119,6 +124,8 @@ describe('(c) only session-gated Overlord doors write the consent; no box-token 
   it('every consent-writer call sits under a route that asks the account gate first', () => {
     expect(doors.map((d) => `${d.method} ${d.route}`).sort()).toEqual([
       'DELETE /api/overlord/designate', 'POST /api/overlord/auto-start', 'POST /api/overlord/auto-start',
+      // Start now records the consent once its body is made (auto-start PR 4, D-9429), behind the same account gate's step-up.
+      'POST /api/overlord/designate',
     ]);
     expect(doors.filter((d) => !d.gatedFirst)).toEqual([]);
   });
@@ -136,6 +143,27 @@ describe('(c) only session-gated Overlord doors write the consent; no box-token 
     expect(writerDoors('coord.setConsent(j, w);')).toEqual([{ method: '?', route: '?', gatedFirst: false }]);
     expect(BOX_TOKEN.test(code('if (!requireMailToken(req, reply)) return;'))).toBe(true);
     expect(EXEMPT.has('GET /health')).toBe(true);
+  });
+
+  // Start now's consent write sits in a closure, `startNowConsentOf`, which the route-by-position scan above credits to the
+  // designate door by where it is written. So the closure's callers are pinned too (review of #4358): one call, inside
+  // `designate(` (the door's body, after the account gate's step-up), and none from any other route.
+  const startNowCalls = (src: string): { inDesignate: number; elsewhere: number } => {
+    const from = src.indexOf('async function designate(');
+    const to = src.indexOf('function startNowConsentOf(');
+    let inDesignate = 0; let elsewhere = 0;
+    for (const m of src.matchAll(/(?<!function )\bstartNowConsentOf\(/g)) {
+      if (from !== -1 && to !== -1 && m.index > from && m.index < to) inDesignate += 1; else elsewhere += 1;
+    }
+    return { inDesignate, elsewhere };
+  };
+  it('Start now\'s consent writer is called once, from the designate door\'s body, and from nowhere else', () => {
+    expect(startNowCalls(code(text))).toEqual({ inDesignate: 1, elsewhere: 0 });
+  });
+  it('CONTROL: a call from another route is seen', () => {
+    const planted = "async function designate(r) {\n  startNowConsentOf(a, b, c);\n}\nfunction startNowConsentOf(a, b, c) {}\n"
+      + "app.post('/api/x', async () => { startNowConsentOf(a, b, c); });";
+    expect(startNowCalls(planted)).toEqual({ inDesignate: 1, elsewhere: 1 });
   });
 });
 

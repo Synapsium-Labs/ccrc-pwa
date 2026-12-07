@@ -406,19 +406,24 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   // (`const d = api.docs;`, an alias of an alias included), a `docs` destructured in one statement (`{ docs } = api`,
   // `{ docs: d } = api`), `docsApi` imported under another name, or a binding typed `DocsLoaders`. Every destructure is
   // bounded to one statement (no brace, `=`, `;` or quote inside it), so a `docs` word in a message string and a later
-  // unrelated destructure never join, and a row's own `programme` field never counts: coordination code reads it in
-  // many files. THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
+  // unrelated destructure never join, and a row's own `programme` field does not count: coordination code reads it in
+  // many files. The one exception: a name that holds a client is held file-wide, so in a file that binds a local named
+  // `docs` to a client, a row held in a later local named `docs` is read as that client, and its `programme` field is
+  // red (the KNOWN FALSE RED case below). THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
   // `/programme?slug`, or a `/api/docs/` address that ends in `/programme`. A coordination route of its own that ends in
   // `/programme` (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither. The spellings this rule
-  // does not see are listed in the KNOWN LIMITS case below, each shown green, and in the wave's task note.
+  // does not see are listed in the KNOWN LIMITS case below, each shown green, and the honest spelling it refuses is
+  // the KNOWN FALSE RED case below, shown red; both are listed in the wave's task note.
   //
   // THE SERVER'S C5 FILES ARE NEVER ADMITTED. The reader's (`pwa/src`) C5 files are refused unless one is named in
   // `LEDGER_LIST_DISPLAY_FILES` below, each entry matched only in its own file.
   //
   // WHAT AN ENTRY MEANS. A file in the list may SHOW the reading list and may not decide anything from it: it draws the
   // rows, it never branches a run, a gate, an ask or a mail on them. The wave that builds the programme card's
-  // documents section adds its one file here with a one-line reason. The list is empty in this build.
-  const LEDGER_LIST_DISPLAY_FILES: readonly (readonly [file: string, reason: string])[] = [];
+  // documents section adds its one file here with a one-line reason (desktop polish wave 239, the programme screen's panel).
+  const LEDGER_LIST_DISPLAY_FILES: readonly (readonly [file: string, reason: string])[] = [
+    ['pwa/src/ledgers/ProgrammeDocsPanel.tsx', 'the programme screen shows the key documents and See all, and decides nothing from them'],
+  ];
 
   type Display = typeof LEDGER_LIST_DISPLAY_FILES;
 
@@ -509,6 +514,19 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     }
   });
 
+  // The Docs reader's own list (build 3 of the programme documents design) draws the reading list in the Docs context,
+  // C9, which this guard does not read: so it takes no display entry (ruled on wave 98's plan). If either file is ever
+  // placed in C5, this case goes red, and that wave adds the file to the display list with its reason, or moves it back.
+  it('the Docs reader\'s programme list and its pure words are C9, outside this guard\'s C5 set, and take no display entry', () => {
+    const LIST_FILES = ['docs/ProgrammeListView.tsx', 'docs/programmeList.ts'];
+    const { context } = assignContexts('pwa', LIST_FILES, readContextTable());
+    for (const f of LIST_FILES) {
+      expect(context.get(f), `pwa/src/${f}`).toBe('C9');
+      expect(PWA_C5).not.toContain(`pwa/src/${f}`);
+      expect(LEDGER_LIST_DISPLAY_FILES.map(([d]) => d)).not.toContain(`pwa/src/${f}`);
+    }
+  });
+
   it('no C5 file of server/src or pwa/src imports, names or calls the Docs reader\'s ledger list', () => {
     const violations = [...SERVER_C5, ...PWA_C5]
       .flatMap((f) => ledgerListViolations(f, textOf(f), LEDGER_LIST_DISPLAY_FILES));
@@ -545,6 +563,8 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['an alias of an alias', 'const d1 = api.docs; const d2 = d1; const u = d2.programme(p, s);'],
       ['the read\'s address with no query', 'const v = fetch(`/api/docs/${p}/programme`);'],
       ['the read\'s address by its query alone', 'const w = `${base}/programme?slug=${s}`;'],
+      ['the docs destructure, renamed', 'const { docs: d } = api; const l2 = d.programme(p, s);'],
+      ['a destructured programme, flat', 'const { programme } = api.docs; programme(p, s);'],
     ];
 
     it('the host itself is clean, so every red below is the planted line', () => {
@@ -579,6 +599,9 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['a destructured docs with a default value', 'const { docs: withDefault = fallback } = api; withDefault.programme(p, s);'],
       ['a destructured docs under a quoted key', "const { 'docs': quoted } = api; quoted.programme(p, s);"],
       ['the client chosen inside a larger expression', 'const chosen = ready ? api.docs : fallback; chosen.programme(p, s);'],
+      ['a flat destructure of programme beside a sibling default', 'const { programme, n = 1 } = api.docs; programme(p, s);'],
+      ['a docs destructure beside a nested sibling', 'const { docs, a: { b } } = api; docs.programme(p, s);'],
+      ['a docs destructure with a type annotation', 'const { docs }: typeof api = api; docs.programme(p, s);'],
     ])('KNOWN LIMIT, green and listed in the task note: %s', (_what, line) => {
       expect(ledgerListViolations(host, `${live()}\n${line}\n`, []), line).toEqual([]);
     });
@@ -617,6 +640,16 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
         .toEqual([`${READER_DOORS}: calls the programme read`]);
     });
+
+    // A held name is held file-wide (review 4947, F1, ruled: recorded, not scoped). This file binds another port to a
+    // local named `docs` (`const docs = r.docs;`), so any later local named `docs` is read as that client, and an honest
+    // row field read off it is red. Listed in the task note, w98-programme-docs-build-3.md.
+    it('KNOWN FALSE RED, listed in the task note: a row held in a local named docs, in the file that binds docs to another port', () => {
+      expect(stripTs(textOf(READER_DOORS))).toMatch(/\bconst docs = r\.docs;/);
+      const plant = 'export function firstOwner(rows: readonly { readonly programme: string }[]): string { const docs = rows[0]!; return docs.programme; }';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
+        .toEqual([`${READER_DOORS}: calls the programme read`]);
+    });
   });
 
   describe('a reader C5 file is refused unless the display list names it', () => {
@@ -641,6 +674,8 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['a destructured programme, renamed', 'const { programme: listOf } = api.docs;\nlistOf(p, s);', 'calls the programme read'],
       ['a bracket member', "const rows = api.docs['programme'](p, s);", 'calls the programme read'],
       ['a nested destructure', 'const { docs: { programme } } = api;\nprogramme(p, s, null);', 'calls the programme read'],
+      ['the docs destructure, renamed', 'const { docs: d } = api;\nconst rows = d.programme(p, s);', 'calls the programme read'],
+      ['a destructured programme, flat', 'const { programme } = api.docs;\nprogramme(p, s);', 'calls the programme read'],
       ['the read\'s address', "fetch('/api/docs/' + p + '/programme?slug=' + s);", "spells the programme read's address"],
     ])('an unlisted reader C5 file that reaches the read by %s is red', (_what, line, shape) => {
       expect(ledgerListViolations(first, `${textOf(first)}\n${line}\n`, [])).toEqual([`${first}: ${shape}`]);
@@ -836,6 +871,9 @@ describe('one bash reader of ~/.ccrc/build.json', () => {
       '4) printf \'build:     unreadable (%s is not a regular file)\\n\' "$BOX_STAMP_FILE" ;;',
       '5) printf \'build:     unreadable (jq is not on PATH, so %s cannot be parsed)\\n\' "$BOX_STAMP_FILE" ;;',
       '*) printf \'build:     unreadable (%s does not parse as a build stamp)\\n\' "$BOX_STAMP_FILE" ;;',
+      // Effortless install wave 2: `cmd_install` decides INST_FRESH once from the record, the stamp and the tree — an
+      // existence test, not a parse.
+      'for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do',
       // W6 Task 2: `_ver_keep_state` copies the stamp into the version
       // directory it describes — a reader, through one local.
       'local from_stamp="$BOX_STAMP_FILE"',
@@ -960,6 +998,11 @@ describe('one bash spelling of ~/.ccrc/installed', () => {
       // unsigned/verified marker, so `cmd_version` reads both lines in one
       // redirect rather than the record's first line alone.
       '{ IFS= read -r rec || rec=""; IFS= read -r prov || prov=""; } < "$BOX_INSTALLED_FILE"',
+      // #4395: `_inst_cleanup_arms` arms the cleanup lanes only on a FIRST install. The record is half its measure; an
+      // update clears it before its staged install, so the non-empty registry is what keeps an update from arming.
+      'if [ -e "$BOX_INSTALLED_FILE" ] || [ -n "$(find "$reg" -maxdepth 1 -name \'[!.]*\' -print -quit 2>/dev/null)" ]; then',
+      // Effortless install wave 2: `cmd_install` decides INST_FRESH once; the record is one of its three signs.
+      'for fresh_path in "$BOX_INSTALLED_FILE" "$BOX_STAMP_FILE" "$BOX_TREE_DIR"; do',
       // W6 Task 2: `_ver_keep_state` copies the record into the version
       // directory it describes, as that version's completeness mark.
       'local from_record="$BOX_INSTALLED_FILE"',
