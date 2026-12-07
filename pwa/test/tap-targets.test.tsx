@@ -33,7 +33,7 @@ import { RunsScreen, RowsBoard, STUCK_NOW, stuckOpen } from './runs-board';
 import { CoordBanner } from '../src/fleet/CoordBanner';
 import { StartProgramSheet } from '../src/fleet/StartProgramSheet';
 import {
-  BARE_ROW, CONTROL_ROW, CollapsibleStrip, LIST_ROW, MailStrip, SELECT, Select, TEXT_INPUT, buttonVariants,
+  BARE_ROW, CONTROL_ROW, CollapsibleStrip, MailStrip, SELECT, Select, TEXT_INPUT, buttonVariants,
 } from '@ccrc/ui';
 import { PrKeycap } from '../src/session/PrKeycap';
 import { PrSheet } from '../src/session/PrSheet';
@@ -81,6 +81,7 @@ const tokensCss = readUi('styles', 'tokens.css');
  *  with it — the tap floor is asserted where the rule actually lives. */
 const mailStripCss = readUi('components', 'mail-strip.css');
 const docsCss = read('docs', 'docs.css');
+const overviewCss = read('inspector', 'overview.css');
 
 // Fix round 3, verifier P5. These three stylesheets belong to the ui-css lane
 // and are being edited in parallel with this file, so the scrape must survive
@@ -1228,56 +1229,61 @@ describe('the Docs controls (docs W5 part 1, spec 4.14)', () => {
     });
   });
 
-  describe('the session links: the actions sheet’s row (a btn-ghost) and the session menu’s item (a menu-item)', () => {
+  // The session menu's Docs item (a `menu-item`) went with the ⋯ menu in desktop polish wave 232: the session's Docs is the
+  // overview card's Docs row, an `.insp-link` held to the tap floor with the card's other rows. The actions sheet's row stays.
+  describe('the session link: the actions sheet’s row (a btn-ghost)', () => {
     const session = sess({ project: 'demo', workspace: 'ws-old', branch: 'main' });
-    it('ride the shared rules’ floors: .btn-ghost on the token, .menu-item at or above it', () => {
+    it('rides the shared rule’s floor: .btn-ghost on the token', () => {
       expect(buttonVariants({ variant: 'ghost' })).toContain('min-h-tap'); // @ccrc/ui's ghost Button carries the floor
-      // `.menu-item` is the session menu's `MenuItem`, a @ccrc/ui `ListRow`, whose LIST_ROW floors at the `--row-h`
-      // density role (`min-h-row`): Refined's default 52px, above the 44px token, and held to the token everywhere but
-      // under a fine pointer by skin-identity.test.ts's floor case (f2). W5 edits neither; the Docs item adds no rule
-      // that could lower it.
-      const token = Number.parseFloat(declValue(rootBody(tokensCss), '--tap-min') ?? 'NaN');
-      const menu = /(?:^|\s)min-h-(tap|row|\[(\d+)px\])(?:\s|$)/.exec(LIST_ROW);
-      expect(menu, LIST_ROW).not.toBeNull();
-      const rowH = Number.parseFloat(declValue(rootBody(tokensCss), '--row-h') ?? 'NaN');
-      const floor = menu?.[1] === 'tap' ? token : menu?.[1] === 'row' ? rowH : Number(menu?.[2]);
-      expect(floor >= token, `${String(menu?.[0])}: ${floor}px against --tap-min ${token}px`).toBe(true);
-      // docs.css may carry OVERFLOW rules for the two (a long branch must not push the word off the row), but no rule
-      // whose selector list names either class may declare a min-height: the floor stays the shared class's.
+      // docs.css may carry an OVERFLOW rule for it (a long branch must not push the word off the row), but no rule whose
+      // selector list names it may declare a min-height: the floor stays the shared class's.
       const naming = stripComments(docsCss).split('}')
         .map((chunk) => chunk.split('{'))
-        .filter(([sel]) => /\.docs-menu-item|\.docs-session-row/.test(sel ?? ''));
+        .filter(([sel]) => /\.docs-session-row/.test(sel ?? ''));
       expect(naming.length).toBeGreaterThan(0);
       for (const [sel, body] of naming) expect(body ?? '', sel).not.toMatch(/min-height/);
     });
-    it('keep a long branch name on its own line: the hint truncates beside the word, the row label breaks (jsdom lays nothing out, so the declarations are pinned)', () => {
-      // `.menu-hint` is `flex: none` in chat.css, so beside a 200-character branch the `.menu-label` ("Docs")
-      // collapses; the Docs item's hint may shrink and ellipsise instead. The row's label is a bare text node in a
-      // `display: flex` btn-ghost, which cannot break a branch with no space in it unless the row says it may.
-      const hint = ruleIn(docsCss, '.docs-menu-item .menu-hint');
-      expect(declValue(hint, 'flex')).toBe('0 1 auto');
-      expect(declValue(hint, 'min-width')).toBe('0');
-      expect(declValue(hint, 'overflow')).toBe('hidden');
-      expect(declValue(hint, 'text-overflow')).toBe('ellipsis');
-      expect(declValue(hint, 'white-space')).toBe('nowrap');
+    it('keeps a long branch name on its own line: the row label breaks (jsdom lays nothing out, so the declarations are pinned)', () => {
+      // The row's label is a bare text node in a `display: flex` btn-ghost, which cannot break a branch with no space in
+      // it unless the row says it may.
       const row = ruleIn(docsCss, '.docs-session-row');
       expect(declValue(row, 'overflow-wrap')).toBe('anywhere');
       expect(declValue(row, 'min-width')).toBe('0');
     });
-    it('are the classes the rendered row and item carry', () => {
+    it('is the class the rendered row carries', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ accounts: [], projected: null, roster: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } })));
       render(<SessionActionsSheet session={session} open onClose={() => {}} onReap={() => {}} />);
-      // Links since desktop polish wave 174: the row an anchor wearing the ghost button, the item one wearing the list row.
+      // A link since desktop polish wave 174: the row an anchor wearing the ghost button.
       expect(screen.getByRole('link', { name: 'Docs on main' })).toHaveClass('btn-ghost', 'docs-session-row');
-      cleanup();
-      render(<SessionHeaderHost session={session} status="idle" statusUpdatedAt={null} onInterrupt={() => {}}
-        onOpenTerminal={() => {}} onBack={() => {}} onChangeModel={() => {}} onChangeEffort={() => {}}
-        onMoveAccount={() => {}} onArchive={() => {}} onRestore={() => {}} onOpenHistory={() => {}}
-        onReapWorkspace={() => {}} />);
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      expect(screen.getByRole('link', { name: 'Docs' })).toHaveClass('menu-item', 'docs-menu-item');
     });
+  });
+});
+
+// The Overview section's Browser tools switch and closing rows (desktop polish wave 232, spec §2.8): the switch is the
+// account card's `LaneSwitch` (`.acct-switch`), 44 px by hit area both ways at every width, on a row one tap tall; the
+// closing rows are `.insp-link`, the door rows' class, one tap tall. RED FIRST: no switch row on main.
+describe('the Overview section\'s switch and closing rows (wave 232)', () => {
+  it('the switch clears the tap floor both ways, and its row and the rows are one tap tall', () => {
+    const sw = ruleIn(fleetCss, '.acct-switch');
+    expect(declValue(sw, 'min-width')).toBe('var(--tap-min)');
+    expect(declValue(sw, 'min-height')).toBe('var(--tap-min)');
+    expect(floorIn(overviewCss, '.overview .insp-switch-line')).toBe('var(--tap-min)');
+    expect(floorIn(read('inspector', 'inspector.css'), '.insp-link')).toBe('var(--tap-min)');
+  });
+
+  it('are the classes the rendered controls carry', () => {
+    render(<SessionHeaderHost session={sess({ project: 'demo', workspace: 'ws-old' })} status="idle" statusUpdatedAt={null}
+      onInterrupt={() => {}} onOpenTerminal={() => {}} onBack={() => {}} onChangeModel={() => {}} onChangeEffort={() => {}}
+      onMoveAccount={() => {}} onArchive={() => {}} onRestore={() => {}} onOpenHistory={() => {}} onReapWorkspace={() => {}}
+      card />);
+    const section = document.querySelector<HTMLElement>('[data-section="overview"]')!;
+    const sw = section.querySelector('[role="switch"]')!;
+    expect(sw).toHaveClass('acct-switch');
+    expect(sw.closest('.insp-switch-line')).not.toBeNull();
+    for (const id of ['session-swap', 'session-archive']) {
+      expect(section.querySelector(`[data-command="${id}"]`), id).toHaveClass('insp-link');
+    }
   });
 });
 

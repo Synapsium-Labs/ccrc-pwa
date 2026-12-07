@@ -150,7 +150,8 @@ describe("the ids are W2's door table's", () => {
       // Session overview card, wave B (B2): the overview card's fold and open, offered only while a session screen places a
       // card; it replaces T3e's inspector toggle (D-6385).
       'toggle-overview',
-      // D-8121: the ⋯ menu's Browser tools item, the session's own browser MCP choice.
+      // D-8121: the session's own browser MCP choice (the ⋯ menu's Browser tools item until desktop polish wave 232, the
+      // overview card's Browser tools switch since, which runs this command and flips the value).
       'session-browser',
       // Overlord W1 home, Task 3: the Overlord's place (a top route, offered only under its word) and Go home (the wordmark).
       'go-overlord', 'go-home',

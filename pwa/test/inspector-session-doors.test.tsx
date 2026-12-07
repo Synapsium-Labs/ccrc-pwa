@@ -1,5 +1,5 @@
 // Console speed C1, review 1464 F4: the inspector is eager and the session screen is a lazy chunk, so for the first
-// moments of a session open the inspector's session doors (PR and history; model and effort until wave 231) are drawn before anyone can
+// moments of a session open the inspector's session doors (history; model and effort until wave 231, PR until wave 232) are drawn before anyone can
 // run their commands. Until the screen publishes its command target each door is `aria-disabled`, says it is not ready
 // yet, and its tap does nothing; once it is published the doors act.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,8 +24,9 @@ const ROW: FleetSession = fleetSession({
     checkedAt: Date.now(), mergedAt: null, retryAt: null },
 });
 // The model and effort doors were the Routing section's; it left in desktop polish wave 231 (spec 2026-11-29 §2.8), and
-// those doors are the Session section's chips, which the session screen draws with its own target.
-const DOORS = ['session-pr', 'open-history'] as const;
+// those doors are the Session section's chips, which the session screen draws with its own target. The PR door was the PR
+// section's; it left in wave 232 (§2.8), and the command palette's "Open the pull request" opens the PR sheet.
+const DOORS = ['open-history'] as const;
 
 function stubWidth(width: number): void {
   vi.stubGlobal('matchMedia', (q: string) => {

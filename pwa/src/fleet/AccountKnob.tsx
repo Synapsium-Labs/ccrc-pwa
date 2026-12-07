@@ -193,16 +193,28 @@ export interface LaneSwitchProps {
   describedBy: string | undefined;
   disabled: boolean;
   onClick: () => void;
+  /** The element id, for a `<label>` beside it that a tap on the row's name reaches it through. */
+  id?: string;
+  /** The hover text. */
+  title?: string;
+  /** The registry command the switch runs (`commandDoor`), marked for the door census. */
+  'data-command'?: string;
 }
 
 /** The card's switch drawing, one component for its two switches: the kill switch above and "Start new sessions here"
- *  (`AccountHomeAble`, D-8195). Each brings its own name and its own act. */
-export function LaneSwitch({ on, name, busy, describedBy, disabled, onClick }: LaneSwitchProps): ReactNode {
+ *  (`AccountHomeAble`, D-8195). Each brings its own name and its own act. The session overview card's Browser tools switch
+ *  draws it too (desktop polish wave 232), with an id, a hover text and its command's mark. */
+export function LaneSwitch({
+  on, name, busy, describedBy, disabled, onClick, id, title, 'data-command': command,
+}: LaneSwitchProps): ReactNode {
   return (
     <button
       type="button"
       role="switch"
       className="acct-switch"
+      id={id}
+      title={title}
+      data-command={command}
       aria-checked={on}
       aria-label={name}
       aria-busy={busy || undefined}

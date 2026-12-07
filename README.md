@@ -3960,9 +3960,9 @@ to the bottom, or **Back to live**, returns to the pane.
 
 ### Pull requests from the phone
 
-A workspace's PR state shows in the PR section of its session's inspector, where `#N` once a PR exists is a door that
-only ever opens the PR sheet; search's **Open the pull request** opens it too. The session header carries no PR door
-(desktop polish wave 229). With no PR yet the sheet shows an editable title and a read-only body Overlord composed without a model
+A workspace's PR opens in the PR sheet from search's **Open the pull request**. The overview card's PR section, where
+`#N` once a PR existed was a door that only ever opened the sheet, went in desktop polish wave 232, and the session
+header carries no PR door (desktop polish wave 229). With no PR yet the sheet shows an editable title and a read-only body Overlord composed without a model
 call: the title is the single commit's subject, else the oldest non-fixup commit's, else the branch name; the
 body is the repository's PR template if it has one, else the first real commit's opening paragraph, then the
 session's plan as a `## Plan` checklist, `## Commits`, and a line naming the workspace and `branch → base`. It
@@ -7703,7 +7703,7 @@ session whether or not it ever opens a browser, so the box default is **off**:
 - **The effective value** is the session's own `browser` routing field (`on` or `off`) when it has one, else
   `CCRC_BROWSER_MCP_DEFAULT` (default `off`). It is written by `ccd route --session <id> --set browser=on` (a session may
   turn its own on), by a dispatch's route (a coordinator passes `browser=on` for a worker that needs a browser), by the
-  session's ⋯ menu › Browser tools, and by the New session sheet's Browser field.
+  Browser tools switch in the session's overview card, and by the New session sheet's Browser field.
 - **At every spawn** (start, ensure, a swap's restart, a roll's wake), `ccd` merges
   `{"deniedMcpServers":[{"serverName":…}]}` for the names in `CCRC_BROWSER_MCP_SERVERS` into the session's one
   `--settings` when the value is `off`. Claude Code then starts none of those servers; the plugins' skills stay. Every

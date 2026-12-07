@@ -69,9 +69,8 @@ function chromeTree(inputs: SessionHeaderProps): ReactNode {
       <CommandLayer openNewSession={() => {}} />
       <SessionFlows
         session={inputs.session}
-        title="project-a"
         actions={{
-          changeModel: vi.fn(), changeEffort: vi.fn(), openBrowser: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
+          changeModel: vi.fn(), changeEffort: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
           restore: vi.fn(), openTerminal: vi.fn(), reapWorkspace: vi.fn(),
         }}
       >
@@ -127,8 +126,9 @@ describe("Refined's session chrome", () => {
     expect(line.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
     expect(document.querySelector('.keycap--esc')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Esc (Stop)' })).toBeNull();
-    // ⋯ and the terminal stay, and Back on a phone.
-    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+    // The terminal stays, and Back on a phone; the ⋯ More door is gone (desktop polish wave 232).
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(document.querySelector('.keycap--more')).toBeNull();
     expect(screen.getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to fleet' })).toBeInTheDocument();
   });
@@ -275,7 +275,9 @@ describe('the chrome holds no flow of its own', () => {
       .replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(src).not.toMatch(/\bSheet\b|Dialog|PickSheet|SwapSheet|ArchiveSheet|ReapSheet|TerminalDrawer/);
     expect(src).not.toMatch(/useEscapeInterrupt|keydown|addEventListener|['"]Escape['"]/);
-    expect(src).toMatch(/useSessionFlows\(\)/);
+    // Its doors are the shared `HeaderDoors`; since wave 232 it opens no flow itself (the ⋯ menu was its last one).
+    expect(src).toMatch(/<HeaderDoors \/>/);
+    expect(src).not.toMatch(/useSessionFlows\(\)|openMenu/);
   });
 });
 

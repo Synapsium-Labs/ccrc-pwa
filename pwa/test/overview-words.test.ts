@@ -11,8 +11,9 @@ import { describe, expect, it } from 'vitest';
 import { fleetSession } from './fleetFixture';
 import { sessionMenu } from '../src/session/sessionMenu';
 import {
-  FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, SECTION_FOLDED_BY_DEFAULT, SEE_ALL_LABEL,
-  TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewDoors, parseSectionFolds, sectionFolded, shownRows, taskWindow, tasksByNumber,
+  FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_ACT_IDS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, OVERVIEW_SWITCH_ID, SECTION_FOLDED_BY_DEFAULT,
+  SEE_ALL_LABEL, SESSION_ACT_HOMES, TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewActs, overviewDoors, parseSectionFolds,
+  sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -53,18 +54,22 @@ describe('shownRows', () => {
 describe('the section fold (wave H, spec §2.7, D10; wave 231, spec §2.8)', () => {
   it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Mail and Helpers start folded, the rest open, Overview not foldable', () => {
     // Wave 231 (spec §2.8): Routing and Lane are no longer sections, and Worktrees is one, right after Session, folded.
+    // Wave 232 (spec §2.8, the operator's ruling of 2026-12-04): Pull requests is no longer a section either.
     expect(SECTION_FOLDED_BY_DEFAULT).toEqual({
-      session: false, worktrees: true, programme: false, pr: false, 'landing-line': false, tasks: false,
+      session: false, worktrees: true, programme: false, 'landing-line': false, tasks: false,
       mail: true, helpers: true,
     });
-    expect(FOLDABLE_SECTIONS).toEqual(['session', 'worktrees', 'programme', 'pr', 'landing-line', 'tasks', 'mail', 'helpers']);
+    expect(FOLDABLE_SECTIONS).toEqual(['session', 'worktrees', 'programme', 'landing-line', 'tasks', 'mail', 'helpers']);
     expect(FOLDABLE_SECTIONS).not.toContain('overview');
   });
 
-  it('a stored fold for a removed section (Routing, Lane) is ignored, never an error, and the rest still read', () => {
+  it('a stored fold for a removed section (Routing, Lane, PR) is ignored, never an error, and the rest still read', () => {
     expect(parseSectionFolds('{"routing":"open","lane":"open","mail":"open"}')).toEqual({ mail: 'open' });
     expect(parseSectionFolds('{"routing":"folded","lane":"folded"}')).toEqual({});
     expect(sectionFolded(parseSectionFolds('{"lane":"open"}'), 'worktrees')).toBe(true);
+    // Wave 232: the PR section's stored fold, as a browser kept it before the section went.
+    expect(parseSectionFolds('{"pr":"folded","tasks":"folded"}')).toEqual({ tasks: 'folded' });
+    expect(parseSectionFolds('{"pr":"open"}')).toEqual({});
   });
 
   it('parseSectionFolds keeps only a known section\'s open or folded word; anything else reads the default', () => {
@@ -87,8 +92,10 @@ describe('the section fold (wave H, spec §2.7, D10; wave 231, spec §2.8)', () 
   });
 });
 
-describe('overviewDoors', () => {
-  it('are the menu\'s own entries, in the card\'s order, Docs only when the menu offers it, Terminal never', () => {
+// Desktop polish wave 232 (spec §2.8): Browser tools is a switch, not a door, and the ⋯ menu's last acts are the section's
+// closing rows; the doors are Docs and History.
+describe('overviewDoors and overviewActs', () => {
+  it('the doors are the menu\'s own entries, in the card\'s order, Docs only when the menu offers it; never Browser tools or Terminal', () => {
     const withDocs = sessionMenu(fleetSession({ project: 'project-a', workspace: 'ws-a' }));
     expect(withDocs.some((e) => e.id === 'session-docs')).toBe(true);
     const doors = overviewDoors(withDocs);
@@ -96,15 +103,29 @@ describe('overviewDoors', () => {
     // The entries themselves, so a door's words and gate are the menu's.
     for (const d of doors) expect(withDocs).toContain(d);
     expect(doors.map((d) => d.id)).not.toContain('open-terminal');
+    expect(doors.map((d) => d.id)).not.toContain(OVERVIEW_SWITCH_ID);
 
     const noDocs = withDocs.filter((e) => e.id !== 'session-docs');
-    expect(overviewDoors(noDocs).map((d) => d.id)).toEqual(['open-history', 'session-browser']);
+    expect(overviewDoors(noDocs).map((d) => d.id)).toEqual(['open-history']);
   });
 
-  it('before the first frame, offers the menu\'s disabled Browser tools as the menu does', () => {
-    const doors = overviewDoors(sessionMenu(null));
-    expect(doors.map((d) => d.id)).toEqual(['open-history', 'session-browser']);
-    expect(doors.find((d) => d.id === 'session-browser')?.enabled).toBe(false);
+  it('the acts are the menu\'s own entries in the menu\'s order: Move, Renew (a coordinator\'s), then Archive or Restore', () => {
+    const coordinator = sessionMenu(fleetSession({ project: 'project-a', role: 'coordinator' }));
+    const acts = overviewActs(coordinator);
+    expect(acts.map((a) => a.id)).toEqual(['session-swap', 'session-renew', 'session-archive']);
+    for (const a of acts) expect(coordinator).toContain(a);
+    expect(acts.find((a) => a.id === 'session-archive')?.danger).toBe(true);
+    const putAway = sessionMenu(fleetSession({ project: 'project-a', workspace: 'ws-b', archivedAt: 9 }));
+    expect(overviewActs(putAway).map((a) => a.id)).toEqual(['session-swap', 'session-restore']);
+    // Every act id is a home of the census, and the switch is the switch's.
+    for (const id of OVERVIEW_ACT_IDS) expect(SESSION_ACT_HOMES[id]).toBe('overview-act');
+    expect(SESSION_ACT_HOMES[OVERVIEW_SWITCH_ID]).toBe('overview-switch');
+  });
+
+  it('before the first frame, the menu offers Browser tools disabled, and the switch row reads it from there', () => {
+    const menu = sessionMenu(null);
+    expect(overviewDoors(menu).map((d) => d.id)).toEqual(['open-history']);
+    expect(menu.find((d) => d.id === OVERVIEW_SWITCH_ID)?.enabled).toBe(false);
   });
 });
 

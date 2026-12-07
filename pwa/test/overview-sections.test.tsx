@@ -23,7 +23,7 @@ import { OverviewSections } from '../src/inspector/OverviewSections';
 import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
 import { SessionSection } from '../src/inspector/SessionSection';
 import {
-  OVERVIEW_DOOR_ICONS, OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
+  OVERVIEW_ACT_IDS, OVERVIEW_DOOR_ICONS, OVERVIEW_DOOR_IDS, OVERVIEW_SWITCH_ID, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
 } from '../src/inspector/overviewWords';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
@@ -83,50 +83,63 @@ const visible = (el: Element): string => {
 };
 
 describe('the Overview section (A3)', () => {
-  it("draws the menu's doors, Docs, History and Browser tools, each running its command; Terminal never", () => {
+  // Wave 232 (spec §2.8): Docs and History, the Browser tools switch, then the closing acts (Move, and Archive here), each
+  // running its command; Terminal never.
+  it("draws the menu's doors, the Browser tools switch and the closing acts, each running its command; Terminal never", () => {
     const view = viewOf({ session: row(), now: NOW });
     expect(view.menu.some((e) => e.id === 'session-docs')).toBe(true);
     const { container } = render(<OverviewDoorsSection view={view} />);
-    const doors = [...container.querySelectorAll<HTMLButtonElement>('[data-section="overview"] button')];
-    expect(doors.map((d) => d.dataset.command)).toEqual([...OVERVIEW_DOOR_IDS]);
-    expect(doors.map((d) => d.textContent)).toEqual(['Docs', 'History', 'Browser tools']);
+    // Docs is a link (wave 232: what the menu's Docs item was), the rest buttons.
+    const controls = [...container.querySelectorAll<HTMLElement>('[data-section="overview"] :is(button, a)')];
+    expect(controls[0]!.tagName).toBe('A');
+    const ids = [...OVERVIEW_DOOR_IDS, OVERVIEW_SWITCH_ID, 'session-swap', 'session-archive'];
+    expect(controls.map((d) => d.dataset.command)).toEqual(ids);
+    expect(controls.map((d) => d.getAttribute('aria-label') ?? d.textContent))
+      .toEqual(['Docs', 'History', 'Browser tools', 'Move to another account', 'Archive']);
     expect(container.querySelector('[data-command="open-terminal"]')).toBeNull();
     const ran: string[] = [];
     const listen = (e: Event): void => { ran.push((e as CustomEvent<string>).detail); };
     window.addEventListener(DOOR_EVENT, listen);
     try {
-      for (const d of doors) fireEvent.click(d);
+      for (const d of controls) fireEvent.click(d);
     } finally {
       window.removeEventListener(DOOR_EVENT, listen);
     }
-    expect(ran).toEqual([...OVERVIEW_DOOR_IDS]);
+    expect(ran).toEqual(ids);
   });
 
   // Wave H (task H3, spec §2.7): the doors are a vertical list of rows, each an icon for its kind and its label. RED FIRST:
-  // doors drawn side by side as underlined links, or a row with no icon, reds here.
-  it('draws the doors as a list of rows, each an icon and its label', () => {
+  // doors drawn side by side as underlined links, or a row with no icon, reds here. Wave 232: the switch's row and the
+  // closing acts are rows of the same list, each with its icon.
+  it('draws the rows as a list, each an icon and its label', () => {
     const { container } = render(<OverviewDoorsSection view={viewOf({ session: row(), now: NOW })} />);
     const list = container.querySelector('[data-section="overview"] ul.insp-doors')!;
     expect(list).not.toBeNull();
     const items = [...list.children];
-    expect(items.map((li) => li.tagName)).toEqual(['LI', 'LI', 'LI']);
+    expect(items.map((li) => li.tagName)).toEqual(['LI', 'LI', 'LI', 'LI', 'LI']);
     for (const li of items) {
-      const button = li.querySelector('button')!;
+      const button = li.querySelector<HTMLElement>(':is(button, a)')!;
+      if (button.getAttribute('role') === 'switch') {
+        expect(li.querySelector('svg'), 'the switch row\'s icon').not.toBeNull();
+        expect(li.querySelector('label.insp-row-label')?.textContent).toBe('Browser tools');
+        continue;
+      }
       expect(button.firstElementChild!.tagName.toLowerCase(), button.textContent!).toBe('svg');
       expect(button.querySelector('.insp-row-label')!.textContent, button.textContent!).toBe(button.textContent);
     }
-    expect(Object.keys(OVERVIEW_DOOR_ICONS).sort()).toEqual([...OVERVIEW_DOOR_IDS].sort());
+    expect(Object.keys(OVERVIEW_DOOR_ICONS).sort()).toEqual([...OVERVIEW_DOOR_IDS, OVERVIEW_SWITCH_ID, ...OVERVIEW_ACT_IDS].sort());
   });
 
-  it('draws Docs only when the menu offers it, and a door the menu offers disabled is disabled', () => {
+  it('draws Docs only when the menu offers it, and a row the menu offers disabled is disabled', () => {
     const view = viewOf({ session: row(), now: NOW });
     const noDocs: SessionHeaderView = { ...view, menu: view.menu.filter((e) => e.id !== 'session-docs') };
     const { container, unmount } = render(<OverviewDoorsSection view={noDocs} />);
-    expect([...container.querySelectorAll('button')].map((d) => d.getAttribute('data-command'))).toEqual(['open-history', 'session-browser']);
+    expect([...container.querySelectorAll('button')].map((d) => d.getAttribute('data-command')))
+      .toEqual(['open-history', 'session-browser', 'session-swap', 'session-archive']);
     unmount();
-    // Before the first frame the menu offers Browser tools disabled.
+    // Before the first frame the menu offers Browser tools disabled, and Archive (no row to archive).
     render(<OverviewDoorsSection view={viewOf(null, { session: null })} />);
-    expect(screen.getByRole('button', { name: 'Browser tools' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Browser tools' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'History' })).toBeEnabled();
   });
 });
@@ -364,7 +377,7 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
     act(() => navigate(`/s/${ID}`));
   });
 
-  it('every section present draws in the spec\'s order, the landing slot after PR, and no History section', () => {
+  it('every section present draws in the spec\'s order, the landing slot after Programme, and no History or PR section', () => {
     act(() => {
       useFleetStore.setState({
         sessions: [PR_ROW],
@@ -382,10 +395,15 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
     });
     const view = viewOf({ session: PR_ROW, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
     const { container } = render(<OverviewSections view={view} landingSlot={LANDING} />);
-    // Wave 231 (spec §2.8): no Routing and no Lane section; the lane's meter is the Session section's.
+    // Wave 231 (spec §2.8): no Routing and no Lane section; the lane's meter is the Session section's. Wave 232 (spec §2.8,
+    // the operator's ruling of 2026-12-04): no Pull requests section either, though this session has an open, numbered PR,
+    // and no control anywhere in the card opens the PR sheet: the command palette's "Open the pull request" is its door.
     expect(sectionIds(container)).toEqual([
-      'overview', 'session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers',
+      'overview', 'session', 'programme', 'landing', 'tasks', 'mail', 'helpers',
     ]);
+    expect(container.querySelector('[data-section="pr"]'), 'no PR section').toBeNull();
+    expect(container.querySelector('[data-command="session-pr"]'), 'no PR door in the card').toBeNull();
+    expect(container.querySelector('.insp-pr, .keycap--pr'), 'no PR row or cap').toBeNull();
     expect(container.querySelector('[data-section="session"] .acct-row'), 'the lane meter, in Session').not.toBeNull();
     // The list sections are the card's: each carries its count.
     // Tasks' pill reads the running task's place over the total (wave 231).
@@ -443,10 +461,10 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
   it('the defaults: Mail and Helpers folded, the rest open; the Overview section has no fold', () => {
     const c = fullCard();
     const folds = Object.fromEntries(
-      ['session', 'programme', 'pr', 'tasks', 'mail', 'helpers'].map((id) => [id, isFolded(c, id)]),
+      ['session', 'programme', 'tasks', 'mail', 'helpers'].map((id) => [id, isFolded(c, id)]),
     );
     expect(folds).toEqual({
-      session: false, programme: false, pr: false, tasks: false, mail: true, helpers: true,
+      session: false, programme: false, tasks: false, mail: true, helpers: true,
     });
     const overview = section(c, 'overview');
     expect(overview.querySelector('h2 button')).toBeNull();

@@ -2,15 +2,16 @@
 // chevron, the session's live name (fleet `name`, falling back to project),
 // status meta (breathing dot + mono word; busy ticks a live elapsed clock) and
 // the row's own fault beside it, and raised keycaps — `>_` opens the terminal drawer,
-// `⋯` opens the lifecycle overflow menu (change model / move account /
-// archive), and `esc` interrupts (DIRECTION: "a keycap, not an icon"), enabled
-// only while the session is busy. Confirm-free: pressing esc just sends it.
+// the Overview button opens the overview card at a desk, and `esc` interrupts
+// (DIRECTION: "a keycap, not an icon"), enabled only while the session is busy.
+// Confirm-free: pressing esc just sends it. No ⋯ menu since desktop polish
+// wave 232: its acts are the overview card's rows and chips.
 // The esc cap is touch-only: where a physical keyboard exists ((pointer:
 // fine)) it hides and the real Escape key takes over instead — the session
 // screen's `useEscapeInterrupt`, never this header's (W2 Task S2d, D-5466).
-// The ⋯ menu and the PR sheet are `SessionFlows`', opened through
-// `useSessionFlows()` and the `session-pr` command (the overview card's PR
-// section is its door), so a skin switch that replaces this chrome keeps them.
+// The PR sheet is `SessionFlows`', opened through the `session-pr` command
+// (the command palette's "Open the pull request" is its door), so a skin
+// switch that replaces this chrome keeps it.
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, RosterWire, RouteField, SessionStatus } from '../../../shared/api';
@@ -22,7 +23,6 @@ import { OverviewToggle } from '../inspector/OverviewToggle';
 import { useMediaQuery } from '../lib/useMediaQuery';
 // main's TypedLabel import is dropped, not lost: the component lives in
 // @ccrc/ui now and the line above already carries it.
-import { useSessionFlows } from './SessionFlows';
 import './chat.css';
 import { chipTone, metaChipTone } from './chipTones';
 import { CardMarker } from '../fleet/SessionMeta';
@@ -315,27 +315,27 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
   );
 }
 
-/** The doors on the header's edge, both skins': the terminal, ⋯ and the overview card's door, as ONE action family
- *  (desktop polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as one quiet
- *  unit (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names, commands
- *  and gates are the doors' own. `esc` is the shared header's alone, outside the group. No PR door (desktop polish wave 229;
- *  the operator, 2026-12-03: nobody opens a PR by hand): the overview card's PR section shows the PR and opens its sheet. */
-export function HeaderDoors({ openMenu }: { openMenu: () => void }): ReactNode {
-  // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they
-  // stay glyphs at 44px and the More sheet lists each door with its word (`sessionMenu`).
+/** The doors on the header's edge, both skins': the terminal and the overview card's door, as ONE action family (desktop
+ *  polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as one quiet unit
+ *  (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names, commands and
+ *  gates are the doors' own. `esc` is the shared header's alone, outside the group. No PR door (desktop polish wave 229;
+ *  the operator, 2026-12-03: nobody opens a PR by hand): the overview card's Landing section shows where the PR stands,
+ *  and the command palette opens its sheet (the card's PR section went in wave 232).
+ *  No ⋯ More door (desktop polish wave 232, spec 2026-11-29 §2.8): every act its menu held lives in the overview card or
+ *  here (`SESSION_ACT_HOMES`). */
+export function HeaderDoors(): ReactNode {
+  // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they stay
+  // glyphs at 44px, each named by its `aria-label` (Terminal; on a phone the overview card's door is the handle above the
+  // composer, `OverviewHandle`, not a header door).
   return (
     <div className="chat-head-actions" role="group" aria-label="Session actions">
       <Keycap className="keycap--term" aria-label="Terminal" title="Terminal" {...commandDoor('open-terminal')}>
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
       </Keycap>
-      {/* The spec's order (session overview card §2.1; review 4558 F7): Terminal, More, then the Overview button. `esc`
-          keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer esc is
-          absent. */}
-      <Keycap className="keycap--more" aria-label="More" title="More" onClick={openMenu}>
-        <span aria-hidden="true">⋯</span>
-        <span className="keycap-word" aria-hidden="true">More</span>
-      </Keycap>
+      {/* The spec's order (session overview card §2.1; review 4558 F7, less More since wave 232): Terminal, then the Overview
+          button. `esc` keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer
+          esc is absent. */}
       {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
           wave B). */}
       <OverviewToggle />
@@ -344,7 +344,6 @@ export function HeaderDoors({ openMenu }: { openMenu: () => void }): ReactNode {
 }
 
 export function SessionHeader(props: SessionHeaderProps): ReactNode {
-  const { openMenu } = useSessionFlows();
   const view = useSessionHeaderView(props);
   // ONE LINE (session overview card, plan wave D): the crumb and title, the status and the fault beside them, then the
   // doors. Who it works for, the Goals door, the chips and the details are the overview card's (its Programme and Session
@@ -357,7 +356,7 @@ export function SessionHeader(props: SessionHeaderProps): ReactNode {
         <HeaderStatusLine view={view} />
       </div>
       {/* The doors, the overview card's door last among them, as one group (`HeaderDoors`). */}
-      <HeaderDoors openMenu={openMenu} />
+      <HeaderDoors />
       {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). It stays outside the doors' group, on the
           header's outer edge. */}
       {view.stop.shown && (
