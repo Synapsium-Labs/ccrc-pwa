@@ -84,6 +84,9 @@ function installCcrc(home: string): void {
   // `--probe` it runs, beside ccrc as in a shipped tree (`_inst_tree` rsyncs `ccd/` whole).
   symlinkSync(join(REPO, 'ccd', 'graph-resolve'), join(ccd, 'graph-resolve'));
   symlinkSync(join(REPO, 'ccd', 'graph-build'), join(ccd, 'graph-build'));
+  // ccrc sources its libraries from `$CCRC_HERE/lib` at load (the engine library among them, whose `_ge_job_alive` the
+  // doctor asks), so the fixture's tree carries the shipped `lib`, as `ccrc-doctorFixture.ts`'s `installCcrc` links it.
+  symlinkSync(join(REPO, 'ccd', 'lib'), join(ccd, 'lib'));
   // The shipped timers the doctor reads each cadence from (W8 Task C8b, D-7054), as `ccrc-doctorFixture.ts` plants them.
   plantShippedTimers(join(home, 'ccrc'));
   // …and the sweep's service template, which the rendered-unit drift arm renders beside the timer's (GR8, D-7354).
@@ -484,6 +487,70 @@ describe('ccrc doctor: graphify', () => {
     const home = healthy('ccrc-doctor-gfx-census-abs-'); graphifyHealthy(home);
     rmSync(join(home, '.ccrc', 'graph-sweep.json'));
     expect(lineFor(runDoctor(home).stdout, 'graphify')).toMatch(/^PASS graphify:/);
+  });
+
+  // Effortless install wave 6: the engine venv builds in the background. `ccd/lib/ccrc-graphify-engine.sh` writes
+  // `~/.ccrc/graphify-venv.building` (`pid=` or `unit=`, `log=`) before the job starts and the job removes it last, so
+  // a standing marker over a live job is a build in flight: one WARN, not the FAILs of a box with no engine yet.
+  const MARKER = (home: string): string => join(home, '.ccrc', 'graphify-venv.building');
+  const LOG = (home: string): string => join(home, '.ccrc', 'graphify-venv.log');
+  /** A fresh box mid-build: no venv, no pin, no PATH link, the rostered homes there but with no graphify skill yet, the
+   *  store install made, and the marker naming `pid` (this process's own is a live job). */
+  function midBuild(prefix: string, pid: number): string {
+    const home = healthy(prefix);
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    plantStore(home);
+    for (const d of ['.claude', '.claude-home']) mkdirSync(join(home, d, 'skills'), { recursive: true });
+    writeFileSync(MARKER(home), `pid=${pid}\nlog=${LOG(home)}\n`);
+    return home;
+  }
+  it('wave 6: a fresh box mid-build (marker over a live job, no venv, no pin) is one WARN naming the log, and doctor does not fail on it', () => {
+    const home = midBuild('ccrc-doctor-gfx-building-', process.pid);
+    const r = runDoctor(home);
+    const lines = gfxVerdicts(r.stdout);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^WARN graphify: .*building/);
+    expect(lines[0]).toContain(LOG(home).replace(home, '$HOME'));
+    expect(lineFor(r.stdout, 'graphify-path')).toMatch(/^WARN graphify-path: .*building/);
+    expect(lineFor(r.stdout, 'graphify-path')).toContain(LOG(home).replace(home, '$HOME'));
+  });
+  it('wave 6: a build in flight over an old pin stamp the job removed is the same single WARN (a pin bump)', () => {
+    const home = midBuild('ccrc-doctor-gfx-building-bump-', process.pid);
+    graphifyHealthy(home);
+    rmSync(join(home, '.ccrc', 'graphify.pin'));
+    for (const d of ['.claude', '.claude-home']) writeFileSync(join(home, d, 'skills', 'graphify', '.graphify_version'), '0.9.8');
+    const lines = gfxVerdicts(runDoctor(home).stdout);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^WARN graphify: .*building/);
+  });
+  it('wave 6: a marker whose job is dead is a FAIL naming the log and the remedy, which is to re-run install', () => {
+    const home = midBuild('ccrc-doctor-gfx-building-dead-', 2 ** 22 + 12345);   // above pid_max: no such process
+    const r = runDoctor(home);
+    const line = lineFor(r.stdout, 'graphify');
+    expect(line).toMatch(/^FAIL graphify: .*job is gone/);
+    expect(line).toContain(LOG(home).replace(home, '$HOME'));
+    expect(remedyOf(r.stdout, line)).toMatch(/install/);
+    expect(gfxVerdicts(r.stdout)).toHaveLength(1);
+  });
+  it('wave 6: a ready box (no marker) is unchanged: PASS, and a missing engine is still a FAIL', () => {
+    const home = healthy('ccrc-doctor-gfx-building-ready-'); graphifyHealthy(home);
+    expect(lineFor(runDoctor(home).stdout, 'graphify')).toMatch(/^PASS graphify:/);
+    rmSync(join(home, '.ccrc', 'graphify-venv'), { recursive: true });
+    expect(lineFor(runDoctor(home).stdout, 'graphify')).toMatch(/^FAIL graphify:/);
+  });
+  it('wave 6: a last pass engine-building is not a finding, and a pinless failed pass while the build is alive is not a FAIL', () => {
+    const home = healthy('ccrc-doctor-gfx-building-census-'); graphifyHealthy(home);
+    censusOf(home, { started: isoAgo(100), finished: isoAgo(58), status: 'engine-building', reason: 'the engine is still building' });
+    expect(lineFor(runDoctor(home).stdout, 'graphify')).toBe('PASS graphify: engine 0.9.9, skills converged, census ok, last pass engine-building in 42 s, gate on');
+    // The build's job still runs, the pin is not there yet, and the pass that ran before it failed pinless: the building WARN alone.
+    const mid = midBuild('ccrc-doctor-gfx-building-failed-', process.pid);
+    censusOf(mid, { started: isoAgo(100), finished: isoAgo(58), status: 'failed', pin: '' });
+    const lines = gfxVerdicts(runDoctor(mid).stdout);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^WARN graphify: .*building/);
+    // …and once the marker is gone and the pin still is not, the same pass is the FAIL it always was.
+    rmSync(MARKER(mid));
+    expect(gfxVerdicts(runDoctor(mid).stdout).join('\n')).toMatch(/^FAIL graphify:/m);
   });
 
   // D-7876: every graphify verdict line names the last pass's status and duration (finished - started, from the
