@@ -1855,7 +1855,7 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
   || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
-. "$CCRC_HERE/lib/install-bundle.sh" || { echo "ccrc: $CCRC_HERE/lib/install-bundle.sh could not be loaded" >&2; exit 1; }   # the update's asset picker and the install's bundle decision
+. "$CCRC_HERE/lib/ccrc-install-bundle.sh" || { echo "ccrc: $CCRC_HERE/lib/ccrc-install-bundle.sh could not be loaded" >&2; exit 1; }   # the update's asset picker and the install's bundle decision
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -19253,7 +19253,7 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
       # each of them and never at the destination's top level: a version
       # directory's two kept files (`$VER_STAMP_COPY`, `$VER_RECORD_COPY`)
       # are not the rsync's to remove.
-      _inst_bundle_prep "$src"   # a bundle tree keeps its node_modules (ccd/lib/install-bundle.sh)
+      _inst_bundle_prep "$src"   # a bundle tree keeps its node_modules (ccd/lib/ccrc-install-bundle.sh)
       rsync -a --delete --checksum \
         ${INST_RSYNC_NM[@]+"${INST_RSYNC_NM[@]}"} --exclude .git --exclude '*.env' --exclude ccrc-mail.token \
         "$src/server" "$src/agent" "$src/shared" "$src/deploy" "$src/ccd" "$dest/" \
@@ -25996,7 +25996,7 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   if [ -n "$to" ] && [ "$UPD_VERSION" != "$to" ]; then
     _ccrc_die "the release at $to names a $UPD_TARNAME (version $UPD_VERSION, not $to) — refusing; nothing on this box was changed"
   fi
-  _upd_pick_asset   # a bundle's line when the box runs the private Node, else line 1 (ccd/lib/install-bundle.sh#@upd-pick-asset)
+  _upd_pick_asset   # a bundle's line when the box runs the private Node, else line 1 (ccd/lib/ccrc-install-bundle.sh#@upd-pick-asset)
 }
 
 # `_upd_fetch <allow_unsigned>` — the tarball, its bundle, verified three

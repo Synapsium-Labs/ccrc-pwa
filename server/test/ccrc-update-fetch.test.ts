@@ -2789,7 +2789,7 @@ describe('_upd_resolve: its staging directory under UPD_STAGE_PARENT, else under
   });
 });
 
-// Effortless install wave 6: the bundle picker (`_upd_pick_asset`, ccd/lib/install-bundle.sh) and the bundle's fetch.
+// Effortless install wave 6: the bundle picker (`_upd_pick_asset`, ccd/lib/ccrc-install-bundle.sh) and the bundle's fetch.
 // A private-Node box on a bundle platform takes its platform's bundle; every other box keeps line 1. The platform comes from
 // `uname`, stubbed here so the host's own platform never decides a case.
 describe('the update verb: the bundle picker and the bundle\'s fetch (effortless install wave 6)', () => {

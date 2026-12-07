@@ -1,4 +1,4 @@
-# install-bundle.sh -- the update's choice of asset (a platform bundle or the platform-free tarball), the check of a
+# ccrc-install-bundle.sh -- the update's choice of asset (a platform bundle or the platform-free tarball), the check of a
 # bundle's symlinks, and the install's decision about a bundle's node_modules (effortless install wave 6).
 #
 # SOURCED by ccd/ccrc beside ccd/lib/private-node.sh, never run. Functions only: no top-level side effect. ccrc-only (never

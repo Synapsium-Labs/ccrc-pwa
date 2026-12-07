@@ -207,7 +207,7 @@ export const TREE_FILES = [
   // install reads ride with it.
   'ccd/lib/private-node.sh',
   // The update's asset picker and the install's bundle decision (effortless install wave 6): ccd/ccrc sources it at the top.
-  'ccd/lib/install-bundle.sh',
+  'ccd/lib/ccrc-install-bundle.sh',
   'ccd/ccrc-node',
   'deploy/node-pin.conf',
   // The door program (plan question 2): read with `read_regular`, pinned (`__CCD_DOOR_SHA256`) and published beside the body by the same installer.
