@@ -12,13 +12,18 @@ import type * as RegistrableDomain from '../src/coord/registrableDomain.js';
 import type * as ResearchNames from '../src/coord/researchNames.js';
 import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
 import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
+import type * as ResearchFetchHop from '../src/coord/researchFetchHop.js';
+import type * as ResearchFetcher from '../src/coord/researchFetcher.js';
+import type * as ResearchFacts from '../src/coord/researchFacts.js';
+import type * as ResearchOwnFacts from '../src/coord/researchOwnFacts.js';
+import type * as AgentProtocol from '../../shared/agent-protocol.js';
 import type * as ResearchQuestion from '../src/coord/researchQuestion.js';
 import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
 import type * as FleetRoles from '../../shared/fleetRoles.js';
 import type * as OverlordSandbox from '../../shared/overlord-sandbox.js';
 import type * as RoleOf from '../src/roleOf.js';
-import { RESEARCH_EGRESS_REFUSED, RESEARCH_PROJECT } from '../../shared/research.js';
+import { RESEARCH_BOUNDS, RESEARCH_EGRESS_REFUSED, RESEARCH_FETCH_USER_AGENT, RESEARCH_PROJECT } from '../../shared/research.js';
 import type * as OverlordHistory from '../../shared/overlordHistory.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { CANARY, entriesOf, entryOf } from './private-names.mjs';
@@ -269,6 +274,52 @@ export const STORAGE_SPELLING_CASES: { name: string; run: (m: StorageSpellingMod
   } },
 ];
 
+// ── The registered lookup's spelling and the research row (RS-F1, RS-F2; W2r PR 4, call 3615) ──────────────────────────────
+
+export interface RegisteredSpellingModule { registeredSpelling: (text: string, trimEdges?: boolean) => string }
+export const REGISTERED_SPELLING_CASES: { name: string; run: (m: RegisteredSpellingModule) => void }[] = [
+  { name: 'each joiner reads as a space', run: (m) => {
+    expect(m.registeredSpelling('fixture+alpha')).toBe('fixture alpha');
+    expect(m.registeredSpelling('fixture_alpha')).toBe('fixture alpha');
+    expect(m.registeredSpelling('fixture-alpha')).toBe('fixture alpha');
+  } },
+  { name: 'a full-width joiner folds after NFKC', run: (m) => {
+    expect(m.registeredSpelling('fixture＋alpha＿bravo－charlie')).toBe('fixture alpha bravo charlie');
+  } },
+  { name: 'joiners and white space collapse to one space, the edges trimmed', run: (m) => {
+    expect(m.registeredSpelling(' +fixture +_ alpha- ')).toBe('fixture alpha');
+    expect(m.registeredSpelling('-fixture-', false)).toBe(' fixture ');
+  } },
+];
+
+export interface MaskRowModule {
+  fingerprintRow: (token: string, laneId: string, secret: string) => { fp: string; len: number; researchSpelling?: string };
+  fingerprintOf: (token: string, secret: string) => string;
+}
+const ROW_TOKEN = 'b'.repeat(64);
+const ROW_LANE = 'operator-secret:prog-a:fixture-slot';
+const researchRowOf = (m: MaskRowModule, spelling: string): string =>
+  `research-v1:${String(Buffer.byteLength(spelling)).padStart(8, '0')}:${Buffer.from(m.fingerprintOf(ROW_TOKEN, spelling), 'hex').toString('base64url')}`;
+export const MASK_ROW_CASES: { name: string; run: (m: MaskRowModule) => void }[] = [
+  { name: 'F1: a padded value with a character after its padding has its unpadded research row', run: (m) => {
+    const value = 'fixtureoperatorpaddedunit';
+    for (const tail of ['​', '⁠', '﻿', ' ', ' ']) {
+      expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, `${value}==${tail}`).researchSpelling).toBe(researchRowOf(m, value));
+    }
+  } },
+  { name: 'F1: the exact row keeps the first strip alone (D-9477)', run: (m) => {
+    const saved = 'fixtureoperatorpaddedunit==​';
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, saved)).toMatchObject({ fp: m.fingerprintOf(ROW_TOKEN, saved), len: Buffer.byteLength(saved) });
+  } },
+  { name: 'F2: a value with its own joiners has the research row of its spaced spelling', run: (m) => {
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, 'fixture-shaped_value+unit-token').researchSpelling)
+      .toBe(researchRowOf(m, 'fixture shaped value unit token'));
+  } },
+  { name: 'F2: a spaced value has no research row (its exact row is its registered spelling)', run: (m) => {
+    expect(m.fingerprintRow(ROW_TOKEN, ROW_LANE, 'fixture alpha bravo charlie delta').researchSpelling).toBeUndefined();
+  } },
+];
+
 export type StorageModule = Pick<typeof ResearchFetchTarget, 'maskStorageTokens' | 'seedNeedsMask'>;
 export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] = [
   { name: 'maskStorageTokens: a normalized match across runs is one field mask', run: (m) => {
@@ -306,6 +357,18 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
     const spans = (text: string) => text === 'Check fixture-value now.' ? [[6, 19] as const] : [];
     expect(m.maskStorageTokens('  Check ｆixture-value now.  ', () => false, spans)).toBe('  Check [REDACTED] now.  ');
   } },
+  { name: 'maskStorageTokens: a match in the registered spelling masks the field, its folded space a delimiter (F2)', run: (m) => {
+    const spans = (text: string) => text === 'Check fixture value now.' ? [[6, 19] as const] : [];
+    for (const j of ['_', '+', '-']) expect(m.maskStorageTokens(`Check fixture${j}value now.`, () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: a spaced value written with joiners masks the whole field (F2)', run: (m) => {
+    const spans = (text: string) => text === 'See q=fixture alpha bravo now.' ? [[6, 25] as const] : [];
+    expect(m.maskStorageTokens('See q=fixture+alpha+bravo now.', () => false, spans)).toBe('[REDACTED]');
+  } },
+  { name: 'maskStorageTokens: an uninspected normalized spelling is not kept', run: (m) => {
+    const input = 'Check fixture_value now.';
+    expect(m.maskStorageTokens(input, () => false, (text) => text === input ? [] : null)).toBe('[REDACTED]');
+  } },
   { name: 'maskStorageTokens: independent token and registered rewrites mask the whole field', run: (m) => {
     const input = 'Check café fixture-value now.';
     const spans = (text: string) => text === input ? [[11, 24] as const] : [];
@@ -320,7 +383,7 @@ export const STORAGE_CASES: { name: string; run: (m: StorageModule) => void }[] 
 
 // ── Task 6: fetchUrlVerdict and fetchTargetVerdict ──────────────────────────────────────────────────────────────────────
 
-export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict'>;
+export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict' | 'fetchHostVerdict'>;
 
 /** A fixture private-name list under a fixture key, the canary first, with one SYNTHETIC name; the key is no secret. */
 export const RESEARCH_KEY = 'fixture-research-key-a-0001';
@@ -344,7 +407,7 @@ export const OWN = ip(93, 184, 216, 40);
 export const GLOBAL = ip(93, 184, 216, 34);
 export const OWN_V6 = six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 0x200e);
 export const TARGET_FACTS: FetchTargetFacts = {
-  ...URL_FACTS, own: { addresses: [OWN, OWN_V6], names: ['exposed-a.example.org'] },
+  ...URL_FACTS, own: { addresses: [OWN, OWN_V6], names: ['exposed-a.example.org'] }, signedIn: true,
 };
 /** A name under a suffix the publishing scan reads as a host, built from its labels. */
 const under = (...labels: string[]): string => labels.join('.');
@@ -513,6 +576,26 @@ export const FETCH_URL_CASES: { name: string; run: (m: FetchModule) => void }[] 
 ];
 
 export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }[] = [
+  { name: 'fetchTargetVerdict: sign-in dark refuses before every other reason (W2r PR 4)', run: (m) => {
+    const dark = { ...TARGET_FACTS, signedIn: false };
+    for (const [u, a, facts] of [
+      ['https://docs.example.org/', [GLOBAL], dark], ['ftp://docs.example.org/', [GLOBAL], dark],
+      ['https://docs.example.org/?token=a', [ip(10, 0, 0, 1)], dark], ['https://docs.example.org/', [GLOBAL], { ...dark, own: 'unmeasured' }],
+    ] as const) {
+      expect(m.fetchTargetVerdict(u, a, facts), u).toEqual({ verdict: 'fetch-refused', reason: 'sign-in-dark' });
+      expect(m.fetchHostVerdict(u, facts), u).toEqual({ verdict: 'fetch-refused', reason: 'sign-in-dark' });
+    }
+    expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL], TARGET_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchHostVerdict: the URL, then the own facts, before any address (W2r PR 4)', run: (m) => {
+    expect(m.fetchHostVerdict('https://docs.example.org/a?b=c', TARGET_FACTS)).toEqual({
+      verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', own: TARGET_FACTS.own,
+    });
+    expect(m.fetchHostVerdict('ftp://docs.example.org/', TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'scheme' });
+    expect(m.fetchHostVerdict('https://docs.example.org/', { ...TARGET_FACTS, own: 'unmeasured' }))
+      .toEqual({ verdict: 'fetch-refused', reason: 'own-unmeasured' });
+    expect(m.fetchHostVerdict('https://www.exposed-a.example.org/', TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'own-name' });
+  } },
   { name: 'fetchTargetVerdict: the accept path, one global address and two', run: (m) => {
     expect(m.fetchTargetVerdict('https://docs.example.org/a?b=c', [GLOBAL], TARGET_FACTS))
       .toEqual({ verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', addresses: [GLOBAL] });
@@ -563,6 +646,416 @@ export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }
       const facts = { ...TARGET_FACTS, own: { addresses: [OWN, bad], names: [] } };
       expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL], facts), bad).toEqual({ verdict: 'fetch-refused', reason: 'own-unmeasured' });
     }
+  } },
+];
+
+// ── W2r PR 4, Task 4: fetchHopVerdict (RA-FETCH) ─────────────────────────────────────────────────────────────────────────
+
+export type HopModule = Pick<typeof ResearchFetchHop, 'fetchHopVerdict' | 'readHopAnswer'>;
+const HOP_URL = 'https://docs.example.org/a/b?c=d';
+const response = (status: number, over: Partial<{ contentType: string | null; location: string | null; text: string | null; sha256: string | null; cut: boolean }> = {}) => ({
+  kind: 'response' as const, status, contentType: 'text/html; charset=utf-8', location: null, text: 'Page text', sha256: 'f'.repeat(64), cut: false, ...over,
+});
+export const HOP_CASES: { name: string; run: (m: HopModule) => void }[] = [
+  { name: 'fetchHopVerdict: a 2xx of a type the lane reads is the page, its text, sha256 and cut kept', run: (m) => {
+    for (const type of ['text/html', 'TEXT/HTML; charset=utf-8', 'text/plain', 'text/markdown', 'text/x-markdown', 'application/json',
+      'application/ld+json', 'application/vnd.example+json; charset=utf-8']) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(200, { contentType: type, cut: true })), type)
+        .toEqual({ step: 'page', status: 200, text: 'Page text', sha256: 'f'.repeat(64), cut: true });
+    }
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 5 }, response(203))).toMatchObject({ step: 'page', status: 203 });
+  } },
+  { name: 'fetchHopVerdict: a 2xx of any other type, or none, fails content-type', run: (m) => {
+    for (const type of ['application/octet-stream', 'image/png', 'text/javascript', 'application/+json', 'json', '', null]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(200, { contentType: type })), String(type))
+        .toEqual({ step: 'failed', reason: 'content-type' });
+    }
+  } },
+  { name: 'fetchHopVerdict: each redirect status with a Location is followed, resolved against the URL it came from', run: (m) => {
+    for (const status of [301, 302, 303, 307, 308]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(status, { location: '../x?y=1', text: null })), String(status))
+        .toEqual({ step: 'follow', url: 'https://docs.example.org/x?y=1' });
+    }
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 4 }, response(302, { location: 'https://other.example.org/p' })))
+      .toEqual({ step: 'follow', url: 'https://other.example.org/p' });
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(301, { location: '//cdn.example.net/z' })))
+      .toEqual({ step: 'follow', url: 'https://cdn.example.net/z' });
+  } },
+  { name: 'fetchHopVerdict: the sixth redirect fails redirects', run: (m) => {
+    expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 5 }, response(302, { location: '/next' }))).toEqual({ step: 'failed', reason: 'redirects' });
+  } },
+  { name: 'fetchHopVerdict: a redirect with no Location, or one that does not parse, fails bad-redirect', run: (m) => {
+    for (const location of [null, '', 'http://[bad']) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(302, { location })), String(location))
+        .toEqual({ step: 'failed', reason: 'bad-redirect' });
+    }
+  } },
+  { name: 'fetchHopVerdict: any other status is a page with that status and no text', run: (m) => {
+    for (const status of [100, 199, 300, 304, 404, 410, 500, 503]) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, response(status, { location: '/elsewhere', cut: true })), String(status))
+        .toEqual({ step: 'page', status, text: null, sha256: null, cut: false });
+    }
+  } },
+  { name: 'fetchHopVerdict: a child failure answers its own reason', run: (m) => {
+    for (const reason of ['connect-failed', 'tls-failed', 'timeout', 'child-failed'] as const) {
+      expect(m.fetchHopVerdict({ url: HOP_URL, redirects: 0 }, { kind: 'failed', reason })).toEqual({ step: 'failed', reason });
+    }
+  } },
+  { name: 'readHopAnswer: each answer the child writes is read back whole', run: (m) => {
+    for (const a of [response(200), response(302, { location: '/x', text: null, sha256: null, contentType: null }), response(200, { cut: true, text: '' })]) {
+      expect(m.readHopAnswer(JSON.stringify(a))).toEqual(a);
+    }
+    for (const reason of ['connect-failed', 'tls-failed', 'content-type', 'child-failed'] as const) {
+      expect(m.readHopAnswer(JSON.stringify({ kind: 'failed', reason }))).toEqual({ kind: 'failed', reason });
+    }
+    const atCap = 'é'.repeat(RESEARCH_BOUNDS.pageKeptBytes / 2);
+    expect(m.readHopAnswer(JSON.stringify(response(200, { text: atCap })))).toMatchObject({ kind: 'response', text: atCap });
+  } },
+  { name: 'readHopAnswer: any other line is the child failing, never a page', run: (m) => {
+    const bad = { kind: 'failed', reason: 'child-failed' };
+    const lines = [
+      '', 'not json', 'null', '[]', '1', '{}', JSON.stringify({ kind: 'page' }), JSON.stringify({ kind: 'failed', reason: 'sign-in-dark' }),
+      JSON.stringify({ kind: 'failed', reason: 'not-a-word' }), JSON.stringify({ kind: 'failed' }),
+      JSON.stringify(response(99)), JSON.stringify(response(600)), JSON.stringify(response(200.5)),
+      JSON.stringify(response(200, { contentType: 1 as unknown as string })), JSON.stringify(response(302, { location: 2 as unknown as string })),
+      JSON.stringify(response(200, { cut: 'no' as unknown as boolean })), JSON.stringify(response(200, { sha256: 'F'.repeat(64) })),
+      JSON.stringify(response(200, { sha256: 'f'.repeat(63) })), JSON.stringify(response(200, { text: null })),
+      JSON.stringify(response(200, { sha256: null })), JSON.stringify(response(200, { text: 3 as unknown as string })),
+      JSON.stringify(response(200, { text: `${'é'.repeat(RESEARCH_BOUNDS.pageKeptBytes / 2)}a` })),
+      JSON.stringify({ ...response(200), status: undefined }),
+    ];
+    for (const line of lines) expect(m.readHopAnswer(line), line.slice(0, 80)).toEqual(bad);
+  } },
+];
+
+// ── W2r PR 4, Task 6: the fetcher adapter over a stub resolver and a stub child (RA-FETCHER) ──────────────────────────────
+
+export type FetcherModule = Pick<typeof ResearchFetcher, 'researchFetcher'>;
+type ChildReq = Parameters<ResearchFetcher.FetchChildLink['hop']>[0];
+type ChildAnswer = Awaited<ReturnType<ResearchFetcher.FetchChildLink['hop']>>;
+
+/** A fetcher over stubs: the resolver answers from `names` (a list per call when a host is asked more than once), the child
+ *  answers from `answers` in order and records each request; facts are read through `facts()`, counted. */
+export function fetcherRig(m: FetcherModule, o: {
+  names?: Record<string, readonly (readonly string[] | 'failed' | 'hang')[]>;
+  answers?: readonly (ChildAnswer | 'hang')[]; facts?: () => FetchTargetFacts; deadlineMs?: number;
+} = {}) {
+  const lookups: string[] = [];
+  const requests: ChildReq[] = [];
+  let started = 0;
+  let killed = 0;
+  let factsRead = 0;
+  const deadlines: number[] = [];
+  const asked = new Map<string, number>();
+  const answers = [...(o.answers ?? [])];
+  const fetcher = m.researchFetcher({
+    facts: async () => { factsRead += 1; return (o.facts ?? (() => TARGET_FACTS))(); },
+    resolver: {
+      lookup: (host) => {
+        lookups.push(host);
+        const list = o.names?.[host] ?? [[GLOBAL]];
+        const n = asked.get(host) ?? 0;
+        asked.set(host, n + 1);
+        const a = list[Math.min(n, list.length - 1)]!;
+        return a === 'hang' ? new Promise(() => {}) : Promise.resolve(a);
+      },
+    },
+    child: (deadlineAt) => {
+      started += 1;
+      deadlines.push(deadlineAt);
+      return {
+        hop: (req) => {
+          requests.push(req);
+          const a = answers.shift() ?? 'hang';
+          return a === 'hang' ? new Promise(() => {}) : Promise.resolve(a);
+        },
+        kill: () => { killed += 1; },
+      };
+    },
+    ...(o.deadlineMs === undefined ? {} : { deadlineMs: o.deadlineMs }),
+  });
+  return { fetcher, lookups, requests, deadlines, counts: () => ({ started, killed, factsRead }) };
+}
+
+const PAGE_ANSWER = { kind: 'response', status: 200, contentType: 'text/html', location: null, text: 'Kept text', sha256: 'a'.repeat(64), cut: false } as const;
+const redirectTo = (location: string) => ({ kind: 'response', status: 302, contentType: null, location, text: null, sha256: null, cut: false } as const);
+const REFUSED_CLASSES = ADDRESS_TABLE.filter(([, cls]) => cls !== 'global');
+
+export const FETCHER_CASES: { name: string; run: (m: FetcherModule) => Promise<void> }[] = [
+  { name: 'researchFetcher: a page is fetched from the checked address, the name its TLS server name, the bounds and the user agent given', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL, six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 1)]] }, answers: [PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/a?b=c')).toEqual({
+      kind: 'page', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', status: 200, text: 'Kept text', sha256: 'a'.repeat(64), cut: false,
+    });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.requests).toEqual([{
+      connect: GLOBAL, servername: 'docs.example.org', url: 'https://docs.example.org/a?b=c', userAgent: RESEARCH_FETCH_USER_AGENT,
+      readBytes: RESEARCH_BOUNDS.pageReadBytes, keptBytes: RESEARCH_BOUNDS.pageKeptBytes,
+    }]);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: every address class but global refuses, alone or beside a global one, and no child starts', run: async (m) => {
+    expect(REFUSED_CLASSES.length).toBeGreaterThan(60);
+    for (const [a, cls, why] of REFUSED_CLASSES) {
+      for (const answer of [[a], [GLOBAL, a], [a, GLOBAL]]) {
+        const r = fetcherRig(m, { names: { 'docs.example.org': [answer] }, answers: [PAGE_ANSWER] });
+        const reason = cls === 'unparsed' ? 'unparsed-address' : 'not-global';
+        expect(await r.fetcher.fetch('https://docs.example.org/'), `${why}: ${answer.join(' ')}`).toEqual({ kind: 'refused', reason });
+        expect(r.counts().started, why).toBe(0);
+      }
+    }
+  } },
+  { name: 'researchFetcher: a redirect into a refused address refuses at that hop, and the child is never told to connect there', run: async (m) => {
+    const r = fetcherRig(m, {
+      names: { 'docs.example.org': [[GLOBAL]], 'inner.example.org': [[ip(169, 254, 169, 254)]] },
+      answers: [redirectTo('https://inner.example.org/meta'), PAGE_ANSWER],
+    });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'not-global' });
+    expect(r.lookups).toEqual(['docs.example.org', 'inner.example.org']);
+    expect(r.requests.map((q) => q.connect)).toEqual([GLOBAL]);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: a redirect is checked again from the top: its URL half refuses before any lookup', run: async (m) => {
+    for (const [location, reason] of [['https://docs.example.org/?token=abc', 'credential'], ['ftp://docs.example.org/', 'scheme'],
+      ['https://www.exposed-a.example.org/', 'own-name'], ['https://blocked.example.org/', 'blocklist']] as const) {
+      const r = fetcherRig(m, { answers: [redirectTo(location), PAGE_ANSWER] });
+      const answer = await r.fetcher.fetch('https://docs.example.org/');
+      expect(answer, location).toMatchObject({ kind: 'refused' });
+      if (reason !== 'credential') expect(answer, location).toEqual({ kind: 'refused', reason });
+      expect(r.lookups, location).toEqual(['docs.example.org']);
+      expect(r.requests.length, location).toBe(1);
+    }
+  } },
+  { name: 'researchFetcher: one lookup a hop; a name that rebinds is never asked twice, and the child connects to the address checked', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL], [ip(10, 0, 0, 1)]] }, answers: [PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toMatchObject({ kind: 'page' });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.requests.map((q) => [q.connect, q.servername])).toEqual([[GLOBAL, 'docs.example.org']]);
+    // A redirect back to the same name is a new hop: it asks once more, and the rebound answer refuses there.
+    const again = fetcherRig(m, { names: { 'docs.example.org': [[GLOBAL], [ip(10, 0, 0, 1)]] }, answers: [redirectTo('/next'), PAGE_ANSWER] });
+    expect(await again.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'not-global' });
+    expect(again.lookups).toEqual(['docs.example.org', 'docs.example.org']);
+    expect(again.requests.length).toBe(1);
+  } },
+  { name: 'researchFetcher: a URL carrying a fleet name or a credential refuses before any lookup', run: async (m) => {
+    const urls = [
+      ...FLEET.filter((f) => f.kind !== 'home').map((f) => `https://docs.example.org/search?q=${encodeURIComponent(f.name)}`),
+      `https://docs.example.org/x/${SECRET}`, 'https://docs.example.org/?access_token=abc', 'https://user:pw@docs.example.org/',
+      'https://docs.example.org/f?X-Amz-Signature=abc&X-Amz-Credential=def', `https://docs.example.org/${PRIVATE}`,
+    ];
+    for (const url of urls) {
+      const r = fetcherRig(m, { answers: [PAGE_ANSWER] });
+      expect(await r.fetcher.fetch(url), url).toMatchObject({ kind: 'refused' });
+      expect(r.lookups, url).toEqual([]);
+      expect(r.counts().started, url).toBe(0);
+    }
+  } },
+  { name: 'researchFetcher: sign-in is read at every fetch: armed then dark refuses the second, before any lookup', run: async (m) => {
+    let signedIn = true;
+    const r = fetcherRig(m, { facts: () => ({ ...TARGET_FACTS, signedIn }), answers: [PAGE_ANSWER, PAGE_ANSWER] });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toMatchObject({ kind: 'page' });
+    signedIn = false;
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'sign-in-dark' });
+    expect(await r.fetcher.fetch('https://user:pw@docs.example.org/')).toEqual({ kind: 'refused', reason: 'sign-in-dark' });
+    expect(r.lookups).toEqual(['docs.example.org']);
+    expect(r.counts()).toMatchObject({ started: 1, factsRead: 3 });
+  } },
+  { name: 'researchFetcher: the server\'s own addresses and names refuse, and own unmeasured refuses every fetch', run: async (m) => {
+    for (const own of [OWN, OWN_V6]) {
+      const r = fetcherRig(m, { names: { 'docs.example.org': [[own]] }, answers: [PAGE_ANSWER] });
+      expect(await r.fetcher.fetch('https://docs.example.org/'), own).toEqual({ kind: 'refused', reason: 'own-address' });
+      expect(r.counts().started).toBe(0);
+    }
+    const named = fetcherRig(m, { answers: [PAGE_ANSWER] });
+    expect(await named.fetcher.fetch('https://api.exposed-a.example.org/')).toEqual({ kind: 'refused', reason: 'own-name' });
+    expect(named.lookups).toEqual([]);
+    const dark = fetcherRig(m, { facts: () => ({ ...TARGET_FACTS, own: 'unmeasured' }), answers: [PAGE_ANSWER] });
+    expect(await dark.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'refused', reason: 'own-unmeasured' });
+    expect(dark.lookups).toEqual([]);
+  } },
+  { name: 'researchFetcher: a name that does not resolve fails resolve-failed, and no child starts', run: async (m) => {
+    const r = fetcherRig(m, { names: { 'docs.example.org': ['failed'] } });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'resolve-failed' });
+    expect(r.counts().started).toBe(0);
+  } },
+  { name: 'researchFetcher: one child link a fetch (the real link starts one process a hop), every hop through it; the sixth redirect fails redirects and the link is killed', run: async (m) => {
+    const r = fetcherRig(m, { answers: [1, 2, 3, 4, 5, 6].map((n) => redirectTo(`/r${n}`)) });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'redirects' });
+    expect(r.requests.map((q) => q.url)).toEqual(['https://docs.example.org/', ...[1, 2, 3, 4, 5].map((n) => `https://docs.example.org/r${n}`)]);
+    expect(r.lookups.length).toBe(6);
+    expect(r.counts()).toEqual({ started: 1, killed: 1, factsRead: 1 });
+  } },
+  { name: 'researchFetcher: a child failure and a status that is not a page pass through', run: async (m) => {
+    const failed = fetcherRig(m, { answers: [{ kind: 'failed', reason: 'tls-failed' }] });
+    expect(await failed.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'tls-failed' });
+    expect(failed.counts().killed).toBe(1);
+    const gone = fetcherRig(m, { answers: [{ ...PAGE_ANSWER, status: 404 }] });
+    expect(await gone.fetcher.fetch('https://docs.example.org/')).toEqual({
+      kind: 'page', url: 'https://docs.example.org/', host: 'docs.example.org', status: 404, text: null, sha256: null, cut: false,
+    });
+  } },
+  { name: 'researchFetcher: the whole fetch is bounded: a child that does not answer is killed and answers timeout', run: async (m) => {
+    const before = Date.now();
+    const r = fetcherRig(m, { answers: ['hang'], deadlineMs: 30 });
+    expect(await r.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    expect(r.counts()).toMatchObject({ started: 1, killed: 1 });
+    // The child link is handed the fetch's own deadline, so the real child is killed there, not at a bound of its own.
+    expect(r.deadlines.length).toBe(1);
+    expect(r.deadlines[0]!).toBeGreaterThanOrEqual(before + 30);
+    expect(r.deadlines[0]!).toBeLessThanOrEqual(Date.now() + 30);
+    // A lookup that never answers times out too, and no child starts after the deadline when it does.
+    const slow = fetcherRig(m, { names: { 'docs.example.org': ['hang'] }, deadlineMs: 30 });
+    expect(await slow.fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    expect(slow.counts().started).toBe(0);
+    expect(RESEARCH_BOUNDS.pageReadMs).toBe(20_000);
+  } },
+  { name: 'researchFetcher: a lookup that answers after the deadline starts no child', run: async (m) => {
+    let answer: (a: readonly string[]) => void = () => {};
+    let started = 0;
+    const fetcher = m.researchFetcher({
+      facts: async () => TARGET_FACTS,
+      resolver: { lookup: () => new Promise((res) => { answer = res; }) },
+      child: () => { started += 1; return { hop: () => Promise.resolve(PAGE_ANSWER), kill: () => {} }; },
+      deadlineMs: 20,
+    });
+    expect(await fetcher.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'timeout' });
+    answer([GLOBAL]);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(started).toBe(0);
+  } },
+  { name: 'researchFetcher: it never throws, and writes no log line', run: async (m) => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => {
+      const original = console[k];
+      let calls = 0;
+      console[k] = () => { calls += 1; };
+      return { restore: () => { console[k] = original; }, calls: () => calls };
+    });
+    try {
+      const throwing = m.researchFetcher({
+        facts: async () => TARGET_FACTS,
+        resolver: { lookup: () => Promise.resolve([GLOBAL]) },
+        child: () => { throw new Error('spawn failed'); },
+      });
+      expect(await throwing.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'child-failed' });
+      const factsThrow = m.researchFetcher({
+        facts: () => Promise.reject(new Error('facts unreadable')),
+        resolver: { lookup: () => Promise.resolve([GLOBAL]) },
+        child: () => ({ hop: () => Promise.resolve(PAGE_ANSWER), kill: () => {} }),
+      });
+      expect(await factsThrow.fetch('https://docs.example.org/')).toEqual({ kind: 'failed', reason: 'child-failed' });
+      for (const url of ['https://docs.example.org/', 'https://user:pw@docs.example.org/']) await fetcherRig(m, { answers: [PAGE_ANSWER] }).fetcher.fetch(url);
+      expect(spies.map((s) => s.calls())).toEqual([0, 0, 0, 0, 0]);
+    } finally { for (const s of spies) s.restore(); }
+  } },
+];
+
+// ── W2r PR 4, Task 8: the fleet names the server now measures, its own facts, and the ready field's reader (RA-FACTS) ────────
+
+export type FactsModule = Pick<typeof ResearchFacts, 'fleetNamesOf' | 'fleetBoxNamesOf'>;
+export type OwnModule = Pick<typeof ResearchOwnFacts, 'researchOwnOf'>;
+export type BoxNamesModule = Pick<typeof AgentProtocol, 'readReadyBoxNames'>;
+
+const BOX = { host: 'box-east', addresses: [ip(93, 184, 216, 51)] };
+export const FACT_SOURCES: Parameters<FactsModule['fleetNamesOf']>[0] = {
+  listing: () => ({ sessions: [{
+    id: 'lane-a-project-a', wrapper: 'lane-a', home: '/home/operatorx/.lane-a', project: 'project-a', workdir: '/home/operatorx/work/project-a',
+    workspace: null, branch: null,
+  }] }),
+  programmes: () => [], accounts: () => [],
+  own: () => ({ host: 'box-west', user: 'svcuser', home: '/home/svcuser' }),
+  console: () => ({ origin: null, rpId: null }),
+  repos: () => new Map([['project-a', { state: 'named', slug: 'acmecorp/widgetry' }]]),
+  fleetBox: () => BOX,
+};
+const fleetKinds = (f: ReturnType<FactsModule['fleetNamesOf']>, kind: string): string[] | 'unmeasured' =>
+  (f === 'unmeasured' ? f : f.filter((n) => n.kind === kind).map((n) => n.name));
+
+export const FACTS_CASES: { name: string; run: (m: FactsModule) => void }[] = [
+  { name: 'fleetNamesOf: a named cell gives its owner and repository, the fleet box its host', run: (m) => {
+    const f = m.fleetNamesOf(FACT_SOURCES);
+    expect(fleetKinds(f, 'remote-owner')).toEqual(['acmecorp']);
+    expect(fleetKinds(f, 'remote-repository')).toEqual(['widgetry']);
+    expect(fleetKinds(f, 'host')).toEqual(['box-west', 'box-east']);
+  } },
+  { name: 'fleetNamesOf: an unmeasured cell, a listed project with no cell or no cells at all is unmeasured', run: (m) => {
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-a', { state: 'unmeasured' }]]) })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-z', { state: 'absent' }]]) })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, repos: () => null })).toBe('unmeasured');
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, listing: () => ({ sessions: [] }), repos: () => null })).toBe('unmeasured');
+    const absent = m.fleetNamesOf({ ...FACT_SOURCES, repos: () => new Map([['project-a', { state: 'absent' }]]) });
+    expect(fleetKinds(absent, 'remote-owner')).toEqual([]);
+  } },
+  { name: 'fleetNamesOf: the fleet box unmeasured is the whole list unmeasured; none adds nothing', run: (m) => {
+    expect(m.fleetNamesOf({ ...FACT_SOURCES, fleetBox: () => 'unmeasured' })).toBe('unmeasured');
+    expect(fleetKinds(m.fleetNamesOf({ ...FACT_SOURCES, fleetBox: () => 'none' }), 'host')).toEqual(['box-west']);
+  } },
+  { name: 'fleetBoxNamesOf: local is none; remote reads names, and anything else is unmeasured, never an empty list', run: (m) => {
+    expect(m.fleetBoxNamesOf('local', { boxNames: { kind: 'names', names: BOX } })).toBe('none');
+    expect(m.fleetBoxNamesOf('remote', { boxNames: { kind: 'names', names: BOX } })).toEqual(BOX);
+    for (const boxNames of [undefined, { kind: 'absent' }, { kind: 'malformed' }, { kind: 'unmeasured' }] as const) {
+      expect(m.fleetBoxNamesOf('remote', { boxNames }), String(boxNames?.kind)).toBe('unmeasured');
+    }
+  } },
+];
+
+/** The own facts over stub sources: the resolver answers from `names`, counting each ask. */
+export function ownRig(over: Partial<Parameters<OwnModule['researchOwnOf']>[0]> = {}, names: Record<string, readonly string[] | 'failed'> = {}) {
+  const asked: string[] = [];
+  const sources = {
+    server: () => ({ host: 'box-west', addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50)] }),
+    fleetBox: () => BOX as ReturnType<Parameters<OwnModule['researchOwnOf']>[0]['fleetBox']>,
+    console: () => ({ origin: 'https://console-a.example.net', rpId: 'example.net' }),
+    resolver: { lookup: async (host: string) => { asked.push(host); return names[host] ?? [ip(93, 184, 216, 60)]; } },
+    ...over,
+  };
+  return { sources, asked };
+}
+
+export const OWN_CASES: { name: string; run: (m: OwnModule) => Promise<void> }[] = [
+  { name: 'researchOwnOf: the server\'s, the fleet box\'s and the console\'s addresses, and their names', run: async (m) => {
+    const r = ownRig({}, { 'console-a.example.net': [ip(93, 184, 216, 61)], 'example.net': [ip(93, 184, 216, 62), OWN_V6] });
+    expect(await m.researchOwnOf(r.sources)).toEqual({
+      addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50), ip(93, 184, 216, 51), ip(93, 184, 216, 61), ip(93, 184, 216, 62), OWN_V6],
+      names: ['console-a.example.net', 'example.net', 'box-west', 'box-east'],
+    });
+    expect(r.asked).toEqual(['console-a.example.net', 'example.net']);
+  } },
+  { name: 'researchOwnOf: local mode adds nothing of a fleet box; a console never exposed asks no resolver', run: async (m) => {
+    const r = ownRig({ fleetBox: () => 'none', console: () => ({ origin: null, rpId: null }) });
+    expect(await m.researchOwnOf(r.sources)).toEqual({ addresses: [ip(127, 0, 0, 1), ip(93, 184, 216, 50)], names: ['box-west'] });
+    expect(r.asked).toEqual([]);
+  } },
+  { name: 'researchOwnOf: any source that fails is the whole answer unmeasured, never a partial list', run: async (m) => {
+    const failing: Partial<Parameters<OwnModule['researchOwnOf']>[0]>[] = [
+      { server: () => { throw new Error('no interface list'); } },
+      { fleetBox: () => 'unmeasured' },
+      { console: () => ({ origin: 'not a url', rpId: null }) },
+      { console: () => { throw new Error('config unreadable'); } },
+      { resolver: { lookup: () => Promise.reject(new Error('a resolver that breaks its contract')) } },
+    ];
+    for (const over of failing) expect(await m.researchOwnOf(ownRig(over).sources)).toBe('unmeasured');
+    for (const name of ['console-a.example.net', 'example.net']) {
+      expect(await m.researchOwnOf(ownRig({}, { [name]: 'failed' }).sources), name).toBe('unmeasured');
+    }
+  } },
+];
+
+const BOX_ADDR = ip(93, 184, 216, 51);
+export const BOX_NAMES_CASES: { name: string; run: (m: BoxNamesModule) => void }[] = [
+  { name: 'readReadyBoxNames: names read whole; absent, unmeasured and malformed kept apart', run: (m) => {
+    expect(m.readReadyBoxNames({ host: 'box-east', addresses: [BOX_ADDR, OWN_V6] })).toEqual({ kind: 'names', names: { host: 'box-east', addresses: [BOX_ADDR, OWN_V6] } });
+    expect(m.readReadyBoxNames({ host: 'box-east', addresses: [] })).toEqual({ kind: 'names', names: { host: 'box-east', addresses: [] } });
+    expect(m.readReadyBoxNames(undefined)).toEqual({ kind: 'absent' });
+    expect(m.readReadyBoxNames('unmeasured')).toEqual({ kind: 'unmeasured' });
+  } },
+  { name: 'readReadyBoxNames: anything off the grammar is malformed, never a partial list', run: (m) => {
+    for (const raw of [null, 'x', [], 3, { host: '', addresses: [] }, { host: ' ', addresses: [] }, { host: 'box-east' },
+      { host: 'box-east', addresses: 'x' }, { host: 'box-east', addresses: [BOX_ADDR, 'not an address'] }, { host: 'box-east', addresses: [BOX_ADDR, ''] },
+      { host: 'box-east', addresses: [7] }, { host: 'box-east', addresses: [], extra: 1 }, { host: 'h'.repeat(254), addresses: [] },
+      { host: 'box-east', addresses: ['1'.repeat(46)] }, { host: 'box-east', addresses: Array.from({ length: 257 }, () => BOX_ADDR) }]) {
+      expect(m.readReadyBoxNames(raw), JSON.stringify(raw)?.slice(0, 60)).toEqual({ kind: 'malformed' });
+    }
+    expect(m.readReadyBoxNames({ host: 'h'.repeat(253), addresses: Array.from({ length: 256 }, () => '1'.repeat(45)) }).kind).toBe('names');
   } },
 ];
 
