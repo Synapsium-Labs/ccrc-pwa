@@ -82,9 +82,59 @@ describe('_pn_fetch', () => {
     expect(leftovers(f.root)).toEqual([]);
   });
 
+  /** A pid that is certainly not alive: a child that has exited and been reaped. */
+  function deadPid(): number {
+    const c = spawnSync('true');
+    return c.pid;
+  }
+
+  // Item 10 (wave 6): two fetches of one Node at once. `curl` is slowed in each so their downloads overlap.
+  it('two fetches at once both succeed and leave one Node and no partial (the second never deletes the first\'s download)', () => {
+    const f = fixture();
+    const slow = 'curl() { sleep 1; command curl "$@"; }';
+    const r = run(
+      `${slow}; ( _pn_fetch "${f.pin}" "${f.root}" >"${f.root}.o1" 2>"${f.root}.e1"; echo $? >"${f.root}.r1" ) & ` +
+      `sleep 0.3; ( _pn_fetch "${f.pin}" "${f.root}" >"${f.root}.o2" 2>"${f.root}.e2"; echo $? >"${f.root}.r2" ) & wait`,
+      f.env,
+    );
+    expect(r.status).toBe(0);
+    for (const n of ['1', '2']) {
+      expect(readFileSync(`${f.root}.e${n}`, 'utf8'), `fetch ${n} stderr`).toBe('');
+      expect(readFileSync(`${f.root}.r${n}`, 'utf8').trim(), `fetch ${n} rc`).toBe('0');
+      expect(readFileSync(`${f.root}.o${n}`, 'utf8').trim()).toBe(VER);
+    }
+    expect(readdirSync(f.root)).toEqual([VER]);
+    expect(readdirSync(path.join(f.root, VER)).sort()).toEqual(['bin']);
+  });
+
+  it('leaves the partial of another LIVE pid alone, and still places the Node', () => {
+    const f = fixture();
+    const live = path.join(f.root, `${VER}.partial.${process.pid}`);
+    mkdirSync(live, { recursive: true });
+    writeFileSync(path.join(live, 'node.tar.gz'), 'in flight');
+    const r = run(`_pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(VER);
+    expect(readFileSync(path.join(live, 'node.tar.gz'), 'utf8')).toBe('in flight');
+    expect(existsSync(path.join(f.root, VER, 'bin', 'node'))).toBe(true);
+  });
+
+  it('when another fetch placed the Node first, removes its own partial, never moves INTO the placed directory, and succeeds', () => {
+    const f = fixture();
+    // The winner lands between this fetch's unpack and its placement: `tar` (the last step before it) places one.
+    const winner = `tar() { command tar "$@"; local rc=$?; mkdir -p "${f.root}/${VER}/bin"; printf '#!/bin/sh\\necho winner\\n' > "${f.root}/${VER}/bin/node"; chmod 755 "${f.root}/${VER}/bin/node"; return $rc; }`;
+    const r = run(`${winner}; _pn_fetch "${f.pin}" "${f.root}"`, f.env);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(VER);
+    expect(readdirSync(f.root)).toEqual([VER]);
+    expect(readdirSync(path.join(f.root, VER))).toEqual(['bin']);
+    expect(spawnSync(path.join(f.root, VER, 'bin', 'node'), [], { encoding: 'utf8' }).stdout.trim()).toBe('winner');
+  });
+
   it('replaces a stale partial left by a killed download', () => {
     const f = fixture();
-    const stale = path.join(f.root, `${VER}.partial.12345`);
+    const stale = path.join(f.root, `${VER}.partial.${deadPid()}`);
     mkdirSync(stale, { recursive: true });
     writeFileSync(path.join(stale, 'node.tar.gz'), 'garbage');
     const r = run(`_pn_fetch "${f.pin}" "${f.root}"`, f.env);
@@ -278,6 +328,33 @@ describe('_pn_resolve', () => {
     expect(run(show, { HOME: home(`${VER}\n`) }).stdout).toBe('node|');
     expect(run(show, { HOME: home('') }).stdout).toBe('node|');
     expect(run(show, { HOME: home('garbage\n', VER) }).stdout).toBe('node|');
+  });
+  // Item 9 (wave 6): a pane that exported a private Node's path before an update must not keep running it once the tree
+  // names another Node. A CCRC_NODE inside the store is kept only when it is the tree's Node now.
+  it('an inherited CCRC_NODE into the store is kept when the tree names that version and it is on disk', () => {
+    const h = home(`${VER}\n`, VER);
+    const bin = path.join(h, '.ccrc', 'node', VER, 'bin');
+    expect(run(show, { HOME: h, CCRC_NODE: `${bin}/node`, CCRC_NODE_PATH_PREFIX: `${bin}:` }).stdout).toBe(`${bin}/node|${bin}:`);
+  });
+  it('an inherited CCRC_NODE into the store for ANOTHER version than the tree names resolves afresh from the tree', () => {
+    const h = home(`${VER}\n`, VER);
+    const old = place(h, '22.1.0');
+    const bin = path.join(h, '.ccrc', 'node', VER, 'bin');
+    expect(run(show, { HOME: h, CCRC_NODE: old, CCRC_NODE_PATH_PREFIX: `${path.dirname(old)}:` }).stdout).toBe(`${bin}/node|${bin}:`);
+  });
+  it('an inherited CCRC_NODE into the store resolves afresh to plain node when the tree names no Node now', () => {
+    const h = home(undefined);
+    const old = place(h, '22.1.0');
+    expect(run(show, { HOME: h, CCRC_NODE: old, CCRC_NODE_PATH_PREFIX: `${path.dirname(old)}:` }).stdout).toBe('node|');
+  });
+  it('an inherited CCRC_NODE into the store for the tree\'s version, but no longer on disk, resolves afresh', () => {
+    const h = home(`${VER}\n`);
+    const gone = path.join(h, '.ccrc', 'node', VER, 'bin', 'node');
+    expect(run(show, { HOME: h, CCRC_NODE: gone, CCRC_NODE_PATH_PREFIX: `${path.dirname(gone)}:` }).stdout).toBe('node|');
+  });
+  it('an inherited CCRC_NODE outside the store is kept whatever the tree names', () => {
+    const h = home(`${VER}\n`, VER);
+    expect(run(show, { HOME: h, CCRC_NODE: '/opt/own/node', CCRC_NODE_PATH_PREFIX: '/opt/own:' }).stdout).toBe('/opt/own/node|/opt/own:');
   });
   it('exports both names', () => {
     const h = home(`${VER}\n`, VER);

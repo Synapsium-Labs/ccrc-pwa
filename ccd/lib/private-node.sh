@@ -116,10 +116,16 @@ _pn_fetch() {
     return 1
   fi
   mkdir -p "$root" || { echo "private node: refused: cannot make $root" >&2; return 1; }
+  # A partial is `<ver>.partial.<pid>.<n>`: one whose pid is alive belongs to a fetch in flight (a concurrent one), and is
+  # left alone; only a dead pid's is stale.
   for stale in "$root/$v".partial.*; do
-    [ -e "$stale" ] && rm -rf "$stale"
+    got=${stale#"$root/$v.partial."}
+    got=${got%%.*}
+    [ -e "$stale" ] || continue
+    case "$got" in '' | *[!0-9]*) ;; *) kill -0 "$got" 2>/dev/null && continue ;; esac
+    rm -rf "$stale"
   done
-  part="$root/$v.partial.$$"
+  part="$root/$v.partial.$$.$RANDOM"
   mkdir "$part" || { echo "private node: refused: cannot make $part" >&2; return 1; }
   url="${CCRC_NODE_DIST_URL:-https://nodejs.org/dist}/v$v/node-v$v-$nplat.tar.gz"
   if ! curl -fsSL "$url" -o "$part/node.tar.gz" 2>/dev/null; then
@@ -148,12 +154,22 @@ _pn_fetch() {
     echo "private node: refused: node-v$v-$nplat.tar.gz holds no bin/node; nothing was placed" >&2
     return 1
   fi
+  # Another fetch of the same Node may have placed it since the check above: then this one's work is redundant, and a
+  # rename would move the tree INTO theirs.
+  if [ -x "$root/$v/bin/node" ]; then rm -rf "$part"; printf '%s\n' "$v"; return 0; fi
   if ! mv "$part/node-v$v-$nplat" "$root/$v"; then
     rm -rf "$part"
     echo "private node: refused: cannot place $root/$v" >&2
     return 1
   fi
+  # The check and the rename are two steps: a winner landing between them makes the rename nest this tree inside theirs.
+  # Take the nested copy out again; the winner's Node is the one in place.
+  [ ! -d "$root/$v/node-v$v-$nplat" ] || rm -rf "$root/$v/node-v$v-$nplat"
   rm -rf "$part"
+  if [ ! -x "$root/$v/bin/node" ]; then
+    echo "private node: refused: $root/$v holds no runnable bin/node after placing it" >&2
+    return 1
+  fi
   printf '%s\n' "$v"
 }
 
@@ -181,15 +197,22 @@ _pn_use() {
   export CCRC_NODE CCRC_NODE_PATH_PREFIX
 }
 
-# _pn_resolve: set and export CCRC_NODE and CCRC_NODE_PATH_PREFIX. A non-empty CCRC_NODE in the environment is kept.
+# _pn_resolve: set and export CCRC_NODE and CCRC_NODE_PATH_PREFIX. A non-empty CCRC_NODE in the environment is kept,
+# unless it points into the store (`$HOME/.ccrc/node/<ver>/bin/node`) at a version other than the one `$HOME/ccrc/.node`
+# names now, or one not on disk: a pane that exported an older private Node must not keep running it after the tree
+# moved, so that value is dropped and the tree resolves afresh. A value outside the store is the operator's own choice.
 # Otherwise the tree's `$HOME/ccrc/.node` names a version, and when $HOME/.ccrc/node/<ver>/bin/node is executable that
 # is the node; any other state (no file, empty, malformed, a Node not on disk) is plain `node` and an empty prefix.
 _pn_resolve() {
-  local v=""
+  local v="" iv
   if [ -n "${CCRC_NODE:-}" ]; then
-    CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX:-}"
-    export CCRC_NODE CCRC_NODE_PATH_PREFIX
-    return 0
+    iv=${CCRC_NODE#"$HOME/.ccrc/node/"}
+    iv=${iv%/bin/node}
+    if [ "$iv" = "$CCRC_NODE" ] || [ "${iv#*/}" != "$iv" ] || { _pn_on_disk "$iv" && [ "$(_pn_tree_node "$HOME/ccrc" 2>/dev/null)" = "$iv" ]; }; then
+      CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX:-}"
+      export CCRC_NODE CCRC_NODE_PATH_PREFIX
+      return 0
+    fi
   fi
   v=$(_pn_tree_node "$HOME/ccrc") || v=""
   if _pn_on_disk "$v"; then
