@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import type { FleetStore } from '../src/stores/fleet';
 import { createFleetStore } from '../src/stores/fleet';
 import { readFirstRunWire, type FirstRunWire } from '../../shared/firstRun';
-import { api } from '../src/lib/api';
+import { ApiTimeout, READ_TIMEOUT_MS, api, createApi } from '../src/lib/api';
+import { SETUP_READ_MS } from '../src/lib/readLimit';
 import { FleetChromeProvider } from '../src/fleet/FleetChrome';
 import { FleetFlows } from '../src/fleet/FleetFlows';
 import { FirstRunPanel, SetupRoute, useFirstRun } from '../src/fleet/FirstRunPanel';
@@ -162,8 +163,25 @@ describe('useFirstRun keeps a drawn answer through a re-read that fails (fix rou
     vi.spyOn(api, 'setup').mockImplementation(setup as never);
     const store = makeStore();
     const wrapper = ({ children }: { children: React.ReactNode }) => <FleetChromeProvider store={store}>{children}</FleetChromeProvider>;
-    return renderHook(({ n }: { n: number }) => useFirstRun(n), { initialProps: { n: 0 }, wrapper });
+    return renderHook(({ n }: { n: number }) => useFirstRun(n > 0), { initialProps: { n: 0 }, wrapper });
   };
+  it('reads again only when the fleet goes from no session to some (and back), not on every count change (wave 6, m2)', async () => {
+    const { rerender } = hook(async () => wire());
+    await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(1));
+    rerender({ n: 1 });
+    await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(2));
+    rerender({ n: 2 });
+    rerender({ n: 7 });
+    await act(async () => { await Promise.resolve(); });
+    expect(api.setup).toHaveBeenCalledTimes(2);
+    rerender({ n: 0 });
+    await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(3));
+  });
+  it.each([['null', null], ['a number', 7], ['a string', 'ok'], ['true', true]])(
+    'a 200 whose body is %s is failed, never left on loading (wave 6, F1)', async (_n, body) => {
+      const { result } = hook(async () => body);
+      await waitFor(() => expect(result.current.kind).toBe('failed'));
+    });
   it('a rejected re-read keeps the ready answer, so the panel is not swapped for the plain block under a click', async () => {
     let next: () => Promise<unknown> = async () => wire();
     const { result, rerender } = hook(() => next());
@@ -171,7 +189,8 @@ describe('useFirstRun keeps a drawn answer through a re-read that fails (fix rou
     next = async () => { throw new Error('boom'); };
     rerender({ n: 1 });
     await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(2));
-    await act(async () => { await Promise.resolve(); });
+    // A macrotask, so every microtask of the re-read's settling has run, not one flush's worth (wave 6, m3).
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(result.current).toEqual({ kind: 'ready', wire: wire() });
   });
   it('a malformed re-read keeps it too', async () => {
@@ -181,7 +200,8 @@ describe('useFirstRun keeps a drawn answer through a re-read that fails (fix rou
     next = async () => ({});
     rerender({ n: 1 });
     await waitFor(() => expect(api.setup).toHaveBeenCalledTimes(2));
-    await act(async () => { await Promise.resolve(); });
+    // A macrotask, so every microtask of the re-read's settling has run, not one flush's worth (wave 6, m3).
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(result.current).toEqual({ kind: 'ready', wire: wire() });
   });
   it('a first answer that fails is failed, and one that is not the wire is failed too', async () => {
@@ -193,19 +213,50 @@ describe('useFirstRun keeps a drawn answer through a re-read that fails (fix rou
   });
 });
 
+describe('a hung first-run read has its own short limit (wave 6, F2)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const hungSetup = () => createApi((() => new Promise<Response>(() => {})) as unknown as typeof fetch).setup();
+  it('the read rejects ApiTimeout at SETUP_READ_MS, well under the 20 s every other GET gets', async () => {
+    vi.useFakeTimers();
+    expect(SETUP_READ_MS).toBeLessThan(READ_TIMEOUT_MS);
+    let out: unknown = 'pending';
+    hungSetup().then((v) => { out = v; }, (e: unknown) => { out = e; });
+    await vi.advanceTimersByTimeAsync(SETUP_READ_MS - 1);
+    expect(out).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(out).toBeInstanceOf(ApiTimeout);
+  });
+  it('the hook shows loading until then and failed after, so the plain block draws and its door is reachable', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'setup').mockImplementation(hungSetup);
+    const store = makeStore();
+    const wrapper = ({ children }: { children: React.ReactNode }) => <FleetChromeProvider store={store}>{children}</FleetChromeProvider>;
+    const { result } = renderHook(() => useFirstRun(false), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETUP_READ_MS - 1); });
+    expect(result.current.kind).toBe('loading');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.kind).toBe('failed');
+  });
+});
+
 describe('readFirstRunWire, the console\'s one reader of the answer (fix round 2)', () => {
   it('passes a whole wire, and one carrying a field a newer server added', () => {
     expect(readFirstRunWire(wire())).toEqual(wire());
     expect(readFirstRunWire({ ...wire(), later: 1 })).toEqual(wire());
+  });
+  it('reads a newer server\'s step word as unmeasured and its command as said (wave 6, m1)', () => {
+    expect(readFirstRunWire({ ...wire(), project: 'maybe', claudeCommand: 'overlord setup --later' }))
+      .toEqual(wire({ project: 'unmeasured', claudeCommand: 'overlord setup --later' }));
   });
   it.each([
     ['an empty object', {}],
     ['null', null],
     ['an array', [wire()]],
     ['everRan not a boolean', { ...wire(), everRan: 'no' }],
-    ['a step word outside the three', { ...wire(), project: 'maybe' }],
+    ['a step that is not a word', { ...wire(), project: 3 }],
     ['a step missing', { ...wire(), session: undefined }],
-    ['another command', { ...wire(), claudeCommand: 'something else' }],
+    ['an empty command', { ...wire(), claudeCommand: '' }],
+    ['a command that is not a string', { ...wire(), claudeCommand: 4 }],
     ['signInArmed missing', { ...wire(), signInArmed: undefined }],
   ])('refuses %s', (_name, body) => {
     expect(readFirstRunWire(body)).toBeNull();

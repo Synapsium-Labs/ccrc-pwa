@@ -138,7 +138,7 @@ const GH_STUB = [
   'printf \'%s\\n\' "$*" >> "$HOME/gh-calls"',
   'case "$1 $2" in',
   '  "auth status")',
-  '    if [ -f "$HOME/gh-logged-in" ]; then echo "github.com" >&2; echo "  - Logged in to github.com account octo-a (keyring)" >&2; exit 0; fi',
+  '    if [ -f "$HOME/gh-logged-in" ]; then echo "github.com" >&2; echo "  - Logged in to github.com account octo-a (keyring)" >&2; if [ -f "$HOME/gh-scopes" ]; then [ -s "$HOME/gh-scopes" ] && echo "  - Token scopes: $(cat "$HOME/gh-scopes")" >&2; else echo "  - Token scopes: \'gist\', \'read:org\', \'repo\'" >&2; fi; exit 0; fi',
   '    echo "You are not logged into any GitHub hosts." >&2; exit 1 ;;',
   '  "auth login")',
   // As the real one does with a prompt to answer, it needs a terminal on stdin; a pipe is drained so a leak is seen.
@@ -477,6 +477,29 @@ describeLinux('ccrc setup: GitHub', () => {
     expect(stateOf(home, 'github')).toBe('already');
     expect(lines(home, 'gh-calls')).toEqual(['auth status --hostname github.com']);
   }, scaled(90_000));
+
+  it('a token without the repo scope is reported already with a WARN naming the scope and the remedy, and setup goes on', async () => {
+    const home = box('ccrc-setup-gh-noscope-', { claude: 'in', gh: 'in' });
+    writeFileSync(join(home, 'gh-scopes'), "'gist', 'read:org'");
+    const r = await setupPty(home, [], EMPTY_PROJECT);
+    expect(r.unmatched, r.out).toEqual([]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("setup: github: WARN the token has no 'repo' scope");
+    expect(r.out).toContain('gh auth refresh --hostname github.com --scopes repo');
+    expect(stateOf(home, 'github')).toBe('already');
+    expect(lines(home, 'gh-calls')).toEqual(['auth status --hostname github.com']);
+  }, scaled(90_000));
+
+  it('a token with the repo scope, or one that lists no scopes, draws no scope WARN', async () => {
+    for (const scopes of [null, '']) {
+      const home = box('ccrc-setup-gh-scope-ok-', { claude: 'in', gh: 'in' });
+      if (scopes !== null) writeFileSync(join(home, 'gh-scopes'), scopes);
+      const r = await setupPty(home, [], EMPTY_PROJECT);
+      expect(r.unmatched, r.out).toEqual([]);
+      expect(r.out).toContain('setup: github: already');
+      expect(r.out).not.toContain('WARN the token has no');
+    }
+  }, scaled(180_000));
 
   it('Enter answers yes: `gh auth login --web …` then `gh auth setup-git`, recorded signed-in', async () => {
     const home = box('ccrc-setup-gh-yes-', { claude: 'in', gh: 'out' });

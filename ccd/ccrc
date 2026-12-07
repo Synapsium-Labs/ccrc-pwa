@@ -18189,7 +18189,7 @@ cmd_install() {
     local _bv; _bv="${BASH_VERSINFO[0]:-0}.${BASH_VERSINFO[1]:-0}"
     if [ "${BASH_VERSINFO[0]:-0}" -lt 5 ] \
        && { [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || [ "${BASH_VERSINFO[1]:-0}" -lt 4 ]; }; then
-      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Install a current bash and put it ahead of /bin on PATH: brew install bash. Nothing on this box was written or changed."
+      _ccrc_die "bash $_bv is too old for ccrc — ccd needs 4.4 or newer (associative arrays, \`[[ -v \]]\`, BASHPID — and empty-array expansions under set -u, fatal before 4.4) and macOS ships 3.2.57 as /bin/bash for licensing reasons. Install a current bash: brew install bash, then put Homebrew's bin directory (/opt/homebrew/bin on Apple silicon, /usr/local/bin on Intel) before /bin on PATH and run this again. Nothing on this box was written or changed."
     fi
     # tmux IS THE SUBSTRATE, not an optional nicety: every ccd session is a
     # tmux session, and a box without it installs cleanly and then cannot
@@ -18255,7 +18255,7 @@ cmd_install() {
   # the steps and nothing else — which is exactly why it is not the last line.
   # The spec's requirement is that `install` ENDS WITH `ccrc doctor`, and
   # doctor's exit code becomes this verb's: a box whose doctor fails is not a
-  # finished install, and reporting exit 0 beside `FAIL linger` would be this
+  # finished install, and reporting exit 0 beside a doctor FAIL would be this
   # file's own "asserting a state that was never measured" defect with the
   # measurement printed directly above it. The house table needs no translation
   # — doctor's 1 already means "the tool ran and the answer was bad" — and the
@@ -21801,8 +21801,8 @@ _inst_codex_tiers() {
 # before it converged, over a thing one `sudo` command fixes and which nothing
 # else in this run depends on. So it prints the exact command and returns 0 —
 # the shape `cmd_install`'s own header reserved for it before it existed — and
-# doctor, four steps later, reports `FAIL linger` with the same remedy and
-# carries it into the exit code. The operator is told twice and stopped never.
+# doctor, four steps later, reports `WARN linger` (linger off is a WARN since
+# wave 10) with the same remedy. The operator is told twice and stopped never.
 #
 # loginctl's own stderr is NOT redirected: "Interactive authentication
 # required" and "Failed to enable linger: Access denied" send an operator to two

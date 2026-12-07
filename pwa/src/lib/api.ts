@@ -32,7 +32,7 @@ import type { WitnessTuple } from '../../../shared/authorityWitness';
 import { raiseAuthLostFrom } from './auth';
 import { ApiError } from './apiError';
 import type { Character as CharacterName, FaceNames } from '../../../shared/face';
-import { LONG_READ_MS, READ_TIMEOUT_MS, limitedFetch, type ReadOpts } from './readLimit';
+import { LONG_READ_MS, READ_TIMEOUT_MS, SETUP_READ_MS, limitedFetch, type ReadOpts } from './readLimit';
 import type { PageMemoryBatch } from '../../../shared/pageMemory';
 import type { PageMemoryTarget } from '../docs/mockup/memoryWire';
 import { questionAnswerRequest } from '../session/answerLifecycle';
@@ -70,7 +70,6 @@ import type { DesignateBody, DesignationView, OverlordModelClass, RebindSaw } fr
 import type { ConsentAnswer, ConsentDoorBody, StartNowConsent } from '../../../shared/overlord-consent';
 import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
-import type { FirstRunWire } from '../../../shared/firstRun';
 import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
 import type { ReadinessWire } from '../../../shared/overlord-readiness';
 import type { ActHeadReadWire } from '../../../shared/actJournalHead';
@@ -412,7 +411,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     fleetHealth: () => getJson<FleetHealth>('/api/fleet/health'),
     /** The first-run steps (effortless install wave 10, spec §2.7), read by the first-run panel alone; `absent` (404) is an older
      *  server, which has no such read, or a current server in remote fleet mode, which registers none. */
-    setup: (opts?: ReadOpts) => getJsonOrAbsent<FirstRunWire>('/api/setup', opts),
+    setup: (opts?: ReadOpts) => getJsonOrAbsent<unknown>('/api/setup', { timeoutMs: SETUP_READ_MS, ...opts }),
     /** The Overlord's reads (Overlord W1 home, Task 2), each read only by `stores/overlord.ts`: the designation row, the ladder,
      *  and `GET /health`'s capability words (an older server's body has no `caps`). */
     /** `consent` (auto-start PR 4, D-9424) is additive: an older server sends none, and the store reads that as "not served". */
