@@ -246,16 +246,59 @@ const modeOf = (page: Page): Promise<Mode> => page.evaluate(() => ({
   guards: document.querySelectorAll('.docs-reading-guard').length,
 }));
 
+/** The page's own trail of what an entry turns on: full-screen changes and refusals, history landings and clicks, each with the
+ *  full-screen element, reader mode's attribute and the history entry at that moment. Installed once per page, before its first
+ *  entry, with no user gesture (`quietEval`), so it gives the page no activation of its own; it keeps the last 60 notes. The
+ *  own-tab row's second entry ran out of time once in a merge-queue run (2026-12-06) and could not be made to again locally
+ *  (Chrome 153 and 158, the box loaded, the page's CPU throttled up to 20 times, an entry made at the exit's very landing), so a
+ *  wait that runs out now says what the page saw. */
+const READER_TRAIL = `(() => {
+  if (window.__readerTrail !== undefined) return;
+  const trail = window.__readerTrail = [];
+  const note = (what) => {
+    trail.push(Math.round(performance.now()) + 'ms ' + what + ' full=' + (document.fullscreenElement?.className || 'none')
+      + ' mode=' + (document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? 'off')
+      + ' entry=' + navigation.currentEntry?.index);
+    if (trail.length > 60) trail.shift();
+  };
+  document.addEventListener('fullscreenchange', () => note('fullscreenchange'), true);
+  document.addEventListener('fullscreenerror', () => note('fullscreenerror'), true);
+  window.addEventListener('popstate', () => note('popstate'), true);
+  window.addEventListener('click', (e) => note('click ' + (e.target?.getAttribute?.('aria-label') ?? e.target?.className ?? '')), true);
+})()`;
+/** The pages whose trail is installed: one install a page, so no later entry waits on an extra round trip before its tap. */
+const trailed = new WeakSet<Page>();
+
+/** Waits for `wait`, and when it runs out throws what the page shows then and its trail (`READER_TRAIL`), with the timeout as
+ *  the cause: reader mode's attribute tells a tap that entered nothing (`null`) from full screen never granted (`fill`). */
+async function waitOrSay(page: Page, what: string, wait: () => Promise<unknown>): Promise<void> {
+  try {
+    await wait();
+  } catch (e) {
+    const seen = await quietEval<unknown>(page, `({ mode: document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') ?? null,
+      full: document.fullscreenElement?.className ?? null, active: navigator.userActivation?.isActive ?? null,
+      entry: navigation.currentEntry?.index ?? null, length: history.length, trail: window.__readerTrail ?? [] })`).catch((r: unknown) => String(r));
+    throw new Error(`${what}: not so within the wait; the page then: ${JSON.stringify(seen)}`, { cause: e });
+  }
+}
+
 /** Taps the head's Reader mode, and waits for reader mode: full screen granted, or the fill alone when `how` says. */
 async function enter(page: Page, how: 'full-screen' | 'fill' = 'full-screen'): Promise<void> {
+  if (!trailed.has(page)) {
+    await quietEval(page, READER_TRAIL);
+    trailed.add(page);
+  }
   await page.getByRole('button', { name: READER_MODE_TEXT.enter, exact: true }).first().click();
-  await page.waitForFunction((h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 });
+  await waitOrSay(page, `reader mode is ${how}`, () => page.waitForFunction(
+    (h) => document.querySelector('.docs-reading')?.getAttribute('data-reader-mode') === h, how, { timeout: 15_000 }));
   if (how === 'full-screen') {
-    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 });
+    await waitOrSay(page, 'the reader container holds full screen', () => page.waitForFunction(
+      () => document.fullscreenElement?.classList.contains('docs-reading') === true, undefined, { timeout: 15_000 }));
   }
   const frame = await frameOf(page);
   // The reading is in force in the frame once the library has applied the turn.
-  await frame.waitForFunction(() => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 });
+  await waitOrSay(page, 'the frame reads', () => frame.waitForFunction(
+    () => document.querySelector('[data-docreader-root]')?.hasAttribute('data-reading') === true, undefined, { timeout: 15_000 }));
 }
 
 /** The viewport's width and height as the page sees them. */
