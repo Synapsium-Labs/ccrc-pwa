@@ -209,9 +209,10 @@ different files.
   operator's hand-over moves a binding. Wave 16 opens, and run 4888 closes, once kit is handed to this session's
   current conversation. Dispatch also waits on items 958 and 959 (the Kit launch incident: a live kit names packages
   the fleet box does not hold, so launches are refused `package-absent`).
-- 2026-12-07, the Kit launch incident's cause and wave 24. Every Kit row was set back to Shadow at 05:14Z (items 958
-  and 959), and fresh launches start again: eight review runs across three programmes were measured running under fresh
-  child names. A name that was refused before the switch stays refused, because its pin records the refusal. The cause
+- 2026-12-07, the Kit launch incident's cause and wave 24. The rows for plain sessions and for reviewers were set back to
+  Shadow at 05:14Z (items 958 and 959), and fresh reviewer launches start again: eight review runs across three
+  programmes were measured running under fresh child names. The row for workers was not covered and still read Live: a
+  worker dispatched at 05:27Z under a fresh name (work run 5252) was refused `package-absent` on the live path. A name that was refused before the switch stays refused, because its pin records the refusal. The cause
   is a gap in Kit itself: ccd's live compose reads every non-ccrc package from the package store under the ccrc home,
   and nothing on main creates or fills that store. Install stages only the ccrc package. The seed also recorded five
   packages into the reviewer layer from the lanes' installed plugins, one of them at version `unknown`, which no store
@@ -219,7 +220,7 @@ different files.
   measured the store absent on the fleet box. Wave 24 makes install or update create the store and stage each package a
   live layer names. A layer naming a package the store cannot hold is refused at the seed or at arming, never at every
   spawn. The operator's ruling, relayed with the report (2026-12-07): every setting ccrc reads is created by install
-  with defaults; nothing depends on a hand-made file. Until wave 24 lands, no Kit launch row goes Live, and item 842
+  with defaults; nothing depends on a hand-made file. Until wave 24 lands, every Kit launch row stays at Shadow, the workers' row included, and item 842
   (switch reviewers to their composed kit) waits on it. That switch is now in Settings › Debug › Shadow lanes, Kit for
   reviewers.
 
