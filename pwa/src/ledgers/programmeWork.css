@@ -193,4 +193,22 @@
 .pw-map .pw-docs-link { width: auto; min-width: 0; min-height: var(--tap-min); justify-content: flex-start; padding-inline: var(--sp-2);
   text-align: start; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .pw-map .pw-docs-all { justify-self: start; font-size: var(--fs-meta); }
+
+/* Programme limits (spec 2026-12-07 §2.1, `ProgrammeLimitsPanel.tsx`): a fold beside the key documents, in the same look. The
+   numbers sit as label and value rows that wrap; the tag, notes and counts wear the tree's secondary ink. Its edit sheet
+   is portalled outside the map, so the form's rules stand on their own. A follow-up's "from run #n" is a ticket's meta. */
+.pw-map .pw-limits { display: grid; gap: var(--sp-1); min-width: 0; }
+.pw-map .pw-limits-body { display: grid; gap: var(--sp-2); min-width: 0; padding-inline-start: var(--sp-5); }
+.pw-map .pw-limits-list { display: grid; gap: 0; min-width: 0; margin: 0; }
+.pw-map .pw-limits-row { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.pw-map .pw-limits-row dt { color: var(--ink-secondary); }
+.pw-map .pw-limits-row dd { margin: 0; font-family: var(--family-mono); }
+.pw-map .pw-limits-head { margin: 0; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--ink-secondary); }
+.pw-map .pw-limits-note,
+.pw-map .pw-limits-would { margin: 0; font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-map .pw-limits-would { padding-inline-start: var(--sp-4); }
+.pw-map .pw-limits-tag { font-family: var(--family-mono); }
+.pw-limits-form { display: grid; gap: var(--sp-2); min-width: 0; }
+.pw-limits-error { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pw-map .pw-from-run { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .pw-map .pw-docs-note { margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }

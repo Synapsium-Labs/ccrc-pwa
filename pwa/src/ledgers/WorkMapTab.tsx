@@ -140,6 +140,7 @@ function TicketRow({ t, ctx }: { t: TreeTicket; ctx: Ctx }): ReactNode {
           ? <TextLink href={t.ticket.url} className="pw-identifier-link">{t.ticket.identifier}</TextLink>
           : <span className="pw-identifier">{t.ticket.identifier}</span>)}
         {sync !== null && <span className="pw-sync">{sync}</span>}
+        {t.ticket?.fromRun != null && <span className="pw-from-run">{`from run #${t.ticket.fromRun}`}</span>}
       </span>
       <TicketFacts t={t} ctx={ctx} />
       {t.pills.length > 0 && (

@@ -783,6 +783,15 @@ describe('with the plan part joined (spec 2026-12-03 §3.2)', () => {
     expect(container.querySelector('[data-phase="p1"] [data-checkpoint="c-2"]')).not.toBeNull();
   });
 
+  it('a follow-up names the run its review found it in (programme limits, spec 2026-12-07 §2.3)', () => {
+    const p = joinedPlan();
+    p.epics[0]!.tickets[0] = ticket('t-1', { checkpoint: 'c-1', kind: 'follow-up', fromRun: 412 });
+    const { container } = draw(phased(), NOW - MIN, false, p);
+    openAll(container);
+    expect(container.querySelector('[data-ticket="t-1"] .pw-from-run')?.textContent).toBe('from run #412');
+    expect(container.querySelector('[data-ticket="t-2"] .pw-from-run')).toBeNull();
+  });
+
   it('an epic row reads its state, its project and its waves', () => {
     const { container } = draw(phased(), NOW - MIN, false, joined());
     const a = container.querySelector('[data-phase="p2"] [data-epic="epic-a"]') as HTMLElement;

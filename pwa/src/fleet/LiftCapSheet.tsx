@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import type { ReviewCapView, RunSummary } from '../../../shared/api';
 import { Button, QC_ACTIONS, QC_CONSEQUENCE, Sheet } from '@overlord/ui';
 import { REVIEW_CAP_REFUSAL_TEXT, api, apiErrorText, refusalText } from '../lib/api';
-import { findingsWords, reviewCapOf } from './reviewCapWords';
+import { capHardOf, findingsWords, reviewCapOf } from './reviewCapWords';
 import './fleet.css';
 
 /** A failed call, in words: the review cap's own refusals first, then the api funnel's general sentence. No status or
@@ -83,6 +83,8 @@ export function LiftCapSheet({
   };
 
   const row = reviewCapOf(run);
+  // Programme limits (spec 2026-12-07 §2.2): a run held to its hard limit has no operator lift; the sheet says so and offers none.
+  const held = row !== null && row !== 'unmeasured' && capHardOf(row) !== null;
   const counts = ask.kind === 'read' ? ask.view.ask : row !== null && row !== 'unmeasured' ? row : null;
   const where = `Run ${run.id} · ${run.programTitle} wave ${run.wave}`;
 
@@ -93,9 +95,11 @@ export function LiftCapSheet({
       title="Lift the review cap?"
       footer={
         <div className={QC_ACTIONS}>
-          <Button variant="primary" disabled={busy} onClick={confirm}>
-            {busy ? 'Lifting…' : 'Lift cap'}
-          </Button>
+          {!held && (
+            <Button variant="primary" disabled={busy} onClick={confirm}>
+              {busy ? 'Lifting…' : 'Lift cap'}
+            </Button>
+          )}
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
@@ -107,7 +111,9 @@ export function LiftCapSheet({
           {counts === null
             ? `${where} reached its review cap, so a further review was refused.`
             : `${where} has had ${counts.rounds} of ${counts.cap} review rounds, so a further review was refused.`}
-          {' '}Lifting the cap lets this run open more review rounds.
+          {' '}{held
+            ? 'This run is held to its programme\'s review limits: its coordinator extends it, and nothing lifts the most rounds allowed.'
+            : 'Lifting the cap lets this run open more review rounds.'}
         </p>
         {ask.kind === 'loading' && <p className="lift-cap-note">Reading the ask…</p>}
         {ask.kind === 'failed' && (

@@ -4,7 +4,7 @@
 import type { CallView, ReviewCapStatus, RunHit, RunSignals, RunSummary } from '../../../shared/api';
 import type { CoordinatorPresence } from './presence';
 import { closedLine } from './closeWords';
-import { coordLiftLine, coordLiftOf, reviewCapOf } from './reviewCapWords';
+import { coordLiftLine, coordLiftOf, reviewCapOf, capRoundsWords } from './reviewCapWords';
 import { waveLabel } from './runWords';
 
 export const RUN_PAGE_WORDS = {
@@ -91,7 +91,7 @@ function suiteAndChecks(s: RunSignals['signals']): string | null {
 /** The Review cap fact (D-8125): "3 of 6 rounds", then who lifted it. The operator's lift wins over a coordinator's, as
  *  it removes the cap; a coordinator lift says its reason and, past the first, how many times. */
 function reviewCapParts(cap: ReviewCapStatus): readonly FactPart[] {
-  const rounds = `${cap.rounds} of ${cap.cap} rounds`;
+  const rounds = capRoundsWords(cap);
   const lift = coordLiftOf(cap);
   if (cap.liftedAt !== null) return txt(`${rounds} · Lifted by the operator`);
   if (lift === null) return txt(rounds);

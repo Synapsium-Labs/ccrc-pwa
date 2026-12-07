@@ -18,6 +18,16 @@ const handledAtOf = (cap: ReviewCapStatus): number | null => (cap as Partial<Rev
 /** The run's last coordinator lift, or null (none, or an older server that sends no `coordLift`). */
 export const coordLiftOf = (cap: ReviewCapStatus): CoordLiftRecord | null => (cap as Partial<ReviewCapStatus>).coordLift ?? null;
 
+/** Programme limits (spec 2026-12-07 §2.2): the hard limit a run is held to, present only while the limits read `on`. Read
+ *  through a partial view: an older server, and a server in shadow, send none. */
+export const capHardOf = (cap: ReviewCapStatus): number | null => (cap as Partial<ReviewCapStatus>).hard ?? null;
+
+/** The rounds in words: "round 4 of 5" against the hard limit while it holds, else "3 of 6 rounds" against the cap. */
+export function capRoundsWords(cap: ReviewCapStatus): string {
+  const hard = capHardOf(cap);
+  return hard === null ? `${cap.rounds} of ${cap.cap} rounds` : `round ${cap.rounds} of ${hard}`;
+}
+
 /** Whether this run waits on the operator for its review cap. `waiting` is a raised ask that nobody has lifted or
  *  handled, `lifted` a raised ask the operator lifted, `coordinator` a cap its coordinator extended (D-8125) whose ask
  *  is closed or was never raised. A closed run is never waiting, and an unmeasured cap says nothing. An older server's
@@ -26,6 +36,8 @@ export function capWaiting(run: RunSummary): 'waiting' | 'lifted' | 'coordinator
   if (isRunClosed(run)) return null;
   const cap = reviewCapOf(run);
   if (cap === null || cap === 'unmeasured') return null;
+  // While the hard limit holds the operator's lift is retired (`review-lift-retired`): nothing waits on the operator.
+  if (capHardOf(cap) !== null) return coordLiftOf(cap) === null ? null : 'coordinator';
   if (cap.askedAt !== null) {
     if (cap.liftedAt !== null) return 'lifted';
     if (handledAtOf(cap) === null) return 'waiting';

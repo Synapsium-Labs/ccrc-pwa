@@ -167,6 +167,8 @@ export interface TicketView {
   key: string; kind: TicketKind; title: string; project: string; checkpoint: string | null; source: TicketSource;
   state: TicketState; runId: number | null; identifier: string | null; url: string | null; sync: SyncWord;
   syncWord: string | null;
+  /** Programme limits (spec 2026-12-07 §2.3): on a follow-up, the work run whose review found it; absent on any other. */
+  fromRun?: number;
 }
 export interface EpicView {
   key: string; title: string; summary: string; project: string; waves: number[]; state: EpicState; url: string | null;

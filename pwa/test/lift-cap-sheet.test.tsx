@@ -143,3 +143,14 @@ describe('LiftCapSheet', () => {
     expect(loadAsk).not.toHaveBeenCalled();
   });
 });
+
+describe('LiftCapSheet under the programme limits (2026-12-07 spec §2.2)', () => {
+  it('offers no Lift when the run is held to the hard limit, and says why', async () => {
+    const held = run(12, 'coord', 'w-12', { programTitle: 'Port the API', wave: 2,
+      reviewCap: { rounds: 3, cap: 3, askedAt: 1_000, liftedAt: null, granted: 0, askHandledAt: null, coordLift: null, hard: 5, extensions: 0 } });
+    const lift = vi.fn();
+    render(<LiftCapSheet run={held} onClose={() => {}} loadAsk={vi.fn().mockResolvedValue(view())} lift={lift} />);
+    expect(await screen.findByText(/held to its programme's review limits/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^lift cap$/i })).toBeNull();
+  });
+});

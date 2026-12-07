@@ -63,6 +63,7 @@ import { EMPTY_WORD, NO_FRAME_WORD, ageWords, itemPath, openRunsOf, programmeWai
 import { STORED_TEXT, StoredSecretRemove, removeStoredSecret, type RemoveSecret } from './ItemView';
 import { needsYou, needsYouCount } from './needsYou';
 import { ProgrammeDocsPanel, useProgrammeKeyDocs, type KeyDocsReader } from './ProgrammeDocsPanel';
+import { ProgrammeLimitsPanel } from './ProgrammeLimitsPanel';
 import { keyDocsCoordinator, keyDocsProject } from './programmeDocsWords';
 import { ProgrammeGoals, useGoalsRead } from './ProgrammeGoals';
 import { ProgrammeHeader, type ProgrammeStateCall } from './ProgrammeHeader';
@@ -256,7 +257,7 @@ function Tabs({ tab, onTab, counts, ids }: {
 /** `/programmes/<slug>`. Keyed by the slug where it is mounted, so one programme's Goals never show under another's name.
  *  `secrets` replaces the stored-secrets read, the Remove call and the step-up's injectables (a test's); `caps` the cap read;
  *  `state` the lifecycle door's call; `keyDocs` the key documents panel's read. */
-export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, tabReaders, caps, state, keyDocs }: {
+export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, tabReaders, caps, state, keyDocs, limits }: {
   slug: string; store?: FleetStore;
   /** The Runs section's two reads (`GET /api/programmes` and `GET /api/runs/find`), a test's. */
   readers?: ProgrammeRunsReaders;
@@ -267,6 +268,8 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   state?: ProgrammeStateCall;
   /** The Docs reader's programme read for the key documents panel, a test's. */
   keyDocs?: KeyDocsReader;
+  /** The Limits panel's read and write (programme limits, spec 2026-12-07 §2.1), a test's. */
+  limits?: Pick<Parameters<typeof ProgrammeLimitsPanel>[0], 'read' | 'write'>;
 }): ReactNode {
   const view = store((s) => s.waiting);
   const { sessions, runs } = useHeard(store);
@@ -353,7 +356,7 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
           {tab === 'work' && (
             <WorkMapTab slug={slug} read={work} runs={runFacts} runHref={(id) => runPath(id)} itemHref={itemHref}
               epicHref={(key) => epicPath(slug, key)}
-              documents={<ProgrammeDocsPanel slug={slug} read={keyDocsRead} />}
+              documents={<><ProgrammeDocsPanel slug={slug} read={keyDocsRead} /><ProgrammeLimitsPanel slug={slug} {...limits} /></>}
               goals={(figures, source) => (
                 <ProgrammeGoals slug={slug} title={title} read={read} held={held} reread={reread} homeProject={home}
                   stateWord={lifecycle === null ? null : lifecycleWord(lifecycle)} itemHref={itemHref} figures={figures} doneWhenSource={source} />

@@ -50,6 +50,8 @@ export interface TicketRow {
   id: number; program: string | null; project: string; epicId: number; checkpointId: number | null; key: string;
   kind: TicketKind; title: string; body: string; source: TicketSource; state: TicketState; runId: number | null;
   droppedWhy: string | null; putBackAt: number | null;
+  /** Programme limits (spec 2026-12-07 §2.3): a follow-up's work run, else null (optional: built rows in tests leave it out). */
+  fromRun?: number | null;
 }
 export interface BindingRow {
   id: number; localKind: BindingKind; localId: number; workspaceId: string; teamKey: string | null;

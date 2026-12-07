@@ -21,6 +21,8 @@ import { WayStrip } from './RunDetailScreen';
 import { COULD_NOT_LOAD, RunPane } from './RunsScreen';
 import { ResultRow } from './RunFind';
 import { RunCloseSection } from './RunCloseSection';
+import { ProgrammeLimitsModeSection } from './ProgrammeLimitsModeSection';
+import type { LimitsMode } from '../../../shared/programme-limits';
 import { useColumnName } from './runColumn';
 import { readFind, useRunList, type FindReader } from './useRunList';
 import './run-detail.css';
@@ -68,13 +70,16 @@ function withOpen(base: string, id: number): string {
 }
 
 export function RunsAdvancedScreen({
-  store = useFleetStore, read = readFind, loadCaps = loadCapsDefault, readRunClose, writeRunClose,
+  store = useFleetStore, read = readFind, loadCaps = loadCapsDefault, readRunClose, writeRunClose, readLimitsMode, writeLimitsMode,
 }: {
   store?: FleetStore;
   read?: FindReader;
   /** The lane rows' own read and write, injected so a test can hold them; absent, the section's `api` defaults. */
   readRunClose?: () => Promise<unknown>;
   writeRunClose?: (body: RunCloseRequest) => Promise<unknown>;
+  /** The programme limits mode row's read and write (spec 2026-12-07 §2.6), injected so a test can hold them. */
+  readLimitsMode?: () => Promise<unknown>;
+  writeLimitsMode?: (choice: LimitsMode) => Promise<unknown>;
   /** The caps dial's own read, injected so a test can hold it. */
   loadCaps?: () => Promise<CoordCapsView>;
 }): ReactNode {
@@ -149,7 +154,8 @@ export function RunsAdvancedScreen({
   );
 
   // What ccrc closes on its own (§8.6 item 2, Task 26): one row per lane group, between the switches and All runs.
-  const closes = <RunCloseSection read={readRunClose} write={writeRunClose} />;
+  // Beside it, the programme limits' one switch (spec 2026-12-07 §2.6); the idle runs are a run-close group above.
+  const closes = <><RunCloseSection read={readRunClose} write={writeRunClose} /><ProgrammeLimitsModeSection read={readLimitsMode} write={writeLimitsMode} /></>;
 
   const allRuns = (
     <section className="ra-section" aria-label={ADVANCED_WORDS.allRuns}>

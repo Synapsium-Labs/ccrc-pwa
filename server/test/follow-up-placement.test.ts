@@ -75,6 +75,14 @@ describe('mode on', () => {
     expect(coord.db.prepare('SELECT fromRun FROM plan_tickets WHERE key = ?').get('f1')).toEqual({ fromRun: w });
   });
 
+  it('the plan view names a follow-up\'s fromRun, and a ticket with none carries no fromRun', async () => {
+    const w = workRun(1);
+    expect((await add({ kind: 'follow-up', fromRun: w, key: 'f1', title: 'Leftover' })).statusCode).toBe(200);
+    const res = await add({ kind: 'work', epic: 'e1', key: 't1', title: 'Do it' });
+    expect(ticketIn(res, 'f1')).toMatchObject({ fromRun: w });
+    expect(ticketIn(res, 't1')).not.toHaveProperty('fromRun');
+  });
+
   it('naming another epic of the programme lands it there', async () => {
     const w = workRun(1);
     const res = await add({ kind: 'follow-up', fromRun: w, epic: 'e2', key: 'f1', title: 'Leftover' });

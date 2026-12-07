@@ -168,6 +168,8 @@ export function planViewOf(
       key: t.key, kind: t.kind, title: t.title, project: t.project,
       checkpoint: e.checkpoints.find((c) => c.id === t.checkpointId)?.key ?? null, source: t.source, state: t.state,
       runId: t.runId, identifier: by.get(`ticket:${t.id}`)?.[0]?.identifier ?? null, url: null, ...syncFor(t.project, by.get(`ticket:${t.id}`)),
+      // Sent only when there is one, so a view of a plan with no follow-ups reads as it did before programme limits.
+      ...(t.fromRun != null ? { fromRun: t.fromRun } : {}),
     }));
     return {
       key: e.key, title: e.title, summary: e.summary, project: e.project, waves: e.waves, state: e.state, url: null,

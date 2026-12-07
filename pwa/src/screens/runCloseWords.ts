@@ -35,7 +35,7 @@ export const RUN_CLOSE_GROUP_TITLE: Readonly<Record<RunCloseGroup, string>> = {
   'never-started': 'Planned waves that never started',
   'claimant-crashed': 'Runs of a coordinator that crashed',
   'claimant-gone': 'Runs of a coordinator that was removed or stopped',
-  idle: 'Runs nobody has moved for days',
+  idle: 'Idle runs',
 };
 
 /** The state word a row shows. */
