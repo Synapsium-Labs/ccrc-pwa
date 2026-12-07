@@ -312,7 +312,7 @@ const GOAL_COORD = 'lane-a-project-a';
 const GOAL_RUNS = [run(7, GOAL_COORD, ID, { program: 'prog-a', programTitle: 'Programme A', project: 'project-a', homeProject: 'project-a' })];
 const GOAL_WAITING = waitingView({ goals: [{ program: 'prog-a', specPath: `docs/superpowers/specs/${GOAL_DOC}`,
   inShort: null, inShortAt: null, modifications: [] }] });
-const GOAL_FIXTURE: AppFixture = {
+const GOAL_FIXTURE = {
   ...FIXTURE,
   api: {
     ...FIXTURE.api,
@@ -326,7 +326,7 @@ const GOAL_FIXTURE: AppFixture = {
       home: 'lane-a', project: 'project-a', name: 'the coordinator', role: 'coordinator' })], GOAL_RUNS) },
     { type: 'runs', runs: GOAL_RUNS }, { type: 'waiting', waiting: GOAL_WAITING },
   ],
-};
+} satisfies AppFixture;
 
 const GOAL_SECTION = '.overview [data-section="programme"]';
 async function openProgrammeCard(page: Page, width: number): Promise<void> {
@@ -428,7 +428,7 @@ it('Programme goals without a pinned spec do not highlight on hover', async () =
   const fixture = {
     ...GOAL_FIXTURE,
     api: { ...GOAL_FIXTURE.api, '/api/waiting': { ok: true, waiting } },
-    fleetFrames: [...(GOAL_FIXTURE.fleetFrames ?? []).filter((frame) => frame.type !== 'waiting'), { type: 'waiting', waiting }],
+    fleetFrames: [...GOAL_FIXTURE.fleetFrames.filter((frame) => frame.type !== 'waiting'), { type: 'waiting', waiting }],
   } satisfies AppFixture;
   const { ctx, page, errors } = await openSession({ skin: REFINED, theme: 'light', width: 1280 }, ID, fixture);
   try {
