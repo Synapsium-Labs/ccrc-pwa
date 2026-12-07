@@ -12,7 +12,7 @@
 //   - the first `load` is the page; any later one means the document navigated, and `onNavigated` runs once. The
 //     caller then unmounts the frame and never remounts it by itself.
 //   - an optional `memory` opening (interactive pages M2a.3) opens the page's one port, once, when the element is mounted, and
-//     closes it on unmount; nothing else here changes with it.
+//     closes it on unmount; nothing else here changes with it. A frame that is not scripted opens none, whatever it is given.
 // There is no `postMessage`, no `MessageChannel` and no message listener in this file. The one port of a scripted opening is
 // opened by `mockup/memoryPort.ts` and held by `mockup/memoryPortWorker.ts` (D-9367, D-9369), and there is still no window
 // message listener anywhere in `pwa/src`.
@@ -65,7 +65,8 @@ export function MockupFrame(p: MockupFrameProps): ReactNode {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: the opening and the element are fixed for the frame's life
   useLayoutEffect(() => {
     const frame = frameRef.current;
-    if (frame === null || p.memory === undefined) return undefined;
+    // No port without scripts (design §7.1): a static frame has no script to ask one for anything, so `memory` alone opens nothing.
+    if (frame === null || !p.scripted || p.memory === undefined) return undefined;
     const port = openMemoryPort(frame, p.memory, memoryPortDeps());
     return () => port.close();
   }, []);

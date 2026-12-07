@@ -134,4 +134,17 @@ describe('the memory prop opens the page\'s one port (M2a.3)', () => {
     unmount();
     expect(port.close).not.toHaveBeenCalled();
   });
+
+  // Design §7.1 (brief point 6 of wave M2b): the port is a scripted page's. A static frame has no script to ask a port for
+  // anything, so the frame opens none whatever `memory` says; the view never passes it so, and this is the wall behind that.
+  it('with the prop but without scripts nothing is opened; the same frame with scripts opens one', () => {
+    const off = render(<MockupFrame {...mockupFrameProps(page, false, 'Mockup: m.html', () => {})} memory={OPENING} />);
+    expect(port.open).not.toHaveBeenCalled();
+    expect(off.container.querySelector('iframe')!.getAttribute('sandbox')).toBe('');
+    off.unmount();
+    expect(port.close).not.toHaveBeenCalled();
+    const on = render(<MockupFrame {...mockupFrameProps(page, true, 'Mockup: m.html', () => {})} memory={OPENING} />);
+    expect(port.open).toHaveBeenCalledTimes(1);
+    expect(on.container.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
+  });
 });
