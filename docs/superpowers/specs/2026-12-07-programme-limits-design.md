@@ -108,9 +108,9 @@ The server enforces the ticket side:
   programme. A follow-up without one is refused `follow-up-needs-run`.
 - **Its epic defaults to the reviewed run's epic.** `plan ticket-add` with `fromRun` and no `epic` places it there. The
   coordinator may name another existing epic of the same programme where it fits better. An epic of another
-  programme, a repository's Upkeep epic, or a dropped epic is refused `follow-up-epic`. A `done` epic reopens, as it
-  does today when a ticket is added (`planStore.ts`), so the work it came from reads unfinished until the follow-up is
-  done or dropped.
+  programme, a repository's Upkeep epic, or a dropped epic is refused `follow-up-epic`. A `done` epic reopens (today
+  only attaching a run reopens one, in `attachTicketInTx`; adding a ticket does not, so this is new), so the work it
+  came from reads unfinished until the follow-up is done or dropped.
 - **No count.** A programme may have any number of follow-ups (operator ruling, §3 D5). An epic cannot finish while one
   of its follow-ups is open (`settleEpicInTx`), which is the pressure.
 - `plan put` applies the same two rules to any follow-up its body adds.
