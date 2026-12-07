@@ -165,6 +165,23 @@ describe('guards-fix-1: the setup and sizing rows in deny and account modes', ()
   });
 });
 
+// guards-fix-1 (review I1): `xmatch`'s sizing twin, a `$VAR` program naming the operator program on the same line. The
+// classifier calls such a line escalate, so no corpus row can carry it; the hook refuses it in deny mode (a child) as a `verb`
+// row and not in account mode, as for the update verbs. The controls (no apply, an unrelated variable program) answer nothing.
+describe('guards-fix-1: the $VAR-program sizing twin (xmatch)', () => {
+  const cmds = ['P=ccrc; $P sizing apply', 'P=overlord; ${P} sizing --json apply', 'P=ccrc; $P sizing --json', 'P=ls; $P sizing apply'];
+  const payloads = cmds.map((command) => ({ tool_name: 'Bash', tool_input: { command } }));
+  it('deny mode answers a verb line for the two apply forms and nothing for the controls', () => {
+    const out = runForbiddenJq('deny', payloads);
+    expect(out.map((o) => o.startsWith('verb\t'))).toEqual([true, true, false, false]);
+    expect(out[2]).toBe('');
+    expect(out[3]).toBe('');
+  });
+  it('account mode answers nothing for any of them', () => {
+    expect(runForbiddenJq('account', payloads)).toEqual(['', '', '', '']);
+  });
+});
+
 // Cleanup un-wedge, Task R3: the prune row (`GITWT` in the hook, `git worktree prune` in `FORBIDDEN_PATTERNS`) is held
 // equal over both of its fixture lists, in class mode, and deny mode answers it for every must-deny command.
 describe('the hook\'s prune row is held equal to the classifier\'s over fixtures/prune-deny', () => {

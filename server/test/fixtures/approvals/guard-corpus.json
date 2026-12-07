@@ -11060,5 +11060,115 @@
     },
     "class": "escalate",
     "why": "guards-fix-1: a heredoc body naming the sizing apply verb mid-line is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": ">/tmp/log ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection with a fused target before the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "> /tmp/log overlord setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection with a separate target before the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "2>&1 overlord sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a descriptor duplication before the sizing apply verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "if true; then :; elif ccrc setup; then :; fi"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after elif"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "until overlord sizing apply; do :; done"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after until"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "eval ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after eval"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "case x in x) overlord setup ;; esac"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb as a case arm's command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "find . -maxdepth 0 -exec ccrc sizing apply \\;"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb as a find action's command"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo '(see the setup step)'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a parenthesised mention of the word setup is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'case x) the setup step'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a case-arm shaped mention of the word setup in a commit message is prose"
   }
 ]
