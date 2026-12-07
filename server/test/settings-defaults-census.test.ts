@@ -109,7 +109,12 @@ const CCRC: Record<string, Row> = {
   'graph-sweep.lock': st('ccd-graph-sweep', 'ccd-graph-sweep'),
   'graph-sweep.log': st('ccd-graph-sweep, doctor', 'ccd-graph-sweep'),
   'graphify-venv': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_engine`', ['both']),
+  // Wave 6: the engine's background build. Its marker stands while the job runs (absent: no build in flight), its log is
+  // the job's, and the pin is written through a temporary file; a fresh fixture box has a ready engine, so none is left.
+  'graphify-venv.building': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_bg`, removed by the build job'),
+  'graphify-venv.log': st('doctor', 'the engine build job (ccd/graphify-engine-build.sh)'),
   'graphify.pin': st('ccd-graph-sweep, ccrc, doctor', 'install `_inst_graphify_engine`', ['both']),
+  'graphify.pin.tmp': st('ccrc', 'the engine build job, renamed onto graphify.pin'),
   'graphs': st('ccrc, doctor', 'install (the graph store, CCRC_GRAPH_STORE)', ['both']),
   'history': st('ccrc, doctor, ccd/history', 'ccd-history-sweep'),
   'history-off': sw('ccd-history-sweep, ccrc, the session hook'),
@@ -308,7 +313,8 @@ describe('defaults-1: a fresh install writes every template, and the census says
   beforeAll(() => {
     for (const role of ['both', 'server'] as const) {
       const home = freshBox(`settings-census-${role}-`);
-      const r = runInstall(home, role === 'both' ? ['install'] : ['install', '--role', 'server']);
+      // A server box builds no engine, so it gets none planted (the install fixture plants a ready one by default).
+      const r = role === 'both' ? runInstall(home, ['install']) : runInstall(home, ['install', '--role', 'server'], {}, { omit: ['graphify-venv'] });
       boxes[role] = { home, r };
     }
   }, CENSUS_BUDGET_MS);
