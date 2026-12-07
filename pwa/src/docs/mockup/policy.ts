@@ -99,7 +99,7 @@ export const MOCKUP_IMPORT_MAP_MAX_ENTRIES = 256;
 
 /** What a fetched sibling is answered as, by lowered extension (X2 P6.2, spec 4.8): a JSON file, a glTF model and its binary
  *  buffer; the type is always this table's, never a response's. Kept apart from `MOCKUP_ASSET_MIME`, so the prefixes
- *  `MOCKUP_MAX_SRCDOC_CHARS`'s derivation counts stay as they were: a fetched file is never a `data:` URL. Its bytes are
+ *  `MOCKUP_PAGE_SRCDOC_CHARS`'s derivation counts stay as they were: a fetched file is never a `data:` URL. Its bytes are
  *  written into the page all the same, as base64 in the fetch shim's table, and each addition is charged against the cap as
  *  it is made. The derivation counts the budget's bytes once and not the shim's own text (or a module written both as a
  *  page `src` and as a map entry), so a page within the budget can still pass the cap; with scripts run it is then told so,
@@ -233,11 +233,12 @@ export function metaFor(csp: string): string {
   return `<meta http-equiv="Content-Security-Policy" content="${content}">`;
 }
 
-/** The most characters a built mockup page may have (D-8662): the spec's worst case (base 5.6.3's Budgets), which E4 measured
+/** The page and asset part of the frame's cap (D-8662): the spec's worst case (base 5.6.3's Budgets), which E4 measured
  *  to render at 11.2 M characters and above: a page at its 2 MiB source limit, the 5 MiB asset budget base64-encoded, one
  *  `data:<mime>;base64,` prefix per admitted asset at the longest the MIME table has, the CSP meta, the click guard and the
- *  doctype. Derived from those constants, never a second literal. `buildMockupSrcdoc` never returns more. */
-export const MOCKUP_MAX_SRCDOC_CHARS =
+ *  doctype. Derived from those constants, never a second literal. The cap itself, this and the terms other files derive, is
+ *  `frameCap.ts#MOCKUP_MAX_SRCDOC_CHARS` (interactive pages plan, LIB.7). */
+export const MOCKUP_PAGE_SRCDOC_CHARS =
   DOCS_MAX_DOC_BYTES
   + 4 * Math.ceil(MOCKUP_MAX_ASSET_BYTES / 3)
   + MOCKUP_MAX_ASSETS * Math.max(...Object.values(MOCKUP_ASSET_MIME).map((r) => `data:${r.mime};base64,`.length))

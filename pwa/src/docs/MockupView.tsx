@@ -48,9 +48,10 @@ import {
 import { scriptTextOrigins } from './mockup/origins';
 import { parseMockup } from './mockup/parse';
 import { MockupContextMismatch } from './mockup/plan';
+import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
   MOCKUP_AUTO_RENDER_BYTES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_ATTRIBUTES, MOCKUP_MAX_DEPTH, MOCKUP_MAX_OPEN_FORMATTING,
-  MOCKUP_MAX_SRCDOC_CHARS, MOCKUP_MAX_TAGS,
+  MOCKUP_MAX_TAGS,
 } from './mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupAssetResult, MockupContext } from './mockup/ports';
 import { prescanMockup, type MockupPrescan } from './mockup/prescan';
