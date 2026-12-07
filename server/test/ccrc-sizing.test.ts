@@ -200,10 +200,12 @@ describeLinux('ccrc sizing apply', () => {
     rmSync(join(home, 'systemctl-calls'), { force: true });
     const inSession = await runTty(home, ['apply'], { CLAUDECODE: '1' });
     expect(inSession.code).not.toBe(0);
-    expect(inSession.out).toMatch(/'ccrc sizing apply' is the operator's.*CLAUDECODE is set/);
+    // The refusal names the verb as the operator types it (review 5206 M-l): this installed box has `overlord` placed beside
+    // `ccrc`, so the name is the new one.
+    expect(inSession.out).toMatch(/'overlord sizing apply' is the operator's.*CLAUDECODE is set/);
     const piped = runPiped(home, ['apply']);
     expect(piped.code).not.toBe(0);
-    expect(piped.out).toMatch(/'ccrc sizing apply' is the operator's.*stdin here is not a terminal/);
+    expect(piped.out).toMatch(/'overlord sizing apply' is the operator's.*stdin here is not a terminal/);
     expect(existsSync(dotCcrc(home, 'sized.env'))).toBe(false);
     expect(systemctlCalls(home)).toEqual([]);
   }, installBudgetMs(1) + scaled(30_000));
