@@ -1147,6 +1147,24 @@ describe('the probes (the probes piece, PR B, Tasks 5 and 6)', () => {
     expect(said[0]).toMatch(new RegExp(`^ccrc-server: generations: generation ${gen(f).id}'s start round had nothing to ask because its snapshot's reads failed \\(.*not read: the runs.*\\), so it waits as an unmeasured round does \\(wave 350\\)$`));
   });
 
+  it('an empty start round first composed at or past the probing deadline is not fed passed: the deadline wins and the pass degrades it', () => {
+    const f = fixture();
+    f.s.setLaneArm(CONTINUITY_LANE, 'live', 1);
+    f.start('startup', U1);
+    f.pass();
+    // The card read lands while the probe rows cannot be read, so no round is composed before the deadline.
+    const real = f.s.probeRows.bind(f.s);
+    f.s.probeRows = () => ({ ok: false, detail: 'continuity_probes could not be read' });
+    readCardOf(f, snapshotFactsJson({ ...SNAPSHOT_FACTS, runs: { kind: 'read', value: [] }, itemsRaised: { kind: 'read', value: [] } }));
+    expect(f.pass()).toMatchObject({ cardRead: 1, roundsOpened: 0, probesFed: 0 });
+    expect(gen(f)).toMatchObject({ state: 'probing' });
+    f.s.probeRows = real;
+    f.t.advance(STATE_DEADLINE_S.probing * 1_000);
+    expect(f.pass()).toMatchObject({ probesFed: 0, emptyStarts: { passed: 0, waiting: 0 } });
+    expect(gen(f)).toMatchObject({ state: 'degraded', proven: false });
+    expect(f.logs.filter((l) => l.includes('had nothing to ask'))).toEqual([]);
+  });
+
   it('an empty try is remembered per generation and key: a spot step with nothing to ask is drawn once, and the next step is tried again (review 2063 F4)', () => {
     const f = active();
     let tries = 0;

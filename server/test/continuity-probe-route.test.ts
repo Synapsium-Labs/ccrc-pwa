@@ -160,6 +160,24 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
   });
 
+  it('decides from the session\'s newest live generation, as `openProbeRound` finds the round: an older one\'s answered round does not count', async () => {
+    app = await open();
+    // An older live generation of this session under another identity, its start round asked and answered.
+    reports += 1;
+    const start = c().insertStart({ sessionId: ID, reportId: `report-${reports}`, uuid: UUID, source: 'clear', model: null, rowIncarnation: null, reportedAt: now(), receivedAt: now() });
+    if (!start.ok) throw new Error('start');
+    const older = c().mintGeneration({ identity: 'lane-a-overlord', sessionId: ID, role: 'coordinator', term: 1, rowIncarnation: null, startId: start.id,
+      startReportedAt: now(), resumed: false, model: null, lane: 'lane-a', host: null, outcome: 'renewed', mono: 1, proc: 'p', now: now() }, null, true);
+    if (!older.ok) throw new Error(older.kind);
+    const o = (c().liveGenerations() as { rows: GenRow[] }).rows.find((g) => g.identity === 'lane-a-overlord')!;
+    expect((await post(app, answers(round(o), RIGHT))).statusCode).toBe(200);
+    expect((await get(app)).json().error).toBe('probe-none-open');
+    // The newest, carded with no round yet: its start round is about to open.
+    const n = mint();
+    expect(n.id).toBeGreaterThan(o.id);
+    expect((await get(app)).json().error).toBe('probe-not-yet-open');
+  });
+
   it('a shadow walk never answers not yet: the door reads the `state` column, which a shadow mint leaves active', async () => {
     app = await open();
     reports += 1;
