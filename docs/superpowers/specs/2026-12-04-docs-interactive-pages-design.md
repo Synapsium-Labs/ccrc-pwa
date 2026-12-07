@@ -661,7 +661,7 @@ tables, so an older build that opens a newer file takes the migration rule's rea
 | `defaultRef` | TEXT | The default view's served ref (§5.3), or empty |
 | `revision` | INTEGER | One more for every batch that lands and every clear |
 | `epoch` | INTEGER | One more for every clear |
-| `recentBatches` | TEXT | JSON: the ids of the last 8 batches answered for this page, each with the answer it was given, so a retry of any of them is answered the same, removals included. Each is kept as the batch's id, a 16-hex digest of what it carried, the revisions before and after, and one letter per change for its verdict, with no key text, so the column is bounded (§4.2) (amended 2026-12-05; plan wave 107, the coordinator's ruling on review 5086's I1 and N6) |
+| `recentBatches` | TEXT | JSON: the ids of the last 8 batches answered for this page, each with the answer it was given, so a retry of any of them is answered the same, removals included. Each is kept as the batch's id, a 16-hex digest of what it carried, the revisions before and after, and one letter per change for its verdict, with no key text, so the column is bounded (§4.2) (amended 2026-12-05; plan wave 107, the coordinator's ruling on review 5086's I1 and N6). A batch refused for its epoch (§6.3 step 1) is answered and not kept here (amended 2026-12-07; plan wave 111, a finding carried into wave M2b) |
 | `bytes`, `keys` | INTEGER | Totals, for the limits and the list |
 | `savedAt` | INTEGER | When a value last landed |
 
