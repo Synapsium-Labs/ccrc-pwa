@@ -407,8 +407,9 @@ export type AnswerSort =
 const isWhy = (v: unknown): v is PageMemoryWhy => isOneOf(PAGE_MEMORY_WHY, v);
 
 /** The word an answer's body carries: its `error` when that is a string, else its `failure`, else none. A body that is not a
- *  plain object, or whose property cannot be read, has none. */
-function wordOf(body: unknown): string | null {
+ *  plain object, or whose property cannot be read, has none. Exported because `memoryPlace.ts` (M2b.1) reads the memory read's
+ *  failure word through this one reader too, never a second copy. */
+export function wordOf(body: unknown): string | null {
   try {
     if (!isPlainObject(body)) return null;
     if (typeof body.error === 'string') return body.error;
