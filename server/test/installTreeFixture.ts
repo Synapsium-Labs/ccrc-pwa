@@ -363,6 +363,10 @@ export const TREE_FILES = [
   // `ccd/graphify-skill` tree — because its SRC is assembled from the
   // installed package at run time, never vendored (spec §B).
   'ccd/install-graphify-skill.sh',
+  // Effortless install wave 6: the engine's venv builds in the background. The library decides (sourced by ccd/ccrc),
+  // the script is the job `_inst_graphify_bg` starts from the placed tree.
+  'ccd/lib/ccrc-graphify-engine.sh',
+  'ccd/graphify-engine-build.sh',
 ];
 
 /** The three BUILD ARTIFACTS `_inst_tree` refuses to place a tree without.

@@ -714,7 +714,7 @@ describe('ccrc install: a fresh box', () => {
   it('finishes clean: exit 0, nothing on stderr, no temp files left behind', () => {
     const home = freshBox('ccrc-install-clean-');
     const r = runInstall(home);
-    expect(r.code).toBe(0);
+    expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).toBe('');
     expect(strays(home)).toEqual([]);
   });
@@ -1051,7 +1051,7 @@ describe('ccrc install: a box with no node', () => {
   // already refuses in exactly this shape, ten lines up.
   it('refuses by name, before touching anything, and does not blame the config', () => {
     const home = freshBox('ccrc-install-no-node-');
-    const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'node') });
+    const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'node') }, { omit: ['graphify-venv'] });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/^ccrc: node is required by 'ccrc install'/m);
     // The half that matters: nothing in the refusal points at the operator's
@@ -1093,7 +1093,7 @@ describeLinux('ccrc install: a box with no systemd', () => {
   it('refuses by name BEFORE the first write, and does not blame the units', () => {
     const home = freshBox('ccrc-install-nosystemd-');
     const r = runInstall(home, ['install'], { PATH: pathWithout(home, 'systemctl') },
-      { omit: ['systemctl'] });
+      { omit: ['systemctl', 'graphify-venv'] });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(
       /^ccrc: systemctl is required by 'ccrc install' — every ccrc service and every ccd session is a systemd --user unit, and this box has no systemctl on PATH\./m);

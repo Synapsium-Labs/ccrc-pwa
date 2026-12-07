@@ -1857,6 +1857,7 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
 . "$CCRC_HERE/lib/ccrc-install-defaults.sh" 2>/dev/null || :   # install's commented defaults (defaults-1); `_inst_env` asks for them by name
 . "$CCRC_HERE/lib/ccrc-install-bundle.sh" || { echo "ccrc: $CCRC_HERE/lib/ccrc-install-bundle.sh could not be loaded" >&2; exit 1; }   # the update's asset picker and the install's bundle decision
+. "$CCRC_HERE/lib/ccrc-graphify-engine.sh" || { echo "ccrc: $CCRC_HERE/lib/ccrc-graphify-engine.sh could not be loaded" >&2; exit 1; }   # the engine venv's background build: ready/building/dead/start
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -21897,17 +21898,8 @@ _inst_dirs() {
 _inst_graphify_engine() {
   [ "$INST_ROLE" = server ] && return 0
   local venv="$HOME/.ccrc/graphify-venv"
-  if [ ! -x "$venv/bin/python" ]; then
-    python3 -m venv "$venv" \
-      || _ccrc_die "python3 -m venv failed for $venv — install python3-venv (apt: python3.12-venv) and re-run; nothing else was changed"
-  fi
-  "$venv/bin/python" -m pip install --quiet "graphifyy==$GRAPHIFY_PIN" \
-    || _ccrc_die "pip install graphifyy==$GRAPHIFY_PIN failed in $venv — network/index unreachable; nothing else was changed"
-  local got
-  got="$("$venv/bin/graphify" --version 2>/dev/null | awk '{print $2}')"
-  [ "$got" = "$GRAPHIFY_PIN" ] \
-    || _ccrc_die "graphify --version reports '${got:-nothing}' but the pin is $GRAPHIFY_PIN — the venv at $venv did not converge"
-  printf '%s\n' "$GRAPHIFY_PIN" > "$HOME/.ccrc/graphify.pin"
+  # The venv half is a background job since wave 6 (ccd/lib/ccrc-graphify-engine.sh owns it): install returns before the engine exists.
+  _inst_graphify_bg "$venv" "$GRAPHIFY_PIN" "$BOX_TREE_DIR/ccd"
   # ── R3: the engine SESSIONS run is the engine ccrc pins ────────────────
   # The write side resolves this engine by ABSOLUTE PATH everywhere. The read
   # side was never given a path at all: a session types `graphify`, PATH answers
@@ -21997,6 +21989,8 @@ _inst_graphify_engine() {
   if ! mkdir -p "$HOME/.local/bin" 2>/dev/null; then
     echo "install: graphify: cannot create \$HOME/.local/bin — bare 'graphify' still resolves to whatever is on PATH" >&2
     INST_DEGRADED+=(graphify-path)
+  elif [ "$(readlink "$gpath" 2>/dev/null)" = "$gvenv" ]; then   # one hop: converged even while the venv is still building
+    echo "install: graphify: graphify on \$PATH already points at the pinned venv"
   elif [ -L "$gpath" ] && [ ! -e "$gpath" ]; then
     echo "install: graphify: $gpath is a symlink whose target this box cannot reach — it points at $(readlink "$gpath" 2>/dev/null), and nothing there answers. Left in place. Remedy: inspect it (ls -l \"$gpath\"), and if you want ccrc's pinned engine on PATH, move it aside and re-run" >&2
     INST_DEGRADED+=(graphify-path)
@@ -22055,7 +22049,6 @@ _inst_graphify_engine() {
       INST_DEGRADED+=(graphify-path)
     fi
   fi
-  echo "install: graphify: engine graphifyy==$GRAPHIFY_PIN in \$HOME/.ccrc/graphify-venv (pin stamped)"
 }
 
 # ── _inst_hooks — run the installer, from where the BOX keeps it ──────────
@@ -22145,6 +22138,9 @@ _inst_skills() {
 _inst_graphify_skill() {
   [ "$INST_ROLE" = server ] && return 0
   _inst_atomic "$BOX_TREE_DIR/ccd/install-graphify-skill.sh" "$HOME/.cc-sessions/install-graphify-skill.sh" 755
+  # It dies without the venv's package: while the engine builds, the build runs this installer itself as its last act.
+  _ge_here_ready \
+    || { echo "install: graphify: skill waits for the engine build; the build installs it when it finishes"; return 0; }
   bash "$HOME/.cc-sessions/install-graphify-skill.sh" \
     || _ccrc_die "install-graphify-skill.sh refused — read its lines above"
   echo "install: graphify: skill assembled from the venv package into each account's skills directory"
@@ -22180,6 +22176,7 @@ _inst_kit_ccrc() {
   # A server whose command is `ccrc-node` runs the Node shim, named by its absolute path (wave 5): no PATH lookup.
   jq -S --arg shim "$HOME/.local/libexec/ccrc/ccrc-node" '{mcpServers: (.mcpServers | map_values(if .command == "ccrc-node" then .command = $shim else . end))}' "$def" > "$stage/.mcp.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's .mcp.json"; }
   while IFS=$'\t' read -r name tree; do
+    [ -d "$HOME/.cc-sessions/$tree" ] || ! _ge_kit_skip "$name" || continue   # engine building: left out
     [ -d "$HOME/.cc-sessions/$tree" ] || { rm -rf -- "$stage"; _ccrc_die "the ccrc package names ~/.cc-sessions/$tree, which no step placed — nothing was replaced"; }
     { mkdir -p "$stage/skills/$name" && cp -a "$HOME/.cc-sessions/$tree/." "$stage/skills/$name/"; } \
       || { rm -rf -- "$stage"; _ccrc_die "could not copy ~/.cc-sessions/$tree into the ccrc package — nothing was replaced"; }
