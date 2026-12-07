@@ -6,11 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WORK_GROUPS, type WorkEpicView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import type { GoalsView } from '../../shared/ledgers';
-import { GoalRows } from '../src/inspector/GoalRows';
-import { InspectorSection } from '../src/inspector/InspectorSection';
+import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
 import { setSectionFolded } from '../src/inspector/sectionFold';
 import { api } from '../src/lib/api';
 import { DocsDrawerOpenerContext } from '../src/session/docsDrawerOpener';
+import { sessionHeaderView } from '../src/session/sessionHeaderView';
 import { useFleetStore } from '../src/stores/fleet';
 import { runRow, waitingView } from './ledgersFixture';
 
@@ -46,10 +46,10 @@ function frames(state: 'working' | 'done' = 'working', spec: string | null = SPE
   }));
 }
 
-const section = () => (
-  <InspectorSection id="programme" title="Programme" fold="programme">
-    <GoalRows slug={SLUG} title="Programme A" />
-  </InspectorSection>
+const section = (programme: { slug: string; title: string } | null = { slug: SLUG, title: 'Programme A' }) => (
+  <ProgrammeSection view={sessionHeaderView({
+    session: null, status: 'idle', statusUpdatedAt: null, now: 0, finePointer: true, programme,
+  })} />
 );
 
 beforeEach(() => frames());
@@ -63,6 +63,7 @@ describe('the goal rows', () => {
   it('one row per goal in plan order, dropped out, each a link to the pinned spec at that goal with its counts on hover', async () => {
     vi.spyOn(api, 'plan').mockResolvedValue(answer(FIVE));
     render(section());
+    expect(screen.queryByRole('button', { name: 'Goals: Programme A' })).toBeNull();
     const list = await screen.findByRole('list', { name: 'Goals of Programme A' });
     const links = within(list).getAllByRole('link');
     expect(links.map((a) => a.getAttribute('aria-label'))).toEqual([
@@ -140,6 +141,13 @@ describe('the goal rows', () => {
 });
 
 describe('the read, bounded by the fold (the one new read the card makes)', () => {
+  it('a session without a programme makes no plan read', () => {
+    const plan = vi.spyOn(api, 'plan').mockResolvedValue(answer(FIVE));
+    const { container } = render(section(null));
+    expect(container.querySelector('[data-section="programme"]')).toBeNull();
+    expect(plan).not.toHaveBeenCalled();
+  });
+
   it('a folded section asks nothing, and unfolding asks once', async () => {
     act(() => setSectionFolded('programme', true));
     const plan = vi.spyOn(api, 'plan').mockResolvedValue(answer(FIVE));

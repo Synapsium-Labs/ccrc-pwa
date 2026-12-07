@@ -1626,8 +1626,7 @@ describe('SessionScreen: the coordination line (D-5527)', () => {
 
   // D-5545: the coordination row is clause boxes with NO separator glyph (a wrapped line never starts with a lone
   // `·`); the programme and the coordinator are links, the coordinator with its state; the run number is a detail.
-  // The clauses, less the programme's Goals door, which the card's Programme section draws last on the line (wave D).
-  const parts = (): string[] => [...document.querySelectorAll('.chat-coord > *:not(.chat-coord-goals)')].map((e) => e.textContent ?? '');
+  const parts = (): string[] => [...document.querySelectorAll('.chat-coord > *')].map((e) => e.textContent ?? '');
   // The details are drawn in full in the card: no door to open (wave D).
   const openDetails = (): void => { expect(screen.queryByRole('button', { name: 'Session details' })).toBeNull(); };
 
@@ -1635,9 +1634,6 @@ describe('SessionScreen: the coordination line (D-5527)', () => {
     mount([baseSession({ id: COORD, project: 'project-a', name: 'the coordinator', role: 'coordinator' }), child]);
     expect(parts()).toEqual(['works on project-b', '≡port-api · wave 5 of 7', '⤴coordinator the coordinator · idle']);
     for (const p of parts()) expect(p.trimStart().startsWith('·')).toBe(false);
-    // The programme's Goals door, last on the line, once.
-    expect(document.querySelector('.chat-coord > :last-child')?.classList.contains('chat-coord-goals')).toBe(true);
-    expect(document.querySelectorAll('.chat-coord-goals')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Open the run board — port-api · wave 5 of 7' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open the coordinator — the coordinator' })).toBeInTheDocument();
     // ONE sentence with the fleet row's (`runSentence`): a work run "does one wave".

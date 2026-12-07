@@ -246,8 +246,9 @@ export function sessionSectionShows(view: SessionHeaderView): boolean {
 }
 
 /** Whether the Programme section has anything to draw: a clause of the coordination line (`hasCoordinationClause`, the
- *  header's own reading), or the Goals door. A session in no programme that works for nobody draws nothing. */
+ *  header's own reading), or a programme whose plan it can read. A session in no programme that works for nobody draws
+ *  nothing. */
 export function programmeSectionShows(view: SessionHeaderView): boolean {
   const coord = headerChip(view, 'coordination');
-  return view.goals !== null || (coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination));
+  return view.programme !== null || (coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination));
 }

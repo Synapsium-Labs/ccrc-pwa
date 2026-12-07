@@ -5,11 +5,15 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
 
 ## State
 
-- Go given, with the order of plan section 7. Built and proved: the goal rows' deciders (`goalRows.ts`), the one rounding
-  (`percentDown.ts`), the link address (`goalHref`), the read (`useProgrammeGoals.ts`) and the rows (`GoalRows.tsx`), each
-  with its tests, red first.
-- Main absorbed after the browser tools and Overview acts landed. The rows, rounding and links passed all 63 checks on
-  the merged tree. The real Programme section pins are red before placement: they still see the Goals door, not the rows.
+- Built and proved the row decisions, the link address, the read and the rows, each red first. Main was absorbed once after
+  Browser tools and the Overview acts landed; the rows, rounding and links passed all 63 checks on the merged tree.
+- In the real Programme section the placement tests first found the old Goals button and no rows. After placement all
+  220 checks passed with no type errors, including the coordination line before the rows and the read bound by the fold.
+- After both card claims read released, the placement took `pwa/src/session/{sessionHeaderView.ts,SessionDetails.tsx,chat.css}`,
+  `pwa/src/inspector/{ProgrammeSection.tsx,overviewWords.ts,overview.css}`, `pwa/test/{header.test.tsx,session-header-view.test.ts,
+  overview-sections.test.tsx,skin-switch.test.tsx,coordinator-badge.test.tsx,control-census.test.ts,tap-targets.test.tsx}` and
+  `pwa/browser/{one-waiting-page.browser.test.ts,overview-card.browser.test.ts}`. The held switch, account and shared test
+  host paths did not change.
 - Scratch mutation pass before placement: 29 of 29 mutants killed across the row and section rules, the goal link and
   the rounding.
 
