@@ -52,6 +52,7 @@ import { WORK_READ_FAILED, type WorkAnswer } from '../../../shared/plan.js';
 import { raiseEndProposal } from './programmeLifecycleRoutes.js';
 import type { ProgrammeDoorRefusal } from '../../../shared/programmeLifecycle.js';
 import type { EndRequestRefusal } from '../../../shared/refusal.js';
+import { placeFollowUp } from './followUpDoor.js';
 
 export interface PlanRouteOpts {
   /** The coordination store, for the programme rows and the project's team key; undefined (a test, a script): `unavailable`. */
@@ -529,6 +530,16 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
     }
     const unfit = textRefusal(coord, texts);
     if (unfit !== null) return unfit;
+    // Programme limits (spec 2026-12-07 §2.3): a NEW follow-up a put adds is checked like a ticket-add; its epic is the one
+    // it nests in, so only its `fromRun` can fail.
+    for (const e of parsed.put.epics) {
+      for (const t of e.tickets ?? []) {
+        if (t.kind !== 'follow-up' || ticketOf(stored, t.key) !== undefined) continue;
+        const placed = placeFollowUp({ coord, plan, stored, slug, epicKey: e.key, ticket: t, door: 'plan-put', now: opts.now(),
+          newEpic: stored.epics.every((x) => x.key !== e.key) });
+        if (!placed.ok) return { refuse: placed.refuse, detail: placed.detail };
+      }
+    }
     const put = maskPut(parsed.put);
     const d = diffPlan(stored, put, { home, doneWhenCount: (coord.goalsFor(slug).doneWhen ?? []).length, workspaceOfProject: (p) => ws.get(p) ?? null });
     if (!d.ok) return { refuse: d.word, detail: d.detail };
@@ -568,7 +579,11 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
   }, door('planTickets', async ({ coord, plan, slug, caller, body, stored, owner, ws }) => {
     const parsed = parsePlanTicketAdd(body);
     if (!parsed.ok) return { refuse: parsed.word, detail: parsed.detail };
-    const { epic: epicKey, ticket } = parsed.add;
+    const { ticket } = parsed.add;
+    // Programme limits (spec 2026-12-07 §2.3): a follow-up's placement first; it may name the epic the body left out.
+    const placed = placeFollowUp({ coord, plan, stored, slug, epicKey: parsed.add.epic, ticket, door: 'ticket-add', now: opts.now() });
+    if (!placed.ok) return { refuse: placed.refuse, detail: placed.detail };
+    const epicKey = placed.epicKey!;
     const epic = epicOf(stored, epicKey);
     if (epic === undefined) return { refuse: 'unknown-epic', detail: `no epic ${epicKey}` };
     const follow = ticket.kind === 'follow-up';
@@ -585,7 +600,7 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
     if (workspaceClash(ws, project, epic.project)) return { refuse: 'ticket-workspace-mismatch', detail: `ticket ${ticket.key} is in another workspace than epic ${epicKey}` };
     plan.insertTicket({
       program: slug, epicKey, checkpointKey: ticket.checkpoint ?? null, key: ticket.key, kind: ticket.kind, title: mask(ticket.title),
-      body: mask(ticket.body ?? ''), project, source: caller === owner || owner === null ? 'plan' : 'worker',
+      body: mask(ticket.body ?? ''), project, source: caller === owner || owner === null ? 'plan' : 'worker', fromRun: ticket.fromRun ?? null,
     }, opts.now());
     // Wave 6 review 3 F4, carried to wave 7 (D-8186): a worker's follow-up is told to the programme's coordinator, once.
     const told = followUpTicketMail({ slug, key: ticket.key, title: mask(ticket.title), epic: epicKey, caller, owner });

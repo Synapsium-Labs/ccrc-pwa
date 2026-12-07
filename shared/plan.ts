@@ -123,6 +123,8 @@ export interface PlanCheckpointBody {
 }
 export interface PlanTicketBody {
   key: string; kind: TicketKind; title: string; body?: string; project?: string; checkpoint?: string;
+  /** Programme limits (spec 2026-12-07 §2.3): on a `follow-up`, the work run whose review found it. */
+  fromRun?: number;
 }
 /** `waves` is optional (programme work map WM6, D-8780; spec Q5): `[]` is an epic with no wave range, and an absent field
  *  keeps a stored epic's range (a new epic lists none). Read it through `listedWaves` (`server/src/coord/planPolicy.ts`). */

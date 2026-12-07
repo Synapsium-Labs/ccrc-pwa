@@ -46,7 +46,13 @@ export const LIMIT_REFUSALS = {
 export type LimitRefusal = (typeof LIMIT_REFUSALS)[keyof typeof LIMIT_REFUSALS];
 export const LIMIT_REFUSAL_WORDS: readonly LimitRefusal[] = Object.values(LIMIT_REFUSALS);
 
-export type LimitDoor = 'review-open' | 'review-extend' | 'ticket-add' | 'plan-put' | 'run-open';
+export const LIMIT_DOORS = ['review-open', 'review-extend', 'ticket-add', 'plan-put', 'run-open'] as const;
+export type LimitDoor = (typeof LIMIT_DOORS)[number];
+
+/** The kebab words of this vocabulary, for the mail-routes census: the doors, the refusals and the cap word the extend door
+ *  reuses. */
+const LIMITS_KEBAB: ReadonlySet<string> = new Set<string>([...LIMIT_DOORS, ...Object.values(LIMIT_REFUSALS), 'cap-not-reached']);
+export const isProgrammeLimitsKebab = (tok: string): boolean => LIMITS_KEBAB.has(tok);
 
 /** One "would refuse" record, written while the mode reads `shadow` (and `on`). */
 export interface LimitWould {
