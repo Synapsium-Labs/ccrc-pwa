@@ -902,6 +902,9 @@ export function buildMockupSrcdoc(
 
   // M2a.3 (review 5052's F3): the helper and its seed are charged here, in the base, whole: a page whose base with them passes
   // the cap is `too-large`, and a seed is never cut. The helper is one script element, so its own tags are charged too.
+  // Nothing reserves the helper's room (carried finding 13 of wave M2b): a build with no helper may use the whole cap, so a page
+  // within the helper's characters of the cap builds static and is `too-large` once its scripts run with an opening, which the
+  // walls view shows as its page-cap sentence. Reserving it on every build would shrink the cap LIB-2 measured for every page.
   const helperText = scripted && memory !== undefined ? memoryHelperScript(memory) : null;
   const helperCharge = helperText === null ? 0 : helperText.length + MEMORY_HELPER_TAG_CHARS;
 
