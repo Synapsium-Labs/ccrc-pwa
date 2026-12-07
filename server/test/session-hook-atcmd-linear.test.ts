@@ -75,25 +75,33 @@ describe('the setup and sizing rows cost no more on a quote-dense line naming al
   // suite's cost rows already bound, and that fixed cost would eat the class floor.)
   const program = hookProgram();
   const LITS = 'setup sizing ccrc-setup ccrc-sizing ';
-  const payload = (named: boolean, kb: number): string => {
+  // The dense run is a unit repeated. `'"` is all DROPPED by `lnorm`; `ab ` and `\x` are all KEPT, which is the run that
+  // exercises how `lnorm` builds its output (final re-review B1: an append per kept character is quadratic, and plain
+  // text naming `setup` is an ordinary command, so a heredoc, a PR body or a doc write pays it).
+  const payload = (named: boolean, kb: number, unit: string): string => {
     const head = named ? LITS : 'ab cd ef gh ';
-    const dense = '\'"'.repeat(Math.floor((kb * 1024 - head.length) / 2));
+    const dense = unit.repeat(Math.floor((kb * 1024 - head.length) / unit.length));
     return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `${head}${dense}` } });
   };
   const COST_FLOOR_MS = { deny: 25, class: 100 } as const;
-  const run = (named: boolean, mode: 'deny' | 'class', kb: number): number => {
-    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, program], payload(named, kb));
+  const run = (named: boolean, mode: 'deny' | 'class', kb: number, unit: string): number => {
+    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, program], payload(named, kb, unit));
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim(), 'a line that names the literals and runs nothing is no verb').toBe('');
     return r.cpuMs;
   };
-  for (const [mode, pairs] of [['class', 3], ['deny', 2]] as const) {
-    it(`${mode}: 64 KB of quotes behind the four literals stays within the bound of the same line naming none`, () => {
-      const { referenceMs, measuredMs } = fasterOfInterleaved(pairs, false, true, (named) => run(named, mode, 64));
-      const bound = Math.max(1.5 * referenceMs, referenceMs + COST_FLOOR_MS[mode]);
-      const measured = `${mode} 64 KB naming the literals: ${measuredMs} cpu ms, naming none ${referenceMs} cpu ms, bound ${bound} cpu ms`;
-      console.info(measured);
-      expect(measuredMs, measured).toBeLessThanOrEqual(bound);
-    }, scaled(900_000));
+  for (const [unit, what] of [['\'"', 'quotes'], ['ab ', 'kept text'], ['\\x', 'kept escapes']] as const) {
+    for (const [mode, pairs] of [['class', 3], ['deny', 2]] as const) {
+      // The deny arm's own whole-text `norm` is quadratic on a run of escapes (41 s of CPU at 64 KB with no literal named, the
+      // reference itself), so a bound over it measures that shared cost, not `lnorm`: the class row holds the escapes.
+      if (mode === 'deny' && unit === '\\x') continue;
+      it(`${mode}: 64 KB of ${what} behind the four literals stays within the bound of the same line naming none`, () => {
+        const { referenceMs, measuredMs } = fasterOfInterleaved(pairs, false, true, (named) => run(named, mode, 64, unit));
+        const bound = Math.max(1.5 * referenceMs, referenceMs + COST_FLOOR_MS[mode]);
+        const measured = `${mode} 64 KB of ${what} naming the literals: ${measuredMs} cpu ms, naming none ${referenceMs} cpu ms, bound ${bound} cpu ms`;
+        console.info(measured);
+        expect(measuredMs, measured).toBeLessThanOrEqual(bound);
+      }, scaled(900_000));
+    }
   }
 });

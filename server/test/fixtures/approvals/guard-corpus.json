@@ -11346,5 +11346,126 @@
     },
     "class": "escalate",
     "why": "guards-fix-1: a commit message naming the setup verb with its input redirected, no shell fed, is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'This makes ccrc setup idempotent.\n\n```bash\nnpm test\n```'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb with a Markdown fence tagged bash is prose; the backtick and newline cuts leave a piece that is only a shell word, which no pipe fed"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'Adds ccrc setup.\n\n| Shell | Works |\n| bash | yes |'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb with a Markdown table whose first cell is bash is prose; the pipe before that cell has nothing before it on its line to feed it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'docs: ccrc setup now works under bash < 5.1 too'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a commit message naming the setup verb and a shell version bound is prose; a plain input redirection after a shell word is no here-string or process substitution"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "gh pr create --draft --title t --body 'Adds ccrc setup. Read the source <https://example.invalid/x>'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 2 (B2): a PR body naming the setup verb and the word source before an autolink is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash<<<'ccrc setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a here-string glued to the shell word feeds the setup verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "sh<<<'overlord sizing apply'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a here-string glued to the shell word feeds the sizing apply verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "source<(echo 'ccrc setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a process substitution glued to source feeds the setup verb to it"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash > /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a piped shell whose output goes to a separate-word target still runs its input"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash 2> /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a piped shell whose stderr goes to a separate-word target still runs its input"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc > /dev/null setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a redirection with a separate-word target between the program and the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing 2> /tmp/log apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 2 (B3): a redirection with a separate-word target between sizing and apply"
   }
 ]
