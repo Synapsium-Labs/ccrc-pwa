@@ -42,7 +42,7 @@
     "ccd/install-reviewer-skill.sh": {"count":0,"codes":{}},
     "ccd/install-session-hooks.sh": {"count":3,"codes":{"SC2043":1,"SC2088":2}},
     "ccd/install-worker-skill.sh": {"count":0,"codes":{}},
-    "ccd/lib/ccrc-settings.sh": {"count":6,"codes":{"SC2034":5,"SC2209":1}},
+    "ccd/lib/ccrc-settings.sh": {"count":5,"codes":{"SC2034":4,"SC2209":1}},
     "ccd/session-hook.sh": {"count":5,"codes":{"SC1010":2,"SC2034":1,"SC2221":1,"SC2222":1}},
     "ccd/statusline-command.sh": {"count":0,"codes":{}},
     "ccd/testbox-knobs": {"count":1,"codes":{"SC2034":1}},
