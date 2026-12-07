@@ -26,7 +26,8 @@ import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';
 import type { ReadCaller } from '../../../shared/operatorMessages.js';
 import { identityOf, type DesignationFact } from '../roleOf.js';
 import type { Read } from './hookReports.js';
-import { BOOK_STATES, PROBE_NONE, type BookState, type ProbeGrade, type ProbeRoundKind } from '../../../shared/continuity.js';
+import { BOOK_STATES, PROBE_NONE, type BookState, type GenerationState, type ProbeGrade, type ProbeRoundKind } from '../../../shared/continuity.js';
+import { PROBE_REFUSALS } from '../../../shared/refusal.js';
 import { CARD_TEXT_PREFACE, untrustedBlock } from '../coord/untrusted.js';
 import { cardPages } from './card.js';
 import { fold, gradeProbe, type ProbeQuestion } from './probes.js';
@@ -162,6 +163,31 @@ export function bookOf(last: LastRead, askedAt: number, ledger: LedgerFacts): Bo
 }
 /** The states this build can record (`bookOf`'s answers): all three. */
 export const BOOK_STATES_RECORDED: readonly BookState[] = BOOK_STATES;
+
+/** What the read door answers when no round of the caller's is open (wave 350, the start probe race). A renewed session reads
+ *  its card and asks for its probes at once, but its start round opens only on the generations lane's pass that feeds the
+ *  card read (`generationsLane.ts`, THE PROBES), up to a lane period later. So while the caller's generation, by its `state`
+ *  column (never `shadowState`: a shadow walk prompts nobody, as the mail gate reads it), is `carded` or `probing` and the
+ *  round for its step has not opened (no start round past the failed ones it counts, `probeRounds`), the round is about to
+ *  open, and the door says so (`not-yet`) so a client can wait for it. Anything else, a generation at rest, none at all, or a
+ *  start round answered that the lane has not fed yet, is `none`: nothing is open and nothing is about to be. */
+export interface NoRoundFacts {
+  readonly state: GenerationState;
+  /** The failed start rounds of this `probing` (`GenView.probeRounds`). */
+  readonly probeRounds: number;
+  /** How many start rounds the generation has been asked. */
+  readonly startRounds: number;
+}
+export type NoRoundAnswer = { readonly kind: 'not-yet'; readonly code: typeof PROBE_REFUSALS.notYet; readonly detail: string }
+  | { readonly kind: 'none'; readonly code: typeof PROBE_REFUSALS.noneOpen; readonly detail: string };
+export const PROBE_NOT_YET_DETAIL = 'your start round is not open yet: it opens on the renewal lane\'s next pass after your card read';
+export const PROBE_NONE_OPEN_DETAIL = 'no probe round of yours is open';
+export function noRoundAnswer(gen: NoRoundFacts | null): NoRoundAnswer {
+  if (gen !== null && (gen.state === 'carded' || gen.state === 'probing') && gen.startRounds <= gen.probeRounds) {
+    return { kind: 'not-yet', code: PROBE_REFUSALS.notYet, detail: PROBE_NOT_YET_DETAIL };
+  }
+  return { kind: 'none', code: PROBE_REFUSALS.noneOpen, detail: PROBE_NONE_OPEN_DETAIL };
+}
 
 /** The page text of one round: what to do, each question as one untrusted block with its choices, and the command that
  *  answers. Split into pages by the card's own pager (`cardPages`), so a page stays under the tool result cut. `door` (the

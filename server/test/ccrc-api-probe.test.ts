@@ -86,6 +86,47 @@ describe('ccrc-api probe: one page per call', () => {
     expect([r.status, r.stdout]).toEqual([0, 'probe: no probe round of yours is open\n']);
   });
 
+  // The start probe race (wave 350): a renewed session asks for its probes right after its card read, before the lane has
+  // opened its start round. The client waits for it, asking again within a bound, so the session that follows its first
+  // prompt is served its round rather than told that none is open.
+  const notYet = { code: 409, body: { ok: false, error: 'probe-not-yet-open', detail: 'your start round is not open yet' } };
+  const fast = { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '5' };
+  const runFast = (args: string[], env: Record<string, string> = fast): Promise<Run> =>
+    runClient(home, args, undefined, { TMPDIR: tmp, TMUX_PANE: '%7', CCRC_API_STATUS: undefined, ...env });
+
+  it('probe-not-yet-open: asks again until the round opens, then prints its page as any page', async () => {
+    let calls = 0;
+    const page = pages(['the round']);
+    answer = (u) => { calls += 1; return calls <= 2 ? notYet : page(u); };
+    const r = await runFast(['probe']);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe('the round\nprobe: page 1 of 1, round r-7; answer every question in one call: ccrc-api probe answer --json -\n');
+    expect(r.stderr).toContain('probe: your start round is not open yet; waiting up to 5 s for it');
+    expect(seen.map((s) => s.url.pathname)).toEqual(Array(3).fill(`/api/sessions/${PANE_ID}/probe`));
+  });
+
+  it('probe-not-yet-open past the bound: one line naming the call to make again, exit 0', async () => {
+    answer = () => notYet;
+    const r = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '1' });
+    expect([r.status, r.stdout]).toEqual([0, 'probe: your start round is not open yet; ask again in a minute: ccrc-api probe\n']);
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('the door process\'s read waits less than its call timeout, and names the door when it gives up', async () => {
+    answer = () => notYet;
+    const r = await runFast(['probe', '--door'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '1' });
+    expect([r.status, r.stdout]).toEqual([0, 'probe: your start round is not open yet; call the probe door again in a minute\n']);
+    expect(seen.every((s) => s.url.searchParams.get('door') === '1')).toBe(true);
+  });
+
+  it('probe-none-open while waiting ends the wait with the none-open line', async () => {
+    let calls = 0;
+    answer = () => { calls += 1; return calls === 1 ? notYet : { code: 409, body: { ok: false, error: 'probe-none-open' } }; };
+    const r = await runFast(['probe']);
+    expect([r.status, r.stdout]).toEqual([0, 'probe: no probe round of yours is open\n']);
+    expect(seen).toHaveLength(2);
+  });
+
   it('any other answer is printed as it came, with its status on stderr', async () => {
     answer = () => ({ code: 403, body: { ok: false, error: 'not-owner' } });
     const r = await run(['probe']);

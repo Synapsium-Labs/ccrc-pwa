@@ -24,7 +24,7 @@ import type { MeasuredStat } from '../src/io.js';
 import type { ChildMark } from '../../shared/api.js';
 import type { AttemptAction, DesignationRead, DesignationView, SettleFact } from '../../shared/overlord-designation.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
-import { HOLD_OFF_MS } from '../../shared/continuity.js';
+import { HOLD_OFF_MS, RENEWAL_LANE_PERIOD_MS } from '../../shared/continuity.js';
 import { START_RETRY_MS } from '../src/continuity/generationStart.js';
 import { parsedFile } from './scan/symbols.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
@@ -1268,6 +1268,33 @@ describe('the probes (the probes piece, PR B, Tasks 5 and 6)', () => {
     threeNotes(g);
     const shadow = g.pass(at(g, usage(60_000, 1_000_000), turn('idle')));
     expect(shadow).toMatchObject({ live: false, roundsOpened: 1, planned: [] });
+  });
+
+  // The start probe race (wave 350): a start round the session did not pick up is announced, once it has stood a lane period
+  // unanswered, by the notice the renewing gate lets through in `probing`. Not on the pass that opens it (F16 above): a session
+  // that follows its first prompt is waiting for it at the door, and a notice then would only reach it after it answered.
+  it('a live start round still unanswered a lane period after it opened plans its notice, for that round; answered, or in shadow, none', () => {
+    const f = probing();
+    const open = f.s.openProbeRound(COORD);
+    if (!open.ok) throw new Error('rounds');
+    const roundId = open.rows[0]!.roundId;
+    f.t.advance(RENEWAL_LANE_PERIOD_MS - 1);
+    expect(f.pass().planned.map((p) => p.act.kind)).not.toContain('start-probe');
+    f.t.advance(1);
+    const due = f.pass();
+    expect(due.planned.filter((p) => p.act.kind === 'start-probe')).toEqual([{ target: expect.objectContaining({ genId: gen(f).id }), act: { kind: 'start-probe', roundId } }]);
+    answer(f, 'pass');
+    f.t.advance(RENEWAL_LANE_PERIOD_MS);
+    expect(f.pass().planned.map((p) => p.act.kind)).not.toContain('start-probe');
+    expect(gen(f)).toMatchObject({ state: 'active' });
+    // In shadow the round opens and stands, and nothing is planned.
+    const s = fixture();
+    s.start('startup', U1);
+    s.pass();
+    readCardOf(s);
+    expect(s.pass()).toMatchObject({ live: false, roundsOpened: 1 });
+    s.t.advance(RENEWAL_LANE_PERIOD_MS);
+    expect(s.pass().planned).toEqual([]);
   });
 
   it('after a compaction the baseline is the context newer than it, or 0: a spot round opens about 50k into the new context, not at 221k (review 2068 F1)', () => {

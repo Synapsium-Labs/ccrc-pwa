@@ -17,7 +17,8 @@
 //
 // Every other act is single-shot: the first prompt and the card re-nudge are one `deliver` each (a refusal is logged, and
 // `carded`'s nudge point gives a second chance), the handover ask and the spot-probe notice are system mail that the mail
-// store keeps from being queued twice while one is outstanding, and the degraded item is raised once per generation: the
+// store keeps from being queued twice while one is outstanding (the start round's notice too, which is also sent once a round
+// in this process, its memo), and the degraded item is raised once per generation: the
 // lane plans it on every pass while the generation stays degraded (review 2149 F3), and it is raised only while no open item
 // for that generation stands and none was raised for this stay in this process (so an item the operator dismissed is not
 // raised again until the generation degrades anew). A generation the item cannot be raised for (no claimed programme, a
@@ -167,6 +168,14 @@ async function act(deps: RenewalActsDeps, t: ActTarget, a: RenewalAct, r: Counts
     }
     case 'ask-handover': return mailOnce(deps, t, RENEWAL_HANDOVER_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].handover, r, say);
     case 'spot-probe': return mailOnce(deps, t, SPOT_PROBE_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].spotProbe, r, say);
+    // The start probe race (wave 350): the lane plans it on every pass while the round stands unanswered (`startNoticeOf`), so
+    // it is taken once a round in this process; one still outstanding says the same, so that round is not mailed later either.
+    case 'start-probe': {
+      const key = `start-probe:${t.genId}:${a.roundId}`;
+      if (deps.memo?.has(key) === true) { r.skipped += 1; return; }
+      deps.memo?.add(key);
+      return mailOnce(deps, t, SPOT_PROBE_SUBJECT, RENEWAL_MAIL_OF_ROLE[t.role].spotProbe, r, say);
+    }
     case 'assemble-checkpoint': { if (!seal(deps, t)) { r.failed += 1; say('the checkpoint could not be stored'); } return; }
     case 'raise-item': return raiseDegraded(deps, t, a, r, say);
     case 'set-hold-off': {

@@ -259,6 +259,14 @@ export function holdsMailCases(m: FeedModule): Record<string, SuiteCase> {
         expect(m.renewalHoldsMail(s, ask), s).toBe(s !== 'draining' && s !== 'checkpointed');
       }
     },
+    'the probe notice passes only in probing, where its start round waits; the same subject from anyone else does not (wave 350)': () => {
+      const notice = { fromId: 'operator', subject: m.SPOT_PROBE_SUBJECT };
+      for (const s of ['draining', 'checkpointed', 'clearing', 'carded', 'probing'] as GenerationState[]) {
+        expect(m.renewalHoldsMail(s, notice), s).toBe(s !== 'probing');
+      }
+      expect(m.renewalHoldsMail('probing', { fromId: 'lane-a-project-a', subject: m.SPOT_PROBE_SUBJECT })).toBe(true);
+      expect(m.renewalHoldsMail('probing', ask)).toBe(true);
+    },
   };
 }
 

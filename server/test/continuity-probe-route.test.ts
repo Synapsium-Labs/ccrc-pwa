@@ -125,6 +125,53 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
   });
 
+  // The start probe race (wave 350): a renewed session obeys its first prompt at once, reading its card and then asking for
+  // its probes, but the start round opens only on the lane pass that feeds the card read. Until then the door says so
+  // distinctly, so the client can wait for it rather than read "none open" and go on with its work.
+  it('answers probe-not-yet-open (409) while the caller\'s generation is carded or probing and its start round has not opened', async () => {
+    app = await open();
+    const g = mint();
+    expect(g.state).toBe('carded');
+    const early = await get(app);
+    expect([early.statusCode, early.json().error, early.json().detail]).toEqual([409, 'probe-not-yet-open',
+      'your start round is not open yet: it opens on the renewal lane\'s next pass after your card read']);
+    const probing = c().stepGeneration(g.id, genExpectOf(g), { state: 'probing', tries: 0, cls: null, renudged: false, probeRounds: 0, hostEnded: false, proven: false }, true, now(), { hash: 'a'.repeat(64), snapshotId: 'snap-1' });
+    expect(probing.changed).toBe(true);
+    expect((await get(app)).json().error).toBe('probe-not-yet-open');
+    // Once the round opens it is served; once it is answered, while the lane has not fed it yet, nothing is open and nothing is
+    // about to be, so the door answers none open, never not yet.
+    const r = round(c().liveGenerations().ok ? (c().liveGenerations() as { rows: GenRow[] }).rows[0]! : g);
+    expect((await get(app)).statusCode).toBe(200);
+    expect((await post(app, answers(r, RIGHT))).statusCode).toBe(200);
+    expect((await get(app)).json().error).toBe('probe-none-open');
+  });
+
+  it('answers probe-not-yet-open after a failed first round, while the second waits for a card read, and none open at rest', async () => {
+    app = await open();
+    const g = mint();
+    const r = round(g);
+    expect((await post(app, answers(r, [['p1', '17'], ['p2', 'none'], ['p3', 'merge wave 2']]))).json().verdict).toBe('failed');
+    const now1 = c().liveGenerations() as { rows: GenRow[] };
+    const g1 = now1.rows[0]!;
+    expect(c().stepGeneration(g1.id, genExpectOf(g1), { state: 'probing', tries: 0, cls: null, renudged: false, probeRounds: 1, hostEnded: false, proven: false }, true, now(), { hash: 'a'.repeat(64), snapshotId: 'snap-1' }).changed).toBe(true);
+    expect((await get(app)).json().error).toBe('probe-not-yet-open');
+    const g2 = (c().liveGenerations() as { rows: GenRow[] }).rows[0]!;
+    expect(c().stepGeneration(g2.id, genExpectOf(g2), { state: 'active', tries: 0, cls: null, renudged: false, probeRounds: 0, hostEnded: false, proven: true }, true, now()).changed).toBe(true);
+    expect((await get(app)).json().error).toBe('probe-none-open');
+  });
+
+  it('a shadow walk never answers not yet: the door reads the `state` column, which a shadow mint leaves active', async () => {
+    app = await open();
+    reports += 1;
+    const start = c().insertStart({ sessionId: ID, reportId: `report-${reports}`, uuid: UUID, source: 'clear', model: null, rowIncarnation: null, reportedAt: now(), receivedAt: now() });
+    if (!start.ok) throw new Error('start');
+    const m = c().mintGeneration({ identity: ID, sessionId: ID, role: 'coordinator', term: 1, rowIncarnation: null, startId: start.id, startReportedAt: now(),
+      resumed: false, model: null, lane: 'lane-a', host: null, outcome: 'renewed', mono: 1, proc: 'p', now: now() }, null, false);
+    expect(m.ok).toBe(true);
+    expect((c().liveGenerations() as { rows: GenRow[] }).rows[0]).toMatchObject({ state: 'active', shadowState: 'carded' });
+    expect((await get(app)).json().error).toBe('probe-none-open');
+  });
+
   it("another session's round is invisible: its GET finds none open, and its POST naming the round finds none", async () => {
     app = await open();
     const r = round(mint());
@@ -216,8 +263,10 @@ describe('GET: the open round, without what it expects', () => {
     const old = mint();
     round(old, { roundId: 'r-old' });
     mint();
+    // The newer generation is `carded` with no start round yet, so the door says its round is about to open (wave 350); the
+    // older generation's open round is not served either way.
     const res = await get(app);
-    expect([res.statusCode, res.json().error]).toEqual([409, 'probe-none-open']);
+    expect([res.statusCode, res.json().error]).toEqual([409, 'probe-not-yet-open']);
     expect(c().openProbeRound(ID)).toEqual({ ok: true, rows: [] });
     // A generation that has ended is not live, even when it is the session's newest: its open round is not served either.
     const last = mint();

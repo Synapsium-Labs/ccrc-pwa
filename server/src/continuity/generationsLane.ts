@@ -55,7 +55,9 @@
 // actions named, so shadow sends nothing and holds nothing (`state` stays `active`; the walk moves `shadowState`). A
 // `clearing` generation's `renew` is owed by `renewOwed` from the calls the acts claimed, so a retry waits for the next pass
 // and its receipt read. After a renewal's start mints the next generation, its first prompt is planned; a spot round opened
-// while live plans its mail.
+// while live plans its mail, and so does a start round still unanswered a lane period after it opened (`startNoticeOf`, wave
+// 350, the start probe race: the round opens on the pass that feeds the card read, after a session that obeys its first
+// prompt has already asked, so the probe door answers `probe-not-yet-open` until then and the notice catches the rest).
 //
 // TWO HALVES. `gatherGenerationReadings` (async) makes the fleet reads for the generations a pass will judge; then
 // `generationsPass` (synchronous, one transaction per write, nothing awaited) reads `coord.db`, decides and writes. So a
@@ -90,7 +92,7 @@ import { generationStep, type GenEvent } from './generationMachine.js';
 import { snapshotFactsOf } from './card.js';
 import { probeRound } from './probes.js';
 import {
-  compactionWindowStart, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, type CtxReading, type ProbeScheduleInput,
+  compactionWindowStart, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, startNoticeOf, type CtxReading, type ProbeScheduleInput,
 } from './probeSchedule.js';
 import type { StartRow } from '../../../shared/continuity.js';
 import {
@@ -535,6 +537,12 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         compactionStalled: compSnap.kind === 'measured' && tried?.get('compaction') === emptyTryKey('compaction', compSnap.value, null, null),
       });
       probeFailed.set(g.id, s.probeFailedUnfixed);
+      // A start round the session has not picked up a lane period after it opened is announced while live (wave 350, the start
+      // probe race): `startNoticeOf` decides, the renewal act sends it once a round. Never past the state's deadline, which
+      // degrades the generation on this pass's walk.
+      const eff = effectiveGeneration(g, live);
+      const notice = live ? startNoticeOf(eff.state, rounds, now) : null;
+      if (notice !== null && beforeDeadline(now, eff.deadlineAt)) planned.push({ target: targetOf(g), act: { kind: 'start-probe', roundId: notice } });
       // A graded round answered at or after the state's deadline is not fed: the deadline wins (m6).
       const fedAt = rounds.filter((r) => r.kind === 'start')[g.probeRounds]?.answeredAt ?? now;
       if (s.feed !== null && beforeDeadline(fedAt, effectiveGeneration(g, live).deadlineAt)) {
