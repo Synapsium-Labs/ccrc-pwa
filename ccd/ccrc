@@ -1855,6 +1855,7 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
   || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
+. "$CCRC_HERE/lib/ccrc-install-defaults.sh" 2>/dev/null || :   # install's commented defaults (defaults-1); `_inst_env` asks for them by name
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -18476,18 +18477,17 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
   # file's only WRITER and `status`/`doctor` are its readers, which is exactly
   # the arrangement `BOX_ENV_FILE`'s own comment (:91-101) exists to protect —
   # "three copies of a path is how two of them end up reading a file the third
-  # does not write". The template below is a LITERAL, not a copy of
-  # `deploy/ccrc.env.example`: the example file documents every key including
-  # the ones that carry tokens, and a fresh single-box install needs four
-  # values and a pointer to that file for the rest.
-  local dest="$BOX_ENV_FILE"
+  # does not write". The live lines below are LITERALS; every other key follows
+  # them COMMENTED, rendered from `deploy/ccrc.env.example` with its default
+  # (defaults-1, ccd/lib/ccrc-install-defaults.sh), so no value, a token's included, is written.
+  local dest="$BOX_ENV_FILE" dflt=1
   if [ -e "$dest" ]; then
     echo "install: ccrc.env: kept (user-owned, never overwritten)"
     return 0
   fi
   local tmp="$dest.tmp.$$"
   {
-    printf '%s\n' "# ccrc box config — written once by ccrc install; edit freely, ccrc never rewrites it."
+    printf '%s\n' "# ccrc box config - written once by ccrc install; edit freely, ccrc never rewrites it."
     printf '%s\n' "# Keys and defaults: deploy/ccrc.env.example in the shipped tree."
     printf '%s\n' "CCRC_HOST=127.0.0.1"
     printf '%s\n' "CCRC_PORT=7788"
@@ -18499,8 +18499,10 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
     # carries. Seed-once applies: an existing box keeps its file and the role
     # stays inferred-with-a-label as today.
     printf '%s\n' "CCRC_ROLE=$INST_ROLE"
+    { declare -F _inst_env_defaults >/dev/null && _inst_env_defaults "$CCRC_HERE/../deploy/ccrc.env.example"; } || dflt=0
   } > "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; _ccrc_die "writing $dest failed"; }
   echo "install: ccrc.env: written (localhost, local fleet mode)"
+  [ "$dflt" = 1 ] || echo "install: ccrc.env: its commented defaults were not added — deploy/ccrc.env.example or ccd/lib/ccrc-install-defaults.sh could not be read from this tree"
 }
 
 # ── _inst_sizing — the sized layer `~/.ccrc/sized.env` (effortless install wave 2, spec §2.6) ─
