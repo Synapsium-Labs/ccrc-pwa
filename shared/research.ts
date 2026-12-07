@@ -46,9 +46,20 @@ export const RESEARCH_BOUNDS = {
 /** The lookup-only ignorable strip, also used when inspecting URL spellings. */
 export const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
 
-/** One lookup spelling for registered values and submitted text. Projection folds pieces without trimming their edges. */
+/** The normalized spelling the shared mask reads a submitted text in (the registered lookup reads `registeredSpelling`).
+ *  Projection folds pieces without trimming their edges. */
 export const storageSpelling = (text: string, trimEdges = true): string => {
   const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/\p{White_Space}+/gu, ' ');
+  return trimEdges ? folded.trim() : folded;
+};
+
+/** The registered lookup's one spelling (W2r PR 4, F2), read on both sides of it: `fingerprintRow`'s research row and the text
+ *  `maskStorageTokens` looks a registered value up in. `storageSpelling`'s steps, with each `+`, `_` and `-` folded to a space
+ *  after NFKC (so a full-width joiner folds too) and before white space collapses: a spaced value written with joiners for its
+ *  spaces, in a URL query or a joined option, reads as saved. The shared-mask path keeps `storageSpelling`, where a shape
+ *  needs its own `-` or `_`. Projection folds pieces without trimming their edges. */
+export const registeredSpelling = (text: string, trimEdges = true): string => {
+  const folded = stripMaskIgnorables(text.normalize('NFKC')).replace(/[+_-]/g, ' ').replace(/\p{White_Space}+/gu, ' ');
   return trimEdges ? folded.trim() : folded;
 };
 
@@ -112,8 +123,26 @@ export const FETCH_URL_REASONS = [
 export const FETCH_ADDRESS_REASONS = [
   'own-unmeasured', 'own-name', 'no-address', 'unparsed-address', 'not-global', 'own-address',
 ] as const;
+/** Why the lane refuses a fetch before its URL is read (C93, W2r PR 4): the console's sign-in is dark, read at every fetch. A
+ *  log reason, never a word a door answers. */
+export const FETCH_LANE_REASONS = ['sign-in-dark'] as const;
 export type FetchUrlReason = (typeof FETCH_URL_REASONS)[number];
-export type FetchRefusalReason = FetchUrlReason | (typeof FETCH_ADDRESS_REASONS)[number];
+export type FetchRefusalReason = (typeof FETCH_LANE_REASONS)[number] | FetchUrlReason | (typeof FETCH_ADDRESS_REASONS)[number];
+
+/** Why a fetch the rule allowed did not bring a page (W2r PR 4), one closed word each for the research log: the name did not
+ *  resolve, the connection or its TLS failed, the whole fetch passed its 20 s, a sixth redirect, a redirect with no usable
+ *  `Location`, a type or encoding the lane does not read, or the child process answered nothing it could read. */
+export const FETCH_FAIL_REASONS = [
+  'resolve-failed', 'connect-failed', 'tls-failed', 'timeout', 'redirects', 'bad-redirect', 'content-type', 'child-failed',
+] as const;
+export type FetchFailReason = (typeof FETCH_FAIL_REASONS)[number];
+
+/** The media types a fetch reads (C93): HTML, plain text, Markdown and JSON, and any type with the `+json` suffix. */
+export const RESEARCH_PAGE_TYPES = ['text/html', 'text/plain', 'text/markdown', 'text/x-markdown', 'application/json'] as const;
+export const RESEARCH_PAGE_TYPE_SUFFIXES = ['+json'] as const;
+
+/** The fetcher's one user agent (C93): it names the product and no operator, box or account. */
+export const RESEARCH_FETCH_USER_AGENT = 'Overlord-research/1';
 
 /** The one word the body hears for a refused target (C93). */
 export const FETCH_REFUSED = 'fetch-refused' as const;
@@ -265,6 +294,7 @@ export const EGRESS_REFUSAL_KEEP_MS = 24 * 60 * 60_000;
  *  the research log or a door's one word, never a mail or run refusal. */
 const RESEARCH_WORDS: ReadonlySet<string> = new Set<string>([
   ...RESEARCH_FIELD_TYPES, ...FLEET_NAME_KINDS, ...ADDRESS_CLASSES, ...FETCH_URL_REASONS, ...FETCH_ADDRESS_REASONS, FETCH_REFUSED,
+  ...FETCH_LANE_REASONS, ...FETCH_FAIL_REASONS,
   ...RESEARCH_QUESTION_CHECKS, RESEARCH_EGRESS_REFUSED, ...RESEARCH_QUESTION_MALFORMED, ...RESEARCH_BANDS,
   ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, RECORD_UNMEASURED, RESEARCH_SOURCE_HOST_INSTRUCTS, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
   ...RESEARCH_STATES, ...RESEARCH_FAIL_CAUSES, RESEARCH_SHADOW, RESEARCH_THROTTLED, RESEARCH_ADDRESS_UNRESOLVED,

@@ -44,6 +44,12 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
    *  opens its details, so the controls are read in their own box. */
   const controlButtons = (row: HTMLElement): HTMLButtonElement[] =>
     [...row.querySelectorAll<HTMLButtonElement>('.proj-work-controls button')];
+  /** Review 4902 F8 (wave 232): the queries above read the controls' own box, so this keeps what the row-wide query held:
+   *  no button in a worktree row is drawn outside it, other than the row's name. */
+  const strayButtons = (root: ParentNode): string[] =>
+    [...root.querySelectorAll<HTMLButtonElement>('.sess-worktree button')]
+      .filter((b) => !b.matches('.sess-worktree-name') && b.closest('.proj-work-controls') === null)
+      .map((b) => b.textContent ?? '');
   /** The text a reader gets, less what `skip` matches: `.sr-only` for what is drawn, `[aria-hidden="true"]` for what a screen
    *  reader reads. */
   const textLess = (el: HTMLElement, skip: string): string => {
@@ -145,11 +151,13 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     const { container, unmount } = renderCard(worldWithLease({ disposition: 'transferring', expiresAt: '2026-11-17T12:00:00.000Z' }));
     expect(screen.getByText('moving to a run')).toBeTruthy();
     expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     expect(container.textContent).not.toContain('kept until');
     unmount();
     const promoted = renderCard(worldWithLease({ disposition: 'promoted' }));
     expect(screen.getByText('moved to a run')).toBeTruthy();
     expect([...promoted.container.querySelectorAll('.sess-worktree .proj-work-controls button')].map((b) => b.textContent)).toEqual(['Not delegated']);
+    expect(strayButtons(promoted.container), 'and no button outside the controls').toEqual([]);
   });
 
   it('W5-U9 (D-8097, F3): a refusal is said in worktree words in a region mounted empty, its detail never drawn, and nothing retries', async () => {
@@ -306,6 +314,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(document.activeElement).toBe(container.querySelector('.proj-work-controls'));
     rerender(cardElement(world('transferring')));
     expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     expect(document.activeElement).toBe(container.querySelector(HEADING));
     expect(within(rowOf(container)).getByRole('alert'), 'the region stays mounted while the row offers none').toBe(alert);
   });
@@ -339,6 +348,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     const world = (disposition: 'transferring' | 'promoted') => worldWithLease({ disposition });
     const { container, rerender } = renderCard(world('transferring'));
     expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     rerender(cardElement(world('promoted')));
     act(() => { screen.getByRole('button', { name: 'Not delegated (agent-a1)' }).focus(); });
     rerender(cardElement(world('transferring')));
@@ -503,6 +513,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(document.activeElement).toBe(document.body);
     rerender(cardElement(world('transferring')));
     expect(container.querySelector('.sess-worktree .proj-work-controls button')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
     expect(document.activeElement, 'nothing moved').toBe(document.body);
   });
 
@@ -541,6 +552,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     ]);
     expect(rows.map((r) => r.querySelector('.sess-worktree-name')?.textContent)).toEqual(['agent-a1', 'agent-r1']);
     expect(container.querySelector('.sess-worktree .proj-work-controls button, .proj-work-controls')).toBeNull();
+    expect(strayButtons(container), 'and no button outside the controls').toEqual([]);
   });
 
   it('W5-U11 (F9 (f)): the three controls are buttons named by their words and their worktree, drawn by the design system\'s Button', () => {

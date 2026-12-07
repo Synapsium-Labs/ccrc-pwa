@@ -7,8 +7,8 @@
 //
 // WHAT IS MEASURED NOW (D-9353, ruling 7): every session's id, project, workspace, branch, wrapper, home and working directory,
 // and the user named in each home path; every programme's slug; every roster account's id; the server's own host name, user and
-// home; the console's origin host and relying-party name. The git remotes' owners and repositories and the fleet box's own host
-// name are not held by the server: PR 4 closes both gaps before any fetch. The blocklist and the public repositories are measured
+// home; the console's origin host and relying-party name; and, since W2r PR 4, each listed project's remote owner and repository
+// (the watcher's repo cells) and the fleet box's own host name (its agent's ready report, `fleetBoxNamesOf`). The blocklist and the public repositories are measured
 // empty lists until PR 6 builds their Settings rows (D-9352); `overlordOnly` is empty until W4.
 import { homedir, hostname, userInfo } from 'node:os';
 import type { FleetName, FleetNameKind } from '../../../shared/research.js';
@@ -17,6 +17,21 @@ import type { CoordStore } from './store.js';
 import { redactCommand } from './redact.js';
 import type { ResearchNameListState } from './researchFetchTarget.js';
 import type { QuestionFacts } from './researchQuestion.js';
+import { repoLabel, type ProjectRepoWire } from '../../../shared/api.js';
+import type { BoxNames } from '../../../shared/agent-protocol.js';
+import type { FleetMode } from '../config.js';
+import type { FleetState } from '../fleetstate.js';
+
+/** The fleet box's names as the research facts read them: its agent's report, `none` where this server is the fleet box (local
+ *  mode: the server's own names cover it), or `unmeasured` (no ready yet, an older agent, a report it could not read). */
+export type FleetBoxNames = BoxNames | 'none' | 'unmeasured';
+
+/** The fleet box's names from the agent link's last ready (W2r PR 4, ruling 6). Anything but a report read whole is `unmeasured`. */
+export function fleetBoxNamesOf(mode: FleetMode, state: Pick<FleetState, 'boxNames'> | undefined): FleetBoxNames {
+  if (mode !== 'remote') return 'none';
+  const read = state?.boxNames;
+  return read?.kind === 'names' ? read.names : 'unmeasured';
+}
 
 /** One session of the fleet listing, the fields that name something. */
 export interface ResearchListedSession {
@@ -37,6 +52,10 @@ export interface ResearchFactSources {
   readonly nameList: () => ResearchNameListState;
   /** The shared policy for checking and storing research text: credential masking plus the egress profile. */
   readonly maskText: (text: string) => string;
+  /** Each project's last-measured repository (the watcher's cells), or null before the watcher exists (W2r PR 4, D-9353). */
+  readonly repos: () => ReadonlyMap<string, ProjectRepoWire> | null;
+  /** The fleet box's names (`fleetBoxNamesOf`). */
+  readonly fleetBox: () => FleetBoxNames;
 }
 
 /** The user a home or working directory names: the part after `/home/` or `/Users/`, or none. */
@@ -47,7 +66,7 @@ const attempt = <T>(fn: () => T): T | 'unmeasured' => {
 };
 
 /** Every fleet name the server holds, or `unmeasured` when any source could not be read. */
-export function fleetNamesOf(s: Pick<ResearchFactSources, 'listing' | 'programmes' | 'accounts' | 'own' | 'console'>): readonly FleetName[] | 'unmeasured' {
+export function fleetNamesOf(s: Pick<ResearchFactSources, 'listing' | 'programmes' | 'accounts' | 'own' | 'console' | 'repos' | 'fleetBox'>): readonly FleetName[] | 'unmeasured' {
   return attempt(() => {
     const out: FleetName[] = [];
     const add = (kind: FleetNameKind, name: string | null | undefined): void => {
@@ -66,6 +85,28 @@ export function fleetNamesOf(s: Pick<ResearchFactSources, 'listing' | 'programme
     const hosts = consoleHostsOf(s.console());
     if (hosts === 'unmeasured') throw new Error('the console origin is not a URL');
     for (const h of hosts) add('console', h);
+    // W2r PR 4 (D-9353): each listed project's remote owner and repository. A project with no cell, or one the watcher could
+    // not measure, leaves the list unmeasured; an absent repository names nothing.
+    const repos = s.repos();
+    if (repos === null) throw new Error('no repository cells yet');
+    // Walked once (the shadow ask's census reads any `get` call as egress): each listed project's cell, then none left unseen.
+    const unseen = new Set(listing.sessions.map((x) => x.project).filter((p) => p.trim() !== ''));
+    for (const [project, cell] of repos) {
+      if (!unseen.delete(project)) continue;
+      if (cell.state === 'unmeasured') throw new Error('a project repository unmeasured');
+      // The slug through the cell's one reader (`repoLabel`), now that `unmeasured`, which it folds into none, is ruled out.
+      const slug = repoLabel(cell);
+      if (slug !== null) {
+        const parts = slug.split('/');
+        if (parts.length !== 2 || parts.some((p) => p.trim() === '')) throw new Error('a repository slug that does not read');
+        add('remote-owner', parts[0]); add('remote-repository', parts[1]);
+      }
+    }
+    if (unseen.size > 0) throw new Error('a listed project with no repository cell');
+    // The fleet box's own host name (ruling 6): the agent's report, nothing more where the server is the fleet box.
+    const box = s.fleetBox();
+    if (box === 'unmeasured') throw new Error('the fleet box names unmeasured');
+    if (box !== 'none') add('host', box.host);
     return out;
   });
 }
@@ -97,6 +138,8 @@ export interface ServerResearchReads {
   readonly nameList: ResearchFactSources['nameList'];
   /** The server's credential masker, before the research policy adds the egress profile. */
   readonly maskText: ResearchFactSources['maskText'];
+  readonly repos: ResearchFactSources['repos'];
+  readonly fleetBox: ResearchFactSources['fleetBox'];
 }
 
 /** The server's sources: its reads, this process's own host name, user and home, and the single research masker. */
@@ -105,6 +148,8 @@ export function serverResearchSourcesOf(r: ServerResearchReads): ResearchFactSou
     listing: r.listing,
     programmes: () => programmeSlugsOf(r.coord()),
     accounts: r.accounts,
+    repos: r.repos,
+    fleetBox: r.fleetBox,
     own: () => ({ host: hostname(), user: userInfo().username, home: homedir() }),
     console: () => {
       const c = r.console();

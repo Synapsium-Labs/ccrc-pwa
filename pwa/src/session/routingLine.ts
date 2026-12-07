@@ -10,19 +10,19 @@
 // Each door shows a word its accessible name speaks.
 //
 // PURE. The provider does not come in here: it reaches the line through `routeView`, which already holds the
-// measurability rule, so the session header's model chip and this line share one decision about what is pending and
-// cannot disagree. The word "queued" is the header badge's, for a field the lane can read back; this line never
-// says it. The header shows ONE badge when both fields are pending (the effort first, `wireQueuedField`), while this
-// line names every pending field, so a class can be asked here with no badge on the model chip: the rail may say
-// more than the header, never something else. With no routing record at all (`route` absent) the line asks nothing,
-// whatever the header's local-write badge says for its 60 seconds (`routeView` states that residual).
+// measurability rule, so the card's model and effort chips and this line share one decision about what is pending and
+// cannot disagree. The word "queued" is the chips' local-write badge's, for a field the lane can read back; this line never
+// says it. The chips show ONE badge when both fields are pending (the effort first, `wireQueuedField`), while this
+// line names every pending field, and so does each chip's mark (`chipMarks`), so a class can be asked with no badge on the
+// model chip: the marks may say more than the badge, never something else. With no routing record at all (`route` absent)
+// the line asks nothing, whatever the chips' local-write badge says for its 60 seconds (`routeView` states that residual).
 //
 // The line takes the whole `RouteView` rather than reading the record itself (departure
 // `routing-line-takes-the-view`), so the one decision about what is pending stays in `routeView`.
 //
 // The line's words live ONCE, in `WORDS`, and the line is handed out as ordered `parts`: the sentence is their join,
-// and the inspector's markup maps them (the two chooser doors, the pending style) without spelling a word itself, so
-// the sentence and the rail cannot drift and the plain-words census reads every word.
+// and the chip marks take their words from those same parts, so the sentence and the marks cannot drift and the
+// plain-words census reads every word. (The inspector's Routing section mapped the parts into markup until wave 231.)
 import type { FleetSession } from '../../../shared/api';
 import { CLASSES, type LaneModelsRead, type ModelClass } from '../../../shared/models';
 import { classWord, laneClassLabel } from '../lib/models';
@@ -40,12 +40,13 @@ const WORDS: Readonly<Record<'runs' | 'on' | 'effort' | 'sep' | 'asked' | 'asked
   // keep it with what follows, and the asked pill holds only the asked words.
   sep: ' · ',
   asked: 'asked ',
-  // The asked effort is the departure `routing-line-says-pending-effort`: the header badges it, so the rail names it.
+  // The asked effort is the departure `routing-line-says-pending-effort`: the effort chip badges it, so the line and the
+  // chip's mark name it.
   askedEffort: 'asked effort ',
   unreadable: 'routing could not be read',
   inertModel: 'model set by the lane',
   inertEffort: 'set by the lane',
-  // The header chip's word for an effort not read yet; the door says it alone, with no "effort " before it.
+  // The effort chip's word for an effort not read yet; the door says it alone, with no "effort " before it.
   unreadEffort: UNREAD_EFFORT,
   aModel: 'a model ',
   unreadModel: UNREAD_MODEL,
@@ -53,7 +54,7 @@ const WORDS: Readonly<Record<'runs' | 'on' | 'effort' | 'sep' | 'asked' | 'asked
 };
 
 /** One piece of the line, in reading order: plain text, the model door, the effort door, a pending ask (in the
- *  header's pending style) or a note on the read. */
+ *  chips' pending style) or a note on the read. */
 export interface RoutingPart {
   readonly kind: 'text' | 'sep' | 'model' | 'effort' | 'asked' | 'note';
   readonly text: string;
@@ -120,9 +121,14 @@ export function routingLine(
   if (askedEffortWords !== null) parts.push(sep, { kind: 'asked', text: askedEffortWords });
   if (view.classInert) parts.push(sep, { kind: 'note', text: WORDS.inertModel });
   if (unreadable) parts.push(sep, { kind: 'note', text: WORDS.unreadable });
+  // An effort the pane has not read, on a lane that sets it: the chip's word is the lane's, as this line's effort part says
+  // it, and the mark that would repeat it beside the chip is left off (wave 232, carry F5, the coordinator's ruling).
+  const laneWordForUnread = view.effortInert && !row.ultracode && row.effort === null;
   const chipMarks: ChipMarks = {
     model: askedModel ?? (view.classInert ? WORDS.inertModel : view.classUnreadable ? WORDS.unreadable : null),
-    effort: askedEffortWords ?? (view.effortInert ? WORDS.inertEffort : view.effortUnreadable ? WORDS.unreadable : null),
+    effort: askedEffortWords
+      ?? (laneWordForUnread ? null : view.effortInert ? WORDS.inertEffort : view.effortUnreadable ? WORDS.unreadable : null),
+    effortWord: laneWordForUnread ? WORDS.inertEffort : null,
   };
   return {
     model, lane, effort, askedClass, askedEffort, unreadable, chipMarks, parts, sentence: parts.map((p) => p.text).join(''),

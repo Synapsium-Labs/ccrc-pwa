@@ -18,7 +18,7 @@ import {
   MAIL_GATE_HELD_COUNT, MAIL_GATE_HELD_MS, TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem,
 } from '../../shared/api';
 import {
-  HelpersSection, HistorySection, InspectorSections, MailSection, PrSection, TasksSection,
+  HelpersSection, HistorySection, InspectorSections, MailSection, TasksSection,
 } from '../src/inspector/InspectorSections';
 import { LaneMeter } from '../src/inspector/LaneMeter';
 import { FEWER_LABEL, OVERVIEW_ROWS, SEE_ALL_LABEL } from '../src/inspector/overviewWords';
@@ -109,9 +109,9 @@ describe('the inspector sections', () => {
     // From the session store.
     expect(within(section('tasks')).getByText('build the rail')).toBeInTheDocument();
     expect(within(section('mail')).getByText('rebase before you start?')).toBeInTheDocument();
-    // From the fleet row.
-    expect(section('pr').textContent).toContain('#123');
-    expect(section('pr').querySelector("[data-command='session-pr']")).not.toBeNull();
+    // The fleet row's PR (#123) draws no section since wave 232 (spec §2.8): the card's Landing section shows where it stands.
+    expect(container.querySelector("[data-section='pr']")).toBeNull();
+    expect(container.querySelector("[data-command='session-pr']")).toBeNull();
     // Routing and Lane are no sections since wave 231 (spec §2.8): the card's Session section holds them.
     expect(container.querySelector("[data-section='routing']")).toBeNull();
     expect(container.querySelector("[data-section='lane']")).toBeNull();
@@ -121,7 +121,7 @@ describe('the inspector sections', () => {
     // Off a session route, every section renders nothing; a route with a param of its own is not a session either.
     for (const p of ['/runs', '/settings/nope']) {
       goTo(p);
-      for (const S of [TasksSection, MailSection, PrSection, LaneMeter, HistorySection]) {
+      for (const S of [TasksSection, MailSection, LaneMeter, HistorySection]) {
         const r = render(<S />);
         expect(r.container.innerHTML, `${p} ${S.name}`).toBe('');
         r.unmount();
@@ -189,7 +189,7 @@ const sectionIds = (container: HTMLElement): string[] =>
   [...container.querySelectorAll('[data-section]')].map((e) => e.getAttribute('data-section')!);
 
 describe('a section with nothing to show renders nothing (desktop polish T3d, D-6334)', () => {
-  it('an empty Tasks, Mail or PR section does not render', () => {
+  it('an empty Tasks or Mail section does not render, and no PR section at all (wave 232)', () => {
     stubWidth(1920);
     goTo(`/s/${BARE}`);
     const workspaceNoPr = fleetSession({
@@ -231,66 +231,38 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     expect(container.querySelector("[data-section='history']")).not.toBeNull();
   });
 
-  // Desktop polish wave 229, review fix round 1 (F3): the header's PR door, which drew every PR state, is gone, so a PR
-  // state with no number that the console has not read yet (`unchecked`) or could not read (`unknown`) is drawn here, as
-  // one row: the sheet's own words (with the reason and the retry time for a failed read) and its action, a door that
-  // opens the PR sheet, where Check now and Retry live. A failed read that kept its last number draws the cap as before.
-  describe('a PR with no number that is not read yet, or could not be read', () => {
-    const noNumber = (pr: Partial<NonNullable<FleetSession['pr']>>): FleetSession => fleetSession({
+  // Desktop polish wave 232 (spec 2026-11-29 §2.8, the operator's ruling of 2026-12-04): the PR section is removed. It drew
+  // the PR cap once a PR had a number, and since wave 229's review fix round 1 a row with the PR sheet's own words and a
+  // Check or Retry door for a PR with no number. No PR state draws anything now: the card's Landing section shows where a
+  // session's PR stands, and the PR sheet, which the command palette opens, says the words and holds Check now and Retry.
+  it('no PR state draws a PR section, a PR row or a PR door, numbered or not, read or not', () => {
+    const withPr = (pr: Partial<NonNullable<FleetSession['pr']>>): FleetSession => fleetSession({
       id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'calm-ridge', model: 'model-x',
       effort: 'high',
       pr: { phase: 'unchecked', number: null, url: null, title: null, checks: null, checkNames: null, ahead: 0,
         reason: null, checkedAt: null, mergedAt: null, retryAt: null, ...pr } as never,
     });
-    const prSection = (row: FleetSession): HTMLElement => {
-      stubWidth(1920);
-      goTo(`/s/${BARE}`);
-      act(() => useFleetStore.setState({ sessions: [row] }));
-      const { container } = render(<InspectorSections />);
-      const section = container.querySelector<HTMLElement>("[data-section='pr']");
-      expect(section, 'the PR section is drawn').not.toBeNull();
-      return section!;
-    };
+    stubWidth(1920);
+    goTo(`/s/${BARE}`);
+    for (const pr of [
+      { phase: 'unchecked' }, { phase: 'unknown', reason: 'rate-limit', retryAt: Date.now() + 12 * 60_000 },
+      { phase: 'unknown', reason: null }, { phase: 'unknown', reason: 'offline', number: 77 },
+      { phase: 'open', number: 12, checks: 'pass', checkedAt: Date.now() },
+    ] as const) {
+      act(() => useFleetStore.setState({ sessions: [withPr(pr)] }));
+      const { container, unmount } = render(<InspectorSections />);
+      expect(container.querySelector("[data-section='history']"), `CONTROL ${pr.phase}: the sections draw`).not.toBeNull();
+      expect(container.querySelector("[data-section='pr']"), `${pr.phase}: no PR section`).toBeNull();
+      expect(container.querySelector('.insp-pr, .keycap--pr, [data-command="session-pr"]'), `${pr.phase}: no PR row, cap or door`)
+        .toBeNull();
+      unmount();
+    }
+  });
 
-    it('not checked yet: one row, its words and a Check door that opens the PR sheet', () => {
-      const section = prSection(noNumber({ phase: 'unchecked' }));
-      const row = section.querySelector<HTMLElement>('.insp-pr')!;
-      expect(row.querySelector('.keycap--pr'), 'no numberless cap').toBeNull();
-      expect(row.querySelector('.insp-pr-words')?.textContent).toBe('Pull request: not checked yet.');
-      const door = within(row).getByRole('button', { name: 'Check' });
-      expect(door.getAttribute('data-command')).toBe('session-pr');
-      expect(door, 'the door is described by the words').toHaveAccessibleDescription('Pull request: not checked yet.');
-    });
-
-    it('a failed read: one row, its reason and retry time, and a Retry door that opens the PR sheet', () => {
-      const section = prSection(noNumber({ phase: 'unknown', reason: 'rate-limit', retryAt: Date.now() + 12 * 60_000 }));
-      const row = section.querySelector<HTMLElement>('.insp-pr')!;
-      const words = row.querySelector('.insp-pr-words')?.textContent ?? '';
-      expect(words).toContain('GitHub is rate-limiting this token.');
-      expect(words).toMatch(/Retrying in 1[12]m\./);
-      const door = within(row).getByRole('button', { name: 'Retry' });
-      expect(door.getAttribute('data-command')).toBe('session-pr');
-      expect(door).toHaveAccessibleDescription(words);
-    });
-
-    it('a failed read whose reason was not kept still says so, with its Retry door', () => {
-      const section = prSection(noNumber({ phase: 'unknown', reason: null }));
-      expect(section.querySelector('.insp-pr-words')?.textContent).toContain('the reason was not kept');
-      expect(within(section).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    });
-
-    it("the row's door is a 44 px target however short its word", () => {
-      const css = readFileSync(path.join(SRC, 'inspector/inspector.css'), 'utf8');
-      expect(css).toMatch(/\.insp-pr \.insp-link\s*\{[^}]*min-width:\s*var\(--tap-min\);/);
-      expect(css).toMatch(/\.insp-link\s*\{[^}]*min-height:\s*var\(--tap-min\);/);
-    });
-
-    it('a failed read that kept its last number draws the cap, as before, and no Retry row', () => {
-      const section = prSection(noNumber({ phase: 'unknown', reason: 'offline', number: 77 }));
-      expect(section.querySelector('.keycap--pr')?.textContent).toContain('#77');
-      expect(section.querySelector('.insp-pr-words')).toBeNull();
-      expect(within(section).queryByRole('button', { name: 'Retry' })).toBeNull();
-    });
+  it("the PR row's rules went with it", () => {
+    for (const file of ['inspector/inspector.css', 'inspector/overview.css']) {
+      expect(readFileSync(path.join(SRC, file), 'utf8'), file).not.toMatch(/\.insp-pr\b/);
+    }
   });
 
   it('History renders alone when nothing else has content', () => {

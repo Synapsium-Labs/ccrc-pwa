@@ -12,6 +12,7 @@ import { ATTENTION_DOT, Button, MailStrip, Skeleton, TaskStrip, toast, useNow } 
 import { staleFor } from '../session/taskStaleness';
 import { SwapSheet } from '../fleet/SwapSheet';
 import { ArchiveSheet, restoreSession } from '../fleet/ArchiveSheet';
+import { isPutAway } from '../fleet/archivePutAway';
 import { accountHue, accountLabel, accountProvider, entryFor } from '../lib/accounts';
 import { api, ApiError, failedTo, INTERRUPT_REFUSAL_TEXT, refusalText } from '../lib/api';
 import { backgroundTasksClause } from '../lib/refusalWords';
@@ -32,7 +33,6 @@ import { heldAskLine } from '../session/askWords';
 import { deepLinkFallback, heldCoordinatorWords } from '../session/sessionHeaderView';
 import { sessionLabel } from '../fleet/sessionLabel';
 import { PickSheet } from '../session/PickSheet';
-import { BrowserSheet } from '../session/BrowserSheet';
 import { ReapSheet } from '../session/ReapSheet';
 import { useQueuedRoute } from '../session/useQueuedRoute';
 import { ensureSession, useEnsure } from '../session/useEnsure';
@@ -48,6 +48,12 @@ import { overviewDoor, overviewHoldsStrips, overviewPlacement } from '../inspect
 import { useMeasured } from '../lib/useMeasured';
 import { useDesk } from '../lib/useMediaQuery';
 import { SessionFlows, type SessionActions } from '../session/SessionFlows';
+import { openerNow, placeAfterClose, type Opener } from '../session/openerReturn';
+
+/** The commands whose rows a closing Move or Archive sheet hands the focus to: its own row, or for Archive the Restore row
+ *  that takes its place once the session is put away. */
+const SWAP_DOORS = ['session-swap'] as const;
+const ARCHIVE_DOORS = ['session-archive', 'session-restore'] as const;
 import { useEscapeInterrupt } from '../session/useEscapeInterrupt';
 import { liveStatus } from '../session/liveStatus';
 import { childRunContext, coordinationOf, parentIdOf, workersBusyOf } from '../fleet/fleetTree';
@@ -287,13 +293,24 @@ export function SessionScreen({
   const onDiscard = useCallback((key: string): void => { useStore.getState().discard(key); }, [useStore]);
   const onLoadOlder = useCallback((): void => { useStore.getState().loadOlder(); }, [useStore]);
   const onAnswer = useCallback((): void => { setRaise((n) => n + 1); }, []);
-  // Lifecycle surfaces behind the header's overflow menu.
+  // Lifecycle surfaces behind the overview card's closing rows (the header's ⋯ menu until desktop polish wave 232).
   const [swapOpen, setSwapOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  // Where each was opened from, read as it opens, for the focus on its close when the opener has gone (`openerReturn.ts`):
+  // the Archive row turns into Restore once the session is put away.
+  const swapFrom = useRef<Opener | null>(null);
+  const archiveFrom = useRef<Opener | null>(null);
+  // Archive and Restore (desktop polish wave 240, review 5188 B1 and B2): the frame that shows the session put away, or
+  // restored, replaces the row the act ran from, and the focus it held falls. The act's opener is kept here, with the
+  // put-away state that frame brings, until the frame comes; the effect below then places the focus as a sheet's close
+  // does. Armed by Restore's press and by an archive's answer, never by a cancelled sheet.
+  const turnFrom = useRef<{ from: Opener | null; putAway: boolean } | null>(null);
+  const putAway = live !== null && isPutAway(live);
+  const putAwayNow = useRef(putAway);
+  putAwayNow.current = putAway;
   const [picker, setPicker] = useState<'model' | 'effort' | null>(null);
   const [reapOpen, setReapOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [browserOpen, setBrowserOpen] = useState(false);   // D-8121: the session's Browser tools sheet
   const composerRef = useRef<HTMLDivElement>(null);
   // The session pane (the chat and its overview card) and the chat in it (session overview card, wave B): the pane's own
   // width places the card, and a pointer down in the chat closes a floating one.
@@ -574,26 +591,53 @@ export function SessionScreen({
   // archive are one feature, and its sheet re-checks the substrate fault at the moment it fires.
   const restoreNow = async (): Promise<void> => {
     if (live === null) return;
+    // Armed at the press, before the answer: the frame that restores it may come first.
+    turnFrom.current = { from: openerNow(), putAway: false };
     try {
       await restoreSession(live);
     } catch (err) {
+      turnFrom.current = null;
       toast(failedTo('restore', err), 'error');
     }
   };
 
-  // The session's flows (W2 Task S2d, D-5466): the ⋯ menu's and the PR sheet's doors run these, whichever skin's
-  // chrome is mounted.
+  // The session's flows (W2 Task S2d, D-5466): the overview card's rows, the chips' and the header's doors and the PR
+  // sheet run these, whichever skin's chrome is mounted.
   const actions: SessionActions = {
     changeModel,
     changeEffort,
-    openBrowser: () => setBrowserOpen(true),
     openHistory: () => setHistoryOpen(true),
-    moveAccount: () => setSwapOpen(true),
-    archive: () => setArchiveOpen(true),
+    moveAccount: () => { swapFrom.current = openerNow(); setSwapOpen(true); },
+    archive: () => { archiveFrom.current = openerNow(); setArchiveOpen(true); },
     restore: () => void restoreNow(),
     openTerminal,
     reapWorkspace: () => setReapOpen(true),
   };
+  // Placed after each sheet's own give-back (its effect's cleanup runs first): an opener still on the page took the focus
+  // back; one that went (Archive, now Restore) hands it to the row in its place, else the card (desktop polish wave 232).
+  useEffect(() => {
+    if (swapOpen) return;
+    const from = swapFrom.current;
+    swapFrom.current = null;
+    placeAfterClose(from, SWAP_DOORS);
+  }, [swapOpen]);
+  useEffect(() => {
+    if (archiveOpen) return;
+    const from = archiveFrom.current;
+    archiveFrom.current = null;
+    placeAfterClose(from, ARCHIVE_DOORS);
+  }, [archiveOpen]);
+  // The archive answered: the sheet closes now, and the frame that turns Archive into Restore usually comes after it
+  // (measured: the door answers after its `ccd` run and pushes no frame). A frame already here was placed by the close.
+  const onArchived = (): void => {
+    if (!putAwayNow.current) turnFrom.current = { from: archiveFrom.current, putAway: true };
+  };
+  useEffect(() => {
+    const armed = turnFrom.current;
+    if (armed === null || armed.putAway !== putAway) return;
+    turnFrom.current = null;
+    placeAfterClose(armed.from, ARCHIVE_DOORS);
+  }, [putAway]);
 
   // The desktop Escape interrupt, once, here: neither skin's chrome holds it (W2 Task S2d). `busy` is `liveStatus`,
   // the one derivation the header's chip reads too.
@@ -651,7 +695,7 @@ export function SessionScreen({
   return (
     // The drawer opener reaches everything the screen renders, the flows' sheets included (spec 2026-11-30 §3.2).
     <DocsDrawerOpenerContext value={docsDrawer.opener}>
-    <SessionFlows key="session-flows" session={live} title={live?.project ?? project} actions={actions}>
+    <SessionFlows key="session-flows" session={live} actions={actions}>
     {/* THE SESSION PANE (session overview card, plan wave B): the chat and the overview card, keyed children in one fixed
         order, so the chat (and the composer in it) keeps its node whatever the card does. The card is keyed by the
         session id: the next session mounts it afresh, so a column folded for one visit opens again on the next. */}
@@ -885,7 +929,6 @@ export function SessionScreen({
         )}
         onPick={(o) => void pick(o)}
       />
-      <BrowserSheet id={id} session={live} open={browserOpen} onClose={() => setBrowserOpen(false)} />
       <SwapSheet
         // `home: null` — not `wrapper`. With no live row there is no home
         // account to read, and W3 §3.4's copy names the account a swap returns
@@ -904,7 +947,7 @@ export function SessionScreen({
         fleet={useFleet}
       />
       {/* The one Archive (workspace lifecycle §5.2). No `onStopOnly`: "Stop only" survives in the actions sheet alone. */}
-      <ArchiveSheet session={live} open={archiveOpen} onClose={() => setArchiveOpen(false)} fleet={useFleet} />
+      <ArchiveSheet session={live} open={archiveOpen} onClose={() => setArchiveOpen(false)} onArchived={onArchived} fleet={useFleet} />
       <TerminalDrawer id={id} open={terminalOpen} onClose={() => setTerminalOpen(false)} />
       <DocsDrawer {...docsDrawer.drawer} fallbackFocus={() => chatRef.current} />
       <HistoryTab id={id} open={historyOpen} onClose={() => setHistoryOpen(false)} />

@@ -51,7 +51,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { pemCarrySpans, type PemCarry } from './shapes.js';
 import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';
 import { isOperatorSecretLane, type SecretUnmasked } from '../../../shared/ledgers.js';
-import { storageSpelling } from '../../../shared/research.js';
+import { registeredSpelling } from '../../../shared/research.js';
 import {
   LF_BREAK_REST, ROW_BREAK, RUN_MAX_BYTES, RUN_MIN_BYTES, ROW_END, ROW_INDENT, SHAPE_STARTED, SHAPES, TOKEN_RUN, leadingRun, matchesShape, origin,
   Rows, rowTextEnd, runOnRows, shapeSpans, spanIn, spliceMasked, viewOf, walkStrings, type View,
@@ -142,13 +142,16 @@ export function fingerprintOf(token: string, secret: string): string {
 const RESEARCH_SPELLING_TAG = 'research-v1:';
 const RESEARCH_SPELLING_ROW = new RegExp(`^${RESEARCH_SPELLING_TAG}([0-9]{8}):([A-Za-z0-9_-]{43})$`);
 
-/** A fingerprint of the unpadded value. Only server-owned operator slots can supply the additional spelling. */
+/** A fingerprint of the unpadded value. Only server-owned operator slots can supply the additional spelling.
+ *  The lookup spelling sets trailing `=` aside again AFTER the fold (W2r PR 4, F1): a value whose padding is followed by an
+ *  ignorable or a space reaches the end of the text only once folded, so the first strip cannot see it. The exact row keeps
+ *  the first strip alone: the transcript masker and the box answer's `len` read it (D-9477). */
 export function fingerprintRow(token: string, laneId: string, secret: string): FingerprintIn {
   const bare = secret.replace(/=+$/, '');
   const len = Buffer.byteLength(bare, 'utf8');
   const exact = { laneId, fp: fingerprintOf(token, bare), len };
   if (!isOperatorSecretLane(laneId) || len < RUN_MIN_BYTES || len > RUN_MAX_BYTES) return exact;
-  const folded = storageSpelling(bare);
+  const folded = registeredSpelling(bare).replace(/=+$/, '');
   if (folded === bare || folded === '') return exact;
   const foldedLen = String(Buffer.byteLength(folded, 'utf8')).padStart(8, '0');
   const digest = Buffer.from(fingerprintOf(token, folded), 'hex').toString('base64url');

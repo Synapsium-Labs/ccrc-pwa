@@ -5,7 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES, STORAGE_SPELLING_CASES, SUFFIX_CASES,
+  HISTORY_REQUEST_CASES, MASK_ROW_CASES, REGISTERED_SPELLING_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, STORAGE_CASES,
+  STORAGE_SPELLING_CASES, SUFFIX_CASES, HOP_CASES, FETCHER_CASES, type FetcherModule, type HopModule,
+  FACTS_CASES, OWN_CASES, BOX_NAMES_CASES, type FactsModule, type OwnModule, type BoxNamesModule, type MaskRowModule, type RegisteredSpellingModule,
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type StorageModule, type StorageSpellingModule, type SuffixTrapsModule,
 } from '../researchCases.js';
@@ -13,6 +15,7 @@ import {
   MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
   type MoveModule, type RetentionModule, type ShadowAskModule, type ThrottleModule,
 } from '../researchLaneCases.js';
+import { CHILD_CASES, type ChildModule } from '../researchChildCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -123,9 +126,13 @@ const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`
 const STORAGE_SET = setOver<StorageModule>(FT, STORAGE_CASES, [
   { id: 'RA-STOR-1 a normalized match across runs is ignored', ...drop('  if (normalizedHit && maskChanges(storageSpelling(masked))) return EGRESS_MASK;') },
   { id: 'RA-STOR-2 a registered match crossing tokens is left readable', old: 'if (!mark(parts, direct)) return EGRESS_MASK;', new: 'if (!mark(parts, direct)) return raw;' },
-  { id: 'RA-STOR-3 an uninspected field is left readable', old: 'if (direct === null || folded === null) return EGRESS_MASK;', new: 'if (direct === null || folded === null) return raw;' },
+  { id: 'RA-STOR-3 an uninspected field is left readable', old: '  if (direct === null) return EGRESS_MASK;', new: '  if (direct === null) return raw;' },
+  { id: 'RA-STOR-3b an uninspected normalized spelling is left readable', old: '    if (folded === null) return EGRESS_MASK;', new: '    if (folded === null) return raw;' },
   { id: 'RA-STOR-4 opaque runs including controls are kept', ...drop('  if (OPAQUE_STORAGE_RUN.test(text)) return EGRESS_MASK;') },
-  { id: 'RA-STOR-7 normalized registered matches are skipped', old: 'const folded = normalized === raw ? [] : registered(normalized);', new: 'const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-7 normalized registered matches are skipped', old: '    const folded = registered(normalized);', new: '    const folded: readonly (readonly [number, number])[] = [];' },
+  { id: 'RA-STOR-12 the normalized lookup dropped (an exact row is found in the registered spelling only)',
+    old: '= [storageSpelling, registeredSpelling];', new: '= [registeredSpelling];' },
+  { id: 'RS-F2-4 joiners folded on the saved side only', old: '= [storageSpelling, registeredSpelling];', new: '= [storageSpelling];' },
   { id: 'RA-STOR-8 only the registered rewrite is kept when both masks change text', old: 'return masked === raw ? exact : EGRESS_MASK;', new: 'return exact;' },
   { id: 'RA-STOR-9 a malformed percent does not carry opacity across punctuation', old: 'earlierColon ||= opaque || firstColon !== -1;', new: 'earlierColon ||= firstColon !== -1;' },
   { id: 'RA-STOR-10 a folded span with delimiters can be masked as a single token',
@@ -149,7 +156,8 @@ const STORAGE_SPELLING_SET = setOver<StorageSpellingModule>('shared/research.ts'
     new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ').normalize('NFKC'))` },
   { id: 'RA-SPELL-5 collapse, strip, normalize', old: SPELLING_STEPS,
     new: String.raw`stripMaskIgnorables(text.replace(/\p{White_Space}+/gu, ' ')).normalize('NFKC')` },
-  { id: 'RA-SPELL-6 lookup edges not trimmed', old: 'return trimEdges ? folded.trim() : folded;', new: 'return folded;' },
+  { id: 'RA-SPELL-6 lookup edges not trimmed', old: `${SPELLING_STEPS};\n  return trimEdges ? folded.trim() : folded;`,
+    new: `${SPELLING_STEPS};\n  return folded;` },
 ]);
 
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
@@ -202,7 +210,13 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
 ]);
 
 export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
-  { id: 'RA-FT-23 own addresses unmeasured read as none', old: "  if (f.own === 'unmeasured') return refuse('own-unmeasured');", new: "  if (f.own === 'unmeasured') return { verdict: 'ok', url: u.url, host: u.host, addresses: [...addresses] };" },
+  { id: 'RA-FT-23 own addresses unmeasured read as none', old: "  if (f.own === 'unmeasured') return refuse('own-unmeasured');", new: "  if (f.own === 'unmeasured') return { verdict: 'ok', url: u.url, host: u.host, own: { addresses: [], names: [] } };" },
+  // W2r PR 4: the console's sign-in, read first at every fetch.
+  { id: 'RA-FETCH-1 sign-in dark checked after the URL',
+    old: "  if (!f.signedIn) return refuse('sign-in-dark');\n  const u = fetchUrlVerdict(raw, f);\n  if (u.verdict !== 'ok') return u;\n",
+    new: "  const u = fetchUrlVerdict(raw, f);\n  if (u.verdict !== 'ok') return u;\n  if (!f.signedIn) return refuse('sign-in-dark');\n" },
+  { id: 'RA-FETCH-1b sign-in dark passes', ...drop("  if (!f.signedIn) return refuse('sign-in-dark');") },
+  { id: 'RA-FETCH-1c the host half\'s refusal skipped', old: "  if (h.verdict !== 'ok') return h;", new: "  if (h.verdict !== 'ok' && raw === '') return h;" },
   { id: 'RA-FT-24 no own names', ...drop("  if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');") },
   { id: 'RA-FT-25 no address passes', ...drop("  if (addresses.length === 0) return refuse('no-address');") },
   { id: 'RA-FT-26 an unparsed address left to the class rule', ...drop("  if (classes.some((c) => c === 'unparsed')) return refuse('unparsed-address');") },
@@ -210,7 +224,7 @@ export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
   { id: 'RA-FT-28 no global rule', ...drop("  if (!classes.every((c) => c === 'global')) return refuse('not-global');") },
   { id: 'RA-FT-29 no own addresses', ...drop("  if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');") },
   { id: 'RA-FT-30 own addresses by spelling', old: '  if (addresses.some((a) => own.has(addressKeyOf(a)!)))', new: '  if (addresses.some((a) => f.own.addresses.includes(a)))' },
-  { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok') return { verdict: 'ok', url: raw, host: '', addresses: [...addresses] };" },
+  { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok' && raw === '') return u;" },
   // Fix round 1, A2: an own address no key can be made of.
   { id: 'RA-FT-42 an own address without a key dropped', ...drop("  if (f.own.addresses.some((a) => addressKeyOf(a) === null)) return refuse('own-unmeasured');") },
 ]);
@@ -391,7 +405,133 @@ export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
   { id: 'RA-THR-5 an unmeasured count passes', old: "  if (rows === 'unmeasured') return { throttled: true, why: 'unmeasured' };", new: "  if (rows === 'unmeasured') return { throttled: false };" },
 ]);
 
+// ── W2r PR 4, Task 4: the hop decider (RA-FETCH) ────────────────────────────────────────────────────────────────────────
+
+const HOP = 'server/src/coord/researchFetchHop.ts';
+const HOP_SET = setOver<HopModule>(HOP, HOP_CASES, [
+  { id: 'RA-FETCH-2 a sixth redirect allowed', old: 'state.redirects >= RESEARCH_BOUNDS.redirects', new: 'state.redirects > RESEARCH_BOUNDS.redirects' },
+  { id: 'RA-FETCH-3 a redirect kept as a page, never checked again', old: '  if (REDIRECT_STATUSES.has(answer.status)) {', new: '  if (false) {' },
+  { id: 'RA-FETCH-4 an unlisted type accepted', ...drop("    if (!readable(mediaTypeOf(answer.contentType))) return failed('content-type');") },
+  { id: 'RA-FETCH-5 a relative Location taken as absolute', old: 'next = new URL(answer.location, state.url);', new: 'next = new URL(answer.location);' },
+  { id: 'RA-FETCH-6 a non-2xx keeps its text', old: "  return { step: 'page', status: answer.status, text: null, sha256: null, cut: false };",
+    new: "  return { step: 'page', status: answer.status, text: answer.text, sha256: answer.sha256, cut: answer.cut };" },
+  { id: 'RA-FETCH-7 no `+json` suffix', old: "\n  || RESEARCH_PAGE_TYPE_SUFFIXES.some((s) => type.endsWith(s) && !type.endsWith(`/${s}`));", new: ';' },
+  { id: 'RA-FETCH-8 an empty Location followed', old: "    if (answer.location === null || answer.location === '') return failed('bad-redirect');",
+    new: "    if (answer.location === null) return failed('bad-redirect');" },
+  { id: 'RA-FETCH-9 a child failure read as a page', old: '  if (answer.kind === \'failed\') return failed(answer.reason);\n', new: '' },
+  { id: 'RA-FETCH-10 a failure word the lane does not have read as the child\'s', old: 'FAIL_WORDS.has(a.reason)', new: 'true' },
+  { id: 'RA-FETCH-11 a text past the kept cap read', old: '.length <= RESEARCH_BOUNDS.pageKeptBytes', new: '.length >= 0' },
+  { id: 'RA-FETCH-12 a text without its sha256 read', ...drop('  if ((a.text === null) !== (a.sha256 === null)) return bad;') },
+  { id: 'RA-FETCH-13 any status read', old: "(a.status as number) < 100 || (a.status as number) > 599", new: 'false' },
+]);
+
+const FETCHER = 'server/src/coord/researchFetcher.ts';
+const FETCHER_SET = setOver<FetcherModule>(FETCHER, FETCHER_CASES, [
+  { id: 'RA-FETCHER-1 the name resolved again before connecting', old: '      child ??= deps.child(deadlineAt);', new: '      await deps.resolver.lookup(host.host);\n      child ??= deps.child(deadlineAt);' },
+  { id: 'RA-FETCHER-2 the child connects by name', old: 'connect: target.addresses[0]!', new: 'connect: target.host' },
+  { id: 'RA-FETCHER-3 a redirect\'s addresses not checked again', old: 'const target = fetchTargetVerdict(url, addresses, facts);',
+    new: "const target = redirects > 0 ? { verdict: 'ok', url, host: host.host, addresses } : fetchTargetVerdict(url, addresses, facts);" },
+  { id: 'RA-FETCHER-4 the facts (sign-in among them) read once, at the first fetch', old: 'const facts = await deps.facts();', new: 'const facts = await (deps.cached ??= deps.facts());' },
+  { id: 'RA-FETCHER-5 only the first address checked', old: 'fetchTargetVerdict(url, addresses, facts)', new: 'fetchTargetVerdict(url, addresses.slice(0, 1), facts)' },
+  { id: 'RA-FETCHER-6 the child left running', old: '(child as FetchChildLink | null)?.kill();', new: '' },
+  { id: 'RA-FETCHER-7 a lookup answered past the deadline goes on', ...drop("      if (over) return failed('timeout');") },
+  { id: 'RA-FETCHER-8 the child started before the hop is checked', old: '      const addresses = await deps.resolver.lookup(host.host);\n',
+    new: '      child ??= deps.child(deadlineAt);\n      const addresses = await deps.resolver.lookup(host.host);\n' },
+  { id: 'RA-FETCHER-9 no TLS server name', old: 'servername: target.host', new: "servername: ''" },
+  { id: 'RA-FETCHER-10 the host half skipped, the lookup first', old: "      if (host.verdict !== 'ok') return { kind: 'refused', reason: host.reason };\n",
+    new: "      if (host.verdict !== 'ok') { await deps.resolver.lookup(new URL(url).hostname); return { kind: 'refused', reason: host.reason }; }\n" },
+  { id: 'RA-FETCHER-11 a throw passed to the caller', old: 'walk().catch(() => failed(\'child-failed\'))', new: 'walk()' },
+  { id: 'RA-FETCHER-12 the child bounded by the full bound, not the fetch\'s deadline', old: 'child ??= deps.child(deadlineAt);',
+    new: 'child ??= deps.child(Date.now() + RESEARCH_BOUNDS.pageReadMs);' },
+]);
+
+// W2r PR 4, Task 8: the fleet names the server now measures, its own facts, and the ready field's one reader.
+const FACTS = 'server/src/coord/researchFacts.ts';
+const FACTS_SET = setOver<FactsModule>(FACTS, FACTS_CASES, [
+  { id: 'RA-FACTS-1 an unmeasured repo cell read as none', ...drop("      if (cell.state === 'unmeasured') throw new Error('a project repository unmeasured');") },
+  { id: 'RA-FACTS-2 a listed project with no cell read as none', ...drop("    if (unseen.size > 0) throw new Error('a listed project with no repository cell');") },
+  { id: 'RA-FACTS-3 no cells yet read as none', old: 'const repos = s.repos();', new: 'const repos = s.repos() ?? new Map();' },
+  { id: 'RA-FACTS-4 the remote owner left out', old: "add('remote-owner', parts[0]); ", new: '' },
+  { id: 'RA-FACTS-5 the fleet box unmeasured read as none', old: "    if (box === 'unmeasured') throw new Error('the fleet box names unmeasured');\n", new: "    if (box === 'unmeasured') return out;\n" },
+  { id: 'RA-FACTS-6 the agent\'s field absent read as an empty list', old: "return read?.kind === 'names' ? read.names : 'unmeasured';", new: "return read?.kind === 'names' ? read.names : { host: '', addresses: [] };" },
+  { id: 'RA-FACTS-7 the fleet box\'s host left out', old: "    if (box !== 'none') add('host', box.host);\n", new: '' },
+]);
+
+const OWN = 'server/src/coord/researchOwnFacts.ts';
+const OWN_SET = setOver<OwnModule>(OWN, OWN_CASES, [
+  { id: 'RA-OWN-1 one failed own source dropped instead of unmeasured', old: "if (answer === 'failed') return 'unmeasured';", new: "if (answer === 'failed') continue;" },
+  { id: 'RA-OWN-2 the fleet box\'s addresses left out', old: "...(box === 'none' ? [] : box.addresses), ", new: '' },
+  { id: 'RA-OWN-3 the console\'s resolved addresses left out', old: ', ...resolved];', new: '];' },
+  { id: 'RA-OWN-4 a console that does not parse read as none', old: "if (consoleHosts === 'unmeasured') return 'unmeasured';", new: "if (consoleHosts === 'unmeasured') return { addresses: [...server.addresses], names: [server.host] };" },
+  { id: 'RA-OWN-5 the fleet box unmeasured read as none', old: "if (box === 'unmeasured') return 'unmeasured';", new: "if (box === 'unmeasured') return { addresses: [...server.addresses], names: [server.host] };" },
+  { id: 'RA-OWN-6 a throw answers an empty list', old: "  } catch {\n    return 'unmeasured';", new: "  } catch {\n    return { addresses: [], names: [] };" },
+  { id: 'RA-OWN-7 the fleet box\'s host left out of the names', old: ", ...(box === 'none' ? [] : [box.host])]", new: ']' },
+]);
+
+const PROTOCOL = 'shared/agent-protocol.ts';
+const BOX_NAMES_SET = setOver<BoxNamesModule>(PROTOCOL, BOX_NAMES_CASES, [
+  { id: 'RA-BOX-1 an absent field read as an empty list', old: "  if (raw === undefined) return { kind: 'absent' };\n  if (raw === 'unmeasured') return { kind: 'unmeasured' };\n  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'malformed' };",
+    new: "  if (raw === undefined) return { kind: 'names', names: { host: '', addresses: [] } };\n  if (raw === 'unmeasured') return { kind: 'unmeasured' };\n  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { kind: 'malformed' };" },
+  { id: 'RA-BOX-2 an address off the grammar skipped', old: '!BOX_ADDRESS.test(a)) return { kind: \'malformed\' };', new: '!BOX_ADDRESS.test(a)) continue;' },
+  { id: 'RA-BOX-3 an unknown key kept', ...drop("  if (Object.keys(r).some((k) => k !== 'host' && k !== 'addresses')) return { kind: 'malformed' };") },
+  { id: 'RA-BOX-4 no bound on the address count', old: 'r.addresses.length > BOX_NAMES_BOUNDS.addresses', new: 'false' },
+  { id: 'RA-BOX-5 a blank host read', old: "r.host.trim() === '' || ", new: '' },
+]);
+
+// The child's `hop` runs in this process here, against loopback servers (`researchChildCases.ts`). Its process boundary, the
+// empty environment, is the adapter's spawn, measured by hand (the note's mutation table): a copy of the adapter cannot find
+// the child file beside it.
+const CHILD = 'server/src/coord/researchFetchChild.ts';
+const CHILD_SET = setOver<ChildModule>(CHILD, CHILD_CASES, [
+  { id: 'RA-CHILD-1 no cap on the decoded bytes', old: 'const room = req.readBytes - size;', new: 'const room = Infinity;' },
+  // Dropping `servername` alone is an equivalent mutant: Node then derives it from the `Host` header, which is the same name.
+  { id: 'RA-CHILD-2 the TLS server name taken from the address', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.connect, rejectUnauthorized: true }' },
+  { id: 'RA-CHILD-3 the certificate not checked', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.servername, rejectUnauthorized: false }' },
+  { id: 'RA-CHILD-4 a name resolved', ...drop("      lookup: (_host, _opts, cb) => { (cb as (e: Error) => void)(new Error('the fetch child resolves no name')); },") },
+  { id: 'RA-CHILD-5 a redirect read as a page', old: 'if (status < 200 || status > 299) {', new: 'if (status < 200 || status > 399) {' },
+  { id: 'RA-CHILD-6 no user agent', old: "'user-agent': req.userAgent, ", new: '' },
+  { id: 'RA-CHILD-7 no brotli asked', old: "'accept-encoding': 'gzip, deflate, br'", new: "'accept-encoding': 'gzip, deflate'" },
+  { id: 'RA-CHILD-8 another method', old: "method: 'GET'", new: "method: 'POST'" },
+  { id: 'RA-CHILD-9 the sha256 of the bytes read, not of the text kept', old: ".update(kept.text, 'utf8')", new: '.update(Buffer.concat(chunks))' },
+  { id: 'RA-CHILD-10 scripts kept', ...drop(String.raw`    .replace(/<(script|style|noscript|template)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu, ' ')`) },
+  { id: 'RA-CHILD-11 entities left encoded', ...drop('    .replace(/&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});/gu, entity)') },
+  { id: 'RA-CHILD-12 comments kept', ...drop(String.raw`    .replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ')`) },
+  { id: 'RA-CHILD-13 a pair split at the kept cap', ...drop(String.raw`  if (end > 0 && /[\ud800-\udbff]/u.test(text[end - 1]!)) end -= 1;`) },
+  { id: 'RA-CHILD-14 an unread encoding passed through', old: "    default: return 'unread';", new: '    default: return null;' },
+  { id: 'RA-CHILD-15 the cut cap read from the kept text alone', old: 'cut: cut || kept.cut', new: 'cut: kept.cut' },
+  { id: 'RA-CHILD-16 the name check off, the chain still verified', old: '{ servername: req.servername, rejectUnauthorized: true }', new: '{ servername: req.servername, rejectUnauthorized: true, checkServerIdentity: () => undefined }' },
+]);
+
+// ── W2r PR 4, the storage edges (RS-F1, RS-F2; call 3615) ───────────────────────────────────────────────────────────────
+
+const JOINERS = String.raw`.replace(/[+_-]/g, ' ')`;
+const REGISTERED_SPELLING_SET = setOver<RegisteredSpellingModule>('shared/research.ts', REGISTERED_SPELLING_CASES, [
+  { id: 'RS-F2-1 no `+` in the joiner class', old: JOINERS, new: String.raw`.replace(/[_-]/g, ' ')` },
+  { id: 'RS-F2-2 no `_` in the joiner class', old: JOINERS, new: String.raw`.replace(/[+-]/g, ' ')` },
+  { id: 'RS-F2-3 no `-` in the joiner class', old: JOINERS, new: String.raw`.replace(/[+_]/g, ' ')` },
+  { id: 'RS-F2-6 the registered spelling\'s edges not trimmed', old: `${JOINERS}${String.raw`.replace(/\p{White_Space}+/gu, ' ')`};\n  return trimEdges ? folded.trim() : folded;`,
+    new: `${JOINERS}${String.raw`.replace(/\p{White_Space}+/gu, ' ')`};\n  return folded;` },
+  { id: 'RS-F2-7 joiners folded before NFKC', old: String.raw`stripMaskIgnorables(text.normalize('NFKC')).replace(/[+_-]/g, ' ')`,
+    new: String.raw`stripMaskIgnorables(text.replace(/[+_-]/g, ' ').normalize('NFKC'))` },
+]);
+
+const MASK = 'server/src/accounts/mask.ts';
+const MASK_ROW_SET = setOver<MaskRowModule>(MASK, MASK_ROW_CASES, [
+  { id: 'RS-F1-1 the padding set aside before the fold only', old: String.raw`registeredSpelling(bare).replace(/=+$/, '')`, new: 'registeredSpelling(bare)' },
+  { id: 'RS-F1-2 one `=` set aside after the fold', old: String.raw`registeredSpelling(bare).replace(/=+$/, '')`, new: String.raw`registeredSpelling(bare).replace(/=$/, '')` },
+  { id: 'RS-F2-5 joiners folded on the text side only', old: "import { registeredSpelling } from '../../../shared/research.js';",
+    new: "import { storageSpelling as registeredSpelling } from '../../../shared/research.js';" },
+]);
+
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'shared/research.ts#registeredSpelling': REGISTERED_SPELLING_SET as MutantSet<never>,
+  [`${HOP}#fetchHopVerdict`]: HOP_SET as MutantSet<never>,
+  [`${FETCHER}#researchFetcher`]: FETCHER_SET as MutantSet<never>,
+  [`${CHILD}#hop`]: CHILD_SET as MutantSet<never>,
+  [`${FACTS}#fleetNamesOf`]: FACTS_SET as MutantSet<never>,
+  [`${OWN}#researchOwnOf`]: OWN_SET as MutantSet<never>,
+  [`${PROTOCOL}#readReadyBoxNames`]: BOX_NAMES_SET as MutantSet<never>,
+  [`${MASK}#fingerprintRow`]: MASK_ROW_SET as MutantSet<never>,
   'shared/research.ts#storageSpelling': STORAGE_SPELLING_SET as MutantSet<never>,
   [`${FT}#maskStorageTokens`]: STORAGE_SET as MutantSet<never>,
   [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,

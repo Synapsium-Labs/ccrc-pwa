@@ -8,9 +8,12 @@ import { SecretMasker } from '../src/accounts/mask.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import {
-  consoleHostsOf, fleetNamesOf, programmeSlugsOf, researchFactsOf, serverResearchSourcesOf, type ResearchFactSources,
+  consoleHostsOf, fleetBoxNamesOf, fleetNamesOf, programmeSlugsOf, researchFactsOf, serverResearchSourcesOf, type ResearchFactSources,
 } from '../src/coord/researchFacts.js';
 import { researchQuestionVerdict } from '../src/coord/researchQuestion.js';
+import * as facts from '../src/coord/researchFacts.js';
+import * as protocol from '../../shared/agent-protocol.js';
+import { BOX_NAMES_CASES, FACTS_CASES } from './researchCases.js';
 
 removeTmpFixturesEachTest();
 
@@ -25,8 +28,12 @@ const SOURCES: ResearchFactSources = {
   console: () => ({ origin: 'https://console-a.example', rpId: 'console-a.example' }),
   nameList: () => ({ state: 'none' }),
   maskText: (t) => t.replace(/sk-fixture-secret|eyJfixture/g, '[masked]'),
+  repos: () => new Map([['project-a', { state: 'named', slug: 'acmecorp/widgetry' }]]),
+  fleetBox: () => ({ host: 'box-east', addresses: [[192, 0, 2, 9].join('.')] }),
 };
-const names = (f: ReturnType<typeof fleetNamesOf>): string[] => (f === 'unmeasured' ? ['unmeasured'] : f.map((n) => `${n.kind}:${n.name}`));
+/** The two sources W2r PR 4 added, as `serverResearchSourcesOf` takes them. */
+const PR4_READS = { repos: SOURCES.repos, fleetBox: SOURCES.fleetBox };
+const names =(f: ReturnType<typeof fleetNamesOf>): string[] => (f === 'unmeasured' ? ['unmeasured'] : f.map((n) => `${n.kind}:${n.name}`));
 
 describe('fleetNamesOf: what the server holds', () => {
   it('every session\'s names, the programmes, the accounts, the server\'s own and the console\'s', () => {
@@ -34,13 +41,13 @@ describe('fleetNamesOf: what the server holds', () => {
       'session:lane-a-project-a', 'project:project-a', 'project:project-a-quiet-mesa', 'branch:ws/quiet-mesa', 'account:lane-a',
       'home:/home/operatorx/.lane-a', 'user:operatorx', 'home:/home/operatorx/work/project-a', 'user:operatorx',
       'programme:quiet-harbour', 'account:lanealpha', 'host:box-west', 'user:svcuser', 'home:/home/svcuser', 'user:svcuser',
-      'console:console-a.example',
+      'console:console-a.example', 'remote-owner:acmecorp', 'remote-repository:widgetry', 'host:box-east',
     ]);
   });
 
   it('any source that throws, or no listing yet, makes the whole list unmeasured, never partial', () => {
     expect(fleetNamesOf({ ...SOURCES, listing: () => null })).toBe('unmeasured');
-    for (const k of ['listing', 'programmes', 'accounts', 'own', 'console'] as const) {
+    for (const k of ['listing', 'programmes', 'accounts', 'own', 'console', 'repos', 'fleetBox'] as const) {
       expect(fleetNamesOf({ ...SOURCES, [k]: () => { throw new Error('down'); } }), k).toBe('unmeasured');
     }
     expect(fleetNamesOf({ ...SOURCES, console: () => ({ origin: 'not a url', rpId: null }) })).toBe('unmeasured');
@@ -52,6 +59,70 @@ describe('fleetNamesOf: what the server holds', () => {
     expect(names(f).some((n) => n.startsWith('branch:'))).toBe(false);
     expect(f).not.toBe('unmeasured');
   });
+});
+
+describe('fleetNamesOf: the remotes and the fleet box (W2r PR 4, D-9353, ruling 6)', () => {
+  const two = { sessions: [SOURCES.listing()!.sessions[0]!, { ...SOURCES.listing()!.sessions[0]!, id: 'lane-a-project-b', project: 'project-b' }] };
+  const repos = (cells: [string, unknown][]) => () => new Map(cells) as ReturnType<ResearchFactSources['repos']>;
+
+  it('a named cell gives its owner and repository; an absent one names nothing and still measures', () => {
+    const f = fleetNamesOf({ ...SOURCES, listing: () => two,
+      repos: repos([['project-a', { state: 'named', slug: 'acmecorp/widgetry' }], ['project-b', { state: 'absent' }]]) });
+    expect(names(f).filter((n) => n.startsWith('remote-'))).toEqual(['remote-owner:acmecorp', 'remote-repository:widgetry']);
+    const none = fleetNamesOf({ ...SOURCES, repos: repos([['project-a', { state: 'absent' }]]) });
+    expect(none).not.toBe('unmeasured');
+    expect(names(none).some((n) => n.startsWith('remote-'))).toBe(false);
+  });
+
+  it('an unmeasured cell, a listed project with no cell, no cells yet, or a slug that does not read: the whole list unmeasured', () => {
+    expect(fleetNamesOf({ ...SOURCES, repos: repos([['project-a', { state: 'unmeasured' }]]) })).toBe('unmeasured');
+    expect(fleetNamesOf({ ...SOURCES, listing: () => two, repos: repos([['project-a', { state: 'absent' }]]) })).toBe('unmeasured');
+    expect(fleetNamesOf({ ...SOURCES, repos: () => null })).toBe('unmeasured');
+    for (const slug of ['acmecorp', 'acmecorp/', '/widgetry', 'a/b/c']) {
+      expect(fleetNamesOf({ ...SOURCES, repos: repos([['project-a', { state: 'named', slug }]]) }), slug).toBe('unmeasured');
+    }
+  });
+
+  it('a cell of a project nobody lists is not read', () => {
+    const f = fleetNamesOf({ ...SOURCES, repos: repos([['project-a', { state: 'absent' }], ['project-z', { state: 'unmeasured' }]]) });
+    expect(f).not.toBe('unmeasured');
+  });
+
+  it('the fleet box\'s host name is a fleet name; none adds nothing; unmeasured makes the list unmeasured', () => {
+    expect(names(fleetNamesOf(SOURCES))).toContain('host:box-east');
+    const local = fleetNamesOf({ ...SOURCES, fleetBox: () => 'none' });
+    expect(names(local)).not.toContain('host:box-east');
+    expect(local).not.toBe('unmeasured');
+    expect(fleetNamesOf({ ...SOURCES, fleetBox: () => 'unmeasured' })).toBe('unmeasured');
+  });
+
+  it('fleetBoxNamesOf: local mode is none; remote reads the last ready\'s names, and anything else is unmeasured', () => {
+    const box = { host: 'box-east', addresses: [] };
+    expect(fleetBoxNamesOf('local', undefined)).toBe('none');
+    expect(fleetBoxNamesOf('local', { boxNames: { kind: 'unmeasured' } })).toBe('none');
+    expect(fleetBoxNamesOf('remote', { boxNames: { kind: 'names', names: box } })).toEqual(box);
+    for (const boxNames of [undefined, { kind: 'absent' }, { kind: 'malformed' }, { kind: 'unmeasured' }] as const) {
+      expect(fleetBoxNamesOf('remote', { boxNames }), String(boxNames?.kind)).toBe('unmeasured');
+    }
+    expect(fleetBoxNamesOf('remote', undefined)).toBe('unmeasured');
+  });
+
+  it('wired to the question\'s check: a remote owner and the fleet box\'s host refuse; the shadow ask refuses while either is unmeasured', () => {
+    const storage = { text: false, seeds: [] };
+    const facts = { ...researchFactsOf(SOURCES), storage };
+    for (const ask of ['Who maintains widgetry these days?', 'Is box-east listed anywhere?']) {
+      expect(researchQuestionVerdict({ ask, fields: [{ name: 'who', type: 'text' }] }, facts), ask).toMatchObject({ verdict: 'egress-refused', check: 'fleet-name' });
+    }
+    const plain = { ask: 'What is the latest zlib release?', fields: [{ name: 'latest', type: 'version' }] };
+    for (const over of [{ fleetBox: () => 'unmeasured' as const }, { repos: () => null }]) {
+      expect(researchQuestionVerdict(plain, { ...researchFactsOf({ ...SOURCES, ...over }), storage })).toMatchObject({ check: 'fleet-names-unmeasured' });
+    }
+  });
+});
+
+describe('the shared fact cases and the ready field\'s reader (W2r PR 4; run by the mutant sets too)', () => {
+  for (const c of FACTS_CASES) it(c.name, () => c.run(facts));
+  for (const c of BOX_NAMES_CASES) it(c.name, () => c.run(protocol));
 });
 
 describe('consoleHostsOf', () => {
@@ -108,7 +179,7 @@ describe('programmeSlugsOf: the programmes the coordination store holds, through
     expect(() => programmeSlugsOf(undefined)).toThrow(/no coordination store/);
     const s = serverResearchSourcesOf({
       listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
-      console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: SOURCES.maskText,
+      console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: SOURCES.maskText, ...PR4_READS,
     });
     expect(fleetNamesOf(s)).toBe('unmeasured');
   });
@@ -117,7 +188,7 @@ describe('programmeSlugsOf: the programmes the coordination store holds, through
 describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\' sources', () => {
   const reads = (console: { origin: string; rpId: string }) => serverResearchSourcesOf({
     listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
-    console: () => console, nameList: SOURCES.nameList, maskText: SOURCES.maskText,
+    console: () => console, nameList: SOURCES.nameList, maskText: SOURCES.maskText, ...PR4_READS,
   });
   it('the server\'s own names come from this process', () => {
     expect(reads({ origin: '', rpId: '' }).own()).toEqual({ host: hostname(), user: userInfo().username, home: homedir() });
@@ -148,7 +219,7 @@ describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\'
       expect(masker.ingestSecret('fixture-slot', secret)).toBe('masked');
       const sources = serverResearchSourcesOf({
         listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
-        console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: (text) => masker.maskText(text),
+        console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: (text) => masker.maskText(text), ...PR4_READS,
       });
       expect(researchFactsOf(sources).maskChanges(secret)).toBe(true);
       expect(sources.maskText(secret)).not.toContain(tail);
@@ -167,6 +238,8 @@ describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\'
 
   it('the reads it was handed are the ones it answers', () => {
     const s = reads({ origin: '', rpId: '' });
+    expect(s.repos()).toEqual(SOURCES.repos());
+    expect(s.fleetBox()).toEqual(SOURCES.fleetBox());
     expect(s.accounts()).toEqual(['lanealpha']);
     expect(s.nameList()).toEqual({ state: 'none' });
     expect(s.maskText('a eyJfixture b')).toBe('a [masked] b');

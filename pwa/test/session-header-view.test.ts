@@ -158,18 +158,20 @@ describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
     }
   });
 
-  it('the view\'s menu items are the menu\'s, each with its command id', () => {
+  // The ⋯ menu is gone (desktop polish wave 232): the view's acts are still `sessionMenu`'s, and each is drawn once, by its
+  // command id, in the header or the card (where each lives is the acts census's, `SESSION_ACT_HOMES`).
+  it('the view\'s acts are the menu\'s, each drawn once with its command id and its gate', () => {
     stubPointer(false);
     for (const session of [allChips(), fleetSession({ id: 'claude:demo', project: 'demo' })]) {
-      const p = hostProps(session, 'idle');
+      const p = { ...hostProps(session, 'idle'), card: true };
       const v = viewOf(p);
       expect(v.menu).toEqual(sessionMenu(session));
       render(createElement(SessionHeaderHost, p));
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      const rows = Array.from(document.querySelectorAll('.menu-item'));
-      expect(rows.map((r) => r.getAttribute('data-command'))).toEqual(v.menu.map((m) => m.id));
-      expect(rows.map((r) => r.querySelector('.menu-label')?.textContent)).toEqual(v.menu.map((m) => m.label));
-      expect(rows.map((r) => !(r as HTMLButtonElement).disabled)).toEqual(v.menu.map((m) => m.enabled));
+      for (const m of v.menu) {
+        const drawn = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-command="${m.id}"]`));
+        expect(drawn.length, `${m.id} drawn once`).toBe(1);
+        expect(!drawn[0]!.disabled, `${m.id} enabled as the menu says`).toBe(m.enabled);
+      }
       cleanup();
     }
   });
@@ -402,9 +404,31 @@ describe('the model and effort doors whenever the session has a fleet row (wave 
     ]);
   });
 
+  // Round 1's third F3 case (wave 232, carry F7 of the card trim review): a live pane that read an effort, or a branch, but
+  // no model, with no mark: before F3 it drew no model chip at all; now the model door says "not read yet" and no mark.
+  for (const [what, over] of [['an effort', { effort: 'high' }], ['a branch', { branch: 'feat/tidy' }]] as const) {
+    it(`a live pane that read ${what} but no model, with no mark: the model door says "not read yet" (F7)`, () => {
+      const chips = chipsOf(unread(over), 'idle');
+      expect(chips[0]).toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: null });
+      expect(chips.map((c) => c.kind)).toContain('effort');
+    });
+  }
+
   it('a mark with no model read: the model chip is still a door, saying "not read yet" and its mark', () => {
     expect(chipsOf(unread({ effort: 'high' }), 'idle', { model: 'model set by the lane', effort: null })[0])
       .toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: 'model set by the lane' });
+  });
+
+  // Wave 232, carry F5 (the coordinator's ruling): with no effort read, the effort chip says the word the routing line hands
+  // it (`effortWord`: the lane's, when the lane sets effort), not the unread word. RED FIRST: the chip said "set effort".
+  it('an unread effort with the routing line\'s word: the chip says that word (wave 232, F5)', () => {
+    const v = sessionHeaderView({ ...hostProps(unread(), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: null, effortWord: 'set by the lane' } });
+    expect(v.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'set by the lane', ultra: false, queued: false, mark: null });
+    // CONTROL: a read effort keeps its value whatever word is handed.
+    const read = sessionHeaderView({ ...hostProps(unread({ effort: 'low' }), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: 'set by the lane', effortWord: null } });
+    expect(read.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'low', ultra: false, queued: false, mark: 'set by the lane' });
   });
 
   it('no fleet row yet (a deep link before the first frame): no door', () => {

@@ -317,7 +317,9 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
         await openCard(page);
         const edges = await sectionEdges(page);
         expect(edges[0]?.section, 'the doors section comes first').toBe('overview');
-        expect(edges.length, 'not vacuous: several sections').toBeGreaterThan(2);
+        // Not vacuous: at least one boundary. This fixture draws Overview and Session (its PR section, the third, went in
+        // wave 232), so the rule above Session and none above the doors are what is measured here.
+        expect(edges.length, 'not vacuous: a section after the doors').toBeGreaterThanOrEqual(2);
         const ruled = edges.filter((e) => e.top > 0);
         expect(ruled.map((e) => e.section)).toEqual(edges.slice(1).map((e) => e.section));
         expect(errors).toEqual([]);
@@ -365,8 +367,10 @@ describe('the pilot holds under the Review Focus', () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         const m = await measureSessionScreen(page);
-        // Terminal and More at least (the PR door left the header in desktop polish wave 229; Refined's phone header has no other).
-        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(2);
+        // Terminal at least (the PR door left the header in desktop polish wave 229 and the More door in wave 232; Refined's
+        // phone header has no other).
+        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(1);
+        expect(m.doorBoxes.map((d) => d.command), 'Terminal is on screen').toContain('open-terminal');
         for (const d of m.doorBoxes) {
           expect(d.x, `${d.command} left`).toBeGreaterThanOrEqual(0);
           expect(d.y, `${d.command} top`).toBeGreaterThanOrEqual(0);
@@ -394,8 +398,8 @@ describe('the pilot holds under the Review Focus', () => {
         const after = await page.evaluate(() => document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop);
         expect(before, 'the transcript opens scrolled').toBeGreaterThan(0);
         expect(after, 'the transcript scrolled up').toBeLessThan(before);
-        // The family (review 4645 F1): exactly the three doors at a desk, in order, the overview card's door the group's last
-        // (the PR door left the header in desktop polish wave 229).
+        // The family (review 4645 F1): exactly the doors at a desk, in order, the overview card's door the group's last (the
+        // PR door left the header in desktop polish wave 229, the ⋯ door in wave 232).
         const family = await page.evaluate(() => {
           const group = document.querySelector<HTMLElement>('.chat-head .chat-head-actions')!;
           return {
@@ -403,7 +407,7 @@ describe('the pilot holds under the Review Focus', () => {
             last: group.lastElementChild?.getAttribute('data-command') ?? null,
           };
         });
-        expect(family.doors).toEqual(['open-terminal', 'More', 'toggle-overview']);
+        expect(family.doors).toEqual(['open-terminal', 'toggle-overview']);
         expect(family.last).toBe('toggle-overview');
         const doors = page.locator('.chat-head-actions .keycap');
         const count = await doors.count();
@@ -455,9 +459,10 @@ describe('the pilot holds under the Review Focus', () => {
         await page.waitForTimeout(500);
         const m = await measureSessionScreen(page);
         expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
-        // Every door still there and one row of them (review 4645 F7): the three of the family and nothing lost.
+        // Every door still there and one row of them (review 4645 F7): the family's and nothing lost (the ⋯ door left in
+        // desktop polish wave 232).
         const family = m.doorBoxes.filter((d) => d.command !== 'Stop');
-        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'More', 'toggle-overview']);
+        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'toggle-overview']);
         for (const d of m.doorBoxes) expect(d.h, `${d.command} height`).toBeGreaterThanOrEqual(44);
         expect(new Set(family.map((d) => Math.round(d.y))).size, `the doors' tops: ${family.map((d) => d.y).join(', ')}`).toBe(1);
         expect(await page.evaluate(() => document.querySelectorAll('.chat-head').length)).toBe(1);
@@ -554,7 +559,8 @@ describe('the pilot holds under the Review Focus', () => {
             return [...card.querySelectorAll<HTMLElement>('.insp-heading')].filter((h) => getComputedStyle(h).backgroundColor !== ground).length;
           });
           const every = edges.slice(1).map((e) => e.section);
-          const one = edges[0]?.section === 'overview' && edges.length > 2 && JSON.stringify(ruled) === JSON.stringify(every)
+          // At least one boundary: Overview and Session, since the fixture's PR section went (wave 232).
+          const one = edges[0]?.section === 'overview' && edges.length >= 2 && JSON.stringify(ruled) === JSON.stringify(every)
             && patches === 0;
           drawn.push(`${width} ${placement}: ${one ? 'one' : JSON.stringify({ first: edges[0]?.section, ruled, patches })}`);
           expect(errors).toEqual([]);
@@ -731,7 +737,8 @@ describe('the conversation reads at a measure, and one call is one row (wave 228
 // Round 2, row R2-C (desktop polish wave 229; the spec's §3.1): the session's title is one line at every width, in both skins,
 // cut with an ellipsis, the whole title on hover (`title`) and once to a screen reader. The header draws no PR door, and
 // neither does the ⋯ menu, whatever the PR is: open, none, or not checked yet (the operator, 2026-12-03: nobody opens a PR by
-// hand). The overview card's PR section still shows the PR's state and opens its sheet. The header's height in every view is
+// hand). The overview card's PR section, which showed the PR's state and opened its sheet, went in wave 232: the command
+// palette opens the sheet, and the card's Landing section shows where the PR stands. The header's height in every view is
 // the first describe's figure (`headHeight`), before and after.
 describe('round 2, the session header: one line of title, and no PR door', () => {
   /** A workspace with no PR yet (`none`): the third PR state the header and the menu must not offer a door for. */
@@ -805,16 +812,19 @@ describe('round 2, the session header: one line of title, and no PR door', () =>
   const PR_CASES = [['an open PR', SESSION.id], ['a PR not checked yet', NO_PR.id], ['no PR yet', NONE_PR.id]] as const;
   for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
     for (const [what, id] of PR_CASES) {
-      it(`no PR door in the header or the ⋯ menu with ${what} (${named(view)})`, async () => {
+      // The ⋯ menu is gone (desktop polish wave 232); its acts are the overview card's Overview rows, which hold no PR door.
+      it(`no PR door in the header or among the card's Overview rows with ${what} (${named(view)})`, async () => {
         const { ctx, page, errors } = await openHeader(view, id);
         try {
           expect(await page.locator(".chat-head .keycap--pr, .chat-head [data-command='session-pr']").count()).toBe(0);
-          // The control: the header drew its doors.
+          // The control: the header drew its doors, and no More door.
           expect(await page.locator(".chat-head [data-command='open-terminal']").count()).toBe(1);
-          await page.locator('.chat-head .keycap--more').click();
-          await page.waitForSelector('.menu-item', { timeout: 10_000 });
-          const items = await page.evaluate(() => [...document.querySelectorAll('.menu-item')].map((r) => r.getAttribute('data-command')));
-          expect(items, 'the menu drew its items').toContain('open-terminal');
+          expect(await page.locator('.chat-head .keycap--more').count()).toBe(0);
+          await openCard(page);
+          const rows = page.locator(".overview [data-section='overview'] [data-command]");
+          await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(0);
+          const items = await rows.evaluateAll((els) => els.map((r) => r.getAttribute('data-command')));
+          expect(items, 'the Overview section drew its rows').toContain('open-history');
           expect(items).not.toContain('session-pr');
           expect(errors).toEqual([]);
         } finally {
@@ -825,14 +835,23 @@ describe('round 2, the session header: one line of title, and no PR door', () =>
   }
 
   for (const view of SKINS.map((skin) => ({ skin, theme: PHOSPHOR, width: 1440 }))) {
-    it(`the card's PR section still shows the PR and opens its sheet (${named(view)})`, async () => {
+    // Wave 232 (spec §2.8, the operator's ruling of 2026-12-04): the card has no PR section; the command palette's "Open the
+    // pull request" is the PR sheet's one door.
+    it(`the card draws no PR section, and the palette opens the PR sheet (${named(view)})`, async () => {
       const { ctx, page, errors } = await openHeader(view, SESSION.id);
       try {
         await openCard(page);
-        const door = page.locator(".overview [data-section='pr'] [data-command='session-pr']");
-        await expect.poll(() => door.count()).toBe(1);
-        expect(await door.textContent()).toContain('#123');
-        await door.click();
+        await page.locator(".overview [data-section='overview']").waitFor({ timeout: 10_000 });
+        expect(await page.locator(".overview [data-section='pr']").count(), 'no PR section').toBe(0);
+        expect(await page.locator("[data-command='session-pr']").count(), 'no PR door on the page').toBe(0);
+        await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+        await page.keyboard.press('Control+k');
+        const input = page.getByRole('combobox', { name: 'Command palette' });
+        await input.waitFor({ timeout: 10_000 });
+        await input.fill('Open the pull request');
+        const option = page.getByRole('option').filter({ hasText: 'Open the pull request' }).filter({ hasNotText: 'Find runs matching' });
+        await option.first().waitFor({ timeout: 10_000 });
+        await option.first().click();
         await page.waitForSelector('.pr-sheet', { timeout: 10_000 });
         expect(errors).toEqual([]);
       } finally {

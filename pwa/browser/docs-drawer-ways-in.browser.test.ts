@@ -127,11 +127,17 @@ for (const view of MAIN) {
   describe(`the session's own ways into its Docs, ${named(view)}`, () => {
     const AT_NAME = 'project-a';
 
-    it('the menu\'s Docs item opens the drawer at the session\'s Docs page, the address unchanged; Close returns the focus to the menu\'s button', async () => {
+    it('the overview card\'s Docs row opens the drawer at the session\'s Docs page, the address unchanged; Close returns the focus to the row', async () => {
       await withSession(view, async ({ page }) => {
+        // The header's ⋯ menu is gone (desktop polish wave 232): the session's Docs is the card's row. On a phone the card
+        // is a sheet, opened by its handle above the composer; at 1280 a float, opened by the header's Overview door.
+        const row = page.locator('[data-section="overview"] [data-command="session-docs"]');
+        const cardDoor = page.locator('.chat-head [data-command="toggle-overview"], .chat .overview-handle');
+        await cardDoor.first().waitFor({ state: 'attached', timeout: 20_000 });
+        if (await page.locator('#overview[data-open="true"]').count() === 0) await cardDoor.locator('visible=true').first().click();
+        await row.waitFor({ timeout: 20_000 });
         const before = await prepare(page);
-        await page.locator('.keycap--more').click();
-        await page.locator('.menu .docs-menu-item').click();
+        await row.click();
         await drawerHeadReady(page);
         expect(await drawerCount(page), 'one drawer').toBe(1);
         expect(await dialogCount(page, AT_NAME), 'named by the project\'s page, not a document').toBe(1);
@@ -139,9 +145,9 @@ for (const view of MAIN) {
         expect(open.href, 'the address bar is the session\'s').toBe(before.href);
         expect(open.length, 'the drawer\'s one entry').toBe(before.length + 1);
         await control(page, 'Close').click();
-        await expectBack(page, before, 'Close after the menu item');
-        await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('keycap--more') ?? false),
-          { timeout: 10_000, message: 'the focus is on the ⋯ button' }).toBe(true);
+        await expectBack(page, before, 'Close after the card\'s Docs row');
+        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-command') ?? null),
+          { timeout: 10_000, message: 'the focus is on the card\'s Docs row' }).toBe('session-docs');
       });
     }, T);
 
