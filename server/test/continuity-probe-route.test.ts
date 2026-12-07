@@ -11,6 +11,7 @@ import { genExpectOf, type GenRow, type MintInput, type RoundInsert } from '../s
 import { PROBE_BLOCK_CAP_BYTES } from '../src/continuity/probeDoor.js';
 import { SECRET_MASK } from '../../shared/api.js';
 import { TOOL_RESULT_CUT_BYTES } from '../../shared/continuity-card.js';
+import { STATE_DEADLINE_S } from '../../shared/continuity.js';
 import { fakeTime, type FakeTime } from './fakeTime.js';
 import { ID_GATE_TOKEN, appFor, recorder, seedRow } from './idGateFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -226,6 +227,22 @@ describe('the probe door: who may read and answer', () => {
       expect([res.statusCode, res.json().error, res.json().detail]).toEqual([502, 'unmeasured', `could not check: ${what} could not be read`]);
     };
     // `openProbeRound` keeps its own read, so each stub fails only the door's no-round facts.
+  // Wave 351 (F1): the route hands the decider the carded deadline (`deadlineAt: g.deadlineAt`). A full read of the current card
+  // made at or after it is not fed (the deadline wins, m6), so the round is not about to open: measured red with the field
+  // replaced by null.
+  it('a carded generation whose current card was read past its carded deadline answers probe-none-open', async () => {
+    app = await open();
+    const g = mint();
+    expect(g.state).toBe('carded');
+    expect(g.deadlineAt).toBe(now() + STATE_DEADLINE_S.carded * 1_000);
+    time.advance(STATE_DEADLINE_S.carded * 1_000 + 1_000);
+    readCard();
+    const res = await get(app);
+    expect([res.statusCode, res.json().error, res.json().detail]).toEqual([409, 'probe-none-open', 'no probe round of yours is open']);
+    // Nothing walked the generation meanwhile: the answer is the deadline's, not a state the door does not wait in.
+    expect((c().liveGenerations() as { rows: GenRow[] }).rows[0]).toMatchObject({ id: g.id, state: 'carded' });
+  });
+
     store.liveGenerations = () => ({ ok: false, detail: 'continuity_generations read failed: stubbed' });
     expect(store.openProbeRound(ID)).toEqual({ ok: true, rows: [] });
     await unmeasured('continuity_generations');
