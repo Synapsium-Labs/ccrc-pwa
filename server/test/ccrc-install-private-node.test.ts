@@ -186,7 +186,7 @@ describe('ccrc install: an in-place reinstall (a green characterization, NOT red
   // It passes on main today: the tree copy's `--delete` works inside the five subtrees only, so a `.node` and a
   // `bundle.json` at the version directory's top level survive a same-name reinstall. It pins that fact so a later
   // change to the copy cannot remove either file (plan step 4, last bullet).
-  itInstalls(2)('keeps a top-level .node and bundle.json in the version directory', () => {
+  itInstalls(2)('keeps a top-level .node in the version directory, and drops a bundle.json the source does not carry (wave 6)', () => {
     const home = pnBox('ccrc-install-pn-inplace-');
     const first = runInstall(home, ['install'], { ...NO_DIST });
     expect(first.code, `stderr: ${first.stderr}\nstdout: ${first.stdout}`).toBe(0);
@@ -200,6 +200,8 @@ describe('ccrc install: an in-place reinstall (a green characterization, NOT red
     expect(second.code, `stderr: ${second.stderr}\nstdout: ${second.stdout}`).toBe(0);
     expect(second.stdout).toMatch(new RegExp(`^install: tree: reinstalled ${NAME} in place`, 'm'));
     expect(readFileSync(join(vdir, '.node'), 'utf8')).toBe(`${PN_PIN_VERSION}\n`);
-    expect(readFileSync(join(vdir, 'bundle.json'), 'utf8')).toBe('{"fixture":"bundle"}\n');
+    // Wave 6 (the design's ruling): a source with no bundle.json removes a stale one, so a reinstall from the platform-free
+    // tarball never leaves a bundle's record beside modules it did not bring. (The `.node` above stays.)
+    expect(existsSync(join(vdir, 'bundle.json')), 'a stale bundle.json survived a source with none').toBe(false);
   });
 });

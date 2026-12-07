@@ -19253,10 +19253,12 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
       # each of them and never at the destination's top level: a version
       # directory's two kept files (`$VER_STAMP_COPY`, `$VER_RECORD_COPY`)
       # are not the rsync's to remove.
+      _inst_bundle_prep "$src"   # a bundle tree keeps its node_modules (ccd/lib/install-bundle.sh)
       rsync -a --delete --checksum \
-        --exclude node_modules --exclude .git --exclude '*.env' --exclude ccrc-mail.token \
+        ${INST_RSYNC_NM[@]+"${INST_RSYNC_NM[@]}"} --exclude .git --exclude '*.env' --exclude ccrc-mail.token \
         "$src/server" "$src/agent" "$src/shared" "$src/deploy" "$src/ccd" "$dest/" \
         || _ccrc_die "placing the tree at $dest failed"
+      _inst_bundle_json "$src" "$dest" || _ccrc_die "could not place bundle.json at $dest"
       INST_TREE_PLACED="$name"
       if [ "$name" = "$VER_CURRENT" ]; then
         echo "install: tree: reinstalled $name in place at \$HOME/ccrc-versions/$name (the version \$HOME/ccrc points at; same name, same release)"
@@ -19296,10 +19298,13 @@ _inst_tree() {   # place the shipped tree at ~/ccrc-versions/<name>/ and point
   # the npm calls below run on (ccd/lib/private-node.sh, `_pn_inst_tree`'s header).
   _pn_inst_tree "$dest" "$kept_rc" || _ccrc_die "install: tree: the private Node: $PN_WHY — the tree is not flipped"
   [ -z "${INST_PN_TARGET:-}" ] || echo "install: tree: private Node $INST_PN_TARGET (the tree before it ran ${INST_PN_FROM:-no private Node})"
-  if [ "$kept_rc" -eq 0 ] \
+  _inst_bundle_modules "$dest" "$kept_rc"   # a bundle's modules stay when its abi matches the target Node
+  if [ "$INST_BUNDLE_MODULES" = yes ]; then :
+  elif [ "$kept_rc" -eq 0 ] \
      && { [ "$INST_ROLE" != fleet ] || [ -d "$dest/agent/node_modules" ]; }; then
     echo "install: tree: $name is kept (its install record is present and its digest re-measures equal) — no npm ci"
   else
+    _inst_kept_node "$dest" "$kept_rc"
     ( cd "$dest/server" && PATH="${CCRC_NODE_PATH_PREFIX}$PATH" npm ci --omit=dev --no-audit --no-fund >&2 ) \
       || _ccrc_die "npm ci in $shown/server failed — the service cannot start without runtime deps"
     echo "install: tree: server runtime deps in place"
