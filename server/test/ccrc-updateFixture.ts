@@ -306,6 +306,16 @@ export function healthyBox(home: string): void {
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
   writeFileSync(join(home, '.local', 'bin', 'claude'),
     '\x7fELF\x02\x01\x01\x00not-a-real-binary-just-a-fixture-marker', { mode: 0o755 });
+  // Effortless install wave 6: the code map's engine venv is built by a BACKGROUND job, never on the install path. A FULL
+  // run's spine used to build it through the `python3 -m venv` arm of `updateEnv`'s stub; now it starts a job instead,
+  // which this file's `systemd-run` front records and never runs, so the venv never appears, doctor FAILs `graphify` and
+  // `graphify-path`, and every FULL update exits 3. This box is a HEALTHY one, so it has the READY engine the job leaves
+  // (the pin answered, no marker) and the install starts no job: the same fake the `-m venv` arm writes, and the same
+  // remedy `ccrcEnv` took (ccrc-installFixture.ts). `ccrc-install-graphify.test.ts` exercises the build itself.
+  const gvbin = join(home, '.ccrc', 'graphify-venv', 'bin');
+  mkdirSync(gvbin, { recursive: true });
+  writeFileSync(join(gvbin, 'python'), '#!/bin/sh\necho "$@" >> "$HOME/venv-python-calls"\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(gvbin, 'graphify'), '#!/bin/sh\n[ "$1" = --version ] && { echo "graphify 0.9.9"; exit 0; }\nexit 0\n', { mode: 0o755 });
 }
 
 /** Composes the source-owned Codex spine front with this target-owned update
