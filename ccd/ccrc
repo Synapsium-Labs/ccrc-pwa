@@ -1855,6 +1855,7 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 { . "$CCRC_HERE/lib/private-node.sh" && _pn_resolve; } 2>/dev/null \
   || { CCRC_NODE="${CCRC_NODE:-node}"; CCRC_NODE_PATH_PREFIX="${CCRC_NODE_PATH_PREFIX-}"; export CCRC_NODE CCRC_NODE_PATH_PREFIX
        PN_WHY="this tree's ccd/lib/private-node.sh could not be loaded"; }
+. "$CCRC_HERE/lib/install-bundle.sh" || { echo "ccrc: $CCRC_HERE/lib/install-bundle.sh could not be loaded" >&2; exit 1; }   # the update's asset picker and the install's bundle decision
 
 # ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
 # The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
@@ -2482,6 +2483,7 @@ UPD_URL_DIR=""    # _upd_resolve: the release's URL space (latest/ or download/<
 UPD_URL_DIR_SAFE=""    # _upd_resolve: same, through _upd_redact — every "fetching …"/WARN line prints THIS, never UPD_URL_DIR, so a credentialed CCRC_RELEASE_BASE_URL never reaches stdout (review 155 C17, fix round 1 item 11); the real curl calls still read UPD_URL_DIR
 UPD_TARNAME=""    # _upd_resolve: the tarball SHA256SUMS names
 UPD_TARSUM=""     # _upd_resolve: the digest on that same line, the one `_upd_fetch` compares (D-8390)
+UPD_SUMS_FILE=""; UPD_ASSET_PLATFORM=""    # _upd_resolve: the staged SHA256SUMS, named once; _upd_pick_asset: the bundle's platform, "" for line 1
 UPD_PROVENANCE=""    # _upd_fetch: verified|unsigned, once PROVENANCE settles
 UPD_LAST_PHASE=""    # _upd_last_report: the phase the PREVIOUS run's ~/.ccrc/update.json ended in, read before this run's first write (a foreground run's floor refusal names a restored update by it; a detached run's cannot — its parent's `queued` write replaced the report first)
 UPD_LAST_TARGET=""   # _upd_last_report: … and its target tag
@@ -23231,7 +23233,7 @@ cmd_update() {
   local upd_pn=0
   { [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; } && upd_pn=1
   if [ "$upd_pn" -eq 1 ]; then
-    INST_PRIVATE_NODE=yes _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
+    INST_PRIVATE_NODE=yes; _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
   fi
   for t in curl tar gzip "$CCRC_NODE" awk jq; do
     command -v "$t" >/dev/null 2>&1 \
@@ -25935,6 +25937,7 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   # The staging tree holds nothing this run does not either install or
   # refuse, so it is removed on every exit — success, die, or Ctrl-C.
   _exit_add '[ -z "$UPD_STAGE" ] || rm -rf "$UPD_STAGE"'
+  UPD_SUMS_FILE="$UPD_STAGE/SHA256SUMS"
   echo "update: fetching $UPD_URL_DIR_SAFE/SHA256SUMS …"
   # Fix round 1 item 12 / review 155 C22, AMENDED by fix round 2 F4 (review
   # 167): a CONNECT bound plus a STALL bound was the whole story here too,
@@ -25953,9 +25956,9 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   curl -g -fsSL --connect-timeout "$CCRC_RELEASE_CONNECT_TIMEOUT" \
     --max-time "$CCRC_RELEASE_SUMS_MAX_TIME" --max-filesize "$CCRC_RELEASE_SUMS_MAX_FILESIZE" \
     --speed-limit "$CCRC_RELEASE_SPEED_LIMIT" --speed-time "$CCRC_RELEASE_SPEED_TIME" \
-    -o "$UPD_STAGE/SHA256SUMS" "$UPD_URL_DIR/SHA256SUMS" \
+    -o "$UPD_SUMS_FILE" "$UPD_URL_DIR/SHA256SUMS" \
     || _ccrc_die "download failed: $UPD_URL_DIR/SHA256SUMS (is there a release, or did the connection stall — connect ${CCRC_RELEASE_CONNECT_TIMEOUT}s / under ${CCRC_RELEASE_SPEED_LIMIT}B/s for ${CCRC_RELEASE_SPEED_TIME}s — or did it time out after ${CCRC_RELEASE_SUMS_MAX_TIME}s / exceed ${CCRC_RELEASE_SUMS_MAX_FILESIZE} bytes) — nothing on this box was changed"
-  read -r _sum UPD_TARNAME < "$UPD_STAGE/SHA256SUMS" \
+  read -r _sum UPD_TARNAME < "$UPD_SUMS_FILE" \
     || _ccrc_die "SHA256SUMS is empty — refusing; nothing on this box was changed"
   UPD_TARSUM="$_sum"   # D-8390 (R50 d): the tarball's own line is the only one ever read
   # D-6751 (review 926, F2; R46): a name the release host supplies is held to 200 bytes (spec §8's report cap) of printable
@@ -25988,6 +25991,7 @@ _upd_resolve() {   # $1 = pinned tag, or "" for the newest release
   if [ -n "$to" ] && [ "$UPD_VERSION" != "$to" ]; then
     _ccrc_die "the release at $to names a $UPD_TARNAME (version $UPD_VERSION, not $to) — refusing; nothing on this box was changed"
   fi
+  _upd_pick_asset   # a bundle's line when the box runs the private Node, else line 1 (ccd/lib/install-bundle.sh#@upd-pick-asset)
 }
 
 # `_upd_fetch <allow_unsigned>` — the tarball, its bundle, verified three
@@ -26052,7 +26056,7 @@ _upd_fetch() {
     # under this home. Its stdout (the one `verified …` line) stays inherited.
     local verr=""
     { verr="$("$CCRC_NODE" --no-warnings "$verifier" \
-        --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" \
+        --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" ${UPD_ASSET_PLATFORM:+--subject "$UPD_TARNAME"} \
         --owner "$CCRC_RELEASE_OWNER" --repo "$CCRC_RELEASE_REPO" \
         --also-owner "$CCRC_RELEASE_OWNER" --also-repo "$CCRC_RELEASE_ALSO_REPO" 2>&1 1>&3 3>&-)" \
       || vrc=$?; } 3>&1
@@ -26116,6 +26120,7 @@ _upd_fetch() {
     || _ccrc_die "the release ships no MANIFEST — refusing to install a set nothing can verify"
   ( cd "$UPD_TREE" && _plat_sha256_check MANIFEST >/dev/null 2>&1 ) \
     || _ccrc_die "MANIFEST verification FAILED after extraction — a file in the release set does not match its recorded digest; refusing to install"
+  _upd_check_links "$UPD_TREE"   # the link set equals MANIFEST.links (carry 7)
   # THE EXTRACTED VERSION IS BOUND (design §5, refusal 2): the set's own
   # build.json must say the version the release was resolved as. One parser
   # (`_box_build_fields`), pointed at the staged stamp; BOX_BUILD saved and

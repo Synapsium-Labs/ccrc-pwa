@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, chmodSync, readdirSync, appendFileSync, renameSync, rmSync, symlinkSync, readlinkSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, chmodSync, readdirSync, appendFileSync, renameSync, rmSync, symlinkSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { TIME_SCALE, scaled } from './timeScale.js';
@@ -14,6 +14,7 @@ import { itLinux, itDarwin } from './platformFixtures.js';
 import { installVersionedTree } from './installTreeFixture.js';
 import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { NO_DIST, PN_PIN_VERSION, plantPrivateNode } from './privateNodeFixture.js';
 import {
   REPO,
   REAL_NODE,
@@ -2786,6 +2787,204 @@ describe('_upd_resolve: its staging directory under UPD_STAGE_PARENT, else under
     expect(plain.startsWith(parent), plain).toBe(false);
     expect(readdirSync(parent)).toEqual([]);
   });
+});
+
+// Effortless install wave 6: the bundle picker (`_upd_pick_asset`, ccd/lib/install-bundle.sh) and the bundle's fetch.
+// A private-Node box on a bundle platform takes its platform's bundle; every other box keeps line 1. The platform comes from
+// `uname`, stubbed here so the host's own platform never decides a case.
+describe('the update verb: the bundle picker and the bundle\'s fetch (effortless install wave 6)', () => {
+  const TAG = 'v2.0.0';
+  const BUNDLE = `ccrc-${TAG}-linux-amd64.tar.gz`;
+  const LINE1 = `ccrc-${TAG}.tar.gz`;
+  const esc = (s: string): string => s.replaceAll('.', '\\.');
+  const verifyArgv = (home: string): string[] => (existsSync(join(home, 'verify-argv'))
+    ? readFileSync(join(home, 'verify-argv'), 'utf8').split('\n').filter((l) => l !== '') : []);
+  const sha = (f: string): string => spawnSync('sha256sum', [f], { encoding: 'utf8' }).stdout.split(' ')[0]!;
+  const plantUname = (home: string, s: string, m: string): void => writeFileSync(join(home, '.local', 'bin', 'uname'), [
+    '#!/bin/sh',
+    `case "$1" in -s) echo ${s}; exit 0 ;; -m) echo ${m}; exit 0 ;; esac`,
+    'exec /usr/bin/uname "$@"',
+  ].join('\n') + '\n', { mode: 0o755 });
+
+  /** A box on v1.0.0 whose release v2.0.0 ships the platform-free tarball and (unless `noBundle`) a linux-amd64 bundle.
+   *  The bundle's tree is the stub spine plus `bundle.json`, `server/node_modules` and a link set (`links`: name and target
+   *  pairs, written to MANIFEST.links unless `noLinksFile`); `after` runs on the tree after its MANIFEST was written. */
+  function box(prefix: string, opts: {
+    pn?: boolean; noBundle?: boolean; oneLine?: boolean; tamper?: boolean; sigstore?: boolean; sums?: (line1: string, sum: string) => string;
+    links?: Array<[string, string]>; noLinksFile?: boolean; plainLink?: boolean; after?: (tree: string) => void;
+  } = {}): string {
+    const home = freshUpdateBox(prefix);
+    plantOldBox(home, { version: 'v1.0.0' });
+    plantUname(home, 'Linux', 'x86_64');
+    if (opts.pn !== false) plantPrivateNode(home, PN_PIN_VERSION);
+    const dir = join(home, 'releases', 'download', TAG);
+    const stub = stubTree(home, { version: TAG });
+    if (opts.plainLink === true) {
+      symlinkSync('MARKER', join(stub, 'a-link'));
+      rmSync(join(stub, 'MANIFEST'));
+      writeManifest(stub);
+    }
+    packRelease(home, stub, { tag: TAG, latest: false });
+    if (opts.noBundle === true) return home;
+    const tree = join(home, 'payload-bundle');
+    cpSync(join(home, `payload-${TAG}`), tree, { recursive: true });
+    rmSync(join(tree, 'MANIFEST'));
+    writeFileSync(join(tree, 'bundle.json'), '{"platform":"linux-amd64","node":"22.20.1","abi":{"nodeMajor":22,"napi":10}}\n');
+    mkdirSync(join(tree, 'server', 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(tree, 'server', 'node_modules', 'pkg', 'index.js'), '// a module\n');
+    const links = opts.links ?? [];
+    for (const [n, t] of links) {
+      mkdirSync(join(tree, n, '..'), { recursive: true });
+      symlinkSync(t, join(tree, n));
+    }
+    if (links.length > 0 && opts.noLinksFile !== true) {
+      writeFileSync(join(tree, 'MANIFEST.links'), `${links.map(([n, t]) => `${n} -> ${t}`).sort().join('\n')}\n`);
+    }
+    writeManifest(tree);
+    opts.after?.(tree);
+    const tar = join(dir, BUNDLE);
+    expect(spawnSync('tar', ['-czf', tar, '-C', tree, '.'], { encoding: 'utf8' }).status).toBe(0);
+    if (opts.sigstore !== false) writeFileSync(`${tar}.sigstore.json`, '{"fixture":"bundle for the bundle"}\n');
+    const line1 = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').split('\n')[0]!;
+    const sum = sha(tar);
+    if (opts.tamper === true) appendFileSync(tar, 'appended after the sums were written');
+    if (opts.oneLine !== true) {
+      writeFileSync(join(dir, 'SHA256SUMS'), opts.sums?.(line1, sum)
+        ?? `${line1}\n${'1'.repeat(64)}  ccrc-${TAG}-darwin-arm64.tar.gz\n${sum}  ${BUNDLE}\n${'3'.repeat(64)}  install.sh\n`);
+    }
+    return home;
+  }
+  const upd = (home: string, extra: string[] = []): Result => runUpdate(home, ['--to', TAG, ...extra], { ...NO_DIST });
+  const urls = (home: string): string[] => localUrls(home).map((u) => u.slice(u.lastIndexOf('/') + 1));
+  const LINE1_URLS = ['SHA256SUMS', LINE1, `${LINE1}.sigstore.json`];
+  const assetLine = (why: string): RegExp => new RegExp(`^update: asset: ${esc(LINE1)} \\(the platform-free tarball: ${why}\\)$`, 'm');
+
+  itLinux('a private-Node box on linux-amd64 takes the bundle: its digest, its sigstore bundle and --subject, and says so in one line', () => {
+    // RED on main: line 1 (the platform-free tarball) is fetched and verified, with no --subject.
+    const home = box('ccrc-update-pick-bundle-');
+    const r = upd(home, ['--private-node']);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(urls(home)).toEqual(['SHA256SUMS', BUNDLE, `${BUNDLE}.sigstore.json`]);
+    expect(r.stdout).toMatch(new RegExp(`^update: asset: ${esc(BUNDLE)} \\(the linux-amd64 bundle; this box runs the private Node\\)$`, 'm'));
+    const a = verifyArgv(home);
+    expect(a).toHaveLength(1);
+    const w = a[0]!.split(' ');
+    expect(w[w.indexOf('--subject') + 1]).toBe(BUNDLE);
+    expect(w[w.indexOf('--blob') + 1]).toMatch(new RegExp(`/${esc(BUNDLE)}$`));
+    expect(w[w.indexOf('--tag') + 1]).toBe(TAG);
+  }, scaled(180_000));
+
+  itLinux('a system-Node box takes line 1: the platform-free tarball, no --subject', () => {
+    // RED on main only for the printed asset line; the fetch is line 1 today.
+    const home = box('ccrc-update-pick-system-', { pn: false });
+    const r = upd(home);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(urls(home)).toEqual(LINE1_URLS);
+    expect(r.stdout).toMatch(assetLine('this box runs its own Node'));
+    expect(verifyArgv(home)[0]).not.toContain('--subject');
+  }, scaled(180_000));
+
+  itLinux('a one-line SHA256SUMS gives line 1 even on a private-Node box', () => {
+    // RED on main only for the printed asset line.
+    const home = box('ccrc-update-pick-oneline-', { oneLine: true });
+    const r = upd(home, ['--private-node']);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(urls(home)).toEqual(LINE1_URLS);
+    expect(r.stdout).toMatch(assetLine('no bundle for linux-amd64 in this release'));
+    expect(verifyArgv(home)[0]).not.toContain('--subject');
+  }, scaled(180_000));
+
+  itLinux('a SHA256SUMS with no line for this platform, a twice-listed bundle or a short digest gives line 1', () => {
+    // RED on main only for the printed asset line.
+    const d = (c: string): string => c.repeat(64);
+    for (const [why, sums] of [
+      ['other', (l: string) => `${l}\n${d('1')}  ccrc-${TAG}-linux-arm64.tar.gz\n`],
+      ['twice', (l: string) => `${l}\n${d('1')}  ${BUNDLE}\n${d('2')}  ${BUNDLE}\n`],
+      ['short', (l: string) => `${l}\n${'a'.repeat(63)}  ${BUNDLE}\n`],
+      ['other-version', (l: string) => `${l}\n${d('1')}  ccrc-v9.9.9-linux-amd64.tar.gz\n`],
+    ] as const) {
+      const home = box(`ccrc-update-pick-${why}-`, { sums });
+      const r = upd(home, ['--private-node']);
+      expect(r.code, `${why}: stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+      expect(urls(home), why).toEqual(LINE1_URLS);
+      expect(r.stdout, why).toMatch(assetLine('no bundle for linux-amd64 in this release'));
+    }
+  }, scaled(300_000));
+
+  itLinux('a platform no bundle is built for (darwin-amd64), an unknown one and a box with no private Node each give line 1, with the reason', () => {
+    // RED on main: `_upd_pick_asset` does not exist.
+    const home = freshUpdateBox('ccrc-update-pick-plat-');
+    const sums = join(home, 'SHA256SUMS');
+    const d = (c: string): string => c.repeat(64);
+    const pick = (s: string, m: string, pn: string): string => {
+      plantUname(home, s, m);
+      writeFileSync(sums, `${d('0')}  ${LINE1}\n${d('1')}  ccrc-${TAG}-darwin-amd64.tar.gz\n${d('2')}  ${BUNDLE}\n`);
+      const r = sourcedCcrc(home, `INST_PRIVATE_NODE=${pn}; UPD_VERSION=${TAG}; UPD_SUMS_FILE='${sums}'; UPD_TARNAME=${LINE1}; UPD_TARSUM=${d('0')}; _upd_pick_asset; echo "[$UPD_TARNAME|$UPD_ASSET_PLATFORM]"`);
+      expect(r.code, r.stderr).toBe(0);
+      return r.stdout;
+    };
+    expect(pick('Darwin', 'x86_64', 'yes')).toMatch(/\(the platform-free tarball: no bundle is built for darwin-amd64\)[\s\S]*\[ccrc-v2\.0\.0\.tar\.gz\|\]/);
+    expect(pick('Plan9', 'mips', 'yes')).toMatch(/\(the platform-free tarball: unknown platform\)[\s\S]*\[ccrc-v2\.0\.0\.tar\.gz\|\]/);
+    expect(pick('Linux', 'x86_64', 'no')).toMatch(/\(the platform-free tarball: this box runs its own Node\)[\s\S]*\[ccrc-v2\.0\.0\.tar\.gz\|\]/);
+    expect(pick('Linux', 'x86_64', 'yes')).toMatch(/the linux-amd64 bundle[\s\S]*\[ccrc-v2\.0\.0-linux-amd64\.tar\.gz\|linux-amd64\]/);
+  }, scaled(120_000));
+
+  itLinux('a bundle whose digest does not match its line is refused by name, before it is verified or extracted', () => {
+    // RED on main: the bundle is never fetched, so nothing is refused.
+    const home = box('ccrc-update-pick-tamper-', { tamper: true });
+    const r = upd(home, ['--private-node']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(new RegExp(`checksum verification FAILED for ${esc(BUNDLE)}`));
+    expect(verifyArgv(home)).toEqual([]);
+  }, scaled(180_000));
+
+  itLinux('a bundle whose .sigstore.json is 404 is refused without --allow-unsigned, and installs with it', () => {
+    // RED on main: line 1's own bundle is present, so nothing is refused.
+    const home = box('ccrc-update-pick-unsigned-', { sigstore: false });
+    const r = upd(home, ['--private-node']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(new RegExp(`the release ships no provenance bundle .*${esc(BUNDLE)}\\.sigstore\\.json answered 404`));
+    const ok = upd(home, ['--private-node', '--allow-unsigned']);
+    expect(ok.code, `stderr: ${ok.stderr}\nstdout: ${ok.stdout}`).toBe(0);
+    expect(ok.stdout).toMatch(new RegExp(`WARN: .*${esc(BUNDLE)}\\.sigstore\\.json is absent`));
+  }, scaled(240_000));
+
+  // Carry 7 (M2), the box's side: the link set of the extracted tree is held to MANIFEST.links.
+  const LINKS: Array<[string, string]> = [['server/node_modules/.bin/x', '../pkg/index.js'], ['server/node_modules/.bin/y', '../pkg/index.js']];
+  itLinux('a bundle whose symlinks are exactly its MANIFEST.links installs', () => {
+    // RED on main only because no bundle is fetched at all.
+    const home = box('ccrc-update-links-ok-', { links: LINKS });
+    const r = upd(home, ['--private-node']);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(urls(home)).toContain(BUNDLE);
+  }, scaled(180_000));
+
+  for (const [name, after, first] of [
+    ['an extra symlink', (t: string) => symlinkSync('../pkg/index.js', join(t, 'server/node_modules/.bin/z')), 'server/node_modules/.bin/z'],
+    ['a missing symlink', (t: string) => rmSync(join(t, 'server/node_modules/.bin/y')), 'server/node_modules/.bin/y'],
+    ['a symlink with another target', (t: string) => { rmSync(join(t, 'server/node_modules/.bin/y')); symlinkSync('./other.js', join(t, 'server/node_modules/.bin/y')); }, 'server/node_modules/.bin/y -> '],
+  ] as const) {
+    itLinux(`${name} against MANIFEST.links refuses before install, naming the first difference`, () => {
+      // RED on main: no bundle is fetched, so nothing is compared.
+      const home = box(`ccrc-update-links-${name.split(' ')[1]}-`, { links: LINKS, after });
+      const r = upd(home, ['--private-node']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/MANIFEST\.links/);
+      expect(r.stderr).toContain(first);
+      expect(existsSync(join(home, 'staged-ccrc-argv')), 'the staged spine ran').toBe(false);
+    }, scaled(180_000));
+  }
+
+  itLinux('a bundle with symlinks and no MANIFEST.links is refused; the platform-free tarball with symlinks and none is not', () => {
+    // RED on main: no bundle is fetched, so nothing is refused.
+    const home = box('ccrc-update-links-none-', { links: LINKS, noLinksFile: true });
+    const r = upd(home, ['--private-node']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/no MANIFEST\.links/);
+    const plain = box('ccrc-update-links-plain-', { noBundle: true, plainLink: true, pn: false });
+    const p = upd(plain);
+    expect(p.code, `stderr: ${p.stderr}\nstdout: ${p.stdout}`).toBe(0);
+  }, scaled(240_000));
 });
 
 // R20a (centralised-update wave 13): each test's fixture homes go in a root `afterEach`, not all at once in the
