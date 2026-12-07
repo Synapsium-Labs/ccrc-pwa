@@ -126,7 +126,9 @@ const topLevel = (text: string): { prelude: string; body: string }[] => {
 };
 
 // Desktop polish wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose reads at its own reading edge, at every
-// width, in both skins, where D-8059's rules read the skin's chat measure from 900 only.
+// width, in both skins, where D-8059's rules read the skin's chat measure from 900 only. Wave 237 (D-9445) put the skin's
+// measure back from 900 for the assistant's prose alone (its case closes this block); below 900 and for the user's bubble
+// the reading edge holds.
 //   the edge left at the skin's measure, or moved back inside the ≥900 block ..... "at every width, .chat-item .msg-assist's prose …"
 //   the edge declared somewhere other than the transcript's row, or not 54ch ..... "the transcript declares its reading edge …"
 //   the bubble's desk cap left at the skin's measure .............................. "at ≥900, .msg-user and .msg-attach …"
@@ -169,9 +171,26 @@ describe('the chat\'s rules: the reading edge (wave 228, after D-8059)', () => {
     expect(declValue(registered[0]!.body, 'inherits')).toBe('true');
     const set = topLevel(CHAT).filter((r) => r.prelude === '.chat-item .msg-assist').map((r) => declValue(r.body, CAP));
     expect(set).toEqual(['var(--chat-reading-edge)']);
-    expect(rules(CHAT).filter((r) => declValue(r.body, CAP) !== null)).toHaveLength(1);
-    // The chat no longer reads the skin role; the ledgers' item column still does.
-    expect(stripComments(CHAT)).not.toMatch(/--measure-chat-prose/);
+    // Set twice, on `.msg-assist` alone: the reading edge at every width, the skin's measure at a desk (wave 237, below).
+    const setters = rules(CHAT).filter((r) => declValue(r.body, CAP) !== null);
+    expect(setters.map((r) => r.prelude)).toEqual(['.chat-item .msg-assist', '.chat-item .msg-assist']);
+  });
+
+  // Desktop polish wave 237 (D-9445): from 900 the assistant's prose reads the skin's chat measure again (D-8059's 90ch
+  // Refined, 100ch Instrument), yielding to the pane, where wave 228 held it at the reading edge at every width.
+  //   the desk override deleted, or moved out of the ≥900 block ................... "at ≥900, .msg-assist's cap is the skin's …"
+  //   the override pointed at a copied number, or at the bubble's edge ............ "at ≥900, .msg-assist's cap is the skin's …"
+  //   the skin role read anywhere else in the chat ................................ "at ≥900, .msg-assist's cap is the skin's …"
+  it('at ≥900, .msg-assist\'s cap is the skin\'s chat measure, var(--measure-chat-prose), in the one desk block', () => {
+    const hits = mediaBlocks(CHAT).filter((b) => b.prelude === DESK).flatMap((b) => rules(b.body))
+      .filter((r) => declValue(r.body, CAP) !== null);
+    expect(hits.map((r) => r.prelude)).toEqual(['.chat-item .msg-assist']);
+    expect(declValue(hits[0]!.body, CAP)).toBe('var(--measure-chat-prose)');
+    // The skin role is read once in the chat, there: the ledgers' item column still reads it too.
+    const scan = stripComments(CHAT);
+    expect(scan.match(/--measure-chat-prose/g)).toHaveLength(1);
+    // The desk setter comes after the top-level one, so at equal specificity it wins from 900.
+    expect(scan.indexOf('var(--measure-chat-prose)')).toBeGreaterThan(scan.indexOf('var(--chat-reading-edge);'));
   });
 
   it('at ≥900, .msg-user and .msg-attach read max-width: min(70%, var(--chat-reading-edge))', () => {

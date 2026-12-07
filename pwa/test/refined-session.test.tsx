@@ -257,12 +257,14 @@ describe('the reading column', () => {
     expect(body).not.toMatch(/(^|[;\s])width:\s*var\(--measure-chat\)/);
   });
 
-  it('the prose rule holds at every width, outside every ≥900 block (desktop polish wave 228)', () => {
-    // Wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose reads at its own reading edge at every width, where
-    // D-8059 applied the skin's chat measure from 900 up only. So no ≥900 block holds the prose rule or its source, and the
-    // children read the registered length `.msg-assist` resolves from `--chat-reading-edge` (fix round 1, F3).
+  it('the prose rule holds at every width, outside every ≥900 block; from 900 only its source is the skin\'s measure (desktop polish waves 228 and 237)', () => {
+    // Wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose rule holds at every width, and its children read the
+    // registered length `.msg-assist` resolves from `--chat-reading-edge` (fix round 1, F3). Wave 237 (D-9445) put
+    // D-8059's skin measure back from 900 for that source alone: the one ≥900 rule on `.chat-item .msg-assist` sets the
+    // cap from `--measure-chat-prose`, and no ≥900 block holds the prose children's rule.
     const inDesk = deskBlocks().flat().filter((r) => r.selectors.some((s) => s.startsWith('.chat-item .msg-assist')));
-    expect(inDesk.map((r) => r.selectors.join(', ')), 'a chat prose rule inside a ≥900 block').toEqual([]);
+    expect(inDesk.map((r) => r.selectors.join(', ')), 'the chat prose rules inside a ≥900 block').toEqual(['.chat-item .msg-assist']);
+    expect(inDesk[0]!.body).toMatch(/^\s*--chat-prose-cap:\s*var\(--measure-chat-prose\);?\s*$/);
     const css = readFileSync(path.join(SRC, 'session', 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toMatch(/\.chat-item \.msg-assist > :is\([^)]*\)\s*\{\s*max-width:\s*var\(--chat-prose-cap\);?\s*\}/);
     expect(css).toMatch(/\.chat-item \.msg-assist\s*\{\s*--chat-prose-cap:\s*var\(--chat-reading-edge\);?\s*\}/);
