@@ -65,7 +65,7 @@ export function GoalRows({ slug, title }: { slug: string; title: string }): Reac
         })}
       </ul>
       {all !== null && (
-        <a className="insp-link insp-more" aria-label={seeAllGoalsName(section.rows.length)} href={all.href} onClick={all.onClick}>
+        <a className="insp-link insp-goals-all" aria-label={seeAllGoalsName(section.rows.length)} href={all.href} onClick={all.onClick}>
           {SEE_ALL_LABEL}
         </a>
       )}

@@ -25,6 +25,11 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
 - Six browser regression files were still unverified at push. Both attempts to start the next production browser run
   stopped before any cases ran, with an out-of-memory kill reported by the shared test runner each time. The draft push
   was approved without that local proof. A skipped CI test step does not count as a pass.
+- All four Chrome test steps passed on the first full CI run. That run was red because the new Work map link repeated
+  the existing fold button's exact class list. The link now has a distinct class and keeps the shared alignment and tap
+  styling. The local markup and control censuses passed all 25 checks with a diagnostic timeout after their default
+  five-second limits expired. Goal rows and tap targets passed at the default limit. A repeat of the contrast gate
+  did not finish in the local runner's command window; the proposed fix changes no contrast declarations.
 - The case-only module clash guard caught `GoalRows.tsx` and `goalRows.ts`. Renaming the pure module to `goalRowsWords.ts`
   removed the clash without changing the policy. The guard and four focused files then passed all 240 checks; the PWA
   typecheck, PWA scope guards and delegation and hibernation censuses also passed.

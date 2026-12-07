@@ -252,7 +252,8 @@
 .overview .insp-section + .insp-section {
   border-top: 1px solid var(--edge-subtle);
 }
-.overview .insp-more {
+.overview .insp-more,
+.overview .insp-goals-all {
   justify-self: start;
 }
 /* Programme goals (wave 233): the title takes only the remaining space; the bar and percentage stay aligned.
