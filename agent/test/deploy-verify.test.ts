@@ -2482,12 +2482,14 @@ describe('the verification is actually wired into the deploy, and can observe a 
     const serverBranch = deploySh.slice(deploySh.indexOf('\nelse'));
     const placeAt = serverBranch.indexOf('install_atomic ccd/ccrc-node .local/libexec/ccrc/ccrc-node 755');
     expect(placeAt, 'the server lane never places the shim').toBeGreaterThan(-1);
-    expect(placeAt, 'the shim must land after the rsync of the tree it is copied from').toBeGreaterThan(serverBranch.indexOf('rsync -az'));
+    // The two orders that matter (review 5297 minor): the shim before the unit that names it, and its directory before it.
+    // `install_atomic` copies the shim from the deploying checkout, and the rsync (into ~/ccrc) never reaches its directory,
+    // so where the rsync sits is not pinned.
     expect(placeAt, 'the shim must land before the unit that names it is installed and restarted')
       .toBeLessThan(serverBranch.indexOf('"${SSH[@]}" "$BOX" "$REMOTE_BUILD_CMD"'));
     // `install_atomic` makes no directory, and this lane runs no ccd pair installer (the agent lane's maker of it).
     const mkdirAt = serverBranch.lastIndexOf('mkdir -p ~/.local/libexec/ccrc', placeAt);
-    expect(mkdirAt, 'the server lane places the shim into a directory nothing made').toBeGreaterThan(serverBranch.indexOf('rsync -az'));
+    expect(mkdirAt, 'the server lane places the shim into a directory nothing made before it').toBeGreaterThan(-1);
   });
 
   it('the agent lane runs the second-names decider after the ccd pair and ccrc-api it links to (rebrand phase 3 PR B)', () => {

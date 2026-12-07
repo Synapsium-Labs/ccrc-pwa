@@ -6,10 +6,12 @@
 // is a box with no Node on PATH, and `privateNodeFixture.ts`'s wrapper as the private Node the tree's `.node` names. The
 // pin the check compares majors against is the shipped one, copied into the fixture tree.
 import { describe, it, expect } from 'vitest';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { installDoctorHooks, REPO, healthy, runDoctor, unstub, writePkg, lineFor, linkReal } from './ccrc-doctorFixture.js';
+import {
+  installDoctorHooks, HEALTHY_SHA, REPO, healthy, runDoctor, unstub, writePkg, lineFor, linkReal,
+} from './ccrc-doctorFixture.js';
 import { PN_OLD_VERSION, PN_OTHER_MAJOR, PN_PIN_VERSION, plantPrivateNode, writeDotNode } from './privateNodeFixture.js';
 
 removeTmpFixturesEachTest();
@@ -57,7 +59,21 @@ describe('ccrc doctor: node, with the private Node', () => {
     const r = runDoctor(home);
     const line = lineFor(r.stdout, 'node');
     expect(line, r.stdout).toMatch(/^FAIL node: .*not on disk/);
+    // The fixture's build stamp names no release version, so the remedy is the bare form (review 5297 F1's no-tag arm).
     expect(r.stdout).toContain('ccrc update --private-node --force');
+    expect(r.code).toBe(1);
+  });
+
+  it('on a box whose build stamp names its release version, the remedy names it: --to that version, with --downgrade (review 5297 F1)', () => {
+    // RED on a440307cde: the remedy was `ccrc update --private-node --force` on every box, which a managed box that is
+    // converged refuses ("name one with --to"); the update case runs the printed form end to end.
+    const home = box('ccrc-doctor-pn-missing-tagged-');
+    writeFileSync(join(home, '.ccrc', 'build.json'),
+      JSON.stringify({ sha: HEALTHY_SHA, ref: 'main', builtAt: '2026-08-21T00:00:00Z', dirty: false, version: 'v3.1.4' }));
+    writeDotNode(tree(home), PN_PIN_VERSION);
+    const r = runDoctor(home);
+    expect(lineFor(r.stdout, 'node'), r.stdout).toMatch(/^FAIL node: .*not on disk/);
+    expect(r.stdout).toMatch(/^ {2}remedy: place the tree's Node again: ccrc update --to v3\.1\.4 --downgrade --private-node --force$/m);
     expect(r.code).toBe(1);
   });
 

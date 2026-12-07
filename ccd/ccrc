@@ -2751,8 +2751,8 @@ already running).
             spine minus nothing — the difference from 'both' is reserved
             for later stages. A first install arms the cleanup lanes
             (--cleanup=shadow leaves them in shadow; a re-install never)
-            [--private-node] is for a fresh install only (an installed box
-            opts in with update --private-node)
+            [--private-node] is for an install with no completed-install
+            record (an installed box opts in with update --private-node)
   update    fetch a published release and move this box onto it: verify the
             download (checksum, then the per-file MANIFEST) before anything
             changes, back up coord.db, dists, ccd and the units to

@@ -349,6 +349,17 @@ _dr_pkg_candidates() {
   printf '%s\n' "$root/server/package.json" "$root/agent/package.json"
 }
 
+# The remedy for a tree whose private Node is gone (review 5297 F1): `--to` the version this box runs, because a managed,
+# converged box's control plane resolves no target, and a bare update there dies "name one with --to"; `--downgrade` lets
+# the same form past a floor left above the running version (D-3285), as the second-names remedy does. A stamp that names
+# no release version (an install from an untagged checkout) has no tag to name, so that box gets the bare form, whose
+# update follows the control plane or stable. One writer of the text for both of `_check_node`'s private-Node verdicts.
+_dr_pn_remedy() {
+  local to=""
+  _box_build_fields 2>/dev/null && [[ "${BOX_BUILD[4]:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && to=" --to ${BOX_BUILD[4]} --downgrade"
+  printf "place the tree's Node again: %s update%s --private-node --force" "$DR_CCRC" "$to"
+}
+
 _check_node() {
   local p pv tree
   # THE PRIVATE NODE FIRST (effortless install wave 5, review 5250 F2): this tree's `.node` is judged before the PATH
@@ -356,7 +367,7 @@ _check_node() {
   # install Node. The floor is read by node below, so here `_pn_verdict` judges the file, the store and the pin's major.
   tree="$(_dr_pkg_candidates)"; tree="${tree%%$'\n'*}"; tree="${tree%/server/package.json}"
   if { [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; } && declare -F _pn_verdict >/dev/null && ! _pn_verdict "$tree" "" >/dev/null; then
-    _dr_fail node "$PN_WHY" "place the tree's Node again: $DR_CCRC update --private-node --force"
+    _dr_fail node "$PN_WHY" "$(_dr_pn_remedy)"
     return 1
   fi
   p="$(command -v "$CCRC_NODE" 2>/dev/null)"
@@ -454,7 +465,7 @@ _check_node() {
   pv=system; { [ -e "$pt/.node" ] || [ -L "$pt/.node" ]; } && declare -F _pn_verdict >/dev/null \
     && pv="$(_pn_verdict "$pt" "$maj.$min.$pat" || printf 'FAIL\t%s' "$PN_WHY")"
   case "$pv" in
-    FAIL*) _dr_fail node "${pv#FAIL?}" "place the tree's Node again: $DR_CCRC update --private-node --force"; return 1 ;;
+    FAIL*) _dr_fail node "${pv#FAIL?}" "$(_dr_pn_remedy)"; return 1 ;;
     private\ *) _dr_pass node "$pv satisfies $declared (declared in $pkg), at $p"; return 0 ;;
   esac
   local running ver_re='^v?([0-9]+)\.([0-9]+)\.([0-9]+)'

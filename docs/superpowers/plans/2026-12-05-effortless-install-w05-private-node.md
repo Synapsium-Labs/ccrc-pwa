@@ -135,8 +135,9 @@ collision.
   agent come up on the private Node through the shim at the spine's normal restart.
 - **The first update onto this build** runs the outgoing tree's `cmd_update` and `_upd_resolve`, which know neither the
   flag nor the picker. So it cannot take a bundle or `--private-node`, and the old updater refuses `--private-node` as
-  an unknown flag. The private Node arrives with the next update, or with `ccrc install --private-node` run from the new
-  tree. The release notes and wave 8's bootstrap never rely on the first update to bring it.
+  an unknown flag. The private Node arrives with the next update, run as `ccrc update --private-node`. (`ccrc install
+  --private-node` is a fresh install's: on an installed box it refuses and points at that update, as fix round 1 ruled.)
+  The release notes and wave 8's bootstrap never rely on the first update to bring it.
 - **`_inst_tree` decides and writes before the flip.** This wave calls the private-Node step inside `_inst_tree`, before
   the flip, rather than splitting `_inst_tree` into stage and flip; `CCRC_INST_SPINE` keeps its steps. In order:
   1. The copy, unchanged. Its `rsync -a --delete --checksum` names the five subtrees without a trailing slash, so

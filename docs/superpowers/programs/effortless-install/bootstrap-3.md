@@ -193,10 +193,41 @@ The review read head `febcf8f089`. Each fix has a case that was measured red on 
 - **Growth.** `ccd/lib/private-node.sh` is unchanged, so it stays at 239 within D-9474. `ccd/ccrc` and
   `ccd/ccrc-doctor-checks` grow within their 40 (the wave-done gives the measured rows); `deploy/deploy.sh` has no row.
 
+## Fix round 2: review 5297 (the coordinator's mail 55072)
+
+The review read head `a440307cde`, and all six round-1 fixes held. Each fix below has a case measured red on that head
+first.
+
+- **F1, doctor's remedy names its target.** Doctor printed `ccrc update --private-node --force` for a `.node` whose Node
+  is gone. On a managed box that is converged, the control plane resolves no target, so that run dies "name one with
+  --to". A new helper in the doctor checks, `_dr_pn_remedy`, is now the one writer of that remedy, and both private-Node
+  verdicts call it. It prints `--to` with the release version the box's build stamp names, plus `--downgrade`, which is
+  the second-names remedy's form for a box whose floor stands above it (D-3285). A stamp that names no release version
+  (an install from an untagged checkout) gets the bare form, whose update follows the control plane or stable. The
+  helper is in a file the first-run wave holds; it answered the packet before the edit.
+  `_pn_verdict`'s message no longer carries a remedy of its own. Doctor, its one caller, prints the remedy beside it, so
+  this keeps one writer of that text and adds no line to the library, which stays at D-9474's 239. Two cases:
+  - Doctor's: a stamp with a version prints the `--to` form, and the fixture's unversioned stamp keeps the bare form.
+  - The update case: it reads the remedy from doctor's own node check on a managed, converged box, runs it as printed,
+    and ends with the tree's Node on disk. On `a440307cde` it died "name one with --to".
+- **F2, the landing pair's minimum is held.** The installer wrapper's census gives each entry an optional third field,
+  the minimum its case must pass, and the two landing cases name `LANDING_TWO_INSTALL_MS` there. Dropping the argument
+  from one case reds the census. That was measured in a scratch worktree, against a file the first-run wave holds, so its
+  own tree was never touched; the old census stayed green on the same mutation.
+- **Minors.** The deploy case pins only the two orders that matter: the shim before the unit, and its directory before
+  the shim. The update case's comment says the helper deletes the `node` stub. The plan's sentence about
+  `install --private-node` from the new tree now points at `update --private-node`. `install`'s help line names the
+  completed-install record. The "Left to wave 6" list below names `_inst_private_node`.
+
 ## Limits
 
 - **The reader.** A bare `{` inside `${…}` is text, as bash reads it; only `${` nests. An array literal's words are data,
   not commands, but a `$(…)` inside an array literal is not read.
-- **Left to wave 6:** wave 4's minor M2 (`MANIFEST.links` on the box side).
+- **Left to wave 6:** wave 4's minor M2 (`MANIFEST.links` on the box side); wave 6's plan naming `_inst_private_node`,
+  which this wave built as `_pn_inst_tree`; and the items call 3904 carried: the inherited `CCRC_NODE` in a hand-run
+  session, concurrent fetches, the kept-tree `npm ci` Node, the update-phases bounds pin, D-9475's exit condition, and
+  the unmeasured bounds of the update-private-node cases.
+- **Left to wave 8** (review 5297's handoff note, which the coordinator carries to wave 8's brief): a bootstrap re-run after an install that
+  ended 3 meets the install's `--private-node` refusal, because the completed-install record is the spine's last write.
 - **The README's library lists and the `SCANNED` list** were left at seven in the first round ("held by wave 2"). Wave
   2 has merged, and fix round 1 brings all three to eight (review 5250 F4, ruled in call 3904).

@@ -530,7 +530,9 @@ describe('ccrc install: the fixture tree', () => {
           .toBeGreaterThanOrEqual(2 * SLOWEST_HOSTED_MS[runs]);
       }
     }
-    const converted: Array<[string, Array<[string, number]>]> = [
+    // A third field names the per-case minimum a case must pass (review 5297 F2): without it, dropping the argument would
+    // put the case back on its count's bound with this census still green.
+    const converted: Array<[string, Array<[string, number, string?]>]> = [
     ['ccrc-install-tree.test.ts', [
       ['replaces a file whose size and mtime are unchanged but whose content is not', 2],
       ['a second run keeps the runtime deps the first one installed', 2],
@@ -576,8 +578,8 @@ describe('ccrc install: the fixture tree', () => {
     ]],
     // Two installs each, timed out on the 20 s default (effortless install wave 5, coordinator call 3821).
     ['ccrc-install-landing.test.ts', [
-      ['a second run rewrites neither skill — the installers converge, and so does the s', 2],
-      ['changes nothing but the build stamp, and leaves no temp file anywhere', 2],
+      ['a second run rewrites neither skill — the installers converge, and so does the s', 2, 'LANDING_TWO_INSTALL_MS'],
+      ['changes nothing but the build stamp, and leaves no temp file anywhere', 2, 'LANDING_TWO_INSTALL_MS'],
     ]],
     ];
     // A title as the source spells it: the literal's own text, its escapes read.
@@ -591,12 +593,13 @@ describe('ccrc install: the fixture tree', () => {
     };
     for (const [file, cases] of converted) {
       const src = read(join(here, file));
-      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, (?:it|itLinux)(?:, [A-Z_]+)?)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[2]!, m[3]!), Number(m[1])] as const);
+      const wrapped = [...src.matchAll(/^\s*itInstalls\((\d+)(?:, (?:it|itLinux)(?:, ([A-Z_]+))?)?\)\((['"`])(.*)$/gm)].map((m) => [titleAt(m[3]!, m[4]!), Number(m[1]), m[2]] as const);
       const bare = [...src.matchAll(/^\s*(?:it|itLinux)\((['"`])(.*)$/gm)].map((m) => titleAt(m[1]!, m[2]!));
-      for (const [stem, runs] of cases) {
+      for (const [stem, runs, min] of cases) {
         expect(bare.filter((t) => t.startsWith(stem)), `${file}: '${stem}' is a bare case again`).toEqual([]);
         const at = wrapped.filter(([t]) => t.startsWith(stem));
         expect(at.map(([, n]) => n), `${file}: '${stem}' does not open through itInstalls(${runs})`).toEqual([runs]);
+        expect(at.map(([, , m]) => m), `${file}: '${stem}' does not pass its minimum ${min ?? '(none)'}`).toEqual([min]);
       }
     }
   });

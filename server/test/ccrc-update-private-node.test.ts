@@ -19,8 +19,9 @@ import { scaled } from './timeScale.js';
 import { itLinux } from './platformFixtures.js';
 import { installVersionedTree, keepDigest } from './installTreeFixture.js';
 import {
-  BASH, REPO, V1_SHA, V2_SHA, fileText, freshUpdateBox, fullTree, linkOf, localUrls, onKeptV1, packRelease, plantOldBox,
-  replantDoctorStubs, rollbackRun, runUpdate, sourcedCcrc, stubTree, updateEnv, writeManifest, type Result,
+  BASH, OLD_SHA, REPO, V1_SHA, V2_SHA, fileText, freshUpdateBox, fullTree, intentDoc, linkOf, localUrls, onKeptV1,
+  packRelease, plantIntent, plantOldBox, replantDoctorStubs, rollbackRun, runUpdate, sourcedCcrc, stubTree, updateEnv,
+  writeManifest, type Result,
 } from './ccrc-updateFixture.js';
 import {
   NO_DIST, PN_OLD_VERSION, PN_PIN_VERSION, ensurePnFiles, nodeRan, npmRan, plantPrivateNode, readDotNode,
@@ -299,8 +300,8 @@ describe('ccrc update --private-node on a box whose only Node is gone (review 52
     // required by 'ccrc update'": doctor's remedy for this box could not run on it. The pin's Node is in the store already
     // (`NO_DIST` answers nothing), so the preflight's fetch finds it placed; the download itself is the fetcher's suite's.
     // The release has no provenance bundle (`--allow-unsigned`), so no verifier runs and the fixture's `node` stub, the
-    // verifier's seam, is not needed: it is made non-runnable (a re-plant keeps the mode), and the fixture private Node
-    // then runs the host's Node directly.
+    // verifier's seam, is not needed: `runUpdateNoNode` deletes it once the environment is built, and the fixture private
+    // Node then runs the host's Node directly.
     const home = freshUpdateBox('ccrc-update-pn-nonode-');
     plantOldBox(home, { version: 'v0.9.0' });
     writeDotNode(join(home, 'ccrc'), PN_OLD_VERSION);
@@ -313,6 +314,39 @@ describe('ccrc update --private-node on a box whose only Node is gone (review 52
     expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
     expect(nodeRan(home).length, 'the private Node never ran').toBeGreaterThan(0);
     expect(storeVersions(home)).toEqual([PN_PIN_VERSION]);
+  }, scaled(180_000));
+});
+
+describe('doctor\'s remedy for a private Node gone from disk, run as printed (review 5297 F1)', () => {
+  itLinux('on a managed box that is converged, the remedy doctor prints reinstalls the running version and ends with the tree\'s Node on disk', () => {
+    // RED on a440307cde: doctor printed `ccrc update --private-node --force`, with no target. A managed box at rest reads
+    // `desired none` from its control plane, so that run dies "name one with --to" at target resolution and the tree's
+    // `.node` still names a Node that is not on disk. The remedy is read from doctor's own node check (`_check_node`, run
+    // from the box's tree), not written here, so the case runs whatever doctor prints. The staged release carries the box's
+    // own sha and the completed-install record names it, so the box is converged: only the remedy's own words move it.
+    // Managed means a projection in force, which any role reads; the role stays the install's default (`both`), so the
+    // real spine never asks a fleet box's agent token, and the projection is issued at the real clock, not a frozen one.
+    const home = freshUpdateBox('ccrc-update-pn-remedy-');
+    plantOldBox(home, { version: 'v1.0.0' });
+    writeFileSync(join(home, '.ccrc', 'installed'), `${OLD_SHA}\n`);
+    const issued = Math.floor(Date.now() / 1000) - 60;
+    plantIntent(home, intentDoc({ issued: String(issued), desired: 'none', desiredStable: 'none' }));
+    writeDotNode(join(home, 'ccrc'), PN_OLD_VERSION);
+    plantPrivateNode(home, PN_PIN_VERSION);
+    mkdirSync(join(home, 'ccrc', 'ccd'), { recursive: true });   // doctor finds its tree as its own directory's parent
+    packRelease(home, stagedTree(home, 'v1.0.0', OLD_SHA), { tag: 'v1.0.0', latest: false });
+    const doc = sourcedCcrc(home,
+      `CCRC_HERE="$HOME/ccrc/ccd"; . "${join(REPO, 'ccd', 'ccrc-doctor-checks')}"; _check_node`);
+    expect(doc.stdout, doc.stderr).toMatch(/^FAIL node: .*not on disk/m);
+    const remedy = /^ {2}remedy: place the tree's Node again: ccrc update( .*)$/m.exec(doc.stdout);
+    expect(remedy, `doctor printed no update remedy: ${doc.stdout}`).not.toBeNull();
+    const args = (remedy?.[1] ?? '').trim().split(/ +/);
+    const r = runUpdate(home, args, { ...NO_DIST });
+    expect(r.stderr).not.toMatch(/name one with --to/);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+    expect(readDotNode(join(home, 'ccrc'))).toBe(PN_PIN_VERSION);
+    expect(existsSync(join(home, '.ccrc', 'node', PN_PIN_VERSION, 'bin', 'node')), 'the tree\'s Node is not on disk').toBe(true);
+    expect(args.join(' '), 'the remedy names the version this box runs').toContain('--to v1.0.0');
   }, scaled(180_000));
 });
 

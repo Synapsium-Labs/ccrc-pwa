@@ -310,7 +310,7 @@ _pn_verdict() {
   PN_WHY=
   if [ -e "$tree/.node" ] || [ -L "$tree/.node" ]; then
     v=$(_pn_tree_node "$tree") || { PN_WHY="$tree/.node does not name a Node version (one line X.Y.Z)"; return 1; }
-    _pn_on_disk "$v" || { PN_WHY="$tree/.node names Node $v, which is not on disk at ~/.ccrc/node/$v — 'ccrc update --private-node --force' fetches it"; return 1; }
+    _pn_on_disk "$v" || { PN_WHY="$tree/.node names Node $v, which is not on disk at ~/.ccrc/node/$v"; return 1; }
     want=$(_pn_pin "$tree/deploy/node-pin.conf" CCRC_NODE_VERSION) || want=""
     if [ -n "$want" ] && [ "${v%%.*}" != "${want%%.*}" ]; then
       PN_WHY="the private Node $v is of another major than this tree's pin ($want)"; return 1
