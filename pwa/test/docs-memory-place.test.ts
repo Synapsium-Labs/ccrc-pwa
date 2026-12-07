@@ -7,8 +7,8 @@ import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../shared/api';
 import type { PageMemoryRead } from '../../shared/pageMemory';
 import type { MockupContext } from '../src/docs/mockup/ports';
 import {
-  anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf,
-  memoryTargetOf, type MemoryReadOutcome,
+  anchorReadOf, cardRowHref, focusVerdictOf, keptOf, knownAfterAnswer, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf,
+  memoryTargetOf, pageMemoryClearedOf, pageMemoryListOf, type MemoryReadOutcome,
 } from '../src/docs/mockup/memoryPlace';
 
 type Leaf = DocsPageLocation & { kind: 'path' };
@@ -239,5 +239,42 @@ describe('the focus check', () => {
     expect(focusVerdictOf(k, null, null)).toBe('unchecked');
     expect(focusVerdictOf(k, 200, { ok: true, revision: 'x', epoch: 2 })).toBe('unchecked');
     expect(focusVerdictOf(k, 200, { revision: 3, epoch: 2 })).toBe('unchecked');
+  });
+});
+
+describe('the Settings card\'s list and rows (plan M2b.5; design §6.5)', () => {
+  const projectRow = { handle: 'h1', project: 'project-a', view: ':default', section: 'specs', path: 'x.html', keys: 2, bytes: 10, savedAt: 5 };
+
+  it('a 200 of the list\'s shape is the list, carrying only the fields the card draws', () => {
+    const extra = { ...projectRow, key: 'k', value: 'v' };
+    const list = pageMemoryListOf(200, { ok: true, rows: [extra], foldersUnchecked: true, more: 1 });
+    expect(list).toEqual({ ok: true, rows: [projectRow], foldersUnchecked: true });
+    expect(pageMemoryListOf(200, { ok: true, rows: [], folderPages: 3 })).toEqual({ ok: true, rows: [], folderPages: 3 });
+  });
+
+  it('a failed read is never an empty list: any other status or shape, or one bad row, is null', () => {
+    expect(pageMemoryListOf(503, { ok: true, rows: [] })).toBeNull();
+    expect(pageMemoryListOf(null, null)).toBeNull();
+    expect(pageMemoryListOf(200, { ok: true })).toBeNull();
+    expect(pageMemoryListOf(200, { ok: true, rows: [projectRow, { ...projectRow, keys: -1 }] })).toBeNull();
+    expect(pageMemoryListOf(200, { ok: true, rows: [{ ...projectRow, project: undefined }] })).toBeNull();
+    expect(pageMemoryListOf(200, { ok: true, rows: [], folderPages: 'x' })).toBeNull();
+  });
+
+  it('a row\'s page: the default view, a branch as ?ref=, a folder by its label, an earlier folder and a bad row none', () => {
+    expect(cardRowHref(projectRow)).toBe('/docs/project-a/specs/x.html');
+    expect(cardRowHref({ ...projectRow, view: 'refs/heads/ws/board' })).toBe('/docs/project-a/specs/x.html?ref=ws/board');
+    const folder = { handle: 'h2', label: 'notes', view: ':default', section: 'specs', path: 'x.html', keys: 1, bytes: 1, savedAt: null };
+    expect(cardRowHref(folder)).toBe('/docs/~notes/specs/x.html');
+    expect(cardRowHref({ ...folder, earlierFolder: true })).toBeNull();
+    expect(cardRowHref({ ...projectRow, view: 'refs/tags/v1' })).toBeNull();
+    expect(cardRowHref({ ...projectRow, section: 'nowhere' })).toBeNull();
+  });
+
+  it('a clear cleared only on a 200 that says ok', () => {
+    expect(pageMemoryClearedOf(200, { ok: true })).toBe(true);
+    expect(pageMemoryClearedOf(200, { ok: false })).toBe(false);
+    expect(pageMemoryClearedOf(403, { ok: true })).toBe(false);
+    expect(pageMemoryClearedOf(null, null)).toBe(false);
   });
 });

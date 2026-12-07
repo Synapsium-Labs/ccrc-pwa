@@ -9,7 +9,7 @@ import { DEFAULT_VIEW, FOLDER_VIEW, PAGE_MEMORY_WHY, type PageMemoryListRow } fr
 import type { NoMemoryWhy } from '../src/docs/mockup/memoryPlace';
 import type { RetryReason } from '../src/docs/mockup/memoryWire';
 import {
-  CARD_CLEAR_ALL, CARD_DARK, CHANGED_ELSEWHERE_LINE, CARD_EMPTY, CARD_FOLDERS_UNCHECKED, CARD_INTRO, CARD_TITLE, DROPPED_MESSAGES,
+  CARD_CLEAR_ALL, CARD_CLEAR_FAILED, CARD_DARK, CARD_READ_FAILED, CARD_READING, CARD_RETRY,CHANGED_ELSEWHERE_LINE, CARD_EMPTY, CARD_FOLDERS_UNCHECKED, CARD_INTRO, CARD_TITLE, DROPPED_MESSAGES,
   EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, cardDarkFolders,
   cardFooter, cardRowFacts, cardRowName, clearAllSheet, clearSheet, memoryBarLine1, memorySize, noMemorySentence,
   refusedSentence, thingsCount, waitingSentence,
@@ -161,6 +161,13 @@ describe('the Settings card (design §6.5)', () => {
     expect(CARD_FOLDERS_UNCHECKED).toBe(
       'The outside folders could not be checked, so a page from a folder whose label now names another folder is not marked as earlier.',
     );
+  });
+
+  it('the card\'s words for a read under way, a failed read and a refused clear (the design gives none; plan M2b.5)', () => {
+    expect(CARD_READING).toBe('Reading what pages remember…');
+    expect(CARD_READ_FAILED).toBe('What pages remember could not be read.');
+    expect(CARD_RETRY).toBe('Retry');
+    expect(CARD_CLEAR_FAILED).toBe('That could not be cleared. Try again.');
   });
 
   it('the Clear all sheet', () => {

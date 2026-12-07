@@ -158,6 +158,14 @@ export const CARD_INTRO = 'Pages keep ticks, settings and notes here, for every 
 export const CARD_EMPTY = 'No page remembers anything yet.';
 export const CARD_CLEAR_ALL = 'Clear all';
 
+/** The card while its list is read, when the read failed (with Retry), and when a clear was refused. The design gives the card no
+ *  words for these states, so they are settled here (plan M2b.5, the orchestrator's call; the note records it) and the card
+ *  types none. */
+export const CARD_READING = 'Reading what pages remember…';
+export const CARD_READ_FAILED = 'What pages remember could not be read.';
+export const CARD_RETRY = 'Retry';
+export const CARD_CLEAR_FAILED = 'That could not be cleared. Try again.';
+
 export const clearAllSheet: SheetWords = {
   text: 'Clear what every page remembers? Every page forgets everything, on every device. This cannot be undone.',
   confirm: 'Clear',

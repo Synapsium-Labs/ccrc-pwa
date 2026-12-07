@@ -14,15 +14,20 @@
 //     five unchecked words, and a read that carries the masker's notice is a failed read, so nothing masked is seeded;
 //   * the anchor read the view must make (`anchorReadOf`) and Figure 3's verdict (`memoryPlaceOf`);
 //   * the opening M2a's frame takes (`memoryOpeningOf`), the count, bytes and handle of the bar's line 1 (`keptOf`), and the
-//     focus check with the batches the console itself sent (`knownAfterAnswer`, `focusVerdictOf`).
+//     focus check with the batches the console itself sent (`knownAfterAnswer`, `focusVerdictOf`);
+//   * the Settings card's list read (`pageMemoryListOf`) and each row's page address (`cardRowHref`), plan M2b.5.
 // A failed read is never an empty page: `unchecked` answers `none`, and only `no-row` seeds revision 0, epoch 0.
 import {
   DEFAULT_VIEW, branchView, pageMemoryUtf8Bytes,
-  type PageMemoryPlace, type PageMemoryRead, type PageMemorySeed,
+  type PageMemoryList, type PageMemoryListRow, type PageMemoryPlace, type PageMemoryRead, type PageMemorySeed,
 } from '../../../../shared/pageMemory';
-import type { DocPin, DocsPageLocation, DocsShowOk } from '../../../../shared/docs';
+import {
+  DOC_SECTION_SLUGS, DOCS_FOLDER_LABEL_RE, docsPageUrl, isDocsBareRef, isDocsProject, isDocsRelPath,
+  type DocPin, type DocSectionSlug, type DocsPageLocation, type DocsShowOk,
+} from '../../../../shared/docs';
 import { hasSecretMaskNotice } from '../../../../shared/docsTracker';
 import { isCount } from '../../lib/wire';
+import { docsLocation } from '../docLinkTarget';
 import { wordOf, type MemoryOpening, type PageMemoryTarget } from './memoryWire';
 import type { MockupContext } from './ports';
 
@@ -213,4 +218,69 @@ export function knownAfterAnswer(known: Known, a: { readonly prev: number; reado
 export function focusVerdictOf(known: Known, status: number | null, body: unknown): 'same' | 'moved' | 'unchecked' {
   if (status !== 200 || !isRecord(body) || body.ok !== true || !isCount(body.revision) || !isCount(body.epoch)) return 'unchecked';
   return body.revision === known.revision && body.epoch === known.epoch ? 'same' : 'moved';
+}
+
+// ===== §6.5: the Settings card's list and each row's page =====
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+/** A branch view's prefix, from the one spelling of a branch view. */
+const BRANCH_VIEW_PREFIX = branchView('');
+
+/** One row of the list, carrying on only the fields the card draws, or null when it is not a row of the list's shape (a row with
+ *  neither a project nor a label is no page of the card's list). */
+function listRowOf(v: unknown): PageMemoryListRow | null {
+  if (!isRecord(v)) return null;
+  if (!isStr(v.handle) || !isStr(v.view) || !isStr(v.section) || !isStr(v.path) || !isCount(v.keys) || !isCount(v.bytes)) return null;
+  if (!(v.savedAt === null || isCount(v.savedAt))) return null;
+  if (v.project !== undefined && !isStr(v.project)) return null;
+  if (v.label !== undefined && !isStr(v.label)) return null;
+  if (v.earlierFolder !== undefined && typeof v.earlierFolder !== 'boolean') return null;
+  if (v.project === undefined && v.label === undefined) return null;
+  return {
+    handle: v.handle, view: v.view, section: v.section, path: v.path, keys: v.keys, bytes: v.bytes, savedAt: v.savedAt as number | null,
+    ...(v.project !== undefined ? { project: v.project as string } : {}),
+    ...(v.label !== undefined ? { label: v.label as string } : {}),
+    ...(v.earlierFolder !== undefined ? { earlierFolder: v.earlierFolder as boolean } : {}),
+  };
+}
+
+/** The list door's answer, or null for a failed read: anything but a 200 with the list's exact shape. A failed read is never an
+ *  empty list, which would say "no page remembers anything", a claim about the box. Only the fields the card draws are carried. */
+export function pageMemoryListOf(status: number | null, body: unknown): PageMemoryList | null {
+  if (status !== 200 || !isRecord(body) || body.ok !== true || !Array.isArray(body.rows)) return null;
+  const rows: PageMemoryListRow[] = [];
+  for (const raw of body.rows as unknown[]) {
+    const r = listRowOf(raw);
+    if (r === null) return null;
+    rows.push(r);
+  }
+  const { folderPages, foldersUnchecked } = body;
+  if (folderPages !== undefined && !isCount(folderPages)) return null;
+  return {
+    ok: true, rows,
+    ...(folderPages !== undefined ? { folderPages } : {}),
+    ...(foldersUnchecked === true ? { foldersUnchecked: true as const } : {}),
+  };
+}
+
+/** Whether the clear door cleared: a 200 whose body says ok. Anything else is a refused clear, and the card keeps its list. */
+export function pageMemoryClearedOf(status: number | null, body: unknown): boolean {
+  return status === 200 && isRecord(body) && body.ok === true;
+}
+
+/** The Docs reader address of a row's page ("A row's page name opens the page"), or null when the console can name none: a
+ *  project's page by its view (the default view, or a branch as `?ref=`), an outside folder's by its label. An EARLIER folder's
+ *  label now names another folder, so a link by label would open that folder's page: none. */
+export function cardRowHref(row: PageMemoryListRow): string | null {
+  if (!(DOC_SECTION_SLUGS as readonly string[]).includes(row.section) || !isDocsRelPath(row.path)) return null;
+  const section = row.section as DocSectionSlug;
+  if (row.project !== undefined) {
+    if (!isDocsProject(row.project)) return null;
+    const branch = row.view.startsWith(BRANCH_VIEW_PREFIX) ? row.view.slice(BRANCH_VIEW_PREFIX.length) : null;
+    if (row.view !== DEFAULT_VIEW && !(branch !== null && isDocsBareRef(branch))) return null;
+    const ref = branch === null ? null : { kind: 'bare' as const, name: branch };
+    return docsPageUrl(docsLocation({ kind: 'project', project: row.project, ref }, { kind: 'path', section, path: row.path, dirSlash: false }));
+  }
+  if (row.earlierFolder === true || row.label === undefined || !DOCS_FOLDER_LABEL_RE.test(row.label)) return null;
+  return docsPageUrl({ kind: 'folder-path', label: row.label, section, path: row.path, dirSlash: false });
 }
