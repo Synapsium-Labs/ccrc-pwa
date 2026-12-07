@@ -193,7 +193,7 @@ _child_deny_json() {
   for v in ws-add kit-run; do   # kit-run: Kit W3 PR B, the person's hand run (`ccrc run`)
     for h in "${heads_ccd[@]}"; do rules+=("Bash($h $v:*)"); done
   done
-  for v in update rollback rollout setup; do   # setup: the operator's terminal finish (effortless install wave 9)
+  for v in update rollback rollout setup 'sizing apply'; do   # setup: the terminal finish (wave 9); sizing apply (wave 3)
     for h in "${heads_ccrc[@]}"; do rules+=("Bash($h $v:*)"); done
   done
   for p in "${claudes[@]}"; do

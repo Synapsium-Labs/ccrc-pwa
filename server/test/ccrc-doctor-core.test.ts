@@ -1754,8 +1754,8 @@ describe('ccrc doctor: sizing', () => {
     const home = healthy('ccrc-doctor-sizing-notsized-');
     const node = planDeriveNode(home, deriveText(SIZING_DERIVED));
     const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
-    expect(r.verdict).toBe('PASS sizing: not sized: this box uses the built-in limits; 6 values would differ if it were sized');
-    expect(r.out).not.toContain('sizing apply');
+    // The plan's words, restored by wave 3 once its verb exists (review 5152 F1).
+    expect(r.verdict).toMatch(/^PASS sizing: not sized: 6 values would change; run (ccrc|overlord) sizing apply$/);
     expect(r.out).not.toContain('re-run');
     expect(r.code).toBe(0);
     const changed = SIZING_KEYS.filter((k) => SIZING_DERIVED[k] !== SIZING_DEFAULTS[k]);
@@ -1775,7 +1775,7 @@ describe('ccrc doctor: sizing', () => {
     const home = healthy('ccrc-doctor-sizing-same-');
     const node = planDeriveNode(home, deriveText(SIZING_DEFAULTS));
     const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
-    expect(r.verdict).toBe('PASS sizing: not sized: this box uses the built-in limits, and sizing would not differ from them');
+    expect(r.verdict).toBe('PASS sizing: not sized, nothing would change');
     expect(r.out).not.toContain('sizing apply');
     expect(r.notes.filter((l) => l.startsWith('  would change: '))).toEqual([]);
     expect(r.notes).toEqual(SIZING_KEYS.map((k) => valueLine(k, SIZING_DEFAULTS[k]!, 'default', 'built-in default')));
@@ -1786,7 +1786,7 @@ describe('ccrc doctor: sizing', () => {
     appendFileSync(join(home, '.ccrc', 'ccrc.env'), 'CCRC_SWEEP_BATCH=9\n');
     const node = planDeriveNode(home, deriveText(SIZING_DERIVED));
     const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
-    expect(r.verdict).toMatch(/^PASS sizing: not sized: this box uses the built-in limits; 5 values would differ if it were sized$/);
+    expect(r.verdict).toMatch(/^PASS sizing: not sized: 5 values would change; run (ccrc|overlord) sizing apply$/);
     expect(r.notes.join('\n')).not.toContain('would change: CCRC_SWEEP_BATCH');
     expect(r.notes).toContain(valueLine('CCRC_SWEEP_BATCH', '9', 'file', 'pinned in ccrc.env'));
   });
@@ -1808,14 +1808,17 @@ describe('ccrc doctor: sizing', () => {
     expect(sizingCheck(home, 'linux', { CCRC_NODE: join(home, 'no-such-node') }).verdict).toBe('PASS sizing: not sized; what sizing would change could not be measured: node was not found');
   });
 
-  it('sized.env that cannot be read (a directory there): WARN with the move-aside remedy, no verb', () => {
+  it('sized.env that cannot be read (a directory there): WARN, the remedy is the verb, and it says why moving it aside is not', () => {
     const home = healthy('ccrc-doctor-sizing-unreadable-');
     mkdirSync(join(home, '.ccrc', 'sized.env'), { recursive: true });
     const r = sizingCheck(home);
     expect(r.verdict).toBe('WARN sizing: sized.env unreadable');
-    expect(r.notes[0]).toMatch(/^ {2}remedy: move ~\/\.ccrc\/sized\.env aside; the box then uses the built-in limits for the settings it sized; until then/);
+    // Review 5152 F1 (the plan's remedy) and review 5167 A3 (the two facts the move-aside wording left out).
+    expect(r.notes[0]).toMatch(/^ {2}remedy: run (ccrc|overlord) sizing apply, which writes ~\/\.ccrc\/sized\.env afresh from this machine/);
+    expect(r.notes[0]).toContain('must be moved aside first');
+    expect(r.notes[0]).toContain('keep their installed values until the next install');
+    expect(r.notes[0]).toContain('no update sizes it again');
     expect(r.notes[0]).toContain('this check owns it');
-    expect(r.out).not.toContain('sizing apply');
     expect(r.code).toBe(2);
   });
 
@@ -1824,9 +1827,35 @@ describe('ccrc doctor: sizing', () => {
     plantSized(home, `${deriveText(SIZING_DERIVED)}export CCRC_SWEEP_BATCH=4\n`);
     const r = sizingCheck(home);
     expect(r.verdict).toBe('WARN sizing: sized.env unreadable');
-    expect(r.notes[0]).toMatch(/^ {2}remedy: move ~\/\.ccrc\/sized\.env aside; /);
-    expect(r.out).not.toContain('sizing apply');
+    expect(r.notes[0]).toMatch(/^ {2}remedy: run (ccrc|overlord) sizing apply, /);
     expect(r.code).toBe(2);
+  });
+
+  // Review 5152 M6: which file refused is the reader's KNOB_REFUSER, never a match on its sentence. No input reaches a
+  // sentence that names the other file (the reader never quotes a line, and prints the home as `~`), so the reader's answer
+  // is planted: a ccrc.env refusal whose words name sized.env, and a sized.env refusal whose words name no file.
+  const plantRefusal = (refuser: string, words: string, fn: string): string =>
+    `_ccrc_knob() { KNOB=""; KNOB_FROM=""; KNOB_WHY="$1 cannot be measured: ${words}"; KNOB_REFUSER="${refuser}"; return 1; }; ${fn}`;
+  it('a refusal is sized.env\'s by the refusing file, not by the words: sizing and box-settings both follow KNOB_REFUSER', () => {
+    const home = healthy('ccrc-doctor-sizing-refuser-');
+    const envWords = sizingCheck(home, 'linux', {}, plantRefusal('$BOX_ENV_FILE', 'a sentence that mentions sized.env', '_check_sizing'));
+    expect(envWords.verdict).toMatch(/^SKIP sizing: a setting could not be read, which the box-settings check reports: /);
+    const sizedQuiet = sizingCheck(home, 'linux', {}, plantRefusal('$CCRC_SIZED_FILE', 'a sentence naming no file', '_check_sizing'));
+    expect(sizedQuiet.verdict).toBe('WARN sizing: sized.env unreadable');
+    const settingsEnv = sizingCheck(home, 'linux', {}, plantRefusal('$BOX_ENV_FILE', 'a sentence that mentions sized.env', '_check_box-settings'));
+    expect(settingsEnv.verdict).toMatch(/^WARN box-settings: /);
+    const settingsSized = sizingCheck(home, 'linux', {}, plantRefusal('$CCRC_SIZED_FILE', 'a sentence naming no file', '_check_box-settings'));
+    expect(settingsSized.verdict).not.toMatch(/^WARN box-settings: /);
+  });
+
+  it('a server box SKIPs: it reads none of the sized settings (review 5152 M12)', () => {
+    const home = healthy('ccrc-doctor-sizing-server-');
+    writeCcrcEnv(home, ['CCRC_ROLE=server', 'CCRC_FLEET=local', 'CCRC_HOST=ccrc-fixture.invalid', 'CCRC_PORT=7788', ''].join('\n'));
+    const node = planDeriveNode(home, deriveText(SIZING_DERIVED));
+    const r = sizingCheck(home, 'linux', { CCRC_NODE: node });
+    expect(r.verdict).toBe('SKIP sizing: this box records CCRC_ROLE=server, which reads none of the sized settings');
+    expect(r.notes).toEqual([]);
+    expect(r.code).toBe(3);
   });
 
   it('the WARN remedy does not send the reader to box-settings for a sized.env refusal, which that check skips', () => {
@@ -1857,7 +1886,7 @@ describe('ccrc doctor: sizing', () => {
     const home2 = healthy('ccrc-doctor-sizing-darwin-notsized-');
     const node = planDeriveNode(home2, deriveText(SIZING_DERIVED, counts));
     const plain = sizingCheck(home2, 'darwin', { CCRC_NODE: node });
-    expect(plain.verdict).toMatch(/^PASS sizing: not sized: this box uses the built-in limits; 4 values would differ if it were sized$/);
+    expect(plain.verdict).toMatch(/^PASS sizing: not sized: 4 values would change; run (ccrc|overlord) sizing apply$/);
     for (const k of MEMORY_KEYS) expect(plain.out).not.toContain(k);
   });
 
@@ -1867,8 +1896,7 @@ describe('ccrc doctor: sizing', () => {
     const i = r.stdout.split('\n').findIndex((l) => l.startsWith('PASS sizing: '));
     expect(i, r.stdout).toBeGreaterThan(-1);
     const lines = r.stdout.split('\n');
-    expect(lines[i]).toMatch(/^PASS sizing: not sized: this box uses the built-in limits(; \d+ values would differ if it were sized|, and sizing would not differ from them)$/);
-    expect(lines[i]).not.toContain('sizing apply');
+    expect(lines[i]).toMatch(/^PASS sizing: not sized(: \d+ values would change; run (ccrc|overlord) sizing apply|, nothing would change)$/);
     expect(lines[i + 1]).toMatch(/^ {2}(value|would change): CCRC_/);
     // Notes are not verdicts: the summary counts one sizing line, and the exit code is untouched.
     expect(lines.filter((l) => /^(PASS|WARN|FAIL|SKIP) sizing: /.test(l))).toHaveLength(1);

@@ -482,5 +482,8 @@
 {"tool": "Bash", "input": {"command": "npm run setup"}, "mainClass": "escalate"},
 {"tool": "Bash", "input": {"command": "cd ccrc && npm run setup"}, "mainClass": "escalate"},
 {"tool": "Bash", "input": {"command": "cat docs/foo-setup.md"}, "mainClass": "escalate"},
-{"tool": "Bash", "input": {"command": "git log --grep setup"}, "mainClass": "escalate"}
+{"tool": "Bash", "input": {"command": "git log --grep setup"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "ccrc sizing"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "overlord sizing"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "ccrc sizing --json"}, "mainClass": "escalate"}
 ]

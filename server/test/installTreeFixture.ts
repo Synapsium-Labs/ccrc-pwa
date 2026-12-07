@@ -58,6 +58,8 @@ export const TREE_FILES = [
   'ccd/ccrc-test',
   // `ccrc setup`'s body (wave 9): `ccrc` execs it from beside itself. A real tree has it: `ccd/` is rsynced whole.
   'ccd/ccrc-setup',
+  // `ccrc sizing`'s body (wave 3, D-9467): `ccrc` execs it from beside itself, as it does `ccrc-setup`.
+  'ccd/ccrc-sizing',
   // D-7354, D-7360: the graph resolver, which `ccrc install`/`update` (the sweep units' renderers and the store's
   // creation) and `ccrc uninstall` (the marked store) source from beside ccrc. A real tree has it: `ccd/` is rsynced whole.
   'ccd/graph-resolve',
