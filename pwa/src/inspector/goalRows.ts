@@ -8,7 +8,7 @@
 // rounding. The plan read's states map onto three draws: rows, quiet (nothing beyond the coordination line: reading, an older
 // server, no goal) and failed (the read failed or came back unreadable with no view held), never one value for two of them.
 import type { WorkMapView } from '../../../shared/plan';
-import { percentDown } from '../ledgers/percentDown';
+import { percentDown } from '../ledgers/workTreeWords';
 import { heldViewOf, type WorkMapRead } from '../ledgers/workRead';
 import { OVERVIEW_ROWS } from './overviewWords';
 

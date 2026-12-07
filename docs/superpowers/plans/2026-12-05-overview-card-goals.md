@@ -77,7 +77,7 @@ does not draw, and the card's rows are the plan's epics in plan order, which `wo
 | File | New or changed | Owns |
 |---|---|---|
 | `pwa/src/inspector/goalRows.ts` | new, L1 | **the epic rows** (`goalRowsOf`: `work.epics` in plan order, dropped epics out, none for the `runs` fallback); **the section's state** (`goalSectionOf`: rows, quiet, or failed, from a `WorkMapRead`); **the four-row cut** (`goalListOf`); **the row's words** (the accessible name, the hover counts, the bar's fill, the list's name, See all's name, the failed line) |
-| `pwa/src/ledgers/percentDown.ts` | new, L1 | **the percentage and its rounding**: `percentDown(n, m)`, floor on `n × 100 / m` so a whole share stays whole, held to 0 and 100, null with nothing to count. This wave's own module while `workTreeWords.ts` is held by wave 235, which has the packet that puts it there with `barWords` calling it (section 7, step 2) |
+| `pwa/src/ledgers/workTreeWords.ts` | existing, L1 | **the percentage and its rounding**: `percentDown(n, m)`, floor on `n × 100 / m` so a whole share stays whole, held to 0 and 100, null with nothing to count. Wave 235 landed the peer packet that puts it here with `barWords` calling it; this wave reuses it (section 7, step 2) |
 | `pwa/src/ledgers/ledgerLinks.ts` | changed | **the link's address**: `goalHref(specAddress, epicKey)`, the spec's Docs address plus `#` and the key encoded once; null without a spec address |
 | `pwa/src/inspector/useProgrammeGoals.ts` | new, L4 | the hook `GoalRows` calls: `useWorkRead(slug, planKey(...))`, one store selector for `planKey`'s runs and items and one for `programmeSpecHref`, then `goalSectionOf`; it decides nothing |
 | `pwa/src/inspector/GoalRows.tsx` | new, L4 | draws the rows (link rows with a spec address, text rows with the same name without), "See all" past four as a link to the programme screen, the failed line. Drawn in the section's body, so a folded section never mounts it and never reads |
@@ -186,11 +186,9 @@ unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, b
 
 1. Build the free files and prove them (done: the deciders, the link, the rounding, the hook, the rows component, with
    their tests red first and the mutants).
-2. `percentDown` goes into `workTreeWords.ts` by a peer packet to wave 235's worker, with `barWords` calling it and the
-   29-of-100 case red first (sent). Until that lands on main, the goal rows read the same function from a module of this
-   wave's (`percentDown.ts`), so they could be built and tested now. If wave 235 takes the packet, this wave imports from
-   `workTreeWords.ts` after the merge from main and drops its module; if it declines or stays silent, the module stays and
-   `barWords` moves onto it once `workTreeWords.ts` is free. Either way main ends with one rounding.
+2. `percentDown` went into `workTreeWords.ts` by a peer packet to wave 235, with `barWords` calling it and a test for
+   29 of 100. While waiting for the merge from main, the goal rows read the identical function from a temporary module.
+   After the merge they import the landed function, with the temporary module and its superseded tests removed.
 3. Every file wave 232 holds waits for wave 232 to land; then main is merged into this branch once and the wave finishes:
    the header view's `programme`, `ProgrammeSection` drawing `GoalRows`, the Goals door out with every reader, the row CSS,
    the census rows, the browser cases and the pictures. No peer packets go to wave 232.
@@ -199,10 +197,7 @@ unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, b
 
 - **The Work map's bars round a whole share down by one.** `barWords` floors `n / m × 100`, which is `28.999…` for 29 of 100,
   so the bar reads 28%. `percentDown` computes the floor on `n × 100 / m`, exact for every whole share (checked for every
-  `n <= m <= 2000`). The bars move onto it by the packet to wave 235, or when their file is free (section 7, step 2). Not numbered here: the coordinator
-  allocates the number.
-- **`percentDown` lives in a module of this wave's** until the packet to `workTreeWords.ts` lands, or for good if wave 235
-  declines it (section 7, step 2).
+  `n <= m <= 2000`). The packet to wave 235 moved the bars onto it (section 7, step 2). The card reuses that function.
 
 ## Where things stand
 
@@ -220,4 +215,3 @@ unit test files. `ProgrammeSection.tsx` and `SessionDetails.tsx` are free too, b
 ### Later
 
 - The anchors in each programme's pinned spec, by its coordinator.
-- `barWords` onto `percentDown`, once `workTreeWords.ts` is free.

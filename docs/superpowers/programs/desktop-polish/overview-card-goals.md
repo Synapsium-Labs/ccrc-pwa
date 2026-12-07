@@ -8,8 +8,10 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
 - Go given, with the order of plan section 7. Built and proved: the goal rows' deciders (`goalRows.ts`), the one rounding
   (`percentDown.ts`), the link address (`goalHref`), the read (`useProgrammeGoals.ts`) and the rows (`GoalRows.tsx`), each
   with its tests, red first.
-- Waiting for wave 232 to land: the header view's `programme`, the Programme section drawing the rows, the Goals door out
-  with every reader, the row CSS, the census rows, the browser cases and the pictures.
+- Main absorbed after the browser tools and Overview acts landed. The rows, rounding and links passed all 63 checks on
+  the merged tree. The real Programme section pins are red before placement: they still see the Goals door, not the rows.
+- Scratch mutation pass before placement: 29 of 29 mutants killed across the row and section rules, the goal link and
+  the rounding.
 
 ## For the ledger
 
@@ -19,6 +21,5 @@ Task note for the plan `docs/superpowers/plans/2026-12-05-overview-card-goals.md
   time the plan key moves (the programme's runs or items). A folded section asks nothing. No new route or client call.
 - The Goals door leaves the card and the code; the goal rows replace it. Past four rows, "See all" links the programme
   screen, which opens on its Work map tab.
-- The Work map's bars read 29 of 100 as 28% (a floor of `n / m × 100`). `percentDown` rounds on `n × 100 / m`; the bars move
-  onto it by a peer packet to the words file's holder (wave 235); until that lands, or if it is declined, the rounding lives
-  in this wave's own module and the bars move onto it, so main ends with one rounding.
+- The Work map's bars read 29 of 100 as 28% (a floor of `n / m × 100`). The peer packet to wave 235 landed `percentDown`
+  in `workTreeWords.ts`, rounding on `n × 100 / m`. The goal rows use that same function; the temporary copy was removed.
