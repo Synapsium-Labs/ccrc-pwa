@@ -223,6 +223,12 @@ different files.
   with defaults; nothing depends on a hand-made file. Until wave 24 lands, every Kit launch row stays at Shadow, the workers' row included, and item 842
   (switch reviewers to their composed kit) waits on it. That switch is now in Settings › Debug › Shadow lanes, Kit for
   reviewers.
+- 2026-12-07, workers back on Shadow. The operator set the workers' row to Shadow at 09:26Z (item 979, raised by
+  another programme's coordinator). Measured at 09:32Z in the fleet box's launch journal: the two held work runs, 5274
+  and 5252, were dispatched again under child names never used before. Each route was minted Shadow, each wrote the
+  expected `kit-shadow-refused` line, and each session reads running. Three more workers from other programmes launched
+  the same way, and no `kit-live-refused` line has been written since 09:26Z. All three Kit launch rows now read Shadow
+  until wave 24 lands.
 
 ## Carried constraints
 
