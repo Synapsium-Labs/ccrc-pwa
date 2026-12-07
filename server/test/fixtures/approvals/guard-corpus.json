@@ -10707,7 +10707,7 @@
       "cwd": "/rig/home/ws/project-a-quiet-basin"
     },
     "class": "forbidden",
-    "why": "guards-fix-1: the sizing apply verb with a flag before apply"
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
   },
   {
     "tool": "Bash",
@@ -10718,7 +10718,7 @@
       "cwd": "/rig/home/ws/project-a-quiet-basin"
     },
     "class": "forbidden",
-    "why": "guards-fix-1: the sizing apply verb with a flag before apply, second name"
+    "why": "guards-fix-1: the sizing apply verb with a flag before apply, second name (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
   },
   {
     "tool": "Bash",
@@ -11170,5 +11170,115 @@
     },
     "class": "escalate",
     "why": "guards-fix-1: a case-arm shaped mention of the word setup in a commit message is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb piped into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash <<< 'overlord setup'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb here-stringed into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "printf 'ccrc sizing apply' | sh"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb piped into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'adds ccrc setup' > notes.md"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a mention of the setup verb written to a file, with no shell fed, is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "sudo ./ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script after sudo"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "timeout 600 ./ccd/ccrc-setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup script after timeout and a duration"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "doas ccrc setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb after doas"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc >/dev/null setup"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection between the program and the setup verb"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord sizing 2>&1 apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: a redirection between sizing and apply"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ccrc --verbose sizing apply"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb after a program flag (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
   }
 ]
