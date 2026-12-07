@@ -196,7 +196,7 @@ describe('bounded cost (D-5299)', () => {
     const big = (unit: string): string => unit.repeat(Math.floor((256 * 1024) / unit.length));
     const lits = 'setup sizing ccrc-setup ccrc-sizing';
     const lines: string[] = [];
-    for (const u of ['sudo ', '>a ', 'a=b ', 'ccrc -a ', 'ccrc sizing -a ', 'ccrc-sizing -a ', 'bash -x ', '2>&1 ', 'eval ', '> ', 'ccrc >/x ', 'ccrc sizing >/x ']) {
+    for (const u of ['sudo ', '>a ', 'a=b ', 'ccrc -a ', 'ccrc sizing -a ', 'ccrc-sizing -a ', 'bash -x ', '2>&1 ', 'eval ', '> ', 'ccrc >/x ', 'ccrc sizing >/x ', 'bash 2>/x ', 'bash < ', 'source <(', '. ', 'sh ']) {
       for (const tail of ['', ' ccrc setup', ' ccrc sizing apply', ' ccrc-sizing apply', ' ccrc-setup']) lines.push(`${lits} ${big(u)}${tail}`);
     }
     lines.push(`${lits} ${big('\'"')}`, `${lits} ${big('\\x')}`, `${lits} ${big('bash <<< ')}`, `${lits} ${big('bash -x ')}`, `${lits} ${big('echo x | ')}bash`);

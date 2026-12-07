@@ -11280,5 +11280,71 @@
     },
     "class": "forbidden",
     "why": "guards-fix-1: the sizing apply verb after a program flag (the script rejects that flag order, so it runs nothing; refused all the same, a harmless over-refusal kept for a simple row)"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "echo 'ccrc setup' | bash 2>/dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb piped into a shell whose stderr is redirected runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash <(echo 'overlord setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb through a process substitution into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash < <(printf 'ccrc sizing apply')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the sizing apply verb through a process substitution redirected into a shell runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "source <(echo 'overlord setup')"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "guards-fix-1: the setup verb through a process substitution into source runs"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash ./build.sh < input.txt"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a shell fed a file, with no verb named, is not forbidden"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "git commit -m 'adds ccrc setup' < /dev/null"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "guards-fix-1: a commit message naming the setup verb with its input redirected, no shell fed, is prose"
   }
 ]
