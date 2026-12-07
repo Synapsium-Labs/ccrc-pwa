@@ -890,7 +890,8 @@ describe('the work-state slot prints the state', () => {
     // THE WORST ROOM A START CAN MEET (review 5147 F1, F2), built from the hook's own constants, never literal lengths. The
     // slot is asked only when no anchor was served this start, so the anchor's slot is empty there. A child draws no roster
     // card. So the narrowest room is a non-child row on compact with no anchor served: the standing and compact cards at
-    // their ceilings and a roster card at its ceiling, 1548 characters at today's constants, under the door's 2048. A state
+    // their ceilings and a roster card at the emitter's ceiling for it, 1548 characters at today's constants (a bound: the
+    // roster builder is asked for 64 fewer, so a real start meets at least 1612, review 5239 A6), under the door's 2048. A state
     // longer than that prints the cut line there, which is fence-safe; the room stays above the floor, so the slot never
     // goes silent for want of room. Raising a ceiling until the room falls under the floor is a red here, and the choice
     // between that and reserving the slot's room comes back to a ruling (D-9404).

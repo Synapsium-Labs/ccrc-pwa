@@ -671,7 +671,7 @@ right has a test that was measured red against a mutant of that code.
 | # | Fix | Test, and how it was shown red |
 |---|---|---|
 | F1 | `_hook_work_state_uncarded` replaces the role rule: the slot is skipped only when this start served the anchor, on any source (D-9404, corrected). | `session-hook-collab-g`: "the card or the slot, never both and never neither", plus the plain row with an anchor. Red at the tip. |
-| F2 | An over-long text prints `WORK_STATE_CUT_LINE` alone and is never cut in bash, so the closing fence is never dropped. | `session-hook-collab-g`: a real `renderWorkState` text longer than the room (cut line, no fence), and a pin on the worst reachable room of 2096 characters. Red at the tip. **Corrected in wave 347 (review 5147 F1, F2):** 2096 was no reachable room (a child, which the case modelled, has no anchor and no roster card). The worst room is 1548 characters: a non-child row on compact with no anchor served, its standing, compact and roster cards at their ceilings. The case now builds it from the hook's own constants, and a full state there prints the cut line, never nothing (D-9404). |
+| F2 | An over-long text prints `WORK_STATE_CUT_LINE` alone and is never cut in bash, so the closing fence is never dropped. | `session-hook-collab-g`: a real `renderWorkState` text longer than the room (cut line, no fence), and a pin on the worst reachable room of 2096 characters. Red at the tip. **Corrected in wave 347 (review 5147 F1, F2):** 2096 was no reachable room (a child, which the case modelled, has no anchor and no roster card). The worst room is a non-child row on compact with no anchor served, its standing, compact and roster cards at their ceilings: 1548 characters at the emitter's ceiling for the roster card, 1612 through the roster builder, which asks for at most 1984 (fix round 1, review 5239 A6). The case now builds it from the hook's own constants, and a full state there prints the cut line, never nothing (D-9404). |
 | F3 | The run page passes `runId`, and the section draws only that run's state. When the session has moved on, it says which run the session works now (`otherRunLine`). | `work-state-words` (`otherRunLine`), `work-state-section` (own run, later run, no run) and `work-state-mounts` (the run page). Red at the tip. |
 | F4 | No code change: the wiring was right. | `work-state-server-wiring` (new, `buildServer`): in shadow the card draws no Work state section, it appears once the row is Live, and it is gone again in shadow. Red against `workStateLive: () => true`. |
 | F5 | The fold runs in the store's id order; the sort is removed. | `work-state-policy` (folds in the order given) and `work-state-store` (after a backward clock step, `phaseOf` and the fold agree). Red at the tip. |
@@ -774,12 +774,21 @@ Issued at the go (call 3603) as one block, D-9393 to D-9410, allocated by this w
   resume and clear once both rows were Live. The slot is now skipped exactly when this start served the anchor, on any of
   the three sources; a child, never an anchor's reader, always gets it. **Corrected again in wave 347 (review 5147 F1,
   F3):** two side effects of that rule were written down nowhere. (1) The room: a non-child row on compact with no anchor
-  served also draws the roster card, so its slot's worst room is 1548 characters, not the door's 2048; a state longer than
-  that prints the cut line, fence-safe, and no room is reserved (ruled, call 3844). (2) The Overlord: it reads its card at
-  every start (its skill's clause 16), and the card draws the state whenever the `work-state` row is Live, so while
-  `anchor-slot` was still shadow it got the state twice. The door's hook form now answers `carded` for the designated
-  session (live, or its start pending on it), and the hook prints only a text, so every role gets one copy in either order
-  of arming, and the card still carries the state after a renewal. A designation that cannot be read prints the slot.
+  served also draws the roster card, so its slot's room is 1548 characters at the emitter's ceiling for the roster card
+  and 1612 through the roster builder, which asks for at most 1984 (fix round 1, review 5239 A6), not the door's 2048; a
+  state longer than that prints the cut line, fence-safe, and no room is reserved (ruled, call 3844). (2) The Overlord:
+  it reads its card at every start (its skill's clause 16), and the card draws the state whenever the `work-state` row is
+  Live, so while `anchor-slot` was still shadow it got the state twice. The door's hook form now answers `carded` for the
+  designated session (live, or its start pending on it), and the hook prints only a text, so the Overlord gets one copy
+  in either order of arming, and the card still carries the state after a renewal. A designation that cannot be read
+  prints the slot. **Corrected in fix round 1 of wave 347 (review 5239 F1, call 3914):** one copy holds for the Overlord,
+  not for every role. A coordinator with a printable work state can be shown it twice on a resume or a clear while the
+  `work-state` and `continuity` rows are Live and `anchor-slot` is shadow: the start mints a generation, the continuity
+  walk nudges the coordinator to read its card, which draws the state, and the hook slot prints too, because no anchor
+  was served. That doubling predates wave 347 and stays as a residual (call 3914). Both rows seed shadow, so on the
+  shipped defaults a coordinator gets one copy; on compact, at startup and after a renewal it gets one. `carded` is not
+  widened to coordinators: the hook cannot know a card read will follow, and with `continuity` in shadow none does, so a
+  coordinator would get no copy. The row's Live note names the case.
 - **D-9405** — `work-state-shadow-measured-by-hand`: the row's shadow log is null, as the anchor, ask-class and
   cap-adaptive rows' are; §9's three shadow measures are read by hand (the table, the log line, and the turn reports once
   section 2 lands) (N1).
