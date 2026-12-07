@@ -44,7 +44,7 @@ file named `-v` (it needs that file planted first, by an earlier call that count
   (measured, no work yet). A done with no tools whose turn-end word is `nothing` carries the last value, as does every other
   kind. A plain row's line never carries it. Absence means an older hook, and the reader answers it `unmeasured`
   (`server/src/turnmark.ts`, C12: three conditions, never an overloaded null).
-- **The tip row** `run_tip_seen` in `coord.db` (migration 166: built at 164, renumbered at the land-sync after #4357, call 3838) holds a run's last measured branch tip and
+- **The tip row** `run_tip_seen` in `coord.db` (migration 167: built at 164, renumbered to 166 at the land-sync after #4357, call 3838, and to 167 after #4232, call 3905) holds a run's last measured branch tip and
   when it was first seen. One door, `runTipStore.ts#noteRunTip`, reached by the produced lane alone through `CoordStore`'s
   delegate of the same name; it answers the time it holds, so no reader of its own exists.
 

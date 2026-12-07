@@ -14,6 +14,10 @@
 // (`useWorkRead`, decided in `workRead.ts`). A failed read, or an unreadable `work`, keeps the last view and says so; an absent
 // `work` (an older server) says the work map needs a newer server.
 //
+// THE KEY DOCUMENTS (wave 239, `ProgrammeDocsPanel`): a folded panel under the goals. The screen holds its read, not the tab, so
+// the folded head has its count on arrival: one read on arrival (once the runs are heard, in the home project, else the
+// coordinator session's), one more on Refresh, none on a tab switch. Nothing on this screen decides anything from it.
+//
 // A screen of the ladder, ring L4: it reads the fleet store (the list, the fleet's sessions and runs, each only once its frame
 // has landed, `useHeard`), asks the server for the programme's Goals, the plan, the programmes and the fleet's cap, and
 // navigates. It decides nothing: the counters are `programmeCounters`', the count is `programmeWaitingCount`'s (the chip's own
@@ -58,6 +62,8 @@ import { homeProjectOf } from './ledgerLinks';
 import { EMPTY_WORD, NO_FRAME_WORD, ageWords, itemPath, openRunsOf, programmeWaitingCount, type ItemList } from './ledgerWords';
 import { STORED_TEXT, StoredSecretRemove, removeStoredSecret, type RemoveSecret } from './ItemView';
 import { needsYou, needsYouCount } from './needsYou';
+import { ProgrammeDocsPanel, useProgrammeKeyDocs, type KeyDocsReader } from './ProgrammeDocsPanel';
+import { keyDocsCoordinator, keyDocsProject } from './programmeDocsWords';
 import { ProgrammeGoals, useGoalsRead } from './ProgrammeGoals';
 import { ProgrammeHeader, type ProgrammeStateCall } from './ProgrammeHeader';
 import { NO_FRAME, programmeCounters, programmePickerRows, type CounterTab } from './programmeHeadWords';
@@ -249,8 +255,8 @@ function Tabs({ tab, onTab, counts, ids }: {
 
 /** `/programmes/<slug>`. Keyed by the slug where it is mounted, so one programme's Goals never show under another's name.
  *  `secrets` replaces the stored-secrets read, the Remove call and the step-up's injectables (a test's); `caps` the cap read;
- *  `state` the lifecycle door's call. */
-export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, tabReaders, caps, state }: {
+ *  `state` the lifecycle door's call; `keyDocs` the key documents panel's read. */
+export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers, tabReaders, caps, state, keyDocs }: {
   slug: string; store?: FleetStore;
   /** The Runs section's two reads (`GET /api/programmes` and `GET /api/runs/find`), a test's. */
   readers?: ProgrammeRunsReaders;
@@ -259,6 +265,8 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   secrets?: { read?: ReadStoredSecrets; remove?: RemoveSecret; stepUpDeps?: StepUpDeps };
   caps?: ReadCaps;
   state?: ProgrammeStateCall;
+  /** The Docs reader's programme read for the key documents panel, a test's. */
+  keyDocs?: KeyDocsReader;
 }): ReactNode {
   const view = store((s) => s.waiting);
   const { sessions, runs } = useHeard(store);
@@ -302,6 +310,14 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
   const row = runsView.row;
   const subWave = row !== null && row.currentWave !== null ? waveOfWords({ wave: row.currentWave, waveOf: row.waveOf }) : wave !== null ? waveOfWords(wave) : null;
   const lifecycle = lifecycleOf(row);
+  // The key documents: asked once the runs are heard (and, with no home project, the sessions and the programmes row whose
+  // claimant the project choice falls back on, answered in any way), in the home project or else the coordinator session's;
+  // again on Refresh (`epoch`). Until then the panel says it is reading, never that no run names the project.
+  const docsProject = keyDocsProject(home, keyDocsCoordinator(slug, heard, row?.claimedBy ?? null), fleetSessions);
+  const keyDocsRead = useProgrammeKeyDocs({
+    slug, project: docsProject, ready: runs !== null && (home !== null || (sessions !== null && runsView.programmesAnswered)), epoch,
+    ...(keyDocs === undefined ? {} : { reader: keyDocs }),
+  });
   const waitingCount = programmeWaitingCount(view, sessions, runs, slug);
   const counters = programmeCounters({ slug, runs, cap, waiting: waitingCount, items: view?.items ?? NO_ITEMS, isStuck: isStuckRun });
   // The Waiting tab's tone is the waiting counter's danger and nothing else: the counter owns the blocking rule (review 4952 C5).
@@ -337,6 +353,7 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
           {tab === 'work' && (
             <WorkMapTab slug={slug} read={work} runs={runFacts} runHref={(id) => runPath(id)} itemHref={itemHref}
               epicHref={(key) => epicPath(slug, key)}
+              documents={<ProgrammeDocsPanel slug={slug} read={keyDocsRead} />}
               goals={(figures, source) => (
                 <ProgrammeGoals slug={slug} title={title} read={read} held={held} reread={reread} homeProject={home}
                   stateWord={lifecycle === null ? null : lifecycleWord(lifecycle)} itemHref={itemHref} figures={figures} doneWhenSource={source} />

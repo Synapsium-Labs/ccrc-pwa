@@ -2652,7 +2652,7 @@ MODELS_SUBAGENT_CLASSES="haiku sonnet"
 usage() {
   _ccrc_ask_names   # the models and codex paragraphs name the proved command; a verb that asked first keeps its answer
   cat <<EOF
-usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run|setup}
+usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run|setup|sizing}
 
 The lifecycle CLI for a Claude Code fleet box — installs, updates and
 diagnoses a box, as a sibling to ccd (which drives sessions once one is
@@ -2910,6 +2910,8 @@ already running).
             "revoke its passkey in the PWA, THEN run this"
   setup     the terminal finish after install: sign in Claude and GitHub, set the git
             identity, add a first project and start its session. [--claude|--github|--project|--session] [--yes]
+  sizing    [--json]: each sized setting's value now, where it comes from, and what this
+            machine derives. 'sizing apply' (from your own terminal) adopts them.
   run       [--project <p>] [--wrapper <lane>]: start Claude Code here, in
             your own terminal, with the plain role's kit (Kit W3): the
             server's kit for this project, the lane's env, and none of the
@@ -18483,27 +18485,39 @@ _inst_env() {   # seed-once, exactly like the roster: the env file is the box's
 # header). Three arms, and the third is the wave's most important guard: a file that EXISTS is rewritten, so a sized
 # box re-derives on every install and update; a FIRST install (`INST_FRESH`, decided once by `cmd_install`) writes
 # it; any other box was never sized and gains none, because writing one there would move limits the operator never
-# agreed to (`sizing apply` adopts it). It never touches ccrc.env, and a failed write is a degraded step, not a die:
-# the box runs on the defaults it had. The op's exit 3 (the machine could not be measured) writes nothing.
+# agreed to (`ccrc sizing apply`, the operator's, adopts it; wave 3). A server box reads none of the sized settings, so it
+# gains none either (review 5152 M12). It never touches ccrc.env, and a failed write is a degraded step, not a die: the
+# box runs on the defaults it had, and the line names `sizing apply`, because a re-run install no longer sees a first
+# install and would not size the box (review 5152 F3). The write itself is `_sizing_write`'s.
 _inst_sizing() {
-  local dest="$CCRC_SIZED_FILE" why="" rc=0
-  if [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
+  local dest="$CCRC_SIZED_FILE" why=""
+  if [ "$INST_ROLE" = server ]; then
+    echo "install: sizing: not sized — a server box reads none of the sized settings"; return 0
+  elif [ -e "$dest" ] || [ -L "$dest" ]; then why=rewritten
   elif [ "$INST_FRESH" = 1 ]; then why=written
   else
-    echo "install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits"
+    echo "install: sizing: not sized — this box was never sized, so none was written; it keeps the built-in limits ('$NAME_CCRC sizing' shows what sizing would set, and '$NAME_CCRC sizing apply' adopts it)"
     return 0
   fi
-  mkdir -p "$HOME/.ccrc" 2>/dev/null || :
-  "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
-  if [ "$rc" -eq 0 ] && [ -f "$dest" ]; then
-    echo "install: sizing: $why $dest from this machine"
-    return 0
-  fi
-  local reason="exit $rc"
-  case "$rc" in 0) reason="the op exited 0 and wrote nothing";; 3) reason="exit 3: the machine could not be measured";; esac
-  echo "install: sizing: could not write $dest ($reason) — this box keeps the limits it had" >&2
+  if _sizing_write; then echo "install: sizing: $why $dest from this machine"; return 0; fi
+  echo "install: sizing: could not write $dest ($SIZING_WHY) — this box keeps the limits it had; once the cause is fixed, run '$NAME_CCRC sizing apply'" >&2
   INST_DEGRADED+=(sizing)
   return 0
+}
+
+# _sizing_write — the one run of `deploy/sizing-op.mjs write` onto `$CCRC_SIZED_FILE`, for `_inst_sizing` and `ccrc sizing
+# apply` (`ccd/ccrc-sizing`). rc 0 only when the op exited 0 AND the path now holds a new file: the op writes a temp file and
+# renames it over the path, so its device and inode always move, and an exit 0 that wrote nothing is not taken as a write
+# (review 5179 M1). rc 1 sets SIZING_WHY, the cause in words; the op's exit 3 is a machine it could not measure.
+_sizing_write() {
+  local dest="$CCRC_SIZED_FILE" before="" rc=0
+  before="$(_plat_devino "$dest" 2>/dev/null)" || before=""
+  mkdir -p "$HOME/.ccrc" 2>/dev/null || :
+  "${CCRC_NODE:-node}" "$CCRC_HERE/../deploy/sizing-op.mjs" write "$dest" || rc=$?
+  SIZING_WHY=""
+  if [ "$rc" -eq 0 ] && [ -f "$dest" ] && [ "$(_plat_devino "$dest" 2>/dev/null)" != "$before" ]; then return 0; fi
+  case "$rc" in 0) SIZING_WHY="the op exited 0 and wrote nothing";; 3) SIZING_WHY="exit 3: the machine could not be measured";; *) SIZING_WHY="exit $rc";; esac
+  return 1
 }
 
 # ── _inst_agent_env — the fleet role's one credential file (Stage 4, Task 5) ─
@@ -19636,7 +19650,10 @@ _slice_limit_ok() {   # <MemoryMax|MemorySwapMax> <value>
   esac
   [[ "$2" =~ ^([1-9][0-9]{0,15})([KMGTPE]?)$ ]] || return 1
   case "${BASH_REMATCH[2]}" in '') sh=0 ;; K) sh=10 ;; M) sh=20 ;; G) sh=30 ;; T) sh=40 ;; P) sh=50 ;; *) sh=60 ;; esac
-  [ "$sh" -ge "$floor" ] || [ "${BASH_REMATCH[1]}" -ge "$((1 << (floor - sh)))" ]
+  [ "$sh" -ge "$floor" ] || [ "${BASH_REMATCH[1]}" -ge "$((1 << (floor - sh)))" ] || return 1
+  # THE CEILING (review 5152 M11): the byte count must stay below 2^63, which systemd's 64-bit field holds; a size past it
+  # (`9999999999999999G`) failed the scope sweep's whole set-property on every tick. n < 2^(63 - shift), so no product.
+  [ "$sh" -eq 0 ] || [ "${BASH_REMATCH[1]}" -lt "$((1 << (63 - sh)))" ]
 }
 
 # _slice_limit_says <MemoryMax|MemorySwapMax> — the value shape `_slice_limit_ok` takes, in words, with no newline: the
@@ -24447,7 +24464,7 @@ _set_spec() {
 # fetching from another). ccd/ccrc clears it at file scope, so no environment can set it there.
 _ccrc_knob() {   # <KEY> <default> [file]
   local key="$1" f="$BOX_ENV_FILE" g=0 why=""
-  KNOB=""; KNOB_FROM=""; KNOB_WHY=""
+  KNOB=""; KNOB_FROM=""; KNOB_WHY=""; KNOB_REFUSER=""
   case " ${CCRC_SETTINGS[*]} " in *" $key "*) ;; *) KNOB_WHY="$key is not one of ccrc's settings (CCRC_SETTINGS), so it is never read from a file"; return 1 ;; esac
   [ "${3:-}" = file ] || [ "${KNOB_FILE_ONLY:-}" = 1 ] || KNOB="${!key:-}"
   if [ -n "$KNOB" ]; then KNOB_FROM=environment
@@ -24458,7 +24475,9 @@ _ccrc_knob() {   # <KEY> <default> [file]
     # setting receives (review 839; the deadline's `min` and `max` name it as the file instead, D-6602). Never the empty
     # spelling, `CCRC_EXPOSURE_FILE=`: the model's own refusal of an undecidable ccrc.env compares its source with that path.
     if [ "$g" = 1 ] || { [ "$g" = 4 ] && [ "${CCD_OS:-linux}" = darwin ] && [ "$key" = CCRC_BACKUP_DATA_KEEP ]; }; then CCRC_EXPOSURE_FILE="$f/." _box_unit_env "$key" 2>/dev/null; case $? in 0) KNOB="$BUE_VAL"; if [ -n "$KNOB" ]; then KNOB_FROM=file; elif [ "$BUE_NAMED" = 1 ]; then KNOB_FROM=empty; fi ;; *) why="${BUE_WHY:-$f could not be scanned}" ;; esac; fi
-    [ -z "$why" ] || { KNOB=""; KNOB_WHY="$key cannot be measured: ${why/#"$HOME"/\~}"; return 1; }
+    # KNOB_REFUSER: the file a refusal names (review 5152 M6), which doctor's sized-file checks read in place of the sentence.
+    # shellcheck disable=SC2034
+    [ -z "$why" ] || { KNOB=""; KNOB_REFUSER="$f"; KNOB_WHY="$key cannot be measured: ${why/#"$HOME"/\~}"; return 1; }
   fi
   # D-8166: a fleet-host test box key the file does not name reads the overlay, by this same function with the overlay as the file
   # (so its scan and model are ccrc.env's, and a sentence it cannot decide names the overlay). Never from the overlay's own call.
@@ -24471,7 +24490,8 @@ _ccrc_knob() {   # <KEY> <default> [file]
   # never writes one, and `empty` would read as ccrc.env's). Never from the sized file's own call.
   if [ -z "$KNOB" ] && [ -z "$KNOB_FROM" ] && [ "$f" != "$CCRC_SIZED_FILE" ] && [[ " ${SIZED_KEYS[*]} " == *" $key "* ]]; then
     BOX_ENV_FILE="$CCRC_SIZED_FILE" _ccrc_knob "$key" "$2" file; g=$?
-    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
+    # shellcheck disable=SC2034   # KNOB_REFUSER, as above
+    case "$g:$KNOB_FROM" in 0:file) KNOB_FROM=sized ;; 0:empty) KNOB=""; KNOB_FROM=""; KNOB_REFUSER="$CCRC_SIZED_FILE"; KNOB_WHY="$key cannot be measured: ${CCRC_SIZED_FILE/#"$HOME"/\~} names it with no value"; g=1 ;; esac
     return "$g"
   fi
   [ -n "$KNOB" ] || { KNOB="$2"; KNOB_FROM="${KNOB_FROM:-default}"; }
@@ -32226,6 +32246,7 @@ case "$VERB" in
   test)    exec bash "$CCRC_HERE/ccrc-test" "$@" ;;
   testbox-admin) exec bash "$CCRC_HERE/ccrc-testbox-admin" "$@" ;;
   setup)   exec bash "$CCRC_HERE/ccrc-setup" "$@" ;;
+  sizing)  exec bash "$CCRC_HERE/ccrc-sizing" "$@" ;;
   quiz-record) exec bash "$CCRC_HERE/ccrc-quiz-record" "$@" ;;
   *) _ccrc_usage_die "$VERB" ;;
 esac

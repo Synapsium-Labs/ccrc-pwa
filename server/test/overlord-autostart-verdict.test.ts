@@ -91,7 +91,7 @@ const base = (over: Partial<AutoStartFacts> = {}): AutoStartFacts => ({
   ccdWords: d0.ccdWords, serverWords: d0.serverWords, builds: d0.builds, accounts: SERVES_BOTH, homeOf: () => d0.home, lanes: d0.lanes,
   fleetMode: d0.fleetMode, historyAgent: d0.historyAgent,
   consent: consentOn(), row: { kind: 'absent' }, signIn: 'armed', authority: { kind: 'coherent' }, read: NONE, body: null,
-  probe: { read: ANSWER, at: NOW - 1000 }, baseline: { ok: true, exists: true }, digestOf, now: NOW, ...over,
+  probe: { read: ANSWER, at: NOW - 1000 }, baseline: { ok: true, exists: true }, recorded: { ok: true, value: 3 }, digestOf, now: NOW, ...over,
 });
 const lanesOf = (reads: readonly ('live' | 'shadow')[]): readonly LaneArmRowView[] => DESIGNATE_LANES.map((l, i) => laneView(l, reads[i]!));
 const deadCause = DEAD_CAUSES.find((c) => c !== 'absent')!;

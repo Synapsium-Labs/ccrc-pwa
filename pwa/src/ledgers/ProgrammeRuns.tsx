@@ -101,6 +101,10 @@ export interface ProgrammeRunsView {
   readonly row: ProgrammeRow | null;
   /** Every row `GET /api/programmes` answered (the header's picker), or null before it answers or when it failed. */
   readonly rows: readonly ProgrammeRow[] | null;
+  /** Whether `GET /api/programmes` has answered in any way (a list, an older server or a failure), so a null `rows` or `row`
+   *  can be told from one not heard yet. It turns true in the render that delivers the rows, and a Refresh does not reset it
+   *  (the key documents panel, desktop polish wave 239 fix round 1). */
+  readonly programmesAnswered: boolean;
   readonly closed: ClosedRead;
   readonly retryClosed: () => void;
   /** Reads the next page of closed runs, when there is one and none is being read. */
@@ -125,7 +129,10 @@ export function useProgrammeRuns(
   const { reload: reloadProgrammes } = programmes;
   const { retry: retryClosed, more: moreClosed } = closed;
   const reload = useCallback(() => { void reloadProgrammes(); retryClosed(); }, [reloadProgrammes, retryClosed]);
-  return { open, card, row, rows: programmes.answer?.programmes ?? null, closed: closed.read, retryClosed, moreClosed, reload };
+  return {
+    open, card, row, rows: programmes.answer?.programmes ?? null, programmesAnswered: programmes.state !== 'loading', closed: closed.read,
+    retryClosed, moreClosed, reload,
+  };
 }
 
 /** The newest run the page can act on for the head's Resume: the newest open run, else the newest closed one read. */

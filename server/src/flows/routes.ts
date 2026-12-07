@@ -87,14 +87,16 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
     };
     const programmes: FlowProgrammeRow[] = [];
     for (const p of read.value) {
-      // Wave 3b: the newest outcome reported against THIS flow, recorded in shadow. A read that fails refuses the answer
-      // rather than reading as "none reported".
+      // Wave 3b: the newest outcome reported against THIS flow. A read that fails refuses the answer rather than reading as
+      // "none reported". Kit wave 15 (B6): the entry the engine decided for it, and the step the outcome before it led to
+      // (omitted when there is none).
       const last = opts.coord.lastFlowOutcome(p.slug, id);
       if (!last.ok) return refuseRoute(reply, 'unavailable', { detail: last.detail });
       const o = last.value;
       programmes.push({ slug: p.slug, title: p.title, version: p.version, position: flowPositionOf(docOf(p.version), p.facts),
         ...(o === null ? {} : { lastOutcome: { blockId: o.blockId, blockTitle: flowBlockTitleOf(docOf(o.version), o.blockId),
-          outcome: o.outcome, nextBlock: o.nextBlock, wouldSend: o.wouldSend, at: o.at } }) });
+          outcome: o.outcome, nextBlock: o.nextBlock, wouldSend: o.wouldSend, at: o.at, entered: o.entry,
+          ...(o.priorNextBlock === null ? {} : { prior: { nextBlock: o.priorNextBlock } }) } }) });
     }
     return { programmes };
   });

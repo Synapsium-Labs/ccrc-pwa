@@ -135,10 +135,24 @@ fi
 # other ui import (measured on a clean clone: exit 2, no bundle) — and every
 # merge's prerelease would stall. ui ships nothing of its own: the bundle in server/dist-pwa is
 # the whole of it, which is why ui is absent from the tarball's set below.
+#
+# A BUNDLE BUILDS THE PWA WITH VITE ALONE (bundles-fix-1). pwa's `tsc --noEmit`
+# ran the darwin-arm64 bundle leg out of heap on every merge after the bundle job
+# landed (exit 134, "JavaScript heap out of memory"): Node sizes its default heap
+# from the machine's memory, and the macOS runner has much less than the Linux
+# one. Measured on a Linux box: the typecheck peaks at 3.3 GB resident and dies
+# under a 1792 MB old-space limit; `vite build` alone builds under a 512 MB one.
+# The typecheck buys a bundle nothing: the release workflow's build job runs this
+# script WITHOUT --bundle on the same commit, so pwa's full `npm run build`,
+# typecheck included, has already passed before any bundle leg starts (each needs
+# it). `npm exec --no` runs pwa's own vite and never installs one. The platform-free
+# tarball keeps the full `npm run build`.
 echo "build-release.sh: building $VERSION (server, PWA, agent)…"
 ( cd "$ROOT/server" && npm ci --no-audit --no-fund && npm run build )
 ( cd "$ROOT/ui"     && npm ci --no-audit --no-fund )
-( cd "$ROOT/pwa"    && npm ci --no-audit --no-fund && npm run build )
+BR_PWA_BUILD=(npm run build)
+[ -z "$BUNDLE" ] || BR_PWA_BUILD=(npm exec --no -- vite build)
+( cd "$ROOT/pwa"    && npm ci --no-audit --no-fund && "${BR_PWA_BUILD[@]}" )
 ( cd "$ROOT/agent"  && npm ci --no-audit --no-fund && npm run build )
 [ -f "$ROOT/server/dist/server/src/index.js" ] \
   || die "no server build at $ROOT/server/dist after npm run build"

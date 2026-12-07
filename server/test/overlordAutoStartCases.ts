@@ -60,7 +60,7 @@ const base = (over: Partial<Facts> = {}): Facts => ({
   ccdWords: d0.ccdWords, serverWords: d0.serverWords, builds: d0.builds, accounts: SERVES_BOTH, homeOf: () => d0.home, lanes: d0.lanes,
   fleetMode: d0.fleetMode, historyAgent: d0.historyAgent,
   consent: consentOn(), row: { kind: 'absent' }, signIn: 'armed', authority: { kind: 'coherent' }, read: NONE, body: null,
-  probe: { read: ANSWER, at: NOW - 1000 }, baseline: { ok: true, exists: true }, digestOf, now: NOW, ...over,
+  probe: { read: ANSWER, at: NOW - 1000 }, baseline: { ok: true, exists: true }, recorded: { ok: true, value: 3 }, digestOf, now: NOW, ...over,
 });
 const lanesOf = (reads: readonly ('live' | 'shadow')[]): readonly LaneArmRowView[] => DESIGNATE_LANES.map((l, i) => laneView(l, reads[i]!));
 const deadCause = DEAD_CAUSES.find((c) => c !== 'absent')!;
@@ -268,6 +268,15 @@ export const AUTOSTART_VERDICT_CASES: readonly AutoStartCase[] = [
   k('a lane spent for ANOTHER record does not count as spent', (m) => {
     const spent = rowWith({}, { lanesSpent: [...CONSENT_LANES], lanesSpentFor: 'op-0' });
     expect(word(m.autoStartVerdict(base({ lanes: lanesOf(['shadow', 'shadow', 'shadow']), row: spent })))).toBe('arm');
+  }),
+  // Kit wave 15, review 4899 F7: the floored rows' shadow record reaches the lanes' decider; no lane the start lane arms is
+  // floored, so a short or unreadable record changes no answer.
+  k('a short or unreadable shadow record changes no answer: no lane the start lane arms is floored', (m) => {
+    const shadow = lanesOf(['shadow', 'shadow', 'shadow']);
+    for (const recorded of [{ ok: true, value: 0 }, { ok: false, detail: 'no such table: flow_outcomes' }] as const) {
+      expect(m.autoStartVerdict(base({ lanes: shadow, recorded }))).toMatchObject({ word: 'arm', lanes: [...DESIGNATE_LANES], markSpent: [] });
+      expect(m.autoStartVerdict(base({ lanes: shadow, recorded, baseline: { ok: true, exists: false } }))).toMatchObject({ word: 'waiting', gate: 'baseline-missing' });
+    }
   }),
   k('an unspellable set is bad-request', (m) => {
     expect(m.autoStartVerdict(base({ consent: consentOn({ accountPools: { pools: ['Bad Name'], untagged: false } }) }))).toMatchObject({ word: 'waiting', gate: 'bad-request' });

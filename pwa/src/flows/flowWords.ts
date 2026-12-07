@@ -36,6 +36,25 @@ export const FLOW_SUPERSEDED_KEPT_NOTE =
 export const flowSupersededUnreadNote = (why: string): string =>
   `Not published: the draft changed since this page read it, and it could not be read again (${why}). What is on screen is kept.`;
 
+/** What the engine did with a programme's last reported outcome (Kit wave 15, B6), said from the entry it recorded at report
+ *  time: `sent <role> <session> mail <id>`, `held <why>`, `shadow`, `observe <step>` or `measure <gate>`. A send names the role
+ *  only, never the session or the mail. An observe or measure next is the run machine's or the server's, so nothing was sent;
+ *  an absent entry (an older server) and a word this page does not know read the same way, because doubt never claims a send. */
+export function flowEntryWords(entered: string | undefined): string {
+  const [word = '', ...rest] = (entered ?? '').trim().split(/\s+/);
+  if (word === 'sent' && rest.length > 0) return `sent to ${rest[0]}`;
+  if (word === 'held') return rest.length === 0 ? 'held' : `held: ${rest.join(' ')}`;
+  return 'recorded, not sent';
+}
+
+/** Whether the coordinator went where the flow led (Kit wave 15, B6): `block` is the newest report's block (its title, or its
+ *  id on an older server), `reportedId` its id, and `priorNext` the step the flow led to at the report before it. Null when
+ *  no earlier report is on record, so there is nothing to compare. */
+export function flowPriorWords(priorNext: string | undefined, reportedId: string, block: string): string | null {
+  if (priorNext === undefined) return null;
+  return `the coordinator then reported ${block}, ${priorNext === reportedId ? 'as the flow led' : 'not where the flow led'}`;
+}
+
 /** A movable step's accessible name: the step's own text (its kind, whether it is ccrc's locked one, its title and its role),
  *  then how to move it. The button's name replaces its children's text, so everything the step shows is said here. */
 export function stepButtonName(b: Pick<FlowBlock, 'kind' | 'title' | 'role'>): string {

@@ -30,12 +30,14 @@ export function writeLaneArm(coord: Pick<CoordStore, 'setLaneArm'>, notice: Noti
 export type LaneArmRefusalVerdict = Exclude<LaneArmPostVerdict, { kind: 'write' }>;
 
 /** Sends a refusal exactly as the Shadow lanes door answers it: 409 `lane-gated` with the gate's reason, 409
- *  `baseline-missing` with its words, 403 `sign-in-unarmed`, 503 `state-unreadable` with the detail, and the 409
- *  `confirm-required` body with the facts and the key that binds them. */
+ *  `baseline-missing` with its words, 409 `shadow-record-short` with the count read and the floor (Kit wave 15), 403
+ *  `sign-in-unarmed`, 503 `state-unreadable` with the detail, and the 409 `confirm-required` body with the facts and the key
+ *  that binds them. */
 export function sendLaneArmRefusal(reply: FastifyReply, verdict: LaneArmRefusalVerdict): FastifyReply {
   switch (verdict.kind) {
     case 'gated': return refuseRoute(reply, 'lane-gated', { detail: verdict.reason });
     case 'baseline-missing': return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
+    case 'shadow-record-short': return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(verdict.count, verdict.min) });
     case 'sign-in-unarmed': return refuseRoute(reply, 'sign-in-unarmed');
     case 'unreadable': return refuseRoute(reply, 'state-unreadable', { detail: verdict.detail });
     case 'confirm': return reply.code(409).send(verdict.body);

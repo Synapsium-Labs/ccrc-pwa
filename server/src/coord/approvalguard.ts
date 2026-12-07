@@ -398,6 +398,12 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
     // Effortless install wave 9: the terminal finish signs Claude and GitHub in and sets the git identity, so it is the
     // operator's, forbidden on every session's prompt like the account verbs; the hook's `fmatch` and `xmatch` hold the twin.
     { why: 'ccrc setup', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*setup(?![\\w-])`) },
+    // Effortless install wave 3: `sizing apply` writes `~/.ccrc/sized.env`, re-renders the session slice and reloads
+    // systemd, so it is the operator's like the update verbs; bare `ccrc sizing` only reads and stays open. The verb's
+    // script (`ccd/ccrc-sizing`) run directly with `apply` is the same act, so the second row names it, by any path (`/` is
+    // one of WB's left edges, so no path prefix is matched, which keeps the row linear).
+    { why: 'ccrc sizing apply', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
+    { why: 'a direct run of the sizing script', re: new RegExp(`${WB}ccrc-sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
     { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },

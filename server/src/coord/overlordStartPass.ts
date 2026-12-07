@@ -42,7 +42,7 @@ import { PENDING_DEADLINE_MS, createBody, readAccountFacts, restartBody, startFa
  *  records' keys are minted from. */
 export interface StartPassDeps extends Pick<OverlordRouteDeps, 'serial' | 'clock' | 'host' | 'kitRoute' | 'journal'> {
   readonly coord: OverlordCoord & Pick<CoordStore, 'autoStartRow' | 'recordActIntent' | 'recordRestartOutcome' | 'consumeTryAgainUnderKey'
-    | 'armLaneUnderConsent' | 'quizBaseline' | 'nodes'>;
+    | 'armLaneUnderConsent' | 'quizBaseline' | 'flowShadowSends' | 'nodes'>;
   readonly body: OverlordBody;
   readonly facts: OverlordRouteDeps['facts'];
   readonly chat?: Pick<NonNullable<OverlordRouteDeps['chat']>, 'links'>;
@@ -112,6 +112,7 @@ export function startPassOf(d: StartPassDeps): (itemReach?: ItemReachOf) => Prom
       authority: d.facts.authority?.() ?? { kind: 'coherent' }, read,
       body: read.kind === 'designated' ? d.facts.body?.(read.sessionId) ?? { kind: 'unmeasured', why: 'no body reading is wired' } : null,
       probe, baseline: baseline.ok ? { ok: true, exists: baseline.exists } : { ok: false, detail: baseline.detail },
+      recorded: d.coord.flowShadowSends(),
       digestOf: (_model: OverlordModelClass, set: PoolSet) => autoStartDigestOf({
         builds: pair, profileDigest, members: overlordMembers(set, accounts), lanes: start.lanes, consentOpKey,
       }),

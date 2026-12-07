@@ -25,7 +25,7 @@ const act = (o: { actor?: ActorWire; lane?: LaneArmLane; target?: LaneArmChoice;
   const lane = o.lane ?? 'kit-launch';
   return decideSwitchItemAct({
     actor: o.actor ?? OPERATOR, action: { lane, target: o.target ?? 'live' }, row: row(lane, o.stored ?? 'shadow'),
-    baseline: o.baseline ?? EXISTS, confirm: o.confirm ?? null, ...(o.gate === undefined ? {} : { gate: o.gate }),
+    baseline: o.baseline ?? EXISTS, recorded: { ok: true, value: 0 }, confirm: o.confirm ?? null, ...(o.gate === undefined ? {} : { gate: o.gate }),
   });
 };
 
@@ -69,7 +69,8 @@ describe('the act on a switch item', () => {
       const target = c.o.target ?? 'live';
       const want = decideLaneArmPost({
         request: { lane: c.lane, choice: target, ...(c.o.confirm === undefined || c.o.confirm === null ? {} : { confirm: c.o.confirm }) },
-        row: row(c.lane, c.o.stored ?? 'shadow'), signedIn: true, baseline: c.baseline, ...(c.o.gate === undefined ? {} : { gate: c.o.gate }),
+        row: row(c.lane, c.o.stored ?? 'shadow'), signedIn: true, baseline: c.baseline, recorded: { ok: true, value: 0 },
+        ...(c.o.gate === undefined ? {} : { gate: c.o.gate }),
       });
       expect(got).toEqual(want);
       kinds.add(got.kind);
@@ -78,7 +79,7 @@ describe('the act on a switch item', () => {
   });
 
   it('an unreadable row never reads a target, so it goes to the decision, which refuses it', () => {
-    const v = decideSwitchItemAct({ actor: OPERATOR, action: { lane: 'kit-launch', target: 'shadow' }, row: unreadable('kit-launch'), baseline: EXISTS, confirm: null });
+    const v = decideSwitchItemAct({ actor: OPERATOR, action: { lane: 'kit-launch', target: 'shadow' }, row: unreadable('kit-launch'), baseline: EXISTS, recorded: { ok: true, value: 0 }, confirm: null });
     expect(v).toEqual({ kind: 'unreadable', detail: 'no table' });
   });
 });

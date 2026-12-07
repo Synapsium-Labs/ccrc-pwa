@@ -72,7 +72,7 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the forty later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the forty-one later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
@@ -89,10 +89,13 @@ describe('the migration (the plan\'s F15)', () => {
     // (160, delegated rulings PR 2), and the start lane's failed item's column (161, auto-start PR 3, gone with the
     // overlord_autostart table), page memory's two tables (162, Docs interactive pages M1; the index goes with them),
     // the research seed (163, W2r PR 3), the stale arm's four activity indexes (164, #4434), the work state's table
-    // and row (165, collaboration section 3), and the produced clock's tip table and its stall-produced row (166,
-    // collaboration 6.1 A; the row is deleted, as cap-adaptive's is, so the replay's INSERT OR IGNORE cannot hide a
-    // missing seed), newest first. The reopen replays all forty-one from the version before limit samples.
+    // and row (165, collaboration section 3), the Flows entry columns, partial index and flows-engine row (166, Kit
+    // W15), and the produced clock's tip table and its stall-produced row (167, collaboration 6.1 A), undone newest
+    // first. The rows are deleted, as cap-adaptive's is, and read back after the reopen, so the replay's INSERT OR
+    // IGNORE cannot hide a missing seed. The reopen replays all forty-two from the version before limit samples.
     first.exec("DROP TABLE run_tip_seen; DELETE FROM lane_arm_settings WHERE lane = 'stall-produced'");
+    first.exec('DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey; '
+      + "ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'");
     first.exec("DROP TABLE work_state_entries; DELETE FROM lane_arm_settings WHERE lane = 'work-state'");
     first.exec('DROP INDEX mail_activity_from; DROP INDEX mail_activity_to; '
       + 'DROP INDEX mail_deliveries_activity_delivered; DROP INDEX mail_deliveries_activity_acked;');
@@ -136,7 +139,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 41);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 42);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);
@@ -144,6 +147,8 @@ describe('the migration (the plan\'s F15)', () => {
     expect((db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'limit_samples%' ORDER BY name").all() as { name: string }[]).map((n) => n.name))
       .toEqual(['limit_samples', 'limit_samples_ts']);
     expect(db.prepare('SELECT x FROM kept_fixture').all()).toEqual([{ x: 'kept' }]);
+    expect((db.prepare("SELECT lane FROM lane_arm_settings WHERE lane IN ('cap-adaptive', 'work-state', 'flows-engine', 'stall-produced') ORDER BY lane").all() as { lane: string }[]).map((r) => r.lane))
+      .toEqual(['cap-adaptive', 'flows-engine', 'stall-produced', 'work-state']);
     db.close();
   });
   it('a file at a higher version than this build opens as it is, with the build\'s warning, and its samples read', () => {

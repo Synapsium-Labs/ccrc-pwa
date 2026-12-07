@@ -89,15 +89,17 @@ folded in below; each fix names its finding (C1 to C14, M1 to M4), and the build
 | `ccd/lib/transcript.jq` | X2: `tt_segs` heredoc, here-string, `#`, pipe and substitution state; `tt_plumb` feeder and assignment rules; the header comment's "open forms" paragraph rewritten (C1) | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
 | `server/test/ccd-transcript-turn-reply.test.ts` | the six forms X2 now settles as plumbing move out of "every form … counts as work" (C1) | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
 | `ccd/session-hook.sh` | X6: `TURN_MARK_PROGRAM` states and carries `producedAt`; `_hook_turn_mark` passes the child flag | **claim 9527, ccrc-pwa-overlord-collab-turn-end** |
-| `server/src/coord/schema.ts` | migration 166 (at the land-sync after #4357): `run_tip_seen` and the `stall-produced` seed row | **claim 9512, ccrc-pwa-linear-hier-auto-rollout** |
+| `server/src/coord/schema.ts` | migration 167 (at the second land-sync, after #4232): `run_tip_seen` and the `stall-produced` seed row | **claim 9512, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/coord-db.test.ts` | the migration count | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
-| `server/test/limit-samples-store.test.ts` | its rewind drops `run_tip_seen`; its `COORD_SCHEMA_VERSION - 36` becomes `- 37` (C13) | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
+| `server/test/limit-samples-store.test.ts` | its rewind drops `run_tip_seen`; its offset reads `COORD_SCHEMA_VERSION - 42` at slot 167 (C13) | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/run-close-switch.test.ts` | its rewind drops `run_tip_seen` (C13) | **claim 9457, ccrc-pwa-linear-hier-auto-rollout** |
 | `server/test/overlord-autostart-store.test.ts` | its rewind drops `run_tip_seen` (C13) | **claim 9475, ccrc-pwa-kit-flows-engine-live-b** |
 | `server/test/overlord-consent-store.test.ts` | its rewind drops `run_tip_seen` (C13) | **claim 9475, ccrc-pwa-kit-flows-engine-live-b** |
 | `server/test/continuity-generations-store.test.ts` | its spelled-out lane list gains `stall-produced` (C13) | **claim 9468, ccrc-pwa-kit-flows-engine-live-b** |
 | `shared/lane-arm.ts` | `STALL_PRODUCED_LANE`, its card row words | **claim 9475, ccrc-pwa-kit-flows-engine-live-b** |
 | `server/test/lane-arm-route.test.ts` | the lane count | **claim 9475, ccrc-pwa-kit-flows-engine-live-b** |
+| `server/test/migration-slots.test.ts` | rows pinning slots 164 to 166 to their SQL (second land-sync, review 5231 F2) | mine, claim 10018 |
+| `server/test/lane-arm-record-floor.test.ts` | `flows-engine` is pinned after the work state, no longer last (second land-sync) | mine, claim 10021 |
 | `server/src/coord/producedClock.ts` (new) | L1: the produced start, the produced mail, the consult gate, the false-ring predicate, the two feed notices | new |
 | `server/src/coord/producedLane.ts` (new) | L4: the tip read, the row write, the two verdicts, the feed lines | new |
 | `server/src/coord/runTipStore.ts` (new) | L3: `run_tip_seen`'s one writer and one reader, over `coord.db` (the `limitSamplesStore.ts` idiom) | new |
@@ -140,6 +142,9 @@ the 164th. The coordinator ruled (call 3693) to push at 164 and land after #4357
 land-sync this entry renumbers to 165, or past whatever then stands before it, on the coordinator's word.
 **At that land-sync (call 3838) it took 166:** #4357 landed as 3b793a9179, and main then held 165 entries, #4434's
 activity indexes at 164 and the work state at 165.
+**At the second land-sync (call 3905) it took 167:** #4232 landed as 4da6609e7d, and main then held 166 entries, the
+Flows engine's columns and row at 166. `migration-slots.test.ts` pins slots 164, 165 and 166 (entries 165 to 167) to
+their SQL (review 5231 F2).
 It is built to move by one edit: the migration is one entry at the end of the list, its SQL in one
 named constant, and every test counts from `COORD_SCHEMA_VERSION`, so a merge that puts #4276's entry first needs only the
 list order resolved.
@@ -408,14 +413,14 @@ L0 only; `stall.ts` imports nothing of it, so there is no cycle (C7). Test `serv
 absent `producedAt` read as `none`; the inbound mail term added back; the interrupted term dropped; the `dispatchedAt`
 term dropped; the gate ignoring the ball; the false ring without `r1Sent`.
 
-### Task 5: The tip row and the lane row (migration 166, renumbered from 164 at the land-sync)
+### Task 5: The tip row and the lane row (migration 167, renumbered from 164 at the land-syncs)
 
 **Files:** `server/src/coord/runTipStore.ts` (new), `server/test/run-tip-store.test.ts` (new),
 `server/test/stall-produced-lane-arm.test.ts` (new); by peer packet `server/src/coord/schema.ts`, `shared/lane-arm.ts`,
 `server/test/lane-arm-route.test.ts`, `server/test/coord-db.test.ts` and the five fixtures of C13.
 
 **Interfaces:**
-- Migration 166 (164 when built): `CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL)` and
+- Migration 167 (164 when built): `CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL)` and
   `INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('stall-produced', 'shadow', 0)`, one entry,
   its SQL in one named constant (**Migration slot**).
 - `runTipStore.ts` (L3, C5), in `limitSamplesStore.ts`'s idiom, each function taking `coord.db` (the port's `db`):
@@ -429,8 +434,8 @@ term dropped; the gate ignoring the ball; the false ring without `r1Sent`.
   check's time.
 - The rewind fixtures (C13): `limit-samples-store.test.ts`, `overlord-autostart-store.test.ts`,
   `overlord-consent-store.test.ts` and `run-close-switch.test.ts` each drop `run_tip_seen` beside the later tables they
-  already drop, as commit `82052608c6` did for the adaptive cap; `limit-samples-store.test.ts`'s
-  `COORD_SCHEMA_VERSION - 36` becomes `- 37`; `continuity-generations-store.test.ts`'s lane list gains `stall-produced`.
+  already drop, as commit `82052608c6` did for the adaptive cap; `limit-samples-store.test.ts`'s offset reads
+  `COORD_SCHEMA_VERSION - 42` at slot 167; `continuity-generations-store.test.ts`'s lane list gains `stall-produced`.
 
 - [ ] Red first: the store's three cases and a restart (a second open of the same file reads the row); the lane row's
   cases, as `adaptive-cap-lane-arm.test.ts`; the migration count; each rewind fixture red before its drop line.
