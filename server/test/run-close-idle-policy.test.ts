@@ -1,7 +1,7 @@
 // Programme limits (2026-12-07 spec §2.5), row E6: a run nobody has moved for `idleWarnDays` warns its claimant once per quiet
 // stretch, and at `idleCloseDays` closes. A running turn or an unmeasured one holds; a merging run waits.
 import { describe, it, expect } from 'vitest';
-import { idleVerdict, RUN_CLOSE_ROWS, RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, RUN_CLOSE_GRACE_MS, runCloseRowArmed } from '../src/coord/runClose.js';
+import { idleCloseAt, idleVerdict, RUN_CLOSE_ROWS, RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, RUN_CLOSE_GRACE_MS, runCloseRowArmed } from '../src/coord/runClose.js';
 import { closedByGroup, runCloseGroupOfDetail } from '../src/coord/runCloseSwitch.js';
 import { RUN_CLOSE_GROUPS, RUN_CLOSE_WHY } from '../../shared/run-close.js';
 
@@ -43,6 +43,29 @@ describe('idleVerdict (E6)', () => {
   it('at the close: close when armed, would-close in shadow', () => {
     expect(v({ warning: { stretchFrom: M, warnedAt: M + 5 * DAY } }, M + 7 * DAY)).toEqual({ kind: 'close' });
     expect(v({ armed: false }, M + 7 * DAY)).toEqual({ kind: 'would-close' });
+  });
+  it('armed, past the close day with no warning for this stretch: warn first, never close (final review I2)', () => {
+    expect(v({}, M + 30 * DAY)).toEqual({ kind: 'warn' });
+    expect(v({ warning: { stretchFrom: M - 40 * DAY, warnedAt: M - 36 * DAY } }, M + 30 * DAY)).toEqual({ kind: 'warn' });
+  });
+  it('armed, warned late in the stretch: closes the warning lead after the warning, not at the close day', () => {
+    const warned = { stretchFrom: M, warnedAt: M + 30 * DAY };
+    expect(v({ warning: warned }, M + 32 * DAY - 1)).toEqual({ kind: 'wait' });
+    expect(v({ warning: warned }, M + 32 * DAY)).toEqual({ kind: 'close' });
+  });
+  it('the lead is at least one day when warning and close days are equal', () => {
+    const warned = { stretchFrom: M, warnedAt: M + 7 * DAY };
+    const same = { limits: { idleWarnDays: 7, idleCloseDays: 7 }, warning: warned };
+    expect(v(same, M + 8 * DAY - 1)).toEqual({ kind: 'wait' });
+    expect(v(same, M + 8 * DAY)).toEqual({ kind: 'close' });
+  });
+  it('the close day is the later of the stretch\'s close day and the warning plus the lead', () => {
+    expect(idleCloseAt(base({ warning: { stretchFrom: M, warnedAt: M + 5 * DAY } }), M + 6 * DAY)).toBe(M + 7 * DAY);
+    expect(idleCloseAt(base({ warning: { stretchFrom: M, warnedAt: M + 30 * DAY } }), M + 31 * DAY)).toBe(M + 32 * DAY);
+    // Not yet warned while armed: the warning goes now, so the close is the lead from now.
+    expect(idleCloseAt(base(), M + 30 * DAY)).toBe(M + 32 * DAY);
+    // In shadow the clock is the stretch's own close day, as arming from the start would have had it.
+    expect(idleCloseAt(base({ armed: false }), M + 30 * DAY)).toBe(M + 7 * DAY);
   });
   it('a null lastMoveAt falls back to openedAt', () => {
     expect(v({ lastMoveAt: null, openedAt: M }, M + 5 * DAY - 1)).toEqual({ kind: 'wait' });

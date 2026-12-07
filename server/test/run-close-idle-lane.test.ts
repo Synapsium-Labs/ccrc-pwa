@@ -73,7 +73,14 @@ const rig = async (o: Opts = {}) => {
   const mail = () => coord.db.prepare('SELECT d.toId, m.subject, m.body, m.runId FROM mail_deliveries d JOIN mail m ON m.id = d.mailId ORDER BY d.id')
     .all() as { toId: string; subject: string; body: string; runId: number | null }[];
   const feed = (): string[] => (coord.db.prepare('SELECT title FROM feed_events ORDER BY id').all() as { title: string }[]).map((r) => r.title);
-  return { coord, state, pass, working, stateOf, detailOf, mail, feed, ccd };
+  /** A run quiet since 5 days before T0, warned by a pass at T0, and the clock moved to its close day (T0 + 2 days). */
+  const warnedToClose = async (wave = 1): Promise<number> => {
+    const id = working(5 * DAY, wave);
+    await pass();
+    state.clock = T0 + 2 * DAY;
+    return id;
+  };
+  return { coord, state, pass, working, warnedToClose, stateOf, detailOf, mail, feed, ccd };
 };
 
 describe('E6 armed', () => {
@@ -105,7 +112,7 @@ describe('E6 armed', () => {
 
   it('at 7 days the run closes failed with detail expired:idle and its coordinator is told', async () => {
     const r = await rig();
-    const id = r.working(7 * DAY);
+    const id = await r.warnedToClose();
     const out = await r.pass();
     expect(out.closed).toEqual([id]);
     expect(r.stateOf(id)).toBe('failed');
@@ -115,7 +122,7 @@ describe('E6 armed', () => {
 
   it('a run with an open PR closes, and the close mail names the PR and its branch', async () => {
     const r = await rig({ openPr: true });
-    const id = r.working(7 * DAY);
+    const id = await r.warnedToClose();
     await r.pass();
     expect(r.stateOf(id)).toBe('failed');
     const closeMail = r.mail().find((m) => m.subject.startsWith('run closed (idle):'))!;
@@ -125,7 +132,7 @@ describe('E6 armed', () => {
 
   it('a live, alive session with an idle turn still closes', async () => {
     const r = await rig();
-    const id = r.working(7 * DAY);
+    const id = await r.warnedToClose();
     await r.pass();
     expect(r.stateOf(id)).toBe('failed');
   });
@@ -183,9 +190,26 @@ describe('E6 armed', () => {
 
   it('no branch-delete act appears in the ccd log', async () => {
     const r = await rig({ openPr: true });
-    r.working(7 * DAY);
+    await r.warnedToClose();
     await r.pass();
     expect(r.ccd.filter((a) => a.some((x) => /branch|ws-rm|delete|release/.test(x)))).toEqual([]);
+  });
+});
+
+describe('E6 warns before it closes (final review I2)', () => {
+  it('a run already 30 days idle when the group turns on is warned first, and closes two days after the warning', async () => {
+    const r = await rig();
+    const id = r.working(30 * DAY);
+    await r.pass();
+    expect(r.stateOf(id)).toBe('working');
+    const warning = r.mail().find((m) => m.subject === `run idle: ${id} programme-a`)!;
+    expect(warning.body).toContain(new Date(T0 + 2 * DAY).toISOString().slice(0, 10));
+    r.state.clock = T0 + 2 * DAY - 60_000;
+    await r.pass();
+    expect(r.stateOf(id)).toBe('working');
+    r.state.clock = T0 + 2 * DAY;
+    await r.pass();
+    expect(r.stateOf(id)).toBe('failed');
   });
 });
 

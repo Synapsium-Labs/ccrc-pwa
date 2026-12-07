@@ -38,6 +38,9 @@ describe('reviewOpenVerdict (soft 3, hard 5)', () => {
 });
 
 describe('reviewExtendVerdict (soft 3, hard 5)', () => {
+  it('hard lowered below a covered round: the ceiling, not cap-not-reached (final review M1)', () => {
+    expect(reviewExtendVerdict({ rounds: 4, extensions: 2, limits: { ...L, reviewHard: 4 } })).toEqual({ ok: false, refused: 'review-ceiling' });
+  });
   it('rounds 2: the cap is not reached', () => {
     expect(reviewExtendVerdict({ rounds: 2, extensions: 0, limits: L })).toEqual({ ok: false, refused: 'cap-not-reached' });
   });

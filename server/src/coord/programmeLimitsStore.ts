@@ -88,6 +88,14 @@ export function reviewLimitFacts(db: DatabaseSync, workRunId: number): { program
   return { program: run.program, limits: programmeLimits(db, run.program), extensions };
 }
 
+/** The coordinator's granted rounds on a work run's cap (today's lift), 0 when none or unreadable. */
+function reviewGrantedOf(db: DatabaseSync, workRunId: number): number {
+  try {
+    const r = db.prepare('SELECT granted FROM review_cap WHERE workRunId = ?').get(workRunId) as { granted: number | null } | undefined;
+    return Number(r?.granted ?? 0);
+  } catch { return 0; }
+}
+
 /** The review open's limit check, inside `openRun`'s transaction (spec §2.2). Reads the mode; in `off` it decides nothing.
  *  Otherwise it asks `reviewOpenVerdict`, records a refusal in the shadow journal, and answers the refusal only in `on`.
  *  `rounds` is the count `openRun` already read. */
@@ -98,7 +106,10 @@ export function reviewOpenLimitInTx(db: DatabaseSync, workRunId: number, rounds:
   if (!acts.record) return { mode, refused: null };
   const f = reviewLimitFacts(db, workRunId);
   if (f === null) return { mode, refused: null };
-  const v = reviewOpenVerdict({ rounds, extensions: f.extensions, limits: f.limits });
+  // In shadow today's cap stands, so a coordinator's grant (+3 rounds, `review_cap.granted`) is the extensions it would have been
+  // under the limits: counting it keeps the shadow evidence to the rounds `on` would really have refused (final review M2).
+  const extensions = mode === 'shadow' ? f.extensions + reviewGrantedOf(db, workRunId) : f.extensions;
+  const v = reviewOpenVerdict({ rounds, extensions, limits: f.limits });
   if (v.ok) return { mode, refused: null };
   recordLimitWould(db, { program: f.program, door: 'review-open', code: v.refused, subject: String(workRunId), at: now });
   return { mode, refused: acts.refuse ? v.refused : null };

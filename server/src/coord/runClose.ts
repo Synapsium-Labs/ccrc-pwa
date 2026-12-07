@@ -346,19 +346,43 @@ export interface IdleInput {
 
 const DAY_MS = 24 * 3_600_000;
 
+/** How long a warned run is given before E6 closes it: the gap between the warning and the close days, at least a day. */
+const idleLeadMs = (l: IdleInput['limits']): number => Math.max(l.idleCloseDays - l.idleWarnDays, 1) * DAY_MS;
+
+/** The warning sent for this run's current quiet stretch, or null (one for an older stretch is none). */
+const stretchWarning = (i: IdleInput): IdleInput['warning'] => {
+  const m = i.lastMoveAt ?? i.openedAt;
+  return i.warning !== null && i.warning.stretchFrom === m ? i.warning : null;
+};
+
 /** E6 (programme limits, spec 2026-12-07 §2.5): a run nobody has moved for `idleWarnDays` warns its claimant once a stretch, and
- *  at `idleCloseDays` closes. A merging run waits; a turn running holds, and an unmeasured turn holds (R2). */
+ *  at `idleCloseDays` closes. A merging run waits; a turn running holds, and an unmeasured turn holds (R2).
+ *  ARMED, A CLOSE ALWAYS FOLLOWS A WARNING (final review I2): a run past its close day with no warning for this stretch (one
+ *  already long idle when the group is turned on, or one whose warning failed to queue) is warned now, and closes only once
+ *  the lead (`idleLeadMs`) has passed since that warning. In shadow the verdict is what arming from the start would have done. */
 export function idleVerdict(i: IdleInput, nowMs: number): RunCloseVerdict {
   if (i.state === 'merging') return { kind: 'wait' };
   if (i.turn === 'running') return { kind: 'hold', word: 'turn-running' };
   if (i.turn === 'unmeasured') return { kind: 'hold', word: 'unmeasured' };
   const m = i.lastMoveAt ?? i.openedAt;
   const quiet = nowMs - m;
-  if (quiet >= i.limits.idleCloseDays * DAY_MS) return { kind: i.armed ? 'close' : 'would-close' };
-  if (quiet >= i.limits.idleWarnDays * DAY_MS && (i.warning === null || i.warning.stretchFrom !== m)) {
-    return { kind: i.armed ? 'warn' : 'would-warn' };
+  if (quiet < i.limits.idleWarnDays * DAY_MS) return { kind: 'wait' };
+  const warned = stretchWarning(i);
+  if (!i.armed) {
+    if (quiet >= i.limits.idleCloseDays * DAY_MS) return { kind: 'would-close' };
+    return warned === null ? { kind: 'would-warn' } : { kind: 'wait' };
   }
-  return { kind: 'wait' };
+  if (warned === null) return { kind: 'warn' };
+  return nowMs >= idleCloseAt(i, nowMs) ? { kind: 'close' } : { kind: 'wait' };
+}
+
+/** When E6 closes the run: armed, the later of its stretch's close day and the lead after its warning (sent now when there
+ *  is none for this stretch); in shadow, the stretch's close day. The run screen's clock and the warning mail say this. */
+export function idleCloseAt(i: IdleInput, nowMs: number): number {
+  const m = i.lastMoveAt ?? i.openedAt;
+  const day = m + i.limits.idleCloseDays * DAY_MS;
+  if (!i.armed) return day;
+  return Math.max(day, (stretchWarning(i)?.warnedAt ?? nowMs) + idleLeadMs(i.limits));
 }
 
 /** A coordinator is NEWLY measured gone (the ruled W2) for this long after its stored gone time; an older one is a backlog, which is

@@ -152,6 +152,18 @@ describe('mode shadow', () => {
   });
 });
 
+describe('mode shadow: a coordinator grant counts as the extensions it would have been (final review M2)', () => {
+  it('rounds 4 and 5 after a grant record nothing; round 6 records only the ceiling', () => {
+    const s = mk('shadow'); const id = workRun(s);
+    rounds(s, id, 3);
+    expect(extend(s, id)).toMatchObject({ ok: true });
+    rounds(s, id, 2);
+    expect(would(s)).toEqual([]);
+    rounds(s, id, 1);
+    expect(would(s)).toEqual([{ door: 'review-open', code: 'review-ceiling', subject: String(id) }]);
+  });
+});
+
 describe('mode off', () => {
   it('today exactly, and nothing recorded', () => {
     const s = mk('off'); const id = workRun(s);

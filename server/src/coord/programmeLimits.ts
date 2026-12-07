@@ -53,8 +53,10 @@ export function reviewOpenVerdict(i: ReviewRoundFacts): { ok: true } | { ok: fal
 export function reviewExtendVerdict(i: ReviewRoundFacts):
   { ok: true; extensionsAfter: number } | { ok: false; refused: 'cap-not-reached' | 'review-ceiling' } {
   const n = i.rounds + 1;
-  if (n <= i.limits.reviewSoft || i.extensions >= n - i.limits.reviewSoft) return { ok: false, refused: 'cap-not-reached' };
+  // The ceiling first: a reviewHard lowered under a round the extensions already cover must say so, not "already allowed",
+  // since `runs open` refuses that round `review-ceiling` (final review M1).
   if (n > i.limits.reviewHard) return { ok: false, refused: 'review-ceiling' };
+  if (n <= i.limits.reviewSoft || i.extensions >= n - i.limits.reviewSoft) return { ok: false, refused: 'cap-not-reached' };
   return { ok: true, extensionsAfter: i.extensions + 1 };
 }
 

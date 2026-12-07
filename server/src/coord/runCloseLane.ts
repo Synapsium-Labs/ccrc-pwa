@@ -51,7 +51,7 @@ import type { RunWorkerTurn } from '../../../shared/api.js';
 import type { RunVerdicts } from './runVerdicts.js';
 import {
   RUN_CLOSE_WARNINGS_PER_PASS, branchFactsFor, CLAIMANT_GONE_NEW_MS, claimantGoneBreaker, claimantGoneVerdict, closesOf, fleetActFor, graceAnchorNext, warningUndeliveredPast,
-  RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, idleVerdict, neverStartedVerdict, programmeLastActivity, reviewOrphanedVerdict, rowAnchor, runCloseBudget, runCloseRowArmed,
+  RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, idleCloseAt, idleVerdict, neverStartedVerdict, programmeLastActivity, reviewOrphanedVerdict, rowAnchor, runCloseBudget, runCloseRowArmed,
   type BranchFacts, type LaneRun, type RefusalReason, type RunCloseRow, type RunCloseVerdict, type WarningRead,
 } from './runClose.js';
 
@@ -585,9 +585,9 @@ async function idleRows(deps: RunCloseLaneDeps, c: IdleContext): Promise<void> {
     if (c.now - m < limits.idleWarnDays * DAY_MS) continue;
     const claimant = run.claimedBy!;
     const warning = coord.runCloseIdleWarning(run.id);
-    const verdict = idleVerdict({ state: run.state, lastMoveAt, openedAt: run.openedAt, turn: idleTurnOf(deps, run, sincePass), warning, limits,
-      armed: c.armed }, c.now);
-    const closeAt = m + limits.idleCloseDays * DAY_MS;
+    const input = { state: run.state, lastMoveAt, openedAt: run.openedAt, turn: idleTurnOf(deps, run, sincePass), warning, limits, armed: c.armed };
+    const verdict = idleVerdict(input, c.now);
+    const closeAt = idleCloseAt(input, c.now);
     const subject = `${run.id}`;
     record(deps, IDLE, subject, claimant, verdict, c.armed, c.now);
     if (verdict.kind === 'hold' || verdict.kind === 'list') { c.named.push({ runId: run.id, program: run.program, why: verdict.word }); continue; }
