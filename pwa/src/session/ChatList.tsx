@@ -953,19 +953,31 @@ function ChatScroller({
    *  the foot of the list before it, and by a scroll event that lands within the pill's band of the foot, never by one above it: this list's scroll listener runs before virtuoso reports the reader left, so writing it on
    *  every scroll moved it to where the reader went (measured: a reader scrolled up was then taken back by a view shrink). */
   const footTop = useRef<number | null>(null);
+  /** When a height report last took the reader to a foot the page had not yet drawn (desktop polish wave 237, fix round 3),
+   *  or null. The report writes as it answers, and the browser clamps that write to the foot of the page as it stands, short
+   *  of the height reported; the list may then move the scroller a few pixels on its own as a row measures. Until virtuoso
+   *  next reports, the reader stands at the foot the list chose for them, wherever the scroller is: they move off it only
+   *  by their own input (`readerAt`). Read and ended by virtuoso's next report, at the foot or not. */
+  const footOwed = useRef<number | null>(null);
   /** Take the reader to the foot: the one writer of "stay at the foot" (`footFollow.ts#footLeft`). */
   const toFoot = useCallback((): void => { virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end' }); }, []);
   const onAtBottom = useCallback((bottom: boolean): void => {
     const el = scroller.current;
+    const owed = footOwed.current;
+    footOwed.current = null;
     if (bottom) {
       jumping.current = false;
       if (el !== null) footTop.current = el.scrollTop;
     } else {
+      // Measured against the foot the list chose: a reader a report took to a foot the page had not drawn has not moved
+      // from it unless they gave input since (fix round 3). The scroller standing above where the foot last stood is then
+      // the clamp and the list's own moves, not the reader's.
+      const chosen = owed !== null && (readerAt.current === null || readerAt.current < owed);
       // With no scroller to measure, or no foot measured yet, nothing says the reader did not move: virtuoso's word stands.
       const left = footLeft({
         pinned: pinned.current,
         settling: column.settling(),
-        movedUp: el === null || footTop.current === null || el.scrollTop < footTop.current - 1,
+        movedUp: !chosen && (el === null || footTop.current === null || el.scrollTop < footTop.current - 1),
         sinceTap: lastTap.current === null ? null : performance.now() - lastTap.current,
       });
       if (left === 'foot') { toFoot(); return; }
@@ -1328,6 +1340,11 @@ function ChatScroller({
     if (sinceTap !== null && sinceTap < TAP_SETTLE_MS && before !== null && height < before
       && el.scrollHeight - el.scrollTop - el.clientHeight <= (band ?? 0) + 1) lastTap.current = null;
     if (move === 'foot') {
+      // Written here, in the report, with no frame queued: the page may not yet have the height reported, and the browser
+      // then clamps the write short of the foot (measured in Chrome, about 100px after a live row landed). Virtuoso's next
+      // report measures the reader against the foot chosen here (`footOwed`, desktop polish wave 237, fix round 3), so a
+      // later report, or the list moving the scroller a few pixels on its own, does not read as the reader leaving it.
+      footOwed.current = pageTook({ reported: height, scrollHeight: el.scrollHeight, rounded: roundedOver(el) }) ? null : at;
       toFoot();
       return;
     }

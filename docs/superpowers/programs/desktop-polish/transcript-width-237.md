@@ -168,3 +168,100 @@ case passed five times at the four views (loads 33.8, 9.3, 5.6, 25.5, 6.0), ever
 
 - F2: the foot answer inside a height report still writes inside the report, as on `main`; no failure is measured on it.
 - A3 to A6: the plan's words and the ledger entry are the coordinator's.
+
+## Fix round 3
+
+The third review found the close-then-live-row case in `pwa/browser/chat-foot.browser.test.ts` still red after the tap
+correction, at ordinary loads (B1), and named the in-report write to the foot as the likely mechanism (A1). This round
+is that cause only.
+
+### 1. The cause, measured
+
+A recorder in the list (removed since) followed the case's height reports, their frames, every write to the foot and
+virtuoso's reports of the reader at the foot or not. In six runs of the close cases, three were red, each "left 97px
+above it", all at 1280. Each red came in this order:
+
+1. The tap closes the newest stretch, and the close's height report is decided as the tap's; its tap window ends there.
+2. The live row's height report comes before the close's frame and answers `foot`. The list writes to the foot inside
+   the report, while the page stands about 100 px short of the height reported, so the browser clamps the write and
+   the scroller does not move. A frame later the reader is 97 px above the new foot.
+3. A row measures 5 px smaller, with a report of its own, and the list moves the scroller up 5 px to keep the rows in
+   view.
+4. Virtuoso reports the reader off the foot. The list asks `footLeft`, which answers `leave`: the scroller stands above
+   where the foot last stood, and the column has settled. The reader stays 97 px up.
+
+The in-report write was short in all 24 recorded cases. In the 21 greens, virtuoso's report off the foot came 61 to
+189 ms after the live row's, with the scroller not moved up, and `footLeft` answered `foot`.
+
+### 2. The fix, and why this one
+
+The review offered two shapes: the report's `foot` answer surviving a superseding report, or the rescue (virtuoso's
+report off the foot) measuring against the foot that answer chose. **The rescue is the one changed**, because it is
+the smaller:
+
+- It is one place that already decides this question, and every measured red and green ended there. Making the answer
+  survive a later report needs the frame wait carried past the report that supersedes it, which a wait tried in the
+  last measurement stood down for exactly in the red order (the 5 px report came about 1 ms after the close's frame),
+  and the rescue still decided afterwards.
+- It adds no frame, timer or observer, and no width or skin condition. The decider is not changed.
+
+In `ChatList.tsx`: a height report that answers `foot` and writes while the page has not yet taken the height reported
+(`pageTook`) notes when it did (`footOwed`). Virtuoso's next report, at the foot or not, reads the note and ends it.
+If that report says the reader is off the foot, and the reader gave no input (wheel, touch, pointer or key) since the
+write, the reader stands at the foot the list chose: `movedUp` is false, so `footLeft` answers `foot` and the list
+writes again. A reader who gave input since is measured as before.
+
+### 3. Unit cases
+
+In `pwa/test/hold-wiring.test.tsx`:
+
+- "a clamped write to the foot, a later report and the list's own 5px move: virtuoso's report off the foot takes the
+  reader back": the recorder's order. The live row's report writes to the foot inside the report (asserted before any
+  frame runs), the page stands 100 px short, a row above measures 5 px smaller with its own report, the list moves the
+  scroller up 5 px, then virtuoso reports the reader off the foot. Two foot writes. With the rule removed (`movedUp`
+  measured as before), it fails with one.
+- "the reader's own wheel after that write: virtuoso's report off the foot leaves them where they went": one foot
+  write, the report's own.
+- The comment in the existing close case now says that the live row's report writes inside the report and queues no
+  frame.
+
+The decider's and the list's wiring files: 78 of 78. The 21 unit files that import the list or the decider: 726 of 726.
+
+### 4. Chrome
+
+The close-then-live-row case at all four views (Refined and Instrument, 390 and 1280), the describe alone, each run in
+the foreground, one at a time, with two workers, the 1-minute load average read at each start. One build served both
+arms: a temporary switch (removed since) turned the rule off for a run, and a counter marked each case where virtuoso's
+report off the foot came with the foot chosen and the scroller above where it last stood (the B1 order, where the rule
+decides). Three runs that died at start-up on the box's test memory cap are not counted.
+
+| Arm | Runs | Loads at start | Cases | In the B1 order | Red |
+|---|---|---|---|---|---|
+| Rule on | 7 | 12.7, 27.9, 4.9, 9.4, 6.0, 5.6, 10.9 | 28 | 5 (Refined 1280: 3; Instrument 1280: 2) | 0 |
+| Rule off | 3 | 20.1, 35.4, 26.7 | 12 | 3 (Refined 1280: 1; Instrument 1280: 2) | 3, each "97px", each in the B1 order |
+
+Then with Chrome's CPU throttled four times from the close to the case's end, which brings the B1 order more often:
+
+| Arm | Runs | Loads at start | In the B1 order | Red in the B1 order | Other reds |
+|---|---|---|---|---|---|
+| Rule off | 1 | 19.4 | 2 (both 1280 views) | 2, each "97px" | 0 |
+| Rule on | 4 | 5.6, 5.3, 19.0, 15.3 | 5 | 0 | 5, below |
+
+**The other reds under throttling are not this cause, and are not changed.** In none of them did the list choose a foot
+before virtuoso's report: the rule did not take part.
+
+- Three were "96px" at 1280 (Instrument twice, Refined once). The recorder's order in one (Instrument 1280): the close
+  and the live row came in **one** height report, 195 ms after the tap, with the tap window still open, so the report
+  was decided as the tap's (`none`) and nothing followed it; virtuoso's report off the foot then answered `leave`
+  (`movedUp`, the column settled). The tap correction of fix round 2 ends the window in the close's own report, and here
+  there was no report of the close alone.
+- Two were "5px" at 390 (Refined and Instrument, in one run), with no record of their order.
+
+Without throttling none of these came up, in 40 cases over both arms. Widening the fix to them is outside this round.
+
+### 5. Known limits
+
+- The view shrinking by 300 px and growing back, at Instrument 1280, was red once in an earlier round ("662px"), and its
+  cause is not known. No recorder ran in that case.
+- Runs after a fix are not proof that a red cannot come back at the loads it came at: the reds of this case came at loads
+  of 4.5 to 27 (this round's rule-off runs included), and the load cannot be steered. The throttled runs above are the nearest to a forced order.

@@ -723,8 +723,51 @@ describe('rows put before the first: an older page (desktop polish wave 175)', (
       clock += 75;
       rerender(view([...events, { kind: 'assistant', uuid: 'live-after-close', ts: TS, text: 'A live row.' }]));
       reports(total());
-      frame(); // the close's frame, then the live row's
+      frame(); // the close's frame; the live row's report wrote in the report and queued no frame
       expect(lay.toIndex, 'the live row was read as the tap\'s doing: the reader at the foot was not followed').toEqual([FOOT]);
+    });
+
+    /** As above, as measured in Chrome (fix round 3): the live row's report comes while the page stands about 100px short
+     *  of the height reported, so its write is clamped and leaves the scroller where it was (this mock's `scrollToIndex`
+     *  never moves it); a row then measures 5px smaller and the list moves the scroller up by as much, with a report of its
+     *  own; then virtuoso reports the reader off the foot. */
+    function closeThenLiveRowShort(): void {
+      const events = session();
+      const { rerender } = atFoot(events);
+      clock += 1000; // the column has settled
+      const stretch = [...lay.scroller!.querySelectorAll<HTMLElement>('[aria-expanded]')].pop()!;
+      const row = stretch.closest<HTMLElement>('[data-row-key]')!.dataset.rowKey!;
+      fireEvent.click(stretch); // the tap
+      clock += 30;
+      lay.heights.set(row, heightOf(row) - 96);
+      lay.scroller!.scrollTop = total() - 600;
+      reports(total());
+      clock += 75;
+      rerender(view([...events, { kind: 'assistant', uuid: 'live-after-close', ts: TS, text: 'A live row.' }]));
+      reports(total() + 100); // the page has not yet drawn the live row's full height
+      expect(lay.toIndex, 'the live row\'s report did not write to the foot in the report').toEqual([FOOT]);
+      clock += 90;
+      frame(); // the close's frame
+      clock += 1;
+      resize(2, -5); // a row above the reader measures 5px smaller: a later report
+      act(() => { lay.scroller!.scrollBy({ top: -5 }); }); // the list keeps the rows in view: the scroller moves up 5px
+      frame();
+      clock += 90;
+    }
+
+    it('fix round 3: a clamped write to the foot, a later report and the list\'s own 5px move: virtuoso\'s report off the foot takes the reader back', () => {
+      closeThenLiveRowShort();
+      atBottom(false);
+      expect(lay.toIndex, 'the reader the live row\'s report took to the foot was left above it, read as having moved up').toEqual([FOOT, FOOT]);
+    });
+
+    it('fix round 3: the reader\'s own wheel after that write: virtuoso\'s report off the foot leaves them where they went', () => {
+      closeThenLiveRowShort();
+      lay.scroller!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -40 }));
+      lay.scroller!.scrollTop = lay.top - 120;
+      frame();
+      atBottom(false);
+      expect(lay.toIndex, 'a reader who wheeled up after the list took them to the foot was taken back').toEqual([FOOT]);
     });
 
     it('B: once the column has settled, a height change is decided as before: the list moving is the reader\'s', () => {
