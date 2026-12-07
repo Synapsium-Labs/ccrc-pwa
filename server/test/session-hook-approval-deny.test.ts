@@ -35,7 +35,7 @@ export const hookForbiddenJq = (): string => {
 };
 
 /** Runs the hook's jq program over a stream of `{tool_name, tool_input}` payloads: one output line per payload. */
-const runForbiddenJq = (mode: 'class' | 'deny', payloads: ReadonlyArray<{ tool_name: string; tool_input: unknown }>): string[] => {
+const runForbiddenJq = (mode: 'class' | 'deny' | 'account', payloads: ReadonlyArray<{ tool_name: string; tool_input: unknown }>): string[] => {
   const r = spawnSync('jq', ['-r', '--arg', 'q', "'", '--arg', 'mode', mode, hookForbiddenJq()], {
     input: payloads.map((p) => JSON.stringify(p)).join('\n'), encoding: 'utf8', maxBuffer: 1 << 26,
   });
@@ -128,6 +128,40 @@ describe('the hook\'s forbidden match is held equal to approvalClass over Task 1
     ]);
     expect(withIt).not.toBe('');
     expect(without).toBe('');
+  });
+});
+
+// guards-fix-1: the setup and sizing rows read the command position, in every mode. The corpus's `guards-fix-1:` rows run
+// through the child's `deny` mode and the every-session `account` mode: a forbidden setup row (an `account` category) is
+// answered in both; a forbidden sizing row (a `verb` category) only in `deny`, as the update verbs are; a row that is not
+// forbidden (prose naming a verb, a read of the script, bare `sizing`) is answered in neither, so the twins do not over-refuse
+// after `norm` has read the quotes as bash does.
+describe('guards-fix-1: the setup and sizing rows in deny and account modes', () => {
+  interface Row { tool: string; input: Record<string, unknown>; class: ApprovalClass; why: string }
+  const rows = (JSON.parse(fs.readFileSync(CORPUS_FILE, 'utf8')) as Row[]).filter((r) => r.why.startsWith('guards-fix-1: '));
+  const asPayloads = rows.map((r) => ({ tool_name: r.tool, tool_input: r.input }));
+  const isSizing = (r: Row): boolean => /sizing/.test(String(r.input.command));
+  it('has rows of every kind to hold', () => {
+    expect(rows.filter((r) => r.class === 'forbidden' && !isSizing(r)).length).toBeGreaterThan(8);
+    expect(rows.filter((r) => r.class === 'forbidden' && isSizing(r)).length).toBeGreaterThan(8);
+    expect(rows.filter((r) => r.class !== 'forbidden').length).toBeGreaterThan(12);
+  });
+  it('deny mode: a forbidden setup row answers account, a forbidden sizing row answers verb, the rest answer nothing', () => {
+    const out = runForbiddenJq('deny', asPayloads);
+    const bad = rows.flatMap((r, i) => {
+      const want = r.class !== 'forbidden' ? '' : isSizing(r) ? 'verb\t' : 'account\t';
+      return (out[i] as string).startsWith(want) && (want !== '' || out[i] === '') ? [] : [`${r.why} (${String(r.input.command)}): got ${JSON.stringify(out[i])}`];
+    });
+    expect(bad).toEqual([]);
+  });
+  it('account mode: a forbidden setup row answers account, a sizing row and every row that is not forbidden answer nothing', () => {
+    const out = runForbiddenJq('account', asPayloads);
+    const bad = rows.flatMap((r, i) => {
+      const want = r.class === 'forbidden' && !isSizing(r);
+      return want ? ((out[i] as string).startsWith('account\t') ? [] : [`${r.why}: got ${JSON.stringify(out[i])}`])
+        : (out[i] === '' ? [] : [`${r.why}: got ${JSON.stringify(out[i])}`]);
+    });
+    expect(bad).toEqual([]);
   });
 });
 
