@@ -104,8 +104,11 @@ not after.
    work run has had its three review rounds, decide BEFORE opening the next:
    by the rules in `references/wave-lifecycle.md` (Extending a reached review
    cap), extend with `"$API" runs review-rounds <work run id> --json -` and a
-   one-line reason, or rule on the findings you hold and land with known limits
+   one-line reason, or rule on the findings you hold and land
    (`references/decision-procedure.md` step 7); the cap never makes a thread wait.
+   Every finding ends fixed in the PR, dropped with a one-line reason, or as a follow-up ticket naming `fromRun`. A
+   known limit in a PR body or the ledger names that ticket's key or says dropped. Never file a finding as a `work`
+   or `task` ticket, as a Linear or GitHub issue, or into a repository's Upkeep epic.
    Extending first means the open is never refused, so the operator is never asked or pushed.
    `cap-review-rounds` on an open means you opened without deciding: do not retry
    the open. The server has told the operator (one ask, with the last review's

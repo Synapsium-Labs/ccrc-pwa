@@ -296,15 +296,15 @@ goes with the tree.
 Load the `ccrc-linear` skill for Linear work (never a Linear MCP tool, a connector
 or `curl`): it holds the verbs and every refusal.
 
-**A follow-up goes into the plan, never straight into Linear.** Work left for later
-is a `follow-up` ticket in your run's epic (`plan show <slug>` names it), in any
+**A follow-up goes into the plan, never straight into Linear.** Leftover work
+is a `follow-up` ticket naming `fromRun` in your epic (`plan show <slug>` names it), in any
 team; ccrc files it. With no ticket on your run (a review run, or an older programme
 with no plan), ask your coordinator. Never edit a hierarchy object; in a managed
 team `linear create` answers `plan-owned`.
 
 ```bash
 "$API" plan ticket-add <slug> --json - <<JSON
-{"epic":"<your run's epic>","key":"<new key>","kind":"follow-up","title":"<what is left>"}
+{"fromRun":<run id>,"key":"<new key>","kind":"follow-up","title":"<what is left>"}
 JSON
 ```
 

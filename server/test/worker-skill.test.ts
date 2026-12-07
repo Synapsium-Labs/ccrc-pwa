@@ -1115,18 +1115,20 @@ describe('the worker skill: follow-ups go into the plan (D-8185)', () => {
     expect(flat).toContain('in a managed team `linear create` answers `plan-owned`.');
     // Review 2580 F2: a run with no ticket (a review run, or an older programme with no plan) has no epic to file into.
     expect(flat).toContain('With no ticket on your run (a review run, or an older programme with no plan), ask your coordinator.');
-    expect(flat).toContain('a `follow-up` ticket in your run\'s epic');
+    // Programme limits (spec 2026-12-07 §2.3): the follow-up names its run, which files it in that run's epic.
+    expect(flat).toContain('a `follow-up` ticket naming `fromRun` in your epic');
     expect(flat).toContain('`plan show <slug>`');
     expect(clientRoutes().map((r) => r.key)).toEqual(expect.arrayContaining(['plan.ticket-add', 'plan.show']));
     expect(TICKET_KINDS as readonly string[]).toContain('follow-up');
   });
 
   it('its example body is one the route parses, as a follow-up', () => {
-    const body = JSON.parse(block().replace(/<your run's epic>/g, 'w1-capture').replace(/<new key>/g, 'w1-later')
+    const body = JSON.parse(block().replace(/<run id>/g, '42').replace(/<new key>/g, 'w1-later')
       .replace(/<what is left>/g, 'Write the notes')) as unknown;
     const parsed = parsePlanTicketAdd(body);
     expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
     expect(parsed.ok && parsed.add.ticket.kind).toBe('follow-up');
+    expect(parsed.ok && parsed.add.ticket.fromRun).toBe(42);
   });
 
   it('the Linear skill says the hierarchy is ccrc\'s', () => {

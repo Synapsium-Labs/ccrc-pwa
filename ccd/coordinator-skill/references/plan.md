@@ -35,6 +35,9 @@ A run is refused at `runs open` when the plan does not allow it:
   another ticket, or open with none: the run gets a new one unless `ticket-required` refuses it.
 - `plan-closed`: the programme has ended (its end, proposed with `plan close`, was confirmed); nothing opens under it.
 - `reserved-programme`: `linear-sync` is ccrc's own and never a run's programme.
+- `epic-parallel-limit` (only while `limits show` reads mode `on`): the run's epic has no work run in flight, and the
+  programme already has its limit of epics in flight (3 by default; the detail names them). Finish or abandon a run in
+  one of those epics, or open this work in an epic already in flight. Otherwise any number of epics may be in flight.
 
 An older programme, one that existed before the plan model, opens as it always did, with no plan and no ticket.
 
@@ -95,13 +98,29 @@ JSON
 ```
 
 Refusals: `not-plan-owner`, `unknown-epic`, `unknown-checkpoint`, `plan-bad-body`, `ticket-workspace-mismatch`,
-`linear-text-public`, `plan-closed`.
+`linear-text-public`, `plan-closed`, `follow-up-needs-run`, `follow-up-epic`.
+
+A follow-up found by a review:
+
+```bash
+"$API" plan ticket-add <slug> --json - <<JSON
+{"key":"w1-f1","kind":"follow-up","fromRun":42,"title":"Handle the empty list"}
+JSON
+```
 
 A `follow-up` names `fromRun`, the work run whose review found it. With `fromRun` and no `epic`, it is filed in that
 run's epic; naming another `epic` of this programme files it there. While `limits show` reads mode `on`, a follow-up with
 no `fromRun`, or one naming a review run or another programme's run, is refused `follow-up-needs-run`, and one naming an
 Upkeep epic, another programme's epic or a dropped epic is refused `follow-up-epic`. A finished epic that takes a
 follow-up reads active again.
+
+## limits show
+
+`"$API" limits show <slug>` reads the programme's limits: `reviewSoft` and `reviewHard` (review rounds), `parallelEpics`,
+`idleWarnDays` and `idleCloseDays`, whether they are the defaults, the mode (`off`, `shadow` or `on`) and last week's
+would-refuse counts. Only the operator changes them. While the mode reads `shadow` the doors refuse nothing new and
+record what they would refuse; read the counts to see what `on` would change. An open run nobody has moved for
+`idleWarnDays` brings you one `run idle:` mail; at `idleCloseDays` it is closed and you are told (Advanced's idle group).
 
 ## plan ticket-move
 
