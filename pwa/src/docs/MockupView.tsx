@@ -18,11 +18,21 @@
 // 2361 F2). Parsing and planning publish nothing. A superseded attempt's promise ends `{ s: 'ended' }`.
 // The choices (Run scripts, Load external) live in this view's state only: no storage, no URL key. The view is keyed by
 // the caller (`DocsLeaf`) by the document's identity and the mode, so a new document or mode starts them over.
+//
+// Memory (interactive pages plan, Task M2b.3; design 2026-12-04 §4.1, §5, §6.5, §7.2). The page's memory is read only after Run
+// scripts, and a scripted frame is drawn only once the read, and the anchor read it may need, has answered, a failure or no answer
+// included: until then the static frame shows as before Run scripts with the button already reading Stop scripts (`decided`).
+// `mockup/memoryPlace.ts` decides everything about the page's place (the key, Figure 3's verdict, the opening, the count of line 1),
+// `mockup/memoryWords.ts` holds every sentence and says which carry a button; this view feeds them what it measured and acts on the
+// answer. Every scripted build is given an opening, so every scripted page carries the helper; `MockupFrame` is given the `memory`
+// prop for a `keep` opening only, which is the one that opens a port.
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, QC_ACTIONS, Sheet } from '@ccrc/ui';
 import {
   docsPageUrl, type DocSectionSlug, type DocsFailure, type DocsPageLocation, type DocsShowOk,
 } from '../../../shared/docs';
+import type { PageMemoryClear } from '../../../shared/pageMemory';
+import { api } from '../lib/api';
 import { openExternal, CodeBlock, PreHighlightContext } from '../lib/markdown';
 import { useDocsHighlightStore } from '../lib/highlighterContext';
 import { onAuthRegained } from '../lib/auth';
@@ -50,6 +60,16 @@ import { parseMockup } from './mockup/parse';
 import { MockupContextMismatch } from './mockup/plan';
 import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
+  anchorReadOf, keptOf, memoryOpeningOf, memoryPlaceOf, memoryReadOutcomeOf, memoryTargetOf,
+  type MemoryPlaceVerdict, type MemoryReadOutcome,
+} from './mockup/memoryPlace';
+import type { MemoryBarState, MemoryPort } from './mockup/memoryPort';
+import {
+  DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, NO_MEMORY_ACTION, REFUSAL_ACTION, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1,
+  noMemorySentence, refusedSentence, waitingSentence,
+} from './mockup/memoryWords';
+import type { KeepOpening, MemoryOpening, PageMemoryTarget } from './mockup/memoryWire';
+import {
   MOCKUP_AUTO_RENDER_BYTES, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_ATTRIBUTES, MOCKUP_MAX_DEPTH, MOCKUP_MAX_OPEN_FORMATTING,
   MOCKUP_MAX_TAGS,
 } from './mockup/policy';
@@ -57,6 +77,17 @@ import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupAssetResult
 import { prescanMockup, type MockupPrescan } from './mockup/prescan';
 
 type Leaf = DocsPageLocation & { kind: 'path' };
+
+/** One answer of a page-memory door: a status (null when none came) and a body, never a rejection (`api.ts`'s `PageMemoryCall`). */
+export interface MemoryCall { readonly status: number | null; readonly body: unknown }
+
+/** The memory calls the view makes, injectable so a test passes fakes; the default is the console's `api`. The revision door is the
+ *  focus check's (M2b.4); it is named here so the one prop carries all three. */
+export interface MockupMemoryApi {
+  readPageMemory(target: PageMemoryTarget): Promise<MemoryCall>;
+  readPageMemoryRevision(target: PageMemoryTarget): Promise<MemoryCall>;
+  clearPageMemory(form: PageMemoryClear): Promise<MemoryCall>;
+}
 
 export interface MockupViewProps {
   readonly show: DocsShowOk;
@@ -68,6 +99,8 @@ export interface MockupViewProps {
   readonly relist: () => void;
   /** The leaf's own Download button (D-8711). */
   readonly download: ReactNode;
+  /** The page-memory calls; absent, the console's own (M2b.3). */
+  readonly memoryApi?: MockupMemoryApi;
 }
 
 /** The closed line that ends a fold which lists only its first rows: how many more it does not list, or nothing. */
@@ -186,6 +219,94 @@ interface Loaded {
   readonly result: MockupAssetResult;
 }
 
+// ===== Memory (M2b.3) =====
+
+type Kept = ReturnType<typeof keptOf>;
+const NOTHING_KEPT: Kept = { count: 0, bytes: 0, handle: null };
+
+/** A read that was never made (an outside host is loaded, or no key can be named for the page): Figure 3's verdict never
+ *  looks at it in the first case, and reads it as "could not be checked" in the second. */
+const UNREAD: MemoryReadOutcome = { kind: 'unchecked', why: 'no-answer' };
+
+/** One answered read: the outcome, the anchor read it needed (`null`: none was needed), and the nonce drawn for the opening it
+ *  gives. `id` is the read it answers; an answer of an older id is never used. */
+interface MemoryAnswer {
+  readonly id: number;
+  readonly outcome: MemoryReadOutcome;
+  readonly anchor: DocsShowOk | 'unmeasured' | null;
+  readonly nonce: string;
+}
+
+/** What the view decided for a scripted build: Figure 3's verdict, the read it stood on and the opening built from both. */
+interface Placed {
+  readonly verdict: MemoryPlaceVerdict;
+  readonly outcome: MemoryReadOutcome;
+  readonly opening: MemoryOpening;
+}
+
+/** The nonce a seed carries (design §7.2): sixteen bytes from the platform's random source, as 32 lowercase hex characters. */
+function newNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The Clear button's word: the sheet's own confirm word, so the bar and the sheet never disagree. */
+const CLEAR_WORD = clearSheet(0).confirm;
+
+/** The line for the port's current state (`onBar`): a refusal's sentence (with Reload where the words say so), the wait, the drop.
+ *  A save says nothing, and "unsaved on leave" is the view's own line (it outlives the frame). */
+function PortState(p: { readonly bar: MemoryBarState | null; readonly view: string; readonly onReload: () => void }): ReactNode {
+  const { bar } = p;
+  if (bar === null) return null;
+  switch (bar.kind) {
+    case 'saved':
+    case 'unsaved-on-leave':
+      return null;
+    case 'closed-after-drops':
+      return <p className="docs-note">{DROPPED_MESSAGES}</p>;
+    case 'waiting':
+      return <p className="docs-note">{waitingSentence(bar.reason)}</p>;
+    case 'refused': {
+      // `no-memory-here` is the opening's own §5.3 sentence, not a refusal's.
+      if (bar.why === 'no-memory-here') return <p className="docs-note">{noMemorySentence('folder-gone', { view: p.view })}</p>;
+      return REFUSAL_ACTION[bar.why] === 'reload'
+        ? <NoteAction note={refusedSentence(bar.why)} label={MOCKUP_TEXT.reload} onClick={p.onReload} />
+        : <p className="docs-note">{refusedSentence(bar.why)}</p>;
+    }
+  }
+}
+
+/** The bar under a scripted frame (design §6.5), drawn from what `memoryPlace` and `memoryWords` answer. A `keep` opening: line 1
+ *  once a value is kept, with Clear, then line 2. `read-only`: the earlier-version line, then line 2. `none`: TW's short sentence,
+ *  then the opening's own reason and its action. Line 2 stands wherever a seed or a port does, and replaces TW's sentence there. */
+function MemoryBar(p: {
+  readonly placed: Placed; readonly kept: Kept; readonly bar: MemoryBarState | null; readonly view: string;
+  readonly onClear: () => void; readonly onReload: () => void;
+}): ReactNode {
+  const { opening, verdict } = p.placed;
+  const hasSeedOrPort = opening.mode !== 'none';
+  const action = verdict.kind === 'none' ? NO_MEMORY_ACTION[verdict.why] : undefined;
+  return (
+    <>
+      {opening.mode === 'read-only' && <p className="docs-note">{EARLIER_VERSION_LINE}</p>}
+      {opening.mode === 'keep' && p.kept.count >= 1 && (
+        <NoteAction note={memoryBarLine1(p.kept.count, p.kept.bytes)} label={CLEAR_WORD} onClick={p.onClear} />
+      )}
+      <p className="docs-note">{hasSeedOrPort ? MEMORY_BAR_LINE2 : MOCKUP_TEXT.scriptsCanSend}</p>
+      {verdict.kind === 'none' && (action === undefined
+        ? <p className="docs-note">{noMemorySentence(verdict.why, { view: p.view })}</p>
+        : (
+          <NoteAction
+            note={noMemorySentence(verdict.why, { view: p.view })} label={action === 'clear' ? CLEAR_WORD : MOCKUP_TEXT.reload}
+            onClick={action === 'clear' ? p.onClear : p.onReload}
+          />
+        ))}
+      <PortState bar={p.bar} view={p.view} onReload={p.onReload} />
+    </>
+  );
+}
+
 function MockupLive(p: MockupViewProps & {
   readonly doc: Document; readonly text: string; readonly chip: ReactNode;
 }): ReactNode {
@@ -196,6 +317,23 @@ function MockupLive(p: MockupViewProps & {
   const docsHost = useDocsHost();
   const onDraftAsset = assets?.onDraftAsset;
   const [scripted, setScripted] = useState(false);
+  // Memory (M2b.3). `readId` names the read Run scripts (or Reload, or a clear) asks for: an answer of another id is never used, so
+  // a stale answer cannot draw a frame. `kept` is line 1's count, size and handle, which a save re-reads without a remount.
+  const memoryApi = p.memoryApi ?? api;
+  const [readId, setReadId] = useState(0);
+  const [answer, setAnswer] = useState<MemoryAnswer | null>(null);
+  const [kept, setKept] = useState<Kept>(NOTHING_KEPT);
+  const [bar, setBar] = useState<MemoryBarState | null>(null);
+  const [leftUnsaved, setLeftUnsaved] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const answeredId = useRef(-1);
+  const rereading = useRef({ busy: false, again: false });
+  // What the async parts read when they run: the freshest page, context, loaders, calls and read id (never closed over stale).
+  const assetsNow = assets;
+  const latest = useRef({ page, context, assets: assetsNow, memoryApi, readId });
+  useEffect(() => {
+    latest.current = { page, context, assets: assetsNow, memoryApi, readId };
+  });
   const [chosen, setChosen] = useState<readonly HttpsOrigin[]>([]);
   const [nonce, setNonce] = useState(0);
   const [away, setAway] = useState(false);
@@ -375,9 +513,63 @@ function MockupLive(p: MockupViewProps & {
     () => (origins === null ? [] : chosen.filter((o) => origins.offered.some((x) => x.origin === o))),
     [chosen, origins],
   );
+  // ----- the page's memory (M2b.3) -----
+  // An outside host already loaded (the chosen origins in use) reads no memory at all (§5.4): the verdict is `none` at once, and
+  // the same render that brings the chosen origins brings that opening, so the frame that loads the host never has a seed or a port.
+  const outsideHost = extra.length > 0;
+  const wantRead = scripted && !outsideHost;
+  useEffect(() => {
+    if (!wantRead || answeredId.current === readId) return undefined;
+    let live = true;
+    const id = readId;
+    void (async () => {
+      const now = latest.current;
+      const target = memoryTargetOf(now.page, now.context);
+      let outcome: MemoryReadOutcome = UNREAD;
+      if (target !== null) {
+        try {
+          const call = await now.memoryApi.readPageMemory(target);
+          outcome = memoryReadOutcomeOf(call.status, call.body);
+        } catch {
+          // A read that rejected is read as no answer.
+        }
+      }
+      // The anchor check reads the anchored commit's file through the asset context's loader: an answer that is not `ok` is
+      // unmeasured, never a pass.
+      let anchor: DocsShowOk | 'unmeasured' | null = null;
+      const pin = anchorReadOf(latest.current.page, latest.current.context, outcome);
+      if (pin !== null) {
+        anchor = 'unmeasured';
+        try {
+          const file = await latest.current.assets?.loaders.file(latest.current.page.project, pin);
+          if (file !== undefined && file.s === 'ok') anchor = file.value.show;
+        } catch {
+          // A loader that threw is unmeasured.
+        }
+      }
+      if (!live) return;
+      answeredId.current = id;
+      setKept(keptOf(outcome));
+      setAnswer({ id, outcome, anchor, nonce: newNonce() });
+    })();
+    return () => { live = false; };
+  }, [wantRead, readId]);
+  const answered = answer !== null && answer.id === readId ? answer : null;
+  // The scripted frame is drawn only once this is true; until then the static frame shows with the button already reading Stop.
+  const decided = scripted && (outsideHost || answered !== null);
+  const pageKey = [page.project, page.section, page.path, JSON.stringify(page.ref), page.at].join('\u0000');
+  const placed = useMemo<Placed | null>(() => {
+    if (!decided) return null;
+    const outcome = answered?.outcome ?? UNREAD;
+    const verdict = memoryPlaceOf(page, context, { show: p.show, anchorRead: answered?.anchor ?? null }, outcome, outsideHost);
+    return { verdict, outcome, opening: memoryOpeningOf(verdict, outcome, answered?.nonce ?? '') };
+    // `page` is read through `pageKey`: a new object for the same page must not draw a new opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decided, answered, pageKey, context, p.show, outsideHost]);
+  const opening = placed === null ? undefined : placed.opening;
   const build = useMemo(
-    () => (loaded === null ? null : buildMockupSrcdoc(doc, loaded.result, extra, scripted)),
-    [doc, loaded, extra, scripted],
+    () => (loaded === null ? null : buildMockupSrcdoc(doc, loaded.result, extra, decided, opening)),
+    [doc, loaded, extra, decided, opening],
   );
   // A NEW frame element for every build whose page differs from the page shown: a new srcdoc on a showing iframe is
   // reloaded in place by a browser, and its second `load` would read as the document navigating away (review I1). A re-list
@@ -443,48 +635,146 @@ function MockupLive(p: MockupViewProps & {
     setSheet(false);
     remount();
   };
+  // Run scripts asks for a fresh read and starts the frame's state over; Stop scripts draws the static frame again. The
+  // scripted frame is a new element either way (its key carries the mode), and "changes were not saved" outlives a Stop until the
+  // next Run scripts.
+  const toggleScripts = (): void => {
+    const next = !scripted;
+    setScripted(next);
+    setAway(false);
+    if (next) {
+      setReadId((n) => n + 1);
+      setLeftUnsaved(false);
+      setBar(null);
+    }
+  };
+  /** Reload (a refusal's, an opening's own, or the navigated-away note's): the memory is read again and the frame remounts with the
+   *  opening that read gives, so a page sees what it and other devices have kept since. */
+  const reloadMemory = (): void => {
+    setBar(null);
+    setReadId((n) => n + 1);
+  };
+  /** A saved batch moves line 1's count, size and handle by one more read (at most one in flight; a save met meanwhile asks for
+   *  one more after it), and never the opening: nothing is remounted. */
+  const rereadKept = async (id: number, target: PageMemoryTarget): Promise<void> => {
+    const flight = rereading.current;
+    if (flight.busy) {
+      flight.again = true;
+      return;
+    }
+    flight.busy = true;
+    try {
+      do {
+        flight.again = false;
+        let call: MemoryCall | null = null;
+        try {
+          call = await latest.current.memoryApi.readPageMemory(target);
+        } catch {
+          // A read that rejected leaves line 1 as it was.
+        }
+        if (call === null || latest.current.readId !== id) continue;
+        const outcome = memoryReadOutcomeOf(call.status, call.body);
+        if (outcome.kind === 'held') setKept(keptOf(outcome));
+      } while (flight.again);
+    } finally {
+      flight.busy = false;
+    }
+  };
+  /** Clear, once the sheet is confirmed: the page's handle (from the read the opening came from, or read again when that read found
+   *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
+   *  page reloading empty. A failed post is not worded here: the read after it shows what is true. */
+  const confirmClear = async (): Promise<void> => {
+    setClearing(false);
+    const now = latest.current;
+    let handle = answered !== null && answered.outcome.kind === 'held' ? kept.handle ?? answered.outcome.read.handle : null;
+    if (handle === null && opening !== undefined && opening.mode === 'keep') {
+      try {
+        const call = await now.memoryApi.readPageMemory(opening.target);
+        const outcome = memoryReadOutcomeOf(call.status, call.body);
+        if (outcome.kind === 'held') handle = outcome.read.handle;
+      } catch {
+        // No handle: nothing is posted.
+      }
+    }
+    if (handle !== null) {
+      try {
+        await now.memoryApi.clearPageMemory({ handles: [handle] });
+      } catch {
+        // A post that rejected is read as not done: the read below says.
+      }
+    }
+    reloadMemory();
+  };
 
   // Only once scripts run: a static frame runs no module and fetches nothing, so it shows as before (review finding 5). The
   // reason is the plan's budget or the built page's size (fix round 1 of review 4066, A1).
-  const unfit = scripted && loaded !== null && build !== null && build.ok ? loaderUnfit(loaded.result.plan.rows, build.plan.rows) : null;
+  const unfit = decided && loaded !== null && build !== null && build.ok ? loaderUnfit(loaded.result.plan.rows, build.plan.rows) : null;
   const overBudget = unfit !== null;
+  const pageCapNote = fillSentence(MOCKUP_TEXT.overPageCap, { chars: MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US') });
   // The over-budget answer's one sentence: the region draws it, and the artifact sheet repeats it under its Why line.
   const overBudgetNote = unfit === null
     ? null
     : unfit === 'budget'
       ? fillSentence(MOCKUP_TEXT.overBudget, { n: MOCKUP_MAX_ASSETS, size: kib(MOCKUP_MAX_ASSET_BYTES) })
-      : fillSentence(MOCKUP_TEXT.overPageCap, { chars: MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US') });
+      : pageCapNote;
+  // A page that was framed static and is `too-large` once its scripts run with an opening (the helper, and a seed, are charged
+  // whole and a seed is never cut; `buildMockupSrcdoc`) is over the page cap like any other page the scripts make too long: its
+  // page-cap sentence, with Stop scripts still offered (a scripted build only exists once Run scripts was tapped).
+  const scriptedTooLarge = decided && build !== null && !build.ok;
+  const tooLargeNote = scriptedTooLarge ? pageCapNote : MOCKUP_TEXT.tooLarge;
   // What this view says about why the page is not framed, repeated in the artifact sheet: a build over the size cap, or the over-budget answer.
-  const wallsNote = build !== null && !build.ok ? MOCKUP_TEXT.tooLarge : overBudgetNote;
+  const wallsNote = build !== null && !build.ok ? tooLargeNote : overBudgetNote;
   let region: ReactNode;
   if (build === null) {
     region = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
   } else if (!build.ok) {
-    region = <p className="docs-note">{MOCKUP_TEXT.tooLarge}</p>;
+    region = <p className="docs-note">{tooLargeNote}</p>;
   } else if (overBudget) {
     // X2 P6.2 (spec 4.8): what the loader must give the page does not fit, so it does not run; Source and Download stay.
     region = <p className="docs-note">{overBudgetNote}</p>;
   } else if (away) {
     region = (
-      <NoteAction note={MOCKUP_TEXT.navigatedAway} label={MOCKUP_TEXT.reload} onClick={() => { setAway(false); remount(); }} />
+      <NoteAction
+        note={MOCKUP_TEXT.navigatedAway} label={MOCKUP_TEXT.reload}
+        onClick={() => { setAway(false); remount(); if (scripted) reloadMemory(); }}
+      />
     );
   } else {
     // The canvas's holder draws in the light palette (`data-theme`), so `--mockup-canvas` is the light white surface in
     // every theme (docs.css): a srcdoc is transparent and mockups are authored on white (base 5.6.7).
+    // The `memory` prop is given for a `keep` opening only, the one that opens a port; read-only and none open none.
+    const keep: KeepOpening | undefined = opening !== undefined && opening.mode === 'keep' ? opening : undefined;
+    // The port's bar events, from the commit that mounts this frame. "Not saved on leave" is the view's own line: it outlives the
+    // frame (the port tells it as the frame is torn down), so it is not the bar's state.
+    const onPort = keep === undefined ? undefined : (port: MemoryPort): void => {
+      const id = readId;
+      setBar(null);
+      port.onBar((state) => {
+        if (state.kind === 'unsaved-on-leave') {
+          setLeftUnsaved(true);
+          return;
+        }
+        setBar(state);
+        if (state.kind === 'saved') void rereadKept(id, keep.target);
+      });
+    };
     region = (
       <div className="docs-mockup-canvas" data-theme="light">
         <MockupFrame
-          key={`${scripted ? 'scripted' : 'static'}\u0000${nonce}`}
-          {...mockupFrameProps(build.page, scripted, fillSentence(MOCKUP_TEXT.frameTitle, { name: leafName(page.path) }), () => setAway(true))}
+          key={`${decided ? 'scripted' : 'static'}\u0000${nonce}`}
+          {...mockupFrameProps(build.page, decided, fillSentence(MOCKUP_TEXT.frameTitle, { name: leafName(page.path) }), () => setAway(true))}
+          memory={keep}
+          onPort={onPort}
         />
       </div>
     );
   }
   const framed = build !== null && build.ok && !overBudget;
-  // Wave TW (interactive pages design §1.3 row T18, §6.5): a running page can send what it shows by a peer connection the
-  // frame's policy does not govern. Said only inline, only while scripts run and only while the frame is drawn: never in
-  // full screen, never under the over-budget, page-cap or navigated-away notes, and gone again after Stop scripts.
-  const scriptsCanSend = !full && scripted && framed && !away;
+  // Wave TW (interactive pages design §1.3 row T18, §6.5) and the memory bar (§6.5): a running page can send what it shows, and what
+  // it remembers, by a peer connection the frame's policy does not govern. Said only inline, only while a scripted frame is drawn
+  // (never while the read is awaited), and only while the frame is drawn: never in full screen, never under the over-budget, page-cap
+  // or navigated-away notes, and gone again after Stop scripts. Its words are `MemoryBar`'s.
+  const memoryBar = !full && decided && framed && !away && placed !== null;
   const offeredCount = origins === null ? 0 : origins.offered.length;
   const scriptsOffBadge = hasScripts && !scripted;
   const conservative = build !== null && hasConservativeAdmission(build.plan.rows);
@@ -507,8 +797,8 @@ function MockupLive(p: MockupViewProps & {
       {!full && (
         <div className="docs-leaf-actions docs-mockup-toolbar">
           {/* Stop scripts stays while the over-budget answer shows: it is the way back to the static frame (A13). */}
-          {(framed || overBudget) && hasScripts && (
-            <Action onClick={() => { setScripted((s) => !s); setAway(false); remount(); }}>
+          {(framed || overBudget || scriptedTooLarge) && hasScripts && (
+            <Action onClick={toggleScripts}>
               {scripted ? MOCKUP_TEXT.stopScripts : MOCKUP_TEXT.runScripts}
             </Action>
           )}
@@ -524,7 +814,13 @@ function MockupLive(p: MockupViewProps & {
       {!full && <Offer context={context} page={page} census={artifactCensus} wallsNote={wallsNote} relist={p.relist} />}
       {changing && <NoteAction note={MOCKUP_TEXT.changing} label={MOCKUP_TEXT.retry} onClick={retry} />}
       {region}
-      {scriptsCanSend && <p className="docs-note">{MOCKUP_TEXT.scriptsCanSend}</p>}
+      {memoryBar && placed !== null && (
+        <MemoryBar
+          placed={placed} kept={kept} bar={bar} view={context.tree.ref.name}
+          onClear={() => setClearing(true)} onReload={reloadMemory}
+        />
+      )}
+      {!full && leftUnsaved && <p className="docs-note" role="status">{UNSAVED_ON_LEAVE}</p>}
       {!full && framed && (
         <Fold
           className="docs-mockup-census" summary={fillSentence(MOCKUP_TEXT.census, { loaded: loadedCount, notLoaded })}
@@ -590,6 +886,21 @@ function MockupLive(p: MockupViewProps & {
               ))}
             </ul>
           </div>
+        </Sheet>
+      )}
+      {clearing && (
+        <Sheet
+          open
+          onClose={() => setClearing(false)}
+          title={clearSheet(kept.count).text}
+          footer={
+            <div className={QC_ACTIONS}>
+              <Button variant="primary" onClick={() => { void confirmClear(); }}>{clearSheet(kept.count).confirm}</Button>
+              <Button variant="ghost" onClick={() => setClearing(false)}>{clearSheet(kept.count).keep}</Button>
+            </div>
+          }
+        >
+          {null}
         </Sheet>
       )}
       {full && !framed && build !== null && <SourceActions text={p.text} download={p.download} />}

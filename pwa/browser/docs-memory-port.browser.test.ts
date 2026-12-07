@@ -90,7 +90,7 @@ import {
 } from '../../shared/pageMemory';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import {
-  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening,
+  MEMORY_HOLD_MAX_BYTES, MEMORY_HOLD_MAX_CHANGES, MEMORY_HOLD_MAX_NUMBER_BYTES, type KeepOpening, type MemoryOpening,
 } from '../src/docs/mockup/memoryWire';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
@@ -347,7 +347,7 @@ const pinOf = (p: string): DocPin => ({ kind: 'committed', commit: COMMIT_A, ser
 
 /** The page's bytes for the frame, built the way the viewer builds them (the real pre-scan, parse, extract, plan, load and
  *  build; a fixture with no assets), given `memory` or none. */
-async function buildPage(html: string, memory?: KeepOpening): Promise<string> {
+async function buildPage(html: string, memory?: MemoryOpening): Promise<string> {
   const parsed = parseMockup(html);
   if (!parsed.ok) throw new Error(`the fixture was refused by the pre-scan: ${JSON.stringify(parsed.prescan)}`);
   const context: MockupContext = { project: PROJECT, pin: pinOf(PAGE_PATH), tree: treeOk({ entries: [entry(SECTION, PAGE_PATH)] }) };
@@ -1060,5 +1060,49 @@ window.__save=function(){window.pageMemory.save('k',1).then(function(a){window._
     await sleep(bound);
     expect(rig.stub.puts.length, 'no fifth PUT').toBe(4);
     expect(await frame.evaluate(() => (window as unknown as { __res: unknown[] }).__res.length), 'still one resolution').toBe(1);
+  }, 120_000);
+});
+
+// ---- M2b.3: every scripted opening carries the helper, and the page runs to its end under each ------------------------------------
+//
+// The walls view gives every scripted build an opening (`keep`, `read-only` or `none`), so every scripted page carries the helper
+// (design §4.1; plan M2b.3, review 5050's N15: a jsdom srcdoc frame runs no script, so this is the claim in a real browser). What
+// is mounted is `MockupFrame` (this file's one bundle) over the page `buildMockupSrcdoc` writes for each opening, the walls view's own
+// builder, never the view: the view's choice of opening is the jsdom case "helper on every scripted opening". The fixture page calls
+// `pageMemory.save` and `localStorage.setItem` and then writes "done" into its body, so a call that threw, or a helper that failed to
+// define either, leaves the body without it. Each page also records the answer its `save` gets: `keep` is answered by the console
+// (the stub), `read-only` and `none` by the helper itself, with the word the design gives them.
+describe('every opening runs to its end (M2b.3)', () => {
+  const seed: PageMemorySeed = { nonce: randomBytes(16).toString('hex'), epoch: 1, revision: 2, values: [['old', '"v"', 1]] };
+  const openings: readonly (readonly [string, MemoryOpening, { readonly ok: boolean; readonly why?: string }])[] = [
+    ['keep over a seeded row', keepOpening([['old', '"v"', 1]]), { ok: true }],
+    ['keep over no row (an empty seed)', keepOpening([]), { ok: true }],
+    ['read-only (an earlier version)', { mode: 'read-only', seed }, { ok: false, why: 'not-kept-here' }],
+    ['none (an outside host, a draft, a local default, an unmeasured page, an earlier version off its view, a folder gone)', { mode: 'none' }, { ok: false, why: 'no-memory-here' }],
+  ];
+
+  it.each(openings)('%s: the page saves, sets an item and writes done', async (_name, opening, answer) => {
+    const rig = await openRig();
+    const srcdoc = await buildPage(fixture('<p id="o"></p>', `
+window.__answers=[];
+window.pageMemory.save('k',1).then(function(a){window.__answers.push(a);});
+localStorage.setItem('ls','v');
+document.getElementById('o').textContent='done';`), opening);
+    await rig.page.evaluate(({ s, m }) => (window as unknown as HostWin).__mount(s, m), { s: srcdoc, m: opening.mode === 'keep' ? opening : null });
+    const frame = await frameOf(rig.page);
+    const done = await until('the page to write done into its body', async () => (await read(frame, () => document.getElementById('o')?.textContent)) === 'done' || null);
+    expect(done).toBe(true);
+    const answers = await until('the answer to the page\'s save', async () => {
+      const a = await read(frame, () => (window as unknown as { __answers: unknown[] }).__answers);
+      return a !== null && a.length > 0 ? a : null;
+    }, 30_000);
+    expect(answers, 'the one answer the opening gives a save').toEqual([answer]);
+    if (opening.mode === 'keep') {
+      await until('the PUT carrying the save and the item', () => {
+        const keys = changesOf(rig.stub).map((c) => c.key);
+        return keys.includes('k') && keys.includes('ls') || null;
+      });
+    }
+    expect(rig.stub.stray, 'nothing but the memory door was asked').toEqual([]);
   }, 120_000);
 });

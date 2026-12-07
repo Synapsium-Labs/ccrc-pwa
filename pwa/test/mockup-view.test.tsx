@@ -13,13 +13,21 @@ import {
 } from '../../shared/docs';
 import { DocsAssetContext, type DocsAssetContextValue } from '../src/docs/DocImage';
 import { DocsScreen } from '../src/screens/DocsScreen';
-import { MockupView, type MockupViewProps } from '../src/docs/MockupView';
+import { MockupView, type MockupMemoryApi, type MockupViewProps } from '../src/docs/MockupView';
 import { createFetchQueue } from '../src/docs/fetchQueue';
 import type { DocsFileAnswer, DocsLoaders } from '../src/docs/failures';
 import type { RangeLoader } from '../src/docs/range/readRange';
 import { DOCS_FAILURE_SENTENCE, DOCS_SLOT_SENTENCE, DOCS_VIEW_TEXT, DOC_IMAGE_REFUSED_SENTENCE, EXPORT_TEXT, MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence } from '../src/docs/docsText';
 import { ExportBodyContext, GATE_BODY, type ExportBody, type MockupLoadEnd } from '../src/docs/exportBody';
 import { buildMockupSrcdoc, startMockupLoad } from '../src/docs/mockup/load';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
+import { memoryHelperScript } from '../src/docs/mockup/memoryHelper';
+import type { MemoryBarState } from '../src/docs/mockup/memoryPort';
+import type { KeepOpening, MemoryOpening } from '../src/docs/mockup/memoryWire';
+import {
+  DROPPED_MESSAGES, EARLIER_VERSION_LINE, MEMORY_BAR_LINE2, UNSAVED_ON_LEAVE, clearSheet, memoryBarLine1, noMemorySentence,
+  refusedSentence, waitingSentence,
+} from '../src/docs/mockup/memoryWords';
 import {
   MOCKUP_AUTO_RENDER_BYTES, MOCKUP_CENSUS_ROW_CAP, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ATTRIBUTES, MOCKUP_MAX_DEPTH,
   MOCKUP_MAX_OPEN_FORMATTING, MOCKUP_MAX_TAGS, mockupCsp, metaFor,
@@ -30,13 +38,44 @@ import { clearAuthLost, raiseAuthLost } from '../src/lib/auth';
 import { navigate, useLocation } from '../src/lib/router';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
-import { BLOB_2, COMMIT_A, COMMIT_B, FP_1, draftOf, entry, failedAnswer, fakeLoaders, fileResponse, holder, okTree, treeOk, type FakeLoaders } from './docsFixtures';
+import { BLOB_2, COMMIT_A, COMMIT_B, FP_1, SERVED, draftOf, entry, failedAnswer, fakeLoaders, fileResponse, holder, okTree, treeOk, type FakeLoaders } from './docsFixtures';
 import { inThreadContext, inThreadHighlighter } from './highlightTestStore';
 
 vi.mock('../src/docs/mockup/load', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/docs/mockup/load')>();
   return { ...real, startMockupLoad: vi.fn(real.startMockupLoad), buildMockupSrcdoc: vi.fn(real.buildMockupSrcdoc) };
 });
+// The memory port is stood in for (M2b.3): `defaultSpawn` throws in jsdom, and what the view does with a port is what these cases
+// read. Each `openMemoryPort` call is recorded with the opening it was given; `listeners` are the bar's subscribers, which a case
+// drives with `emit`, and `unsaved` makes `close` tell them the page was left with changes unsent, as the real port does.
+const ports = vi.hoisted(() => ({ opened: [] as unknown[] }));
+vi.mock('../src/docs/mockup/memoryPort', () => ({
+  memoryPortDeps: () => ({}),
+  openMemoryPort: (frame: HTMLIFrameElement, opening: unknown) => {
+    const rec = { frame, opening, closed: false, unsaved: false, listeners: new Set<(b: unknown) => void>() };
+    ports.opened.push(rec);
+    return {
+      close: () => {
+        if (rec.closed) return;
+        if (rec.unsaved) for (const cb of [...rec.listeners]) cb({ kind: 'unsaved-on-leave' });
+        rec.closed = true;
+      },
+      onBar: (cb: (b: unknown) => void) => {
+        rec.listeners.add(cb);
+        return () => rec.listeners.delete(cb);
+      },
+    };
+  },
+}));
+interface PortRec {
+  readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean;
+  readonly listeners: Set<(b: MemoryBarState) => void>;
+}
+const opened = (): PortRec[] => ports.opened as PortRec[];
+const emit = (rec: PortRec, bar: MemoryBarState): void => {
+  act(() => { for (const cb of [...rec.listeners]) cb(bar); });
+};
+
 /** How many `onAuthRegained` listeners are subscribed now: the real announcer, wrapped only to count (review 2378 F1). */
 const authListeners = vi.hoisted(() => ({ live: 0 }));
 vi.mock('../src/lib/auth', async (importOriginal) => {
@@ -63,6 +102,7 @@ let constructed = 0;
 
 beforeEach(() => {
   constructed = 0;
+  ports.opened.length = 0;
   vi.stubGlobal('DOMParser', class extends RealDOMParser {
     constructor() {
       super();
@@ -146,6 +186,48 @@ interface Setup {
   readonly onDraft?: Mock<(n: number) => void>;
   readonly relist?: () => void;
   readonly keyed?: string;
+  /** The memory calls (M2b.3). Default: a read the console could not answer, so a scripted opening is `none`. */
+  readonly memory?: MockupMemoryApi;
+  /** The page's own show answer's `onRef`, which an earlier version's check reads. */
+  readonly onRef?: 'contains' | 'not-contained' | 'unmeasured';
+  /** The asset context's loaders: the anchor read goes through `file`. */
+  readonly loaders?: DocsLoaders;
+}
+
+// ---- the memory calls (M2b.3) ----
+interface MemoryCall { readonly status: number | null; readonly body: unknown }
+const ROOM = { page: 1, project: 1, box: 1 };
+const heldCall = (over: Record<string, unknown> = {}): MemoryCall => ({
+  status: 200,
+  body: {
+    ok: true, held: true, values: [{ key: 'tick', value: '1', rev: 2 }], revision: 3, epoch: 1, anchor: null, defaultRef: null,
+    room: ROOM, handle: 'h-1', ...over,
+  },
+});
+const NO_ROW: MemoryCall = { status: 200, body: { ok: true, held: false, room: ROOM } };
+const FAILED: MemoryCall = { status: 503, body: null };
+/** The default: a console that cannot be asked, so a case that is not about memory sees `none` ("could not be checked"). */
+const UNCHECKED_API: MockupMemoryApi = {
+  readPageMemory: async () => FAILED,
+  readPageMemoryRevision: async () => FAILED,
+  clearPageMemory: async () => FAILED,
+};
+/** A memory api over scripted answers; each read is answered by `read(n)` (n counts from 1), and every call is recorded. */
+function memoryApi(answers: { read?: (n: number) => MemoryCall | Promise<MemoryCall>; clear?: () => MemoryCall | Promise<MemoryCall> } = {}) {
+  const reads: unknown[] = [];
+  const clears: unknown[] = [];
+  const api: MockupMemoryApi = {
+    readPageMemory: async (target) => {
+      reads.push(target);
+      return answers.read === undefined ? NO_ROW : answers.read(reads.length);
+    },
+    readPageMemoryRevision: async () => ({ status: 200, body: { ok: true, revision: 3, epoch: 1 } }),
+    clearPageMemory: async (form) => {
+      clears.push(form);
+      return answers.clear === undefined ? { status: 200, body: { ok: true, cleared: 1 } } : answers.clear();
+    },
+  };
+  return { api, reads, clears };
 }
 
 /** A stable assets context per `onDraft` (a new object each render would re-run the view's effects). */
@@ -153,12 +235,13 @@ const ASSETS = new WeakMap<object, DocsAssetContextValue>();
 function viewOf(s: Setup, onDraft: Mock<(n: number) => void>, queue = createFetchQueue()): ReactNode {
   let assets = ASSETS.get(onDraft);
   if (assets === undefined) {
-    assets = { loaders: LOADERS, queue, onDraftAsset: onDraft };
+    assets = { loaders: s.loaders ?? LOADERS, queue, onDraftAsset: onDraft };
     ASSETS.set(onDraft, assets);
   }
+  const shown = showOf(s.html, s.size);
   const props: MockupViewProps = {
-    show: showOf(s.html, s.size), context: s.context ?? ctxOf([]), reader: s.reader ?? fakeReader().reader,
-    page: s.page ?? PAGE, relist: s.relist ?? (() => {}), download: DOWNLOAD,
+    show: s.onRef === undefined ? shown : { ...shown, onRef: s.onRef }, context: s.context ?? ctxOf([]), reader: s.reader ?? fakeReader().reader,
+    page: s.page ?? PAGE, relist: s.relist ?? (() => {}), download: DOWNLOAD, memoryApi: s.memory ?? UNCHECKED_API,
   };
   return (
     <DocsAssetContext value={assets}>
@@ -363,11 +446,14 @@ describe('the frame (M5.13)', () => {
     expect(first.getAttribute('sandbox')).toBe('');
     expect(screen.getByText(MOCKUP_TEXT.scriptsOff)).toBeInTheDocument();
     fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    // The scripted frame waits for the memory read (M2b.3): the toolbar already reads Stop scripts, the frame is still static.
+    await waitFor(() => expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts'));
     const second = m.frame()!;
     expect(second).not.toBe(first);
     expect(first.isConnected).toBe(false);
-    expect(second.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(second.getAttribute('srcdoc')).toBe(first.getAttribute('srcdoc'));
+    // The same page with the frame's helper written in (every scripted opening carries it; this one is `none`).
+    expect(second.getAttribute('srcdoc')).toContain(memoryHelperScript({ mode: 'none' }));
+    expect(second.getAttribute('srcdoc')!.length).toBeGreaterThan(first.getAttribute('srcdoc')!.length);
     expect(screen.queryByText(MOCKUP_TEXT.scriptsOff)).toBeNull();
     fireEvent.click(button(MOCKUP_TEXT.stopScripts));
     const third = m.frame()!;
@@ -424,7 +510,7 @@ describe('scripts can send (wave TW)', () => {
     const c = mount({ html: SCRIPTED });
     await waitFor(() => expect(c.frame()).not.toBeNull());
     fireEvent.click(button(MOCKUP_TEXT.runScripts));
-    expect(sends()).not.toBeNull();
+    await waitFor(() => expect(sends()).not.toBeNull());
     cleanup();
   }
 
@@ -433,6 +519,7 @@ describe('scripts can send (wave TW)', () => {
     await waitFor(() => expect(m.frame()).not.toBeNull());
     expect(sends()).toBeNull();
     fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    await waitFor(() => expect(sends()).not.toBeNull());
     const note = sends();
     expect(note).not.toBeNull();
     expect(note!.tagName).toBe('P');
@@ -497,7 +584,7 @@ describe('scripts can send (wave TW)', () => {
     const m = mount({ html: SCRIPTED });
     await waitFor(() => expect(m.frame()).not.toBeNull());
     fireEvent.click(button(MOCKUP_TEXT.runScripts));
-    expect(sends()).not.toBeNull();
+    await waitFor(() => expect(sends()).not.toBeNull());
     await flush();
     fireEvent.load(m.frame()!);
     expect(m.frame()).toBeNull();
@@ -565,8 +652,8 @@ describe('a second load tears the frame down (M5.15; base 5.6.6)', () => {
       await flush();
       if (run) {
         fireEvent.click(button(MOCKUP_TEXT.runScripts));
+        await waitFor(() => expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts'));
         await flush();
-        expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts');
       }
       const first = m.frame()!;
       const firstDoc = first.getAttribute('srcdoc');
@@ -1658,5 +1745,523 @@ describe('what the view publishes for Export (completion plan Task 9; M5.EX6)', 
     m.again({ html, context: ctxOf([entry('specs', 'a.png')]), reader: fakeReader().reader, relist });
     await waitFor(() => expect(mockupOf(m.current())).not.toBe(first));
     expect((await mockupOf(m.current()).assets.settled).s).toBe('loaded');
+  });
+});
+
+// Interactive pages plan, Task M2b.3 (design 2026-12-04 §4.1, §5 Figure 3, §5.3, §5.4, §6.5, §7.2): the walls view reads the page's
+// memory only after Run scripts, draws no scripted frame until the read has answered, gives every scripted build an opening, opens
+// the port for a `keep` opening only, and draws the bar's lines under the frame. The port is stood in for (above); the built page is
+// read from `buildMockupSrcdoc`'s calls and from the frame's srcdoc, because a jsdom srcdoc frame runs no script (the browser
+// case "every opening runs to its end" is `docs-memory-port.browser.test.ts`).
+describe('memory in the walls view (M2b.3)', () => {
+  const SCRIPTED = '<p>a</p><script>x()</script>';
+  const OUTSIDE = '<script>x()</script><img src="https://cdn.example/a.png">';
+  const withVia = (tree: DocsTreeOk, via: DocsTreeOk['ref']['via']): DocsTreeOk => ({ ...tree, ref: { ...tree.ref, via } });
+  /** A context whose tree resolved `via` (a branch view needs `origin` or `local`). */
+  const viaCtx = (via: DocsTreeOk['ref']['via'], base: MockupContext = ctxOf([])): MockupContext => ({ ...base, tree: withVia(base.tree, via) });
+  const VIEW = { view: 'main' };
+
+  /** Clicks Run scripts and waits for the scripted frame. */
+  async function runScripts(m: ReturnType<typeof mount>): Promise<HTMLIFrameElement> {
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    await waitFor(() => expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts'));
+    return m.frame()!;
+  }
+  const scriptedBuilds = () => vi.mocked(buildMockupSrcdoc).mock.calls.filter((c) => c[3] === true);
+  const lastOpening = (): MemoryOpening | undefined => scriptedBuilds().at(-1)?.[4];
+  const pendingRead = () => {
+    let release!: (c: MemoryCall) => void;
+    const promise = new Promise<MemoryCall>((r) => { release = r; });
+    return { promise, release };
+  };
+
+  it('no read with scripts off: the memory is read after Run scripts and not before', async () => {
+    const mem = memoryApi();
+    const m = mount({ html: SCRIPTED, memory: mem.api });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    await flush();
+    expect(mem.reads).toHaveLength(0);
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    await waitFor(() => expect(mem.reads).toHaveLength(1));
+    expect(mem.reads[0]).toEqual({ kind: 'project', project: 'demo', view: ':default', section: 'specs', path: 'm.html' });
+  });
+
+  it('no frame before the read answers: the static frame shows with the button already reading Stop scripts, then one scripted frame with the opening the read gives', async () => {
+    const gate = pendingRead();
+    const mem = memoryApi({ read: () => gate.promise });
+    const m = mount({ html: SCRIPTED, memory: mem.api });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    fireEvent.click(button(MOCKUP_TEXT.runScripts));
+    await waitFor(() => expect(mem.reads).toHaveLength(1));
+    await flush();
+    expect(button(MOCKUP_TEXT.stopScripts)).toBeInTheDocument();
+    expect(m.container.querySelectorAll('iframe')).toHaveLength(1);
+    expect(m.container.querySelector('iframe[sandbox="allow-scripts"]')).toBeNull();
+    expect(m.frame()!.getAttribute('sandbox')).toBe('');
+    expect(scriptedBuilds()).toHaveLength(0);
+    expect(opened()).toHaveLength(0);
+    expect(screen.queryByText(MEMORY_BAR_LINE2)).toBeNull();
+    expect(screen.queryByText(MOCKUP_TEXT.scriptsCanSend)).toBeNull();
+    gate.release(NO_ROW);
+    await waitFor(() => expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts'));
+    expect(m.container.querySelectorAll('iframe')).toHaveLength(1);
+    expect(opened()).toHaveLength(1);
+    expect(opened()[0]!.opening).toMatchObject({ mode: 'keep', seed: { epoch: 0, revision: 0, values: [] } });
+  });
+
+  it.each([
+    ['a failed read', () => FAILED],
+    ['no answer (status null)', () => ({ status: null, body: null }) as MemoryCall],
+  ])('%s still ends the wait: the frame is drawn with a none opening, never a keep', async (_n, call) => {
+    const m = mount({ html: SCRIPTED, memory: memoryApi({ read: call }).api });
+    await runScripts(m);
+    expect(lastOpening()).toEqual({ mode: 'none' });
+    expect(opened()).toHaveLength(0);
+  });
+
+  it('a read that rejects ends the wait the same way', async () => {
+    const api: MockupMemoryApi = { ...UNCHECKED_API, readPageMemory: () => Promise.reject(new Error('down')) };
+    const m = mount({ html: SCRIPTED, memory: api });
+    await runScripts(m);
+    expect(lastOpening()).toEqual({ mode: 'none' });
+  });
+
+  describe('helper on every scripted opening', () => {
+    /** The built page's head carries the helper of a `none` opening, no port opened, and the opening's own sentence is said. */
+    function noneWith(frame: HTMLIFrameElement, why: Parameters<typeof noMemorySentence>[0]): void {
+      expect(frame.getAttribute('srcdoc')).toContain(memoryHelperScript({ mode: 'none' }));
+      expect(lastOpening()).toEqual({ mode: 'none' });
+      expect(opened()).toHaveLength(0);
+      expect(screen.getByText(noMemorySentence(why, VIEW))).toBeInTheDocument();
+    }
+
+    it('an outside host: none, and no read is made', async () => {
+      const mem = memoryApi();
+      const m = mount({ html: OUTSIDE, memory: mem.api });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      fireEvent.click(button(/^Load external/));
+      fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
+      noneWith(await runScripts(m), 'outside-host');
+      expect(mem.reads).toHaveLength(0);
+    });
+
+    it('a draft', async () => {
+      const m = mount({ html: SCRIPTED, memory: memoryApi().api, page: DRAFT_PAGE, context: viaCtx('origin', draftCtx([])) });
+      noneWith(await runScripts(m), 'draft');
+    });
+
+    it('a local default', async () => {
+      const m = mount({ html: SCRIPTED, memory: memoryApi().api, context: viaCtx('default:local-main') });
+      noneWith(await runScripts(m), 'local-default');
+    });
+
+    it('an unmeasured one', async () => {
+      const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => FAILED }).api });
+      noneWith(await runScripts(m), 'unmeasured');
+    });
+
+    it('an earlier version that is not on its view', async () => {
+      const m = mount({ html: SCRIPTED, memory: memoryApi().api, page: { ...PAGE, at: COMMIT_B }, onRef: 'not-contained' });
+      noneWith(await runScripts(m), 'earlier-off-view');
+    });
+
+    it('a folder no longer registered', async () => {
+      const gone = { status: 409, body: { error: 'no-memory-here' } };
+      const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => gone }).api });
+      noneWith(await runScripts(m), 'folder-gone');
+    });
+  });
+
+  it('outside host before Run scripts: no seed, no port, no read, and §5.4\'s sentence', async () => {
+    const mem = memoryApi({ read: () => heldCall() });
+    const m = mount({ html: OUTSIDE, memory: mem.api });
+    await waitFor(() => expect(m.frame()).not.toBeNull());
+    fireEvent.click(button(/^Load external/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    const frame = await runScripts(m);
+    await flush();
+    expect(mem.reads).toHaveLength(0);
+    expect(opened()).toHaveLength(0);
+    expect(lastOpening()).toEqual({ mode: 'none' });
+    expect(frame.getAttribute('srcdoc')).not.toContain('"tick"');
+    expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
+    expect(screen.getByText(MOCKUP_TEXT.scriptsCanSend)).toBeInTheDocument();
+  });
+
+  it('outside host after seed: the frame that loads the host never had a seed or a port', async () => {
+    const mem = memoryApi({ read: () => heldCall() });
+    const m = mount({ html: OUTSIDE, memory: mem.api });
+    const seeded = await runScripts(m);
+    expect(opened()).toHaveLength(1);
+    expect(seeded.getAttribute('srcdoc')).toContain('"tick"');
+    const nonce = opened()[0]!.opening.seed.nonce;
+    fireEvent.click(button(/^Load external/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(m.frame()!.getAttribute('csp')).not.toBe(MOCKUP_CSP));
+    const hosted = m.frame()!;
+    expect(hosted).not.toBe(seeded);
+    expect(hosted.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(hosted.getAttribute('srcdoc')).toContain(memoryHelperScript({ mode: 'none' }));
+    expect(hosted.getAttribute('srcdoc')).not.toContain(nonce);
+    expect(hosted.getAttribute('srcdoc')).not.toContain('"tick"');
+    // No frame ever drew the chosen origins with a seed or a port: every build that names an origin carries `none`, and no
+    // second port was opened.
+    const named = scriptedBuilds().filter((c) => c[2].length > 0);
+    expect(named.length).toBeGreaterThan(0);
+    for (const c of named) expect(c[4]).toEqual({ mode: 'none' });
+    expect(opened()).toHaveLength(1);
+    expect(opened()[0]!.closed).toBe(true);
+    expect(mem.reads).toHaveLength(1);
+    expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
+  });
+
+  it('both lines while scripts run with memory: line 1 once a value is kept, line 2 with a seed or a port, TW\'s sentence then absent', async () => {
+    const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api });
+    await runScripts(m);
+    expect(screen.getByText(memoryBarLine1(1, 5))).toBeInTheDocument();
+    expect(screen.getByText(MEMORY_BAR_LINE2)).toBeInTheDocument();
+    expect(screen.queryByText(MOCKUP_TEXT.scriptsCanSend)).toBeNull();
+    expect(screen.getByRole('button', { name: clearSheet(1).confirm })).toBeInTheDocument();
+    cleanup();
+    // Nothing kept yet (no row): line 2 only, no line 1 and no Clear.
+    const empty = mount({ html: SCRIPTED, memory: memoryApi({ read: () => NO_ROW }).api });
+    await runScripts(empty);
+    expect(screen.getByText(MEMORY_BAR_LINE2)).toBeInTheDocument();
+    expect(screen.queryByText(/^This page remembers /)).toBeNull();
+    expect(screen.queryByRole('button', { name: clearSheet(1).confirm })).toBeNull();
+    expect(screen.queryByText(MOCKUP_TEXT.scriptsCanSend)).toBeNull();
+  });
+
+  it('the short form only with neither: a none opening shows TW\'s sentence, its own reason and its action, and not line 2', async () => {
+    const mem = memoryApi({ read: (n) => (n === 1 ? FAILED : NO_ROW) });
+    const m = mount({ html: SCRIPTED, memory: mem.api });
+    await runScripts(m);
+    expect(screen.getByText(MOCKUP_TEXT.scriptsCanSend)).toBeInTheDocument();
+    expect(screen.queryByText(MEMORY_BAR_LINE2)).toBeNull();
+    expect(screen.getByText(noMemorySentence('unmeasured', VIEW))).toBeInTheDocument();
+    // Reload reads the page's memory again and remounts: the page is checked, so now it keeps.
+    fireEvent.click(button(MOCKUP_TEXT.reload));
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    expect(mem.reads).toHaveLength(2);
+    expect(screen.getByText(MEMORY_BAR_LINE2)).toBeInTheDocument();
+    expect(screen.queryByText(noMemorySentence('unmeasured', VIEW))).toBeNull();
+  });
+
+  it('earlier version: the read-only line and line 2, a seed and no port', async () => {
+    const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api, page: { ...PAGE, at: COMMIT_B }, onRef: 'contains' });
+    const frame = await runScripts(m);
+    const opening = lastOpening();
+    expect(opening).toMatchObject({ mode: 'read-only', seed: { epoch: 1, revision: 3, values: [['tick', '1', 2]] } });
+    expect(frame.getAttribute('srcdoc')).toContain(memoryHelperScript(opening!));
+    expect(opened()).toHaveLength(0);
+    expect(screen.getByText(EARLIER_VERSION_LINE)).toBeInTheDocument();
+    expect(screen.getByText(MEMORY_BAR_LINE2)).toBeInTheDocument();
+    expect(screen.queryByText(MOCKUP_TEXT.scriptsCanSend)).toBeNull();
+    expect(screen.queryByRole('button', { name: clearSheet(1).confirm })).toBeNull();
+  });
+
+  describe('bar inline only', () => {
+    const barText = (): boolean => screen.queryByText(MEMORY_BAR_LINE2) !== null || screen.queryByText(MOCKUP_TEXT.scriptsCanSend) !== null;
+    const held = (): MockupMemoryApi => memoryApi({ read: () => heldCall() }).api;
+
+    it('control: drawn inline, with a drawn scripted frame', async () => {
+      const m = mount({ html: SCRIPTED, memory: held() });
+      await runScripts(m);
+      expect(barText()).toBe(true);
+    });
+
+    it('absent in full screen, which offers no Run scripts and reads nothing', async () => {
+      const mem = memoryApi({ read: () => heldCall() });
+      const m = mount({ html: SCRIPTED, memory: mem.api, page: { ...PAGE, frame: 'full' } });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      await flush();
+      expect(screen.queryByRole('button', { name: MOCKUP_TEXT.runScripts })).toBeNull();
+      expect(barText()).toBe(false);
+      expect(mem.reads).toHaveLength(0);
+    });
+
+    it('absent under the over-budget note', async () => {
+      const html = "<script>fetch('a.json');fetch('b.json');fetch('c.json');</script>";
+      const sized = (path: string, blob: string, size: number): DocsEntry => entry('specs', path, { committed: { kind: 'file', blob, size } });
+      const MIB = 1024 * 1024;
+      const files = [sized('a.json', 'a'.repeat(40), 2 * MIB), sized('b.json', 'b'.repeat(40), 2 * MIB), sized('c.json', 'c'.repeat(40), MIB + 1)];
+      const m = mount({ html, context: ctxOf(files), memory: held() });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      expect(await screen.findByText(/^Not rendered: the modules and files this page loads are over the limit/)).toBeInTheDocument();
+      expect(m.frame()).toBeNull();
+      expect(barText()).toBe(false);
+      expect(screen.queryByText(/^This page remembers /)).toBeNull();
+    });
+
+    it('absent under the page-cap note', async () => {
+      const real = await vi.importActual<typeof import('../src/docs/mockup/load')>('../src/docs/mockup/load');
+      vi.mocked(buildMockupSrcdoc).mockImplementation((d, assets, extra, scripted, memory) => {
+        const built = real.buildMockupSrcdoc(d, assets, extra, scripted, memory);
+        if (!scripted || !built.ok) return built;
+        const rows = built.plan.rows.map((r) => (r.ref.kind === 'script' ? { ...r, verdict: { v: 'skipped' as const, why: 'over-budget' as const } } : r));
+        return { ...built, plan: { ...built.plan, rows } };
+      });
+      try {
+        const m = mount({ html: '<script src="a.js"></script>', context: ctxOf([entry('specs', 'a.js')]), memory: held() });
+        await waitFor(() => expect(m.frame()).not.toBeNull());
+        fireEvent.click(button(MOCKUP_TEXT.runScripts));
+        expect(await screen.findByText(/^Not rendered: with its scripts and files written in/)).toBeInTheDocument();
+        expect(m.frame()).toBeNull();
+        expect(barText()).toBe(false);
+      } finally {
+        vi.mocked(buildMockupSrcdoc).mockImplementation(real.buildMockupSrcdoc);
+      }
+    });
+
+    it('absent under the navigated-away note, and after Stop scripts', async () => {
+      const m = mount({ html: SCRIPTED, memory: held() });
+      await runScripts(m);
+      await flush();
+      fireEvent.load(m.frame()!);
+      expect(m.frame()).toBeNull();
+      expect(screen.getByText(MOCKUP_TEXT.navigatedAway)).toBeInTheDocument();
+      expect(barText()).toBe(false);
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      expect(barText()).toBe(false);
+      cleanup();
+      const n = mount({ html: SCRIPTED, memory: held() });
+      await runScripts(n);
+      expect(barText()).toBe(true);
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      expect(n.frame()!.getAttribute('sandbox')).toBe('');
+      expect(barText()).toBe(false);
+    });
+  });
+
+  describe('the port\'s state line', () => {
+    async function keepOpen(read: MemoryCall = heldCall()) {
+      const mem = memoryApi({ read: () => read });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      return { m, mem, rec: opened()[0]! };
+    }
+
+    it('too fast: a refused too-fast shows §4.2\'s sentence under the page, with no button', async () => {
+      const { rec } = await keepOpen();
+      emit(rec, { kind: 'refused', why: 'too-fast' });
+      expect(screen.getByText(refusedSentence('too-fast'))).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: MOCKUP_TEXT.reload })).toBeNull();
+    });
+
+    it('every refusal says its sentence, and the two that Reload fixes carry Reload', async () => {
+      const { rec } = await keepOpen();
+      for (const why of ['value-too-large', 'page-full', 'project-full', 'box-full', 'looks-secret', 'not-kept-here', 'not-accepted'] as const) {
+        emit(rec, { kind: 'refused', why });
+        expect(screen.getByText(refusedSentence(why))).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: MOCKUP_TEXT.reload })).toBeNull();
+      }
+      emit(rec, { kind: 'refused', why: 'no-memory-here' });
+      expect(screen.getByText(noMemorySentence('folder-gone', VIEW))).toBeInTheDocument();
+      for (const why of ['changed-elsewhere', 'cleared-elsewhere'] as const) {
+        emit(rec, { kind: 'refused', why });
+        expect(screen.getByText(refusedSentence(why))).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: MOCKUP_TEXT.reload })).toBeInTheDocument();
+      }
+    });
+
+    it('waiting, dropped and saved: the waiting sentence, the dropped sentence, and nothing for a save', async () => {
+      const { rec } = await keepOpen();
+      emit(rec, { kind: 'waiting', reason: 'expired' });
+      expect(screen.getByText(waitingSentence('expired'))).toBeInTheDocument();
+      emit(rec, { kind: 'closed-after-drops' });
+      expect(screen.getByText(DROPPED_MESSAGES)).toBeInTheDocument();
+      expect(screen.queryByText(waitingSentence('expired'))).toBeNull();
+      emit(rec, { kind: 'refused', why: 'too-fast' });
+      emit(rec, { kind: 'saved' });
+      expect(screen.queryByText(refusedSentence('too-fast'))).toBeNull();
+    });
+
+    it('Reload after a change elsewhere reads the memory again and remounts with a new port', async () => {
+      const mem = memoryApi({ read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 9, values: [{ key: 'tick', value: '2', rev: 9 }] })) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      const first = await runScripts(m);
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(mem.reads).toHaveLength(2);
+      expect(m.frame()).not.toBe(first);
+      expect(opened()[0]!.closed).toBe(true);
+      expect(opened()[1]!.opening.seed).toMatchObject({ revision: 9, values: [['tick', '2', 9]] });
+      expect(opened()[1]!.opening.seed.nonce).not.toBe(opened()[0]!.opening.seed.nonce);
+      expect(screen.queryByText(refusedSentence('changed-elsewhere'))).toBeNull();
+    });
+
+    it('unsaved on leave: the line outlives the frame after Stop scripts, until the next Run scripts', async () => {
+      const { m, rec } = await keepOpen();
+      rec.unsaved = true;
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      expect(m.frame()!.getAttribute('sandbox')).toBe('');
+      expect(screen.getByText(UNSAVED_ON_LEAVE)).toBeInTheDocument();
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      expect(screen.queryByText(UNSAVED_ON_LEAVE)).toBeNull();
+      await waitFor(() => expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts'));
+      expect(screen.queryByText(UNSAVED_ON_LEAVE)).toBeNull();
+    });
+  });
+
+  it('a saved event reads the page again for line 1 only: the count moves, the frame and its opening stay, and one read is in flight at most', async () => {
+    const gate = pendingRead();
+    const mem = memoryApi({
+      read: (n) => {
+        if (n === 1) return heldCall();
+        if (n === 2) return gate.promise;
+        return heldCall({ values: [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 4 }, { key: 'c', value: '3', rev: 5 }], revision: 5 });
+      },
+    });
+    const m = mount({ html: SCRIPTED, memory: mem.api });
+    const frame = await runScripts(m);
+    expect(screen.getByText(memoryBarLine1(1, 5))).toBeInTheDocument();
+    emit(opened()[0]!, { kind: 'saved' });
+    await waitFor(() => expect(mem.reads).toHaveLength(2));
+    emit(opened()[0]!, { kind: 'saved' });
+    emit(opened()[0]!, { kind: 'saved' });
+    await flush();
+    expect(mem.reads).toHaveLength(2);
+    gate.release(heldCall({ values: [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 4 }], revision: 4 }));
+    await waitFor(() => expect(mem.reads).toHaveLength(3));
+    await waitFor(() => expect(screen.getByText(memoryBarLine1(3, 6))).toBeInTheDocument());
+    expect(m.frame()).toBe(frame);
+    expect(opened()).toHaveLength(1);
+  });
+
+  describe('Clear', () => {
+    it('the sheet\'s words, the clear posted as the read\'s handle, then the page reloads empty', async () => {
+      const two = heldCall({ values: [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 3 }], handle: 'h-7' });
+      const mem = memoryApi({ read: (n) => (n === 1 ? two : NO_ROW) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      const first = await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(clearSheet(2).text)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Keep' })).toBeInTheDocument();
+      expect(mem.clears).toHaveLength(0);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-7'] }]));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(mem.reads).toHaveLength(2);
+      expect(m.frame()).not.toBe(first);
+      expect(opened()[0]!.closed).toBe(true);
+      expect(opened()[1]!.opening.seed).toMatchObject({ epoch: 0, revision: 0, values: [] });
+      expect(screen.queryByText(/^This page remembers /)).toBeNull();
+    });
+
+    it('Keep closes the sheet and posts nothing', async () => {
+      const mem = memoryApi({ read: () => heldCall() });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      fireEvent.click(button('Clear'));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mem.clears).toHaveLength(0);
+      expect(opened()).toHaveLength(1);
+    });
+
+    it('a page whose read answered no-row offers Clear only once a save has landed, and reads the page again for its handle before posting', async () => {
+      const mem = memoryApi({
+        read: (n) => (n === 1 ? NO_ROW : n <= 3 ? heldCall({ handle: 'h-9' }) : NO_ROW),
+      });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+      emit(opened()[0]!, { kind: 'saved' });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument());
+      expect(mem.reads).toHaveLength(2);
+      fireEvent.click(button('Clear'));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-9'] }]));
+      // One read for the handle before the post, one after it.
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(mem.reads).toHaveLength(4);
+      expect(opened()[1]!.opening.seed).toMatchObject({ revision: 0, values: [] });
+      expect(m.frame()).not.toBeNull();
+    });
+
+    it('a none opening whose action is Clear (a changed default): its sentence and Clear, and a clear makes the page keep again', async () => {
+      const mem = memoryApi({ read: (n) => (n === 1 ? heldCall({ defaultRef: 'refs/remotes/origin/other' }) : NO_ROW) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      expect(lastOpening()).toEqual({ mode: 'none' });
+      expect(screen.getByText(noMemorySentence('default-changed', VIEW))).toBeInTheDocument();
+      fireEvent.click(button('Clear'));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(clearSheet(1).text)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-1'] }]));
+      await waitFor(() => expect(opened()).toHaveLength(1));
+      expect(screen.queryByText(noMemorySentence('default-changed', VIEW))).toBeNull();
+      expect(m.frame()!.getAttribute('srcdoc')).toContain(memoryHelperScript(opened()[0]!.opening));
+    });
+
+    it('an earlier branch of this name: the anchor is read through the loaders, not-contained gives its sentence and Clear', async () => {
+      const answer: DocsFileAnswer = { s: 'ok', value: { ...fileResponse('x'), show: { ...fileResponse('x').show, onRef: 'not-contained' } } };
+      const f = fakeLoaders({ file: answer });
+      const mem = memoryApi({ read: () => heldCall({ anchor: COMMIT_B }) });
+      const m = mount({ html: SCRIPTED, memory: mem.api, page: DRAFT_PAGE, context: viaCtx('origin'), loaders: f.loaders });
+      await runScripts(m);
+      expect(f.file).toHaveBeenCalledWith('demo', { kind: 'committed', commit: COMMIT_B, servedRef: SERVED, section: 'specs', path: 'm.html' });
+      expect(lastOpening()).toEqual({ mode: 'none' });
+      expect(screen.getByText(noMemorySentence('earlier-branch', VIEW))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    });
+
+    it('an anchor read that fails is unmeasured, never kept', async () => {
+      const f = fakeLoaders();
+      f.file.mockRejectedValue(new Error('down'));
+      const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall({ anchor: COMMIT_B }) }).api, page: DRAFT_PAGE, context: viaCtx('origin'), loaders: f.loaders });
+      await runScripts(m);
+      expect(lastOpening()).toEqual({ mode: 'none' });
+      expect(screen.getByText(noMemorySentence('unmeasured', VIEW))).toBeInTheDocument();
+    });
+  });
+
+  it('a seed that takes the page over the cap: the builder\'s too-large is shown as the page-cap sentence, with Stop scripts still offered', async () => {
+    const real = await vi.importActual<typeof import('../src/docs/mockup/load')>('../src/docs/mockup/load');
+    vi.mocked(buildMockupSrcdoc).mockImplementation((d, assets, extra, scripted, memory) => {
+      const built = real.buildMockupSrcdoc(d, assets, extra, scripted);
+      if (!scripted || memory === undefined || !built.ok) return built;
+      return { ok: false, why: 'too-large', chars: MOCKUP_MAX_SRCDOC_CHARS + 1, cap: MOCKUP_MAX_SRCDOC_CHARS, plan: built.plan };
+    });
+    try {
+      const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api });
+      await waitFor(() => expect(m.frame()).not.toBeNull());
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      const note = fillSentence(MOCKUP_TEXT.overPageCap, { chars: MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US') });
+      expect(await screen.findByText(note)).toBeInTheDocument();
+      expect(m.frame()).toBeNull();
+      expect(screen.queryByText(MOCKUP_TEXT.tooLarge)).toBeNull();
+      expect(screen.queryByText(MEMORY_BAR_LINE2)).toBeNull();
+      expect(opened()).toHaveLength(0);
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      expect(m.frame()!.getAttribute('sandbox')).toBe('');
+    } finally {
+      vi.mocked(buildMockupSrcdoc).mockImplementation(real.buildMockupSrcdoc);
+    }
+  });
+
+  it('the nonce is 32 lowercase hex characters, drawn fresh for each opening', async () => {
+    const mem = memoryApi({ read: () => NO_ROW });
+    const m = mount({ html: SCRIPTED, memory: mem.api });
+    await runScripts(m);
+    emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+    fireEvent.click(button(MOCKUP_TEXT.reload));
+    await waitFor(() => expect(opened()).toHaveLength(2));
+    const [a, b] = opened().map((r) => r.opening.seed.nonce);
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(b).toMatch(/^[0-9a-f]{32}$/);
+    expect(a).not.toBe(b);
+  });
+
+  it('only a keep opening opens a port: the memory prop is never given for read-only or none (M2-M34)', async () => {
+    const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api, page: { ...PAGE, at: COMMIT_B }, onRef: 'contains' });
+    await runScripts(m);
+    expect(lastOpening()?.mode).toBe('read-only');
+    expect(opened()).toHaveLength(0);
   });
 });
