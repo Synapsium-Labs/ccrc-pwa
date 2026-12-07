@@ -479,7 +479,7 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
     const calls = runCalls(home);
     expect(calls, 'exactly one transient unit').toHaveLength(1);
     expect(calls[0]).toMatch(/--user --unit ccrc-graphify-engine-\d{8}T\d{6}Z --collect /);
-    expect(calls[0]).toMatch(/ bash \S+\/ccd\/graphify-engine-build\.sh \S+\/\.ccrc\/graphify-venv 0\.9\.9 \S+\/graphify-venv\.building \S+\/graphify-venv\.log$/);
+    expect(calls[0]).toMatch(/ bash \S+\/ccd\/graphify-engine-build\.sh \S+\/\.ccrc\/graphify-venv 0\.9\.9 \S+\/graphify-venv\.building \S+\/graphify-venv\.log graphifyy==0\.9\.9$/);
     // the PATH link half still ran: a link to the path the venv will have, not degraded
     const link = path.join(home, '.local', 'bin', 'graphify');
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
@@ -559,7 +559,7 @@ describe('ccrc install: the engine builds in the background (wave 6)', { timeout
       execFileSync(PY, ['-I', '-c', prog, dir, pin]);
     };
     const runJob = (home: string, links: string, pin = '0.9.9'): Result => {
-      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), pin, MARKER(home), path.join(home, '.ccrc', 'graphify-venv.log')], {
+      const r = spawnSync(BASH, [SCRIPT, path.join(home, '.ccrc', 'graphify-venv'), pin, MARKER(home), path.join(home, '.ccrc', 'graphify-venv.log'), `graphifyy==${pin}`], {
         env: { PATH: process.env['PATH'] ?? '', HOME: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: links, PIP_DISABLE_PIP_VERSION_CHECK: '1' },
         encoding: 'utf8',
       });

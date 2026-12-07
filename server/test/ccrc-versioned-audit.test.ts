@@ -222,9 +222,11 @@ describe('spec §11 audit — the satisfied rows, walked through a symlinked ~/c
     expect(code.length).toBeGreaterThan(1000);
     // The one exception is the private Node's library (effortless install wave 5, spliced in at `# @ccd-lib:privatenode`):
     // its Node follows the tree through every flip (spec §2.4), so the resolver reads the current tree's `.node`, and the
-    // installer's and prune's helpers read a kept tree's. These three lines exactly, each a read of a `.node` record; any
-    // other line of ccd that names the tree still reds.
+    // installer's and prune's helpers read a kept tree's. Wave 6's carry 9 adds the resolver's check of an inherited
+    // CCRC_NODE against the current tree's record. These four lines exactly, each a read of a `.node` record; any other
+    // line of ccd that names the tree still reds.
     const PRIVATE_NODE_READS = [
+      'if [ "$iv" = "$CCRC_NODE" ] || [ "${iv#*/}" != "$iv" ] || { _pn_on_disk "$iv" && [ "$(_pn_tree_node "$HOME/ccrc" 2>/dev/null)" = "$iv" ]; }; then',
       'v=$(_pn_tree_node "$HOME/ccrc") || v=""',
       'INST_PN_FROM=$(_pn_tree_node "${BOX_VERSIONS_ROOT:-$HOME/ccrc-versions}/$VER_CURRENT") || INST_PN_FROM=',
       '[ "$(_pn_tree_node "$HOME/ccrc" 2>/dev/null)" = "$v" ] && keep=1',

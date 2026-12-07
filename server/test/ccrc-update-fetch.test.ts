@@ -2860,6 +2860,8 @@ describe('the update verb: the bundle picker and the bundle\'s fetch (effortless
   const LINE1_URLS = ['SHA256SUMS', LINE1, `${LINE1}.sigstore.json`];
   const assetLine = (why: string): RegExp => new RegExp(`^update: asset: ${esc(LINE1)} \\(the platform-free tarball: ${why}\\)$`, 'm');
 
+  // PLATFORM-ONLY: the picker reads the platform from the box (`_pn_platform`), and these fixtures fake a linux-amd64 or
+  // another platform's answer through Linux's own tools; the darwin-arm64 bundle is the same picker with another name.
   itLinux('a private-Node box on linux-amd64 takes the bundle: its digest, its sigstore bundle and --subject, and says so in one line', () => {
     // RED on main: line 1 (the platform-free tarball) is fetched and verified, with no --subject.
     const home = box('ccrc-update-pick-bundle-');
@@ -2912,6 +2914,7 @@ describe('the update verb: the bundle picker and the bundle\'s fetch (effortless
     }
   }, scaled(300_000));
 
+  // PLATFORM-ONLY: as above, the platform is faked through Linux's own tools; the picker's refusal reasons name no host.
   itLinux('a platform no bundle is built for (darwin-amd64), an unknown one and a box with no private Node each give line 1, with the reason', () => {
     // RED on main: `_upd_pick_asset` does not exist.
     const home = freshUpdateBox('ccrc-update-pick-plat-');

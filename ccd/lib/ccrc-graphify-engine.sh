@@ -57,34 +57,35 @@ _ge_building() {
   [ -e "$1" ] && _ge_job_alive "$1"
 }
 
-# _ge_start <venv> <pin> <marker> <log> <script>: write the marker, start the job. rc 1 (marker removed) when it cannot start.
+# _ge_start <venv> <pin> <marker> <log> <script> <spec>: write the marker, start the job. rc 1 (marker removed) when it cannot
+# start. <spec> is the pip spec, which ccd/ccrc alone spells (its one home, pinned by the vocabularies census).
 _ge_start() {
-  local venv="$1" pin="$2" marker="$3" log="$4" script="$5" unit pid
+  local venv="$1" pin="$2" marker="$3" log="$4" script="$5" spec="$6" unit pid
   unit="ccrc-graphify-engine-$(date -u +%Y%m%dT%H%M%SZ)"
   rm -f -- "$HOME/.ccrc/graphify.pin"
   if [ "${CCD_OS:-}" != darwin ] && _svc_have_user_manager; then
     printf 'unit=%s\nlog=%s\n' "$unit" "$log" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" || return 1
     systemctl --user reset-failed "$unit" >/dev/null 2>&1
-    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" bash "$script" "$venv" "$pin" "$marker" "$log" \
+    systemd-run --user --unit "$unit" --collect --quiet "--setenv=PATH=$PATH" bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" \
       || { rm -f -- "$marker"; return 1; }
     return 0
   fi
   # No user manager (macOS, a container): a detached child; the job waits until the marker names its pid.
   command -v bash >/dev/null 2>&1 || return 1
-  nohup bash "$script" "$venv" "$pin" "$marker" "$log" >/dev/null 2>&1 </dev/null &
+  nohup bash "$script" "$venv" "$pin" "$marker" "$log" "$spec" >/dev/null 2>&1 </dev/null &
   pid=$!
   disown "$pid" 2>/dev/null
   printf 'pid=%s\nlog=%s\n' "$pid" "$log" > "$marker.tmp" && mv -f -- "$marker.tmp" "$marker" || return 1
 }
 
-# _inst_graphify_bg <venv> <pin> <script-dir>: the venv half of `_inst_graphify_engine`. Decides one of the four states above,
+# _inst_graphify_bg <venv> <pin> <script-dir> <spec>: the venv half of `_inst_graphify_engine`. Decides one of the four states above,
 # says which on one line, and never dies for a build's sake. A missing python3 is still refused up front, by name: the
 # install must not start a job that cannot run.
 _inst_graphify_bg() {
-  local venv="$1" pin="$2" marker="$HOME/.ccrc/graphify-venv.building" log="$HOME/.ccrc/graphify-venv.log" script who
+  local venv="$1" pin="$2" spec="$4" marker="$HOME/.ccrc/graphify-venv.building" log="$HOME/.ccrc/graphify-venv.log" script who
   if _ge_ready "$venv" "$pin" "$marker"; then
     printf '%s\n' "$pin" > "$HOME/.ccrc/graphify.pin"
-    echo "install: graphify: engine graphifyy==$pin in \$HOME/.ccrc/graphify-venv (pin stamped)"
+    echo "install: graphify: engine $spec in \$HOME/.ccrc/graphify-venv (pin stamped)"
     return 0
   fi
   if [ -e "$marker" ]; then
@@ -99,7 +100,7 @@ _inst_graphify_bg() {
   command -v python3 >/dev/null 2>&1 \
     || _ccrc_die "python3 not found — the code map's engine needs it (apt: python3 python3-venv); install it and re-run; nothing else was changed"
   script="$(cd "$3" && pwd -P)/graphify-engine-build.sh"
-  if _ge_start "$venv" "$pin" "$marker" "$log" "$script"; then
+  if _ge_start "$venv" "$pin" "$marker" "$log" "$script" "$spec"; then
     who="$(_ge_field "$marker" unit)"; [ -n "$who" ] || who="pid $(_ge_field "$marker" pid)"
     echo "install: graphify: the engine build started in the background ($who, log $log); the code map waits for it"
   else

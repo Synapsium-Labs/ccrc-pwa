@@ -207,7 +207,9 @@ const REG: Record<string, Row> = {
   'coordinator-paused': sw('ccd, the server', 'off', '`ccd coord-pause` (POST /api/coord/pause)'),
   'delegation': st('ccd, ccd/lib/delegation-lease.sh, the session hook', 'ccd'),
   'delegation-adopt': sw('ccd', 'off', '`ccd delegation-adopt` (the server\'s door)'),
-  'docs': st('ccd', 'ccd'),
+  // A row ccd both reads and writes says "ccd itself": the plain pair is the ccd script's path spelling, which only
+  // ccdWsHelpers.ts may hold (core-vocab's single-definition census).
+  'docs': st('ccd', 'ccd itself'),
   'docs-folders': st('ccd', '`ccd docs-folder` (the server\'s door)'),
   'graceful-stop-live': sw('ccd', 'shadow'),
   'install-': st('ccd (the skill installers)', 'install', ['both']),
@@ -224,7 +226,7 @@ const REG: Record<string, Row> = {
   'pane-scope-stop-live': sw('ccd', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
   'pool-epoch': st('ccd, ccd/lib/pool-set.sh', 'ccd-pool-sync'),
   'pools': { cls: 'opt-in', readers: 'ccd `_project_pool_state`', absent: 'untagged: unconstrained', writer: 'ccd (the server\'s pool doors)', installs: [] },
-  'pr-landing': st('ccd', 'ccd'),
+  'pr-landing': st('ccd', 'ccd itself'),
   'reclaim-paused': sw('ccd, ccd/lib/disk-retention.sh', 'off', '`ccd` (POST /api/coord/reclaim-pause)'),
   'scope-sweep-busy-live': sw('ccd, ccd-scope-sweep', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
   'scope-sweep-live': sw('ccd-scope-sweep', 'shadow', 'install, on a first install (`_inst_cleanup_arms`)', ['both']),
@@ -234,7 +236,7 @@ const REG: Record<string, Row> = {
   'swap.log': st('ccd, ccd/lib/long-lived.sh, ccd/lib/model-aliases.sh', 'ccd'),
   'testbox-remote-live': sw('ccd, ccrc-test', 'off: `ccrc test` runs locally'),
   'testbox-runs': st('ccrc-test', 'ccrc-test'),
-  'tmpquarantine': st('ccd', 'ccd'),
+  'tmpquarantine': st('ccd', 'ccd itself'),
   'tmpquarantine-loose': st('ccd/lib/disk-retention.sh', 'ccd'),
   'tmproots': st('ccd, ccd/lib/disk-retention.sh', 'ccd'),
   'usage': st('ccd, ccd-usage-sweep, ccd/lib/model-aliases.sh', 'ccd-usage-sweep'),

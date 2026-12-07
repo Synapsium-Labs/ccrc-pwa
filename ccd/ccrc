@@ -2609,7 +2609,7 @@ INST_TREE_NAME=""
 # Bumping it is a reviewed commit; the corpus guard and graph-sweep row 13 are
 # the acceptance tests. Everything outside this file reads the STAMP
 # (~/.ccrc/graphify.pin) that _inst_graphify_engine writes — never a second copy.
-GRAPHIFY_PIN=0.9.9  # installed as graphifyy==$GRAPHIFY_PIN — the pip spec's one home until _inst_graphify_engine lands
+GRAPHIFY_PIN=0.9.9  # installed as graphifyy==$GRAPHIFY_PIN — the pip spec's one home; _inst_graphify_engine hands it to the build job
 
 # ── WHICH STEPS DEGRADED, so the closing line can say so ──────────────────
 # `cmd_install`'s steps either converge or die — with ONE exception by design,
@@ -21904,7 +21904,7 @@ _inst_graphify_engine() {
   [ "$INST_ROLE" = server ] && return 0
   local venv="$HOME/.ccrc/graphify-venv"
   # The venv half is a background job since wave 6 (ccd/lib/ccrc-graphify-engine.sh owns it): install returns before the engine exists.
-  _inst_graphify_bg "$venv" "$GRAPHIFY_PIN" "$BOX_TREE_DIR/ccd"
+  _inst_graphify_bg "$venv" "$GRAPHIFY_PIN" "$BOX_TREE_DIR/ccd" "graphifyy==$GRAPHIFY_PIN"
   # ── R3: the engine SESSIONS run is the engine ccrc pins ────────────────
   # The write side resolves this engine by ABSOLUTE PATH everywhere. The read
   # side was never given a path at all: a session types `graphify`, PATH answers
@@ -23243,6 +23243,7 @@ cmd_update() {
   local upd_pn=0
   { [ "$pn" -eq 1 ] || [ -e "$HOME/ccrc/.node" ]; } && upd_pn=1
   if [ "$upd_pn" -eq 1 ]; then
+    # shellcheck disable=SC2034  # read by ccd/lib/ccrc-install-bundle.sh (`_upd_pick_asset`), sourced at run time
     INST_PRIVATE_NODE=yes; _pn_preflight "${CCRC_HERE%/*}" || _ccrc_die "update: the private Node: $PN_WHY — nothing on this box was changed"
   fi
   for t in curl tar gzip "$CCRC_NODE" awk jq; do
