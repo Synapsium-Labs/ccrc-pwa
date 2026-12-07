@@ -22,8 +22,8 @@ describe('the overlord-v1 word (Overlord W1, overlord-v1 Task 1)', () => {
 
   it('every Overlord door that carries overlord-v1 passes step 2 under the production word list, link-team included', () => {
     const rows = wordRows();
-    // Counted from the door table, never from the plan: seven on main at this build.
-    expect(rows.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'sequence']);
+    // The W2r PR 3 shadow ask carries the server word even though it has no client or tool yet.
+    expect(rows.map(([k]) => k).sort()).toEqual(['acknowledge', 'board', 'history', 'inbox', 'link-team', 'messages', 'name-pool', 'name-pool-read', 'research', 'sequence']);
     for (const [key, row] of rows) {
       const v = overlordGate(passFacts(row, { serverWords: SERVER_CAPS }));
       expect(v.kind === 'refuse' && v.step === '2', `${key}: ${JSON.stringify(v)}`).toBe(false);

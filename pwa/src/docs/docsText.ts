@@ -94,6 +94,14 @@ export const DOCS_FAILURE_SENTENCE: Record<DocsFailure, string> = {
   'response-type-refused': 'The server refused to send an answer of an unexpected type.',
   'auth-off': 'Outside folders are read only with a signed-in session, and sign-in is off on this console.',
   'unauthenticated': 'Outside folders are read only with a signed-in session; sign in and try again.',
+  // The programme read (W96, design 2026-12-03 section 5.3). The arms of `no-ledger` and `programme-unmeasured` are
+  // `programmeList.ts`'s; each word's row here is the sentence a `why` the reader does not know falls back to.
+  'bad-programme': 'This is not the name of a programme Docs can list.',
+  'no-such-programme': 'No programme by this name in {project}.',
+  'no-ledger': 'This programme has no ledger Docs can read here.',
+  'programme-elsewhere': 'This programme lives in {project}.',
+  'ledger-too-large': "This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself.",
+  'programme-unmeasured': "Could not check this programme's documents.",
 };
 
 /** The sentences a failure word falls back to when its answer omits a field the sentence above names (absent means
@@ -130,6 +138,9 @@ export const DOCS_FAILURE_FALLBACK_SENTENCE: Partial<Record<DocsFailure, readonl
   'malformed-answer': ["The fleet box's answer could not be read."],
   'unknown-failure': ['The fleet box answered a failure this server does not know.'],
   'raster-mismatch': ['These bytes are not the kind of image the file declares.'],
+  'no-such-programme': ['No programme by this name here.'],
+  'programme-elsewhere': ['This programme lives in another project.'],
+  'ledger-too-large': ["This programme's ledger is larger than Docs reads for a list. Open the ledger itself."],
 };
 
 /** `helper-unavailable`'s sentence by the `detail` ccd answers it with (D-7077): with no node, no redactor CLI, or an
@@ -396,7 +407,12 @@ export function failureSentence(body: DocsFailureBody): string {
   }
   if (typeof body.size === 'number') fields['size'] = kib(body.size);
   if (typeof body.cap === 'number') fields['cap'] = kib(body.cap);
-  const templates = [DOCS_FAILURE_SENTENCE[word], ...(DOCS_FAILURE_FALLBACK_SENTENCE[word] ?? [])];
+  return fillFirstComplete([DOCS_FAILURE_SENTENCE[word], ...(DOCS_FAILURE_FALLBACK_SENTENCE[word] ?? [])], fields);
+}
+
+/** The first of `templates`, ordered from the most to the least specific, whose every `{name}` `fields` holds, filled; the first
+ *  template when none is whole (so the last of a list names no field). The one place a sentence picks its fallback. */
+export function fillFirstComplete(templates: readonly string[], fields: Readonly<Record<string, string | number>>): string {
   const holdsAll = (t: string): boolean => [...t.matchAll(/\{([A-Za-z]+)\}/g)].every((m) => Object.hasOwn(fields, m[1] ?? ''));
   return fillSentence(templates.find(holdsAll) ?? templates[0] ?? '', fields);
 }
@@ -911,6 +927,9 @@ export const MOCKUP_TEXT = {
   notLoaded: '{n} not loaded',
   runScripts: 'Run scripts',
   stopScripts: 'Stop scripts',
+  /** Wave TW (interactive pages design §1.3 row T18, §6.5): the note directly under a frame whose scripts run, inline only. A
+   *  peer connection is a channel the frame's policy does not govern, so a running page can send what it shows. */
+  scriptsCanSend: 'Its scripts can send what this page shows to a host they name.',
   loadExternal: 'Load external ({n})',
   fullScreen: 'Full screen',
   newTab: 'New tab',
@@ -974,6 +993,18 @@ export const MOCKUP_VERDICT_SENTENCE = {
   },
   failed: 'failed: {sentence}',
   dropped: 'a srcset candidate that could not be read',
+  /** Interactive pages plan, LIB.2 (the plan's words; the design's Figure 2 gives "this library could not be loaded"). A listed
+   *  library written in from the console's own copy. */
+  listed: 'shipped with the console as {library} {version}',
+  /** A listed library not written in: its text did not match its digest, or its chunk could not be loaded (the coordinator's
+   *  rulings of 2026-12-05 on reviews 5050 G9 and 5052 F2: the sentence names an act that always reads again). */
+  listedFailed: {
+    'digest': '{library} could not be loaded',
+    'load': '{library} could not be loaded, so this page was shown without it. Reload the console once this device has a '
+      + 'connection, then open this page again.',
+  },
+  /** After an external row's sentence, when its address names a listed library at another version. */
+  listedShips: 'the console ships {library} {version}',
 } as const;
 
 /** A `failed` row's reason: a client slot's or docs word's own sentence, else the two words only the viewer raises. */
@@ -1008,5 +1039,9 @@ export function mockupVerdictSentence(v: MockupRefVerdict, offered: boolean): st
       return MOCKUP_VERDICT_SENTENCE.skipped[v.why];
     case 'failed':
       return fillSentence(MOCKUP_VERDICT_SENTENCE.failed, { sentence: mockupFailedSentence(v.failure) });
+    case 'listed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: v.file.library, version: v.file.version });
+    case 'listed-failed':
+      return fillSentence(MOCKUP_VERDICT_SENTENCE.listedFailed[v.why], { library: v.file.library });
   }
 }

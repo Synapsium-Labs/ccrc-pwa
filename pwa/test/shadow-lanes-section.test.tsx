@@ -4,7 +4,7 @@
 // L0's `LANE_ARM_TEXT`, read by name. The card at every width is `browser/shadow-lanes-card.browser.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { KIT_GATEWAY_LANE, KIT_GATEWAY_OAUTH_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_SHADOW_LOG, KIT_LAUNCH_WORKER_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
+import { ASK_CLASS_LANE, KIT_GATEWAY_LANE, KIT_GATEWAY_OAUTH_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_SHADOW_LOG, KIT_LAUNCH_WORKER_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, TURN_REPORT_LANE, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from '../../shared/switches';
 import { ShadowLanesSection } from '../src/fleet/ShadowLanesSection';
 import { asLaneArmConfirm, asLaneArmView, laneArmLines, laneArmQuizDate } from '../src/fleet/laneArmWords';
@@ -286,7 +286,51 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     expect(within(sheet).getByText(extra)).toBeInTheDocument();
   });
 
-  it('the continuity row carries no gate since the renewal act: its Live is enabled, and a lane-gated refusal from a server still says the server\'s reason (review 2003 F3)', async () => {
+  it('the ask list: the ask-class row is listed last, draws its notes, ungated, with no shadow log; its Live confirm has no extra line', async () => {
+    const R = T.rows[ASK_CLASS_LANE];
+    expect(R.shadowNote).toContain('stored unclassed and still reaches you');
+    expect(R.liveNote).toContain('refused class-required');
+    expect(LANE_ARM_SHADOW_LOGS[ASK_CLASS_LANE]).toBeNull();
+    expect(LANE_ARM_CONFIRM_EXTRA[ASK_CLASS_LANE]).toBeUndefined();
+    expect(laneArmGate(ASK_CLASS_LANE)).toBeNull();
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row({ lane: KIT_GATEWAY_OAUTH_LANE, marker: null }), row({ lane: ASK_CLASS_LANE, marker: null })] });
+    vi.spyOn(api, 'setLaneArm').mockRejectedValueOnce(new ApiError(409, {
+      ok: false, error: 'confirm-required', lane: ASK_CLASS_LANE, confirmKey: `${ASK_CLASS_LANE}:shadow:0`,
+      facts: { stored: 'shadow', updatedAt: 0, shadowLog: null },
+    }));
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: R.legend })).toBeInTheDocument());
+    const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label') ?? g.querySelector('legend')?.textContent);
+    expect(groups.indexOf(R.legend)).toBeGreaterThan(groups.indexOf(T.rows[KIT_GATEWAY_OAUTH_LANE].legend));
+    const own = within(screen.getByRole('group', { name: R.legend }).parentElement!);
+    expect(own.getByText(R.shadowNote)).toBeInTheDocument();
+    expect(own.getByText(R.liveNote)).toBeInTheDocument();
+    expect(own.queryByText(/Shadow record:/)).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: R.legend })).getByRole('radio', { name: T.live }));
+    const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
+    for (const l of T.confirmLines(R.legend, null, null)) expect(within(sheet).getByText(l)).toBeInTheDocument();
+  });
+
+  it('the turn report row (collaboration section 2): listed last, draws its notes, ungated, with no shadow log', async () => {
+    const R = T.rows[TURN_REPORT_LANE];
+    expect(R.legend).toBe('Turn reports to coordinators');
+    expect(R.shadowNote).toBe('Records when a worker\'s turn would have been reported; no mail');
+    expect(R.liveNote).toBe('Mails a worker\'s coordinator once per turn that ends without naming its wake');
+    expect(LANE_ARM_SHADOW_LOGS[TURN_REPORT_LANE]).toBeNull();
+    expect(LANE_ARM_CONFIRM_EXTRA[TURN_REPORT_LANE]).toBeUndefined();
+    expect(laneArmGate(TURN_REPORT_LANE)).toBeNull();
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row({ lane: ASK_CLASS_LANE, marker: null }), row({ lane: TURN_REPORT_LANE, marker: null })] });
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: R.legend })).toBeInTheDocument());
+    const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label') ?? g.querySelector('legend')?.textContent);
+    expect(groups.indexOf(R.legend)).toBeGreaterThan(groups.indexOf(T.rows[ASK_CLASS_LANE].legend));
+    const own = within(screen.getByRole('group', { name: R.legend }).parentElement!);
+    expect(own.getByText(R.shadowNote)).toBeInTheDocument();
+    expect(own.getByText(R.liveNote)).toBeInTheDocument();
+    expect(own.queryByText(/Shadow record:/)).toBeNull();
+  });
+
+  it('the continuity row carries no gate since the renewal act:its Live is enabled, and a lane-gated refusal from a server still says the server\'s reason (review 2003 F3)', async () => {
     expect(laneArmGate('continuity')).toBeNull();
     expect(T.rows.continuity.gate).toBeNull();
     const words = 'a gate the server still holds';

@@ -22,6 +22,7 @@ import {
 } from '../../../shared/decisionModel.js';
 import { DECISION_MODEL_REFUSALS } from '../../../shared/refusal.js';
 import { privateNameHits, type NameList } from '../../../shared/private-names.mjs';
+import { ADDRESS_CLASSES, type AddressClass } from '../../../shared/research.js';
 
 /** A row's state, after the caller built it: each field's text, or a list of texts. */
 export type DecisionFields = Readonly<Record<string, string | readonly string[]>>;
@@ -80,7 +81,9 @@ const DECISION_MODEL_WORDS: ReadonlySet<string> = new Set<string>([...DECISION_H
   ...DECISION_UNAVAILABLE_WHY, ...DECISION_NOT_ASKED_WHY, ...DECISION_MALFORMED_WHY, ...DECISION_BANDS,
   ...DECISION_QUESTION_TYPES, ...DECISION_EGRESS_WORDS, ...DECISION_RECORDED_EGRESS, ...DECISION_HELD_CAUSES,
   ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...DECISION_STATE_MISSES,
-  ...Object.keys(DECISION_MODEL_REFUSALS)]);
+  ...Object.keys(DECISION_MODEL_REFUSALS),
+  // The address classes `addressClassOf` answers (W2r PR 2, C93): declared in `shared/research.ts`, spelled here.
+  ...ADDRESS_CLASSES]);
 export const isDecisionModelWord = (w: string): boolean => DECISION_MODEL_WORDS.has(w);
 
 export interface PlanInput {
@@ -343,6 +346,78 @@ export function isPrivateAddress(address: string, loopbackOnly: boolean): boolea
   if (v4[0] === 127) return true;
   if (loopbackOnly) return false;
   return v4[0] === 10 || (v4[0] === 172 && v4[1]! >= 16 && v4[1]! <= 31) || (v4[0] === 192 && v4[1] === 168);
+}
+
+// ── the research lane's question of the same classifier (Overlord spec §3.9 C93; plan 2026-12-04-overlord-w2r-guards.md) ──
+//
+// ONE CLASSIFIER, TWO VERDICTS, LEGITIMATELY DIFFERENT BY THEIR OPPOSITE SAFETY DIRECTION. `isPrivateAddress` answers the
+// decision model's HTTP client, which wants a local endpoint to be private: anything it does not know is "not private", so a
+// key is never sent there. `isGlobalUnicast` answers the research fetcher, which wants every address to be global: it is an
+// allowlist, so anything it does not know, a new special range or an unparseable address included, is "not global" and
+// refused. Both read the same two parsers above; no second parser is written. `isPrivateAddress` is unchanged (its answers
+// are pinned by the decision model's address cases, Task 0).
+
+const v4ClassOf = (v: readonly number[]): AddressClass => {
+  const a = v[0]!, b = v[1]!, c = v[2]!;
+  if (a === 0) return 'unspecified';
+  if (a === 127) return 'loopback';
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'private';
+  if (a === 100 && b >= 64 && b <= 127) return 'shared';
+  if (a === 169 && b === 254) return 'link-local';
+  if (a >= 224 && a <= 239) return 'multicast';
+  if (a >= 240) return 'reserved';
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return 'reserved';
+  if (a === 192 && b === 88 && c === 99) return 'reserved';
+  if (a === 198 && (b === 18 || b === 19)) return 'reserved';
+  if (a === 198 && b === 51 && c === 100) return 'reserved';
+  if (a === 203 && b === 0 && c === 113) return 'reserved';
+  return 'global';
+};
+
+const v6ClassOf = (g: readonly number[]): AddressClass => {
+  const zeros = (n: number): boolean => g.slice(0, n).every((x) => x === 0);
+  if (zeros(8)) return 'unspecified';
+  if (zeros(7) && g[7] === 1) return 'loopback';
+  if (zeros(5) && g[5] === 0xffff) return 'embedded-v4';
+  if (zeros(6)) return 'embedded-v4';
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) return 'embedded-v4';
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return 'embedded-v4';
+  if (g[0] === 0x2002) return 'embedded-v4';
+  if (g[0] === 0x2001 && g[1] === 0) return 'embedded-v4';
+  if ((g[0]! & 0xff00) === 0xff00) return 'multicast';
+  if ((g[0]! & 0xfe00) === 0xfc00) return 'unique-local';
+  if ((g[0]! & 0xffc0) === 0xfe80) return 'link-local';
+  if ((g[0]! & 0xe000) !== 0x2000) return 'reserved';
+  if (g[0] === 0x2001 && g[1]! < 0x200) return 'reserved';
+  if (g[0] === 0x2001 && g[1] === 0xdb8) return 'reserved';
+  if (g[0] === 0x3fff && g[1]! < 0x1000) return 'reserved';
+  return 'global';
+};
+
+/** The class of one address (C93): IPv4 by the special-purpose registry, IPv6 global only inside 2000::/3 less its reserved
+ *  blocks, every IPv6 form that embeds an IPv4 address its own class, and `unparsed` for anything the parsers refuse, a name,
+ *  a bracketed form and a zone included. */
+export function addressClassOf(address: string): AddressClass {
+  const v4 = ipv4(address);
+  if (v4 !== null) return v4ClassOf(v4);
+  const v6 = ipv6(address);
+  return v6 === null ? 'unparsed' : v6ClassOf(v6);
+}
+
+/** The fetcher's question: true only for a `global` address. An allowlist: every other class, `unparsed` included, is false. */
+export function isGlobalUnicast(address: string): boolean {
+  return addressClassOf(address) === 'global';
+}
+
+/** One spelling per address, so two spellings of one address compare equal: an IPv4 address dotted, an IPv4-mapped IPv6
+ *  address (`::ffff:0:0/96`) as the IPv4 address it maps, any other IPv6 address as eight lower-case groups. Null for anything
+ *  the parsers refuse. The one fold of the mapped form: `isolationFacts.ts`'s peer locality keys its addresses here too. */
+export function addressKeyOf(address: string): string | null {
+  const v4 = ipv4(address);
+  if (v4 !== null) return v4.join('.');
+  const v6 = ipv6(address);
+  if (v6 !== null && v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) return [v6[6]! >> 8, v6[6]! & 0xff, v6[7]! >> 8, v6[7]! & 0xff].join('.');
+  return v6 === null ? null : v6.map((x) => x.toString(16)).join(':');
 }
 
 // ── the request ────────────────────────────────────────────────────────────────────────────────────────────────────

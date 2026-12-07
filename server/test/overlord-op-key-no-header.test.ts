@@ -184,6 +184,10 @@ const EXPECTED: Record<string, Record<string, Seen | Seen[]>> = {
   'programme-story': { ...READ, other: REFUSED },
   landing: { ...READ, other: REFUSED },
   feed: { ...READ, other: REFUSED },
+  // The name pool's two (delegated rulings PR 13): fenced, as the inbox's reads.
+  'name-pool-read': { ...WRITE, other: REFUSED },
+  'name-pool': { ...WRITE, other: REFUSED },
+  research: { ...WRITE, other: REFUSED }, // The shadow ask still consumes a fence and refuses other callers.
   'timer-set': { ...WRITE, other: HOOK },
   'timer-list': { ...READ, other: HOOK },
   'timer-cancel': { ...WRITE, other: HOOK },

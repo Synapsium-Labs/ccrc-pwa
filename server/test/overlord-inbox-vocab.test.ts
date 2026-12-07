@@ -9,8 +9,8 @@ import { INJECTED_PROMPTS } from '../../shared/injected-prompts.mjs';
 import { PROBE_ROUND_KINDS } from '../../shared/continuity.js';
 import { OPERATOR_MESSAGE_SENDER, READ_DOORS, type MessageState } from '../../shared/operatorMessages.js';
 import * as vocab from '../../shared/overlordInbox.js';
-import type { InboxAnswer, MessageInboxRow, ProbeRoundRow } from '../../shared/overlordInbox.js';
-import type { MessageFacts } from '../src/coord/overlordInbox.js';
+import type { InboxAnswer, MessageInboxRow, NamePoolInboxRow, ProbeRoundRow } from '../../shared/overlordInbox.js';
+import type { MessageFacts, OpenAskFacts } from '../src/coord/overlordInbox.js';
 import { parseMessageIdCases, readInboxWakeBodyCases, renderInboxWakeLineCases, renderSpotProbeLineCases } from './sim/overlordInboxSets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -23,17 +23,22 @@ describe('the maps and their derived lists', () => {
     expect(ranks).toEqual([0, 1, 2, 3, 4]);
     for (let i = 1; i < ranks.length; i++) expect(ranks[i]!).toBeGreaterThan(ranks[i - 1]!);
   });
-  it('this build serves the probe band and band 1, and no more', () => {
-    expect(vocab.INBOX_SERVED_BANDS).toEqual(['probe', 'operator']);
+  it('this build serves the probe band, band 1 and the background band (the name pool, delegated rulings PR 13), and no more', () => {
+    expect(vocab.INBOX_SERVED_BANDS).toEqual(['probe', 'operator', 'background']);
     for (const b of vocab.INBOX_SERVED_BANDS) expect(vocab.INBOX_BANDS).toContain(b);
   });
   it('the kinds are written out; each has a band of the list and a door the skill names', () => {
-    expect(vocab.INBOX_KINDS).toEqual(['probe-round', 'operator-message']);
+    expect(vocab.INBOX_KINDS).toEqual(['probe-round', 'operator-message', 'name-pool']);
     expect(Object.keys(vocab.INBOX_KIND_MAP)).toEqual(vocab.INBOX_KINDS);
     const table = readFileSync(path.join(ROOT, 'ccd/overlord-skill/references/starting.md'), 'utf8').split('## The doors')[1]!;
     const named = new Set<string>();
     for (const line of table.split('\n').filter((l) => l.startsWith('| `'))) {
-      for (const cell of line.split('|')[1]!.matchAll(/`([^`]+)`/g)) named.add(cell[1]!.split(' ')[0]!);
+      // A door is named by its cell's first word (`probe answer` names `probe`) or by the whole cell, hyphened (`name pool
+      // read` names `name-pool-read`).
+      for (const cell of line.split('|')[1]!.matchAll(/`([^`]+)`/g)) {
+        named.add(cell[1]!.split(' ')[0]!);
+        named.add(cell[1]!.replace(/ /g, '-'));
+      }
     }
     for (const kind of vocab.INBOX_KINDS) {
       const row = vocab.INBOX_KIND_MAP[kind];
@@ -42,6 +47,9 @@ describe('the maps and their derived lists', () => {
     }
     expect(vocab.INBOX_KIND_MAP['probe-round']).toEqual({ band: 'probe', door: 'probe' });
     expect(vocab.INBOX_KIND_MAP['operator-message']).toEqual({ band: 'operator', door: 'messages' });
+    expect(vocab.INBOX_KIND_MAP['name-pool']).toEqual({ band: 'background', door: 'name-pool-read' });
+    // Every served band has a kind, and every kind's band is served.
+    expect([...new Set(vocab.INBOX_KINDS.map((k) => vocab.INBOX_KIND_MAP[k].band))].sort()).toEqual([...vocab.INBOX_SERVED_BANDS].sort());
   });
   it('the guards answer the words of their lists and nothing else', () => {
     for (const b of vocab.INBOX_BANDS) expect(vocab.isInboxBand(b)).toBe(true);
@@ -64,7 +72,7 @@ describe('the maps and their derived lists', () => {
   });
   it('READ_CEILINGS has a row for exactly READ_DOORS, sequence, the chat\'s two, the open door\'s citation read and the mail fetch\'s quote read included, each a positive integer', () => {
     expect([...READ_DOORS].sort()).toEqual(['board', 'chat', 'chat-history', 'docs', 'feed', 'history', 'inbox', 'item', 'landing',
-      'mail-quote', 'messages', 'open-request', 'programme-story', 'sequence']);
+      'mail-quote', 'messages', 'name-pool-read', 'open-request', 'programme-story', 'research', 'sequence']);
     expect(Object.keys(vocab.READ_CEILINGS).sort()).toEqual([...READ_DOORS].sort());
     for (const door of READ_DOORS) {
       const n = vocab.READ_CEILINGS[door].perHour;
@@ -75,6 +83,10 @@ describe('the maps and their derived lists', () => {
       'mail-quote': 240,
       // The reader doors (W2r PR 1, ruled by call 3110).
       docs: 120, item: 240, 'programme-story': 120, landing: 120, feed: 60,
+      // The name pool read (delegated rulings PR 13, Q4 ruled by call 3233).
+      'name-pool-read': 30,
+      // The research ask door (W2r PR 3): Table 3.9c's day budget as an hour's ceiling; a shadow line is never a served one.
+      research: 20,
     });
   });
   it('the constants hold their plan values', () => {
@@ -147,11 +159,16 @@ describe('the inbox carries ids, never words', () => {
   const MESSAGE_ROW_KEYS: Record<keyof MessageInboxRow, true> = {
     key: true, band: true, at: true, due: true, door: true, kind: true, messageId: true, term: true, state: true, cut: true,
   };
+  // The name pool's row carries the ask's id alone (design section 6.3): no character word, no theme, no name.
+  const NAME_POOL_ROW_KEYS: Record<keyof NamePoolInboxRow, true> = {
+    key: true, band: true, at: true, due: true, door: true, kind: true, askId: true,
+  };
+  const ASK_FACTS_KEYS: Record<keyof OpenAskFacts, true> = { askId: true, askedAt: true };
   const FACTS_KEYS: Record<keyof MessageFacts, true> = { id: true, at: true, term: true, state: true, cut: true };
   const ANSWER_KEYS: Record<keyof InboxAnswer, true> = { ok: true, at: true, servedBands: true, rows: true, behind: true };
-  const FORBIDDEN = ['text', 'question', 'expected', 'words'];
+  const FORBIDDEN = ['text', 'question', 'expected', 'words', 'name', 'names', 'title', 'theme', 'character'];
   it('no field of a row, the facts or the answer is named for text', () => {
-    for (const keys of [PROBE_ROW_KEYS, MESSAGE_ROW_KEYS, FACTS_KEYS, ANSWER_KEYS]) {
+    for (const keys of [PROBE_ROW_KEYS, MESSAGE_ROW_KEYS, NAME_POOL_ROW_KEYS, ASK_FACTS_KEYS, FACTS_KEYS, ANSWER_KEYS]) {
       for (const k of Object.keys(keys)) expect(FORBIDDEN, k).not.toContain(k);
     }
   });

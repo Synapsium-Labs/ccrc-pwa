@@ -323,7 +323,7 @@ const TABLES = ['run_events', 'mail_deliveries', 'feed_events', 'lifecycle_event
   'programme_events', 'programme_picks', 'continuity_timer_refusals',
   'overlord_invariant_findings', 'overlord_readiness', 'overlord_readiness_items', 'overlord_account_holds',
   'overlord_requests', 'overlord_request_messages', 'overlord_request_moves', 'overlord_acts', 'label_cards', 'decision_labels',
-  'overlord_act_journal_head', 'overlord_act_heads', 'flows', 'flow_versions', 'flow_settings', 'flow_outcomes'] as const;
+  'overlord_act_journal_head', 'overlord_act_heads', 'flows', 'flow_versions', 'flow_settings', 'flow_outcomes', 'work_state_entries'] as const;
 
 /** Each table's writers, `file#Class.method`, sorted and unique, read off the one scan (`sqlStatements.ts#sqlWrites`). `tables`
  *  is the table list to read: coord.db's by default, and the private store's for its own describe (Overlord W1 private store A). */
@@ -433,7 +433,7 @@ describe(TABLES_PIN, () => {
       // The migration's one-time pending-actor backfill is SQL in MIGRATIONS' string, so the scanner names its module.
       // Confirm the restore's inner writer (authority journal C, `applyDesignationRestoreInTx`): Table 11.1a names Confirm among the
       // row's writers.
-      overlord_designation: [...['applyDesignationRestoreInTx', 'bindPendingGeneration', 'designatePending', 'failPending', 'goLive', 'goLiveRebind', 'rebindPending', 'retire', 'setAccountSet', 'setModelClass', 'stopDone']
+      overlord_designation: [...['applyDesignationRestoreInTx', 'bindPendingGeneration', 'designatePending', 'failPendingInTx', 'goLive', 'goLiveRebind', 'rebindPending', 'retire', 'setAccountSet', 'setModelClass', 'stopDone']
         .map((f) => `server/src/coord/overlordDesignationStore.ts#${f}`), 'server/src/coord/schema.ts#(module)'],
       // The ladder (Overlord W1, C5): the rung row's two writers (the doors' and Confirm's) and the catch-up's stamp; each latch row's
       // raise, clear, Confirm's insert and stamp, and the catch-up's stamp.
@@ -535,6 +535,8 @@ describe(TABLES_PIN, () => {
         ...['deleteFlow', 'setDefaultFlow'].map((f) => `server/src/flows/flowsStore.ts#${f}`)],
       // Flows wave 3b: a coordinator's reported outcome, recorded in shadow, inserted once.
       flow_outcomes: ['server/src/flows/flowsStore.ts#recordFlowOutcome'],
+      // Collaboration section 3 (plan 2026-12-05 Task 2): a session's work state entries, appended once by one writer.
+      work_state_entries: ['server/src/continuity/workStateStore.ts#appendWorkStateEntry'],
     });
   });
 
@@ -869,8 +871,11 @@ describe(CAPS_PIN, () => {
 // THE PRIVATE STORE'S TABLES (Overlord W1, private store A; spec §9.1, C29). `operator-model.db` is a second SQLite file with
 // one owner, `OperatorModelStore`: `recordMessage` is the one INSERT of a message, `moveMessage` the one writer of its state and
 // stamps (by the message moves table), and `recordRead` the one writer of the read ledger; `replacePrivateNames` is the one
-// writer of the uploaded name list's two tables (Overlord W2, private names B). MAY ONLY SHRINK.
-const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies'] as const;
+// writer of the uploaded name list's two tables (Overlord W2, private names B). The research lane's four tables (Overlord W2r
+// PR 3, migration 5) are written by `researchStore.ts`'s functions alone, each called from an `OperatorModelStore` method or, for
+// the wipe form, from W4's wipe; no page or record is inserted until PR 4. MAY ONLY SHRINK.
+const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies',
+  'research_questions', 'research_pages', 'research_records', 'egress_refusals'] as const;
 describe('the private store\'s tables: every SQL write is an OperatorModelStore method, by name, may only shrink', () => {
   it('CONTROL: a second UPDATE of operator_messages in another function is named, beside the store\'s own', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
@@ -887,19 +892,25 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       ].join('\n'));
       const w = tableWriters([f], PRIVATE_TABLES);
       expect(Object.fromEntries(Object.entries(w).map(([t, ws]) => [t, ws.map((s) => s.replace(/^.*#/, ''))])))
-        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [] });
+        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [],
+          research_questions: [], research_pages: [], research_records: [], egress_refusals: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 
   it('each table\'s writers, by name', () => {
     const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
     const S = 'server/src/operatorModel/store.ts#OperatorModelStore.';
+    const R = 'server/src/operatorModel/researchStore.ts#';
     expect(tableWriters(files, PRIVATE_TABLES)).toEqual({
       operator_messages: [`${S}moveMessage`, `${S}recordMessage`],
       read_ledger: [`${S}recordRead`],
       private_name_list: [`${S}replacePrivateNames`],
       private_name_entries: [`${S}replacePrivateNames`],
       overlord_replies: [`${S}recordReply`],
+      research_questions: [`${R}deleteResearchThrough`, `${R}insertResearchQuestion`, `${R}moveResearchQuestion`, `${R}wipeResearchInTx`],
+      research_pages: [`${R}deleteResearchThrough`, `${R}wipeResearchInTx`],
+      research_records: [`${R}deleteResearchThrough`, `${R}wipeResearchInTx`],
+      egress_refusals: [`${R}deleteResearchThrough`, `${R}recordEgressRefusal`, `${R}wipeResearchInTx`],
     });
   });
 });
@@ -989,6 +1000,47 @@ describe('programme_pairs\' ruled and goals columns: each written by its one wri
     const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
     for (const col of ['ruled', 'ruledAt', 'ruledBy']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#rulePair SET`]);
     for (const col of ['goalsA', 'goalsB']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#stampPairGoalsInTx SET`]);
+  });
+});
+
+// The ask list (overlord wave 320, D-9314) and delegated rulings PR 2: the raise's INSERT alone writes the item's class, proof
+// and effect; the release's decline CAS alone writes the ask's class and proof. No later move, setter or lapse restates them. MAY ONLY
+// SHRINK; the same known width as above.
+describe('the ask list and item effect columns: each written by its one writer alone', () => {
+  const plant = async (text: string, check: (f: string) => void): Promise<void> => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const d = mkdtempSync(path.join(tmpdir(), 'writers-ask-class-'));
+    try {
+      const f = path.join(d, 'a.ts');
+      writeFileSync(f, text);
+      check(f);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  };
+  it('CONTROL: an insert, a move that sets the class and effect, and a lapse that sets the proof are found; a read is not', async () => {
+    await plant([
+      "export function raise(): void { db.prepare('INSERT INTO operator_items (program, operatorClass, classProof, effect) VALUES (?, ?, ?, ?)'); }",
+      "export function move(): void { db.prepare('UPDATE operator_items SET state = ?, operatorClass = ?, effect = ? WHERE id = ?'); }",
+      "export function decline(): void { db.prepare('UPDATE asks SET state = ?, releaseClass = ?, releaseClassProof = ? WHERE id = ?'); }",
+      "export function lapse(): void { db.prepare('UPDATE asks SET state = ?, releaseClassProof = ? WHERE id = ?'); }",
+      "export function look(): void { db.prepare('SELECT operatorClass, effect, releaseClass FROM operator_items, asks'); }",
+    ].join('\n'), (f) => {
+      const names = (table: string, col: string) => columnWrites([f], table, col).map((x) => x.replace(/^.*#/, ''));
+      expect(names('operator_items', 'operatorClass')).toEqual(['move SET', 'raise INSERT']);
+      expect(names('operator_items', 'classProof')).toEqual(['raise INSERT']);
+      expect(names('operator_items', 'effect')).toEqual(['move SET', 'raise INSERT']);
+      expect(names('asks', 'releaseClass')).toEqual(['decline SET']);
+      expect(names('asks', 'releaseClassProof')).toEqual(['decline SET', 'lapse SET']);
+    });
+  });
+  it('class, proof and effect by the raise INSERT alone; ask class and proof by the decline SET alone', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    for (const col of ['operatorClass', 'classProof', 'effect']) {
+      expect(columnWrites(files, 'operator_items', col), col).toEqual(['server/src/coord/ledgersStore.ts#raiseItemInTx INSERT']);
+    }
+    for (const col of ['releaseClass', 'releaseClassProof']) {
+      expect(columnWrites(files, 'asks', col), col).toEqual(['server/src/coord/store.ts#CoordStore.declineAsk SET']);
+    }
   });
 });
 

@@ -371,3 +371,64 @@ describe('the Goals door (PL11)', () => {
   }
 
 });
+
+// WAVE 231 REVIEW FIX ROUND 1, F3: the overview card is about to be the only home of the model and effort doors (wave 232
+// removes the header menu), so the card's Session section draws them whenever the session has a fleet row, as the Routing
+// section drew its line for any row: a dead session's, and one whose pane has read nothing, with "not read yet" for an
+// unread model and "set effort" for an unread effort, and their marks whenever one exists. RED FIRST: the meta gate
+// (`hasMeta`: a live pane that has read something) dropped both doors in those states, and a mark with no model was a bare
+// span, not a door.
+describe('the model and effort doors whenever the session has a fleet row (wave 231 fix round, F3)', () => {
+  const unread = (over: Partial<FleetSession> = {}): FleetSession => fleetSession({
+    id: 'claude:demo-quiet-basin', project: 'demo', workspace: 'quiet-basin', name: 'tidy-up',
+    model: null, effort: null, branch: null, ultracode: false, ...over,
+  });
+  const chipsOf = (session: FleetSession, status: SessionStatus, marks?: { model: string | null; effort: string | null }) =>
+    sessionHeaderView({ ...hostProps(session, status), now: NOW, finePointer: false, ...(marks === undefined ? {} : { marks }) })
+      .chips.filter((c) => c.kind === 'model' || c.kind === 'effort' || c.kind === 'branch');
+
+  it('a live pane that has read nothing: both doors, with their unread words', () => {
+    expect(chipsOf(unread(), 'idle')).toEqual([
+      { kind: 'model', text: 'not read yet', queued: false, mark: null },
+      { kind: 'effort', text: 'set effort', ultra: false, queued: false, mark: null },
+    ]);
+  });
+
+  it('a dead session: both doors with the row\'s values and their marks, and no branch chip (the meta rule keeps it)', () => {
+    const dead = unread({ model: 'model-x', effort: 'high', branch: 'feat/tidy', bucket: 'dead' });
+    expect(chipsOf(dead, 'dead', { model: 'asked Opus', effort: 'routing could not be read' })).toEqual([
+      { kind: 'model', text: 'model-x', queued: false, mark: 'asked Opus' },
+      { kind: 'effort', text: 'high', ultra: false, queued: false, mark: 'routing could not be read' },
+    ]);
+  });
+
+  it('a mark with no model read: the model chip is still a door, saying "not read yet" and its mark', () => {
+    expect(chipsOf(unread({ effort: 'high' }), 'idle', { model: 'model set by the lane', effort: null })[0])
+      .toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: 'model set by the lane' });
+  });
+
+  it('no fleet row yet (a deep link before the first frame): no door', () => {
+    const v = sessionHeaderView({ session: null, status: null, statusUpdatedAt: null, now: NOW, finePointer: false });
+    expect(v.chips.filter((c) => c.kind === 'model' || c.kind === 'effort')).toEqual([]);
+  });
+
+  for (const [what, session, status, marks, names] of [
+    ['a dead session', unread({ model: 'model-x', effort: 'high', bucket: 'dead' }), 'dead',
+      { model: 'routing could not be read', effort: null }, ['Model: model-x, routing could not be read, change', 'Effort: high, change']],
+    ['a pane that has read nothing', unread(), 'idle', undefined, ['Model: not read yet, change', 'Effort: set effort, change']],
+  ] as const) {
+    it(`${what}: the card's Session section draws both as doors, each opening its chooser`, () => {
+      stubPointer(false);
+      const p = { ...hostProps(session, status), card: true, ...(marks === undefined ? {} : { marks }) };
+      const { container } = render(createElement(SessionHeaderHost, p));
+      const doors = names.map((name) => screen.getByRole('button', { name }));
+      for (const d of doors) expect(d.closest('[data-section="session"]'), 'in the card\'s Session section').not.toBeNull();
+      expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['session-model', 'session-effort']);
+      expect(container.querySelector('.chat-head [data-command="session-model"]'), 'the header draws none').toBeNull();
+      fireEvent.click(doors[0]!);
+      expect(p.onChangeModel).toHaveBeenCalledTimes(1);
+      fireEvent.click(doors[1]!);
+      expect(p.onChangeEffort).toHaveBeenCalledTimes(1);
+    });
+  }
+});

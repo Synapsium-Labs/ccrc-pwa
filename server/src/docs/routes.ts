@@ -16,12 +16,17 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   DocPin, DocsFailureBody, DocsFolderAddResponse, DocsIndexOk, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
   DocsFoldersPathsResponse, DocsHistoryResponse, DocsProjectsResponse, DocsRangeFrameResponse,
-  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsSectionsAsk, DocsTreeOk, DocsTreeResponse, DocsWhereResponse,
+  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsSectionsAsk, DocsTreeOk, DocsTreeResponse, DocsWhereOk,
+  DocsWhereResponse, DocSectionSlug,
 } from '../../../shared/docs.js';
 import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
   type DocsSettings, type DocsSettingsResponse, type DocsSettingsStoreWrite, type DocsSettingsStored,
 } from '../../../shared/docsTracker.js';
+import {
+  DOCS_PROGRAMME_FACTS_UNAVAILABLE, type DocsProgrammeFactsAnswer, type DocsProgrammeOk, type DocsProgrammeResponse,
+} from '../../../shared/docs.js';
+import { sourceLines } from '../../../shared/docHeadingLines.js';
 import { committedPinOf } from '../../../shared/docComments.js';
 import type { AccountGate } from '../accounts/gate.js';
 import type { DocsPinnedRead, DocsPinnedReadWord } from '../coord/docCommentsPorts.js';
@@ -38,8 +43,15 @@ import { DOCS_FOLDERS_CAP } from '../ccdargv.js';
 import { refuseRoute } from '../refuse.js';
 import { docsCaches, type DocsCaches } from './cache.js';
 import {
-  ccdDocsFetcher, ccdDocsFolderReader, ccdDocsFolderRegistry, ccdDocsReader, docsSectionsAsk, type CcdDocsDeps,
+  ccdDocsFetcher, ccdDocsFolderReader, ccdDocsFolderRegistry, ccdDocsReader, docsSectionsAsk, docsSectionsV3Word,
+  type CcdDocsDeps, type DocsSectionsV3Word,
 } from './ccdsource.js';
+import { ledgerScan, type LedgerScan } from './ledgerScan.js';
+import {
+  programmeAnswer, programmeDocSet, programmeLedgerStep, programmeLookupFind, programmeLookups, programmeNoLedgerAnswer,
+  PROGRAMME_SCAN_OPTIONS, programmeLedgerPlace, programmePin, programmeSlugGate, type ProgrammeDefaultListing, type ProgrammeLookup, type ProgrammeLookupResult,
+  type ProgrammeStepView,
+} from './programmeSet.js';
 import { sendDocsFailure } from './hooks.js';
 import {
   docsFetchLane, docsFlights, docsGenerations, docsReadLane, type DocsFetchLane, type DocsFlights, type DocsGenerations,
@@ -51,7 +63,7 @@ import {
   docsCacheVerdict, docsFileReply, docsFolderFailureBody, docsFolderFileReply, docsFolderKey, docsFolderLabelRows,
   docsFolderListFlightKey, docsFolderPathRows, docsFolderRangeFlightKey, docsFolderRangePlan, docsFolderShowFlightKey, docsFolderTreeBody,
   docsFolderTreeFlightKey, docsIndexCacheable,
-  docsIndexFlightKey, docsKnownSize, docsLogDue, docsLogFlightKey, docsNodeKey,
+  docsIndexFlightKey, docsKnownSize, docsLogDue, docsLogFlightKey, docsNodeKey, docsProgrammeCacheable, docsProgrammeFlightKey,
   docsProjectKey, docsRangeAnswerShape, docsRangeFlightKey, docsRangePlan, docsRefreshAnswer, docsRefreshFetchHalf, docsRefreshFlightKey, docsShowBound, docsShowFlightKey,
   docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, docsWhereCacheable, docsWhereFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
   folderRemoveGate, parseDocsApiQuery, parseDocsFolderAddBody, parseDocsFolderLabel, parseDocsProjectParam,
@@ -61,7 +73,7 @@ import {
 import type {
   DocsFetchRun, DocsFetcher, DocsFolderFrameRead, DocsFolderId, DocsFolderListRead, DocsFolderPrepareRead, DocsFolderReader,
   DocsFolderRegistry, DocsFolderShowRead, DocsFolderTreeRead, DocsIndexRead, DocsLogRead, DocsRangeFrameRead,
-  DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead,
+  DocsProgrammeFacts, DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead, DocsWhereRead,
 } from './ports.js';
 
 /** One value per fleet node (section 3.12). `primary` is the node every request reads: the API carries no node key,
@@ -70,7 +82,8 @@ export interface DocsNodes<T> { readonly primary: string; readonly byNode: Reado
 
 /** One node's link protection and caches (section 6.3-6.5). `nowMs` is the clock the routes hand the caches, which
  *  hold none. `sectionsAsk` reads the node's measured capability words for the sections a listing asks for: a request
- *  reads it ONCE, and that one value keys its flight or cache and is handed to the reader (D-9299). */
+ *  reads it ONCE, and that one value keys its flight or cache and is handed to the reader (D-9299). `sectionsV3` says,
+ *  before any exec, whether the node serves the seventh section, in the docs gate's own words (W96's programme read). */
 export interface DocsNodeLanes {
   read: DocsReadLane;
   fetch: DocsFetchLane;
@@ -79,6 +92,7 @@ export interface DocsNodeLanes {
   caches: DocsCaches;
   nowMs: () => number;
   sectionsAsk: () => DocsSectionsAsk;
+  sectionsV3: () => DocsSectionsV3Word;
 }
 
 /** What the docs plugin is registered with (section 3.4): the readers, the fetchers and the lanes, per node. */
@@ -91,7 +105,12 @@ export interface DocsComposition {
   folderRegistries: DocsNodes<DocsFolderRegistry>;
   /** Console-wide settings are not a fleet-node read. */
   settings: DocsSettingsPorts;
+  /** The programme read's facts (W96): the coordination store's answer, or `unavailable` with no store. */
+  programmeFacts: DocsProgrammeFacts;
 }
+
+/** The facts port with no coordination store wired: every slug answers `unavailable` (design 2026-12-03 section 5.5). */
+const DOCS_PROGRAMME_FACTS_NONE: DocsProgrammeFacts = { read: () => DOCS_PROGRAMME_FACTS_UNAVAILABLE };
 
 /** `nowMs`: the clock (default `Date.now`). `readLane`: builds the read lane (default `docsReadLane`); only the
  *  latency test's control passes one, a pass-through lane (refinement (s)). */
@@ -99,6 +118,8 @@ export interface DocsComposeOptions {
   nowMs?: () => number;
   readLane?: () => DocsReadLane;
   settings?: DocsSettingsPorts;
+  /** The programme read's facts (W96); absent, the read answers every slug's facts `unavailable`. */
+  programmeFacts?: DocsProgrammeFacts;
 }
 
 /** A single-node map under `DOCS_PRIMARY_NODE`. */
@@ -119,6 +140,7 @@ export function composeDocs(source: CcdDocsDeps, opts: DocsComposeOptions = {}):
     folderReaders: primaryOnly(ccdDocsFolderReader(source)),
     folderRegistries: primaryOnly(ccdDocsFolderRegistry(source)),
     settings: opts.settings ?? DOCS_SETTINGS_UNAVAILABLE,
+    programmeFacts: opts.programmeFacts ?? DOCS_PROGRAMME_FACTS_NONE,
     lanes: primaryOnly<DocsNodeLanes>({
       read: (opts.readLane ?? docsReadLane)(),
       fetch: docsFetchLane(),
@@ -127,6 +149,7 @@ export function composeDocs(source: CcdDocsDeps, opts: DocsComposeOptions = {}):
       caches: docsCaches(),
       nowMs: opts.nowMs ?? Date.now,
       sectionsAsk: () => docsSectionsAsk(source.fleetState),
+      sectionsV3: () => docsSectionsV3Word(source.fleetState),
     }),
   };
 }
@@ -176,6 +199,9 @@ type FileRequest = Extract<DocsApiRequest, { route: 'file' }>;
 type HistoryRequest = Extract<DocsApiRequest, { route: 'history' }>;
 type WhereRequest = Extract<DocsApiRequest, { route: 'where' }>;
 type RangeRequest = Extract<DocsApiRequest, { route: 'range' }>;
+type ProgrammeRequest = Extract<DocsApiRequest, { route: 'programme' }>;
+/** A committed file's row in the listing map: its repository key and its listed size and blob. */
+type DocsListedRow = { repoKey: string; file: DocsListedFile };
 
 /** An ok index the adapter passed, believed only after `docsAnswerShape`; a believed index fills the node's
  *  micro-cache only when L1's `docsIndexCacheable` says the node's generation is still `gen`, the one its flight
@@ -315,6 +341,29 @@ export function readTree(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceI
   const sections = at.sectionsAsk();
   return at.flights.join(docsTreeFlightKey(src.node, src.project, ref, gen, sections), signal,
     (flight) => at.read.run(LISTING_JOB, flight, async () => believeTree(at, src, await reader.tree(src, ref, sections))));
+}
+
+/** A where read's answer: a micro-cache hit with its age, or the flight's run. */
+export type DocsWhereRun = { kind: 'cached'; answer: DocsWhereOk; ageMs: number } | DocsLaneRun<DocsWhereRead>;
+
+/**
+ * One where read (W88, spec 2026-12-02 section 2.2): a micro-cache hit (keyed with the project's generation, so a Refresh
+ * retires it) answers with no read; otherwise one flight per key books a listing-sized job on the read lane. The adapter
+ * has already believed the answer (`docsAnswerShape` and the echo), so it is not checked again, and only an ok answer
+ * fills the cache: a failure goes out as it came and is never kept, and neither is an answer that left a comparison
+ * unmeasured (`docsWhereCacheable`). The where route and the programme read (W96) both read through it.
+ */
+export async function readWhere(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, section: DocSectionSlug,
+  path: string, signal: AbortSignal): Promise<DocsWhereRun> {
+  const gen = at.gens.current(docsProjectKey(src.node, src.project));
+  const key = docsWhereFlightKey(src.node, src.project, section, path, gen);
+  const hit = at.caches.where.get(key, at.nowMs());
+  if (hit !== undefined) return { kind: 'cached', answer: hit.answer, ageMs: hit.ageMs };
+  return at.flights.join(key, signal, (flight) => at.read.run(LISTING_JOB, flight, async () => {
+    const got = await reader.where(src, section, path);
+    if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
+    return got;
+  }));
 }
 
 /** One index read: join the index flight of (node, the node's CURRENT generation, the sections it asks for), whose starter
@@ -468,7 +517,7 @@ function sendFile(reply: FastifyReply, out: DocsFileReply | DocsFolderFileReply)
  * cache to probe: it goes straight to its flight and the read lane.
  */
 export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<DocsReader>,
-  lanes: DocsNodes<DocsNodeLanes>): void {
+  lanes: DocsNodes<DocsNodeLanes>, programmeFacts: DocsProgrammeFacts = DOCS_PROGRAMME_FACTS_NONE): void {
   const node = readers.primary;
   const reader = forNode(readers, node, 'reader');
   const at = forNode(lanes, node, 'lanes');
@@ -523,11 +572,8 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     return reply.send(body);
   });
 
-  // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; a micro-cache hit
-  // (keyed with the project's generation, so a Refresh retires it) answers with no read; otherwise one flight per key books a
-  // listing-sized job on the read lane. The adapter has already believed the answer (`docsAnswerShape` and the echo), so the
-  // route does not check it again, and only an ok answer fills the cache: a failure goes out as it came and is never kept, and
-  // neither is an answer that left a comparison unmeasured (`docsWhereCacheable`).
+  // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; the read is
+  // `readWhere`'s (its cache, flight and lane booking), which the programme read shares.
   app.get('/api/docs/:project/where', { exposeHeadRoute: false }, async (req, reply) => {
     const p = parseDocsProjectParam((req.params as DocsParams).project);
     if (!p.ok) return sendDocsFailure(reply, p);
@@ -535,18 +581,11 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     if (!q.ok) return sendDocsFailure(reply, q);
     const { section, path } = q.req as WhereRequest;
     const src: DocsSourceId = { node, project: p.project };
-    const gen = at.gens.current(docsProjectKey(node, src.project));
-    const key = docsWhereFlightKey(node, src.project, section, path, gen);
-    const hit = at.caches.where.get(key, at.nowMs());
-    if (hit !== undefined) {
-      const cached: DocsWhereResponse = { ok: true, where: hit.answer, cacheAgeMs: hit.ageMs };
+    const run = await readWhere(reader, at, src, section, path, clientGone(reply));
+    if (run.kind === 'cached') {
+      const cached: DocsWhereResponse = { ok: true, where: run.answer, cacheAgeMs: run.ageMs };
       return reply.send(cached);
     }
-    const run = await at.flights.join(key, clientGone(reply), (flight) => at.read.run(LISTING_JOB, flight, async () => {
-      const got = await reader.where(src, section, path);
-      if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
-      return got;
-    }));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     const fresh: DocsWhereResponse = { ok: true, where: run.value.answer, cacheAgeMs: null };
@@ -578,10 +617,7 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     if (!q.ok) return sendDocsFailure(reply, q);
     const { pin } = q.req as FileRequest;
     const src: DocsSourceId = { node, project: p.project };
-    const listed = pin.kind === 'committed'
-      ? at.caches.listing.lookup(node, src.project, pin.commit, pin.section, pin.path) : undefined;
-    const draftSize = pin.kind === 'draft' ? at.caches.draftSizes.get(node, pin.fp) : undefined;
-    const plan = docsShowPlan(pin.path, docsKnownSize(pin, listed?.file, draftSize));
+    const listed = listedOf(at, src, pin);
     if (pin.kind === 'committed' && listed !== undefined) {
       const ageMs = at.caches.listing.servedRefAgeMs(node, src.project, pin.commit, pin.servedRef, at.nowMs());
       const hit = docsCacheVerdict(listed.file, ageMs).eligible
@@ -591,14 +627,147 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
           docsFileReply(pin, docsCacheHitAnswer(hit.answer, pin, listed.file.blob), hit.bytes, 'cache'));
       }
     }
-    const ask = { maxBytes: plan.maxBytes, job: plan.job, listedBlob: listed?.file.blob ?? null };
-    const run = await at.flights.join(docsShowFlightKey(node, src.project, pin, plan.maxBytes), clientGone(reply),
-      (flight) => at.read.run(plan.job, flight,
-        async () => believeShow(at, node, pin, listed, plan.job, await reader.show(src, pin, ask))));
+    const run = await joinShow(reader, at, src, pin, listed, clientGone(reply));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     return sendFile(reply, docsFileReply(pin, run.value.answer, run.value.bytes, 'ccd'));
   });
+
+  // W96 (spec 2026-12-03 section 5.1): one programme's documents. The parse and the slug gate refuse before any read; a box
+  // that does not serve the seventh section answers its word with no exec; a micro-cache hit answers with no read; otherwise
+  // one flight per key reads the listings, the ledger and the lookups, each through its own flight and lane booking, and
+  // the L1 deciders of `programmeSet.ts` decide every step.
+  app.get('/api/docs/:project/programme', { exposeHeadRoute: false }, async (req, reply) => {
+    const p = parseDocsProjectParam((req.params as DocsParams).project);
+    if (!p.ok) return sendDocsFailure(reply, p);
+    const q = parseDocsApiQuery('programme', req.query as DocsQuery);
+    if (!q.ok) return sendDocsFailure(reply, q);
+    const { slug, ref } = q.req as ProgrammeRequest;
+    const gate = programmeSlugGate(slug);
+    if (!gate.ok) return sendDocsFailure(reply, gate);
+    const served = at.sectionsV3();
+    if (served !== 'supported') return sendDocsFailure(reply, { ok: false, failure: served });
+    const src: DocsSourceId = { node, project: p.project };
+    const key = docsProgrammeFlightKey(node, src.project, slug, ref, at.gens.current(docsProjectKey(node, src.project)));
+    const hit = at.caches.programme.get(key, at.nowMs());
+    if (hit !== undefined) {
+      const cached: DocsProgrammeResponse = { ok: true, programme: hit.answer, cacheAgeMs: hit.ageMs };
+      return reply.send(cached);
+    }
+    const run = await at.flights.join(key, clientGone(reply), async (flight) => {
+      const got = await readProgramme(reader, at, programmeFacts, src, slug, ref, flight);
+      if (got.kind === 'ran' && got.value.ok && docsProgrammeCacheable(got.value.answer)) {
+        at.caches.programme.set(key, got.value.answer, at.nowMs());
+      }
+      return got;
+    });
+    if (run.kind !== 'ran') return notRan(reply, run);
+    if (!run.value.ok) return sendDocsFailure(reply, run.value);
+    const fresh: DocsProgrammeResponse = { ok: true, programme: run.value.answer, cacheAgeMs: null };
+    return reply.send(fresh);
+  });
+}
+
+/** The listing map's row for a committed pin (the file route's size and blob), or nothing for a draft. */
+function listedOf(at: DocsNodeLanes, src: DocsSourceId, pin: DocPin): DocsListedRow | undefined {
+  return pin.kind === 'committed'
+    ? at.caches.listing.lookup(src.node, src.project, pin.commit, pin.section, pin.path) : undefined;
+}
+
+/** One show (section 6.4): its plan from the known size, then one flight per (pin, cap) that books the plan's job on the read
+ *  lane, the answer believed once inside it. The file route (after its blob-cache check) and the programme read's ledger
+ *  show both read through it. */
+function joinShow(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, pin: DocPin,
+  listed: DocsListedRow | undefined, signal: AbortSignal): Promise<DocsLaneRun<DocsShowRead>> {
+  const draftSize = pin.kind === 'draft' ? at.caches.draftSizes.get(src.node, pin.fp) : undefined;
+  const plan = docsShowPlan(pin.path, docsKnownSize(pin, listed?.file, draftSize));
+  const ask = { maxBytes: plan.maxBytes, job: plan.job, listedBlob: listed?.file.blob ?? null };
+  return at.flights.join(docsShowFlightKey(src.node, src.project, pin, plan.maxBytes), signal,
+    (flight) => at.read.run(plan.job, flight,
+      async () => believeShow(at, src.node, pin, listed, plan.job, await reader.show(src, pin, ask))));
+}
+
+/** The programme read's answer before the reply: its answer, or the failure body of the step that decided it. */
+type DocsProgrammeRead = { ok: true; answer: DocsProgrammeOk } | DocsFailureBody;
+
+/** A lookup's run as the deciders read it: a believed or cached where answer is L1's `programmeLookupFind`, a failure or a
+ *  full lane its word. `null` is an abandoned lookup, which abandons the read. */
+function lookupOf(run: DocsWhereRun): ProgrammeLookup | null {
+  if (run.kind === 'abandoned') return null;
+  if (run.kind === 'cached') return programmeLookupFind(run.answer);
+  if (run.kind === 'busy') return { kind: 'failed', word: run.body.failure };
+  return run.value.ok ? programmeLookupFind(run.value.answer) : { kind: 'failed', word: run.value.failure };
+}
+
+/**
+ * One programme read (spec 2026-12-03 section 5.1), inside its flight. It decides nothing: the view's listing (and under
+ * `?ref=` the default listing, read together), `programmeLedgerStep`, the ledger's show by its pin and the scan (memoised by
+ * blob for a committed ledger), `programmeDocSet`, the facts and the set again when the set says `pinNeeded`, the lookups
+ * through `readWhere` (issued together), and `programmeAnswer`; with no ledger, the ledger's own lookup and
+ * `programmeNoLedgerAnswer`. A sub-read the lane could not take answers its busy body; one every requester left abandons.
+ */
+async function readProgramme(reader: DocsReader, at: DocsNodeLanes, facts: DocsProgrammeFacts, src: DocsSourceId,
+  slug: string, ref: DocsRefSpec | null, signal: AbortSignal): Promise<DocsLaneRun<DocsProgrammeRead>> {
+  const [viewRun, defaultRun] = await Promise.all([
+    readTree(reader, at, src, ref, signal),
+    ref === null ? Promise.resolve(null) : readTree(reader, at, src, null, signal),
+  ]);
+  if (viewRun.kind !== 'ran') return viewRun;
+  if (defaultRun !== null && defaultRun.kind === 'abandoned') return defaultRun;
+  const tree = viewRun.value;
+  const view: ProgrammeStepView | DocsFailureBody = tree.ok
+    ? { ok: true, entries: tree.answer.entries, drafts: tree.answer.drafts, mode: ref === null ? 'default' : 'ref',
+      commit: tree.answer.ref.commit, served: tree.answer.ref.served }
+    : tree;
+  const defaultListing: ProgrammeDefaultListing = defaultRun === null
+    ? (tree.ok ? tree.answer.entries : [])
+    : defaultRun.kind === 'busy' ? { state: 'unmeasured', cause: defaultRun.body.failure }
+      : defaultRun.value.ok ? defaultRun.value.answer.entries : { state: 'unmeasured', cause: defaultRun.value.failure };
+  const step = programmeLedgerStep(slug, view, defaultListing);
+  if (step.kind === 'refuse') return { kind: 'ran', value: step.body };
+  if (step.kind === 'lookup') {
+    const place = programmeLedgerPlace(slug);
+    const lookup = lookupOf(await readWhere(reader, at, src, place.section, place.path, signal));
+    if (lookup === null) return { kind: 'abandoned' };
+    return { kind: 'ran', value: programmeNoLedgerAnswer(lookup, () => facts.read(slug), src.project) };
+  }
+  if (view.ok !== true) return { kind: 'ran', value: view };
+  const scanned = await scanLedger(reader, at, src, step.pin, step.blob, signal);
+  if (scanned.kind !== 'ran') return scanned;
+  if (!scanned.value.ok) return { kind: 'ran', value: scanned.value };
+  const listing = { entries: view.entries, drafts: view.drafts, mode: view.mode };
+  const input = { slug, refs: scanned.value.scan, view: listing, defaultListing };
+  let set = programmeDocSet({ ...input, pin: 'not-needed-yet' });
+  let read: DocsProgrammeFactsAnswer | null = null;
+  if (set.pinNeeded) {
+    read = facts.read(slug);
+    set = programmeDocSet({ ...input, pin: programmePin(read, src.project) });
+  }
+  const asks = programmeLookups(set);
+  const runs = await Promise.all(asks.map((l) => readWhere(reader, at, src, l.section, l.path, signal)));
+  const lookups: ProgrammeLookupResult[] = [];
+  for (const [i, l] of asks.entries()) {
+    const result = lookupOf(runs[i]);
+    if (result === null) return { kind: 'abandoned' };
+    lookups.push({ section: l.section, path: l.path, result });
+  }
+  const ledger = { served: view.served, commit: view.commit, draft: step.pin.kind === 'draft' };
+  return { kind: 'ran', value: { ok: true, answer: programmeAnswer(set, lookups, ledger, read, src.project, slug) } };
+}
+
+/** The ledger's show and its scan. A committed ledger's scan is memoised by its blob (a blob never changes); a draft's never
+ *  is. The show is believed as the file route believes it, and a failed show answers its own body. */
+async function scanLedger(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, pin: DocPin, blob: string | null,
+  signal: AbortSignal): Promise<DocsLaneRun<{ ok: true; scan: LedgerScan } | DocsFailureBody>> {
+  const memo = blob === null ? undefined : at.caches.ledgerScans.get(blob);
+  if (memo !== undefined) return { kind: 'ran', value: { ok: true, scan: memo } };
+  const run = await joinShow(reader, at, src, pin, listedOf(at, src, pin), signal);
+  if (run.kind !== 'ran') return run;
+  if (!run.value.ok) return { kind: 'ran', value: run.value };
+  const text = Buffer.from(run.value.bytes).toString('utf8');
+  const scan = ledgerScan(sourceLines(text), PROGRAMME_SCAN_OPTIONS);
+  if (blob !== null) at.caches.ledgerScans.set(blob, scan);
+  return { kind: 'ran', value: { ok: true, scan } };
 }
 
 // ===== Task 7: the refresh (section 3.4's refresh flow, section 6.4; refinement (m)) =====

@@ -1615,6 +1615,7 @@ export const KEYFRAME_TROUGHS = {
   'characters.css chr-z1 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z2 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'overlord.css name-die-tumble 1': 'the name field\'s die glyph (.name-field-die[data-tumbling] > span), a one-shot rotation inside a button named "Roll a name"; the stops set no opacity. Reduced motion: animation none, the resting glyph',
+  'docs.css docs-arrival-mark 1': 'the Docs arrival mark (.doc-body [data-arrival-mark], native Docs reader wave 97), a one-shot fade of the accent-tint ground under the text over 1.9 s; the stops set no opacity, and the ink on the tint is measured above. Reduced motion: animation none, the tint stands until the mark is taken off',
 };
 
 /** Every @keyframes block, with the lowest opacity any of its stops sets. */

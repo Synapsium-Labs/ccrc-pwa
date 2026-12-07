@@ -46,7 +46,7 @@ export const STAMPED_TABLES: Readonly<Record<SequenceKind, StampedTable>> = {
   },
   designation: {
     table: 'overlord_designation',
-    stampers: [`${DS}#designatePending`, `${DS}#rebindPending`, `${DS}#goLive`, `${DS}#goLiveRebind`, `${DS}#failPending`, `${DS}#retire`,
+    stampers: [`${DS}#designatePending`, `${DS}#rebindPending`, `${DS}#goLive`, `${DS}#goLiveRebind`, `${DS}#failPendingInTx`, `${DS}#retire`,
       `${DS}#applyDesignationRestoreInTx`],
     nothing: {
       [`${DS}#bindPendingGeneration`]: 'it fills the pending attempt\'s generation once; the state stays pending',

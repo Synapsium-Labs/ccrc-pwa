@@ -84,9 +84,10 @@ describe('the managed account deny file (D-6202)', () => {
       expect(Object.keys(doc.permissions)).toEqual(['deny']);
       expect(doc.permissions.deny).toHaveLength(ACCOUNT_DENY_RULES.length);
       ACCOUNT_DENY_RULES.forEach((rule, i) => expect(doc.permissions.deny[i], `rule ${i}`).toBe(rule));
-      // the children's file is untouched by it: still its own list, never joined on disk
+      // the children's file is untouched by it: still its own list, never joined on disk. The one deliberate overlap is
+      // `setup` under both names, which the effortless install plan (wave 9) puts in both lists; anything more is a join.
       const child = JSON.parse(fs.readFileSync(path.join(home, '.cc-sessions', 'child-deny.settings.json'), 'utf8'));
-      for (const r of ACCOUNT_DENY_RULES) expect(child.permissions.deny, r).not.toContain(r);
+      expect(ACCOUNT_DENY_RULES.filter((r) => child.permissions.deny.includes(r))).toEqual(['Bash(ccrc setup:*)', 'Bash(overlord setup:*)']);
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
 
@@ -268,6 +269,29 @@ describe('the classifier answers forbidden for each account verb (D-6202): no ap
       const cmd = `ccrc account set --id lane-a ${flags}`;
       expect(bashDenied(cmd), cmd).toBeDefined();
       expect(classOf('Bash', { command: cmd }), cmd).toBe('forbidden');
+    }
+  });
+});
+
+describe('the terminal finish is the operator\'s: `ccrc setup` and its script (effortless install wave 9, D-9454)', () => {
+  const verbs = ['ccrc setup', 'overlord setup', 'ccrc setup --claude', 'overlord setup --github', 'ccrc setup --project --yes', 'ccrc setup --session'];
+  const scriptRuns = ['bash ccd/ccrc-setup', 'bash ./ccd/ccrc-setup', './ccd/ccrc-setup'];
+  it('the list refuses the verb under both names, with and without its flags, and the script\'s direct runs', () => {
+    for (const v of verbs) {
+      expect(bashDenied(v), v).toBe(`Bash(${v.split(' ').slice(0, 2).join(' ')}:*)`);
+      expect(bashDenied(`cd x && FOO=1 ${v}`), `chained ${v}`).toBeDefined();
+    }
+    for (const run of scriptRuns) expect(bashDenied(`${run} --claude`), run).toBe(`Bash(${run}:*)`);
+    // a read of the script and another setup word stay open
+    for (const read of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'npm run setup', './setup.sh']) expect(bashDenied(read), read).toBeUndefined();
+  });
+  it('the classifier answers forbidden for the verb and for a direct run of its script by any path, and a read of the script is not', () => {
+    for (const command of [
+      ...verbs, '~/.local/bin/ccrc setup', '"$HOME/.local/bin/overlord" setup --yes', 'cd x && ccrc setup', "bash -c 'ccrc setup --claude'",
+      ...scriptRuns, 'bash /srv/home/ccrc/ccd/ccrc-setup --github', 'bash "$T/ccd/ccrc-setup"', 'cd x && FOO=1 ccrc-setup', 'exec bash ccrc-setup x',
+    ]) expect(classOf('Bash', { command }), command).toBe('forbidden');
+    for (const command of ['cat ccd/ccrc-setup', 'grep x ccd/ccrc-setup', 'git diff -- ccd/ccrc-setup', 'npm run setup', './setup.sh']) {
+      expect(classOf('Bash', { command }), command).not.toBe('forbidden');
     }
   });
 });

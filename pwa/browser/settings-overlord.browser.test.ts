@@ -273,6 +273,68 @@ describe.each(SKINS)('Settings › Overlord in %s', (skin) => {
   }
 });
 
+// Auto-start PR 4, Task 13: the session card's consent row and Start now's "Set these live too" box. The designation answer carries
+// the consent (off, with its record) beside the row; the Shadow lanes card's read answers three lanes in shadow and no baseline.
+function consentFixture(): AppFixture {
+  const base = fixtureFor('none');
+  const pools = { pools: [LONG_POOLS[0]], untagged: false };
+  return {
+    ...base,
+    api: {
+      ...base.api,
+      '/api/overlord/designation': {
+        ok: true, designation: null,
+        consent: {
+          read: { word: 'off', values: { model: 'opus', accountPools: pools, lanes: [] } },
+          proposal: { model: 'opus', accountPools: pools }, startsWith: { model: 'opus', accountPools: pools, from: 'proposal' },
+        },
+      },
+      '/api/coord/lane-arm': {
+        lanes: ['continuity', 'launch-profile', 'anchor-slot'].map((lane) => ({ lane, stored: 'shadow', detail: null, live: false, updatedAt: null, imported: null, marker: null })),
+        quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } },
+      },
+    },
+  };
+}
+
+describe.each(SKINS)('the consent row and Start now in %s', (skin) => {
+  for (const width of [390, 1280] as const) {
+    it(`at ${width}: the row, its confirm in the card and Start now's lanes box measure as the rest, and Start now posts the lanes`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: 'light', width }, consentFixture());
+      try {
+        await page.goto(server!.origin + '/settings/overlord');
+        await settle(page, ['[data-overlord-control="start"]']);
+        await page.waitForSelector('[data-settings-consent-row="off"] [data-consent-switch="turn-on"]', { timeout: 20_000 });
+        await page.waitForSelector('[data-overlord-start-form] [data-consent-set-live]', { timeout: 20_000 });
+        expect(await page.textContent('[data-overlord-control="start"]')).toBe('Start now');
+        expect(await page.$$eval('[data-overlord-start-form] [data-consent-lane]', (ls) => ls.map((l) => l.getAttribute('data-consent-lane')))).toEqual(
+          ['continuity', 'launch-profile', 'anchor-slot']);
+        const measureAll = async (): Promise<void> => {
+          expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+          const m = await page.evaluate(measure, PHOSPHOR);
+          for (const c of m.controls) {
+            expect(c.left, `"${c.name}" starts inside the page`).toBeGreaterThanOrEqual(0);
+            expect(c.right, `"${c.name}" ends inside the page`).toBeLessThanOrEqual(m.vw + 0.5);
+            if (width < 900) { expect(c.h, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44); expect(c.w).toBeGreaterThanOrEqual(44); }
+          }
+        };
+        await measureAll();
+        await page.click('[data-consent-switch="turn-on"]');
+        await page.waitForSelector('[data-settings-card="session"] [data-consent-confirm] [data-consent-control="confirm"]', { timeout: 20_000 });
+        await measureAll();
+        const posted = page.waitForRequest((r) => r.url().endsWith('/api/overlord/designate') && r.method() === 'POST', { timeout: 20_000 });
+        await page.click('[data-overlord-control="start"]');
+        expect((await posted).postDataJSON()).toEqual({
+          model: 'opus', accountPools: { pools: [...LONG_POOLS], untagged: false }, lanes: ['anchor-slot', 'continuity', 'launch-profile'],
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
 // Moved here from the Throne Room's file with Rebind (wave 299): the offer and its sentence, in the session card, at every width.
 describe.each(SKINS)('"Rebind anyway" in %s', (skin) => {
   for (const theme of PALETTES) {

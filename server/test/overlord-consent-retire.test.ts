@@ -2,7 +2,9 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Task 7), through `DELETE /api/overlord/designate` over the rig of
 // `overlordConsentRig.ts`. Each case from a consent `on`: one `off` record, appended in a transaction of its own BEFORE the
 // designation's retire, and the designation's answer as before, with `consent: 'off'` beside it. Then the unconfirmed consent
-// (Retire records the operator's no), the no-op, and a body bound under a consent already off.
+// (Retire records the operator's no), the no-op, and a body bound under a consent already off. One arm writes nothing: while the
+// journal answers row-only and no consent row stands, the consent's writer writes no row (review 4831 F2), so the answer carries
+// no consent field (review 4869 A2 and A4: pinned on a live designation and on the fresh box).
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
 import { consentMoves, consentRig, consentRow, GEN, OPERATOR, type ConsentRig } from './overlordConsentRig.js';
 import { removeTmpFixtures } from './tmpHelpers.js';
@@ -126,5 +128,20 @@ describe('the other consent states (Task 7)', () => {
     expect(res.json()).not.toHaveProperty('consent');
     expect(consentRow(r)).toBeUndefined();
     expect(r.coord.designationRead()).toMatchObject({ kind: 'not-designated' });
+  });
+
+  // Review 4869 A4: the same arm on the fresh box F2 described, nothing bound and no designation row: the answer is the no-op's,
+  // with no consent field, and neither table gains a row.
+  it('a row-only consent write on the fresh box (nothing bound, no row) answers changed false, no consent field, no row', async () => {
+    const r = await rig();
+    STATES['nothing bound, no row']!(r);
+    const real = r.journal.appendInTx.bind(r.journal);
+    r.journal.appendInTx = (db, entry) => (entry.kind === 'authority-consent'
+      ? { ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } } : real(db, entry));
+    const res = await retire(r);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, changed: false });
+    expect(consentRow(r)).toBeUndefined();
+    expect(r.coord.designationRead()).toEqual({ kind: 'not-designated', row: null });
   });
 });

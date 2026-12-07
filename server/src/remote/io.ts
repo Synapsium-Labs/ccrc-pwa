@@ -320,7 +320,11 @@ export function createIo(client: FleetClient): FleetIO {
         const psi = readHostPsi(reply);
         // D-8122: the slice's headroom rides beside the PSI; an older agent's reply has none, which reads as null.
         const machine = readHostMachine(reply);
-        return psi === null ? { ok: false, reason: 'unanswered', machine } : { ok: true, psi, headroomBytes: readHeadroomBytes(reply), machine };
+        // D-9334: the test queue rides the same reply, carried untouched only when the reply has the key; its one reader is
+        // `pressure.ts#testQueueAfter` (through `readTestQueue`), which reads a missing key as an older agent.
+        const q = typeof reply === 'object' && reply !== null && 'testQueue' in reply
+          ? { testQueue: (reply as { testQueue?: unknown }).testQueue } : {};
+        return psi === null ? { ok: false, reason: 'unanswered', machine, ...q } : { ok: true, psi, headroomBytes: readHeadroomBytes(reply), machine, ...q };
       } catch {
         return { ok: false, reason: 'unanswered', machine: { kind: 'unmeasured', why: 'no-reading' } };
       }

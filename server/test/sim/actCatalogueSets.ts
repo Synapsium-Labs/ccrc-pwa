@@ -91,7 +91,7 @@ export const TABLE_5: Readonly<Record<string, { kinds: readonly string[]; perPro
   brief: { kinds: ['attach-brief'], perProgramme: 6, all: 30 },
   'operator-reach': { kinds: ['raise-item', 'escalate', 'return-over-asked', 'object'], perProgramme: 3, all: 10 },
   proposal: { kinds: ['propose-grant', 'propose-command', 'propose-retire', 'propose-practice'], perProgramme: 1, all: 6 },
-  answer: { kinds: ['answer-item', 'answer-ask'], perProgramme: 6, all: 30 },
+  answer: { kinds: ['answer-item', 'answer-ask', 'pick-option'], perProgramme: 6, all: 30 },
   'o3-effect': { kinds: ['approve-spec', 'approve-dod', 'widen-scope'], perProgramme: 1, all: 3 },
   fact: { kinds: ['state-a-fact'], perProgramme: 3, all: 10 },
   start: { kinds: ['start-programme'], perProgramme: 1, all: 2 },

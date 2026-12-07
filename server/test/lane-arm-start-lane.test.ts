@@ -23,7 +23,7 @@ const row = (choice: string, lane: LaneArmLane = CONTINUITY_LANE) =>
   laneArmRowViewOf(lane, { kind: 'row', choice, updatedAt: 1, importedAt: null, imported: null }, null);
 const UNREADABLE: LaneArmRead = { kind: 'unreadable', detail: 'disk' };
 const HAS: LaneArmBaseline = { ok: true, exists: true };
-const base = { lane: CONTINUITY_LANE, row: row('shadow'), baseline: HAS, ticked: true, spent: false, gate: null } as const;
+const base = { lane: CONTINUITY_LANE, row: row('shadow'), baseline: HAS, recorded: { ok: true, value: 0 }, ticked: true, spent: false, gate: null } as const;
 
 describe('decideLaneArmStartLane (C85)', () => {
   it('writes a ticked, unspent W1a lane in shadow once the baseline exists', () => {
@@ -87,6 +87,7 @@ function lane(baseline: LaneArmBaseline = HAS) {
     read: (l) => store.laneArmSetting(l),
     write: (l, choice, at) => { store.setLaneArm(l, choice, at); },
     baseline: () => baseline,
+    recorded: () => ({ ok: true, value: 0 }),
   };
   const pass = (l: LaneArmLane, actor: RecordedActor) => tx(store.db, () => armLaneUnderConsentInTx(store.db, ports, { lane: l, actor, at: NOW + 1 }));
   const choice = (l: LaneArmLane): unknown => (store.db.prepare('SELECT choice FROM lane_arm_settings WHERE lane = ?').get(l) as { choice: unknown } | undefined)?.choice;
@@ -176,7 +177,7 @@ describe('armLaneUnderConsentInTx: the refusals (Task 11)', () => {
   it('outside a transaction it throws', () => {
     const l = lane();
     const actor = l.confirm();
-    expect(() => armLaneUnderConsentInTx(l.store.db, { read: () => ({ kind: 'absent' }), write: () => {}, baseline: () => HAS },
+    expect(() => armLaneUnderConsentInTx(l.store.db, { read: () => ({ kind: 'absent' }), write: () => {}, baseline: () => HAS, recorded: () => ({ ok: true, value: 0 }) },
       { lane: CONTINUITY_LANE, actor, at: NOW })).toThrow(/only inside/);
   });
 });

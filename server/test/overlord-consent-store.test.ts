@@ -5,7 +5,8 @@ import { describe, it, expect, afterEach, afterAll, beforeAll } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { copyFileSync, mkdirSync } from 'node:fs';
-import { openCoordDb } from '../src/coord/db.js';
+import { COORD_SCHEMA_VERSION, openCoordDb } from '../src/coord/db.js';
+import { MIGRATIONS } from '../src/coord/schema.js';
 import type { AuthorityAppender } from '../src/coord/overlordDesignationStore.js';
 import { OverlordAuthorityJournal, overlordAuthorityFileAt, type AuthorityAppend } from '../src/coord/overlordAuthorityJournal.js';
 import { OverlordAuthorityGuard } from '../src/coord/overlordAuthorityGuard.js';
@@ -256,5 +257,44 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
     expect(consentRowRead(db)).toEqual({
       kind: 'row', state: 'off', values: { opKey: 'op-confirm', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] }, tryAgainAt: null,
     });
+  });
+});
+
+describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
+  it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
+    const { dir, db } = openDb();
+    // Rewind to the face-names version, newest first. Undo the flow entry columns, their index and the flows-engine
+    // row (166, Kit wave 15).
+    db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;
+      ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'`);
+    // Undo 165's work state table; its row may stay (`INSERT OR IGNORE`). 164's activity indexes stay (`IF NOT EXISTS`).
+    db.exec('DROP TABLE work_state_entries;');
+    // Undo the research seed (163) before page memory (162). The failed item (161) goes with overlord_autostart below.
+    db.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    db.exec('DROP TABLE docs_page_memory; DROP TABLE docs_page_memory_pages;');
+    // Undo the item's effect (160) before the adaptive cap's table (159); its seed can stay (INSERT OR IGNORE).
+    db.exec('ALTER TABLE operator_items DROP COLUMN effect;');
+    db.exec('DROP TABLE adaptive_cap_state;');
+    // Then undo the ask list (158), the name pool (157) and the two consent tables (155, including 156's columns).
+    db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
+      + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
+    db.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
+    db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    db.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
+    db.exec('PRAGMA user_version = 154');
+    db.close();
+    expect(MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE overlord_consent'))).toBe(154);
+    const again = openCoordDb(path.join(dir, 'coord.db'));
+    opened.push(again);
+    expect((again.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    const tables = (again.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+    expect(tables).toEqual(expect.arrayContaining(['face_names', 'overlord_consent', 'overlord_autostart']));
+    const columns = (again.prepare('PRAGMA table_info(overlord_autostart)').all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toEqual(expect.arrayContaining([
+      'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
+      'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt', 'failedItemId',
+    ]));
+    expect(columns).toHaveLength(22);
   });
 });

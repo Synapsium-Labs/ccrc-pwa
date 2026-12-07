@@ -17,6 +17,7 @@ import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
 import type { OverlordCallView } from './overlordActs.js';
+import type { ClassMixCount, ItemEffect, StoredClass } from './overlord.js';
 import { LANE_ARM_CONFIRM_MAX, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
@@ -358,6 +359,16 @@ export interface ItemView {
    *  listed. ABSENT means this server cannot mark this row (an older server, or a row with no box), never "never marked"
    *  (plan question 14): a reader goes through the console's one reader, `answerMarkWords.ts#answerMarksOf`. */
   answerMarks?: AnswerMarksView;
+  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated word O1 to O8 or `none`, `unclassed`
+   *  when omitted in shadow (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
+   *  column, and from a server before it: the console draws no label then. `classProof` is O7's `notInferable` or O8's
+   *  `reservedBy` (D-9314), masked on the way out as the item's other texts are, and absent on every other class. */
+  operatorClass?: StoredClass | 'unknown';
+  classProof?: string;
+  /** The effect the item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b): one act kind from the catalogue,
+   *  `pick-option` with the stated class `none`, or `unknown` for a word this build cannot read. ABSENT when none was stated,
+   *  for an item raised before the column, and from a server before it. Nothing in the console draws it yet. */
+  effect?: ItemEffect | 'unknown';
   history: { at: number; act: ItemAct | 'raise' | 'block' | 'unblock'; note: string | null; actor?: ItemActor }[];
 }
 
@@ -513,6 +524,11 @@ export interface WaitingView {
    *  server cannot mark an ask (an older one, or its read of the asks failed), so the console draws no ask box. */
   asks?: AskMarkRow[];
   asksCleared?: AskMarkRow[];
+  /** The ask list's counts (collaboration spec 2026-12-01 §4.3, D-9322): for each class word on the rows shown (open and
+   *  cleared items, and asks), how many there are, how many carry a marked `could-answer`, and how many whose mark could not be
+   *  read. OPTIONAL and ADDITIVE: absent means an older server, or a read of the asks that failed, never zero; a failed read of
+   *  the marks counts its rows unmeasured, never marked. */
+  classMix?: Record<string, ClassMixCount>;
   /** Approvals PR 3 (§3.3.2): the parked permission prompts, oldest first, each "with your coordinator", which the operator
    *  may rule. OPTIONAL and ADDITIVE: absent means an older server, or a read that failed (never an empty list then). */
   approvals?: ParkedApprovalView[];
@@ -579,6 +595,11 @@ export function isProgramSlug(s: unknown): s is string {
   const shaped = shapeProgramSlug(s);
   return shaped.ok && shaped.slug === s;
 }
+
+/** The programme template's name: `docs/superpowers/programs/TEMPLATE.md` is the template a new ledger is copied from, not a
+ *  programme. `isProgramSlug` admits it, so a reader that must tell a programme from the template asks this too (the Docs
+ *  reader's programme read refuses it `bad-programme`). */
+export const PROGRAMME_TEMPLATE_SLUG = 'TEMPLATE';
 
 const SLOT_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A secret slot's name, safe to build a path from. */

@@ -37,6 +37,7 @@ import { ReapSheet } from '../session/ReapSheet';
 import { useQueuedRoute } from '../session/useQueuedRoute';
 import { ensureSession, useEnsure } from '../session/useEnsure';
 import { routeView } from '../session/routeView';
+import { routingLine } from '../session/routingLine';
 import { substrateFaultTitle } from '../fleet/substrateWords';
 import { SessionChromeInputs, SessionHeader, type SessionHeaderProps } from '../session/SessionHeader';
 import { useFrameSet } from '../skins/frame';
@@ -59,6 +60,7 @@ import { placementOfRow, poolOfPlacement } from '../fleet/placementWords';
 import { isRunClosed, programmeTitle, sessionProgramme } from '../fleet/runWords';
 import { HistoryTab } from '../session/HistoryTab';
 import { TimersSection } from '../session/TimersSection';
+import { WorkStateSection } from '../session/WorkStateSection';
 import { TerminalDrawer } from '../session/TerminalDrawer';
 import { DocsDrawer } from '../docs/DocsDrawer';
 import { DocsDrawerOpenerContext } from '../session/docsDrawerOpener';
@@ -163,6 +165,9 @@ export function useWakeOnOpen(
   return { asleepAt, waking: asleep && shown !== 'armed', pending: shown === 'pending', wake };
 }
 
+/** Where the session's own sections sit above the conversation (the timers, the work state). */
+const SESSION_SECTION = 'mx-4 mb-2 flex-none';
+
 /** The ids in a comma-joined key, as numbers (empty: none). */
 const idSet = (key: string): ReadonlySet<number> => new Set(key === '' ? [] : key.split(',').map(Number));
 
@@ -242,7 +247,7 @@ export function SessionScreen({
   const fleetFrameSeen = useFleet((s) => s.fleetFrameSeen);
   // Delegation visibility (spec §5): the header lists every entry this session started, whatever its placement.
   const delegation = useFleet((s) => s.delegation);
-  // D-8782: this session's worktrees, in its details. The labels each row names come from the fleet's sessions, read as ONE
+  // D-8782: this session's worktrees, which the overview card's Worktrees section lists (wave 231). The labels each row names come from the fleet's sessions, read as ONE
   // primitive (the key), so a fleet frame that changes no label re-renders nothing here (C6, D-6438).
   const worktreeKey = useFleet((s) => (s.delegation === null ? '[]' : worktreeSidesKey(id, readDelegation(s.delegation), s.sessions)));
   // D-8276: the fleet's newest Claude Code build, so the header names this session's build against it, and the newest
@@ -414,6 +419,10 @@ export function SessionScreen({
   // D-8686: the roster row decides which option lists the two pickers show (`modelListProvider`).
   const entry = entryFor(roster, wrapper);
   const route = routeView(live, wrapper, entry, accountProvider(roster, wrapper), laneModels);
+  // Wave 231 (spec §2.8): what the record says of the model and effort beyond their values (an ask not read back yet, a field
+  // the lane sets, a read that failed), in the routing line's words, which the Session chips' pending marks say (the card's
+  // Routing section, which drew the line, is gone).
+  const marks = live === null ? undefined : routingLine(live, route, accountLabel(roster, wrapper), laneModels).chipMarks;
   const { classIntended, effortIntended, classInert, effortInert,
           classUnreadable, effortUnreadable } = route;
   // Exclusively one source or the other, never both: with `route` present the
@@ -636,6 +645,7 @@ export function SessionScreen({
     // named by the programme's title (review 1537 A10).
     programme: programmeSlug === null ? null : { slug: programmeSlug, title: programmeTitle(programmeSlug, fleetRuns) },
     fallback: deepLinkFallback(id, roster, projects, { title: project, wrapper }),
+    ...(marks === undefined ? {} : { marks }),
   };
 
   return (
@@ -806,7 +816,8 @@ export function SessionScreen({
 
         {/* Overlord W1a, timers Task 13: the reminders this session set itself, with Cancel. Quiet: no line while it has
             no pending timer, as the workflow strip; a failed read says so. */}
-        <TimersSection sessionId={id} quiet className="mx-4 mb-2 flex-none" />
+        <TimersSection sessionId={id} quiet className={SESSION_SECTION} />
+        <WorkStateSection sessionId={id} mode="quiet" className={SESSION_SECTION} />
 
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}

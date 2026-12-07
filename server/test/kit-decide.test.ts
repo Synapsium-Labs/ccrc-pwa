@@ -155,10 +155,11 @@ describe('kitDigestOf', () => {
 });
 
 describe('userSourceLoads', () => {
-  it('is false for the Overlord (its surface names no user source) and true for every other role', () => {
-    expect(userSourceLoads(FLEET_ROLES.overlord.launchProfile)).toBe(false);
+  it('is false for the Overlord and the researcher (their surfaces name no user source) and true for every other role', () => {
+    const closed: readonly FleetRole[] = ['overlord', 'researcher'];
+    for (const role of closed) expect(userSourceLoads(FLEET_ROLES[role].launchProfile), role).toBe(false);
     for (const role of Object.keys(FLEET_ROLES) as FleetRole[]) {
-      if (role !== 'overlord') expect(userSourceLoads(FLEET_ROLES[role].launchProfile)).toBe(true);
+      if (!closed.includes(role)) expect(userSourceLoads(FLEET_ROLES[role].launchProfile), role).toBe(true);
     }
   });
   it('is true for a surface whose sources name user', () => {

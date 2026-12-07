@@ -81,7 +81,6 @@ export const SPAWN_GROUP_ALLOWLIST: readonly AllowedTimedSpawn[] = [
     keep: 'prlimit execs node in place, on a script that starts no child' },
   { file: 'history-replay.test.ts', command: 'W6C_SRC', count: 1 },
   { file: 'historyHelpers.ts', command: "'bash'", count: 1 },
-  { file: 'install-sh.test.ts', command: 'BASH', count: 1 },
   { file: 'macos-platform.test.ts', command: "'bash'", count: 2 },
   { file: 'notify-push.test.ts', command: 'BASH', count: 1 },
   { file: 'pane-busy-corpus.test.ts', command: "'bash'", count: 1 },

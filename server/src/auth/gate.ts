@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 392 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 406 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -72,19 +72,19 @@ import type { SessionStore } from './sessions.js';
  *     the moment the operator arms the flag. It publishes an `ok` and a build
  *     stamp and nothing about the fleet.
  *
- *  2. The one hundred and twenty-two box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, the credential
+ *  2. The one hundred and twenty-seven box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, the credential
  *     gateway's doors (Kit W4), and the programme
  *     ledgers' coordinator lanes, the coordinator call record's one, the remaining-work door's one, the flow outcome door's one, the request doors', the plan verbs', the linking standard's read, suggestion and confirm, the hook's start report and its
  *     loads report, the door process's act-key claim, the hook's reports, the card door, the note door's lanes, the timer doors, the probe door's lanes, the replay quiz's record
  *     door, its unattended confirmation, the timer's tick report and the coordinator's Live on its baseline, the Overlord's inbox doors,
- *     its history door, its cursor read of the sequence, its board and its reader doors, the act read, the programme lifecycle's end proposal and its reads, the
+ *     its history door, its cursor read of the sequence, its board, its reader doors, its name pool doors and its research ask door, the act read, the programme lifecycle's end proposal and its reads, the
  *     section comments' coordinator doors, and the test box's frames read) plus
  *     `/api/notify`, `/api/pools/epoch`
  *     and `/api/updates/intent/:nodeId` — the fleet host's ingress. These callers
  *     are `curl` inside a Claude Code session, ccd's `notify.sh`, `ccd-pool-sync.timer`
  *     (account-pool-membership wave 1, T7, D-3084), from update-management W4,
  *     `ccd-update-sync.timer`, the operator's own shell on the fleet box (`ccrc quiz-record`, through `ccrc-api`), and `ccd-quiz-weekly.timer`;
- *     none of them has a cookie jar and never will. All one hundred and twenty-five CHECK the box token (`checkMailToken`), and the mail pair
+ *     none of them has a cookie jar and never will. All one hundred and thirty CHECK the box token (`checkMailToken`), and the mail pair
  *     records every refusal — but "checks" is not "requires", and the difference is
  *     worth stating rather than rounding off, in BOTH directions rather than only
  *     one (D-1242: this paragraph used to say it in one, and was wrong in kind
@@ -715,6 +715,19 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
   ['GET /api/overlord/feed',
     "the Overlord's read of the feed of run events: the box token and attribution, then the gate order with no fence (its row is " +
     'not a write), then the read ceiling and one read-ledger line'],
+  // The name pool's two doors (delegated rulings PR 13), from `coord/overlordNamePoolRoutes.ts`: box-token machine lanes behind the
+  // gate, both fenced by their rows, so a forger of the attribution reads no word, stores no name and spends no ceiling.
+  ['GET /api/overlord/name-pool/:askId',
+    "the Overlord's read of one open name pool ask, its character, theme line and every name the pool has held: the box token and " +
+    'attribution, then the gate order with the fence, then the read ceiling and one read-ledger line'],
+  ['POST /api/overlord/name-pool',
+    'the batch of names that answers one open ask, answered with counts only: the box token and attribution, then the gate order ' +
+    'with the fence and the witness, then the checks on arrival and the hourly ceiling of the character'],
+  // The research ask door (Overlord W2r PR 3, C93, C95), from `coord/overlordResearchRoutes.ts`: a box-token machine lane behind
+  // the gate, fenced by its row, so a forger of the attribution records no question and counts no refusal; in shadow, nothing leaves.
+  ['POST /api/overlord/research',
+    "the Overlord's research question, recorded in shadow and answered research-shadow with its id: the box token and " +
+    'attribution, then the gate order with the fence and the witness, then the checks, the egress throttle and one read-ledger line'],
 
   // The continuity routes (Overlord §3.3.11, W1a): the hook reports every SessionStart of a session that is not a child.
   ['POST /api/sessions/:id/start',
@@ -754,6 +767,17 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
   ['GET /api/sessions/:id/notes',
     "a session reads its own live notes: box token and attribution — box-token gated in its own onRequest whatever the " +
     "flag, no cookie accepted, the path's session the caller (byId), attribution of byUuid checked against the registry"],
+  // The work state's doors (collaboration section 3): a session keeps its own typed work state.
+  ['POST /api/sessions/:id/work-state',
+    "a session appends to its own work state: box token and attribution — box-token gated in its own onRequest whatever the " +
+    "flag, no cookie accepted, the path's session the caller (byId), attribution of byUuid checked against the registry, the " +
+    "entry keyed to the session, its registry incarnation and its run"],
+  ['GET /api/sessions/:id/work-state',
+    "EXEMPT-BUT-AUTHENTICATED (the goals read's pattern): the console reads any session's work state with a signed-in " +
+    "session, and the session hook reads its own with the box token (form=hook) — the route's own onRequest requires a live " +
+    "session OR the box token before anything is read (while sign-in is dark, a request naming byId needs the token and a " +
+    "request naming none is the console's, open as every console read is); the token arm reads the path's session only " +
+    "(byId, then attribution of byUuid), and the answer is masked by the one answer hook"],
   ['POST /api/sessions/:id/handover',
     "a session writes its own handover note: box token and attribution — box-token gated in its own onRequest whatever " +
     "the flag, no cookie accepted, the path's session the caller (byId), attribution of byUuid checked against the " +
@@ -1248,8 +1272,8 @@ export function originVerdict(origin: unknown, expected: string): OriginVerdict 
  * clause. Checking reads would additionally refuse `<img>`/`<link>` style
  * same-site loads of the SPA shell for no gain.
  *
- * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and twenty-two box-token machine
- * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and twenty-five in all — are `curl` inside a Claude Code session (no `Origin`
+ * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and twenty-seven box-token machine
+ * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and thirty in all — are `curl` inside a Claude Code session (no `Origin`
  * at all, hence `'absent'`, hence permitted even if they were checked), and
  * their real guard is a header a cross-site page cannot add without triggering a
  * preflight it will fail. (ORDER-PINNED, like reason 2 above and for the same

@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  DOCS_CLASS_CAP, contentClass, docListPinKey, docsApi, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
+  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
   type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
   type EntryBadge, type EntryMode, type GithubTarget,
 } from '../../../shared/docs';
@@ -39,6 +39,8 @@ import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
 import { DocCommentsMount } from './comments/DocComments';
+import { drawerFold, drawerLineTwo, type DrawerLineTwo, type DrawerTruthFacts } from './docsDrawerPolicy';
+import { DrawerBarLead, DrawerBarTail, useDrawerBar } from './drawerBar';
 import {
   DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, githubLeavesRowFor, headLayoutFor,
   isLeafPage, rowStagesFor,
@@ -396,6 +398,10 @@ export function exportStateFor(page: DocsPageLocation, tree: DocsTreeOk, file: F
 
 /** The freshness chip's `data-state` (spec 4.5's table). */
 export type FreshChipState = 'none' | 'never' | 'ok' | 'local' | 'failed' | 'fetching' | 'soon';
+type FreshChipFacts = { readonly text: string } & (
+  | { readonly state: 'ok'; readonly recent: boolean }
+  | { readonly state: Exclude<FreshChipState, 'ok'> }
+);
 
 /** When the `soon` chip's wait ends (ms since the epoch), or null when the freshness is not a `soon` one. The visit's
  *  own `soon` (its one automatic retry pending) carries it; an answered `fetch-too-soon` past that retry (a second one
@@ -420,9 +426,10 @@ export function soonUntil(freshness: Freshness): number | null {
  *  aged from when it landed. */
 export function freshnessChip(
   tree: DocsTreeOk, receivedAt: number, freshness: Freshness, now: number,
-): { readonly state: FreshChipState; readonly text: string } {
+): FreshChipFacts {
   const f = tree.freshness;
-  const aged = (ms: number): string => formatAge(Math.floor((ms + Math.max(0, now - receivedAt)) / 1000));
+  const ageMs = (ms: number): number => ms + Math.max(0, now - receivedAt);
+  const aged = (ms: number): string => formatAge(Math.floor(ageMs(ms) / 1000));
   const okAge = f.stamp === null || f.stamp.okAgeMs === null ? DOCS_HEAD_TEXT.freshNeverGood : aged(f.stamp.okAgeMs);
   if (f.remote === null) return { state: 'none', text: DOCS_HEAD_TEXT.freshNone };
   switch (freshness.s) {
@@ -466,7 +473,10 @@ export function freshnessChip(
   }
   const stamp = f.stamp;
   if (stamp === null) return { state: 'never', text: DOCS_HEAD_TEXT.freshNever };
-  if (stamp.lastOutcome === 'ok') return { state: 'ok', text: fillSentence(DOCS_HEAD_TEXT.freshOk, { age: aged(stamp.attemptAgeMs) }) };
+  if (stamp.lastOutcome === 'ok') return {
+    state: 'ok', recent: ageMs(stamp.attemptAgeMs) < DOCS_STALE_MS,
+    text: fillSentence(DOCS_HEAD_TEXT.freshOk, { age: aged(stamp.attemptAgeMs) }),
+  };
   if (stamp.lastOutcome === 'remote-branch-absent') return { state: 'local', text: DOCS_HEAD_TEXT.freshLocalOnly };
   const sentence = failureSentence({ ok: false, failure: stamp.lastOutcome });
   return { state: 'failed', text: fillSentence(DOCS_HEAD_TEXT.freshFailed, { age: aged(stamp.attemptAgeMs), sentence, okAge }) };
@@ -518,11 +528,13 @@ function exportWords(state: Exclude<ExportState, { s: 'absent' }>): string {
  *  number of crumbs drawn, the `…` button counted, which docs.css's desk row reads for the crumbs' floor. A list the user
  *  unfolded with `…` is marked `data-unfolded`, and docs.css's desk row wraps it rather than clip its start (review 1704
  *  F1), as the compact head's panel does. */
-function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: boolean; readonly fold?: boolean }): ReactNode {
+function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: boolean; readonly fold?: boolean; readonly omitCurrent?: boolean }): ReactNode {
   const desktop = useMediaQuery(DESK_QUERY);
   const [whole, setWhole] = useState(false);
-  const folded = p.unfold !== true && (!desktop || p.fold === true) && !whole && p.crumbs.length > 2;
-  const shown = folded ? p.crumbs.slice(-2) : p.crumbs;
+  const crumbs = p.omitCurrent ? p.crumbs.slice(0, -1) : p.crumbs;
+  const folded = p.unfold !== true && (!desktop || p.fold === true) && !whole && crumbs.length > 2;
+  const shown = folded ? crumbs.slice(-2) : crumbs;
+  if (shown.length === 0) return null;
   const drawn = { '--docs-crumbs-n': shown.length + (folded ? 1 : 0) } as CSSProperties;
   return (
     <nav className="docs-crumbs" aria-label={DOCS_HEAD_TEXT.crumbs} style={drawn} data-unfolded={whole ? '' : undefined}>
@@ -536,7 +548,7 @@ function Crumbs(p: { readonly crumbs: readonly DocsCrumb[]; readonly unfold?: bo
         )}
         {shown.map((c, i) => (
           <li key={c.href}>
-            {i === shown.length - 1
+            {i === shown.length - 1 && !p.omitCurrent
               ? <span className="docs-crumb-here" aria-current="page" title={c.label}>{c.label}</span>
               : <DocsPageLink className="docs-crumb" href={c.href} title={c.label}>{c.label}</DocsPageLink>}
           </li>
@@ -553,9 +565,15 @@ function CopyCommit(p: { readonly commit: string }): ReactNode {
     setSaid(null);
     void copyText(p.commit).then(() => setSaid('copied'), () => setSaid('failed'));
   };
+  // Below 600 px in the session drawer (D-9288) copy draws its icon, its word as its name and title, so line two holds at 320 px.
+  const glyph = useDrawerBar()?.compact === true;
   return (
     <>
-      <button type="button" className="docs-copy" onClick={onClick}>{DOCS_HEAD_TEXT.copyCommit}</button>
+      {glyph ? (
+        <button type="button" className="docs-copy" onClick={onClick} aria-label={DOCS_HEAD_TEXT.copyCommit} title={DOCS_HEAD_TEXT.copyCommit}>
+          <Icon name="copy" size={16} />
+        </button>
+      ) : <button type="button" className="docs-copy" onClick={onClick}>{DOCS_HEAD_TEXT.copyCommit}</button>}
       {said !== null && (
         <span className="docs-copy-said" role="status">{said === 'copied' ? DOCS_HEAD_TEXT.copied : DOCS_HEAD_TEXT.copyFailed}</span>
       )}
@@ -564,10 +582,19 @@ function CopyCommit(p: { readonly commit: string }): ReactNode {
 }
 
 /** The freshness chip: a `<button>` whose tap is one manual refresh, disabled while one runs; static text when the
- *  repository has no origin. */
-function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void }): ReactNode {
+ *  repository has no origin. `icon` (decided by `TruthLine`): a successful fetch younger than the staleness threshold on the
+ *  session drawer's line two below 600 px. Its words name and title the icon and stay visible in Page details. An older success
+ *  keeps its age in words on line two. A stale lock is a failure, not an old success; it keeps its words too. */
+function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void; readonly icon: boolean }): ReactNode {
   const { chip } = p;
-  if (chip.state === 'none') return <span className="docs-fresh" data-state="none">{chip.text}</span>;
+  if (chip.state === 'none') return <span className="docs-fresh" data-state={chip.state}>{chip.text}</span>;
+  if (p.icon) {
+    return (
+      <button type="button" className="docs-fresh" data-state={chip.state} onClick={p.onRefresh} aria-label={chip.text} title={chip.text}>
+        <Icon name="refresh-cw" size={16} />
+      </button>
+    );
+  }
   return (
     <button type="button" className="docs-fresh" data-state={chip.state} disabled={chip.state === 'fetching'} onClick={p.onRefresh}>
       {chip.text}
@@ -582,13 +609,21 @@ function TruthLine(p: {
   readonly page: TreePage; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly receivedAt: number;
   readonly now: number;
   readonly openInBrowser?: { readonly href: string; readonly anchorRef: (el: HTMLAnchorElement | null) => void } | null;
+  /** The session drawer's line two (wave 93, D-9287): only the parts `drawerLineTwo` keeps. Absent: the whole line. */
+  readonly lineTwo?: true;
 } | {
   /** An outside folder's page (X2 P2.4): no ref, commit or freshness, only "Not in a repository" and the file's time. */
   readonly folder: { readonly mtimeNs: string | null };
 }): ReactNode {
+  const phone = useDrawerBar()?.compact === true;
   if ('folder' in p) return <p className="docs-truth" data-truth="folder">{folderTruthLine(p.folder.mtimeNs)}</p>;
   const { page, visit, tree } = p;
   const ref = tree.ref;
+  const keep = (source: DrawerTruthFacts['source']): DrawerLineTwo | null =>
+    p.lineTwo === true ? drawerLineTwo({ via: ref.via, relation: ref.relation, source }) : null;
+  let show = keep(null);
+  const chip = freshnessChip(tree, p.receivedAt, visit.freshness, p.now);
+  const freshIcon = phone && p.lineTwo === true && chip.state === 'ok' && chip.recent;
   const withRelation = ref.via === 'local' || ref.via === 'origin' || ref.via === 'qualified';
   const c = ref.counterpart;
   // ccd counts from the SERVED side (`ahead`: the served ref's lead over the counterpart), but the sentences speak of
@@ -608,6 +643,7 @@ function TruthLine(p: {
       const file = visit.file;
       const opened = openedPin(tree, page, file);
       const s = leafSource(tree, page, opened);
+      show = keep(s.kind === 'committed' && s.viewCommitted ? 'committed-view' : s.kind);
       const source = s.kind === 'draft'
         ? (
           <span className="docs-truth-source" title={s.worktreePath ?? undefined}>
@@ -629,21 +665,21 @@ function TruthLine(p: {
       const readTime = file.s === 'stat-pinned' && visit.rangeOpened !== null ? utcMinuteText(visit.rangeOpened.readAt) : null;
       leaf = (
         <>
-          {SEP}{source}
+          {(show?.source ?? true) && <>{SEP}{source}</>}
           {k.view.badge !== null && s.kind !== 'draft' && page.at === null && <>{SEP}<span className="docs-badge">{ENTRY_BADGE_TEXT[k.view.badge]}</span></>}
-          {file.s === 'ok' && <>{SEP}<span className="docs-truth-size">{kib(file.answer.show.size)}</span></>}
-          {readTime !== null && <>{SEP}<span className="docs-truth-read">{fillSentence(READ_AT_TEXT, { time: readTime })}</span></>}
+          {file.s === 'ok' && (show?.size ?? true) && <>{SEP}<span className="docs-truth-size">{kib(file.answer.show.size)}</span></>}
+          {readTime !== null && (show?.read ?? true) && <>{SEP}<span className="docs-truth-read">{fillSentence(READ_AT_TEXT, { time: readTime })}</span></>}
         </>
       );
     }
   }
   return (
-    <p className="docs-truth">
+    <p className="docs-truth" data-line-two={show === null ? undefined : ''}>
       <span className="docs-truth-ref" title={ref.served}>{servedRefText(ref)}</span>{SEP}
       <code className="docs-truth-commit" title={ref.commit}>{shortCommit(ref.commit)}</code>{' '}
-      <CopyCommit key={ref.commit} commit={ref.commit} />{SEP}
-      <span className="docs-truth-via" title={via}>{via}</span>
-      {withRelation && (
+      <CopyCommit key={ref.commit} commit={ref.commit} />
+      {(show?.via ?? true) && <>{SEP}<span className="docs-truth-via" title={via}>{via}</span></>}
+      {withRelation && (show?.relation ?? true) && (
         <>
           {SEP}
           <span className="docs-truth-relation" data-tone={ref.relation === 'diverged' ? 'warn' : 'info'}>
@@ -653,8 +689,11 @@ function TruthLine(p: {
       )}
       {ref.tried[0]?.result === 'dangling' && <>{SEP}<span className="docs-truth-dangling">{DOCS_HEAD_TEXT.danglingHead}</span></>}
       {leaf}
-      {SEP}
-      <FreshChip chip={freshnessChip(tree, p.receivedAt, visit.freshness, p.now)} onRefresh={visit.refreshManual} />
+      {/* Where the chip is the refresh icon (FreshChip's `icon`), it follows copy's icon with no separator: two icons side by side,
+          each a whole tap, so the plain state's line two holds one row at 320 px (measured: the separator is 21.6 px of a 272 px
+          line that was 10.4 px over). */}
+      {!freshIcon && SEP}
+      <FreshChip chip={chip} onRefresh={visit.refreshManual} icon={freshIcon} />
       {p.openInBrowser !== undefined && p.openInBrowser !== null && (
         <>{SEP}<OpenInBrowserAction href={p.openInBrowser.href} anchorRef={p.openInBrowser.anchorRef} /></>
       )}
@@ -1168,13 +1207,29 @@ export function DocsHead(p: ProjectHeadProps | {
   return <ProjectHead {...p} />;
 }
 
-/** The stacked heads' one line: back, then the crumbs. The project head's stacked form and an outside folder's head draw it. */
-function HeadBar(p: { readonly page: DocsPageLocation | DocsFolderLocation; readonly crumbs: readonly DocsCrumb[] }): ReactNode {
+/** A drawer listing pins its name and controls, not the navigation or actions below them. The current crumb's words
+ *  are drawn here once; the crumbs below it still lead to its ancestors. */
+function DrawerListingLine(p: { readonly name: string | undefined }): ReactNode {
   return (
     <div className="docs-head-bar">
-      <BackButton page={p.page} />
-      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} />
+      <DrawerBarLead />
+      <span className="docs-drawer-heading docs-compact-name" title={p.name} aria-current="page">{p.name}</span>
+      <DrawerBarTail />
     </div>
+  );
+}
+
+/** Back, then the crumbs. The project head's stacked form and an outside folder's head draw it. */
+function HeadBar(p: { readonly page: DocsPageLocation | DocsFolderLocation; readonly crumbs: readonly DocsCrumb[] }): ReactNode {
+  const inDrawer = useDrawerBar() !== null;
+  return (
+    <>
+      {inDrawer && <DrawerListingLine name={p.crumbs.at(-1)?.label} />}
+      <div className="docs-head-bar">
+        <BackButton page={p.page} />
+        <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} omitCurrent={inDrawer} />
+      </div>
+    </>
   );
 }
 
@@ -1349,8 +1404,10 @@ function rowFits(row: HTMLElement): boolean {
     const b = li.getBoundingClientRect();
     if (b.left < box.left - 0.5 || b.right > box.right + 0.5) return false;
   }
-  const actions = row.querySelector('.docs-actions');
-  return actions === null || actions.getBoundingClientRect().top < box.bottom - 0.5;
+  // The row's last part on the crumbs' line: the page's actions, or after them the session drawer's tail (wave 93, D-9286), which
+  // the row must make room for too. On the Docs page the last part is the actions, or the crumbs themselves when there are none.
+  const last = row.lastElementChild;
+  return last === null || last.getBoundingClientRect().top < box.bottom - 0.5;
 }
 
 /** The stage the row at `ref` stands at: the first of `stages` that fits (`rowFits`; 0 to 3, or 0 to 4 under a coarse pointer,
@@ -1411,27 +1468,36 @@ function useRowStage(
     });
     resized.observe(row);
     changed.observe(row, { childList: true, subtree: true, characterData: true });
-    let live = true;
-    const watched = new WeakSet<FontFace>();
-    const watch = (face: FontFace): void => {
-      if ((face.status !== 'unloaded' && face.status !== 'loading') || watched.has(face)) return;
-      watched.add(face);
-      void face.loaded.then(() => { if (live) probe(); }, () => undefined);
-    };
-    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
-    const onLoading = (): void => { fonts?.forEach?.(watch); };
-    fonts?.forEach?.(watch);
-    fonts?.addEventListener?.('loading', onLoading);
-    fonts?.addEventListener?.('loadingdone', probe);
+    const stopWatchingFonts = watchLateFonts(probe);
     return () => {
-      live = false;
       resized.disconnect();
       changed.disconnect();
-      fonts?.removeEventListener?.('loading', onLoading);
-      fonts?.removeEventListener?.('loadingdone', probe);
+      stopWatchingFonts();
     };
   }, [ref, stages]);
   return { stage, readerWord };
+}
+
+/** The space a label needs can change without resizing its row. Watch faces still loading (including late additions),
+ *  not just the set's final event: one outstanding face need not hold up the probe for another. */
+function watchLateFonts(probe: () => void): () => void {
+  const fonts = document.fonts;
+  let live = true;
+  const watched = new WeakSet<FontFace>();
+  const watch = (face: FontFace): void => {
+    if ((face.status !== 'unloaded' && face.status !== 'loading') || watched.has(face)) return;
+    watched.add(face);
+    void face.loaded.then(() => { if (live) probe(); }, () => undefined);
+  };
+  const onLoading = (): void => { fonts?.forEach?.(watch); };
+  onLoading();
+  fonts?.addEventListener?.('loading', onLoading);
+  fonts?.addEventListener?.('loadingdone', probe);
+  return () => {
+    live = false;
+    fonts?.removeEventListener?.('loading', onLoading);
+    fonts?.removeEventListener?.('loadingdone', probe);
+  };
 }
 
 /** The full head's row (desk-nav Part B, D-8101): back, the crumbs and the actions. When the row is short it gives way in
@@ -1446,17 +1512,20 @@ function HeadRow(p: {
   readonly page: DocsPageLocation; readonly crumbs: readonly DocsCrumb[];
   readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
   readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
+  readonly drawerListing: boolean;
 }): ReactNode {
-  const { stage } = p;
+  const { stage, drawerListing } = p;
   return (
     <div
       className="docs-head-bar" ref={p.rowRef}
       data-words={stage === 0 ? undefined : 'off'} data-reader-word={p.readerWord ? undefined : 'off'}
       data-fold={stage >= ROW_FOLD_STAGE ? '' : undefined}
     >
+      {!drawerListing && <DrawerBarLead />}
       <BackButton page={p.page} />
-      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage >= ROW_FOLD_STAGE} />
+      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage >= ROW_FOLD_STAGE} omitCurrent={drawerListing} />
       {p.listed !== null && <Actions form="row" page={p.listed.page} tree={p.listed.tree} {...p.actionInputs} />}
+      {!drawerListing && <DrawerBarTail />}
     </div>
   );
 }
@@ -1474,10 +1543,14 @@ interface MovedGithub {
  *  panel's words (`GithubAction`), before the sentence, Print and the Layout row, so the link is one tap from Page details and the
  *  next Tab from it. Print and the Layout row (the same controls, under the same drawn rules as the compact panel's), then the
  *  page's comments, then its artifacts. It is the panel `PhoneHead` draws, minus the crumbs and the truth line the desk shows
- *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. */
+ *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. In the drawer (wave 93, D-9287) the panel opens with
+ *  the whole truth line instead, line two being its summary, so there the truth line's controls (Copy commit, the fresh chip) come
+ *  before View on GitHub and the next Tab from Page details is the first of them. */
 function DeskPageDetails(p: {
   readonly toggle: PageDetailsToggle; readonly page: Leaf; readonly file: DocsVisit['file']; readonly body: ExportBody | null;
   readonly place: string | null;
+  /** In the session drawer (wave 93, D-9287): the whole truth line, drawn first, since line two leaves part of it out. */
+  readonly truth: ReactNode;
   /** View on GitHub, when the row's last stage moved it here; `null`: it is in the row (or not offered). */
   readonly github: MovedGithub | null;
 }): ReactNode {
@@ -1494,6 +1567,7 @@ function DeskPageDetails(p: {
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
   return (
     <PageDetailsPanel toggle={p.toggle}>
+      {open && p.truth}
       {open && p.github !== null && (
         <div className="docs-details-actions">
           <GithubAction
@@ -1549,10 +1623,14 @@ function HeadRowAndLine(p: {
   const githubIn: MovedGithub | null = github !== null && github.target !== null && p.listed !== null
     ? { tree: p.listed.tree, target: github.target, showsDraft: github.showsDraft, onVersion: github.onVersion, anchorRef: githubRef } : null;
   const githubMoved = githubIn !== null;
+  const inDrawer = useDrawerBar() !== null;
+  const drawerListing = inDrawer && !isLeafPage(p.page);
+  const lineTwo = inDrawer && leaf !== null;
   return (
     <>
+      {drawerListing && <DrawerListingLine name={p.crumbs.at(-1)?.label} />}
       <HeadRow
-        rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed}
+        rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed} drawerListing={drawerListing}
         actionInputs={{
           ...p.actionInputs, openInBrowserMoved: moved, githubMoved, openInBrowserRef: anchorRef, githubRef,
           pageDetails: leaf === null ? undefined : details,
@@ -1562,13 +1640,14 @@ function HeadRowAndLine(p: {
         <DeskPageDetails
           toggle={details} page={leaf} file={p.visit.file} body={p.actionInputs.exportBody} place={p.explicitPlace}
           github={githubIn}
+          truth={lineTwo && <TruthLine page={leaf} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now} />}
         />
       )}
       {p.listed !== null && (
         <>
           <TruthLine
             page={p.listed.page} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now}
-            openInBrowser={moved ? { href, anchorRef } : null}
+            openInBrowser={moved ? { href, anchorRef } : null} lineTwo={lineTwo || undefined}
           />
           {p.plainView && <PlainViewNote />}
           {p.page.kind === 'path' && <DeskLayoutNote />}
@@ -1671,8 +1750,10 @@ function CompactHead(p: Pick<CompactProps, 'page' | 'visit' | 'crumbs' | 'plainV
   return (
     <header className="docs-head docs-compact">
       <div className="docs-compact-crumbs">
+        <DrawerBarLead />
         <BackButton page={page} />
         <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} />
+        <DrawerBarTail />
       </div>
       {p.plainView && <PlainViewNote />}
       {visit.updatedTo !== null && (
@@ -1768,15 +1849,30 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
     exportAssets: p.exportAssets, onPlainView: p.onPlainView, rangeOpened: visit.rangeOpened, openInBrowserHref: p.openInBrowserHref,
   });
   const dot = freshDot(freshnessChip(tree, p.receivedAt, visit.freshness, p.now).state);
+  // In the session drawer (wave 93, D-9287) line two is under the row, so the label names no ref; and (D-9288) when the title or the
+  // label would fall below a whole tap, the row's own icons move into Page details, last first (`drawerFold`).
+  const inDrawer = useDrawerBar() !== null;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const icons = phoneIcons(bar, page, head, useContext(ReaderModeContext));
+  const fold = drawerFold(icons, useDrawerGiveWay(rowRef, inDrawer, icons.length));
+  const iconProps = { page, tree, head, assets: p.exportAssets, onPlainView: p.onPlainView, bar };
   return (
     <header className={oneBar ? 'docs-head docs-compact docs-one-bar' : 'docs-head docs-compact'}>
-      <div className="docs-compact-bar">
+      <div className="docs-compact-bar" ref={rowRef}>
+        <DrawerBarLead />
         <BackButton page={page} />
         {bar === null
-          ? <CompactControls {...p} head={head} dot={dot} toggle={toggle} />
-          : <OneBarControls page={page} visit={visit} tree={tree} crumbs={p.crumbs} bar={bar} dot={dot} toggle={toggle} />}
+          ? <CompactControls {...p} head={head} dot={dot} toggle={toggle} refText={inDrawer ? null : rowRefText(page, tree)} kept={fold.kept} />
+          : <OneBarControls page={page} visit={visit} tree={tree} crumbs={p.crumbs} bar={bar} dot={dot} toggle={toggle} refText={inDrawer ? null : rowRefText(page, tree)} kept={fold.kept} iconProps={iconProps} />}
+        <DrawerBarTail />
       </div>
+      {inDrawer && <TruthLine page={page} visit={visit} tree={tree} receivedAt={p.receivedAt} now={p.now} lineTwo />}
       <PageDetailsPanel toggle={toggle}>
+        {fold.moved.length > 0 && (
+          <div className="docs-details-actions docs-moved-icons">
+            {fold.moved.map((id) => <PhoneIcon key={id} id={id} {...iconProps} />)}
+          </div>
+        )}
         {/* Keyed by the state, so the swap draws the panel's content anew, as the two heads did before this shell: a
             control focused inside the open panel is not left focused, hidden, once the swap closes it (D-8730). */}
         <Crumbs key={`${bar === null ? 'row' : 'bar'}:${p.crumbs.at(-1)?.href ?? ''}`} crumbs={p.crumbs} unfold />
@@ -1806,32 +1902,118 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
  *  Page details button, which opens the shell's panel. */
 function CompactControls(p: CompactProps & {
   readonly tree: DocsTreeOk; readonly head: HeadActions; readonly dot: FreshDot; readonly toggle: PageDetailsToggle;
+  readonly refText: string | null;
+  /** The row's own icons that stay on it (`phoneIcons`, less what the drawer's give-way moved into Page details). */
+  readonly kept: readonly PhoneIconId[];
 }): ReactNode {
   const { page, visit, tree, head, toggle } = p;
   const file = visit.file;
-  const { share, exported } = head;
-  // Reader mode (X6 XR1.5): a frame mounted at a desk width has no host bar, so narrowing below 600 px gives this row over a
-  // READY frame, where reader mode is offered and nothing else draws its entry. An icon only, a whole tap like Share's and
-  // Export's, drawn only while the context offers it (a frame still loading offers nothing).
-  const readerMode = useContext(ReaderModeContext);
   return (
     <>
       <CompactLabel
-        where={p.crumbs.at(-2)?.label ?? ''} name={p.crumbs.at(-1)?.label ?? ''} refText={rowRefText(page, tree)} badge={rowBadge(tree, page, file)}
+        where={p.crumbs.at(-2)?.label ?? ''} name={p.crumbs.at(-1)?.label ?? ''} refText={p.refText} badge={rowBadge(tree, page, file)}
       />
-      {share.s !== 'absent' && (
-        <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} glyph />
-      )}
-      {exported.s !== 'absent' && (
-        <ExportAction
-          key={exportKeyOf(page, tree, exported)} page={page} tree={tree} state={exported} assets={p.exportAssets}
-          readAt={head.readAt} onPlainView={p.onPlainView} glyph
-        />
-      )}
-      {readerMode !== null && readerMode.offered && <ReaderModeAction ctx={readerMode} compact />}
+      {p.kept.map((id) => <PhoneIcon key={id} id={id} page={page} tree={tree} head={head} assets={p.exportAssets} onPlainView={p.onPlainView} bar={null} />)}
       <PageDetailsButton toggle={toggle} dot={p.dot} size={20} />
     </>
   );
+}
+
+/** The page's own icons on the phone row (Share, Export, Reader mode) or the one bar (the reader's tools, then Reader mode), in row
+ *  order: what the drawer's give-way may move into Page details (D-9288). Back, the title or label, Page details and the drawer's
+ *  three are not icons of the page and never move. */
+type PhoneIconId = 'share' | 'export' | 'reader-mode' | ReaderCommand;
+
+function phoneIcons(bar: ReaderBar | null, page: Leaf, head: HeadActions, readerMode: ReaderModeContextValue | null): PhoneIconId[] {
+  const own: PhoneIconId[] = bar !== null ? [...oneBarTools(page.section)]
+    : [...(head.share.s !== 'absent' ? ['share' as const] : []), ...(head.exported.s !== 'absent' ? ['export' as const] : [])];
+  return readerMode !== null && readerMode.offered ? [...own, 'reader-mode'] : own;
+}
+
+/** One of the page's own icons, as the row draws it, wherever it is drawn: on the row, or moved to the top of Page details.
+ *  Reader mode (X6 XR1.5): on the row an icon only, a whole tap like Share's and Export's, drawn only while the context offers it (a
+ *  frame mounted at a desk width has no host bar, so narrowing below 600 px gives the row over a READY frame, where nothing else
+ *  draws its entry); on the one bar, a tool, its last control (spec 2026-11-20 3.1). A tool takes no focus on its press
+ *  (`keepFrameFocus`). */
+function PhoneIcon(p: {
+  readonly id: PhoneIconId; readonly page: Leaf; readonly tree: DocsTreeOk; readonly head: HeadActions;
+  readonly assets: ExportAssets | null; readonly onPlainView: (() => void) | null; readonly bar: ReaderBar | null;
+}): ReactNode {
+  const { page, tree, head, bar } = p;
+  const { share, exported } = head;
+  const readerMode = useContext(ReaderModeContext);
+  switch (p.id) {
+    case 'share':
+      return share.s === 'absent' ? null
+        : <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} glyph />;
+    case 'export':
+      return exported.s === 'absent' ? null : (
+        <ExportAction
+          key={exportKeyOf(page, tree, exported)} page={page} tree={tree} state={exported} assets={p.assets}
+          readAt={head.readAt} onPlainView={p.onPlainView} glyph
+        />
+      );
+    case 'reader-mode':
+      if (readerMode === null || !readerMode.offered) return null;
+      return bar === null ? <ReaderModeAction ctx={readerMode} compact /> : (
+        <button type="button" className="docs-tool" aria-label={READER_MODE_TEXT.enter} onClick={() => readerMode.enter('button')}>
+          <Icon name={READER_MODE_ICON} size={20} />
+        </button>
+      );
+    default: {
+      const t = p.id;
+      return bar === null ? null : (
+        <button type="button" className="docs-tool" aria-label={DOCS_TOOL_TEXT[t]} onPointerDown={keepFrameFocus} onClick={() => bar.command(t)}>
+          <Icon name={TOOL_ICON[t]} size={20} />
+        </button>
+      );
+    }
+  }
+}
+
+/** The drawer's phone give-way (D-9288): how many of the row's own icons move into Page details so that the title or the label keeps
+ *  a whole tap (`--tap-min`, the floor the page's own one-bar check holds the title to). 0 off the drawer, and with no ResizeObserver
+ *  (jsdom). Measured as the desk row's stages are (`useRowStage`): from 0 up, each try rendered synchronously, whenever the row's
+ *  width changes, a part joins or leaves it (Previous, the swap to the one bar), or a late font loads, never for the give-way's own
+ *  moves. A second probe beside `useRowStage` for now (D-9288 says why: its predicate is the name's width against a whole tap and its
+ *  state a count, where the desk row's is a stage list against the row's overflow); one hook for both is a follow-up. */
+function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean, count: number): number {
+  const [moved, setMoved] = useState(0);
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!active || row === null || typeof ResizeObserver === 'undefined') return;
+    const fits = (): boolean => {
+      const name = row.querySelector<HTMLElement>(':scope > .docs-title, :scope > .docs-compact-label');
+      const floor = Number.parseFloat(getComputedStyle(row).getPropertyValue('--tap-min')) || 44;
+      return name === null || name.getBoundingClientRect().width >= floor - 0.5;
+    };
+    const probe = (): void => {
+      for (let k = 0; k <= count; k++) {
+        flushSync(() => setMoved(k));
+        if (k === count || fits()) return;
+      }
+    };
+    let width = -1;
+    const resized = new ResizeObserver((entries) => {
+      const w = entries.at(-1)?.contentRect.width;
+      if (w === undefined || w === width) return;
+      width = w;
+      probe();
+    });
+    const own = (n: Node): boolean => n instanceof Element && n.matches('.docs-share, .docs-export, .docs-reader-mode, .docs-tool');
+    const changed = new MutationObserver((records) => {
+      if (records.some((r) => ![...r.addedNodes, ...r.removedNodes].every(own))) probe();
+    });
+    resized.observe(row);
+    changed.observe(row, { childList: true });
+    const stopWatchingFonts = watchLateFonts(probe);
+    return () => {
+      resized.disconnect();
+      changed.disconnect();
+      stopWatchingFonts();
+    };
+  }, [ref, active, count]);
+  return active ? moved : 0;
 }
 
 /** The compact panel's tail, after the crumbs and the truth line: the links (GitHub, Open in browser, Open committed version),
@@ -1891,39 +2073,29 @@ const keepFrameFocus = (e: { preventDefault(): void }): void => e.preventDefault
  *  actions, in §4.5's order (`PhoneHead`). */
 function OneBarControls(p: {
   readonly page: Leaf; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly crumbs: readonly DocsCrumb[];
-  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PageDetailsToggle;
+  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PageDetailsToggle; readonly refText: string | null;
+  /** The bar's own icons that stay on it (`phoneIcons`, less what the drawer's give-way moved into Page details). */
+  readonly kept: readonly PhoneIconId[];
+  readonly iconProps: Omit<Parameters<typeof PhoneIcon>[0], 'id'>;
 }): ReactNode {
-  const { page, visit, tree, bar, toggle } = p;
-  const readerMode = useContext(ReaderModeContext);
+  const { page, visit, bar, toggle } = p;
   return (
     <>
       <button
         ref={toggle.button} type="button" className="docs-title" aria-expanded={toggle.open} aria-controls={toggle.panelId}
         onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
       >
-        <CompactWhere where={p.crumbs.at(-2)?.label ?? ''} refText={rowRefText(page, tree)} badge={rowBadge(tree, page, visit.file)} />
+        <CompactWhere where={p.crumbs.at(-2)?.label ?? ''} refText={p.refText} badge={rowBadge(p.tree, page, visit.file)} />
         <span className="docs-compact-name">
           {p.dot !== null && <span className="docs-title-dot" data-tone={p.dot} aria-hidden="true" />}
           {bar.title}
         </span>
         <span className="sr-only">{moreName(p.dot)}</span>
       </button>
-      {oneBarTools(page.section).map((t) => (
-        <button
-          key={t} type="button" className="docs-tool" aria-label={DOCS_TOOL_TEXT[t]}
-          onPointerDown={keepFrameFocus} onClick={() => bar.command(t)}
-        >
-          <Icon name={TOOL_ICON[t]} size={20} />
-        </button>
-      ))}
-      {/* Reader mode (X6 XR1.5, spec 2026-11-20 3.1): the bar's LAST control, icon only, a whole tap like the tools. It is
-          ccrc's own action, not one of `oneBarTools` (the library's command names only), and draws only while the context
-          offers it. It is a `.docs-tool`, so it takes the tools' size and floor from that rule. */}
-      {readerMode !== null && readerMode.offered && (
-        <button type="button" className="docs-tool" aria-label={READER_MODE_TEXT.enter} onClick={() => readerMode.enter('button')}>
-          <Icon name={READER_MODE_ICON} size={20} />
-        </button>
-      )}
+      {/* The reader's tools, then Reader mode (X6 XR1.5, spec 2026-11-20 3.1): the bar's LAST control, icon only, a whole tap like
+          the tools. It is ccrc's own action, not one of `oneBarTools` (the library's command names only), and draws only while the
+          context offers it. It is a `.docs-tool`, so it takes the tools' size and floor from that rule (`PhoneIcon`). */}
+      {p.kept.map((id) => <PhoneIcon key={id} id={id} {...p.iconProps} />)}
       <ReadLine progress={bar.progress} />
     </>
   );

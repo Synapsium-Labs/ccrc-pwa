@@ -226,6 +226,23 @@ describe('the moved controls: their cards, in the section\'s order', () => {
     expect(await within(card('session')).findByRole('alert')).toBeTruthy();
   });
 
+  // Auto-start PR 4, F10 (a): a designation answer with no `consent` (an older server) draws no lanes box and sends no `lanes` key.
+  it('with no consent served, Start keeps its label, draws no lanes box and sends a body with no `lanes` key', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockResolvedValue({ sessionId: ID, deadlineAt: AT, warnings: [] });
+    show(answered(null));
+    await settle();
+    expect(card('session').querySelector('[data-consent-set-live]')).toBeNull();
+    expect(card('session').querySelector('[data-settings-consent-row]')).toBeNull();
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.start }));
+    await waitFor(() => expect(designate).toHaveBeenCalledTimes(1));
+    const body = designate.mock.calls[0]![0];
+    expect(Object.keys(body).sort()).toEqual(['accountPools', 'model']);
+  });
+
+  it('the session card\'s purpose names the start consent', () => {
+    expect(SETTINGS_CARDS.overlord.session.purpose).toMatch(/by itself/);
+  });
+
   it('Restart asks no step-up, from its card', async () => {
     act(() => useOverlordStore.setState({ readiness: { state: 'answered', at: AT, value: { word: 'dead', since: AT, why: 'it measures dead', until: null, questionsGo: 'operator', restartable: true, strandCause: null } } }));
     const restart = vi.spyOn(api, 'overlordRestart').mockResolvedValue({ sessionId: ID });

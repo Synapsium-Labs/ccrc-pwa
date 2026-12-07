@@ -85,6 +85,25 @@ describe('parseCharacterName: NFKC, then letters of any script, digits and five 
     }
   });
 
+  // Review 4858 R1: four code points that draw no glyph in most fonts and are NOT default-ignorable, so the line above
+  // missed them: KHITAN SMALL SCRIPT FILLER U+16FE4 and DUPLOYAN THICK LETTER SELECTOR U+1BC9D (marks), and EGYPTIAN
+  // HIEROGLYPH FULL BLANK U+13441 and HALF BLANK U+13442 (letters). Refused by name, inside a name and alone.
+  it('refuses the four blank-drawing code points that are not default-ignorable (review 4858 R1)', () => {
+    for (const p of [0x16fe4, 0x1bc9d, 0x13441, 0x13442]) {
+      expect(parseCharacterName(`Orb${cp(p)}`), p.toString(16)).toEqual(refused('character'));
+      expect(parseCharacterName(`O${cp(p)}rb`), p.toString(16)).toEqual(refused('character'));
+      expect(parseCharacterName(cp(p, p, p)), p.toString(16)).toEqual(refused('character'));
+    }
+    expect(parseCharacterName(`Orb${cp(0x16fe4).repeat(37)}`)).toEqual(refused('character'));
+  });
+
+  // Review 4858 F4: MONGOLIAN VOWEL SEPARATOR U+180E is a format character (Cf), which the character pattern refuses
+  // before the default-ignorable line is read. This case pins the outcome, not that line: it stays green without it.
+  it('refuses the Mongolian vowel separator U+180E, a format character the character pattern already refuses', () => {
+    expect(parseCharacterName(`Orb${cp(0x180e)}`)).toEqual(refused('character'));
+    expect(parseCharacterName(cp(0x180e, 0x180e))).toEqual(refused('character'));
+  });
+
   it('refuses a short name carrying a long hidden payload of variation selectors', () => {
     expect(parseCharacterName(`Orb${cp(0xfe01).repeat(29)}`)).toEqual(refused('character'));
   });

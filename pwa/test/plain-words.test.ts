@@ -434,11 +434,12 @@ describe('the scanner reads positions, not shapes', () => {
   });
 });
 
-// The inspector's words (D-6334, T3d): the six sections and the routing line's word table.
+// The inspector's words (D-6334, T3d): its sections and the routing line's word table (the Routing and Lane sections left
+// the overview card in wave 231; the routing line's words ride the Session chips' marks, and the lane meter is `LaneMeter`).
 describe('the inspector speaks plainly (D-6334)', () => {
   const SRC_ROOT = path.join(import.meta.dirname, '..', 'src');
   const INSPECTOR = [
-    ...['TasksSection', 'MailSection', 'PrSection', 'RoutingSection', 'LaneSection', 'HistorySection']
+    ...['TasksSection', 'MailSection', 'PrSection', 'HistorySection']
       .map((f) => path.join(SRC_ROOT, 'inspector', `${f}.tsx`)),
     path.join(SRC_ROOT, 'session', 'routingLine.ts'),
   ];

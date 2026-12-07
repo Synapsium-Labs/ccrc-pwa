@@ -166,14 +166,19 @@ export function mockupFetchMime(path: string): string | null {
 /** The frame's `sandbox` attribute in the static mode: present and empty (base 5.6.5). */
 export const MOCKUP_SANDBOX_STATIC = '';
 
-/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The build's bytes
- *  do not depend on the mode; the sandbox carries it. */
+/** The frame's `sandbox` attribute with scripts run: exactly this one token and no other (base 5.6.5). The sandbox carries
+ *  the mode; the build's bytes depend on it in one way only, the memory helper a scripted opening is given (`load.ts`,
+ *  interactive pages M2a.3). The walls frame has one message port in a scripted opening that keeps memory, and no other
+ *  channel: `memoryPort.ts` opens it and `memoryPortWorker.ts` holds the console's end (D-9367, D-9369). Neither this token
+ *  nor `MOCKUP_CSP` moved for it. */
 export const MOCKUP_SANDBOX_SCRIPTED = 'allow-scripts';
 
-/** The base policy a mockup's frame is held to (base 5.6.4), verbatim. `connect-src`, `object-src` and `manifest-src` fall
- *  back to `default-src 'none'`, and `frame-src` reaches it through `child-src`. `worker-src` does not: under CSP3 it falls
- *  back through `child-src` to `script-src`, which allows `data:`, so this policy does not refuse a `data:` worker by that
- *  directive (corrected in fix round 1 of review 4066, A2; a comment only, the policy is unchanged). `'self'` never appears,
+/** The base policy a mockup's frame is held to (base 5.6.4), verbatim. `MOCKUP_CSP` has no `connect-src`, so it falls back
+ *  to `default-src 'none'`; a frame whose page loads three.js runs under `mockupCspWithThree`, whose `connect-src data: blob:`
+ *  lets `fetch` read bytes the page already holds; neither governs a peer connection (design 2026-12-04 §1.3, T18).
+ *  `object-src` and `manifest-src` fall back to `default-src 'none'` too, and `frame-src` reaches it through `child-src`.
+ *  `worker-src` does not: under CSP3 it falls back through `child-src` to `script-src`, which allows `data:`, so this policy
+ *  does not refuse a `data:` worker by that directive (corrected in fix round 1 of review 4066, A2; a comment only, the policy is unchanged). `'self'` never appears,
  *  because from a srcdoc it would mean the console's own origin. */
 export const MOCKUP_CSP = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
 
@@ -205,6 +210,16 @@ export function mockupCsp(extra: readonly HttpsOrigin[]): string {
     const name = directive.slice(0, directive.indexOf(' '));
     return MOCKUP_ORIGIN_DIRECTIVES.has(name) ? `${directive} ${origins.join(' ')}` : directive;
   }).join('; ');
+}
+
+/** The policy of a frame whose page loads three.js (interactive pages plan, Task LIB.3; design 2026-12-04 §3.2, Q3):
+ *  `mockupCsp(extra)` with `connect-src data: blob:` appended, exactly, after `form-action 'none'`, so the two differ by one
+ *  suffix. three.js's loaders read a model's embedded buffers with `fetch` of a `data:` or `blob:` URL, which the base
+ *  policy's fallback to `default-src 'none'` refuses; this lets a page read bytes it already holds, and nothing else: no
+ *  origin is named, so no request leaves the frame. A separate builder, chosen by the build only when its plan holds a
+ *  listed three.js row, so every other page keeps `mockupCsp` byte for byte. THROWS where `mockupCsp` does. */
+export function mockupCspWithThree(extra: readonly HttpsOrigin[]): string {
+  return `${mockupCsp(extra)}; connect-src data: blob:`;
 }
 
 /** The click guard injected right after the CSP meta (base 5.6.6, E5), verbatim. In scripted mode it keeps the frame

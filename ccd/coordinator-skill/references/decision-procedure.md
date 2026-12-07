@@ -8,7 +8,8 @@ Every call named here is made as `references/api.md` sets it up.
 
 ## Which stops are allowed
 
-A thread of work stops for two reasons only: a decision or act only the operator can make (O1 to O6), or a physical
+A thread of work stops for two reasons only: a decision or act only the operator can make (O1 to O8, and never the
+not-an-ask cases N1 to N8, all in `shared/overlord.ts`), or a physical
 block after the self-healing below has been tried (P1 to P4). Everything else is a fault to recover from, and
 SKILL.md's "When something is wrong" and the step files give the recovery. The landing verdict's stops have their
 own section below. The debugging ceiling is the one other stop: a third debugging attempt is a rung a human chooses
@@ -60,6 +61,7 @@ included. Emphasis uses asterisks, never underscores.
   release, a public page. Messaging people. Comments on other people's PRs and issues in public repositories, and
   tracker writes that mirror to public GitHub issues, are not in this class: they are routine (operator, 2026-11-09).
   Meanwhile: build and review everything up to the act. The PR is ready; the act waits.
+  This gloss is older than the list: O1's own text in `shared/overlord.ts` is the one that counts, and it is wider.
 - **O2. Spend beyond plan.** Usage credits, including any "Switch to usage credits" and any escalation to a model
   billed on credits. Paid services. New accounts. Meanwhile: continue on the plan's own models and accounts.
 - **O3. The programme's goals, scope or definition of done.** Approving a spec. Changing a spec's goals, scope or
@@ -79,6 +81,15 @@ included. Emphasis uses asterisks, never underscores.
 - **O6. Overriding a person.** Ignoring a human reviewer's requested change, or a ruling some other person made. This
   is the "ignore" answer to the landing verdict's `changes-requested` stop. "Address" is your default; "ignore" stays
   the operator's.
+- **O7, O8, and what is never an ask (N1 to N8).** The list's one home is `shared/overlord.ts` (the collaboration
+  design, §4): read O7, O8 and the eight not-an-ask cases there, never from a copy. O7 needs `notInferable` (what you
+  read, and why you still cannot choose), O8 `reservedBy` (where the operator reserved the choice). An N case is yours
+  to rule and record as a call: the item door and the ask release refuse it `not-an-ask`. Every item you raise and every
+  ask you release names its class (`operatorClass` on the item, `class` on the release).
+  A preference whose wrong pick would be costly and that you cannot infer is O7, with its `notInferable`, never `none`.
+  State `none` only on a `decide` item you chose to raise for the operator's preference that touches no operator-only
+  class, with `"effect":"pick-option"`; the item door refuses `none` without that effect, and that effect with any
+  other class, `effect-mismatch`. An item you raise with no class is never `none`: the server reads it as `unknown`.
 
 Plainly not outward-facing, because it is ordinary work on the programme's own repositories: pushing branches and
 opening, updating and landing PRs by the route clause 15 gives; replying to review bots on the programme's own PRs;
@@ -93,8 +104,9 @@ releases a NEW decision to the operator with `"$API" asks release`.
 
 ### Step 1. Is it operator-only?
 
-Check the question against O1 to O6. If it falls in one, raise the item and park the thread. Doubt resolves towards
-the operator only for O1 to O6. It never does for "is this big or routine?".
+Check the question against O1 to O8, and the not-an-ask cases N1 to N8 (`shared/overlord.ts`). If it falls in an O
+class, raise the item with that class and park the thread; if it falls in an N case, rule it yourself. Doubt resolves
+towards the operator only for O1 to O8. It never does for "is this big or routine?".
 
 **The split rule.** A question with more than one part is split into its parts. Each part is classed on its own. The
 operator-only parts become one item. The other parts are decided and recorded. A census or sample counts each part in

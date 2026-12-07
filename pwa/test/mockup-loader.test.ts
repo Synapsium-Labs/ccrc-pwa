@@ -524,7 +524,7 @@ describe('X2 P6.2 the scan\'s bounds', () => {
   });
 
   it('an empty import map is read, kept in the page, and refuses nothing (review 4066, A12)', async () => {
-    expect(readImportMap('{"imports":{}}')).toEqual({ ok: true, entries: [] });
+    expect(readImportMap('{"imports":{}}')).toEqual({ ok: true, entries: [], integrity: [] });
     const r = await run(`<!doctype html><html><head><script type="importmap">{"imports":{}}</script>
 <script type="module" src="main.js"></script></head><body></body></html>`, { 'main.js': "import './b.js';\n", 'b.js': 'export default 1;\n' });
     expect(r.ex.unsupported.map((u) => u.element)).not.toContain('script[type=importmap]');
@@ -536,11 +536,28 @@ describe('X2 P6.2 the scan\'s bounds', () => {
 
   it('readImportMap refuses an unreadable map, another top-level key, a non-string value and a sibling prefix', () => {
     expect(readImportMap('{"imports":{"a":"./a.js","b":"https://cdn.example/b.js","c/":"https://cdn.example/c/"}}')).toEqual({
-      ok: true, entries: [['a', './a.js'], ['b', 'https://cdn.example/b.js'], ['c/', 'https://cdn.example/c/']],
+      ok: true, entries: [['a', './a.js'], ['b', 'https://cdn.example/b.js'], ['c/', 'https://cdn.example/c/']], integrity: [],
     });
     for (const bad of [
       '{', '[]', '{"imports":{},"scopes":{}}', '{"imports":{"a":1}}', '{"imports":{"a/":"./a/"}}', '{"imports":{"a":"a.js"}}',
       '{"imports":{"a":"blob:https://x.example/1"}}', '{"imports":{"a":"javascript:1"}}', '{"imports":{"a":"//cdn.example/a.js"}}',
+    ]) {
+      expect(readImportMap(bad), bad).toEqual({ ok: false });
+    }
+  });
+
+  // Interactive pages plan, LIB.2 (design §3.2's own example map carries an `integrity` object).
+  it('integrity key admitted: a map with imports and integrity is read with both; scopes and a malformed integrity still refuse it', () => {
+    const map = '{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js"},'
+      + '"integrity":{"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js":"sha384-abc","https://cdn.example/x.js":"sha384-def"}}';
+    expect(readImportMap(map)).toEqual({
+      ok: true,
+      entries: [['three', 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js']],
+      integrity: [['https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js', 'sha384-abc'], ['https://cdn.example/x.js', 'sha384-def']],
+    });
+    for (const bad of [
+      '{"imports":{},"integrity":{},"scopes":{}}', '{"integrity":{}}', '{"imports":{},"integrity":[]}', '{"imports":{},"integrity":"x"}',
+      '{"imports":{},"integrity":{"https://cdn.example/a.js":1}}', '{"imports":{},"integrity":null}',
     ]) {
       expect(readImportMap(bad), bad).toEqual({ ok: false });
     }

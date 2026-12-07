@@ -246,3 +246,43 @@ describe('the surface arm (W1 sandbox B, Task 8)', () => {
     expect(fire('mcp__door__read', {}, undefined, { extra: { agent_id: 'a1b2c3', agent_type: 'overlord-reader' } })).toBeNull();
   });
 });
+
+// The research body's row declares no reader type, so it renders no `--agents` and names its tool server itself
+// (`toolServer`). Overlord W2r PR 2: Task 14's rig run found the arm refusing every call such a row's session made, the
+// web search and the door's tools included, because it read a row without `--agents` as malformed.
+describe('the surface arm, for a row with no reader types (the researcher; W2r PR 2)', () => {
+  const RESEARCHER = { CCRC_LAUNCH_PROFILE: `researcher:${launchDigestOf('researcher')}` };
+
+  it('allows the web search and the door\'s three tools', () => {
+    for (const t of ['WebSearch', 'mcp__door__question', 'mcp__door__fetch', 'mcp__door__submit']) {
+      expect(fire(t, {}, RESEARCHER), t).toBeNull();
+    }
+  });
+
+  it('denies every other tool: the shell, a file tool, the web fetch, the agent and skill tools, another server\'s', () => {
+    for (const t of ['Bash', 'Read', 'WebFetch', 'Agent', 'Task', 'Skill', 'ToolSearch', 'mcp__plug__x', 'mcp__doorx__question']) {
+      const r = fire(t, { subagent_type: 'general-purpose', skill: 'dataviz' }, RESEARCHER);
+      expect(r, t).toContain('`researcher` launch profile');
+      expect(r, t).toContain(`the tool \`${t}\``);
+    }
+  });
+
+  it('still denies every call when the row has neither --agents nor a tool server of its own', () => {
+    const hook = installed((rows) => { delete rows['researcher']!['toolServer']; });
+    for (const t of ['WebSearch', 'mcp__door__question']) {
+      expect(fire(t, {}, RESEARCHER, { hook }), t).toContain('could not be read');
+    }
+    const notText = installed((rows) => { rows['researcher']!['toolServer'] = ['door']; });
+    expect(fire('mcp__door__question', {}, RESEARCHER, { hook: notText })).toContain('could not be read');
+    // Outside the name grammar: an empty name would open every `mcp____…` tool, so the row is malformed.
+    const empty = installed((rows) => { rows['researcher']!['toolServer'] = ''; });
+    expect(fire('mcp____x', {}, RESEARCHER, { hook: empty })).toContain('could not be read');
+  });
+
+  it('the overlord\'s row names no tool server of its own: its door comes from its reader types alone', () => {
+    const hook = installed((rows) => { rows['overlord']!['toolServer'] = 'plug'; });
+    // A row with `--agents` never reads the key, so a stray one opens nothing.
+    expect(fire('mcp__plug__x', {}, undefined, { hook })).toContain('the tool `mcp__plug__x`');
+    expect(fire('mcp__door__read', {}, undefined, { hook })).toBeNull();
+  });
+});

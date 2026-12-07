@@ -31,7 +31,7 @@ import { COORDINATOR_BADGE, WAITING_ON_WORKERS, type SessionFactSet } from '../f
 // W2 Task S7a (D-5471): every word, chip and state below is the view's (`sessionHeaderView`), the one derivation both
 // skins' session chrome render from. This part holds the hooks (the clock, the pointer query, the flows' doors) and
 // the markup, nothing else.
-import { headerChip, headerTickMs, sessionHeaderView, type SessionHeaderView } from './sessionHeaderView';
+import { headerChip, headerTickMs, sessionHeaderView, type ChipMarks, type SessionHeaderView } from './sessionHeaderView';
 
 export interface SessionHeaderProps {
   session: FleetSession | null;
@@ -72,6 +72,9 @@ export interface SessionHeaderProps {
   /** PL11 (D-7986): the session's programme, its slug (`sessionProgramme`) and title, for the Goals door. `null`/absent: in
    *  none, no door. */
   programme?: { readonly slug: string; readonly title: string } | null;
+  /** Wave 231: the routing record's words for the model and effort (`routingLine`'s `chipMarks`), which their chips'
+   *  pending marks say. Absent: nothing to say. */
+  marks?: ChipMarks;
 }
 
 /** The chrome's inputs, handed to a skin's `SessionChrome` part (W2 Task S7c, D-5471): a part takes no props (D-5678),
@@ -93,7 +96,7 @@ export function useSessionChromeInputs(): SessionHeaderProps {
  *  card, renders from. */
 export function useSessionHeaderView({
   session, status, statusUpdatedAt, fallback, roster = [], queuedField = null, repo = null, coordination = null,
-  facts = null, programme = null,
+  facts = null, programme = null, marks,
 }: SessionHeaderProps): SessionHeaderView {
   // The clock ticks every second while `working` (the live elapsed clock), else every 30s.
   const now = useNow(headerTickMs(status, session));
@@ -104,6 +107,7 @@ export function useSessionHeaderView({
   const finePointer = useMediaQuery('(pointer: fine)');
   return sessionHeaderView({
     session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, programme,
+    ...(marks === undefined ? {} : { marks }),
   });
 }
 
@@ -232,6 +236,25 @@ export function HeaderStatusLine({ view }: { view: SessionHeaderView }): ReactNo
   );
 }
 
+/** The words of a model or effort chip's pending mark: the routing record's (`ChipMarks`: "asked Opus", "set by the lane",
+ *  "routing could not be read"; wave 231, the Routing section that said them is gone), else `queued` for a write of this
+ *  page in flight with no record to say it, else none. */
+function markWords(chip: { readonly queued: boolean; readonly mark: string | null }): string | null {
+  return chip.mark ?? (chip.queued ? 'queued' : null);
+}
+
+function PendingMark({ chip }: { chip: { readonly queued: boolean; readonly mark: string | null } }): ReactNode {
+  const words = markWords(chip);
+  return words === null ? null : <span className="route-queued">{words}</span>;
+}
+
+/** A chooser door's accessible name, by its field (the Routing section's names, wave 231): "Model: <value>, change", with
+ *  its mark's words before "change" when it has one, so the name holds everything the chip shows. */
+function doorName(field: 'Model' | 'Effort', text: string, chip: { readonly queued: boolean; readonly mark: string | null }): string {
+  const words = markWords(chip);
+  return `${field}: ${text}${words === null ? '' : `, ${words}`}, change`;
+}
+
 /** The session's fact chips after the status, in the view's order: the lane, a restart, the repository, the archived chip,
  *  the model and effort doors, the branch. The overview card's Session section draws them, then every other fact
  *  (`SessionDetails`); the header draws none of them (wave D). */
@@ -261,25 +284,25 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
         </Chip>
       )}
       {archived !== undefined && <Chip className={chipTone('archived')}>{archived.parts}</Chip>}
-      {/* Tapping the model or effort chip opens its chooser. */}
-      {model !== undefined && (model.text !== null ? (
-        <button type="button" className={metaChipTone('model')} {...commandDoor('session-model')}>
+      {/* Tapping the model or effort chip opens its chooser: both are drawn whenever the session has a fleet row (F3). */}
+      {model !== undefined && (
+        <button type="button" className={metaChipTone('model')} aria-label={doorName('Model', model.text, model)}
+          {...commandDoor('session-model')}>
           {/* D-5100's 🤖, drawn as the icon (W2 Task S7c). */}
           <span className="metachip-glyph" aria-hidden="true"><Icon name="bot" /></span>
           <span className="metachip-text">{model.text}</span>
-          {model.queued && <span className="route-queued">queued</span>}
+          <PendingMark chip={model} />
         </button>
-      ) : (
-        <span className="route-queued">queued</span>
-      ))}
+      )}
       {effort !== undefined && (
         <button
           type="button"
           className={metaChipTone(effort.ultra ? 'ultra' : 'plain')}
+          aria-label={doorName('Effort', effort.text, effort)}
           {...commandDoor('session-effort')}
         >
           <span className="metachip-text">{effort.text}</span>
-          {effort.queued && <span className="route-queued">queued</span>}
+          <PendingMark chip={effort} />
         </button>
       )}
       {branch !== undefined && (

@@ -25,6 +25,7 @@ import type { Candidates } from '../src/accountLoad.js';
 import { heldOutOfList } from '../../shared/renewal-readings.js';
 import { READINESS_DEAF_MS, READINESS_RESTART_BOUND_MS } from '../../shared/overlord-readiness.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+import { laneRowOf } from './overlordStartPassRig.js';
 
 let template = '';
 const opened: DatabaseSync[] = [];
@@ -74,6 +75,8 @@ function harness(db: DatabaseSync = openDb()) {
     ladderThrows: false, unsettledThrows: false, designationThrows: false,
     inbox: [] as MessageFacts[],
     holds: { kind: 'not-wired' } as ReturnType<ReadinessLanePort['holds']>,
+    autoStart: { kind: 'absent' } as ReturnType<ReadinessLanePort['autoStartRow']>, autoStartThrows: false, autoStartReads: 0,
+    consent: { word: 'unconfirmed', why: 'never' } as ReturnType<ReadinessLanePort['consentRead']>, consentThrows: false,
     gen: genRow() as GenRow | null,
     restarts: 0,
     candidates: twoYes as Candidates,
@@ -104,6 +107,8 @@ function harness(db: DatabaseSync = openDb()) {
     lastServedReadAt: () => ({ kind: 'measured', value: s.served }),
     lastContinuityRead: () => ({ ok: true, at: null }),
     holds: () => s.holds,
+    autoStartRow: () => { s.autoStartReads += 1; if (s.autoStartThrows) throw new Error('autostart boom'); return s.autoStart; },
+    consentRead: () => { if (s.consentThrows) throw new Error('consent boom'); return s.consent; },
     push: (p) => { pushes.push(p); },
     log: (l) => { logs.push(l); },
   };
@@ -822,5 +827,74 @@ describe('the holds (renewal readings PR H): read once a pass, into the candidat
     };
     const r = await h.pass(UP());
     expect([r?.word, r?.why]).toEqual(['stranded', 'limited']);
+  });
+});
+
+// Auto-start PR 3, Task 10 (D-9345): the lane reads the start lane's row at serve time and on each pass; no copy is stored.
+describe('the start lane\'s cause', () => {
+  it('the read serves the lane\'s cause read from its row at each read, never a stored copy', async () => {
+    const h = harness();
+    await h.warm();
+    h.s.autoStart = laneRowOf({ cause: 'waiting', lastOutcome: 'waiting', gate: 'auth-off' });
+    const first = h.lane.read();
+    expect(first.ok && first.wire.start).toEqual({ cause: 'waiting', gate: 'auth-off', until: null, stop: null });
+    h.s.autoStart = laneRowOf({ cause: 'failed', lastOutcome: 'failed', stopped: 'third' });
+    const second = h.lane.read();
+    expect(second.ok && second.wire.start).toEqual({ cause: 'failed', gate: null, until: null, stop: 'third' });
+    h.s.autoStart = { kind: 'absent' };
+    const none = h.lane.read();
+    expect(none.ok && none.wire.start).toBeNull();
+  });
+
+  it('a read of the row that throws is served unmeasured with its detail, not as no row', async () => {
+    const h = harness();
+    await h.warm();
+    h.s.autoStartThrows = true;
+    const r = h.lane.read();
+    expect(r.ok && r.wire.start).toEqual({ cause: 'unmeasured', detail: 'autostart boom' });
+  });
+
+  it('an asleep body while the lane is recovering reads dead with no push and is not served restartable; the next episode pushes', async () => {
+    const h = harness();
+    await h.warm();
+    h.s.autoStart = laneRowOf({ cause: 'recovering', lastOutcome: 'restart' });
+    const reads = h.s.autoStartReads;
+    const r = await h.pass(tickOf(session({ presence: 'asleep' })));
+    expect(r).toMatchObject({ word: 'dead', why: 'asleep', restartable: true });
+    expect(h.s.autoStartReads).toBeGreaterThan(reads);
+    expect(h.pushes).toEqual([]);
+    const served = h.lane.read();
+    expect(served.ok && served.wire).toMatchObject({ word: 'dead', restartable: false, start: { cause: 'recovering' } });
+    // the lane stops recovering (its stop raises its own item): the read offers Restart again
+    h.s.autoStart = laneRowOf({ cause: 'failed', lastOutcome: 'failed', stopped: 'recoveries' });
+    const after = h.lane.read();
+    expect(after.ok && after.wire.restartable).toBe(true);
+  });
+
+  it('the served recoveries count reads the consent\'s waiting Try again: 0 while one waits, the lane\'s count otherwise (review 5078 F2)', async () => {
+    const h = harness();
+    await h.warm();
+    const now = h.s.wall;
+    h.s.autoStart = laneRowOf({ cause: 'recovering', lastOutcome: 'restart', recoveries: [now - 3_000, now - 2_000] });
+    const values = { opKey: 'k-1', model: 'opus' as const, accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] };
+    h.s.consent = { word: 'on', values, tryAgainAt: null };
+    const counted = h.lane.read();
+    expect(counted.ok && counted.wire.start).toMatchObject({ cause: 'recovering', recoveries: 2 });
+    h.s.consent = { word: 'on', values, tryAgainAt: now - 1_000 };
+    const waiting = h.lane.read();
+    expect(waiting.ok && waiting.wire.start).toMatchObject({ cause: 'recovering', recoveries: 0 });
+    // A consent read that throws counts no Try again, and the line still reads.
+    h.s.consentThrows = true;
+    const thrown = h.lane.read();
+    expect(thrown.ok && thrown.wire.start).toMatchObject({ cause: 'recovering', recoveries: 2 });
+  });
+
+  it('CONTROL: the same asleep body with the lane failed pushes with Restart', async () => {
+    const h = harness();
+    await h.warm();
+    h.s.autoStart = laneRowOf({ cause: 'failed', lastOutcome: 'failed', stopped: 'ceiling' });
+    await h.pass(tickOf(session({ presence: 'asleep' })));
+    expect(h.pushes).toHaveLength(1);
+    expect(h.pushes[0]!.actions).toEqual([{ action: 'overlord-restart', title: 'Restart' }]);
   });
 });

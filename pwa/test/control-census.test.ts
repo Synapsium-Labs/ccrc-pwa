@@ -78,6 +78,7 @@
 //   | the control walk returns nothing                     | 2 red  |
 //   | a new `<a href>` with its own class appears          | 1 red  |
 //   | a `<select>`'s rule loses `--tap-min`                | 1 red  |
+//   | a VARIANT anchor loses `GHOST_ANCHOR` (review 4952)  | 1 red  |
 //   | an INLINE prose link GAINS `--tap-min`               | 1 red  |
 //   | `buttonVariants` loses `min-h-tap`                   | 1 red  |
 //   | the header bell gains a floor, entry still UNDER     | 1 red  |
@@ -303,6 +304,11 @@ const CONTROLS: Record<string, string> = {
   'session/ToolActivityRow.tsx <button> tool-activity-answer':
     'TOKEN. The wait line\'s control on the current turn\'s tool-activity row (desktop polish wave 168): `.tool-activity-answer` '
     + 'declares the floor.',
+  'session/SessionWorktrees.tsx <button> sess-worktree-name':
+    'TOKEN. A worktree row\'s short name in the overview card\'s Worktrees section (desktop polish wave 231, review fix round '
+    + '1, F1): a tap, a click, Enter or Space opens the row\'s details, which a touch screen cannot hover for. On a coarse '
+    + 'pointer `.overview .sess-worktree .sess-worktree-name` declares the floor, beside the row\'s controls, so the row, '
+    + 'that tall already wherever it has controls, does not grow.',
   'inspector/HistorySection.tsx <button> insp-link':
     "TOKEN. The inspector's door to the session's history (W2 Task S8, D-5474): `.insp-link` declares the floor.",
   'inspector/InspectorSection.tsx <button> insp-fold':
@@ -323,9 +329,6 @@ const CONTROLS: Record<string, string> = {
   'inspector/OverviewHandle.tsx <button> overview-handle':
     "TOKEN. The overview card's handle on a phone, above the composer and as the open sheet's first row (session overview "
     + 'card C1): a full-width row, `.overview-handle` declares the floor.',
-  'inspector/RoutingSection.tsx <button> (computed)':
-    'SELECTOR .insp-routing-row button. The inspector\'s model and effort chips (W2 Task S8, D-5474): the header\'s '
-    + '`metaChipTone()` doors, which the rail has the room to raise to the floor the header\'s chips are ruled under.',
   'screens/MailScreen.tsx <button> mail-chip': 'TOKEN. Both filter chips.',
   'screens/RunFind.tsx <a> rf-link': 'TOKEN. A search result (the runs rebuild, D-8072): the whole result row is the link, `--tap-min` tall in run-find.css.',
   'screens/StuckBand.tsx <button> run-abandon': 'TOKEN. The abandon door, on a stuck row alone (the runs rebuild, D-8074).',
@@ -423,6 +426,26 @@ const CONTROLS: Record<string, string> = {
     'VARIANT buttonVariants. The Goals page\'s "N waiting on you" link to the one Waiting on you list, filtered to the '
     + 'programme (desktop-polish PL11, D-7986): `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this '
     + 'census checks. An anchor, not a button, because it navigates; it stands alone, so it is no in-sentence TextLink.',
+  'ledgers/ProgrammeHeader.tsx <a> (computed)':
+    'VARIANT buttonVariants. The programme header\'s picker rows (desktop polish wave 234): each row links to that programme\'s '
+    + 'page: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
+    + 'because it navigates; it stands alone in its row, so it is no in-sentence TextLink.',
+  'ledgers/WorkMapTab.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Work map\'s run pills (desktop polish wave 234, review 4952 F5): one per run a ticket names, each '
+    + 'opening that run: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
+    + 'because it navigates; it stands alone beside the row\'s facts, so it is no in-sentence TextLink.',
+  'ledgers/RunsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Runs & claims tab\'s run rows (desktop polish wave 235): the row\'s run, the run a review reviews, '
+    + 'its tickets\' epics and the run it waits on: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census '
+    + 'checks. Anchors, not buttons, because they navigate; each stands alone in its cell, so none is an in-sentence TextLink.',
+  'ledgers/ClaimsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Runs & claims tab\'s claim rows (desktop polish wave 235): the claim\'s run and its holder\'s '
+    + 'session: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. Anchors, not buttons, because '
+    + 'they navigate; each stands alone in its row, so neither is an in-sentence TextLink.',
+  'ledgers/ProgrammeDocsPanel.tsx <a> (computed)':
+    'VARIANT buttonVariants. The Work map\'s documents panel (desktop polish wave 239): each key document\'s title and See all '
+    + 'open the Docs reader: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. Anchors, not '
+    + 'buttons, because they navigate; each stands alone in its row, so none is an in-sentence TextLink.',
   'screens/RunDetailScreen.tsx <a> (computed)':
     'VARIANT buttonVariants. The run page\'s stand-alone links (the runs rebuild, D-8072): "Back to Runs" under "There is '
     + 'no run N.", and the controls "Open the session" and "Open the coordinator": `GHOST_ANCHOR`, the ghost button on an '
@@ -527,10 +550,15 @@ const CONTROLS: Record<string, string> = {
     + 'OTHER chip, and both are live choosers. The citation is REQUIRED because '
     + 'the class is computed: see CITES_A_RULE.',
   'session/SessionHeader.tsx <button> chat-title-text':
-    'UNDER `--tap-min`, about 19px: the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
+    'UNDER `--tap-min`: drawn about 19px, the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
     + 'the whole width the title takes. Its tap shows a cut title whole on a touch screen, which has no hover (desktop '
-    + 'polish wave 229, review fix round 1). 44 would make the closed header taller, and the ruling lets the header grow '
-    + 'only while the title is open; an overlay is clipped by the heading, which cuts the title (`overflow: hidden`).',
+    + 'polish wave 229, review fix round 1). On a coarse pointer its hit area grows, not the drawn header (desktop polish '
+    + 'wave 231, carry G4): equal padding and negative margin on the button, past the heading, which clips the title only '
+    + 'sideways there, take it 4px up, the row gap to the doors row, and 12px down: into Instrument\'s 12px bottom padding, and '
+    + 'in Refined, whose header\'s bottom padding is 8px, 4px past it onto the header\'s lower edge, where nothing else takes a '
+    + 'tap (a status wrapped under the title takes its own). The heading\'s own box stays the drawn line (review fix round 2). About 35px '
+    + 'in all, and the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
+    + 'only while the title is open.',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
   // Every Docs control carries `min-height: var(--tap-min)` in its own docs.css rule (docs.css's TAP FLOOR header;
   // tap-targets.test.tsx pins each rule and its rendered class); the exemption is a link in running text.
@@ -625,6 +653,10 @@ const CONTROLS: Record<string, string> = {
   'overlord/AccountSetFieldset.tsx <input> (none)':
     'SELECTOR .ov-account-hit. One account pool, or untagged accounts, in the set the Overlord is started on or saved with: a '
     + 'checkbox inside its label, whose rule carries the floor, so the whole label line toggles it.',
+  // Auto-start PR 4: the consent's one "Set these live too" box, in the confirm and in Start now's form.
+  'overlord/ConsentConfirm.tsx <input> (none)':
+    'SELECTOR .ov-account-hit. The one box that sets the listed consent lanes live with the consent: a checkbox inside its label, '
+    + 'whose rule (the account set\'s) carries the floor, so the whole label line toggles it.',
   // Overlord W2 Settings: the secret field's multiline form, the private-name list's box in Settings › Overlord.
   'accounts/SecretField.tsx <textarea> acct-secret-text font-mono':
     'TOKEN. The secret field\'s multiline form (the private-name list): `.acct-secret-text` is '
@@ -678,6 +710,28 @@ function staticHead(init: ts.JsxAttributeValue | undefined): string | null {
   if (e === undefined || !ts.isTemplateExpression(e)) return null;
   const head = e.head.text.trim();
   return head === '' ? null : head;
+}
+
+/** The class expressions of a `(computed)` key's controls: the file's elements of that tag whose `className` is an expression
+ *  the walk reads as computed (no literal, no template head), and that the walk counts as controls. */
+function computedClassesOf(key: string): string[] {
+  const file = path.join(APP_SRC, key.slice(0, key.indexOf(' <')));
+  const tag = key.slice(key.indexOf(' <') + 2, key.indexOf('> '));
+  const src = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+      const open = ts.isJsxElement(n) ? n.openingElement : n;
+      const attrs = open.attributes.properties.filter(ts.isJsxAttribute);
+      const init = attrs.find((a) => a.name.getText() === 'className')?.initializer;
+      const named = (name: string): boolean => attrs.some((a) => a.name.getText() === name);
+      if (open.tagName.getText() === tag && init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined
+        && staticHead(init) === null && (tag !== 'a' || named('href') || named('onClick'))) out.push(init.expression.getText());
+    }
+    n.forEachChild(visit);
+  };
+  visit(src);
+  return out;
 }
 
 /** The class half of a key — past the file and past the `<tag>`. */
@@ -796,6 +850,21 @@ describe('hand-drawn controls', () => {
       expect(v, k).toContain('buttonVariants');
       expect(buttonVariants({ variant: 'ghost' }), k).toContain('min-h-tap');
     }
+  });
+
+  it('reads each VARIANT anchor\'s own class off the shape its entry cites', () => {
+    // The case above reads the design system's string; this one reads the anchor. A key covers every control of its file and
+    // tag whose class is computed, so each one's class expression must name the shape its entry cites: `GHOST_ANCHOR` or a
+    // `buttonVariants(` call for a buttonVariants entry, `LIST_ROW` for a list-row one. Before it, an anchor that lost its
+    // variant kept its key and its entry and this census stayed green (review 4952 C8, measured on the programme picker).
+    const stray: string[] = [];
+    for (const [k, v] of Object.entries(CONTROLS).filter(([, e]) => e.startsWith('VARIANT'))) {
+      const classes = computedClassesOf(k);
+      expect(classes.length, `${k}: the key names a control with a computed class`).toBeGreaterThan(0);
+      const shape = v.startsWith('VARIANT LIST_ROW') ? /\bLIST_ROW\b/ : /\bGHOST_ANCHOR\b|\bbuttonVariants\(/;
+      for (const c of classes) if (!shape.test(c)) stray.push(`${k}: ${c}`);
+    }
+    expect(stray, 'this control no longer wears the shape its entry cites').toEqual([]);
   });
 
   it('keeps every INLINE control genuinely inline', () => {

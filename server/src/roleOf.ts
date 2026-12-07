@@ -16,6 +16,9 @@ export interface RoleFacts {
   readonly auditBody: boolean;
   /** §9.5: a row the replay lane wrote for this session. No lane before its wave: false. */
   readonly replayBody: boolean;
+  /** W2r: a row the research lane wrote for this session. No lane before its PR (the spawn route), so false. Tested before
+   *  the child mark: a research child carries one, and its role is the researcher's whatever that mark says. */
+  readonly researchBody: boolean;
   readonly child: ChildMark;
   /** The kind of the run `child.runId` names; 'unmeasured' when not read. Read only when child.kind is 'child'. */
   readonly childRunKind: RunKind | 'unmeasured';
@@ -43,6 +46,7 @@ export function roleOf(f: RoleFacts): RoleReading {
   if (f.designation === 'pending' || f.designation === 'live') return is('overlord');
   if (f.auditBody) return is('auditor');
   if (f.replayBody) return is('replay');
+  if (f.researchBody) return is('researcher');
   if (f.child.kind === 'unreadable') return between('worker-or-reviewer');
   if (f.child.kind === 'child') {
     if (f.childRunKind === 'work') return is('worker');
@@ -63,7 +67,7 @@ export function sessionRoleOfReading(r: RoleReading): SessionRole {
 /** What the fleet frame measures for the role today: the `.child` axis only. The designation and the lanes have no
  *  reader before their waves; claim and intent are not read on this path, so they are 'unmeasured'. */
 export const ROLE_FACTS_CHILD_AXIS: Omit<RoleFacts, 'child'> = {
-  designation: 'none', auditBody: false, replayBody: false,
+  designation: 'none', auditBody: false, replayBody: false, researchBody: false,
   childRunKind: 'unmeasured', claimsOpenRun: 'unmeasured', declaredIntent: 'unmeasured',
 };
 
@@ -144,10 +148,10 @@ export function claimsOpenRunOf(sessionId: string, openCoordinators: ReadonlySet
 }
 
 /** THE ONE ASSEMBLY of a session's `RoleFacts` (Overlord W1a, renewal deciders Task 0): every lane that asks `roleOf`
- *  about a session builds its facts here. Pure. `auditBody` and `replayBody` are fixed (false, false) until their waves bring readers; an unmeasured input stays unmeasured, never `no`. */
+ *  about a session builds its facts here. Pure. `auditBody`, `replayBody` and `researchBody` are fixed (false) until their waves bring readers; an unmeasured input stays unmeasured, never `no`. */
 export function roleFactsOf(sessionId: string, i: RoleFactInputs): RoleFacts {
   return {
-    designation: designationFactOf(sessionId, i.designation), auditBody: false, replayBody: false,
+    designation: designationFactOf(sessionId, i.designation), auditBody: false, replayBody: false, researchBody: false,
     child: i.child,
     childRunKind: i.child.kind === 'child' ? i.childRunKind : 'unmeasured',
     claimsOpenRun: claimsOpenRunOf(sessionId, i.openCoordinators),

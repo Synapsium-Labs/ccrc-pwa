@@ -1,6 +1,7 @@
 // Desktop polish C51, review 2963 F3 to F6: the session header's details row is decided in code. When it has nothing to show
 // the header draws no row and no Details door (a door that opens nothing goes), for a worker as for a coordinator, in both
-// skins; the row's own facts, the meta row's cells and the worktrees each bring it back; and `headerMetaHasCells`, the one
+// skins; the row's own facts and the meta row's cells each bring it back (the worktrees did until desktop polish wave 231,
+// which moved them to the card's Worktrees section); and `headerMetaHasCells`, the one
 // reading of the meta row's cells, agrees with what `SessionMeta` draws for each cell alone. Since the session overview
 // card's wave D the row is the card's Session section's (in full at every width, behind no door), so the rendered cases
 // read it there.
@@ -176,19 +177,18 @@ describe('the overview card draws no details row, and nothing draws a Details do
       }
     });
 
-    it(`${skin}, on a phone: a session whose details are worktrees only keeps the row in the card, in full, and loses it with the last worktree`, () => {
+    // Desktop polish wave 231 (spec 2026-11-29 §2.8): the worktrees left the details for the card's Worktrees section, so a
+    // worktree is no longer one of the row's facts. RED FIRST: the rule still counting a worktree draws an empty row here.
+    it(`${skin}, on a phone: a session whose only other facts are worktrees draws no details row; the Worktrees section holds them`, () => {
       phone();
       act(() => setSkin(skin));
       const session = base();
       const withTree = factsOf({ worktrees: [WORKTREE] }, session);
-      expect(detailsHaveFacts(withTree, null), 'the worktree is a fact').toBe(true);
-      expect(detailsHaveFacts(factsOf({ worktrees: [] }, session), null), 'with nothing else, the row ends with its last worktree').toBe(false);
-      const { rerender } = render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: withTree, card: true })} />);
-      expect(document.querySelector('section[aria-label="Overview"] .chat-facts'), 'the row, in the card').not.toBeNull();
-      expect(document.querySelector('.chat-head .chat-facts'), 'never in the header').toBeNull();
-      expect(screen.queryByRole('button', { name: /details/i }), 'drawn in full, behind no door').toBeNull();
-      rerender(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: factsOf({ worktrees: [] }, session), card: true })} />);
-      expect(document.querySelector('.chat-facts')).toBeNull();
+      expect(detailsHaveFacts(withTree, null), 'a worktree is not one of the row\'s facts').toBe(false);
+      render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: withTree, card: true })} />);
+      expect(document.querySelector('.chat-facts'), 'no details row').toBeNull();
+      expect(document.querySelector('section[aria-label="Overview"] [data-section="worktrees"]'), 'the Worktrees section, in the card').not.toBeNull();
+      expect(document.querySelector('.chat-head [data-section="worktrees"]'), 'never in the header').toBeNull();
       expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
     });
   }

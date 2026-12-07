@@ -2,7 +2,8 @@
 // shadow lane from, instead of touching a `$REG/<name>` marker at a terminal on the fleet box. This file is its L0 half:
 // the lanes the card has a row for, the two choices, the marker each row imports once and then retires, the wire view
 // of `GET`/`POST /api/coord/lane-arm`, and the card's words. L0: the PWA bundles `shared/`, so this file takes no `node:`
-// module; its one value import is the marker's name from the switchboard, which is L0 too. It sits outside `shared/api.ts`
+// module; its value imports are the marker's name from the switchboard and the research project's name (the research row's
+// lane), both L0 too. It sits outside `shared/api.ts`
 // for `dispatch-abandon.ts`'s reason: other programmes append at that file's foot.
 //
 // ONE ROW PER SWITCH, ONE STORE, ONE ROUTE (R-6). A lane is live when, and only when, its row's stored choice is exactly
@@ -12,6 +13,7 @@
 // and from then on the marker is not read. A later lane joins by adding its name here and its seed row in a migration.
 import type { ReadFailure } from './agent-protocol.js';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from './switches.js';
+import { RESEARCH_PROJECT } from './research.js';
 
 /** The roster card's row (durability D4, #757): the first lane on the card. */
 export const ROSTER_CARD_LANE = 'roster-card';
@@ -64,11 +66,35 @@ export const KIT_GATEWAY_LANE = 'kit-gateway';
  *  first) and calls no remote service; live, a call that passes every check is passed through to the remote service with the
  *  console's sign-in. One row for every OAuth service; `kit-gateway` stays Linear's. */
 export const KIT_GATEWAY_OAUTH_LANE = 'kit-gateway-oauth';
+/** The ask list's row (collaboration spec 2026-12-01 §4.5): in shadow an item raised or an ask released with no class is stored
+ *  `unclassed` and still reaches the operator; live, the raise is refused `class-required`, and so is the release, which
+ *  leaves the ask held until its window ends. A wrong class is refused in both. */
+export const ASK_CLASS_LANE = 'ask-class';
+/** The adaptive cap's row (collaboration spec 2026-12-01 §5.3): in shadow the lane records each move of the effective cap
+ *  it would make and the cap in force stays the ceiling (the operator's setting or the derived cap); live, the effective
+ *  cap is the cap in force, lowered on two or more congestion signals and raised one step per clean window. */
+export const CAP_ADAPTIVE_LANE = 'cap-adaptive';
+/** The turn-end report's row (collaboration section 2): a worker's turn-end report to its coordinator. Unseeded, so it reads
+ *  shadow until the operator sets it: shadow records what would have been reported and mails nothing; live mails. */
+export const TURN_REPORT_LANE = 'turn-report';
+/** The research lane's row (Overlord W2r PR 3, spec §3.9 C95): in shadow the Overlord's research ask door runs every check,
+ *  records the question with each verdict and answers `research-shadow`, and nothing leaves; live, a research body answers it
+ *  (W2r PRs 4 to 6). Gated until the lane's last pull request. Its name is the research project's, defined once. */
+export const OVERLORD_RESEARCH_LANE = RESEARCH_PROJECT;
+/** The work state's row (collaboration spec 2026-12-01 §3; plan `2026-12-05-overlord-collab-work-state.md`, Task 2): in
+ *  shadow a session can record its work state and the server logs the size of what it would print after a compaction;
+ *  live, each session is shown its own state after a compaction, a resume or a clear, and a coordinator's card carries it. */
+export const WORK_STATE_LANE = 'work-state';
+/** The Flows engine's row (Kit wave 15, plan `2026-12-03-kit-flows-engine-live.md` Decision 4): in shadow a reported outcome
+ *  records the step it leads to and what entering it would send; live, an instruction or skill step's prompt is mailed to
+ *  the session its role names, once. Its shadow record is the Flows page, so it has no log file and no marker. */
+export const FLOWS_ENGINE_LANE = 'flows-engine';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE, CAP_ADAPTIVE_LANE, TURN_REPORT_LANE, OVERLORD_RESEARCH_LANE, WORK_STATE_LANE,
+  FLOWS_ENGINE_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -108,7 +134,18 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null, [CAP_ADAPTIVE_LANE]: null,
+  [TURN_REPORT_LANE]: null,
+  [OVERLORD_RESEARCH_LANE]: null,
+  [WORK_STATE_LANE]: null,
+  [FLOWS_ENGINE_LANE]: null,
+};
+/** The least a row's shadow record must hold before Live is taken, where a row has such a floor (Kit wave 15, Decision 4):
+ *  the server counts it at the door (`flowsStore.ts#countShadowSends` for `flows-engine`, the shadow rows whose recorded
+ *  verdict is a send), and `laneArm.ts#laneArmRowRefusal` refuses `shadow-record-short` below it. The ONE name of each
+ *  threshold (review 4868 N3). A row absent here has no floor. */
+export const LANE_ARM_RECORD_MIN: Readonly<Partial<Record<LaneArmLane, number>>> = {
+  [FLOWS_ENGINE_LANE]: 3,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -130,6 +167,11 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
     + 'session\'s call to the remote service with your sign-in to it, so the session acts as you there: what it reads and '
     + 'writes is yours. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. Sign in on '
     + 'the Kit page first; a service you are not signed in to answers that it is signed out.',
+  [CAP_ADAPTIVE_LANE]: 'Live puts in force the effective cap the caps control shows now, including a cut made while in shadow; '
+    + 'it never stops a running worker, it only holds back new starts.',
+  [FLOWS_ENGINE_LANE]: 'Its shadow record is the Flows page; read each programme\'s last outcome first. A copy of the ccrc '
+    + 'template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt '
+    + 'names a value the engine does not have is held, not sent.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -171,6 +213,12 @@ export const QUIZ_BOOTSTRAP = Object.freeze({ ci: 95, method: 'percentile', B: 1
 
 /** How many hex characters of a pending run's report sha the card shows, and `ccrc quiz-record` prints (review 2442 F1). */
 export const QUIZ_SHA_PREFIX = 12;
+
+/** The weekly unattended run's slots (`deploy/systemd/ccd-quiz-weekly.timer`, `OnCalendar=*-*-* 00/6:17:00 UTC`): four a day,
+ *  at these UTC hours and this minute. The console says the next one while the start lane waits for the first baseline
+ *  (Overlord spec C85; auto-start PR 4, D-9431). `census-w8/cadence.test.ts` holds them equal to the timer's line. */
+export const QUIZ_SLOT_HOURS_UTC: readonly number[] = Object.freeze([0, 6, 12, 18]);
+export const QUIZ_SLOT_MINUTE = 17;
 /** One pending replay quiz run, as the card shows it (plan §6): which run (its id, when it was recorded, the start of its
  *  report's sha and the verb's trace), when the arms ran, the score and its interval, the questions, families and counts. The
  *  operator matches the sha prefix with what `report` and `ccrc quiz-record` printed, then confirms or discards it there. */
@@ -251,8 +299,10 @@ export interface LaneArmConfirmRequired {
 
 /** The words the POST refuses with (each a word of `REFUSAL_STATUS`), spelled once for the PWA's reader. `lane-gated` is the
  *  card's own (review 2003 F3): Live refused while the row's gate stands (`laneArmGate`). `baseline-missing` is the replay
- *  quiz's (W1a, W0-28): Live refused on a W1a row until the quiz's baseline is recorded. */
-export const LANE_ARM_REFUSALS = ['bad-request', 'not-configured', 'sign-in-unarmed', 'state-unreadable', 'lane-gated', 'baseline-missing'] as const;
+ *  quiz's (W1a, W0-28): Live refused on a W1a row until the quiz's baseline is recorded. `shadow-record-short` is a
+ *  floored row's (`LANE_ARM_RECORD_MIN`, Kit wave 15): Live refused until its shadow record holds the floor. */
+export const LANE_ARM_REFUSALS = ['bad-request', 'not-configured', 'sign-in-unarmed', 'state-unreadable', 'lane-gated', 'baseline-missing',
+  'shadow-record-short'] as const;
 export type LaneArmRefusal = (typeof LANE_ARM_REFUSALS)[number];
 export function isLaneArmRefusal(v: unknown): v is LaneArmRefusal {
   return typeof v === 'string' && (LANE_ARM_REFUSALS as readonly string[]).includes(v);
@@ -425,6 +475,60 @@ export const LANE_ARM_TEXT = {
         + 'Setting this back to Shadow stops the next call.',
       gate: null,
     },
+    [ASK_CLASS_LANE]: {
+      legend: 'Ask class',
+      shadowNote: 'A coordinator names the class of each item it raises and each ask it releases to you, O1 to O8. One with no '
+        + 'class is stored unclassed and still reaches you; one naming a class outside the list, or a case that is never an '
+        + 'ask, is refused. Waiting on you shows each row\'s class, and counts by class the rows you marked "could answer".',
+      liveNote: 'An item raised with no class is refused class-required, and so is an ask released with no class, which then '
+        + 'waits out its window and reaches you marked unchecked. Setting this back to Shadow lets the next one through '
+        + 'unclassed.',
+      gate: null,
+    },
+    [CAP_ADAPTIVE_LANE]: {
+      legend: 'Adaptive run cap',
+      shadowNote: 'Once a minute the cap reads five signs of a crowded box: memory pressure, a session ended out of memory, '
+        + 'several stalled workers, provider failures on two accounts, and a test run waiting ten minutes for a slot. When two '
+        + 'agree it records the lower cap it would set, and it records each step back up; the feed shows each move. The cap '
+        + 'in force stays your setting, or the automatic cap when you set none.',
+      liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
+        + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
+        + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
+      gate: null,
+    },
+    [TURN_REPORT_LANE]: {
+      legend: 'Turn reports to coordinators',
+      shadowNote: 'Records when a worker\'s turn would have been reported; no mail',
+      liveNote: 'Mails a worker\'s coordinator once per turn that ends without naming its wake',
+      gate: null,
+    },
+    [OVERLORD_RESEARCH_LANE]: {
+      legend: 'Overlord research',
+      shadowNote: 'Each research question the Overlord asks is checked and recorded with every verdict, and answered that it is '
+        + 'in shadow; no page is fetched and no research body starts.',
+      liveNote: 'A question that passes every check is answered by a research body, which reads the public web through the '
+        + 'server\'s fetcher and returns a record whose every value is checked against the pages it read.',
+      gate: 'Live waits for the research lane\'s last pull request, which first proves its bodies\' transcripts closed: the '
+        + 'history store skips the research project, and the history door refuses it. Until then each question is recorded in '
+        + 'shadow and nothing leaves.',
+    },
+    [WORK_STATE_LANE]: {
+      legend: 'Work state after a compaction',
+      shadowNote: 'Sessions can record their work state, and the server logs the size of what it would print after a '
+        + 'compaction. Nothing is printed and no card changes.',
+      liveNote: 'After a compaction, a resume or a clear, each session is shown its own work state: its goal, phase, '
+        + 'rejected approaches and artifacts, cut to fit. A coordinator\'s card carries it too.',
+      gate: null,
+    },
+    [FLOWS_ENGINE_LANE]: {
+      legend: 'Flows engine',
+      shadowNote: 'When a coordinator reports a step\'s outcome, the engine records on the Flows page the step it leads to and '
+        + 'what entering it would send; nothing is sent.',
+      liveNote: 'When a coordinator reports a step\'s outcome and the next step is an instruction or skill, the engine mails '
+        + 'that step\'s prompt to the coordinator, the run\'s worker or its reviewer, once. Steps after a dispatch or a review '
+        + 'stay the coordinator\'s to send.',
+      gate: null,
+    },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,
   importedLive: (marker: string): string => `Set Live at the upgrade because the ${marker} file stood; that file is no longer read and can be removed.`,
@@ -448,6 +552,10 @@ export const LANE_ARM_TEXT = {
   baselineMissing: 'This lane goes live only after the replay quiz\'s baseline is recorded, so a later change can be compared '
     + 'with it; the baseline is the first quiz run recorded while every one of these lanes is in shadow.',
   baselineUnreadable: 'The server could not read whether the replay quiz\'s baseline is recorded',
+  /** `shadow-record-short`'s detail (Kit wave 15): the count the server read, and the floor. */
+  recordShort: (count: number, min: number): string => `This lane goes live only after its shadow record holds ${min} `
+    + `recorded sends to read first; it holds ${count} of ${min}.`,
+  recordUnreadable: 'The server could not count this lane\'s shadow record',
   quizBaseline: {
     recorded: (date: string): string => `Replay quiz baseline: recorded ${date}`,
     notYet: 'Replay quiz baseline: not yet',

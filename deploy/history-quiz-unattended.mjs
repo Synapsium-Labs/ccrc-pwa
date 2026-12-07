@@ -93,7 +93,22 @@
 // fallback`), saving the failed restricted round. Its row records `start_mode`, and a fallback start proves nothing about
 // restricted, so once no attempt that started under restricted is kept (KEEP_WEEKS), a week starts under restricted again.
 //
-// State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`; doctor reads `last` (the tick's
+// A lane whose plugins step 0b cannot switch off (run 4937, the note docs/superpowers/programs/overlord/quiz-forced-plugin.md).
+// Some lanes' own settings outrank the plugins-off map (Claude Code honours managed settings over `--settings`), so a plugin the
+// map switched off still loads and no step 0b on that lane can pass. The runner learns it from step 0b's own result, never by
+// reading a lane's files: when a week closes `pilot-failed` and its directory's step 0b result names a source the map switched
+// off that a run still loaded (forcedPluginsOf), on the account the week's record names, the lane is recorded in `lanes_unfit`
+// with the build and the sources. While a record stands the lane is no candidate for an unspawned week (it stands in the list
+// as `plugins-forced`, without room); it lapses on a new Claude Code build measured for that lane (unmeasured keeps it) or
+// UNFIT_TTL_MS after it was recorded, and a damaged record is dropped, so the lane gets one more step 0b. Such a failure spends
+// no attempt: when the closed directory planned no arm batch, the row moves to a fresh placement of the same attempt
+// (`<attempt dir>.p<n>`, placementDirOf; at most PLACEMENTS_MAX), its attempts and pilots kept, and the tick ends `ok` on
+// FORCED_WORD so the card shows it, its detail within the post's bound (forcedNoticeOf). A placement that later closes on a
+// pilot key other than the directory it replaced counts toward `pilots` (placementCountsOf, the coordinator's ruling on review
+// 4948's F3), so the key cap fails closed; one on the same key stays uncounted. Every directory keeps the one account it records (rule 2): only step 0b ever spawned on the
+// set-aside lane. replaceOf decides it, pure; the pass runs at a tick's start, before reopenWeek, and after an arms stop.
+//
+// State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`, and `lanes_unfit` once a lane is set aside; doctor reads `last` (the tick's
 // time, week, act, outcome, word, detail and whether it was posted). outcome: `ok` advanced or confirmed, `waiting` a stop resuming cures (or a run
 // already holding the lock), `refused` a word that needs attention, `failed` an internal error. Exit 0 for the first three
 // (the word lives in the state file), 1 for `failed`, 2 for the early refusals (`in-session`, `in-pane`, `home-unset`).
@@ -106,9 +121,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, HEADLESS_LIST_MAX_BYTES, parseHeadlessList } from '../ccd/history/lib.mjs';
-import { LIMITS_DEFAULTS, SETTINGS_MODES, TREE_ROOT, admitAccount, codeShas, decideLimits, measureClaudeVersion, readLimitsRow, readReleaseStamp, readRoster } from './history-replay.mjs';
-import { pilotKeyOf, pilotKeyValid, pilotShasOf, sameKey, skillSourceOf } from './history-quiz-pilot.mjs';
-import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SETUP_FILE, SUMMARY_FILE, SUMMARY_KIND, weekAccountOf } from './history-quiz-single.mjs';
+import { LIMITS_DEFAULTS, SETTINGS_MODES, TREE_ROOT, admitAccount, codeShas, decideLimits, measureClaudeVersion, readArmManifests, readLimitsRow, readReleaseStamp, readRoster } from './history-replay.mjs';
+import { forcedPluginsOf, pilotKeyOf, pilotKeyValid, pilotShasOf, sameKey, skillSourceOf } from './history-quiz-pilot.mjs';
+import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SECTION, SETUP_FILE, STEP0B_KIND, SUMMARY_FILE, SUMMARY_KIND, step0bRel, weekAccountOf } from './history-quiz-single.mjs';
 
 const PREFIX = 'ccrc quiz-unattended';
 
@@ -166,11 +181,19 @@ export const OUTCOMES = Object.freeze(['ok', 'waiting', 'refused', 'failed']);
  *  Shadow lanes card, which prints a tick's word, shows that week was not measured under the setup's restricted mode. It is
  *  never a stop: an ok tick with a word mails no one (the server's quizStatusMailOf mails a refused or failed tick). */
 export const FALLBACK_WORD = 'settings-fallback';
+/** Run 4937: the word of the tick that set a lane aside and moved the week to another lane (an ok tick: the operator has nothing
+ *  to do), and the word a set-aside lane stands under among the week's candidates (in a `no-room` detail, never `last.word`). */
+export const FORCED_WORD = 'lane-plugins-forced';
+export const SET_ASIDE_WORD = 'plugins-forced';
+/** Run 4937: how long a lane's plugins record stands before the lane gets one more step 0b (the stand-in for a change to the
+ *  lane, which nothing here reads), and the most placements one attempt makes beyond its first directory. */
+export const UNFIT_TTL_MS = 7 * 86_400_000;
+export const PLACEMENTS_MAX = 3;
 /** This file's own words that can stand in `last.word` (beside the driver's refusal words, which pass through, and the record
  *  verb's, an open set: the first token of its last stderr line). */
 export const OWN_WORDS = Object.freeze(['no-account-admitted', 'no-room', 'account-disabled', 'week-account-unreadable', 'record-path-missing', 'week-ended', 'marker-sha-mismatch', 'marker-unparseable',
   'headless-on-incomplete', 'headless-on-unreadable', 'headless-on-cross-device', 'history-store-absent', 'record-failed',
-  'record-unconfirmed', 'record-sha-mismatch', 'driver-failed', 'spawn-failed', 'no-sha-line', 'internal-error', FALLBACK_WORD]);
+  'record-unconfirmed', 'record-sha-mismatch', 'driver-failed', 'spawn-failed', 'no-sha-line', 'internal-error', FALLBACK_WORD, FORCED_WORD]);
 /** The words that only ever reach stderr (a tick that prints one writes no `last`, and posts nothing). */
 export const STDERR_WORDS = Object.freeze(['in-session', 'in-pane', 'home-unset', 'locked', 'state-unreadable']);
 /** The roster's eligible accounts: `exec.kind` one of these, and a telemetry that is neither of the two below (never usage
@@ -182,7 +205,9 @@ export const STATUS_DETAIL_MAX = 200;
 const POST_TIMEOUT_MS = 30_000;
 const WEEK_KEY_RE = /^[0-9]{4}-W[0-9]{2}$/;
 /** A directory name under `weeks/`: a week's first attempt (its key) or a later one (`<key>.a<n>`, attemptDirOf). */
-const ATTEMPT_DIR_RE = /^([0-9]{4}-W[0-9]{2})(?:\.a[2-9])?$/;
+const ATTEMPT_DIR_RE = /^([0-9]{4}-W[0-9]{2})(?:\.a[2-9])?(?:\.p[2-9])?$/;
+/** Run 4937: an attempt's directory name and its placement suffix (placementDirOf). */
+const PLACEMENT_DIR_RE = /^([0-9]{4}-W[0-9]{2}(?:\.a[2-9])?)(?:\.p[2-9])?$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
 
@@ -381,7 +406,65 @@ export function startEvidenceOf(state) {
 export const freshState = () => ({ kind: STATE_KIND, v: 1, setup: null, setup_refused: null, weeks: {}, last: null });
 export function stateShapeOk(s) {
   return plainObject(s) && s.kind === STATE_KIND && s.v === 1 && (s.setup === null || plainObject(s.setup)) && plainObject(s.weeks)
-    && (s.last === null || plainObject(s.last)) && (s.setup_refused === undefined || s.setup_refused === null || plainObject(s.setup_refused));
+    && (s.last === null || plainObject(s.last)) && (s.setup_refused === undefined || s.setup_refused === null || plainObject(s.setup_refused))
+    && (s.lanes_unfit === undefined || plainObject(s.lanes_unfit));
+}
+
+/** Run 4937: whether this ISO week's closed row re-places on another lane. `reading` is what its directory says (forcedReadingOf):
+ *  `sources` (forcedPluginsOf over its failed step 0b results), `account` (theirs), `recorded` (the week's record), `build` (the
+ *  results' build line) and `armsPlanned` (true, or null when unreadable, is planned). `record` says whether the lane is set
+ *  aside: a forced reading of the week's own lane, measured whole. `replace` also needs no arm planned in the directory and a
+ *  placement left. Anything unreadable records nothing and moves nothing. Pure.
+ *  @param {{ week: unknown, reading: unknown }} o
+ *  @returns {{ record: boolean, replace: true, placement: number } | { record: boolean, replace: false, why: string }} */
+export function replaceOf({ week, reading }) {
+  const no = (why, record = false) => ({ record, replace: false, why });
+  if (!plainObject(week)) return no('no-week');
+  if (week.state !== 'failed' || week.word !== PILOT_FAILED) return no('not-pilot-failed');
+  if (!plainObject(reading) || !Array.isArray(reading.sources) || typeof reading.account !== 'string' || reading.account === ''
+    || typeof reading.build !== 'string' || reading.build === '') return no('reading-unmeasured');
+  if (reading.sources.length === 0) return no('not-forced');
+  if (reading.account !== reading.recorded) return no('account-mismatch');
+  const placements = week.placements === undefined ? [] : week.placements;
+  if (!Array.isArray(placements)) return no('placements-unreadable', true);
+  if (reading.armsPlanned !== false) return no('arms-planned', true);
+  if (placements.length >= PLACEMENTS_MAX) return no('placements-spent', true);
+  return { record: true, replace: true, placement: placements.length + 2 };
+}
+/** Run 4937: whether a lane's plugins record still stands at `nowMs`, given the build measured now for that lane (`{state:
+ *  'value', build}`, unmeasured, or null when not measured yet, read as unmeasured): `damaged` (no record time at or before now,
+ *  or no build), `lapsed-age` from UNFIT_TTL_MS on, `lapsed-build` on a measured build other than the record's, else `stands`.
+ *  Pure.  @param {unknown} rec  @param {number} nowMs  @param {unknown} build */
+export function unfitStandsOf(rec, nowMs, build) {
+  if (!plainObject(rec) || !Number.isSafeInteger(rec.at_ms) || rec.at_ms > nowMs || typeof rec.build !== 'string' || rec.build === '') return 'damaged';
+  if (nowMs - rec.at_ms >= UNFIT_TTL_MS) return 'lapsed-age';
+  if (plainObject(build) && build.state === 'value' && typeof build.build === 'string' && build.build !== rec.build) return 'lapsed-build';
+  return 'stands';
+}
+/** Run 4937 fix round 1, F3 (the coordinator's ruling on review 4948): whether a closed placement's pilot counts toward the row's
+ *  `pilots`. A placement re-runs the same pilot on another lane, so it stays uncounted only when its pinned key and the replaced
+ *  directory's key are both whole pilot keys and the same key; a key that moved, or one that cannot be read, counts, which fails
+ *  closed toward the key cap. Pure.  @param {unknown} replacedKey  @param {unknown} placementKey */
+export function placementCountsOf(replacedKey, placementKey) {
+  return !(pilotKeyValid(replacedKey) && pilotKeyValid(placementKey) && sameKey(replacedKey, placementKey));
+}
+/** Run 4937 fix round 1, F4: the re-placing tick's detail, within the status post's STATUS_DETAIL_MAX. The fixed words stand
+ *  whole; the lane id and the plugin part are cut, each with a visible `...`, when they would push it past the bound. Pure.
+ *  @param {string} lane  @param {string[]} sources  at least one */
+export function forcedNoticeOf(lane, sources) {
+  const cut = (s, n) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 3))}...`);
+  const plugin = sources.length === 1 ? sources[0] : `${sources[0]} and ${sources.length - 1} more`;
+  const text = (l, p) => `${l} keeps ${p} on though the quiz switches it off (a lane setting outranks it): lane set aside, week moved to another lane; nothing to do`;
+  const room = STATUS_DETAIL_MAX - text('', '').length;
+  const l = cut(lane, Math.min(lane.length, Math.max(12, room - Math.min(plugin.length, room - 12))));
+  return text(l, cut(plugin, room - l.length));
+}
+/** Run 4937: placement `n` (2 to PLACEMENTS_MAX + 1) of the attempt whose directory, or one of whose placements, is named `name`:
+ *  the attempt's name and `.p<n>`. Pure.  @param {string} name  @param {number} n */
+export function placementDirOf(name, n) {
+  const m = PLACEMENT_DIR_RE.exec(String(name));
+  if (m === null || !Number.isSafeInteger(n) || n < 2 || n > PLACEMENTS_MAX + 1) throw new TypeError(`placementDirOf: ${name} ${String(n)}`);
+  return `${m[1]}.p${n}`;
 }
 
 // ── the state, the lock and the directories (L3) ─────────────────────────────────────────────────────────────────────
@@ -695,7 +778,7 @@ const baseFlags = (ctx, p) => ({ out: p.out, setup: p.setup, 'setup-sha256': ctx
  *  own record, then, for a week that has spawned nothing, setup's candidates with roomOf's reading and the previous account. A
  *  record it cannot read is refused `week-account-unreadable` and spends nothing (the week stays running). Resolves the
  *  choice's input or {stop}. */
-function weekAccountInputsOf(ctx, w) {
+async function weekAccountInputsOf(ctx, w) {
   const s = ctx.state.setup;
   const rec = weekAccountOf(w.out, s.setup_sha256, s.account);
   if (rec.state === 'unreadable') return { stop: { outcome: 'refused', word: 'week-account-unreadable', detail: oneLine(rec.detail), driver: false } };
@@ -705,9 +788,38 @@ function weekAccountInputsOf(ctx, w) {
   if (recorded === null) {
     const c = candidatesOf(ctx.home);
     if (c.error !== undefined) return { stop: { outcome: 'refused', word: 'no-account-admitted', detail: c.error, driver: false } };
-    candidates = c.ids.map(reading);
+    // run 4937: a set-aside lane stays in the list without room, so the choice, its order and the no-room detail are unchanged
+    for (const id of c.ids) candidates.push(await laneSetAside(ctx, id) ? { id, room: false, word: SET_ASIDE_WORD } : reading(id));
   }
   return { recorded, previous: previousAccountOf(ctx), candidates };
+}
+/** Run 4937: whether a lane's plugins record stands now (unfitStandsOf). The build is measured only for a lane whose record is
+ *  young and whole, at most once a tick per lane (ctx.measureBuild); a record that lapsed or is damaged is dropped from the
+ *  state, said in the journal, and the lane is admitted. */
+async function laneSetAside(ctx, id) {
+  const all = ctx.state.lanes_unfit;
+  if (!plainObject(all) || !Object.hasOwn(all, id)) return false;
+  let v = unfitStandsOf(all[id], ctx.now(), null);
+  if (v === 'stands') {
+    if (!Object.hasOwn(ctx.builds, id)) ctx.builds[id] = await ctx.measureBuild(ctx, id, all[id].out);
+    v = unfitStandsOf(all[id], ctx.now(), ctx.builds[id]);
+  }
+  if (v === 'stands') return true;
+  delete all[id];
+  journalNote(ctx, `lane ${id} is admitted again: its plugins record lapsed (${v === 'lapsed-build' ? 'build' : v === 'lapsed-age' ? 'age' : 'damaged'})`);
+  return false;
+}
+/** Run 4937: the real build measure for a set-aside lane, its launcher's `--version` line (measureClaudeVersion spends nothing),
+ *  run beside the record's own directory (its poisoned `gh` goes there); unmeasured when that directory is gone or anything fails. */
+export async function laneBuild(ctx, id, out) {
+  const no = (why) => ({ state: 'unmeasured', why });
+  const st = typeof out === 'string' && path.isAbsolute(out) ? lstatOrNull(out) : null;
+  if (st === null || !st.isDirectory() || st.isSymbolicLink()) return no('the record\'s directory is gone');
+  try {
+    const { json, roster } = readRoster(ctx.home);
+    const v = await measureClaudeVersion(admitAccount(json, roster, id, ctx.home), out, ctx.env.LANG);
+    return v.state === 'value' ? { state: 'value', build: v.version } : no(`version failed (code ${v.code}, signal ${v.signal})`);
+  } catch (e) { return no(`${e?.word ?? e?.code ?? 'error'}`); }
 }
 /** The account the newest earlier week ran on, by its own record; the setup's when no earlier week recorded one. */
 function previousAccountOf(ctx) {
@@ -776,7 +888,7 @@ async function actWeek(ctx, act) {
     ctx.save(null);   // the row stands before the driver runs, so a crash mid-arms resumes this directory
   }
   const spend = act === 'arms' || act === 'judge';   // the spend steps run on the week's account (report and record spend nothing)
-  const inputs = spend ? weekAccountInputsOf(ctx, w) : null;
+  const inputs = spend ? await weekAccountInputsOf(ctx, w) : null;
   if (inputs?.stop !== undefined) return inputs;
   const refused = {};   // fix round 1, F1: this act's admission refusals, which the choice walks past as setup does
   const choose = () => (spend ? weekAccountChoiceOf({ ...inputs, refused }) : { account: null, why: null });
@@ -814,6 +926,11 @@ async function actWeek(ctx, act) {
       // the week's first attempt is counted when it closes, on any word, from the driver's pin in its directory; a later attempt
       // was counted before its spawn (F1)
       if (!Object.hasOwn(w, 'pilots')) w.pilots = [{ ...pinnedPilotOf(w.out), at_ms: ctx.now() }];
+      else if (Array.isArray(w.placements) && w.placements.length > 0 && Array.isArray(w.pilots)) {
+        // run 4937 fix round 1, F3: a placement closing on a key other than the directory it replaced counts toward the cap
+        const pin = pinnedPilotOf(w.out);
+        if (placementCountsOf(w.placements.at(-1)?.key, pin.key)) w.pilots = [...w.pilots, { ...pin, at_ms: ctx.now(), out: w.out }];
+      }
       w.state = 'failed';
       w.word = r.stop.word;
     }
@@ -972,6 +1089,74 @@ function attemptRanNothing(ctx, w) {
   return pinnedPilotOf(w.out).pin === 'absent' && weekAccountOf(w.out, s.setup_sha256, s.account).state === 'none';
 }
 
+/** Run 4937: what a closed week's directory says for replaceOf. Its failed step 0b results (one per settings mode the driver
+ *  wrote, each this setup's, of the driver's kind): the sources forced in any of them, their one account and their last build
+ *  line; the week's own account record; and whether an arm batch was planned there (readArmManifests; a refusal of it is
+ *  planned). null when no failed result stands or any result cannot be read whole, so nothing unreadable is acted on. */
+function forcedReadingOf(ctx, w) {
+  const s = ctx.state.setup;
+  const failed = [];
+  for (const mode of SETTINGS_MODES) {
+    let text;
+    try { text = readFileSync(path.join(w.out, step0bRel(mode)), 'utf8'); } catch (e) { if (e?.code === 'ENOENT') continue; return null; }
+    let r = null;
+    try { r = JSON.parse(text); } catch { return null; }
+    if (!plainObject(r) || r.kind !== STEP0B_KIND || r.setup_sha256 !== s.setup_sha256 || !Array.isArray(r.batches)) return null;
+    if (r.passed !== true) failed.push(r);
+  }
+  if (failed.length === 0) return null;
+  const sources = new Set();
+  const accounts = new Set();
+  let build = null;
+  for (const r of failed) {
+    const f = forcedPluginsOf(r);
+    if (f === null) return null;
+    f.forEach((x) => sources.add(x));
+    accounts.add(r.account);
+    const last = r.batches.at(-1);
+    if (!plainObject(last) || typeof last.claude_code_version !== 'string' || last.claude_code_version === '') return null;
+    build = last.claude_code_version;
+  }
+  if (accounts.size !== 1) return null;
+  const rec = weekAccountOf(w.out, s.setup_sha256, s.account);
+  let armsPlanned = null;
+  try { armsPlanned = readArmManifests(w.out, SECTION).length > 0; } catch { armsPlanned = null; }
+  return { sources: [...sources].sort(), account: [...accounts][0], recorded: rec.state === 'recorded' && rec.older !== true ? rec.account : null, build, armsPlanned };
+}
+/** Run 4937: the pass over this ISO week's closed row (replaceOf). A forced reading of the week's own lane sets the lane aside
+ *  (once per directory, so a later tick keeps the record's time); a re-placement moves the row to the attempt's next placement,
+ *  running, with its attempts, pilots and start mode kept and the moved-off directory on `placements`, journals it and answers
+ *  the notice's detail. null when nothing moved. */
+function replaceWeek(ctx) {
+  const w = ctx.state.weeks[ctx.weekKey];
+  if (!plainObject(w) || w.state !== 'failed' || w.word !== PILOT_FAILED || typeof w.out !== 'string' || !setupComplete(ctx.state.setup)) return null;
+  const reading = forcedReadingOf(ctx, w);
+  const d = replaceOf({ week: w, reading });
+  let fresh = false;
+  if (d.record) {
+    if (!plainObject(ctx.state.lanes_unfit)) ctx.state.lanes_unfit = {};
+    const had = ctx.state.lanes_unfit[reading.account];
+    fresh = !plainObject(had) || had.out !== w.out;
+    if (fresh) ctx.state.lanes_unfit[reading.account] = { build: reading.build, sources: reading.sources, week: ctx.weekKey, out: w.out, at_ms: ctx.now() };
+  }
+  if (!d.replace) {
+    if (fresh) journalNote(ctx, `lane ${reading.account} set aside (it kept ${reading.sources.join(' ')} on); week ${ctx.weekKey} stays closed: ${d.why}`);
+    return null;
+  }
+  const dir = placementDirOf(path.basename(w.out), d.placement);
+  const placements = [...(Array.isArray(w.placements) ? w.placements : []),
+    { out: w.out, account: reading.account, word: w.word, sources: reading.sources, build: reading.build, key: pinnedPilotOf(w.out).key ?? null }];
+  const next = { ...freshAttemptOf(path.join(ctx.root, 'weeks', dir), w.start_mode === START_FALLBACK ? START_FALLBACK : null), placements };
+  if (Object.hasOwn(w, 'attempts')) next.attempts = w.attempts;
+  // the closed directory's pilot stays counted as it stood (an older row with no list is read from its pin, as reopenOf would)
+  next.pilots = pilotsOf(w);
+  ctx.state.weeks[ctx.weekKey] = next;
+  const lane = reading.account;
+  journalNote(ctx, `week ${ctx.weekKey} re-placed: placement ${d.placement} of ${PLACEMENTS_MAX + 1} in ${dir}, after ${lane} kept ${reading.sources.join(' ')} on `
+    + `(build ${oneLine(reading.build)}); ${lane} set aside`);
+  return forcedNoticeOf(lane, reading.sources);
+}
+
 const ACT_FN = Object.freeze({ setup: actSetup, source: actSource, freeze: actFreeze, marker: actMarker, headless: actHeadless,
   arms: (c) => actWeek(c, 'arms'), judge: (c) => actWeek(c, 'judge'), report: (c) => actWeek(c, 'report'), record: actRecord });
 
@@ -1055,6 +1240,7 @@ export async function main(env, deps = {}) {
     verb: deps.verb ?? path.join(env.HOME, '.local', 'bin', 'ccrc'), save: null, beforeHeadlessWrite: deps.beforeHeadlessWrite, link: deps.link ?? linkSync,
     client: deps.client ?? path.join(env.HOME, '.local', 'bin', 'ccrc-api'),
     measureKey: deps.pilotKey ?? weekPilotKey, keyNow: undefined,
+    measureBuild: deps.laneBuild ?? laneBuild, builds: {},
   };
   const stateFile = path.join(root, STATE_FILE);
   const onSignal = () => { ctx.stopping = true; if (ctx.child !== null) ctx.child.kill('SIGTERM'); };
@@ -1108,6 +1294,12 @@ async function run(ctx) {
   for (const [key, w] of Object.entries(ctx.state.weeks)) {
     if (key !== ctx.weekKey && plainObject(w) && w.state === 'running') { w.state = 'failed'; w.word = 'week-ended'; }
   }
+  // run 4937: a week closed on a lane whose plugins cannot be switched off re-places before any reopen, and the tick ends on it
+  const moved = replaceWeek(ctx);
+  if (moved !== null) {
+    ctx.save({ week: ctx.weekKey, act: 'arms', outcome: 'ok', word: FORCED_WORD, detail: moved });
+    return EXIT.OK;
+  }
   await reopenWeek(ctx);
   for (;;) {
     const act = nextActOf(ctx.state, ctx.weekKey);
@@ -1144,6 +1336,11 @@ async function run(ctx) {
     if (r.stop !== undefined) {
       const w = ctx.state.weeks[ctx.weekKey];
       const closed = weekAct && w !== undefined && w.state === 'failed';
+      const moved = closed && act === 'arms' ? replaceWeek(ctx) : null;   // run 4937: the same pass, on the tick that closed it
+      if (moved !== null) {
+        ctx.save({ week, act, outcome: 'ok', word: FORCED_WORD, detail: moved });
+        return EXIT.OK;
+      }
       if (closed) prune(ctx);
       ctx.save({ week, act, outcome: r.stop.outcome, word: r.stop.word, detail: r.stop.detail });
       return r.stop.outcome === 'failed' ? EXIT.INTERNAL : EXIT.OK;

@@ -13,6 +13,7 @@ import { REAL_PYTHON3, parseOneLine, runCcdDocs, runCcdDocsEntry, type DocsRun }
 import { unitJson } from './docsHelperPy.js';
 import { mkTmp } from './tmpHelpers.js';
 import { DEFAULT_TEST_ROSTER } from './helpers/roster.js';
+import { platformContrast } from './platformFixtures.js';
 
 type Answer = Record<string, unknown>;
 
@@ -505,14 +506,16 @@ describe('docs-folder: remove purges the label\'s snapshots (X2 P2.1)', () => {
     expect(fs.existsSync(cacheDir()), 'the purge never creates the cache').toBe(false);
   });
 
-  it('folder remove: a failed purge leaves the label registered, and a retry works', () => {
+  // The snapshot's `.bin` is a directory: removing it fails, after the purge has been asked for the label. The reason is
+  // the kernel's errno for unlinking a directory, which is the one thing the two platforms answer differently: Linux
+  // says EISDIR, darwin says EPERM (unlink(2) on each).
+  const failedPurge = (reason: 'EISDIR' | 'EPERM') => (): void => {
     expect(add('gone', mkdir('zqfix', 'gone'))).toMatchObject({ ok: true });
     const id = snapshot({ label: 'gone', section: 'specs', path: 'a.md', pin: 'stat:6:1' });
-    // The snapshot's `.bin` is a directory: removing it fails (EISDIR), after the purge has been asked for the label.
     fs.rmSync(path.join(cacheDir(), `${id}.bin`));
     fs.mkdirSync(path.join(cacheDir(), `${id}.bin`));
     const r = ccd(['--remove', 'gone']);
-    expect(parseOneLine(r)).toMatchObject({ ok: false, failure: 'unreadable', reason: 'EISDIR' });
+    expect(parseOneLine(r)).toMatchObject({ ok: false, failure: 'unreadable', reason });
     expect(folders().map((f) => f.label), 'the purge failed, so the label is still registered').toEqual(['gone']);
     // The cause cleared, the retry removes the label and the snapshot.
     fs.rmdirSync(path.join(cacheDir(), `${id}.bin`));
@@ -520,6 +523,10 @@ describe('docs-folder: remove purges the label\'s snapshots (X2 P2.1)', () => {
     expect(ans(['--remove', 'gone'])).toMatchObject({ ok: true, removed: true });
     expect(names().filter((n) => n.startsWith(id))).toEqual([]);
     expect(folders()).toEqual([]);
+  };
+  platformContrast('folder remove: a failed purge leaves the label registered, and a retry works', {
+    darwin: ['unlinking the directory answers EPERM', failedPurge('EPERM')],
+    linux: ['unlinking the directory answers EISDIR', failedPurge('EISDIR')],
   });
 
   it('folder remove: a symlinked, non-directory or lock-broken range cache answers unreadable (range-cache), never helper-failed', () => {

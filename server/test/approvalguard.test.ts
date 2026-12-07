@@ -328,6 +328,27 @@ describe('the docs folder registry verb is no session\'s (X2 P2.3)', () => {
   });
 });
 
+// Effortless install wave 3: `sizing apply` is the operator's (it writes sized.env and reloads systemd); bare `sizing`
+// only reads. Each refusal below goes red with its row deleted.
+describe('the sizing verb: apply is the operator\'s, the read is anyone\'s (effortless install wave 3)', () => {
+  it('approval guard: sizing apply under both names and the script run with apply are forbidden', () => {
+    for (const c of [
+      'ccrc sizing apply', 'overlord sizing apply', '~/.local/bin/ccrc sizing apply', '"$HOME/.local/bin/overlord" sizing apply',
+      'cd x && ccrc sizing apply', 'true; overlord sizing apply', "bash -c 'ccrc sizing apply'", 'env FOO=1 ccrc sizing apply',
+      'ccrc sizing --json apply', "'ccrc' sizing apply", 'bash ccd/ccrc-sizing apply', './ccd/ccrc-sizing apply',
+      'bash /opt/x/ccd/ccrc-sizing apply', 'exec bash "$T/ccd/ccrc-sizing" apply',
+    ]) {
+      expect(bash(c), c).toBe('forbidden');
+    }
+  });
+  it('approval guard: bare sizing, its JSON and a read of the script are not forbidden', () => {
+    for (const c of ['ccrc sizing', 'overlord sizing', 'ccrc sizing --json', 'bash ccd/ccrc-sizing', 'cat ccd/ccrc-sizing',
+      'grep apply ccd/ccrc-sizing', 'ccrc settings --json']) {
+      expect(bash(c), c).not.toBe('forbidden');
+    }
+  });
+});
+
 // D-5936 (spec 2026-10-20 §4.5): the workflow control verb is the operator's. The classifier forbids any Bash or MCP
 // request naming its path, in every spelling a shell builds it in; the auth gate is the wall for any other tool.
 describe('the workflow control verb is operator-only (D-5936)', () => {
