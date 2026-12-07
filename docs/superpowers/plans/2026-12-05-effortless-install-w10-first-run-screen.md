@@ -134,3 +134,10 @@ Each wave defines its own issued number here, and the programme's ledger pull re
 - **A wording change, no number** (coordinator's ruling, call 3932, on review 5244's F1): on `gh_auth`'s no-`repo`-scope
   branch only, the remedy leads with `gh auth refresh -h github.com -s repo`, because the setup step's GitHub arm leaves a
   signed-in token's scopes as they are. The other three branches keep `overlord setup --github`, as Step 4 says.
+
+## Fix rounds
+
+- **Round 1** (review 5244, call 3932): F1 to F4; the wording line above is its only plan change.
+- **Round 2** (coordinator's mail 55121, the merge queue's browser run): an empty Fleet screen draws its loading cards until the
+  first-run read settles, then one block, never swapped under a click; an answer that is not the wire reads as unavailable; a
+  failed re-read keeps the drawn answer; step 2's button is the Add project door under its one name, "New project".

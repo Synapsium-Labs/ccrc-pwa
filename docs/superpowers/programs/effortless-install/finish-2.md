@@ -74,12 +74,25 @@ this note edits nothing else.
     design system's `Button`, which opens Accounts (D-9471, below). The first build drew a hand-made anchor, which the
     control census refuses.
   - The page has one name, "Set up this box": the route title, the h1, the panel's label and the palette command.
-  - Step 2 opens Add project.
+  - Step 2 opens Add project. Its button is the Add project door under its one name, "New project", as on the plain
+    block and the runs line (fix round 2).
   - Step 3 opens New session, with the first known project chosen when there is one.
   - The panel reads again when the number of known projects or the number of listed sessions changes.
   - Once the Fleet screen has listed a session in its mount, it does not draw the panel again. Without that, a first
     session that left the list (archived) brought the panel back from the old answer, against spec §2.7: "the screen
     goes away once a session has run". This was review 5244's F3.
+  - **Fix round 2** (the coordinator's mail 55121): the merge queue's browser run failed every case of the Add project
+    sheet's browser file. Its harness answers `{}` to a read it does not know, and the console took that as a box where
+    nothing had run. So the panel replaced the plain block after the block was drawn, under the test's click on its New
+    project door, and the panel's own button had another name. The fix is in the product:
+    - an empty Fleet screen draws the list's loading cards until the first-run read settles, as it does until the
+      snapshot arrives, so the block the answer decides is the first and only one drawn;
+    - `readFirstRunWire` (`shared/firstRun.ts`) is the console's one reader of the answer: a body that is not the wire is
+      read as unavailable, never as steps with no states;
+    - a re-read that fails, or answers no wire, keeps a panel already drawn;
+    - step 2's button carries the door's one name.
+    Three cases in two other suites read the plain block synchronously and now await it, the one in a file another wave
+    holds by its holder's leave.
   - `/setup` heads its page with its own h1, "Set up this box", in the loading, ready and unavailable states, because
     the shell asks every routed page to say where you are.
   - `pwa/src/lib/api.ts` gains `setup()`; its holder agreed to it by peer packet.
@@ -143,9 +156,6 @@ this note edits nothing else.
 
   None of them shares a line with this wave's edits.
 - **Small residuals the final review named, left for a later wave:**
-  - While the read loads, an empty fleet draws "No sessions yet" for a moment before the panel replaces it. Drawing the
-    loading arm instead was built and then taken out: three cases in two other suites read the plain block
-    synchronously, and one of those suites is held by another wave.
   - The panel re-reads only when the number of known projects or listed sessions changes. So after the person runs
     step 1's command in a terminal, step 1 still reads "Not done yet" until a reload.
   - The Fleet screen asks `/api/setup` on every mount, even with sessions listed.
