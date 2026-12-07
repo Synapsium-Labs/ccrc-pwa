@@ -1027,6 +1027,47 @@ describe('a project whose origin is ccd\'s own local bare repository', () => {
     expect(phaseFor(o as never).phase).toBe('no-commits');
   });
 
+  // A workspace with no commit of its own that syncs to the origin's base (someone else's work landed there) leaves the
+  // commit it was created at, and its tip is on the base: that is not landed work.
+  it.each([
+    ['a fast-forward merge', ['merge', '-q', '--ff-only', 'origin/main']],
+    ['a hard reset', ['reset', '-q', '--hard', 'origin/main']],
+  ])('a workspace with no commit of its own that syncs by %s is no-commits, never merged', (_how, sync) => {
+    const { main, wt } = emptyProject();
+    h.git(main, 'commit', '-q', '--allow-empty', '-m', 'another workspace\'s work');
+    h.git(main, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    h.git(wt, 'fetch', '-q', 'origin');
+    h.git(wt, ...sync);
+    expect(session()).toMatchObject({ phase: 'no-commits', ahead: 0, localOrigin: { landed: false } });
+  });
+
+  // A read that fails is unmeasured: the id-carrying `unknown`, which persists nothing, so a stored `merged` stays and a
+  // merged claim reads unmeasurable, never regressed.
+  const landedThen = (): { main: string; wt: string; origin: string } => {
+    const p = emptyProject();
+    commit(p.wt);
+    h.git(p.wt, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+    expect(session().phase).toBe('merged');
+    return { ...p, origin: h.git(p.main, 'config', '--get', 'remote.origin.url') };
+  };
+
+  it('an origin base that cannot be read answers unknown and keeps the stored merged', () => {
+    const { origin } = landedThen();
+    fs.writeFileSync(path.join(origin, 'refs', 'heads', 'main'), `${'0'.repeat(39)}1\n`);
+    expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
+  it('a branch reflog that cannot be read answers unknown and keeps the stored merged', () => {
+    const { main } = landedThen();
+    const log = path.join(main, '.git', 'logs', 'refs', 'heads', 'ws', 'quiet-basin');
+    fs.chmodSync(log, 0o000);
+    try {
+      expect(session()).toEqual({ id: ID, phase: 'unknown', reason: 'error' });
+    } finally { fs.chmodSync(log, 0o644); }
+    expect(h.reg(ID, 'prphase')).toBe('merged');
+  });
+
   it('the --project form answers a full line for every workspace, with no gh call', () => {
     const { wt } = emptyProject();
     commit(wt);

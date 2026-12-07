@@ -6235,18 +6235,36 @@ def is_landed(r, branch, base_short):
 # The origin `cmd_pr_state` proved ccd's own (`_pr_local_origin`), or "" for every other project.
 LOCAL_ORIGIN = os.environ.get('PR_LOCAL_ORIGIN', '')
 
+# A reflog subject that records a commit of the branch's own: `commit`, `commit (amend)`, `commit (merge)`, `cherry-pick`.
+OWN_COMMIT = re.compile(r'^(commit( \([a-z]+\))?|cherry-pick):')
+
 def local_landed(main, branch, base_short, tip):
-    """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and the
-    branch has a commit of its own (its tip is not the commit its reflog's oldest entry names, the one it was created at),
-    so a workspace nobody committed in never reads merged. Anything not proved, an expired reflog or an unpushed tip
-    included, is not landed: `none` ends nothing, and a later read answers again."""
+    """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and a commit
+    of the branch's own, one its reflog records as committed (`OWN_COMMIT`), is reachable from that tip. A branch that only
+    synced to the base (a fast-forward, a pull, a hard reset) has none, so it never reads merged. True and False are
+    measurements; None is a read that failed (the origin's base, the reflog), which the caller answers `unknown` and does
+    not persist. A tip the origin does not hold is the ordinary unpushed state: not landed."""
     if not LOCAL_ORIGIN or tip is None or not base_ok(base_short):
         return False
-    born = git(main, 'log', '-g', '--format=%H', 'refs/heads/' + branch, '--').stdout.split()
-    if not born or born[-1] == tip:
+    origin = ['git', '--git-dir=' + LOCAL_ORIGIN]
+    r = subprocess.run(origin + ['cat-file', '--batch-check'], input=tip + '\n', capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.startswith(tip + ' '):
+        return None
+    if r.stdout.strip() == tip + ' missing':
         return False
-    return subprocess.run(['git', '--git-dir=' + LOCAL_ORIGIN, 'merge-base', '--is-ancestor', tip, 'refs/heads/' + base_short],
-                          capture_output=True).returncode == 0
+    rc = subprocess.run(origin + ['merge-base', '--is-ancestor', tip, 'refs/heads/' + base_short],
+                        capture_output=True).returncode
+    if rc != 0:
+        return False if rc == 1 else None
+    r = git(main, 'log', '-g', '--format=%H %gs', 'refs/heads/' + branch, '--')
+    entries = [l.split(' ', 1) for l in r.stdout.splitlines() if ' ' in l]
+    if r.returncode != 0 or r.stderr.strip():
+        return None
+    if not entries and git(main, 'reflog', 'exists', 'refs/heads/' + branch).returncode == 0:
+        return None   # a reflog stands and git read nothing from it: unreadable, not empty
+    own = [h for h, gs in entries if OID.fullmatch(h) and OWN_COMMIT.match(gs)]
+    # shortcut: asks at most the newest 20 own commits; a branch whose newer ones were all rewritten (a rebase) reads not landed.
+    return any(git(main, 'merge-base', '--is-ancestor', h, tip).returncode == 0 for h in own[:20])
 
 def pick(rows, branch, base_short):
     """Highest number AFTER the binding check, never before."""
@@ -6297,6 +6315,10 @@ if mode == 'state':
     # that prstate.ts's phaseFor can be pinned equal to this on BOTH fields.
     reason = None
     landed = chosen is None and local_landed(main, branch, base_short, tip)
+    if landed is None:
+        # The id-carrying unmeasured shape, before any persist: the stored phase stays, as for an unreadable gh body.
+        sys.stdout.write(json.dumps({'id': id_, 'phase': 'unknown', 'reason': 'error'}) + '\n')
+        sys.exit(0)
     if landed:
         phase, number = 'merged', None
     elif chosen is None:
