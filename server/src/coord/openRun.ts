@@ -213,7 +213,9 @@ export function shapeHomeProject(raw: string): HomeProjectShape {
  *  body key, with `by`), as opposed to the `error` words. */
 export type OpenRunConflictCode = Extract<RunRefuseCode,
   'project-mismatch' | 'home-mismatch' | 'claimant-is-a-worker' | 'attribution-required' | 'not-a-child'
-  | 'reserved-programme' | 'plan-closed' | 'plan-missing' | 'wave-epic-mismatch' | 'ticket-unavailable' | 'ticket-required'>;
+  | 'reserved-programme' | 'plan-closed' | 'plan-missing' | 'wave-epic-mismatch' | 'ticket-unavailable' | 'ticket-required'
+  // Programme limits (spec 2026-12-07 §2.4): a work run in a new epic past the programme's parallel-epics limit, mode `on`.
+  | 'epic-parallel-limit'>;
 
 /** One refusal, carrying the gate that answered it (for the order table; the
  *  route does not send it) and exactly the body fields the inline sends wrote:

@@ -95,6 +95,8 @@ export const PLAN_REFUSALS = [
   'dropped-needs-reason', 'unknown-epic', 'unknown-checkpoint', 'unknown-ticket', 'ticket-workspace-mismatch',
   'linear-text-public', 'plan-owned', 'map-rewrites-plan', 'map-incomplete', 'migration-in-flight', 'not-managed',
   'issue-not-inbound', 'item-act-mismatch', 'plan-closed', 'plan-runs-open', 'unknown-ref', 'bad-carry', 'evidence-unverified',
+  // Programme limits (spec 2026-12-07 §2.3): a follow-up names no work run of this programme, or an epic that cannot take it.
+  'follow-up-needs-run', 'follow-up-epic',
 ] as const;
 export type PlanRefusal = (typeof PLAN_REFUSALS)[number];
 

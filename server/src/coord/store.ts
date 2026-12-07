@@ -394,6 +394,8 @@ type HoldReasonRefusal = Extract<HoldReasonVerdict, { ok: false }>;
 export type OpenRunResult =
   | { id: number; program: string; state: RunState; holdReason: string }
   | { refused: 'claimed-by-another' | 'review-in-flight' | 'cap-review-rounds' | 'owns-another-programme'; by: string }
+  // Programme limits (spec 2026-12-07 §2.2), mode `on`: the review round past the hard limit, or past the soft one unextended.
+  | { refused: 'review-ceiling' | 'review-extension-needed'; by: string }
   // Programme lifecycle W1 (D-8983, D-8993): the programme's decision and its owner refuse the open.
   | { refused: 'programme-paused' | 'programme-unknown' | 'programme-provisional' | 'not-your-programme'; by?: string }
   | { refused: 'plan-closed' | 'wave-epic-mismatch' | 'ticket-unavailable'; by?: undefined }
@@ -2259,9 +2261,13 @@ export class CoordStore {
           const inflight = this.reviewInFlightFor(input.reviews ?? -1);
           if (inflight !== null) return { refused: 'review-in-flight' as const, by: String(inflight) };
           // D-6795: the Nth+1 round is refused unless the operator lifted the cap for this work run. `by` is the count.
+          // Programme limits (spec 2026-12-07 §2.2): while the mode reads `on`, the soft and hard limits decide alone, and
+          // the old cap, its grant and the operator's lift are not read; otherwise the old cap stands (shadow records).
           const rounds = this.reviewRounds(input.reviews ?? -1);
           const gate = this.reviewCapGate(input.reviews ?? -1);
-          if (reviewCapRefuses(rounds, gate.liftedAt !== null, gate.granted)) {
+          const limit = limitsStore.reviewOpenLimitInTx(this.db, input.reviews ?? -1, rounds, Date.now());
+          if (limit.refused !== null) return { refused: limit.refused, by: String(rounds) };
+          if (limit.mode !== 'on' && reviewCapRefuses(rounds, gate.liftedAt !== null, gate.granted)) {
             return { refused: 'cap-review-rounds' as const, by: String(rounds) };
           }
         }
@@ -6163,6 +6169,12 @@ export class CoordStore {
   programmeLimitsIsDefault(program: string): boolean { return limitsStore.programmeLimitsIsDefault(this.db, program); }
   setProgrammeLimits(program: string, l: ProgrammeLimits, by: string, now: number): void { limitsStore.setProgrammeLimits(this.db, program, l, by, now); }
   limitsMode(): LimitsMode { return limitsStore.limitsMode(this.db); }
+  /** A work run's review limits for its cap status, only while the mode reads `on` (spec §2.2); null otherwise. */
+  private reviewCapLimits(kind: string, program: string): { soft: number; hard: number } | null {
+    if (kind !== 'work' || this.limitsMode() !== 'on') return null;
+    const l = this.programmeLimits(program);
+    return { soft: l.reviewSoft, hard: l.reviewHard };
+  }
   setLimitsMode(mode: LimitsMode, now: number): void { limitsStore.setLimitsMode(this.db, mode, now); }
   recordLimitWould(w: LimitWould): void { limitsStore.recordLimitWould(this.db, w); }
   limitWouldCounts(program: string, sinceMs: number): Record<LimitRefusal, number> { return limitsStore.limitWouldCounts(this.db, program, sinceMs); }
@@ -6348,7 +6360,7 @@ export class CoordStore {
       childReclaim: null,
       // D-6909: from the batch's one read, passed in on `health`'s idiom and for its reason. REQUIRED, so no caller
       // ships a row whose cap reads as never asked when it was.
-      reviewCap: reviewCapStatus(kind, caps.get(m.nums.id)?.rounds ?? 0, caps.get(m.nums.id)),
+      reviewCap: reviewCapStatus(kind, caps.get(m.nums.id)?.rounds ?? 0, caps.get(m.nums.id), this.reviewCapLimits(kind, row.program)),
       prLineage: row.prLineage ? (JSON.parse(row.prLineage) as PrLineageEntry[]) : [],
       // Read straight through, on `homeProject`'s idiom: a free-form project
       // name stamped once at open time (migration 12), never re-derived here.

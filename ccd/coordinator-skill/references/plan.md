@@ -97,6 +97,12 @@ JSON
 Refusals: `not-plan-owner`, `unknown-epic`, `unknown-checkpoint`, `plan-bad-body`, `ticket-workspace-mismatch`,
 `linear-text-public`, `plan-closed`.
 
+A `follow-up` names `fromRun`, the work run whose review found it. With `fromRun` and no `epic`, it is filed in that
+run's epic; naming another `epic` of this programme files it there. While `limits show` reads mode `on`, a follow-up with
+no `fromRun`, or one naming a review run or another programme's run, is refused `follow-up-needs-run`, and one naming an
+Upkeep epic, another programme's epic or a dropped epic is refused `follow-up-epic`. A finished epic that takes a
+follow-up reads active again.
+
 ## plan ticket-move
 
 Moves a ticket to another epic, checkpoint or project, or drops it with a reason. A drop moves nothing. A ticket a run

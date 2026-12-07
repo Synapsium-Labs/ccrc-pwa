@@ -2726,6 +2726,11 @@ export function registerCoordRoutes(
     if (!isPositiveDecimalSafeInteger(run)) {
       return refuseRoute(reply, 'bad-request', { detail: 'run must be a positive work run id' });
     }
+    // Programme limits (spec 2026-12-07 §2.2): while the mode reads `on`, nothing lifts the hard limit; the operator changes
+    // the programme's limits instead.
+    if (coord.limitsMode() === 'on') {
+      return refuseRoute(reply, 'review-lift-retired', { detail: 'programme limits are on: change the programme\'s review limits instead' });
+    }
     const lifted = await coordMutex.run(async () => coord.liftReviewCap(run, Date.now()));
     if (!lifted) return refuseRoute(reply, 'not-found', { detail: `run ${run} is not a work run` });
     notice({ kind: 'coord', sessionId: '', title: 'review cap lifted', body: `run ${run}`, runId: run },

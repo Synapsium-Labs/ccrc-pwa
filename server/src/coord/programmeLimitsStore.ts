@@ -12,7 +12,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_LIMITS, LIMIT_REFUSAL_WORDS, limitsModeOf, type LimitRefusal, type LimitWould, type LimitsMode, type ProgrammeLimits,
 } from '../../../shared/programme-limits.js';
-import { limitsOf } from './programmeLimits.js';
+import { limitsOf, modeActs, reviewOpenVerdict } from './programmeLimits.js';
 
 type LimitsRow = Partial<Record<keyof ProgrammeLimits, number | null>>;
 
@@ -73,4 +73,33 @@ export function limitWouldCounts(db: DatabaseSync, program: string, sinceMs: num
     for (const r of rows) if (r.code in out) out[r.code as LimitRefusal] = Number(r.n);
   } catch { /* zeros */ }
   return out;
+}
+
+/** The review-round facts of one work run under the limits: its programme's limits and the coordinator's extensions.
+ *  Null when the run is not found. */
+export function reviewLimitFacts(db: DatabaseSync, workRunId: number): { program: string; limits: ProgrammeLimits; extensions: number } | null {
+  const run = db.prepare('SELECT program FROM runs WHERE id = ?').get(workRunId) as { program: string } | undefined;
+  if (run === undefined) return null;
+  let extensions = 0;
+  try {
+    const r = db.prepare('SELECT extensions FROM review_cap WHERE workRunId = ?').get(workRunId) as { extensions: number | null } | undefined;
+    extensions = Number(r?.extensions ?? 0);
+  } catch { /* none */ }
+  return { program: run.program, limits: programmeLimits(db, run.program), extensions };
+}
+
+/** The review open's limit check, inside `openRun`'s transaction (spec §2.2). Reads the mode; in `off` it decides nothing.
+ *  Otherwise it asks `reviewOpenVerdict`, records a refusal in the shadow journal, and answers the refusal only in `on`.
+ *  `rounds` is the count `openRun` already read. */
+export function reviewOpenLimitInTx(db: DatabaseSync, workRunId: number, rounds: number, now: number):
+  { mode: LimitsMode; refused: 'review-ceiling' | 'review-extension-needed' | null } {
+  const mode = limitsMode(db);
+  const acts = modeActs(mode);
+  if (!acts.record) return { mode, refused: null };
+  const f = reviewLimitFacts(db, workRunId);
+  if (f === null) return { mode, refused: null };
+  const v = reviewOpenVerdict({ rounds, extensions: f.extensions, limits: f.limits });
+  if (v.ok) return { mode, refused: null };
+  recordLimitWould(db, { program: f.program, door: 'review-open', code: v.refused, subject: String(workRunId), at: now });
+  return { mode, refused: acts.refuse ? v.refused : null };
 }
