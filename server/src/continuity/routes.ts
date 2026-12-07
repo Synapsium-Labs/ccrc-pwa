@@ -1389,13 +1389,13 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
 }
 
 /** The read door's facts for `noRoundAnswer` (wave 350): the caller's live generation, the newest of its that has not ended (as
- *  `openProbeRound` finds it), with its `state` column, its failed start rounds and how many start rounds it was asked; null
+ *  `openProbeRound` finds it; `sessionLiveGeneration`, the one lookup the prompt route and the Renew now door share), with its `state` column, its failed start rounds and how many start rounds it was asked; null
  *  when it has none. A read that fails answers `unread` with what failed, so the door reports it rather than guessing. */
 function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows'>, sessionId: string):
   { readonly kind: 'read'; readonly value: NoRoundFacts | null } | { readonly kind: 'unread'; readonly what: string } {
   const gens = coord.liveGenerations();
   if (!gens.ok) return { kind: 'unread', what: 'continuity_generations' };
-  const g = gens.rows.filter((r) => r.sessionId === sessionId).reduce<(typeof gens.rows)[number] | null>((a, r) => (a === null || r.id > a.id ? r : a), null);
+  const g = sessionLiveGeneration(gens.rows, sessionId);
   if (g === null) return { kind: 'read', value: null };
   const rows = coord.probeRows(g.id);
   if (!rows.ok) return { kind: 'unread', what: 'continuity_probes' };

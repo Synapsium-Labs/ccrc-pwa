@@ -88,57 +88,55 @@ describe('ccrc-api probe: one page per call', () => {
 
   // The start probe race (wave 350): a renewed session asks for its probes right after its card read, before the lane has
   // opened its start round. The client waits for it, asking again within a bound, so the session that follows its first
-  // prompt is served its round rather than told that none is open.
+  // prompt is served its round rather than told that none is open. The bounds are plain numbers in the client, so these
+  // cases put a `sleep` on the harness PATH that records how long it was asked to wait and returns at once.
   const notYet = { code: 409, body: { ok: false, error: 'probe-not-yet-open', detail: 'your start round is not open yet' } };
-  const fast = { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '5' };
-  const runFast = (args: string[], env: Record<string, string> = fast): Promise<Run> =>
-    runClient(home, args, undefined, { TMPDIR: tmp, TMUX_PANE: '%7', CCRC_API_STATUS: undefined, ...env });
+  const slept = (): string[] => {
+    const f = path.join(home, 'slept');
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== '') : [];
+  };
+  const runWaiting = (args: string[]): Promise<Run> => {
+    fs.writeFileSync(path.join(harnessBin(home), 'sleep'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/slept"\n', { mode: 0o755 });
+    return run(args);
+  };
 
-  it('probe-not-yet-open: asks again until the round opens, then prints its page as any page', async () => {
+  it('probe-not-yet-open: asks again every 5 s until the round opens, then prints its page as any page', async () => {
     let calls = 0;
     const page = pages(['the round']);
     answer = (u) => { calls += 1; return calls <= 2 ? notYet : page(u); };
-    const r = await runFast(['probe']);
+    const r = await runWaiting(['probe']);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toBe('the round\nprobe: page 1 of 1, round r-7; answer every question in one call: ccrc-api probe answer --json -\n');
-    expect(r.stderr).toContain('probe: your start round is not open yet; waiting up to 5 s for it');
+    expect(r.stderr).toContain('probe: your start round is not open yet; waiting up to 75 s for it');
     expect(seen.map((s) => s.url.pathname)).toEqual(Array(3).fill(`/api/sessions/${PANE_ID}/probe`));
+    expect(slept()).toEqual(['5', '5']);
   });
 
-  it('probe-not-yet-open past the bound: one line naming the call to make again, exit 0', async () => {
+  it('probe-not-yet-open past the 75 s bound: fifteen more asks 5 s apart, then one line naming the call to make again, exit 0', async () => {
     answer = () => notYet;
-    const r = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '1' });
+    const r = await runWaiting(['probe']);
     expect([r.status, r.stdout]).toEqual([0, 'probe: your start round is not open yet; ask again in a minute: ccrc-api probe\n']);
-    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen).toHaveLength(16);
+    expect(slept()).toEqual(Array(15).fill('5'));
   });
 
-  it('the door process\'s read waits less than its call timeout, and names the door when it gives up', async () => {
+  it('the door process\'s read waits 20 s, inside its 35 s call timeout, and names the door when it gives up', async () => {
     answer = () => notYet;
-    const r = await runFast(['probe', '--door'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: '1' });
+    const r = await runWaiting(['probe', '--door']);
     expect([r.status, r.stdout]).toEqual([0, 'probe: your start round is not open yet; call the probe door again in a minute\n']);
+    expect(r.stderr).toContain('waiting up to 20 s for it');
+    expect(seen).toHaveLength(5);
     expect(seen.every((s) => s.url.searchParams.get('door') === '1')).toBe(true);
-  });
-
-  it('the default bound is 75 s from a shell and 20 s through the door process, whose call times out at 35 s', async () => {
-    const once = () => { let calls = 0; const page = pages(['the round']); return (u: URL) => { calls += 1; return calls === 1 ? notYet : page(u); }; };
-    answer = once();
-    const shell = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1' });
-    expect(shell.stderr).toContain('waiting up to 75 s for it');
-    answer = once();
-    const door = await runFast(['probe', '--door'], { CCRC_PROBE_POLL_S: '0.1' });
-    expect(door.stderr).toContain('waiting up to 20 s for it');
-    // An unreadable setting falls back to the default, never to no wait at all.
-    answer = once();
-    const bad = await runFast(['probe'], { CCRC_PROBE_POLL_S: '0.1', CCRC_PROBE_WAIT_S: 'soon' });
-    expect(bad.stderr).toContain('waiting up to 75 s for it');
+    expect(slept()).toEqual(Array(4).fill('5'));
   });
 
   it('probe-none-open while waiting ends the wait with the none-open line', async () => {
     let calls = 0;
     answer = () => { calls += 1; return calls === 1 ? notYet : { code: 409, body: { ok: false, error: 'probe-none-open' } }; };
-    const r = await runFast(['probe']);
+    const r = await runWaiting(['probe']);
     expect([r.status, r.stdout]).toEqual([0, 'probe: no probe round of yours is open\n']);
     expect(seen).toHaveLength(2);
+    expect(slept()).toEqual(['5']);
   });
 
   it('any other answer is printed as it came, with its status on stderr', async () => {
