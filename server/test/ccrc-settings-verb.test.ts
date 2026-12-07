@@ -298,7 +298,7 @@ describe('ccrc settings: a refused row carries the check\'s words and its source
     ['CCRC_GRAPH_MAX_SHRINK_PCT', '150', 'a whole percentage from 0 to 100'],
     ['CCRC_GRAPH_SOURCE_REF', '../x', 'a ref name such as origin/HEAD'],
     ['CCRC_TEST_SLICE_CPU_QUOTA', '4', 'a whole percentage such as 400%'],
-    ['CCRC_SESSION_SLICE_MEMORY_MAX', '90', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%'],
+    ['CCRC_SESSION_SLICE_MEMORY_MAX', '90', 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%'],
     ['CCRC_KEEPALIVE_FRESH', '30m', 'a whole number of seconds from 0 to 9223372036854775807'],
     ['CCRC_USAGE_SWEEP_DAYS', '0', 'a whole number from 1 to 999'],
     ['CCRC_CARRY_COPY_WARN_BYTES', '10G', 'a whole number of bytes from 1 to 18 digits'],

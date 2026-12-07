@@ -6433,12 +6433,13 @@ cmd_passwd() {
 # (`ccrc setup` reads /dev/tty itself); `_ccrc_operator_only` is those plus the stdin test.
 _ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
   local what="$1" pane=""
+  _ccrc_ask_names   # the refusal names the verb as the operator types it (review 5206 M-l)
   [ -z "${CLAUDECODE:-}" ] \
-    || _ccrc_die "'ccrc $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
+    || _ccrc_die "'$NAME_CCRC $what' is the operator's, typed in their own terminal, and it refuses inside a Claude Code session (CLAUDECODE is set). Nothing was changed."
   if [ -n "${TMUX_PANE:-}" ] && [[ "$TMUX_PANE" =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null 2>&1; then
     pane="$(_plat_timeout 2 "${_TMX_ARGV[@]}" display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null)" || pane=""
     case "$pane" in
-      cc-?*) _ccrc_die "'ccrc $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
+      cc-?*) _ccrc_die "'$NAME_CCRC $what' is the operator's, and this terminal is a fleet session's pane (${pane//[![:print:]]/?}), where it refuses. Run it from your own shell. Nothing was changed." ;;
     esac
   fi
   return 0
@@ -6458,7 +6459,7 @@ _ccrc_session_refuse() {   # <the verb's words, e.g. "setup">
 _ccrc_operator_only() {   # <the verb's words, e.g. "auth on">
   _ccrc_session_refuse "$1"
   [ -t 0 ] \
-    || _ccrc_die "'ccrc $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
+    || _ccrc_die "'$NAME_CCRC $1' is the operator's, typed in their own terminal, and stdin here is not a terminal (a session's tool, a pipe or a script). Nothing was changed."
 }
 
 # ── cmd_auth — the console's sign-in, on or off, for a box used at localhost (desktop polish wave 181) ──
@@ -19689,8 +19690,8 @@ _slice_limit_ok() {   # <MemoryMax|MemorySwapMax> <value>
 # one owner of the sentence `_slice_limit`'s WARN prints.
 _slice_limit_says() {
   case "$1" in
-    MemoryMax) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G, or a whole percentage from 1% to 100%' ;;
-    *) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M, or 0' ;;
+    MemoryMax) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1G and below 8E, or a whole percentage from 1% to 100%' ;;
+    *) printf '%s' 'a whole number with an optional K, M, G, T, P or E suffix, at least 1M and below 8E, or 0' ;;
   esac
 }
 

@@ -91,6 +91,19 @@ describe.each(READERS)('the sized layer, read through %s', (_name, reader) => {
     expect(ask(box(null, `${PANE}=\n`), knob('CCRC_GRAPH_BUDGET', '4'))).toBe('0|4|default|');
   });
 
+  // Review 5206 M-c: doctor's sized-file checks read KNOB_REFUSER, not the sentence, to tell a sized.env fault from a
+  // ccrc.env one; the empty-line arm's assignment was the one thing no case could turn red.
+  it('an empty `KEY=` line in sized.env names sized.env as the refuser, never ccrc.env', () => {
+    const home = box(null, `${PANE}=\n`);
+    const refuser = (h: string): string => ask(h, `_ccrc_knob ${PANE} 12G; printf '%s' "$KNOB_REFUSER"`);
+    expect(refuser(home)).toBe(join(home, '.ccrc', 'sized.env'));
+    // ccrc.env's own empty line is no refusal at all: nobody to name.
+    expect(refuser(box(`${PANE}=\n`, null))).toBe('');
+    // a ccrc.env refusal (an `export` line) names ccrc.env, so the two arms are told apart
+    const bad = box(`export ${PANE}=3G\n`, null);
+    expect(refuser(bad)).toBe(join(bad, '.ccrc', 'ccrc.env'));
+  });
+
   it('a key outside SIZED_KEYS is never read from sized.env', () => {
     expect(ask(box(null, 'CCRC_BACKUP_KEEP=9\n'), knob('CCRC_BACKUP_KEEP', '5'))).toBe('0|5|default|');
   });
