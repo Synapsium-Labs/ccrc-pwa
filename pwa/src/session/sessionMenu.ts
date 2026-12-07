@@ -1,16 +1,18 @@
-// The ⋯ menu's items (D-7573, ARCH-05): `sessionMenu`, the one reader of every item's gate, and the entry it returns.
-// Moved out of `SessionFlows.tsx`, which hosts the menu sheet and the command target that asks these entries, so the
-// header's view, an L1 module, reads the menu without loading a component file.
-import { substrateFault, UNCHECKED_PR, type FleetSession } from '../../../shared/api';
+// The session's acts (D-7573, ARCH-05): `sessionMenu`, the one reader of every act's gate, and the entry it returns. They
+// were the ⋯ menu's items until desktop polish wave 232 removed the menu at every width; each now has a home on the page
+// (`SESSION_ACT_HOMES`, `overviewWords.ts`), and the palette's commands ask the same entries. Moved out of `SessionFlows.tsx`,
+// which hosts the command target that asks these entries, so the header's view, an L1 module, reads them without loading
+// a component file.
+import { substrateFault, type FleetSession } from '../../../shared/api';
 import { substrateFaultText } from '../fleet/substrateWords';
 import { sessionDocsHref } from '../docs/docsLinks';
 import { isPutAway, restoreReachesEnsure } from '../fleet/archivePutAway';
-import { hasPrCap, prDoorWord } from './prCap';
 import { coordinatorRole } from '../fleet/sessionFacts';
 
-/** One item of the ⋯ menu: its command, its words, and whether it is offered enabled. */
+/** One of the session's acts (an item of the ⋯ menu until wave 232): its command, its words, and whether it is offered
+ *  enabled. */
 export interface SessionMenuEntry {
-  id: 'open-terminal' | 'session-pr' | 'session-model' | 'session-effort' | 'session-browser' | 'open-history' | 'session-docs'
+  id: 'open-terminal' | 'session-model' | 'session-effort' | 'session-browser' | 'open-history' | 'session-docs'
     | 'session-swap' | 'session-renew' | 'session-archive' | 'session-restore';
   label: string;
   enabled: boolean;
@@ -21,8 +23,8 @@ export interface SessionMenuEntry {
   docs?: { href: string; branch: string | null };
 }
 
-/** The ⋯ menu for `session`, in the order it draws: the one reader of every item's gate, which the menu renders and
- *  the commands' `when` asks. `null` is a deep link before its first fleet frame. */
+/** The session's acts for `session`, in the menu's old order: the one reader of every act's gate, which the overview
+ *  card's rows and chips render and the commands' `when` asks. `null` is a deep link before its first fleet frame. */
 export function sessionMenu(session: FleetSession | null): SessionMenuEntry[] {
   // The substrate gate (spec §4): under a standing fault the console cannot SEE this session, so Archive (and a main
   // checkout's Restore) — an offer to act on a pane nobody can measure — refuses, disabled with the reason on
@@ -30,7 +32,7 @@ export function sessionMenu(session: FleetSession | null): SessionMenuEntry[] {
   // the frame is cast, not revived, so an older server's row lacks the key at runtime.
   const fault = session === null ? null : substrateFault(session);
   const faultTitle = fault === null ? undefined : substrateFaultText(fault);
-  // The menu's Docs item (docs design 4.8), from the one builder the actions sheet's row also calls. No item while no
+  // The Docs act (docs design 4.8; the overview card's Docs row since wave 232), from the one builder the actions sheet's row also calls. No item while no
   // row has arrived, and none when the builder answers null (the project fails the project grammar).
   const docsLink = session === null ? null : sessionDocsHref(session);
   const entries: SessionMenuEntry[] = [
@@ -44,13 +46,13 @@ export function sessionMenu(session: FleetSession | null): SessionMenuEntry[] {
   if (docsLink !== null) {
     entries.push({ id: 'session-docs', label: 'Docs', enabled: true, docs: { href: docsLink.href, branch: docsLink.branch } });
   }
-  // The header's doors, each with its word (desktop polish T3c, D-6333): below 900 the header's doors are glyphs and this
-  // sheet is where a phone reads what each is. They run the same commands the header's doors do (`open-terminal` and
-  // `session-pr`, in `SessionFlows.tsx#SessionFlows`'s `run`), at every width; at the desk they repeat a visible door. The PR door is a
-  // workspace's alone (`hasPrCap`), and its word is the cap's own (`prDoorWord`).
+  // The header's Terminal door (desktop polish T3c, D-6333). The menu repeated it with its word, for a phone whose header
+  // doors are glyphs; since wave 232 the header's door is its one control, a glyph that keeps its accessible name. It runs
+  // `open-terminal` (in `SessionFlows.tsx#SessionFlows`'s `run`), as the palette does. No PR door, here or in the header
+  // (desktop polish wave 229; the operator, 2026-12-03: nobody opens a PR by hand), nor in the overview card since wave 232:
+  // its Landing section shows where the PR stands, and the command palette's "Open the pull request" opens the PR sheet.
   entries.push({ id: 'open-terminal', label: 'Terminal', enabled: true });
-  if (hasPrCap(session)) entries.push({ id: 'session-pr', label: prDoorWord(session.pr ?? UNCHECKED_PR), enabled: true });
-  // Gated like Archive below (branch review): this item opens the SAME SwapSheet as the actions sheet's gated opener,
+  // Gated like Archive below (branch review): this act opens the SAME SwapSheet as the actions sheet's gated opener,
   // and SwapSheet's confirm fires api.swap with no substrate check of its own — so an ungated door here was a swap
   // reachable with no gate anywhere.
   entries.push({ id: 'session-swap', label: 'Move to another account', enabled: fault === null, title: faultTitle });

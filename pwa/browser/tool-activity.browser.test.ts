@@ -4,8 +4,9 @@
 // jsdom lays nothing out and replaces virtuoso, so this file holds what only Chrome can: over a long, tool-heavy session
 // in both skins, both palettes, at a phone's and a desk's width, the newest stretch reads as ONE collapsed line with its
 // failed call surfaced under it; calls arriving in that closed stretch while the reader is scrolled up leave it closed
-// and move nothing the reader is looking at; the row opens in place into the cards (Refined's run groups, Instrument's
-// tool cards) with no sideways scroll; and the reader's open row is still open after the list unmounted it on a scroll
+// and move nothing the reader is looking at; the row opens in place into one tool card per call in both skins (desktop
+// polish wave 228; Refined drew its run groups there until then) with no sideways scroll; and the reader's open row is
+// still open after the list unmounted it on a scroll
 // to the top and mounted it again on the way back.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/tool-activity.browser.test.ts )`.
@@ -186,12 +187,10 @@ describe('one collapsed row per stretch of tool activity (desktop polish wave 16
             pageSide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         });
-        if (view.skin === REFINED) {
-          // Read, the failed Bash (alone, as before), and the run after it: Read, Grep, git status.
-          expect(opened.groups, "Refined's run groups are inside the opened row").toBe(2);
-        } else {
-          expect(opened.cards, "Instrument's five tool cards are inside the opened row").toBe(5);
-        }
+        // Both skins: one row per call, the five tool cards, and no run group between (desktop polish wave 228; until then
+        // Refined drew its run groups here, a second disclosure inside the first).
+        expect(opened.groups, 'a run group inside the opened row').toBe(0);
+        expect(opened.cards, 'the five tool cards are inside the opened row').toBe(5);
         expect(opened.scrollerSide, 'the transcript has no sideways scroll').toBe(0);
         expect(opened.pageSide, 'the page has no sideways scroll').toBe(0);
 

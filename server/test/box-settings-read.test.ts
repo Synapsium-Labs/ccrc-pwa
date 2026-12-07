@@ -261,7 +261,7 @@ describe('the vocabularies are held equal to the verb\'s, in both directions (D-
   it('the extractor finds the body, and a CONTROL: a planted extra or missing word is seen', () => {
     expect(body.length).toBeGreaterThan(500);
     expect(wordsOf(body, 's')).toHaveLength(3);
-    expect(wordsOf(body, 'f')).toHaveLength(4);
+    expect(wordsOf(body, 'f')).toHaveLength(5);
     expect(wordsOf(body, 'r')).toHaveLength(2);
     const extra = body.replace('r_shell=shell', 'r_shell=shell r_cron=cron');
     expect(sameSet(wordsOf(extra, 'r'), BOX_SETTINGS_READERS), 'a planted extra reader went unseen').toBe(false);
@@ -874,7 +874,21 @@ describe('parseBoxSettings, version 2: rows that parse', () => {
     expect(parsed(e).settings.map((r) => r.key)).toEqual([...BOX_SETTINGS_SHOWN]);
   });
 
-  it.each(['file', 'empty', 'default'])('an is-set row from %s parses and stays without a value', (from) => {
+  it('a value row whose source is `sized` is read as `sized` (effortless install, spec 2026-12-05 §2.6)', () => {
+    const d = v2Base();
+    setRow(d, 'CCRC_GRAPH_BUDGET', { key: 'CCRC_GRAPH_BUDGET', state: 'ok', value: '24G', from: 'sized' });
+    expect(parsed(d).settings.find((r) => r.key === 'CCRC_GRAPH_BUDGET')).toEqual({ key: 'CCRC_GRAPH_BUDGET', state: 'ok', value: '24G', from: 'sized' });
+  });
+
+  it('a version-1 row whose source is `sized` is read as `sized` too', () => {
+    const d = v1Doc('sources');
+    rowOfKey(d, 'CCRC_BACKUP_KEEP')['from'] = 'sized';
+    const doc = parseBoxSettings(asText(d));
+    expect(doc, 'the document parses').not.toBeNull();
+    expect(doc!.settings.find((r) => r.key === 'CCRC_BACKUP_KEEP')).toMatchObject({ state: 'ok', from: 'sized' });
+  });
+
+  it.each(['file', 'sized', 'empty', 'default'])('an is-set row from %s parses and stays without a value', (from) => {
     const d = v2Base();
     setRow(d, 'CCRC_GRAPH_STORE', { key: 'CCRC_GRAPH_STORE', state: 'ok', from });
     const row = parsed(d).settings.find((r) => r.key === 'CCRC_GRAPH_STORE')!;

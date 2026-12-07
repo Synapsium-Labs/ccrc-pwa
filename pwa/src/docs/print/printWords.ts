@@ -67,6 +67,7 @@ export function printPlainWhy(o: ReaderRenderOutcome): string {
     case 'worker-failed':
       return `The formatter stopped (${o.error}); printed as plain text.`;
     case 'blocks':
+    case 'headings':
     case 'rendered':
       return 'This document could not be prepared for print; printed as plain text.';
   }

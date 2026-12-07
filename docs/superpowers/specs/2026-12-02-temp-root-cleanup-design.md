@@ -539,6 +539,12 @@ alone and each within the program growth row (+40 net code lines in `ccd/ccd` pl
 lands first: the rescue before any removal, then the relaxed `.git` check with its box-side stop. The fleet box
 deploys first, then the server box.
 
+## Promise delta
+
+```promise-delta
+none - a design spec for review that ships no behaviour, and the build plan carries any Promise change
+```
+
 ## Deviations
 
 D-9254 to D-9259 are defined in the plan's ledger (`docs/superpowers/plans/2026-12-02-temp-root-cleanup.md`,

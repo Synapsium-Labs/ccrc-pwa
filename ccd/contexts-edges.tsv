@@ -80,6 +80,7 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_cred_mint -> _reg_set
 _kit_launch_ok -> _profile_digest_ok
 _kit_launch_ok -> _reg_get_to
 _kit_live_compose -> _profile_digest_ok
@@ -116,7 +117,7 @@ _pane_type_ready -> _reg_get
 _pane_type_ready -> _reg_set
 _pane_type_ready -> _tmux_t
 _panescope_record -> _reg_set
-_pool_sync_installed -> _svc_plist
+_pool_sync_installed -> _svc_plist_to
 _pr_bind_facts -> _reg_get
 _pr_num_valid -> _child_runid_valid
 _profile_digest_ok -> _reg_get_to
@@ -135,6 +136,7 @@ _redrive_after_spawn -> _reg_get
 _redrive_after_spawn -> _tmux_at
 _redrive_after_spawn -> _tmx
 _reg_generation_read -> _compact_lock_same
+_reg_lock_drop -> _compact_lock_same
 _reg_purge -> _compact_lock_acquire
 _reg_purge -> _compact_lock_release
 _reg_purge -> _door_purge

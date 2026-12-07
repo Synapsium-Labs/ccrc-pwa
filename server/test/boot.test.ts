@@ -33,6 +33,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
 import { freePort } from './codexLaneFixture.js';
+import { platformDeadline } from './timeScale.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, '..');
@@ -185,8 +186,10 @@ async function timeToHealth(
 /** The hang guard for one boot against a hung `ccd`, and the matching per-boot share of the test timeout. Wide on
  *  purpose: past the 10s `LOCAL_CAPS_TIMEOUT_MS`, so a mutant that awaits the caps read still answers inside it and is
  *  judged by the same verdict as the real file, and far enough past that a loaded runner cannot turn it into a
- *  timeout flake. Answering inside it is not enough to pass: `HUNG_BOOT_BOUND_MS` below is the bound. */
-const HANG_GUARD_MS = 20_000;
+ *  timeout flake. Answering inside it is not enough to pass: `HUNG_BOOT_BOUND_MS` below is the bound. It takes the
+ *  same Darwin deadline as that bound (D-9459), so on darwin it stays past it (60 s against 24 s) and a slow boot fails
+ *  on the bound with its time, not as "never answered". */
+const HANG_GUARD_MS = platformDeadline(20_000);
 
 /** The one wall-clock bound on a boot that is meant to be fast: `/health` within 8000 ms. Both the hung-ccd row and
  *  the sibling instant-ccd row use it. Reason for the number: loaded CI runners were measured booting in 2-4 s while
@@ -195,8 +198,17 @@ const HANG_GUARD_MS = 20_000;
  *
  *  Accepted gap: an awaited wait that kills nothing and lasts under about 6 s (8 s less a 2 s boot) is not caught by
  *  the hung-ccd row, and an unconditional slowdown of `index.ts` (one that does not depend on `ccd`) that keeps boot
- *  under 8 s is not caught by the instant-ccd row either. The old 3 s bound could not hold that line without flaking. */
-const HUNG_BOOT_BOUND_MS = 8_000;
+ *  under 8 s is not caught by the instant-ccd row either. The old 3 s bound could not hold that line without flaking.
+ *
+ *  A Darwin deadline (D-8398, D-9459), measured: on the macOS runner the hung-ccd row booted in 8084 ms, 6988 ms and
+ *  8203 ms (macos.yml runs 47604201830, 47628446721 and 47646290434), so the 8 s bound failed two of three. Each time
+ *  check 1 below passed: every ccd call was still running, so the Mac boot is slow there, never a hang. On darwin the
+ *  bound is 24 s; Linux keeps 8 s. So on darwin this bound does not catch an await under about 22 s that kills
+ *  nothing. Check 1 keeps its strength on both: a boot that outlasts the caps read's own 10 s timeout finds that call
+ *  killed (the sleep control below measures it), so of the awaits after the caps read starts, the ones darwin misses
+ *  are the ones that end before that timeout. An await before the caps read starts delays the read itself, so no call
+ *  is killed and the bound alone sees it: on darwin the gap there is up to about 22 s. */
+const HUNG_BOOT_BOUND_MS = platformDeadline(8_000);
 
 /** What the hung-ccd row judges, as a list of failures (empty means boot did not wait). Shared by the real row and
  *  the sensitivity controls, so the controls prove THESE checks go red, not some other harness.
@@ -282,7 +294,8 @@ describe('the real composition root — boot never blocks on the local-caps prob
     // Waits up to the hang guard so a slow boot fails on the bound below with its time, not as "never answered".
     const elapsed = await timeToHealth(home, indexTs, await freshPort(), HANG_GUARD_MS);
     expect(elapsed, neverAnswered(HANG_GUARD_MS)).not.toBeNull();
-    // The same 8 s bound as the hung-ccd row; see `HUNG_BOOT_BOUND_MS` for its margin and the gap it leaves.
+    // The same bound as the hung-ccd row (8 s, 24 s on darwin); see `HUNG_BOOT_BOUND_MS` for its margin and the gap
+    // it leaves.
     expect(elapsed!).toBeLessThan(HUNG_BOOT_BOUND_MS);
   }, HANG_GUARD_MS + 5_000);
 
@@ -291,9 +304,12 @@ describe('the real composition root — boot never blocks on the local-caps prob
   // `hungBootVerdict` the real row uses and asserts it goes red on the check that mutant should trip.
   //  - The exact round-4 regression (`await` restored), which the reviewer measured by hand at 10953 ms: the caps
   //    read only settles when its 10s timeout kills it, so check 1 goes red.
-  //  - An awaited `execFile` of another verb, killed by its own timeout at 1.5 s and at 4 s: both are inside the 8 s
-  //    bound, so only check 1 can see them, and it must.
-  //  - An awaited race between the caps read and a 10 s sleep: check 2 (the 8 s bound) must go red.
+  //  - An awaited `execFile` of another verb, killed by its own timeout at 1.5 s and at 4 s: both are inside the bound
+  //    (8 s, 24 s on darwin), so only check 1 can see them, and it must.
+  //  - An awaited sleep that kills nothing, 2 s past the bound in force (10 s, and 26 s on darwin): check 2 must go
+  //    red. Check 1 goes red beside it, because by then the caps read's own 10 s timeout has killed that call; the
+  //    control asserts check 2 (measured red with check 2 removed, D-9459). It was a race between the caps read and a
+  //    10 s sleep, which that timeout ends at about 10 s: under darwin's 24 s bound, so it could not prove check 2 there.
   it('SENSITIVITY CONTROL: the verdict goes red when the caps read IS awaited', async () => {
     const { failures } = await withMutant(
       'void readLocalCcdCaps(cfg.ccdBin).then((verbs) => {',
@@ -310,10 +326,10 @@ describe('the real composition root — boot never blocks on the local-caps prob
     }, HUNG_ROW_TIMEOUT_MS);
   }
 
-  it('SENSITIVITY CONTROL: the verdict goes red when boot awaits a race with a 10s sleep', async () => {
+  it('SENSITIVITY CONTROL: the verdict goes red when boot awaits a sleep past the bound that kills nothing', async () => {
     const { failures } = await withMutant(
       LISTEN,
-      'await Promise.race([readLocalCcdCaps(cfg.ccdBin), new Promise((r) => setTimeout(r, 10_000))]);\n' + LISTEN,
+      `await new Promise((r) => setTimeout(r, ${HUNG_BOOT_BOUND_MS + 2_000}));\n` + LISTEN,
       (mutant) => hungBootVerdict(mutant),
     );
     expect(failures.some(isOverBound), failures.join('\n')).toBe(true);

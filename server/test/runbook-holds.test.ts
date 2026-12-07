@@ -193,7 +193,17 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
     const remedyTemplate = /"install Claude Code so its binary lands at \\\$HOME\/\.local\/bin\/\$upstream_id — ([^"]+)"/
       .exec(doctorChecksSrc);
     expect(remedyTemplate, 'remedy template not found in ccrc-doctor-checks').not.toBeNull();
-    const expectedRemedy = `install Claude Code so its binary lands at $HOME/.local/bin/${id} — ${remedyTemplate![1]}`;
+    // The table prints `ccrc` by the name the box proves (`$DR_CCRC`, rebrand phase 3, the text). The dated runbook
+    // quotes the old name; a fresh install on this tree places `overlord` and prints `overlord doctor`. The pin
+    // compares the quote with the template on the old name, and holds the runbook's paragraph that says the other
+    // spelling: the template's clause with each name, which the paragraph quotes.
+    const expectedRemedy = `install Claude Code so its binary lands at $HOME/.local/bin/${id} — ${remedyTemplate![1]!.replaceAll('$DR_CCRC', 'ccrc')}`;
+    const clause = /then re-run '\$DR_CCRC doctor'\./.exec(remedyTemplate![1]!);
+    expect(clause, 'the remedy template has no re-run clause').not.toBeNull();
+    for (const name of ['ccrc', 'overlord']) {
+      expect(step2Section(), `the runbook's paragraph quotes the clause with ${name}`)
+        .toContain(`\`${clause![0].replace('$DR_CCRC', name)}\``);
+    }
     // The runbook manually word-wraps the remedy across markdown lines for
     // readability, with a "remedy: " label on the first of them (matching
     // `_dr_fail`'s own `"  remedy: %s\n"` line); `_dr_fail`'s printf never
@@ -220,7 +230,8 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
     expect(spine, 'ccd/ccrc has no CCRC_INST_SPINE').not.toBeNull();
     expect(spine![1]!.split('\n').map((l) => l.trim())).toContain('_inst_rc');
     const body = cmdInstallBody();
-    const loopIdx = body.search(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn"; done\s*$/m);
+    // #4395: the loop carries one hook after the banner (`_inst_cleanup_arms`); the order it pins is the loop's.
+    const loopIdx = body.search(/^\s*for inst_fn in "\$\{CCRC_INST_SPINE\[@\]\}"; do _inst_step "\$inst_fn";(?: \[ "\$inst_fn" != _inst_banner \] \|\| _inst_cleanup_arms "\$cleanup";)? done\s*$/m);
     // W6 Task 3: doctor runs inside `_inst_doctor_tail`, which runs it FIRST
     // and returns its rc (ccrc-install-*.test.ts pins both), so the tail's line
     // is where the spine hands over to doctor.

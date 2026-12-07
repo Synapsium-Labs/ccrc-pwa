@@ -116,10 +116,12 @@ const helperSrc = (): string => docsHelperSource();
 const HEADROOM_S = 5;
 
 describe('docs runner budgets outlast the helper (row 47, spec section 2 (a) Budgets)', () => {
-  it('the eight CCD_VERB_TIMEOUT_MS rows are 20 000 / 20 000 / 15 000 / 60 000 / 20 000 / 30 000 / 25 000 / 30 000 ms', () => {
+  it('the nine CCD_VERB_TIMEOUT_MS rows are 20 000 / 20 000 / 15 000 / 60 000 / 20 000 / 30 000 / 25 000 / 30 000 / 20 000 ms', () => {
+    // docs-where (W88): 8 s deadline + 2 s grace + 0.9 s redactor + 5 s headroom = 15.9 s, under 20 s.
     expect(DOCS_BUDGET_VERBS.map((v) => [v, runnerMs(v)])).toEqual([
       ['docs-index', 20_000], ['docs-tree', 20_000], ['docs-show', 15_000], ['docs-fetch', 60_000],
       ['docs-log', 20_000], ['docs-show-range', 30_000], ['docs-folder', 25_000], ['docs-folder-read', 30_000],
+      ['docs-where', 20_000],
     ]);
   });
 
@@ -295,15 +297,15 @@ describe('CONTROL: each extractor refuses zero and two, so no case above can pas
   });
 
   it('helperDeadlinesIn: a missing verb, an extra key, a non-integer and a second binding', () => {
-    const ok = "HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20}\n";
+    const ok = "HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-where':8}\n";
     expect(helperDeadlinesIn(ok)).toEqual({
       'docs-index': 12, 'docs-tree': 12, 'docs-show': 7, 'docs-fetch': 45, 'docs-log': 10, 'docs-show-range': 20,
-      'docs-folder': 12, 'docs-folder-read': 20,
+      'docs-folder': 12, 'docs-folder-read': 20, 'docs-where': 8,
     });
     expect(() => helperDeadlinesIn("HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12}\n"))
       .toThrow(/exactly the docs verbs/);
     expect(() => helperDeadlinesIn(
-      "HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-x':1}\n",
+      "HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-where':8,'docs-x':1}\n",
     )).toThrow(/exactly the docs verbs/);
     expect(() => helperDeadlinesIn(ok.replace(':7,', ':7.5,'))).toThrow(/integer seconds/);
     expect(() => helperDeadlinesIn(`${ok}HELPER_DEADLINE_S={}\n`)).toThrow(/bound 2 times/);

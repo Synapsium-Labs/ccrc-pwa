@@ -18,7 +18,7 @@ const call = (n: string): ChatEvent[] => [
 ];
 const say = (uuid: string): ChatEvent => ({ kind: 'assistant', uuid, ts: TS, text: uuid });
 const fold = (events: ChatEvent[]): TranscriptItem[] =>
-  foldToolActivity(buildChatItems(events, [], false), { runs: 'none', wait: { kind: 'none' }, busy: false });
+  foldToolActivity(buildChatItems(events, [], false), {wait: { kind: 'none' }, busy: false });
 const stretch = (items: readonly TranscriptItem[]): TranscriptItem => items.find((i) => i.kind === 'tool-activity')!;
 
 /** The rows held: a stretch of three calls at the top, then a message. */
@@ -80,7 +80,7 @@ describe('keepOpenAcross', () => {
 const SELF = 'lane-a-project-a';
 /** The list as it is drawn: the chat items, the mail fold, then the tool fold. */
 const drawn = (events: ChatEvent[]): TranscriptItem[] =>
-  foldToolActivity(foldMailRows(buildChatItems(events, [], false), SELF), { runs: 'none', wait: { kind: 'none' }, busy: false });
+  foldToolActivity(foldMailRows(buildChatItems(events, [], false), SELF), {wait: { kind: 'none' }, busy: false });
 /** The mail lane's prompt: a user turn opening with its fixed head. */
 const prompt = (uuid: string): ChatEvent => ({ kind: 'user', uuid, ts: TS, text: `${INJECTED_PROMPTS['mail-nudge'].text} Use the client.` });
 const ofKind = (items: readonly TranscriptItem[], kind: string): TranscriptItem => items.find((i) => i.kind === kind)!;

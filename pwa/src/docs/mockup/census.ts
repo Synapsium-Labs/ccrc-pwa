@@ -13,6 +13,7 @@
 // The route of an in-app target is the caller's (`routeOf`): `docsLocation` stays the one builder of a Docs page location.
 import { docsApi, resolveDocRef, type DocSectionSlug } from '../../../../shared/docs';
 import { fillSentence, kib, MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, mockupVerdictSentence } from '../docsText';
+import { listedDirectoryOf, listedShipsOf, type ListedRelease } from './libraries';
 import type { MockupExtract } from './load';
 import { parseMockupOrigin } from './origins';
 import { MOCKUP_CENSUS_REF_UNITS, MOCKUP_CENSUS_ROW_CAP } from './policy';
@@ -68,9 +69,17 @@ export function originsOf(rows: readonly MockupAssetRow[], scriptOrigins: readon
     }
     if (!offered.some((x) => x.origin === o)) offered.push({ origin: o, scriptText });
   };
-  for (const row of rows) if (row.verdict.v === 'external') take(row.verdict.origin, false);
+  for (const row of rows) if (row.verdict.v === 'external' && !listedPrefixEntry(row)) take(row.verdict.origin, false);
   for (const o of scriptOrigins) take(o, true);
   return { offered, refused };
+}
+
+/** Whether a row is an import map prefix entry whose value is a directory of a listed library at its listed version (LIB.2,
+ *  design §3.2's `"three/addons/"`): the console writes in each listed file the page imports through it, and each unlisted
+ *  one is a reference of its own, which Load external offers; the entry itself is offered by nothing, and the census names
+ *  the release it belongs to. */
+function listedPrefixEntry(row: MockupAssetRow): ListedRelease | null {
+  return row.ref.spec === 'map' && row.ref.mapKey?.endsWith('/') === true ? listedDirectoryOf(row.ref.raw) : null;
 }
 
 /** Whether the page cannot run because what the in-walls loader must give it does not fit (X2 P6.2, spec 4.8: "a page over
@@ -89,7 +98,10 @@ export function loaderOverBudget(rows: readonly MockupAssetRow[]): boolean {
  *  build's plan of `loaded`, row for row (`buildMockupSrcdoc` changes verdicts only). */
 export function loaderUnfit(loaded: readonly MockupAssetRow[], built: readonly MockupAssetRow[]): 'budget' | 'page' | null {
   if (loaderOverBudget(loaded)) return 'budget';
-  const cut = built.some((r, i) => r.verdict.v === 'skipped' && r.verdict.why === 'over-budget' && loaded[i]?.verdict.v === 'inline'
+  // A listed library the cut kept out (LIB.2, review 5052's F3) is a script or a module the plan had to write in, as an
+  // inline one is.
+  const cut = built.some((r, i) => r.verdict.v === 'skipped' && r.verdict.why === 'over-budget'
+    && (loaded[i]?.verdict.v === 'inline' || loaded[i]?.verdict.v === 'listed')
     && (r.ref.kind === 'module' || r.ref.kind === 'script' || r.ref.kind === 'fetch'));
   return cut ? 'page' : null;
 }
@@ -136,12 +148,24 @@ export function censusOf(
     const offered = v.v === 'external' && origins.offered.some((o) => o.origin === v.origin);
     const size = row.size === null ? null
       : row.size.kind === 'listed' ? kib(row.size.bytes) : fillSentence(MOCKUP_TEXT.upTo, { size: kib(row.size.bytes) });
+    // LIB.2: a listed directory's prefix entry names its release and is kept as written; an external address of a listed
+    // library at another version says, after the external sentence, which version the console ships (before the vendor
+    // hint, which the row draws after its sentence).
+    const prefix = v.v === 'external' ? listedPrefixEntry(row) : null;
+    const ships = v.v === 'external' && prefix === null ? listedShipsOf(row.ref.raw) : null;
+    let sentence = prefix !== null
+      ? fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: prefix.library, version: prefix.version })
+      : mockupVerdictSentence(v, offered);
+    if (ships !== null) {
+      const line = fillSentence(MOCKUP_VERDICT_SENTENCE.listedShips, { library: ships.library, version: ships.version });
+      sentence = sentence.endsWith(',') ? `${sentence.slice(0, -1)}; ${line},` : `${sentence}; ${line}`;
+    }
     out.push({
       key: row.ref.key, ref: censusRefText(row.ref.raw), target,
       href: doc !== null && v.v !== 'missing' ? routeOf(doc.section, doc.path) : null,
-      sentence: mockupVerdictSentence(v, offered), hint: offered, size,
+      sentence, hint: offered, size,
       draft: v.v === 'inline' && v.draft, scriptText: false,
-      state: v.v === 'inline' ? 'loaded' : v.v === 'kept' ? 'kept' : 'not-loaded',
+      state: v.v === 'inline' || v.v === 'listed' ? 'loaded' : v.v === 'kept' || prefix !== null ? 'kept' : 'not-loaded',
     });
   }
   for (const u of extract.unsupported) {

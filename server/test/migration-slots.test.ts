@@ -28,6 +28,11 @@ const NEWEST_SLOTS: ReadonlyArray<readonly [number, string]> = [
   [115, 'ALTER TABLE project_linking ADD COLUMN teamWorkspace TEXT'],
   [116, 'ALTER TABLE runs ADD COLUMN inPlace INTEGER'],
   [117, 'ALTER TABLE delegation_activities ADD COLUMN endBasis TEXT'],
+  // The work state, the Flows engine's columns and the produced clock, three entries renumbered at landings
+  // (review 5231 F2, call 3905).
+  [164, 'CREATE TABLE work_state_entries'],
+  [165, 'ALTER TABLE flow_outcomes ADD COLUMN clientKey TEXT'],
+  [166, 'CREATE TABLE run_tip_seen'],
 ];
 
 /** A migration's text with SQL line comments dropped and whitespace collapsed, so a banner's wording never matches. */

@@ -88,7 +88,6 @@ const CHIP_SELECTORS: readonly (readonly [HeaderChipKind, string])[] = [
   ['effort', '[data-command="session-effort"]'],
   ['branch', '.metachip--branch'],
   ['details', '.chat-facts'],
-  ['pr', '.keycap--pr'],
 ];
 
 /** The chip kinds the rendered header shows, in document order. */
@@ -102,19 +101,20 @@ function renderedKinds(root: HTMLElement): HeaderChipKind[] {
   return out;
 }
 
-// Session overview card wave D: the header keeps one line (the status and the PR cap among the view's chips), and the
-// overview card draws the rest from the same view (its Session section, then its Programme section's coordination line), so
-// these cases render the header with the card beside it (`SessionHeaderHost`'s `card`) and hold both to the view.
-const HEADER_KINDS: readonly HeaderChipKind[] = ['status', 'pr'];
+// Session overview card wave D: the header keeps one line (the status among the view's chips; the PR cap left the header
+// and the view in desktop polish wave 229), and the overview card draws the rest from the same view (its Session section,
+// then its Programme section's coordination line), so these cases render the header with the card beside it
+// (`SessionHeaderHost`'s `card`) and hold both to the view.
+const HEADER_KINDS: readonly HeaderChipKind[] = ['status'];
 
 describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
-  it('the view lists every chip the header and the overview card render: the header the status and the PR cap, the card the rest', () => {
+  it('the view lists every chip the header and the overview card render: the header the status, the card the rest', () => {
     stubPointer(false);
     const p = { ...hostProps(allChips(), 'idle'), card: true };
     const kinds = viewOf(p).chips.map((c) => c.kind);
     // Step 0's measure: the all-chips fixture carries every kind the header can draw beside the status word.
     expect(kinds).toEqual([
-      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details', 'pr',
+      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details',
     ]);
     // In document order: the header's line, then the card's Session section, then its Programme section.
     const drawn = (): HeaderChipKind[] => [...HEADER_KINDS, ...kinds.filter((k) => k !== 'coordination' && !HEADER_KINDS.includes(k)), 'coordination'];
@@ -158,18 +158,20 @@ describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
     }
   });
 
-  it('the view\'s menu items are the menu\'s, each with its command id', () => {
+  // The ⋯ menu is gone (desktop polish wave 232): the view's acts are still `sessionMenu`'s, and each is drawn once, by its
+  // command id, in the header or the card (where each lives is the acts census's, `SESSION_ACT_HOMES`).
+  it('the view\'s acts are the menu\'s, each drawn once with its command id and its gate', () => {
     stubPointer(false);
     for (const session of [allChips(), fleetSession({ id: 'claude:demo', project: 'demo' })]) {
-      const p = hostProps(session, 'idle');
+      const p = { ...hostProps(session, 'idle'), card: true };
       const v = viewOf(p);
       expect(v.menu).toEqual(sessionMenu(session));
       render(createElement(SessionHeaderHost, p));
-      fireEvent.click(screen.getByRole('button', { name: 'More' }));
-      const rows = Array.from(document.querySelectorAll('.menu-item'));
-      expect(rows.map((r) => r.getAttribute('data-command'))).toEqual(v.menu.map((m) => m.id));
-      expect(rows.map((r) => r.querySelector('.menu-label')?.textContent)).toEqual(v.menu.map((m) => m.label));
-      expect(rows.map((r) => !(r as HTMLButtonElement).disabled)).toEqual(v.menu.map((m) => m.enabled));
+      for (const m of v.menu) {
+        const drawn = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-command="${m.id}"]`));
+        expect(drawn.length, `${m.id} drawn once`).toBe(1);
+        expect(!drawn[0]!.disabled, `${m.id} enabled as the menu says`).toBe(m.enabled);
+      }
       cleanup();
     }
   });
@@ -370,4 +372,87 @@ describe('the Goals door (PL11)', () => {
     });
   }
 
+});
+
+// WAVE 231 REVIEW FIX ROUND 1, F3: the overview card is about to be the only home of the model and effort doors (wave 232
+// removes the header menu), so the card's Session section draws them whenever the session has a fleet row, as the Routing
+// section drew its line for any row: a dead session's, and one whose pane has read nothing, with "not read yet" for an
+// unread model and "set effort" for an unread effort, and their marks whenever one exists. RED FIRST: the meta gate
+// (`hasMeta`: a live pane that has read something) dropped both doors in those states, and a mark with no model was a bare
+// span, not a door.
+describe('the model and effort doors whenever the session has a fleet row (wave 231 fix round, F3)', () => {
+  const unread = (over: Partial<FleetSession> = {}): FleetSession => fleetSession({
+    id: 'claude:demo-quiet-basin', project: 'demo', workspace: 'quiet-basin', name: 'tidy-up',
+    model: null, effort: null, branch: null, ultracode: false, ...over,
+  });
+  const chipsOf = (session: FleetSession, status: SessionStatus, marks?: { model: string | null; effort: string | null }) =>
+    sessionHeaderView({ ...hostProps(session, status), now: NOW, finePointer: false, ...(marks === undefined ? {} : { marks }) })
+      .chips.filter((c) => c.kind === 'model' || c.kind === 'effort' || c.kind === 'branch');
+
+  it('a live pane that has read nothing: both doors, with their unread words', () => {
+    expect(chipsOf(unread(), 'idle')).toEqual([
+      { kind: 'model', text: 'not read yet', queued: false, mark: null },
+      { kind: 'effort', text: 'set effort', ultra: false, queued: false, mark: null },
+    ]);
+  });
+
+  it('a dead session: both doors with the row\'s values and their marks, and no branch chip (the meta rule keeps it)', () => {
+    const dead = unread({ model: 'model-x', effort: 'high', branch: 'feat/tidy', bucket: 'dead' });
+    expect(chipsOf(dead, 'dead', { model: 'asked Opus', effort: 'routing could not be read' })).toEqual([
+      { kind: 'model', text: 'model-x', queued: false, mark: 'asked Opus' },
+      { kind: 'effort', text: 'high', ultra: false, queued: false, mark: 'routing could not be read' },
+    ]);
+  });
+
+  // Round 1's third F3 case (wave 232, carry F7 of the card trim review): a live pane that read an effort, or a branch, but
+  // no model, with no mark: before F3 it drew no model chip at all; now the model door says "not read yet" and no mark.
+  for (const [what, over] of [['an effort', { effort: 'high' }], ['a branch', { branch: 'feat/tidy' }]] as const) {
+    it(`a live pane that read ${what} but no model, with no mark: the model door says "not read yet" (F7)`, () => {
+      const chips = chipsOf(unread(over), 'idle');
+      expect(chips[0]).toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: null });
+      expect(chips.map((c) => c.kind)).toContain('effort');
+    });
+  }
+
+  it('a mark with no model read: the model chip is still a door, saying "not read yet" and its mark', () => {
+    expect(chipsOf(unread({ effort: 'high' }), 'idle', { model: 'model set by the lane', effort: null })[0])
+      .toEqual({ kind: 'model', text: 'not read yet', queued: false, mark: 'model set by the lane' });
+  });
+
+  // Wave 232, carry F5 (the coordinator's ruling): with no effort read, the effort chip says the word the routing line hands
+  // it (`effortWord`: the lane's, when the lane sets effort), not the unread word. RED FIRST: the chip said "set effort".
+  it('an unread effort with the routing line\'s word: the chip says that word (wave 232, F5)', () => {
+    const v = sessionHeaderView({ ...hostProps(unread(), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: null, effortWord: 'set by the lane' } });
+    expect(v.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'set by the lane', ultra: false, queued: false, mark: null });
+    // CONTROL: a read effort keeps its value whatever word is handed.
+    const read = sessionHeaderView({ ...hostProps(unread({ effort: 'low' }), 'idle'), now: NOW, finePointer: false,
+      marks: { model: null, effort: 'set by the lane', effortWord: null } });
+    expect(read.chips.find((c) => c.kind === 'effort')).toEqual({ kind: 'effort', text: 'low', ultra: false, queued: false, mark: 'set by the lane' });
+  });
+
+  it('no fleet row yet (a deep link before the first frame): no door', () => {
+    const v = sessionHeaderView({ session: null, status: null, statusUpdatedAt: null, now: NOW, finePointer: false });
+    expect(v.chips.filter((c) => c.kind === 'model' || c.kind === 'effort')).toEqual([]);
+  });
+
+  for (const [what, session, status, marks, names] of [
+    ['a dead session', unread({ model: 'model-x', effort: 'high', bucket: 'dead' }), 'dead',
+      { model: 'routing could not be read', effort: null }, ['Model: model-x, routing could not be read, change', 'Effort: high, change']],
+    ['a pane that has read nothing', unread(), 'idle', undefined, ['Model: not read yet, change', 'Effort: set effort, change']],
+  ] as const) {
+    it(`${what}: the card's Session section draws both as doors, each opening its chooser`, () => {
+      stubPointer(false);
+      const p = { ...hostProps(session, status), card: true, ...(marks === undefined ? {} : { marks }) };
+      const { container } = render(createElement(SessionHeaderHost, p));
+      const doors = names.map((name) => screen.getByRole('button', { name }));
+      for (const d of doors) expect(d.closest('[data-section="session"]'), 'in the card\'s Session section').not.toBeNull();
+      expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['session-model', 'session-effort']);
+      expect(container.querySelector('.chat-head [data-command="session-model"]'), 'the header draws none').toBeNull();
+      fireEvent.click(doors[0]!);
+      expect(p.onChangeModel).toHaveBeenCalledTimes(1);
+      fireEvent.click(doors[1]!);
+      expect(p.onChangeEffort).toHaveBeenCalledTimes(1);
+    });
+  }
 });

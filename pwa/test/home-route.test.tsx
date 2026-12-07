@@ -90,6 +90,29 @@ describe('HomeRoute, `/`', () => {
     expect(location.pathname).toBe('/overlord');
     expect(history.length).toBe(before);
   });
+  // Auto-start PR 4, Task 7 (review 5093 F5): the start consent on or unconfirmed (D-9425), nothing bound, is an Overlord home.
+  it('with the word, nothing designated and the start consent on or unconfirmed, replaces to /overlord; off, to /fleet', async () => {
+    const values = { model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] } as const;
+    const reads = [
+      [{ word: 'unconfirmed', why: 'never' }, '/overlord'],
+      [{ word: 'on', values, tryAgainPending: false }, '/overlord'],
+      [{ word: 'off', values }, '/fleet'],
+    ] as const;
+    try {
+      for (const [read, path] of reads) {
+        history.replaceState(null, '', '/settings');
+        history.pushState(null, '', '/');
+        setReads({ caps: WORD, designation: { state: 'answered', value: null, at: AT }, ladder: ladder('chat') });
+        useOverlordStore.setState({ consent: { read, proposal: null, startsWith: null } });
+        render(<HomeRoute />);
+        await flush();
+        expect(location.pathname, read.word).toBe(path);
+        cleanup();
+      }
+    } finally {
+      useOverlordStore.setState({ consent: undefined });
+    }
+  });
   it('with the rung off, replaces to /fleet', async () => {
     setReads({ caps: WORD, designation: { state: 'answered', value: ROW, at: AT }, ladder: ladder('off') });
     render(<HomeRoute />);

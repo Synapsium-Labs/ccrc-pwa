@@ -29,6 +29,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { platformDeadline } from './timeScale.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, '..');
@@ -57,8 +58,14 @@ const TSC = path.resolve(path.dirname(req.resolve('typescript')), '..', 'bin', '
 const pwaReq = createRequire(pathToFileURL(path.join(pwaRoot, 'package.json')).href);
 const PWA_TSC = path.resolve(path.dirname(pwaReq.resolve('typescript')), '..', 'bin', 'tsc');
 
+// pwa's compiler (TS 6, a JavaScript program, unlike server's native TS 7) needs more heap than node's default on a
+// Mac. Measured on the whole pwa project: Linux (node 24) peaked at 2917.5 MB used in 88.7 s; the macOS legs (node 22,
+// whose default limit there is about 2 GB) died out of memory at 2043.9 MB in 95 s (macOS second measurement, #3628).
+// 4096 MB is about 1.4 times the Linux peak. Only the pwa compiler gets it; the verdict of each case is unchanged.
+const PWA_TSC_HEAP_MB = 4096;
 function typecheck(cwd: string, project: string, extra: string[] = [], tsc: string = TSC): { code: number; out: string } {
-  const r = spawnSync(process.execPath, [tsc, '-p', project, '--noEmit', ...extra], {
+  const heap = tsc === PWA_TSC ? [`--max-old-space-size=${PWA_TSC_HEAP_MB}`] : [];
+  const r = spawnSync(process.execPath, [...heap, tsc, '-p', project, '--noEmit', ...extra], {
     cwd, encoding: 'utf8',
   });
   return { code: r.status ?? -1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -74,7 +81,9 @@ describe('every test file typechecks — the directory the gates could not see',
     const r = typecheck(serverRoot, 'test/tsconfig.tests.json');
     expect(r.out, `server/test/ has type errors:\n${r.out}`).toBe('');
     expect(r.code).toBe(0);
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: this compile ran to its end in 135.5 s on the Mac, past its 120 (macos.yml run
+    // 47604201830; run 47581060500 had the same two cases red); it is one whole tsc pass, slow there and never a hang.
+  }, platformDeadline(120_000));
 
   it('agent/test/ is clean under a tests-inclusive project', () => {
     // The agent's tsconfig excludes `test/` for the same reason and was
@@ -115,7 +124,7 @@ describe('pwa: the whole package typechecks — vitest\'s own typecheck mode doe
     const r = typecheck(pwaRoot, 'tsconfig.json', [], PWA_TSC);
     expect(r.out, `pwa has type errors that only 'npm run build' or CI's separate Typecheck step would catch:\n${r.out}`).toBe('');
     expect(r.code).toBe(0);
-  }, 120_000);
+  }, 240_000);   // the whole pwa compile: 88.7 s at a 2917.5 MB peak on Linux; still compiling at 95 s on a Mac (PWA_TSC_HEAP_MB)
 
   it('PWA_TSC really is pwa\'s own installed compiler, not the server-resolved one', () => {
     // Guard the guard: if this ever collapsed back to the shared `TSC`
@@ -266,7 +275,7 @@ describe('the tests-inclusive projects really do cover the directory', () => {
       // to a single directory could not make this pass by shrinking.
       const dirs = new Set(onDisk.map((f) => path.relative(root, f).split(path.sep)[0]));
       expect(dirs.size, `${pkg} covered only ${[...dirs].join(', ')}`).toBeGreaterThan(1);
-    }, 240_000);
+    }, 240_000);   // pwa's row is the whole pwa compile with --listFiles: 88.7 s at a 2917.5 MB peak on Linux (PWA_TSC_HEAP_MB)
 
   it('server: the discovery would actually notice a new sibling directory', () => {
     // The failure mode this gate replaces was silent, so "no uncovered files"
@@ -292,7 +301,10 @@ describe('the tests-inclusive projects really do cover the directory', () => {
     const files = programFiles(serverRoot, 'test/tsconfig.tests.json');
     expect(files).toContain(path.join(here, 'helpers.ts'));
     expect(files).toContain(path.join(serverRoot, 'test-e2e', 'helpers.ts'));
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: this --listFiles compile ran to its end in 116.3 s on the Mac, 3.7 s inside
+    // its 120 (macos.yml run 47628446721); the server tests' compile, as its siblings above and below run it, slow there,
+    // never a hang.
+  }, platformDeadline(120_000));
 
   it('and it does NOT contain the fixtures that are supposed to be broken', () => {
     // If `types/**` ever stopped being excluded, this gate would go permanently
@@ -307,5 +319,7 @@ describe('the tests-inclusive projects really do cover the directory', () => {
     // assertion above is not passing because there is nothing to exclude.
     expect(readdirSync(path.join(here, 'types', 'bypasses')).length).toBeGreaterThan(0);
     expect(readdirSync(path.join(agentRoot, 'test', 'types', 'bypasses')).length).toBeGreaterThan(0);
-  }, 120_000);
+    // A Darwin deadline (D-8398), measured: these two --listFiles compiles ran to their end in 154.9 s on the Mac, past
+    // their 120 (macos.yml run 47604201830; run 47581060500 had the same two cases red); slow there, never a hang.
+  }, platformDeadline(120_000));
 });

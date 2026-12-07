@@ -8,7 +8,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { useMemo, type ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { docsApi, type DocPin, type DocsFileResponse, type DocsPageLocation } from '../../shared/docs';
 import type { ReaderDeps } from '../src/docs/ReaderFrame';
@@ -1646,13 +1646,19 @@ describe('print: from the Docs screen', () => {
     }
   }, 60000);
 
-  it('print: Print is in Page details only: the desk row has none, and the desk prints with Ctrl+P', async () => {
+  it('print: Print is in Page details only: the desk row has none, its Page details has it, and the desk prints with Ctrl+P', async () => {
     atWidth(1280);
     navigate('/docs/demo/specs/x.txt');
     render(<Routed loaders={leafLoaders('x.txt', fileAs('x.txt', 'desk text', 'text')).loaders} reader={null} />);
     await waitFor(() => expect(document.querySelector('.docs-leaf pre.doc-plain')?.textContent).toBe('desk text'));
     await screen.findByRole('button', { name: 'Export' });
-    expect(document.querySelector('button.docs-print'), 'the desk row has no Print').toBeNull();
+    expect(document.querySelector('.docs-head-bar button.docs-print'), 'the desk row has no Print').toBeNull();
+    // SC5.2: the desk's Page details panel (right after the row) has it, with its word, reachable from the row's last icon.
+    fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+    const deskPrint = within(document.querySelector<HTMLElement>('.docs-head > .docs-more-panel')!).getByRole('button', { name: PRINT_ROW_TEXT.print });
+    expect(deskPrint.closest('.docs-more-panel')).not.toBeNull();
+    expect(deskPrint.textContent).toBe('Print');
+    expect(document.querySelectorAll('button.docs-print'), 'one Print, in the panel').toHaveLength(1);
     fire('beforeprint');
     expect(printRoot()?.querySelector('pre')?.textContent).toBe('desk text');
     fire('afterprint');

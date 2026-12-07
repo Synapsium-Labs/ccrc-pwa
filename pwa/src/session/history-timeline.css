@@ -1,0 +1,178 @@
+/* The session's History sheet as a vertical timeline (desktop polish wave 230; the session overview card design,
+   section 2.8, "History becomes a timeline"). HistoryTab.tsx draws it.
+
+   One line runs down the left: every row draws its own stretch of it (`::before`), solid for an event and dashed for a
+   gap in the journal (D6), so a hole reads as a broken stretch of the same line, never as silence. Every event sits on
+   the line as a dot in its outcome's tone, the existing text tones (no new colour token): done in the busy green,
+   refused in the attention amber, failed in the dead red, an intent as a hollow ring, an unmodelled outcome in the
+   tertiary ink. The outcome is in the sentence's words as well, so no outcome is read out of colour alone.
+
+   A row's control is one button, the dot, the sentence and the short time; 44px tall on a phone. A disagreement is
+   marked at rest by a notch in the attention tone at the dot's corner. An opened row is a raised panel under it, its
+   exact time first; in an event, what was observed and what was declared stand side by side (R3) and a disagreement
+   wears the attention pair, as the old rows did.
+
+   The timeline scrolls on its own, under the sheet's title, so opening on the newest event never scrolls the title
+   away, and the sheet's body never scrolls at all. Its cap leaves the panel's own furniture (grabber, eyebrow, title,
+   padding) room within the panel's cap. It reaches a ring's width past its content at the top and the sides, as the
+   sheet's body does, and keeps the same room at its foot as padding inside its own box: a negative margin there would
+   overflow the body by that much. Its scroll padding keeps a row that Tab brings in a ring's width from its edge, so no
+   focus ring is clipped.
+
+   GROUNDS: `.htl` repeats the sheet's own ground beside its ink, and the opened panel paints --bg-raised beside its
+   ink, so the contrast audit measures every ink here, the dots' and the mark's included, through the named-ancestor
+   route. */
+.htl-scroll {
+  max-height: calc(100dvh - var(--sp-12) - var(--safe-top) - 10rem);
+  margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0;
+  padding: var(--sp-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: var(--sp-1);
+}
+@media (min-width: 900px) {
+  .htl-scroll { max-height: calc(100dvh - 2 * var(--sp-8) - 10rem); }
+}
+.htl {
+  --htl-dot: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+}
+.htl .htl-list { list-style: none; margin: 0; padding: 0; }
+.htl .htl-day {
+  margin: var(--sp-3) 0 var(--sp-1);
+  padding-inline-start: calc(var(--htl-dot) + var(--sp-2));
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--ink-tertiary);
+}
+.htl > li:first-child .htl-day { margin-top: 0; }
+
+/* The line: each row's own stretch, centred under the dots. */
+.htl-event, .htl-gap { position: relative; }
+.htl-event::before, .htl-gap::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--htl-dot) / 2 - 1px);
+  border-left: 2px solid var(--edge-strong);
+}
+.htl-gap::before { border-left-style: dashed; }
+
+/* A row's one control. */
+.htl .htl-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) 0;
+  border-radius: var(--r-sm);
+  text-align: start;
+  font-size: var(--fs-ui);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+.htl .htl-gap .htl-head { min-height: calc(var(--tap-min) + var(--sp-3)); color: var(--ink-secondary); }
+/* A desk with a mouse reads the rows denser; a touch screen at any width keeps the tap floor. */
+@media (min-width: 900px) and (pointer: fine) {
+  .htl .htl-head { min-height: 32px; }
+  .htl .htl-gap .htl-head { min-height: 48px; }
+}
+@media (hover: hover) {
+  .htl .htl-head:hover { color: var(--ink-primary); background: var(--bg-hover); }
+}
+.htl .htl-head:active { color: var(--ink-primary); background: var(--bg-pressed); }
+.htl .htl-sentence { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.htl .htl-ago {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-tertiary);
+}
+
+/* The dots, on the line, in the outcome's tone. A border the dot's own width wide fills it, in `currentColor`, so the
+   dot is drawn in the ink the audit measures. */
+.htl .htl-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--htl-dot);
+  height: var(--htl-dot);
+  border: calc(var(--htl-dot) / 2) solid currentColor;
+  border-radius: 50%;
+  color: var(--ink-tertiary);
+}
+.htl .htl-event[data-outcome='done'] .htl-dot { color: var(--status-busy-text); }
+.htl .htl-event[data-outcome='refused'] .htl-dot { color: var(--status-attention-text); }
+.htl .htl-event[data-outcome='failed'] .htl-dot { color: var(--status-dead-text); }
+/* An intent and a gap are rings on the sheet's own ground, so the line does not run through them. */
+.htl .htl-event[data-outcome='intent'] .htl-dot {
+  border-width: 2px;
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.htl .htl-gap .htl-dot {
+  border-width: 2px;
+  border-style: dashed;
+  color: var(--ink-tertiary);
+  background: var(--bg-sheet);
+}
+/* A disagreement at rest: a small disc in the attention tone on the dot's top right corner, drawn by the row's control
+   (the dot sits at its start, centred), filled by a border in `currentColor` as the dots are. A ring of the sheet's own
+   ground keeps it apart from its dot by its edge as well as its tone, so it reads as a disc of its own on every dot, a
+   refused dot of its own tone included; with its ring it stays off the line, which ends 6px in. The word is said to a
+   screen reader beside the sentence; nothing is added in plain view. */
+.htl .htl-event[data-corr='disagrees'] .htl-head::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - var(--htl-dot) / 2 - 4px);
+  left: calc(var(--htl-dot) - 2px);
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 3.5px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--bg-sheet);
+  color: var(--status-attention-text);
+}
+
+/* An opened event: a raised panel under its control, indented past the line. */
+.htl .htl-detail {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2) calc(var(--htl-dot) + var(--sp-2));
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--ink-secondary);
+  font-size: var(--fs-meta);
+  min-width: 0;
+}
+.htl-detail p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* The exact time, in plain view for a reader with no hover. */
+.htl-detail .htl-when { color: var(--ink-tertiary); font-variant-numeric: tabular-nums; }
+/* The two identity families, side by side, never merged into a "who" (R3). */
+.htl-detail .htl-who { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.htl-detail .htl-obs, .htl-detail .htl-dec { font-family: var(--family-mono); color: var(--ink-secondary); }
+.htl-detail .htl-label { display: block; font-family: var(--family-ui); color: var(--ink-tertiary); }
+.htl-detail .htl-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.htl-detail .htl-corr { padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink-tertiary); }
+/* `disagrees` in its own colour (spec §2) — the attention pair, because a provenance mismatch is a fact for a human to
+   read, not an error state. */
+.htl-detail .htl-corr[data-corr='disagrees'] { color: var(--status-attention-text); background: var(--status-attention-tint); }
+.htl-detail .htl-verb { font-family: var(--family-mono); color: var(--ink-tertiary); }
+.htl-detail .htl-refusal { color: var(--status-dead-text); }
+
+/* Reading, an empty journal, a failed read: one line on the sheet's ground. */
+.htl-status {
+  margin: 0;
+  padding: var(--sp-3) 0;
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+}

@@ -54,7 +54,7 @@ describe('review L0 vocabulary (X3 R1.1)', () => {
     expect(isReviewSource(source())).toBe(true);
     expect(isReviewSource(source({ committedBlob: null }))).toBe(true);
     expect(isReviewSource(source({ head: H64, baseCommit: H64, committedBlob: H64 }))).toBe(true);
-    expect(isReviewSource(source({ section: 'programs' }))).toBe(false);
+    expect(isReviewSource(source({ section: 'notes' }))).toBe(false);
     expect(isReviewSource(source({ path: '../x.md' }))).toBe(false);
     expect(isReviewSource(source({ head: 'a'.repeat(39) }))).toBe(false);
     expect(isReviewSource(source({ fp: 'b'.repeat(63) }))).toBe(false);
@@ -71,6 +71,13 @@ describe('review L0 vocabulary (X3 R1.1)', () => {
     expect(isReviewSource(noBlob)).toBe(false);
     expect(isReviewSource(null)).toBe(false);
     expect(isReviewSource('x')).toBe(false);
+  });
+
+  it('a programme ledger or task note draft may be shared for review like any Docs document (spec 2026-12-03, build 1)', () => {
+    // Ruled: a share is the operator's own act and shows nothing a spec draft's share does not; the share grammar has no
+    // second rule for the programmes section.
+    expect(isReviewSource(source({ section: 'programs', path: 'programme-a.md' }))).toBe(true);
+    expect(isReviewSource(source({ section: 'programs', path: 'programme-a/note.md', committedBlob: null }))).toBe(true);
   });
 
   it('reviewDate reads day, short month and year in local time', () => {

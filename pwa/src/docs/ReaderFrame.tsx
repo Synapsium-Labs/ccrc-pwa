@@ -94,6 +94,7 @@ import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
 import { useDocsHost } from './browserDocsHost';
 import { ExplicitPlaceContext } from './explicitPlace';
+import { decodedOnce } from './fragmentMark';
 import {
   copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
   readerTrackerWhy, READER_TRACKER_REJECTED, routeReaderLink, type ReaderBodyState, type ReaderLayout, type ReaderLink,
@@ -177,21 +178,6 @@ type Ask =
 
 const NO_IMAGES: ReaderImages = { urls: {}, drafts: 0, auth: 0 };
 
-/** A fragment as the frame matches it: the address bar holds it percent-encoded, and the frame matches decoded ids. A
- *  malformed escape keeps the raw text (as `fragmentTarget` does in the plain view). */
-function decodedId(fragment: string): string {
-  try {
-    return decodeURIComponent(fragment);
-  } catch {
-    return fragment;
-  }
-}
-
-/** The pending fragment as the frame's `initialHash` (`decodedId`), or none. */
-function decodedFragment(fragment: string | null): string | null {
-  return fragment === null ? null : decodedId(fragment);
-}
-
 /** What was thrown, for the console only: an error's name and message, else its type. */
 function reasonOf(e: unknown): string {
   return e instanceof Error ? `${e.name}: ${e.message}` : typeof e;
@@ -212,9 +198,10 @@ function outcomeReason(o: Exclude<ReaderRenderOutcome, { kind: 'rendered' | 'tim
     case 'worker-unavailable':
       return o.kind;
     case 'blocks':
-      // Only a job that asked for blocks is answered so, and the frame never asks: a render that came back as blocks is a
-      // wrong answer, not a page.
-      return 'blocks: not a page';
+    case 'headings':
+      // Only a job that asked for blocks or for headings is answered so, and the frame never asks for either: a render that
+      // came back as one is a wrong answer, not a page.
+      return `${o.kind}: not a page`;
   }
 }
 
@@ -284,9 +271,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   /** The frame theme the frame was last given: the mount's seed, then each `setPrefs`. */
   const seededPrefs = useRef<ReaderThemePref['theme'] | null>(null);
   /** The latest props, for the callbacks the frame holds for its whole life. */
-  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost });
+  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost, ask });
   useEffect(() => {
-    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost };
+    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost, ask };
   });
   const followedStamp = useRef<string | null>(null);
 
@@ -454,6 +441,16 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       dispatch(budgetMs === undefined ? { e: 'plain', why } : { e: 'plain', why, budgetMs });
     };
 
+    /** A sheet a message of this frame opens at once (the link sheet, the copy sheet; wave 89, D-9277). The frame took the focus at
+     *  the person's mousedown in its own process, and the page may hear of it only after the message: the sheet's opener, the element
+     *  active at its open (`Sheet`'s one rule), would then be what held the page's focus before, and a Cancel would leave the focus
+     *  there, not in the frame. So the frame is given the page's focus first, then the sheet opens, in this one task, and the opener
+     *  reads the frame in either order. Not while a sheet is open: the sheet on top holds the focus, and a focus moved under its live
+     *  trap is pulled back at once. The copy-failed sheet opens later, after the clipboard refused, and is not this. */
+    const askFromFrame = (next: Ask): void => {
+      if (live.current.ask === null) mount?.focusIfAway?.();
+      setAsk(next);
+    };
     const onLink = (l: ReaderLink): void => {
       const cur = live.current;
       const r = routeReaderLink(cur.link, l, location.hostname);
@@ -489,7 +486,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
             // so the bridge and the body judge the swap in flight by the same reading.
             if (waiting && inFlight) currentMount.setReading?.(sentReading);
             const rides = readerAnchorRidesSwap({ reading: sentReading, pending: inFlight ? issued : null });
-            currentMount.openAt?.(decodedId(r.id));
+            // The bridge opens the frame at the anchor's arrival (wave 97, D-9348: an anchor under a heading at the heading) and flashes
+            // it at the ready of the frame that opens, the one a riding swap mounts included.
+            currentMount.openAt?.(decodedOnce(r.id));
             if (!rides) {
               const before = issued;
               issued = currentMount.layout ?? issued;
@@ -516,7 +515,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           }
           break;
         case 'sheet':
-          setAsk({ kind: 'link', ask: { url: r.url, host: r.host, foreign: r.foreign } });
+          askFromFrame({ kind: 'link', ask: { url: r.url, host: r.host, foreign: r.foreign } });
           break;
         case 'inert':
           break;
@@ -525,7 +524,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     const onCopy = (t: string, hidden: readonly ReaderHiddenChar[]): void => {
       const d = copyDecision(t, hidden);
       if (d.kind === 'sheet') {
-        setAsk({ kind: 'copy', ask: { text: d.text, hidden: d.hidden, failed: false } });
+        askFromFrame({ kind: 'copy', ask: { text: d.text, hidden: d.hidden, failed: false } });
         return;
       }
       copyText(d.text).catch(() => setAsk({ kind: 'copy-failed', ask: { text: d.text } }));
@@ -792,7 +791,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           result: outcome.result,
           scan: { mermaid: outcome.mermaid },
           images: images.urls,
-          initialHash: decodedFragment(handedFragment),
+          // Decoded once; the bridge opens the frame at its arrival and flashes it at the frame's `ready` (wave 97, D-9348).
+          initialHash: handedFragment === null ? null : decodedOnce(handedFragment),
         },
         // The W8a plan's refinement (k) and Task 12: the commit a committed doc was read at, or the head a draft was read over
         // with its flag, with the doc's commits and the day filter. Absent for a served hash that is not a full commit.

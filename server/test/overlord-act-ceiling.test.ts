@@ -91,7 +91,7 @@ function depsOf(over: Partial<OverlordGateDeps> = {}): OverlordGateDeps {
     witness: () => ({ kind: 'unmeasured', why: 'unused' }),
     recordWitness: () => true,
     recordFenceRefusal: () => undefined,
-    serverWords: () => ['overlord-v1', 'continuity-v1', 'timers-v1'],
+    serverWords: () => ['overlord-v1', 'continuity-v1', 'timers-v1', 'overlord-readers-v1'],
     now: () => NOW,
     ...over,
   };

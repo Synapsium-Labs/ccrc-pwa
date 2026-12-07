@@ -32,6 +32,7 @@ import { KeyedQueue } from '../src/inject/queue.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { findTemplate } from '../src/flows/templates.js';
 import { NO_TICK, SessionStream } from '../src/sessionws.js';
 import { createSpawnPty } from '../src/remote/pty.js';
 import type { FleetClient } from '../src/remote/client.js';
@@ -892,6 +893,11 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     for (const p of ['/api/digest', '/api/ledger', '/api/landing']) expect(answerMasked('GET', p), p).toBe(true);
   });
 
+  it("a session's work state read (collaboration section 3): its goal, reasons, rejected approaches and artifacts are session-written, so the one answer hook masks them, both forms", () => {
+    expect(MASKED_GET_ROUTES.has('/api/sessions/:id/work-state')).toBe(true);
+    expect(answerMasked('GET', '/api/sessions/:id/work-state')).toBe(true);
+  });
+
   it('the Overlord inbox doors (W1 inbox piece): the two GETs are masked by the one answer hook, and the acknowledge POST by the write-answer rule', () => {
     for (const p of ['/api/overlord/inbox', '/api/overlord/messages/:id']) {
       expect(MASKED_GET_ROUTES.has(p), p).toBe(true);
@@ -931,6 +937,16 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     } finally { await app.close(); }
   });
 
+  /** A published copy of the shipped ccrc template, made through the store: since Kit wave 15 PR A the Flows writes ask the
+   *  account gate, which this dark fixture server refuses, and these cases test the read's mask, not the writes. */
+  const seedPublishedFlow = (coord: CoordStore): number => {
+    const t = findTemplate('ccrc');
+    if (t === undefined) throw new Error('the ccrc template is not shipped');
+    const id = coord.createFlow(t.doc, { template: t.id, version: t.version }, 1);
+    expect(coord.publishFlow(id, t.doc, 2)).toMatchObject({ ok: true, version: 1 });
+    return id;
+  };
+
   // Flows wave 3a: the programmes on a flow carry each programme's title, which its coordinator wrote, so the one answer
   // hook masks the answer (`MASKED_GET_ROUTES`).
   it('GET /api/flows/:id/programmes masks an assembled credential in a programme title', async () => {
@@ -939,9 +955,7 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
     app = await buildServer({ ...testDeps(home), coord });
     await app.ready();
-    const made = await app.inject({ method: 'POST', url: '/api/flows', payload: { template: 'ccrc' } });
-    const id = (made.json() as { id: number }).id;
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const id = seedPublishedFlow(coord);
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, flowId, flowVersion) VALUES ('programme-a', ?, 1, 'active', ?, 1)")
       .run(`rotate ${OAT} today`, id);
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
@@ -956,12 +970,11 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
     app = await buildServer({ ...testDeps(home), coord });
     await app.ready();
-    const made = await app.inject({ method: 'POST', url: '/api/flows', payload: { template: 'ccrc' } });
-    const id = (made.json() as { id: number }).id;
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const id = seedPublishedFlow(coord);
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, flowId, flowVersion) VALUES ('programme-a', 'Programme A', 1, 'active', ?, 1)").run(id);
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: `done ${OAT}`,
-      nextBlock: 'verify', wouldSend: `send ${ORKEY}`, byId: 'lane-a', at: 2, evidence: `suite ran with ${OAT}` });
+      nextBlock: 'verify', wouldSend: `send ${ORKEY}`, byId: 'lane-a', at: 2, evidence: `suite ran with ${OAT}`,
+      entry: 'shadow', clientKey: null });
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
     expect(res.statusCode, res.body).toBe(200);
     // the control: the outcome arrived (so the mask is what hid the credential, not a missing field)
@@ -1293,7 +1306,6 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/coord/dispatch-abandon': "the dead-dispatch switch's choice and bound (D-7319)",
     '/api/coord/lane-arm': "each shadow lane's choice word, write and import times, and its retired marker's name: no session text (D-8274)",
     '/api/coord/run-close': "the run-close groups' states, run ids with their programme slugs and reasons, and 7-day counts: no session text (D-8077)",
-    '/api/face': 'the face character, one word from a closed set, and its change time: no session-derived text',
     // Flows (spec 2026-11-19 §8): the operator's own flow documents, answered byte for byte, because the editor saves what it
     // read and a masked prompt would be written back masked. No session writes a flow; a prompt reaches a session only from
     // the engine wave, whose send is the egress that masks.
@@ -1324,6 +1336,8 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/docs/:project/tree': 'repository content, not session text',
     '/api/docs/:project/file': 'repository content, not session text',
     '/api/docs/:project/history': 'repository content (commit subjects and author names), not session text',
+    '/api/docs/:project/where': 'repository content (branch names and commit ids that carry one path), not session text',
+    '/api/docs/:project/programme': "repository content (a ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate), not session text",
     '/api/docs/:project/range': 'repository content (one file in frames, base64), not session text',
     // The artifact tier's two reads (X5 A2.3): never a token or a URL, which only the mint (a POST, masked) answers, once.
     '/api/docs/artifacts': "the tier's availability word and the live capabilities' rows: random ids, project, section, path, a short commit or a branch, times, and the origins the operator confirmed; repository content, not session text",
@@ -1332,7 +1346,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     // session text. Only the paths door answers an absolute path, and it answers it to Settings alone.
     '/api/docs-folders': "each outside folder's label and state word: no path, no session text (X2 P2.3)",
     '/api/docs-folders/paths': "each outside folder's label, state word and absolute path on the fleet box, for Settings only: operator data, no session text (X2 P2.3)",
-    '/api/docs-folders/:label/tree': "a listing of an outside folder's six sections (relative paths, sizes, times, fingerprints): no session text (X2 P2.3)",
+    '/api/docs-folders/:label/tree': "a listing of an outside folder's docs sections (relative paths, sizes, times, fingerprints): no session text (X2 P2.3)",
     '/api/docs-folders/:label/file': "one file's text from an outside folder: operator content, not session text (X2 P2.3)",
     '/api/docs-folders/:label/range': "one file from an outside folder in frames, base64: operator content, not session text (X2 P2.3)",
     // The reader lab's door (reader lab plan, RL-a; D-7967): the run read answers its opener counts by the lab's closed
@@ -1687,7 +1701,7 @@ describe('the round-2 review: the drawer, the cost and every write answer (D-599
 
   it('every write route is masked by the one write-answer hook, or exempt with a reason; the exemption names only auth and token routes and the upload', () => {
     const read = (f: string[]): string => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', ...f), 'utf8');
-    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*done\(null, req\.routeOptions\.url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
+    expect(read(['server.ts'])).toMatch(/app\.addHook\('preSerialization', \(req, reply, payload, done\) => \{\s*if \(!answerMasked\(req\.method, req\.routeOptions\.url\)\) \{ done\(null, payload\); return; \}\s*maskedSend\.add\(reply\);\s*const mk = deps\.masker \?\? SHAPE_ONLY_MASKER;\s*const url = req\.routeOptions\.url \?\? '';\s*done\(null, url === '\/api\/fleet' \? maskFleetFrame\(mk, payload\) : ITEM_MASKED_GET_ROUTES\.has\(url\) \? maskEachItem\(mk, payload\) : mk\.maskDeep\(payload\)\);/);
     const seen: string[] = [];
     for (const f of routeFiles()) {
       for (const m of read(f).matchAll(/app\.(?:post|put|patch|delete)\('(\/[^']*)'/g)) {

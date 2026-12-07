@@ -13,7 +13,7 @@ export function ProgrammeSection({ view }: { view: SessionHeaderView }): ReactNo
   if (!programmeSectionShows(view)) return null;
   const coord = headerChip(view, 'coordination');
   return (
-    <InspectorSection id="programme" title="Programme">
+    <InspectorSection id="programme" title="Programme" fold="programme">
       {coord !== undefined
         ? <SessionCoordination facts={coord.facts} coordination={coord.coordination} goals={view.goals} />
         : view.goals !== null && <GoalsDoor goals={view.goals} />}

@@ -14,6 +14,8 @@ import type { PushPayload } from '../src/push.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { STALL_QUIET_MS } from '../src/coord/stall.js';
+import { ProviderRetryLane } from '../src/providerRetryLane.js';
+import type { AdaptiveSample } from '../src/coord/adaptiveCap.js';
 import { NotifyLog } from '../src/notifylog.js';
 import { PROVIDER_RETRY_BODY, isProviderRetryMail, providerRetrySubject, renderProviderRetryLine } from '../../shared/provider-retry.js';
 import { reviveFleetSession, type FleetSession } from '../../shared/api.js';
@@ -415,5 +417,81 @@ describe('the operator\'s one notice per provider per outage', () => {
     at(FAIL_AT + MIN);
     await r.w.sweepStalls([fleetRow(A), fleetRow(B), fleetRow(C)], ['mail-disabled'], tickOf(A, B, C));
     expect(outages(r)).toEqual([]);
+  }, 60_000);
+});
+
+// Adaptive dispatch cap, Task 8 (plan 2026-12-04-overlord-collab-adaptive-cap): the lane keeps, per pass, each judged session's
+// account and the failure times its marker carried, and `failureSnapshot()` hands that to the adaptive cap's `provider-overload`
+// signal. A reading, not an act: an unarmed ladder still publishes it.
+describe('the failure snapshot the adaptive cap reads', () => {
+  const laneOf = (r: Rig): ProviderRetryLane => (r.w as unknown as { providerRetry: ProviderRetryLane }).providerRetry;
+  const two = async (r: Rig): Promise<void> => {
+    seed(r.home, A); seed(r.home, B); seedLive(r.home);
+    seedMark(r.home, A, { failAts: [FAIL_AT - 2 * MIN, FAIL_AT] });
+    seedMark(r.home, B, { failAts: [FAIL_AT + 5_000] });
+  };
+  const rows = (): FleetSession[] => [fleetRow(A, { wrapper: 'acct-a' }), fleetRow(B, { wrapper: 'acct-b' })];
+
+  it('no pass yet is null', () => {
+    const lane = new ProviderRetryLane(() => { throw new Error('the lane asks for no deps before a pass'); });
+    expect(lane.failureSnapshot()).toBeNull();
+  });
+
+  it('two accounts\' failures in one pass: each session\'s account and the failure times its marker carried, stamped with the pass\'s time', async () => {
+    const r = await rig();
+    await two(r);
+    at(FAIL_AT + MIN);
+    await r.w.sweepStalls(rows(), [], tickOf(A, B));
+    const snap = laneOf(r).failureSnapshot();
+    expect(snap).toEqual({ at: FAIL_AT + MIN, failures: expect.any(Array) });
+    expect(snap!.failures).toHaveLength(2);
+    expect(snap!.failures).toEqual(expect.arrayContaining([
+      { account: 'acct-a', failAts: [FAIL_AT - 2 * MIN, FAIL_AT] },
+      { account: 'acct-b', failAts: [FAIL_AT + 5_000] },
+    ]));
+    const asSample: AdaptiveSample['provider'] = snap;
+    expect(asSample).not.toBeNull();
+  }, 60_000);
+
+  it('a session whose marker cannot be read is left out, and so is one with no failure on it or no marker at all', async () => {
+    const r = await rig();
+    await two(r);
+    seed(r.home, C); seedMark(r.home, C, { failAts: [] });
+    seed(r.home, COORD);
+    writeFileSync(path.join(r.home, '.cc-sessions', `${B}.turn.json`), 'torn');
+    at(FAIL_AT + MIN);
+    await r.w.sweepStalls([...rows(), fleetRow(C, { wrapper: 'acct-c' }), fleetRow(COORD, { wrapper: 'acct-d' })], [], tickOf(A, B, C, COORD));
+    expect(laneOf(r).failureSnapshot()).toEqual({ at: FAIL_AT + MIN, failures: [{ account: 'acct-a', failAts: [FAIL_AT - 2 * MIN, FAIL_AT] }] });
+  }, 60_000);
+
+  it('each pass says it afresh: a session that has recovered is gone from the next snapshot', async () => {
+    const r = await rig();
+    await two(r);
+    at(FAIL_AT + MIN);
+    await r.w.sweepStalls(rows(), [], tickOf(A, B));
+    expect(laneOf(r).failureSnapshot()!.failures).toHaveLength(2);
+    seedMark(r.home, B, { state: 'done', event: 'Stop', failAts: [], turnAt: FAIL_AT + 2 * MIN, stopAt: FAIL_AT + 2 * MIN, at: FAIL_AT + 2 * MIN });
+    at(FAIL_AT + 3 * MIN);
+    await r.w.sweepStalls(rows(), [], tickOf(A, B));
+    expect(laneOf(r).failureSnapshot()).toEqual({ at: FAIL_AT + 3 * MIN, failures: [{ account: 'acct-a', failAts: [FAIL_AT - 2 * MIN, FAIL_AT] }] });
+  }, 60_000);
+
+  it('a stopped ladder still publishes it: the snapshot is a reading, not an act', async () => {
+    const r = await rig();
+    await two(r);
+    at(FAIL_AT + MIN);
+    await r.w.sweepStalls(rows(), ['mail-disabled'], tickOf(A, B));
+    expect(retries(r.coord), 'control: the ladder queued nothing').toEqual([]);
+    expect(laneOf(r).failureSnapshot()!.failures).toHaveLength(2);
+  }, 60_000);
+
+  it('a pass that does not run (the watch switched off) publishes nothing, so the last snapshot ages out as unmeasured', async () => {
+    const r = await rig();
+    await two(r);
+    at(FAIL_AT + MIN);
+    await r.w.sweepStalls(rows(), [], tickOf(A, B));
+    at(FAIL_AT + 4 * MIN);
+    await r.w.sweepStalls(rows(), ['stall-watch-disabled'], tickOf(A, B));
+    expect(laneOf(r).failureSnapshot()!.at).toBe(FAIL_AT + MIN);
   }, 60_000);
 });

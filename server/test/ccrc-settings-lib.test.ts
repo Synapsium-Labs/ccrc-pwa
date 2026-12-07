@@ -183,6 +183,17 @@ describe('W29: ccd/lib/ccrc-settings.sh is ccd/ccrc\'s reader, generated, never 
     }
   });
 
+  // Effortless install wave 2: the sized layer's two lines ride in the library, so `ccd-cap-scopes` reads sized.env as ccrc does.
+  // Regeneration alone does not copy them: the generator names each line it takes, so this reds until it names these two.
+  it('W29-L9: the regenerated library defines CCRC_SIZED_FILE and SIZED_KEYS exactly as ccd/ccrc does', () => {
+    const regenerated = settingsLibText(read(CCRC));
+    for (const re of [/^CCRC_SIZED_FILE=.*$/m, /^SIZED_KEYS=\(.*\)$/m]) {
+      const want = re.exec(read(CCRC));
+      expect(want, `ccd/ccrc defines ${re}`).not.toBeNull();
+      expect(re.exec(regenerated)?.[0], `the regenerated library defines ${re}`).toBe(want![0]);
+    }
+  });
+
   it('W29-L5: --check names the first differing line', () => {
     const home = freshHome();
     const copy = join(home, 'copy.sh');

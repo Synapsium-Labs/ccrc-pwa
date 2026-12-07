@@ -106,6 +106,11 @@ describe('GET /api/doc-comments/destination', () => {
     const cases: [string, string, string][] = [
       ['a path not ending in .md', 'project=project-a&section=specs&path=x.html&branch=ws/x', 'not-markdown'],
       ['a path with no extension', 'project=project-a&section=specs&path=README', 'not-markdown'],
+      // Spec 2026-12-03 N16: a programme ledger or task note takes no section comments, whatever its extension.
+      ['a programme ledger', 'project=project-a&section=programs&path=programme-a.md', 'section-no-comments'],
+      ['a task note on a branch', 'project=project-a&section=programs&path=programme-a/note.md&branch=ws/x', 'section-no-comments'],
+      ['a ledger path not ending in .md', 'project=project-a&section=programs&path=programme-a.html', 'section-no-comments'],
+      ['a malformed project in the programmes section', 'project=..&section=programs&path=x.md', 'bad-request'],
       ['an unknown section', 'project=project-a&section=other&path=x.md', 'bad-request'],
       ['a malformed project', 'project=..&section=specs&path=x.md', 'bad-request'],
       ['a parent hop in the path', 'project=project-a&section=specs&path=../x.md', 'bad-request'],

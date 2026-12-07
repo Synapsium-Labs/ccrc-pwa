@@ -295,9 +295,9 @@ export function ReapAuditRows({
             <dt>kept</dt>
             <dd>
               {result?.attic !== undefined
-                ? `transcript, and ${result.attic} commits pinned in the attic (ccd ws-attic)`
+                ? `transcript, and ${result.attic} commits pinned in the attic (ovd ws-attic)`
                 : 'transcript, and the branch tip plus up to 200 more commits from its reflog,'
-                  + ' pinned in the attic (ccd ws-attic)'}
+                  + ' pinned in the attic (ovd ws-attic)'}
             </dd>
           </dl>
   );

@@ -430,7 +430,7 @@ describe('Task 4: arms runs step 0b\'s probes first, then the treatment arm alon
     const sum = json(join(w.out, 'quiz', 'arms-summary.json'));
     expect(shaLine(r)).toBe(shaOfFile(join(w.out, 'quiz', 'arms-summary.json')));
     expect(sum).toMatchObject({ kind: 'ccrc-history-quiz-single-arms-summary', setup_sha256: w.s.sha, frozen_sha256: w.fz.sha, arm: TREATMENT,
-      settings_mode: 'restricted', stop: null, ccrc_release: STAMP, claude_code_versions: ['2.9.2 (Claude Code)'], steer_armed: 'no', agents_on_armed: 'no',
+      settings_mode: 'restricted', start_mode: 'restricted', stop: null, ccrc_release: STAMP, claude_code_versions: ['2.9.2 (Claude Code)'], steer_armed: 'no', agents_on_armed: 'no',
       counts: { questions: 4, answered: 3, run_failed: 1, rerun_owed: 0, not_run: 0 }, answers: { value: 2, unknown: 0, absent: 1, correct: 1 } });
     expect(sum.answers.value + sum.answers.absent + sum.answers.unknown, 'the answered questions').toBe(3);
     expect(sum.finished_ms).toBeGreaterThanOrEqual(sum.started_ms);
@@ -586,7 +586,7 @@ describe('Task 5: the single-arm report, with no comparison figure', () => {
     expect(shaLine(r)).toBe(L.sha256Hex(text));
     expect(Object.keys(rep).sort()).toEqual([...QS.REPORT_FIELDS].sort());
     const sum = json(f.sum.path);
-    expect(rep).toMatchObject({ kind: 'ccrc-history-quiz-single-report', v: 1, arm: TREATMENT, pilot: 'skipped-by-ruling', settings_mode: 'restricted',
+    expect(rep).toMatchObject({ kind: 'ccrc-history-quiz-single-report', v: 1, arm: TREATMENT, pilot: 'skipped-by-ruling', settings_mode: 'restricted', start_mode: 'restricted',
       frozen_sha256: f.fz.sha, n_questions: 4, n_families: 2, measured_ms: sum.finished_ms, judge_model: OPUS, ccrc_release: STAMP,
       steer_armed: 'no', agents_on_armed: 'no',
       inputs: { setup_sha256: f.s.sha, frozen_sha256: f.fz.sha, arms_summary_sha256: f.sum.sha, judged_sha256: f.judged.sha } });
@@ -637,6 +637,18 @@ describe('Task 5: the single-arm report, with no comparison figure', () => {
     expect(() => QS.singleReportOf({ setup: { seed: SEED, settings_mode: 'restricted', judge_model: OPUS }, setupSha256: 'a'.repeat(64), frozen: { entries: [e] },
       frozenSha256: 'b'.repeat(64), summary: { finished_ms: 1, ccrc_release: STAMP, claude_code_versions: [], steer_armed: 'no', agents_on_armed: 'no' },
       summarySha256: 'c'.repeat(64), judged: { claude_code_version: 'x' }, judgedSha256: 'd'.repeat(64), answers })).toThrow(/no question was answered/);
+  });
+
+  it('run 4809, fix round 1, M1: the report carries the summary\'s start mode, and none from a summary that records none', () => {
+    const e = entry(FAM_A, 1);
+    const answers = new Map([[e.qid as string, { question_state: 'answered', answer_field: { state: 'value' }, correct: true }]]);
+    const summary = { finished_ms: 1, settings_mode: 'fallback', ccrc_release: STAMP, claude_code_versions: [], steer_armed: 'no', agents_on_armed: 'no' };
+    const reportOf = (s: R): R => QS.singleReportOf({ setup: { seed: SEED, settings_mode: 'restricted', judge_model: OPUS }, setupSha256: 'a'.repeat(64),
+      frozen: { entries: [e] }, frozenSha256: 'b'.repeat(64), summary: s, summarySha256: 'c'.repeat(64), judged: { claude_code_version: 'x' },
+      judgedSha256: 'd'.repeat(64), answers }) as R;
+    expect(reportOf({ ...summary, start_mode: 'restricted' }).start_mode).toBe('restricted');
+    expect(Object.hasOwn(reportOf(summary), 'start_mode'), 'an older summary: no start mode is guessed').toBe(false);
+    expect(Object.hasOwn(reportOf({ ...summary, start_mode: 'sideways' }), 'start_mode'), 'nor carried from a word no mode is').toBe(false);
   });
 
   it('the armed words: steer yes, no, partial and unmeasured, agents-on yes, no and unmeasured, a failed lstat never read as no', () => {
@@ -833,10 +845,17 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     expect(same.refusal?.word, 'stopped again at the arms\' preflight, past step 0b').toBe('limits-threshold');
     expect(same.stderr).not.toMatch(/probing again/);
     expect(step0bRuns(w.home), 'the build it probed: reused').toBe(n);
+    const pinPath = join(w.out, QS.RELEASE_PIN_FILE as string);
+    const pinA = readFileSync(pinPath);
+    expect(json(pinPath).key.claude_code, 'fixture: the pin holds the first build').toBe('2.9.1 (Claude Code)');
     limitsAt(w.home, 10);
     writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
     const moved = await run(w.home, w.argv(), FAKE);
     expect(moved.refusal).toBeNull();
+    // run 4809, fix round 1, M2: the re-probe moves the pin's key to the build it probes; its release and round stay
+    const pinB = json(pinPath);
+    expect(pinB.key.claude_code, 'the pin now names the build the re-probe ran on').toBe('2.9.2 (Claude Code)');
+    expect({ ...pinB, key: null }, 'nothing but the key moved').toEqual({ ...(JSON.parse(pinA.toString('utf8')) as R), key: null });
     expect(moved.stderr).toMatch(/step 0b probed 2\.9\.1 \(Claude Code\), this node runs 2\.9\.2 \(Claude Code\): probing again/);
     expect(step0bRuns(w.home), 'another build: probed again').toBe(2 * n);
     const res = resultOf(w);
@@ -856,6 +875,9 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     const b = await run(w.home, w.argv(), tripWhen(w.home, () => turnRuns(w.home) > atB));
     expect(b.refusal?.word, 'build B: stopped after its round\'s turn-bound run').toBe('limits-threshold');
     expect(turnRuns(w.home), 'B\'s turn-bound run finished').toBe(2);
+    // fix round 2, F1 (call 3181), an intended change (was, fix round 1, M2: the key moved to B before B's round spawned): B's
+    // round reached no verdict, so the pin keeps A's key, and a week closed here would reopen on B
+    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).key.claude_code).toBe('2.9.1 (Claude Code)');
     expect(shaOfFile(join(w.out, 'quiz', 'step0b', `${w.mode}.json`)), 'no result was written for B').toBe(aSha);
     limitsAt(w.home, 10);
     writeFileSync(join(w.home, STUB_VERSION), '2.9.3 (Claude Code)\n');
@@ -876,6 +898,8 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     const step0bPath = join(w.out, 'quiz', 'step0b', `${w.mode}.json`);
     const sha = shaOfFile(step0bPath);
     const all = runs(w.home).length;
+    const pinPath = join(w.out, QS.RELEASE_PIN_FILE as string);
+    const pin = readFileSync(pinPath);
     writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
     const noSkill = stream({ skills: [], session: 'fixture-qs-noskill', calls: [{ command: 'x' }] });
     plantStep0b(w.home, w.mode, Object.fromEntries((D.STEP0B_PROBES as string[]).map((p) => [p, noSkill])));   // a probe now would fail
@@ -885,6 +909,28 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     expect(runs(w.home).length, 'nothing ran on the new build').toBe(all);
     expect(shaOfFile(step0bPath), 'the passed result stands').toBe(sha);
     expect(json(join(w.out, 'quiz', 'arms-summary.json')).step0b.sha256).toBe(sha);
+    expect(readFileSync(pinPath).equals(pin), 'fix round 1, M2: no re-probe, so the pin keeps its key').toBe(true);
+  });
+
+  // fix round 2, F1 (call 3181): the case review 4841 traced. A's pilot spent the allowance, and the arms stopped resumably; on
+  // B the re-probe's first preflight is refused on the attempt's own pilot ledger, before any verdict, so the pin keeps A's key
+  // and the runner's next tick opens `.a2` on B (history-quiz-unattended, "a week closed on its own pilot allowance").
+  // Mutation row: the re-key moved back before the round spawns reds this.
+  it('a resumed arms on a new build whose pilot allowance is spent refuses pilot-allowance-exhausted, and the pin keeps the old build\'s key', async () => {
+    const w = await stoppedAfterStep0b();
+    const pinPath = join(w.out, QS.RELEASE_PIN_FILE as string);
+    const pinA = readFileSync(pinPath);
+    const spent = (D.spendLinesOf(w.out) as R[]).filter((l) => (l.name as string).startsWith('quiz/step0b/')).reduce((a, l) => a + (l.tokens as number), 0);
+    const ledger = join(w.out, 'spend.jsonl');
+    writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}${L.canonicalJson({ name: 'quiz/step0b/restricted.planted.r0/planted', tokens: (QS.PILOT_ALLOWANCE as number) - spent, ts_ms: Date.now() }) as string}\n`, { mode: 0o600 });
+    writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
+    const before = runs(w.home).length;
+    const r = await run(w.home, w.argv(), FAKE);
+    expect(r.refusal?.word).toBe('pilot-allowance-exhausted');
+    expect(r.stderr, 'B was due a re-probe').toMatch(/this node runs 2\.9\.2 \(Claude Code\): probing again/);
+    expect(runs(w.home).length, 'nothing spawned on B').toBe(before);
+    expect(readFileSync(pinPath).equals(pinA), 'no verdict on B, so the pin keeps A\'s key').toBe(true);
+    expect(json(pinPath).key.claude_code).toBe('2.9.1 (Claude Code)');
   });
 
   it('a re-probe that fails refuses pilot-failed, records the failure, and leaves the summary as it was', async () => {
@@ -897,6 +943,8 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     const r = await run(w.home, w.argv(), FAKE);
     expect(r.refusal?.word).toBe('pilot-failed');
     expect(resultOf(w)).toMatchObject({ passed: false });
+    // fix round 2, F1: a failed verdict is B's verdict, so the pin moves to B beside the result
+    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).key.claude_code).toBe('2.9.2 (Claude Code)');
     expect(shaOfFile(sumPath), 'no summary after a failed probe').toBe(sum);
     expect(questionRuns(w.home), 'no question ran').toEqual([]);
     expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'and the week stays failed').toBe('pilot-failed');
@@ -2113,6 +2161,39 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     }, restore: () => writeFileSync(lim, row) };
   };
 
+  // run 4809: the unattended runner passes `--start-mode fallback` when a kept restricted start ran its arms under fallback, so
+  // the week skips the restricted round that cannot list a project skill
+  it('run 4809, step0bStartOf: fallback only when asked, under the restricted setup, with no restricted result standing', () => {
+    expect(QS.START_MODES).toEqual([FB]);
+    expect(QS.step0bStartOf({ startMode: FB, settingsMode: 'restricted', restricted: 'absent' }), 'CONTROL').toBe(FB);
+    for (const [why, o, want] of [
+      ['not asked', { startMode: undefined, settingsMode: 'restricted', restricted: 'absent' }, 'restricted'],
+      ['a restricted result stands (a resume): it decides as before', { startMode: FB, settingsMode: 'restricted', restricted: 'value' }, 'restricted'],
+      ['a restricted result unreadable: never skipped past', { startMode: FB, settingsMode: 'restricted', restricted: 'unreadable' }, 'restricted'],
+      ['a setup already under fallback', { startMode: FB, settingsMode: FB, restricted: 'absent' }, FB],
+      ['another word', { startMode: 'sideways', settingsMode: 'restricted', restricted: 'absent' }, 'restricted'],
+    ] as Array<[string, R, string]>) expect(QS.step0bStartOf(o), why).toBe(want);
+  });
+
+  it('run 4809: arms --start-mode fallback runs no restricted round: one fallback round, then the week under fallback', async () => {
+    const w = await fbWeek();
+    const r = await run(w.home, w.argv(['--start-mode', FB]), FAKE);
+    expect(r.refusal).toBeNull();
+    expect(existsSync(join(w.out, 'quiz', 'step0b', 'restricted.json')), 'no restricted round ran').toBe(false);
+    expect(resultOf(w, FB)).toMatchObject({ settings_mode: FB, passed: true, failed: [], unmeasured: [] });
+    expect(runs(w.home).filter((x) => x.argv.includes('--restricted')), 'nothing spawned under --restricted').toEqual([]);
+    expect(fbRuns(w.home).length - questionRuns(w.home).length, 'one fallback round (the box run and the probes), no B2 probe').toBe(RESTRICTED_RUNS);
+    // fix round 1, M1: the summary records the start the flag moved, apart from the mode the arms ran under
+    expect(json(join(w.out, 'quiz', 'arms-summary.json'))).toMatchObject({ settings_mode: FB, start_mode: FB });
+  });
+
+  it('run 4809: arms --start-mode with any other word refuses args-invalid before it spawns', async () => {
+    const w = await fbWeek();
+    const r = await run(w.home, w.argv(['--start-mode', 'restricted']), FAKE);
+    expect(r.refusal?.word).toBe('args-invalid');
+    expect(runs(w.home)).toEqual([]);
+  });
+
   it('condition 1, the decider: a restricted result, failed on the skill alone with nothing unmeasured, whose fallback probe listed the skill', () => {
     const base: R = { settings_mode: 'restricted', passed: false, failed: ['skill'], unmeasured: [], skill_fallback: { run: 'x', skill: 'listed' } };
     expect(QP.fallbackRoundDueOf(base), 'CONTROL').toBe(true);
@@ -2145,7 +2226,8 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     expect(questionRuns(w.home).length).toBe(3 + (D.ARM_ATTEMPTS_MAX as number));
     for (const x of questionRuns(w.home)) expect(x.argv, 'every question under fallback').toEqual(armFb);
     const sumPath = join(w.out, 'quiz', 'arms-summary.json');
-    expect(json(sumPath)).toMatchObject({ settings_mode: FB, step0b: { rel: 'quiz/step0b/fallback.json', sha256: shaOfFile(join(w.out, 'quiz', 'step0b', 'fallback.json')) } });
+    // fix round 1, M1: a week that started under restricted and fell back records both, and the report carries the start
+    expect(json(sumPath)).toMatchObject({ settings_mode: FB, start_mode: 'restricted', step0b: { rel: 'quiz/step0b/fallback.json', sha256: shaOfFile(join(w.out, 'quiz', 'step0b', 'fallback.json')) } });
     const sum = { path: sumPath, sha: shaOfFile(sumPath) };
     const n = runs(w.home).length;
     expect((await run(w.home, ['judge', '--out', w.out, ...inp('setup', w.s), ...inp('frozen', w.fz), ...inp('arms-summary', sum)], FAKE)).refusal).toBeNull();
@@ -2158,6 +2240,7 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
       ...inp('judged', { path: jPath, sha: shaOfFile(jPath) })]);
     expect(rep.refusal).toBeNull();
     expect(json(join(w.out, QS.REPORT_FILE as string)).settings_mode, 'a later move between modes shows in the report').toBe(FB);
+    expect(json(join(w.out, QS.REPORT_FILE as string)).start_mode, 'and so does the mode step 0b started in').toBe('restricted');
   });
 
   for (const [why, fb] of [
@@ -2552,6 +2635,18 @@ describe('run 4431: step 0b spends from the pilot\'s own allowance, and the arms
     ];
     expect(QS.spendPartsOf(rows)).toEqual({ pilot: 18, judge: 1000, arms: 110_100, total: 111_118 });
     expect(QS.spendPartsOf([])).toEqual({ pilot: 0, judge: 0, arms: 0, total: 0 });
+  });
+
+  // run 4809: 2026-W49's own numbers. The week closed budget-exhausted at the judge because step 0b was charged to --budget; the
+  // split leaves the judge the whole --budget less the arms. Mutation row: spendPartsOf counting step 0b in `arms` reds this.
+  it('2026-W49\'s numbers: charged to --budget the judge had 15,149 left; split, it has 992,980', () => {
+    const W49_BUDGET = 5_000_000;   // the unattended runner's BUDGET
+    const rows = [...W49_STEP0B.map(([name, tokens]) => ({ name, tokens })), { name: 'quiz/arms/q1/treatment.a1', tokens: W49_ARMS }];
+    const parts = QS.spendPartsOf(rows) as R;
+    expect(parts).toEqual({ pilot: 977_831, judge: 0, arms: W49_ARMS, total: 4_984_851 });
+    expect(W49_BUDGET - parts.total, 'the old reading: the whole ledger against --budget').toBe(15_149);
+    expect(W49_BUDGET - (parts.total - parts.pilot), 'the new reading: step 0b apart').toBe(992_980);
+    expect(parts.pilot, 'and step 0b inside its own allowance').toBeLessThan(QS.PILOT_ALLOWANCE as number);
   });
 
   it('W49\'s measured shape reaches the judge: its step 0b rows leave the judge the whole --budget less the arms, and the ledger total is unchanged', async () => {

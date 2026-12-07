@@ -62,6 +62,54 @@ describe('linkRuns: https, console paths and document paths in item text are lin
     expect(links(linkRuns('docs/wiki/a.md docs/superpowers/specs/../../x.md docs/superpowers/specs/', HOME))).toEqual([]);
   });
 
+  // Overlord wave 304 (item-doc-link-ref): a document that lives only on a branch is named `path?ref=<branch>`, and opens in
+  // the Docs reader at that branch; the branch must be a bare ref (`isDocsBareRef`), and any other ref opens the default view.
+  it('a document path with ?ref=<branch> opens in the Docs reader at that branch, its text kept as written', () => {
+    const runs = linkRuns('Read docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic first.', HOME);
+    expect(runs).toEqual([
+      { kind: 'text', text: 'Read ' },
+      {
+        kind: 'link', text: 'docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic',
+        href: '/docs/project-a/specs/2026-12-02-x-design.md?ref=ws/topic', external: false,
+      },
+      { kind: 'text', text: ' first.' },
+    ]);
+    expect(links(linkRuns('docs/superpowers/plans/a.md?ref=topic-1', HOME))[0]?.href)
+      .toBe(docHref('docs/superpowers/plans/a.md', HOME, { kind: 'bare', name: 'topic-1' }));
+    // The grammar is the one reader: a name it reads as a branch opens at it, `origin/…` too (a local branch may carry that
+    // name), and the Docs reader answers a branch it cannot find on its own page.
+    expect(links(linkRuns('docs/superpowers/specs/a.md?ref=origin/ws/topic', HOME))[0]?.href)
+      .toBe('/docs/project-a/specs/a.md?ref=origin/ws/topic');
+  });
+
+  it('a ref outside the bare grammar leaves the path linked at the default branch, its text kept as written', () => {
+    for (const ref of ['refs/heads/ws/topic', 'refs/remotes/origin/ws/topic', 'HEAD', 'a..b', 'x.lock', 'x.lock/y', '-x', 'ws/topic&view=raw', 'ws/a#s', 'ws//a', '']) {
+      const t = `docs/superpowers/specs/a.md?ref=${ref}`;
+      expect(links(linkRuns(`see ${t} now`, HOME)), ref).toEqual([
+        { kind: 'link', text: t, href: '/docs/project-a/specs/a.md', external: false },
+      ]);
+      expect(joined(linkRuns(`see ${t} now`, HOME)), ref).toBe(`see ${t} now`);
+    }
+    // A ref that passes the grammar but is too long is no bare ref either.
+    const long = `docs/superpowers/specs/a.md?ref=${'b'.repeat(201)}`;
+    expect(links(linkRuns(long, HOME))[0]?.href).toBe('/docs/project-a/specs/a.md');
+  });
+
+  // Review 4747 F2: the path ends at the FIRST `?ref=`, so a second one is part of the ref, which then fails the grammar. Split
+  // at the last one instead and the path would carry `?ref=ws/a`, a different (and broken) address.
+  it('two ?ref= in one candidate: the path ends at the first, and the ref after it falls back to the default branch', () => {
+    const t = 'docs/superpowers/specs/a.md?ref=ws/a?ref=ws/b';
+    expect(links(linkRuns(`see ${t} now`, HOME))).toEqual([
+      { kind: 'link', text: t, href: '/docs/project-a/specs/a.md', external: false },
+    ]);
+    expect(joined(linkRuns(`see ${t} now`, HOME))).toBe(`see ${t} now`);
+  });
+
+  it('a ref never opens a path the plain form would not: no home project, outside the sections, a .. step', () => {
+    expect(links(linkRuns('docs/superpowers/specs/a.md?ref=ws/topic', null))).toEqual([]);
+    expect(links(linkRuns('docs/wiki/a.md?ref=ws/topic docs/superpowers/specs/../x.md?ref=ws/topic', HOME))).toEqual([]);
+  });
+
   it('a javascript, data, vbscript or other address stays text, in any case', () => {
     for (const t of [
       'javascript:alert(1)', 'JavaScript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,<b>x</b>', 'DATA:text/html;base64,AA==',

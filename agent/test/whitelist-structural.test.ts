@@ -163,6 +163,11 @@ const EXPECTED: Record<string, { what: string; codes: string[] }> = {
     what: 'the docs history verb granted without --project',
     codes: ['TS2322'],
   },
+  // W88 B3, g28's shape for the branch lookup verb: read-only, enrolled on `--project`, prefix data only (E11).
+  'g34-docs-where-without-project.ts': {
+    what: 'the docs branch lookup verb granted without --project',
+    codes: ['TS2322'],
+  },
   // CHILD RECLAMATION wave 7, g13's and g15's shape for the temp-root collector: enrolled on its confirmation token, so
   // the narrowed grant is a compile error.
   'g20-ws-collect-without-expect.ts': {
@@ -617,6 +622,8 @@ describe('mechanism 3, values — a prefix that grants more than it names is a b
       [['docs-show', '--all'], '--project'],
       [['docs-fetch'], '--project'],
       [['docs-log'], '--project'],
+      [['docs-where'], '--project'],
+      [['docs-where', '--section'], '--project'],
       [['docs-show', '--ref', '--project'], '--project'],
     ];
     for (const [prefix, flag] of REFUSED) {
@@ -625,7 +632,7 @@ describe('mechanism 3, values — a prefix that grants more than it names is a b
     }
     const LAWFUL: readonly (readonly string[])[] = [
       ['docs-index', '--all'], ['docs-tree', '--project'], ['docs-show', '--project'], ['docs-fetch', '--project'],
-      ['docs-log', '--project'],
+      ['docs-log', '--project'], ['docs-where', '--project'],
     ];
     for (const prefix of LAWFUL) {
       expect(() => auditExecWhitelist(withCcd([prefix])), prefix.join(' ')).not.toThrow();

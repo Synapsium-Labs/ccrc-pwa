@@ -128,114 +128,28 @@ async function open(skin: string, theme: string, width: number) {
   return opened;
 }
 
-/** Each delegation row's words (in the session header's entry list and in its worktree section): whether its condition
- *  word and its last part each lie wholly inside the row's words box. Only the one free-text part may end in an
- *  ellipsis; a clip of either of these is a row whose state or session a phone cannot read (review 1424 F1, D-7783).
- *  The boxes are measured, not the container's scroll width, because the words box hides its overflow. */
-interface PartsFit {
-  readonly text: string;
-  readonly condition: boolean;
-  readonly last: boolean;
-  readonly hasCondition: boolean;
-  /** The free-text part: its width against the floor (`min(8ch, its own length)`), and whether its text is cut, in a
-   *  box that clips (a computed `overflow-x` other than `visible`: with `visible` the text paints on over the next part)
-   *  and ends in an ellipsis (review 1431 F2, F3; review 1435 F2). `null` for a row with no such part. */
-  readonly name: { readonly width: number; readonly floor: number; readonly cut: boolean; readonly clips: boolean;
-    readonly ellipsis: boolean } | null;
-  /** Parts after the first that start a line, and of those, the ones whose middot is drawn (review 1431 D). */
-  readonly lineStarts: number;
-  readonly leadingDots: readonly string[];
-  /** Parts that draw a separator and sit under an overflow clip, which cuts that separator away in an engine with no
-   *  `overflow-clip-margin` (review 1435 F1). */
-  readonly clippedSeparators: readonly string[];
-  /** Parts after the first that share a line with the part before them, and of those, the ones whose separator is not
-   *  drawn in the gap between the two: a tap at the gap's centre reaches the part only through its `::before`, so this
-   *  measures where the glyph's box is, and a gap narrower than the floor is one the glyph covers a word in (review 1435
-   *  F2). */
-  readonly midLine: number;
-  readonly missingSeparators: readonly string[];
-}
-/** The name's floor, in characters of its own font (review 1431 F2): the test's own figure, never read from the CSS. */
+/** The name's floor, in characters of its own font (review 1431 F2): the test's own figure, never read from the CSS. Since
+ *  desktop polish wave 231 a worktree's row is one line (an icon, its short name, its controls) and every other word it said
+ *  is its hover title and its accessible name, so what is measured of its words is that short name: never squeezed below
+ *  this floor (the controls drop under it first), cut with an ellipsis in a box that clips. */
 const NAME_FLOOR_CH = 8;
-/** The least gap a separator is drawn in: wide enough for the glyph and a space either side at the rows' sizes. */
-const GAP_FLOOR_PX = 6;
-const measureParts = ({ words, floorCh, gapFloor }: { words: readonly string[]; floorCh: number; gapFloor: number }): PartsFit[] =>
-  [...document.querySelectorAll<HTMLElement>('.proj-work-parts')].map((box) => {
-    box.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const b = box.getBoundingClientRect();
-    const inside = (el: Element): boolean => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
-    };
-    const parts = [...box.querySelectorAll<HTMLElement>('.proj-work-part')];
-    const cond = parts.find((p) => words.includes(p.textContent ?? ''));
-    const nameEl = box.querySelector<HTMLElement>('.proj-work-name');
-    // The box the name's text is drawn in: its own inner box, or the part itself if there is none.
-    const textEl = nameEl?.querySelector<HTMLElement>('.proj-work-name-text') ?? nameEl;
-    let name: PartsFit['name'] = null;
-    if (nameEl !== null && textEl !== null && textEl !== undefined) {
-      const probe = document.createElement('span');
-      probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(nameEl).font}`;
-      probe.textContent = '0'.repeat(floorCh);
-      document.body.append(probe);
-      const chFloor = probe.getBoundingClientRect().width;
-      probe.remove();
-      const t = getComputedStyle(textEl);
-      name = {
-        width: nameEl.getBoundingClientRect().width, floor: Math.min(chFloor, textEl.scrollWidth),
-        cut: textEl.scrollWidth > textEl.clientWidth + 0.5, clips: t.overflowX !== 'visible', ellipsis: t.textOverflow === 'ellipsis',
-      };
-    }
-    // A middot is drawn at a line's start when its box lies inside the clipping words box there.
-    const clips = getComputedStyle(box).overflowX !== 'visible';
-    const starts = parts.slice(1).filter((p) => Math.abs(p.getBoundingClientRect().left - b.left) < 1);
-    const leadingDots = starts.filter((p) => {
-      const dot = getComputedStyle(p, '::before');
-      if (dot.content === 'none' || dot.content === '') return false;
-      if (dot.position !== 'absolute') return true;
-      const dotRight = p.getBoundingClientRect().right - parseFloat(dot.right);
-      return !(clips && dotRight <= b.left + 0.5);
-    }).map((p) => p.textContent ?? '');
-    const separated = parts.slice(1);
-    const clippedSeparators = separated.filter((p) => getComputedStyle(p).overflowX !== 'visible').map((p) => p.textContent ?? '');
-    const mids = separated.filter((p) => !starts.includes(p));
-    const missingSeparators = mids.filter((p) => {
-      const prev = parts[parts.indexOf(p) - 1]!.getBoundingClientRect();
-      const r = p.getBoundingClientRect();
-      const gap = r.left - prev.right;
-      if (gap < gapFloor) return true;
-      const hit = document.elementFromPoint(prev.right + gap / 2, r.top + Math.min(r.height, parseFloat(getComputedStyle(p).lineHeight) || r.height) / 2);
-      return hit === null || !p.contains(hit);
-    }).map((p) => p.textContent ?? '');
-    return {
-      text: box.textContent ?? '', hasCondition: cond !== undefined,
-      condition: cond === undefined || inside(cond), last: parts.length === 0 || inside(parts[parts.length - 1]!),
-      name, lineStarts: starts.length, leadingDots, clippedSeparators, midLine: mids.length, missingSeparators,
-    };
+/** One worktree row's short name: its width against the floor (`min(8ch, its own length)`), and whether it is cut, in a box
+ *  that clips and ends in an ellipsis. */
+const measureNames = (floorCh: number): { label: string; width: number; floor: number; cut: boolean; clips: boolean;
+  ellipsis: boolean }[] =>
+  [...document.querySelectorAll<HTMLElement>('.sess-worktree')].map((row) => {
+    const nameEl = row.querySelector<HTMLElement>('.sess-worktree-name')!;
+    const probe = document.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(nameEl).font}`;
+    probe.textContent = '0'.repeat(floorCh);
+    document.body.append(probe);
+    const chFloor = probe.getBoundingClientRect().width;
+    probe.remove();
+    const t = getComputedStyle(nameEl);
+    return { label: row.getAttribute('aria-label') ?? '', width: nameEl.getBoundingClientRect().width,
+      floor: Math.min(chFloor, nameEl.scrollWidth), cut: nameEl.scrollWidth > nameEl.clientWidth + 0.5,
+      clips: t.overflowX !== 'visible', ellipsis: t.textOverflow === 'ellipsis' };
   });
-
-/** What every row's words must hold wherever they are drawn: the condition word and the last part whole, the name at
- *  its floor, no line that starts with a middot, and every separator unclipped and drawn in its gap. */
-const expectWords = (words: readonly PartsFit[], width: number): void => {
-  for (const w of words) {
-    expect(w.condition, `${w.text}: its condition word is whole`).toBe(true);
-    expect(w.last, `${w.text}: its last part is whole`).toBe(true);
-    // Review 1431 F2: the name is never squeezed below its floor; the line wraps first.
-    if (w.name !== null) expect(w.name.width, `${w.text}: the name keeps its floor`).toBeGreaterThanOrEqual(w.name.floor - 0.5);
-    // Review 1431 D: no wrapped line starts with a lone middot.
-    expect(w.leadingDots, `${w.text}: no line starts with a middot`).toEqual([]);
-    // Review 1435 F1: no part that draws a separator is under a clip, so no engine cuts the separator away.
-    expect(w.clippedSeparators, `${w.text}: every separator's part computes overflow-x: visible`).toEqual([]);
-    // Review 1435 F2: every mid-line separator is drawn in the gap between its part and the one before.
-    expect(w.missingSeparators, `${w.text}: every mid-line separator is drawn in its gap`).toEqual([]);
-  }
-  // A positive control, per width. At a desk some separator is measured mid-line: the path shares its row's line there (HF2
-  // fix round 1, review 3184 F2: this is what catches a path put on a line of its own at every width). Below the desk a path
-  // takes a line of its own since HF2 (D-8877; review 3123 F3), so a two-part row there has no mid-line separator at all: its
-  // one separator starts the path's line, and the control counts it there (where the check above asks it is not drawn).
-  if (touch(width)) expect(words.reduce((n, w) => n + w.midLine + w.lineStarts, 0), 'some separator is measured').toBeGreaterThan(0);
-  else expect(words.reduce((n, w) => n + w.midLine, 0), 'some separator is measured mid-line').toBeGreaterThan(0);
-};
 
 describe.each(SKINS)('the fleet list draws no delegation row on a card in %s (D-8782)', (skin) => {
   for (const theme of THEMES) {
@@ -305,9 +219,10 @@ const SHEET = '[role="dialog"][data-state="open"]:has(#overview)';
 /** A worktree control's own confirm (a dialog or bottom sheet), never the overview card's sheet that holds the section. */
 const CONFIRM = '[role="dialog"]:not(:has(#overview))';
 
-/** Opens the session overview card by the door its width has (wave D: the header holds one line, and the details row, the
- *  worktrees included, lives in the card's Session section at every width): the card's open column on arrival at 1440 and up,
- *  the Overview button at a 900-1039 pane (a 1280 window's float), the foot handle's sheet below 900. */
+/** Opens the session overview card by the door its width has (wave D: the header holds one line, and the details row lives in
+ *  the card's Session section at every width; the worktrees are the card's own Worktrees section since desktop polish wave 231):
+ *  the card's open column on arrival at 1440 and up, the Overview button at a 900-1039 pane (a 1280 window's float), the foot
+ *  handle's sheet below 900; then it unfolds the Worktrees section. */
 async function openCard(page: Page, width: number): Promise<void> {
   if (width < 900) {
     await page.waitForSelector('.chat .overview-handle', { timeout: 20_000 });
@@ -320,35 +235,38 @@ async function openCard(page: Page, width: number): Promise<void> {
     }
   }
   await page.waitForSelector('#overview[data-open="true"]', { timeout: 20_000 });
+  // Desktop polish wave 231: the worktrees are the card's own Worktrees section, folded by default; unfold it.
+  const fold = page.locator('#overview [data-section="worktrees"] .insp-fold');
+  await fold.waitFor({ timeout: 20_000 });
+  if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  await page.waitForSelector('#overview [data-section="worktrees"] .sess-worktree', { timeout: 20_000 });
 }
 
-async function openSession(skin: string, theme: string, width: number) {
-  const opened = await openApp(browser!, { skin, theme, width }, FIXTURE);
+async function openSession(skin: string, theme: string, width: number, fixture: AppFixture = FIXTURE) {
+  const opened = await openApp(browser!, { skin, theme, width }, fixture);
   await opened.page.goto(`${server!.origin}/s/${SESSION_ID}`);
   await opened.page.waitForSelector('.chat-head', { timeout: 20_000 });
   await openCard(opened.page, width);
-  await opened.page.waitForSelector('.sess-worktrees .proj-work', { timeout: 20_000 });
+  await opened.page.waitForSelector('.sess-worktrees .sess-worktree', { timeout: 20_000 });
   await opened.page.evaluate(async () => { await document.fonts.ready; });
   await opened.page.waitForTimeout(400);
   return opened;
 }
 
-/** The section's rows and chips: inside the section and the page, nothing overflowing the row. */
+/** The section's rows: inside the section and the page, nothing overflowing the row, and each row's words (its hover title
+ *  and accessible name, one and the same since desktop polish wave 231, where the chips went into the words). */
 const measureSection = (): { sideScroll: number; section: { left: number; right: number; viewport: number };
-  rows: { text: string; inSection: boolean; overflow: number; chips: { text: string; inRow: boolean; width: number }[] }[] } => {
+  rows: { label: string; title: string; inSection: boolean; overflow: number }[] } => {
   const sec = document.querySelector<HTMLElement>('.sess-worktrees')!;
   const sr = sec.getBoundingClientRect();
   const within = (a: DOMRect, b: DOMRect): boolean => a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
   return {
     sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     section: { left: sr.left, right: sr.right, viewport: document.documentElement.clientWidth },
-    rows: [...sec.querySelectorAll<HTMLElement>('.proj-work')].map((row) => {
+    rows: [...sec.querySelectorAll<HTMLElement>('.sess-worktree')].map((row) => {
       const r = row.getBoundingClientRect();
-      return { text: row.textContent ?? '', inSection: within(r, sr), overflow: row.scrollWidth - row.clientWidth,
-        chips: [...row.querySelectorAll<HTMLElement>('.proj-work-chip, .sess-workson')].map((c) => {
-          const cr = c.getBoundingClientRect();
-          return { text: c.textContent ?? '', inRow: within(cr, r), width: cr.width };
-        }) };
+      return { label: row.getAttribute('aria-label') ?? '', title: row.getAttribute('title') ?? '', inSection: within(r, sr),
+        overflow: row.scrollWidth - row.clientWidth };
     }),
   };
 };
@@ -371,7 +289,7 @@ const measureSectionControls = (): { floor: number; controls: { text: string; na
       const r = b.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { text: b.textContent ?? '', name: b.getAttribute('aria-label') ?? '',
-        inRow: within(r, b.closest('.proj-work')!.getBoundingClientRect()),
+        inRow: within(r, b.closest('.sess-worktree')!.getBoundingClientRect()),
         inSection: within(r, b.closest('.sess-worktrees')!.getBoundingClientRect()), height: r.height,
         reached: hit !== null && b.contains(hit) };
     }),
@@ -417,21 +335,22 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
           expect(fit.section.right, 'the section ends on the screen').toBeLessThanOrEqual(fit.section.viewport + 0.5);
           expect(fit.rows, 'the lone session holds two worktrees').toHaveLength(2);
           for (const row of fit.rows) {
-            expect(row.inSection, `${row.text}: inside the section`).toBe(true);
-            expect(row.overflow, `${row.text}: nothing overflows the row`).toBeLessThanOrEqual(1);
-            for (const c of row.chips) {
-              expect(c.inRow, `${c.text}: inside its row`).toBe(true);
-              expect(c.width, `${c.text}: drawn`).toBeGreaterThan(0);
-            }
+            expect(row.inSection, `${row.label}: inside the section`).toBe(true);
+            expect(row.overflow, `${row.label}: nothing overflows the row`).toBeLessThanOrEqual(1);
+            // Its hover title says every word its accessible name says, each chip explained beside it (fix round F4).
+            for (const w of row.label.split(' · ')) expect(row.title, `${row.label}: its hover title says ${w}`).toContain(w);
           }
-          const chips = fit.rows.flatMap((r) => r.chips.map((c) => c.text));
-          expect(chips.filter((t) => t === 'inferred'), 'the raw worktree wears inferred').toHaveLength(1);
-          expect(chips.some((t) => t.includes('project-b')), 'the works-on chip').toBe(true);
-          // The words hold what the list's rows held: the last part whole, the name (the path, H3) at its floor. Since H3
-          // (D-8875) no worktree row says a condition word.
-          const words = await page.evaluate(measureParts, { words: CONDITION_WORDS, floorCh: NAME_FLOOR_CH, gapFloor: GAP_FLOOR_PX });
-          expect(words.filter((w) => w.hasCondition).length, 'no worktree row has a condition word').toBe(0);
-          expectWords(words, width);
+          // The chips are words of the row since wave 231: said on hover and in its accessible name, not drawn.
+          const words = fit.rows.flatMap((r) => r.label.split(' · '));
+          expect(words.filter((t) => t === 'inferred'), 'the raw worktree says inferred').toHaveLength(1);
+          expect(words.some((t) => t.includes('project-b')), 'the works-on words').toBe(true);
+          // Since H3 (D-8875) no worktree row says a condition word.
+          expect(words.filter((t) => CONDITION_WORDS.includes(t)), 'no worktree row has a condition word').toEqual([]);
+          // The short name keeps its floor (the controls drop under it first) and is cut with an ellipsis in a box that clips.
+          for (const n of await page.evaluate(measureNames, NAME_FLOOR_CH)) {
+            expect(n.width, `${n.label}: the short name keeps its floor`).toBeGreaterThanOrEqual(n.floor - 0.5);
+            expect([n.clips, n.ellipsis], `${n.label}: a cut name ends in an ellipsis in a box that clips`).toEqual([true, true]);
+          }
           const shown = await page.evaluate(measureSectionControls);
           expect(shown.controls.map((c) => c.text).sort(), 'the worktree controls').toEqual(
             ['Attach to…', 'Keep worktree', 'Keep worktree', 'Not delegated', 'Not delegated']);
@@ -444,7 +363,8 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
             if (touch(width)) expect(c.height, `${c.name}: reaches the tap floor`).toBeGreaterThanOrEqual(shown.floor - 0.5);
           }
           const resting = await page.evaluate(measureSectionResting);
-          expect(resting.buttons, 'the buttons are measured at the page\'s end').toHaveLength(5);
+          // The five controls and each row's name, a button since the fix round (F1).
+          expect(resting.buttons, 'the buttons are measured at the page\'s end').toHaveLength(7);
           for (const c of resting.buttons) {
             expect(c.underFab, `${c.name}: clear of the floating button at the end of the page`).toBeNull();
             expect(c.reached, `${c.name}: a tap at its centre reaches it at the end of the page`).toBe(true);
@@ -480,6 +400,136 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
   }
 });
 
+// ---- a row's warnings at rest, and its details on a tap (desktop polish wave 231, review fix round 1: F1, F2, F4) ------------
+// A touch screen has no hover. The lone session's raw worktree is inferred, and its second one is kept until a date: at rest
+// each row draws those words small after its short name, on the name's line, inside the row; the name is a button, at the tap
+// floor by its hit area on a touch screen, that a tap (a click at a desk, Enter by the keyboard) opens below the row with every
+// word, the chips explained, and closes again, with nothing scrolling sideways. The controls' empty live regions stay in the
+// accessibility tree (F2): never `display: none`, collapsed to no size, out of flow.
+const KEPT_UNTIL = new Date(NOW + 20 * 86_400_000).toISOString();
+const KEPT_FIXTURE: AppFixture = {
+  ...FIXTURE,
+  fleetFrames: [
+    ...FIXTURE.fleetFrames!.slice(0, 2),
+    { type: 'delegation', delegation: { ...DELEGATION, leases: DELEGATION.leases.map((l) => (l.leaseId === 'l-lone-b'
+      ? { ...l, disposition: 'retained', expiresAt: KEPT_UNTIL } : l)) } },
+  ],
+};
+
+/** Each row of the section: its short name's button (whether it is a button, `aria-expanded`, its box, and whether a tap at its
+ *  centre reaches it), its marks at rest (their words, on the name's line, inside the row), its details (drawn or not, their
+ *  words, below the name's line and inside the row), and its controls' live regions (display, size, position). */
+const measureRows = () => {
+  const probe = document.createElement('div');
+  probe.style.height = 'var(--tap-min)';
+  document.body.append(probe);
+  const floor = probe.getBoundingClientRect().height;
+  probe.remove();
+  const inside = (a: DOMRect, b: DOMRect): boolean =>
+    a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  return {
+    floor,
+    sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    rows: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .sess-worktree')].map((row) => {
+      const name = row.querySelector<HTMLElement>('.sess-worktree-name')!;
+      name.scrollIntoView({ block: 'center', inline: 'nearest' });
+      // Every box read after the scroll, so all of them are in the same frame.
+      const rr = row.getBoundingClientRect();
+      const nr = name.getBoundingClientRect();
+      const hit = document.elementFromPoint(nr.left + nr.width / 2, nr.top + nr.height / 2);
+      const details = document.getElementById(name.getAttribute('aria-controls') ?? '');
+      const dr = details?.getBoundingClientRect();
+      return {
+        name: name.textContent ?? '', tag: name.tagName, expanded: name.getAttribute('aria-expanded'),
+        nameHeight: nr.height, reached: hit !== null && name.contains(hit),
+        marks: [...row.querySelectorAll<HTMLElement>('.sess-worktree-mark')].map((m) => {
+          const mr = m.getBoundingClientRect();
+          return { text: m.textContent ?? '', drawn: mr.width > 0 && mr.height > 0, inRow: inside(mr, rr),
+            onNameLine: mr.top < nr.bottom && mr.bottom > nr.top };
+        }),
+        details: details === null || dr === undefined ? null : {
+          inRow: row.contains(details), drawn: dr.height > 0 && getComputedStyle(details).display !== 'none',
+          below: dr.top >= nr.bottom - 0.5, inside: inside(dr, rr),
+          boxes: `details ${[dr.left, dr.top, dr.right, dr.bottom].map(Math.round).join(',')} row ${[rr.left, rr.top, rr.right, rr.bottom].map(Math.round).join(',')}`,
+          lines: [...details.querySelectorAll('.sess-worktree-detail')].map((d) => d.textContent ?? ''),
+        },
+        regions: [...row.querySelectorAll<HTMLElement>(".proj-work-controls [role='alert'], .proj-work-controls [role='status']")]
+          .map((r) => {
+            const cs = getComputedStyle(r);
+            const b = r.getBoundingClientRect();
+            return { display: cs.display, position: cs.position, width: b.width, height: b.height };
+          }),
+      };
+    }),
+  };
+};
+
+describe.each(SKINS)('a worktree row\'s warnings at rest and its details on a tap in %s (wave 231 fix round, F1 F2 F4)', (skin) => {
+  for (const theme of THEMES) for (const width of [390, 1280] as const) {
+    it(`at ${width} (${theme}): inferred and kept-until drawn at rest; the name opens every word below the row and closes it`, async () => {
+      const { ctx, page, errors } = await openSession(skin, theme, width, KEPT_FIXTURE);
+      try {
+        const shots = process.env['CCRC_SHOTS'];
+        const shoot = async (state: string): Promise<void> => {
+          if (shots !== undefined && shots !== '') {
+            await page.locator('#overview [data-section="worktrees"]').screenshot({ path: `${shots}/rows-${state}-${skin}-${theme}-${width}.png` });
+          }
+        };
+        await shoot('closed');
+        const rest = await page.evaluate(measureRows);
+        expect(rest.sideScroll, 'sideways scroll').toBe(0);
+        expect(rest.rows.map((r) => r.name), 'the two rows').toHaveLength(2);
+        const raw = rest.rows.find((r) => r.marks.some((m) => m.text === 'inferred'))!;
+        const kept = rest.rows.find((r) => r.marks.some((m) => m.text.startsWith('kept until ')))!;
+        expect(raw, 'the inferred row draws `inferred` at rest').toBeDefined();
+        expect(kept, 'the kept row draws its kept-until word at rest').toBeDefined();
+        expect(raw.marks.map((m) => m.text)).toEqual(['inferred']);
+        expect(kept.marks.map((m) => m.text)).toEqual([kept.marks[0]!.text]);
+        for (const r of rest.rows) {
+          expect(r.tag, `${r.name}: the name is a button`).toBe('BUTTON');
+          expect(r.expanded, `${r.name}: closed at rest`).toBe('false');
+          expect(r.reached, `${r.name}: a tap at its centre reaches its name`).toBe(true);
+          if (touch(width)) expect(r.nameHeight, `${r.name}: its name reaches the tap floor`).toBeGreaterThanOrEqual(rest.floor - 0.5);
+          for (const m of r.marks) {
+            expect([m.drawn, m.inRow, m.onNameLine], `${r.name}: ${m.text} drawn, in its row, on its name's line`).toEqual([true, true, true]);
+          }
+          expect(r.details?.drawn, `${r.name}: its details closed`).toBe(false);
+          // F2: the controls' empty regions stay in the accessibility tree, collapsed out of flow.
+          expect(r.regions, `${r.name}: its controls' alert and status regions`).toHaveLength(2);
+          for (const g of r.regions) {
+            expect(g.display, `${r.name}: an empty live region is never display none`).not.toBe('none');
+            expect([g.position, g.width, g.height], `${r.name}: collapsed out of flow`).toEqual(['absolute', 0, 0]);
+          }
+        }
+        // A tap opens the raw row (a click at a desk); every word below it, the chips explained.
+        const rawName = page.locator('.sess-worktrees .sess-worktree-name', { hasText: raw.name });
+        if (touch(width)) await rawName.tap();
+        else await rawName.click();
+        const open = (await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!;
+        expect(open.expanded).toBe('true');
+        expect(open.details, 'its details').not.toBeNull();
+        expect([open.details!.inRow, open.details!.drawn, open.details!.below, open.details!.inside], `drawn below the name, in the row (${open.details!.boxes})`)
+          .toEqual([true, true, true, true]);
+        expect(open.details!.lines).toContain('/w/project-a/.claude/worktrees/agent-a1b2c3d4e5f6-a-very-long-worktree-name');
+        expect(open.details!.lines.some((l) => l.startsWith('inferred: linked by the worktree listing')), 'how it was inferred').toBe(true);
+        expect(open.details!.lines.some((l) => l.endsWith('the Bash call that created this worktree: toolu_test_0001')), 'the full id').toBe(true);
+        expect((await page.evaluate(measureRows)).sideScroll, 'sideways scroll, opened').toBe(0);
+        await shoot('opened');
+        // The same control closes it; the keyboard opens it too.
+        if (touch(width)) await rawName.tap();
+        else await rawName.click();
+        expect((await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!.details?.drawn, 'closed again').toBe(false);
+        await rawName.focus();
+        await page.keyboard.press('Enter');
+        expect((await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!.expanded, 'Enter opens it').toBe('true');
+        expect(errors, 'page errors').toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
 // Wave D: the worktrees are in the overview card, so every case below opens the card first (below 900 a modal sheet, where the
 // worktree control's confirm is a second dialog on top of it: `CONFIRM` names that one, `SHEET` the card's).
 // ---- where the focus goes around a worktree control's real sheet (review 1624 F3; review 2864 F4) -------------------------
@@ -499,7 +549,8 @@ const sectionFocusAt = (): string => {
   if (a === null || a === document.body) return 'body';
   if (a.closest('[role="dialog"]:not(:has(#overview))') !== null) return `dialog: ${(a.textContent ?? '').trim() || a.getAttribute('aria-label') || a.tagName}`;
   if (a.classList.contains('proj-work-controls')) return `box: ${a.getAttribute('aria-label') ?? ''}`;
-  if (a.matches('.sess-worktrees > .sess-entries-note')) return 'section heading';
+  // The Worktrees section's heading, its fold button (desktop polish wave 231).
+  if (a.matches('[data-section="worktrees"] .insp-fold')) return 'section heading';
   // The details region (the overview card's, since wave D, in both skins).
   if (a.classList.contains('chat-facts')) return 'details region';
   // The overview card itself, which takes the focus when the details row goes with the last worktree (review 4558 F1; the
@@ -559,7 +610,7 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
       }
     }, 90_000);
 
-    it(`at ${width} (${theme}): a row that leaves while its confirm is open hands the focus to the section's heading, or the details region (review 1626 F2)`, async () => {
+    it(`at ${width} (${theme}): a row that leaves while its confirm is open hands the focus to the section's heading, or the overview card (review 1626 F2)`, async () => {
       const { ctx, page, errors, send } = await openSession(skin, theme, width);
       try {
         const attach = page.getByRole('button', { name: `Attach to… (${FOCUS_ROW})`, exact: true });
@@ -568,8 +619,9 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
           ['its state one this build cannot read', withLone({ disposition: 'future-word' }), null, 'section heading'],
           ['its record dropped, after a Tab inside the confirm', withLone(null), 'Tab', 'section heading'],
           ['its state one this build cannot read, after a Tab inside the confirm', withLone({ disposition: 'future-word' }), 'Tab', 'section heading'],
-          ['the last row dropped', withLone(null, true), null, 'details region'],
-          ['the last row dropped, after a Tab inside the confirm', withLone(null, true), 'Tab', 'details region'],
+          // Since desktop polish wave 231 the Worktrees section goes with its last row, so the card takes the focus.
+          ['the last row dropped', withLone(null, true), null, 'overview card'],
+          ['the last row dropped, after a Tab inside the confirm', withLone(null, true), 'Tab', 'overview card'],
         ] as const) {
           send('/ws/fleet', withLone({}));
           await attach.scrollIntoViewIfNeeded();
@@ -634,8 +686,9 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
 // measured. Before H3 the header drew a subagent toggle and an `N delegated` toggle opening the entries with their condition
 // words (review 1424 F2, F3; review 1431 F1 and F). Now, at a phone and a desk, in both skins and themes: no toggle, no entry
 // row, no subagent's or entry's name, no condition word or sentence and no bare `unmeasured` anywhere in the header, its
-// titles or its accessible names; each worktree row draws its path on the screen; the presence line is said once in the
-// section's head; and nothing scrolls the page sideways.
+// titles or its accessible names; each worktree row draws its short name on the screen and says its path on hover and in its
+// accessible name (desktop polish wave 231); the presence line is said once in the section's head; and nothing scrolls the
+// page sideways.
 const HEAD_ID = 'project-c-head-pass';
 const HEAD_SESSIONS = [session(HEAD_ID, 'project-c', {
   model: 'claude-opus-5-5-with-a-very-long-model-identifier-20261027', effort: 'high',
@@ -676,7 +729,7 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
         // door the width has. The old phone rail (a sideways row the details door opened, review 3184 F1) is gone, so what is
         // measured in its place is that the header holds none of it and the card's section starts inside the card's window.
         await openCard(page, width);
-        await page.waitForSelector('.sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
+        await page.waitForSelector('.sess-worktrees .sess-worktree >> nth=1', { state: 'attached', timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
         await page.waitForTimeout(300);
         const shots = process.env['CCRC_SHOTS'];
@@ -694,12 +747,17 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
           }
           // The card's window: a column or float's own box, or the sheet's dialog; the rows start inside it.
           const clipOf = (el: Element): DOMRect => (el.closest('[role="dialog"]') ?? card).getBoundingClientRect();
-          const paths = [...card.querySelectorAll<HTMLElement>('.sess-worktrees .proj-work-name-text')].map((p) => {
+          // Since desktop polish wave 231 a row draws its short name and says its whole path on hover and in its name.
+          const paths = [...card.querySelectorAll<HTMLElement>('.sess-worktrees .sess-worktree')].map((row) => {
+            const p = row.querySelector<HTMLElement>('.sess-worktree-name')!;
             const r = p.getBoundingClientRect();
             const c = clipOf(p);
-            return { text: p.textContent ?? '', onScreen: r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right };
+            const path = row.getAttribute('data-path') ?? '';
+            return { text: path, short: p.textContent ?? '', said: (row.getAttribute('title') ?? '').includes(path)
+              && (row.getAttribute('aria-label') ?? '').includes(path),
+            onScreen: r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right };
           });
-          const section = card.querySelector<HTMLElement>('.sess-worktrees')!;
+          const section = card.querySelector<HTMLElement>('[data-section="worktrees"]')!;
           const sr = section.getBoundingClientRect();
           const sc = clipOf(section);
           return { texts, paths, toggles: document.querySelectorAll('.sess-subagents, .sess-entries, .sess-subagent-list').length,
@@ -717,7 +775,11 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
           'no condition word, sentence or unmeasured').toEqual([]);
         expect(read.paths.map((p) => p.text), 'each worktree row says its path').toEqual([
           '/w/project-c/.claude/worktrees/agent-h1', '/w/project-c/.claude/worktrees/agent-h2']);
-        for (const p of read.paths) expect(p.onScreen, `${p.text}: its path starts on the screen`).toBe(true);
+        expect(read.paths.map((p) => p.short), 'each row draws its short name').toEqual(['agent-h1', 'agent-h2']);
+        for (const p of read.paths) {
+          expect(p.said, `${p.text}: on hover and in its accessible name`).toBe(true);
+          expect(p.onScreen, `${p.text}: its short name starts on the screen`).toBe(true);
+        }
         expect(read.sectionIn, 'the worktrees section lies inside the card\'s window').toBe(true);
         expect(read.presence, 'the presence line, once, in the section\'s head').toBe(1);
         expect(read.headHolds, 'the header holds none of the details, the worktrees or the old door').toBe(0);

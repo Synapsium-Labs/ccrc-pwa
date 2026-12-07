@@ -69,9 +69,8 @@ function chromeTree(inputs: SessionHeaderProps): ReactNode {
       <CommandLayer openNewSession={() => {}} />
       <SessionFlows
         session={inputs.session}
-        title="project-a"
         actions={{
-          changeModel: vi.fn(), changeEffort: vi.fn(), openBrowser: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
+          changeModel: vi.fn(), changeEffort: vi.fn(), openHistory: vi.fn(), moveAccount: vi.fn(), archive: vi.fn(),
           restore: vi.fn(), openTerminal: vi.fn(), reapWorkspace: vi.fn(),
         }}
       >
@@ -127,8 +126,9 @@ describe("Refined's session chrome", () => {
     expect(line.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
     expect(document.querySelector('.keycap--esc')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Esc (Stop)' })).toBeNull();
-    // ⋯ and the terminal stay, and Back on a phone.
-    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+    // The terminal stays, and Back on a phone; the ⋯ More door is gone (desktop polish wave 232).
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(document.querySelector('.keycap--more')).toBeNull();
     expect(screen.getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to fleet' })).toBeInTheDocument();
   });
@@ -224,7 +224,8 @@ describe('the keys under the composer, spoken only (desktop polish wave 205)', (
 
 describe('the reading column', () => {
   /** Every `@media (min-width: 900px)` block of chat.css, as its list of rules (selector list, body). The block may hold
-   *  more than the column's rule (D-8059 adds the chat prose measure and the user bubble beside it). */
+   *  more than the column's rule (D-8059 adds the user bubble beside it; the chat prose measure, which it also held, holds
+   *  at every width since desktop polish wave 228). */
   const deskBlocks = (): { selectors: string[]; body: string }[][] => {
     const css = readFileSync(path.join(SRC, 'session', 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const opener = '@media (min-width: 900px) {';
@@ -256,14 +257,15 @@ describe('the reading column', () => {
     expect(body).not.toMatch(/(^|[;\s])width:\s*var\(--measure-chat\)/);
   });
 
-  it('the prose rule sits inside the same ≥900 block family as the column rule', () => {
-    // D-8059: the chat prose measure applies where the column does, from 900 up, and never on a phone.
-    const prose = columnBlock()?.find((r) => r.selectors.some((s) => s.startsWith('.chat-item .msg-assist > :is(')));
-    expect(prose, 'the chat prose rule, in the column\'s ≥900 block').toBeDefined();
-    // The children read the registered length `.msg-assist` resolves from `--measure-chat-prose` (fix round 1, F3).
-    expect(prose?.body ?? '').toMatch(/max-width:\s*var\(--chat-prose-cap\)/);
-    const source = columnBlock()?.find((r) => r.selectors.includes('.chat-item .msg-assist'));
-    expect(source?.body ?? '', 'the length is set in the same block, from the token').toMatch(/--chat-prose-cap:\s*var\(--measure-chat-prose\)/);
+  it('the prose rule holds at every width, outside every ≥900 block (desktop polish wave 228)', () => {
+    // Wave 228 (spec 2026-12-01 §3.1, R2-B): the transcript's prose reads at its own reading edge at every width, where
+    // D-8059 applied the skin's chat measure from 900 up only. So no ≥900 block holds the prose rule or its source, and the
+    // children read the registered length `.msg-assist` resolves from `--chat-reading-edge` (fix round 1, F3).
+    const inDesk = deskBlocks().flat().filter((r) => r.selectors.some((s) => s.startsWith('.chat-item .msg-assist')));
+    expect(inDesk.map((r) => r.selectors.join(', ')), 'a chat prose rule inside a ≥900 block').toEqual([]);
+    const css = readFileSync(path.join(SRC, 'session', 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.chat-item \.msg-assist > :is\([^)]*\)\s*\{\s*max-width:\s*var\(--chat-prose-cap\);?\s*\}/);
+    expect(css).toMatch(/\.chat-item \.msg-assist\s*\{\s*--chat-prose-cap:\s*var\(--chat-reading-edge\);?\s*\}/);
   });
 });
 
@@ -273,7 +275,9 @@ describe('the chrome holds no flow of its own', () => {
       .replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(src).not.toMatch(/\bSheet\b|Dialog|PickSheet|SwapSheet|ArchiveSheet|ReapSheet|TerminalDrawer/);
     expect(src).not.toMatch(/useEscapeInterrupt|keydown|addEventListener|['"]Escape['"]/);
-    expect(src).toMatch(/useSessionFlows\(\)/);
+    // Its doors are the shared `HeaderDoors`; since wave 232 it opens no flow itself (the ⋯ menu was its last one).
+    expect(src).toMatch(/<HeaderDoors \/>/);
+    expect(src).not.toMatch(/useSessionFlows\(\)|openMenu/);
   });
 });
 

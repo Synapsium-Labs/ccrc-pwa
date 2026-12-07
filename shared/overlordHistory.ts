@@ -18,8 +18,10 @@
  *   `trust: 'untrusted'`. Every other outcome carries a closed word, never a message.
  * - The history words (`HISTORY_REASON_WORDS`) are a hand copy of `ccd/history/lib.mjs`'s REASONS, which this L0 file
  *   cannot import; `server/test/overlord-read.test.ts` checks the copy against lib in both directions.
- * - It imports `shared/utf8.ts`' byte counter, the one UTF-8 counter, and nothing else.
+ * - It imports `shared/utf8.ts`' byte counter, the one UTF-8 counter, and the research project's name from
+ *   `shared/research.ts` (W2r PR 2: a `project` target naming it is refused `research-project`), and nothing else.
  */
+import { RESEARCH_PROJECT } from './research.js';
 import { utf8Bytes } from './utf8.js';
 
 /** The read verbs the op runs. `search` is the CLI's `grep`. `touched` (Overlord W2, request record B1, RQ5) is the fourth:
@@ -66,10 +68,10 @@ export interface OverlordHistoryRequest {
 /** Why the reader refused a request. A closed word, never a message. */
 export type OverlordHistoryRequestRefusal =
   | 'not-object' | 'oversize' | 'bad-verb' | 'bad-target' | 'bad-project' | 'bad-session' | 'bad-agents' | 'bad-args' | 'regex'
-  | 'separator';
+  | 'separator' | 'research-project';
 const REQUEST_REFUSAL_MAP: Record<OverlordHistoryRequestRefusal, true> = {
   'not-object': true, oversize: true, 'bad-verb': true, 'bad-target': true, 'bad-project': true, 'bad-session': true,
-  'bad-agents': true, 'bad-args': true, regex: true, separator: true,
+  'bad-agents': true, 'bad-args': true, regex: true, separator: true, 'research-project': true,
 };
 /** Every `OverlordHistoryRequestRefusal`, derived from the type. */
 export const OVERLORD_HISTORY_REQUEST_REFUSALS = Object.keys(REQUEST_REFUSAL_MAP) as OverlordHistoryRequestRefusal[];
@@ -100,6 +102,8 @@ function targetOf(raw: unknown): OverlordHistoryTarget | OverlordHistoryRequestR
   if (!isObj(raw)) return 'bad-target';
   const kind = raw['kind'];
   if (kind === 'all') return { kind };
+  // W2r PR 2 (C93): a research child's transcripts are never the Overlord's to read, so their project is refused by name.
+  if (kind === 'project' && raw['project'] === RESEARCH_PROJECT) return 'research-project';
   if (kind === 'project') return nameOk(raw['project']) ? { kind, project: raw['project'] } : 'bad-project';
   if (kind === 'session') return nameOk(raw['session']) ? { kind, session: raw['session'] } : 'bad-session';
   return 'bad-target';

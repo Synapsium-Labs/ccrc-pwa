@@ -421,6 +421,7 @@ export const REQUIRED_VERB_FLAG = {
   'win-size': '--session', 'ws-reclaim': '--expect',
   'reclaim-pause': '--state', 'ws-expire': '--expect',
   'docs-index': '--all', 'docs-tree': '--project', 'docs-show': '--project', 'docs-fetch': '--project', 'docs-log': '--project',
+  'docs-where': '--project',
   'docs-show-range': '--project',
   'docs-folder-read': '--label',
   'kit-homes': '--all',
@@ -747,6 +748,10 @@ export const EXEC_WHITELIST = {
     // One doc's history (rich-docs spec G4; the server sends it behind its own cap token): read-only, 8 tokens, ENROLLED above on
     // `--project` like the four; ccd dies with usage on any other shape.
     ['docs-log',   '--project'],
+    // Which branches carry one docs path (W88, behind `docs-where-v1`): read-only, 6 tokens after the verb, ENROLLED above
+    // on `--project` like the rest. PREFIX DATA ONLY (the coordinator's E11 ruling): no value check in the agent; ccd
+    // refuses every other shape by position before any git call, and the server's builder emits only admitted values.
+    ['docs-where', '--project'],
     // One file's bytes above the show caps, as a snapshot prepare and then frames (X2 P1, behind `docs-range-v1`):
     // read-only on the project, ENROLLED above on `--project`; its argv shapes are ccd's (a usage die on any other).
     ['docs-show-range', '--project'],

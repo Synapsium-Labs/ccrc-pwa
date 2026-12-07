@@ -1,25 +1,137 @@
 // The overview card's Overview section (session overview card, plan wave A, task A3; spec 2026-11-29 §2.3, row 1): the
-// ⋯ menu's Docs, History and Browser tools doors (`overviewDoors`, the menu's own entries, so a door's words and gate are
-// the menu's), each running its command (`commandDoor`), which the session screen's `SessionFlows` answers. Terminal stays
-// in the header. L4: it takes the view the screen already built and reads no store.
+// session's acts as rows, read off the one reader of their gates (`sessionMenu`, through the header's view), each running
+// its command (`commandDoor`), which the session screen's `SessionFlows` answers. Terminal stays in the header. L4: it takes
+// the view the screen already built and decides nothing; the words and the order are `overviewWords.ts`' and
+// `browserMcpWords.ts`'.
+//
+// Wave H (spec §2.7): the doors are rows, one per line in a vertical list, each an icon (`OVERVIEW_DOOR_ICONS`) and its
+// label, the height of a list row, with the card's rounded highlight under the pointer and on keyboard focus. The section
+// has no fold and no count.
+//
+// Desktop polish wave 232 (spec §2.8, the operator's approval of 2026-12-03):
+//   - BROWSER TOOLS IS A SWITCH, not a door ("Browser tools is just a switch, doesn't need a popup"): one row, its icon, its
+//     name (a `<label>`, so a tap on the name reaches the switch) and the switch at the row's end, a real switch
+//     (`role="switch"`, `aria-checked`; the account card's `LaneSwitch`), with its state's word beside it for the eye. A tap
+//     runs `session-browser`, which writes the other word (`SessionFlows`). Under it, small, the line only when it says
+//     something (`browserSwitchNote`), which describes the switch. The box default comes off the shell's one updates poll.
+//   - THE DOCS ROW IS A LINK, as the menu's Docs item was (`DocsRow`): with the menu gone it is the session's one Docs door
+//     outside the palette, so the browser's own new tab, copy link and context menu stay on it.
+//   - THE ⋯ MENU'S LAST ACTS ARE THE SECTION'S CLOSING ROWS (`overviewActs`): Move to another account, Renew now (a
+//     coordinator's) and Archive or Restore, each with the gate, the refusal words (`title`) and the confirmation the menu
+//     had (the swap and archive sheets; Renew and Restore asked none). Archive is drawn in the danger tone.
+import { useId } from 'react';
 import type { ReactNode } from 'react';
+import { Icon, cn } from '@ccrc/ui';
 import { commandDoor } from '../command/door';
+import { LaneSwitch } from '../fleet/AccountKnob';
+import { useChromeUpdatesIfMounted } from '../fleet/FleetChrome';
+import { isPlainClick } from '../lib/plainClick';
+import { useTabLink } from '../lib/useTabLink';
+import {
+  BROWSER_SWITCH_TEXT, browserBoxOf, browserHeldView, browserMcpView, browserSwitchNote, browserSwitchOn,
+} from '../fleet/browserMcpWords';
+import { useSessionFlowsIfMounted } from '../session/SessionFlows';
+import type { SessionMenuEntry } from '../session/sessionMenu';
 import type { SessionHeaderView } from '../session/sessionHeaderView';
 import { InspectorSection } from './InspectorSection';
-import { overviewDoors } from './overviewWords';
+import {
+  OVERVIEW_DOOR_ICONS, OVERVIEW_SWITCH_ID, overviewActs, overviewDoors,
+} from './overviewWords';
+
+/** The Docs row (wave 232: what the ⋯ menu's Docs item was, docs design 4.8): a link, not a button, at the session's Docs
+ *  address, with an in-app link's props (`useTabLink`), so the browser's middle click, copy link and context menu work on it.
+ *  A plain click runs its command, `session-docs`, as the other rows do (the palette runs the same one), and `useFollowLink`
+ *  opens the session's Docs drawer there; a modified or middle click is the browser's. */
+function DocsRow({ entry, docs }: { entry: SessionMenuEntry; docs: NonNullable<SessionMenuEntry['docs']> }): ReactNode {
+  const props = useTabLink()(docs.href);
+  const door = commandDoor(entry.id);
+  return (
+    <li>
+      <a
+        href={props.href}
+        className="insp-link"
+        title={entry.title}
+        data-command={door['data-command']}
+        onClick={(e) => {
+          if (!isPlainClick(e)) return;
+          e.preventDefault();
+          door.onClick();
+        }}
+      >
+        <Icon name={OVERVIEW_DOOR_ICONS['session-docs']} />
+        <span className="insp-row-label">{entry.label}</span>
+      </a>
+    </li>
+  );
+}
+
+/** One row that runs its act's command: a door (History, and Docs) or a closing act (Move, Renew, Archive, Restore). */
+function ActRow({ entry }: { entry: SessionMenuEntry }): ReactNode {
+  if (entry.docs !== undefined) return <DocsRow entry={entry} docs={entry.docs} />;
+  return (
+    <li>
+      <button
+        type="button"
+        className={cn('insp-link', entry.danger === true && 'insp-link--danger')}
+        disabled={!entry.enabled}
+        title={entry.title}
+        {...commandDoor(entry.id)}
+      >
+        <Icon name={OVERVIEW_DOOR_ICONS[entry.id as keyof typeof OVERVIEW_DOOR_ICONS]} />
+        <span className="insp-row-label">{entry.label}</span>
+      </button>
+    </li>
+  );
+}
+
+/** The Browser tools row: its name, the switch and its state's word, and the note under them when it says something. */
+function BrowserSwitchRow({ entry, view }: { entry: SessionMenuEntry; view: SessionHeaderView }): ReactNode {
+  const switchId = useId();
+  const noteId = useId();
+  const flows = useSessionFlowsIfMounted();
+  const updates = useChromeUpdatesIfMounted();
+  const boxDefault = updates?.view == null ? null : browserBoxOf(updates.view.nodes).default;
+  // A landed write's word while the record does not show it yet (review 5188 B3): the switch, its note and the queued mark
+  // all read the one held view, else the record.
+  const read = view.browserRow === null ? null : browserHeldView(browserMcpView(view.browserRow, boxDefault), flows?.browser.hold ?? null);
+  const saving = flows?.browser.saving ?? null;
+  const on = read !== null && browserSwitchOn(read);
+  const note = browserSwitchNote(read, flows?.browser.unsupported ?? false);
+  const word = on ? 'on' : 'off';
+  return (
+    <li className="insp-switch-row" data-browser-queued={read?.queued === true ? 'yes' : 'no'}>
+      <span className="insp-switch-line">
+        <Icon name={OVERVIEW_DOOR_ICONS[OVERVIEW_SWITCH_ID]} />
+        <label className="insp-row-label" htmlFor={switchId}>{BROWSER_SWITCH_TEXT.title}</label>
+        <span className="insp-switch-word" aria-hidden="true">{BROWSER_SWITCH_TEXT.label[word]}</span>
+        <LaneSwitch
+          id={switchId}
+          on={on}
+          name={BROWSER_SWITCH_TEXT.title}
+          title={`${BROWSER_SWITCH_TEXT.sublabel[word]} ${BROWSER_SWITCH_TEXT.foot}`}
+          busy={saving !== null}
+          describedBy={note === null ? undefined : noteId}
+          disabled={!entry.enabled || saving !== null}
+          {...commandDoor(OVERVIEW_SWITCH_ID)}
+        />
+      </span>
+      {note !== null && <span className="insp-switch-note" id={noteId}>{note}</span>}
+    </li>
+  );
+}
 
 export function OverviewDoorsSection({ view }: { view: SessionHeaderView }): ReactNode {
   const doors = overviewDoors(view.menu);
-  if (doors.length === 0) return null;
+  const browser = view.menu.find((e) => e.id === OVERVIEW_SWITCH_ID);
+  const acts = overviewActs(view.menu);
+  if (doors.length === 0 && browser === undefined && acts.length === 0) return null;
   return (
     <InspectorSection id="overview" title="Overview">
-      <div className="insp-doors">
-        {doors.map((d) => (
-          <button key={d.id} type="button" className="insp-link" disabled={!d.enabled} title={d.title} {...commandDoor(d.id)}>
-            {d.label}
-          </button>
-        ))}
-      </div>
+      <ul className="insp-doors">
+        {doors.map((d) => <ActRow key={d.id} entry={d} />)}
+        {browser !== undefined && <BrowserSwitchRow entry={browser} view={view} />}
+        {acts.map((a) => <ActRow key={a.id} entry={a} />)}
+      </ul>
     </InspectorSection>
   );
 }

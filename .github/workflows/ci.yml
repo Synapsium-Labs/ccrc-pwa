@@ -364,6 +364,8 @@ jobs:
       # scope a pull request can write. Nothing found, or a failed download,
       # means no map: a full run. The artifact id is kept for map-build's
       # check, just before it publishes, that this map is still the newest.
+      # `testtimes-macos` is the macOS shards' own times (macos.yml's
+      # times-macos-build, D-9360), which the macOS plan packs by.
       # Every cache path is under the runner's temp directory, never the
       # checkout (final review FR-4): a pull request can commit a
       # `testmap.json` into the tree, gh's download refuses to overwrite an
@@ -376,7 +378,7 @@ jobs:
           REPO_ID: ${{ github.repository_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/ci-cache"
-          for name in testmap testtimes; do
+          for name in testmap testtimes testtimes-macos; do
             out=$(GITHUB_OUTPUT='' node .github/ci/main-artifact.mjs --repo "$REPO" --repo-id "$REPO_ID" --name "$name")
             printf '%s\n' "$out"
             run_id=$(printf '%s\n' "$out" | sed -n 's/^run_id=//p')
@@ -458,6 +460,7 @@ jobs:
           args=(--repo "$GITHUB_WORKSPACE" --event "$EVENT" --base "$BASE" --selection "$CCRC_SELECTION" --full-green "$FULL_GREEN" --map "$RUNNER_TEMP/ci-cache/testmap.json" --trace-list "$RUNNER_TEMP/ci-cache/traced.txt")
           if [ -n "$INPUT_MODE" ]; then args+=(--input-mode "$INPUT_MODE"); elif [ "$PIPELINE_CHANGED" = true ] || [ "$FULL_LABEL" = true ]; then args+=(--input-mode full); fi
           if [ -f "$RUNNER_TEMP/ci-cache/testtimes.json" ]; then args+=(--times "$RUNNER_TEMP/ci-cache/testtimes.json"); fi
+          if [ -f "$RUNNER_TEMP/ci-cache/testtimes-macos.json" ]; then args+=(--macos-times "$RUNNER_TEMP/ci-cache/testtimes-macos.json"); fi
           if [ -n "$INPUT_WORKERS" ]; then args+=(--workers "$INPUT_WORKERS"); fi
           # D-7747: the SCHEDULED refresh traces nothing when main's head is the newest map's own commit (no merge since
           # it); a dispatch with mode refresh passes no flag, so it always refreshes.
@@ -1577,12 +1580,31 @@ jobs:
     # setup) stands at about 22 minutes, over 20. A shard still expects about
     # eleven minutes. The limit is for a wedged job, with room for a runner
     # at about twice the usual time.
+    # FIVE SHARDS (Overlord wave 349). The limit stays 30: the fix is the
+    # fifth shard and a fresh `FILE_MS`, never a longer deadline. At four,
+    # the green queue run 47703837972's shards took 1,196 s, 987 s, 675 s
+    # and 1,515 s of tests (its fourth a 26-minute job), and in run
+    # 47712128725 the fourth shard was cancelled at 30 minutes with every
+    # finished file green, ejecting #4452. `FILE_MS` named 117 of the
+    # suite's 165 files, so the Docs drawer (867 s), reader-appearance
+    # (552 s) and chat-history (324 s) were each dealt as a 30 s file (the
+    # old table's median) and landed on one shard; a new file re-deals them
+    # all. A file runs whole in one worker, so it is its shard's floor at
+    # any count: the Docs drawer, measured at 1,074 s in this change's own
+    # full run (47793731294), is two files now, of 531 s and 536 s. The
+    # suite is about 13,270 s of file time. Refreshed from those runs and
+    # split in five, each shard holds about 2,660 s, which a simulation of
+    # the sequencer over three workers (within 10% of each shard of run
+    # 47703837972) runs in about 890 s: about 15 minutes, and 16 with its
+    # setup. At 1.7 times that, a slow runner's shard takes about 26
+    # minutes, under 30; four shards of the same table would take about 32,
+    # and the drawer as one file would hold its shard to 31.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        total: [4]
+        shard: [1, 2, 3, 4, 5]
+        total: [5]
     env:
       CCRC_LEG: ${{ (github.event.schedule == '23 */3 * * *' || inputs.mode == 'refresh' || inputs.mode == 'rebuild') && 'skip' || 'run' }}
     steps:
@@ -1977,6 +1999,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      # `times-*` matches the Linux shards' uploads only: the macOS shards of the daily run's call upload onto this
+      # run as `macos-times-<shard>` (D-9361), which this pattern does not match.
       - uses: actions/download-artifact@v8
         with:
           pattern: times-*

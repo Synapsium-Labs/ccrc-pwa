@@ -637,3 +637,53 @@ describe('sweepChildReclaim: the superseded review release (D-6922)', () => {
     expect([...new Set(f.requests.map((q) => q.sessionId))], 'the reviewed run closed: released as before').toEqual(['demo-a']);
   });
 });
+
+describe('childStaleActivity: the mail half, on its own indexes (#4434)', () => {
+  const store = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-child-stale-idx-'), 'coord.db')));
+  /** A mail at `at` and, when `to` is a session, its delivery stamped delivered and acked at the given times. */
+  const mail = (s: CoordStore, fromId: string, toId: string, at: number, delivered?: number, acked?: number): void => {
+    const { id } = s.insertMail({ fromId, fromUuid: fromId, toId, runId: null, kind: 'status', subject: 's', body: 'b', artifacts: [] });
+    s.db.prepare('UPDATE mail SET at = ? WHERE id = ?').run(at, id);
+    if (delivered === undefined) return;
+    const d = s.queueDelivery(id, toId, '');
+    s.markDelivered(d.id, delivered);
+    if (acked !== undefined) s.markAcked(d.id, acked);
+  };
+
+  it.each([
+    ['sent by the child', (s: CoordStore) => mail(s, 'demo-a', 'coordinator', 500)],
+    ['addressed to the child', (s: CoordStore) => mail(s, 'coordinator', 'demo-a', 500)],
+    ['delivered to the child', (s: CoordStore) => mail(s, 'coordinator', 'demo-a', 100, 500)],
+    ['acked by the child', (s: CoordStore) => mail(s, 'coordinator', 'demo-a', 100, 200, 500)],
+  ] as const)('the newest time is the one %s', (_name, newest) => {
+    const s = store();
+    mail(s, 'demo-a', 'coordinator', 300);
+    mail(s, 'coordinator', 'demo-a', 100, 200, 300);
+    mail(s, 'demo-b', 'demo-c', 900, 900, 900);
+    newest(s);
+    expect(s.childStaleActivity('demo-a', 999)).toEqual({ ok: true, runAt: null, mailAt: 500 });
+  });
+
+  it('a child with no mail answers null, and so does a time at or below zero', () => {
+    const s = store();
+    mail(s, 'demo-b', 'demo-c', 900, 900, 900);
+    expect(s.childStaleActivity('demo-a', 999)).toEqual({ ok: true, runAt: null, mailAt: null });
+    mail(s, 'demo-a', 'coordinator', 0);
+    expect(s.childStaleActivity('demo-a', 999)).toEqual({ ok: true, runAt: null, mailAt: null });
+  });
+
+  it('plans: every mail read SEARCHES its own covering index, none scans (an unindexed one took 115 ms a child)', () => {
+    const s = store();
+    const spy = vi.spyOn(s.db, 'prepare');
+    let sql: string[];
+    try { s.childStaleActivity('demo-a', 1); sql = spy.mock.calls.map((c) => String(c[0])); } finally { spy.mockRestore(); }
+    const plans = sql.map((q) => (s.db.prepare(`EXPLAIN QUERY PLAN ${q}`).all() as { detail: string }[]).map((r) => r.detail).join(' | '));
+    expect(plans.slice(1)).toEqual([
+      'SEARCH mail USING COVERING INDEX mail_activity_from (fromId=? AND at>?)',
+      'SEARCH mail USING COVERING INDEX mail_activity_to (toId=? AND at>?)',
+      'SEARCH mail_deliveries USING COVERING INDEX mail_deliveries_activity_delivered (toId=? AND deliveredAt>?)',
+      'SEARCH mail_deliveries USING COVERING INDEX mail_deliveries_activity_acked (toId=? AND ackedAt>?)',
+    ]);
+    for (const p of plans) expect(p).not.toMatch(/\bSCAN (mail|mail_deliveries|run_events|runs)\b/);
+  });
+});

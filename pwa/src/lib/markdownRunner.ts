@@ -20,8 +20,8 @@
 //     parse job posts exactly `{id, src, profile}`, a render job exactly `{id, kind: 'render', src}`, and
 //     `ParseOutcome` keeps its eight arms: a render job's own outcome type is `ReaderRenderOutcome`. An optional
 //     flag rides a render job only when set (X2 P6.1 Step 0b2): `blocks: true`, the library's block boundaries for
-//     Markdown parts, and `print: true` (X2 P6.1 Step 1), the print tree beside the page, so a render without either posts
-//     exactly as before.
+//     Markdown parts, `print: true` (X2 P6.1 Step 1), the print tree beside the page, and `headings: true` (section comments
+//     SC4.1), the document's headings with their source lines, so a render without any of them posts exactly as before.
 //   - The tracker job (X2 P5.2, spec 2026-11-18 section 4.5) is the third kind: `trackerLinks()` posts exactly `{id, kind:
 //     'tracker-links', project, values, rules}` and resolves with `TrackerLinksOutcome`. The worker acknowledges it (`{id, ack:
 //     true}`) once the render chunk it rides has loaded, and the job has two clocks. The match budget (250 ms) starts at the
@@ -92,7 +92,7 @@ export interface MarkdownRunner {
    *  on an abort or `dispose()`. */
   readonly render: (
     src: string,
-    o: { budgetMs: number; signal?: AbortSignal; blocks?: true; print?: true; reader?: { itemFields: readonly string[]; itemHeadings: readonly string[] } },
+    o: { budgetMs: number; signal?: AbortSignal; blocks?: true; headings?: true; print?: true; reader?: { itemFields: readonly string[]; itemHeadings: readonly string[] } },
   ) => Promise<ReaderRenderOutcome>;
   /** The tracker job (X2 P5.2): the links for a document's item values, on the same queue as `parse` and `render`. It has its own
    *  two clocks: the match budget runs from the worker's acknowledgement, and a job never acknowledged answers at the
@@ -473,6 +473,7 @@ export function createMarkdownRunner(deps: Partial<MarkdownRunnerDeps> = {}): Ma
     core.run((id) => ({
       id, kind: 'render', src,
       ...(opts.blocks === true ? { blocks: true as const } : {}),
+      ...(opts.headings === true ? { headings: true as const } : {}),
       ...(opts.print === true ? { print: true as const } : {}),
       ...(opts.reader !== undefined ? { reader: { itemFields: [...opts.reader.itemFields], itemHeadings: [...opts.reader.itemHeadings] } } : {}),
     }), opts.budgetMs, { signal: opts.signal }) as Promise<ReaderRenderOutcome>;

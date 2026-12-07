@@ -49,6 +49,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { platformDeadline } from './timeScale.js';
 import {
   CANARY, EXEMPTIONS, MODES, PRIVATE_NAMES, entriesOf, entryKey, entryOf, hitsIn, maskText, pairHits,
 } from './private-names.mjs';
@@ -112,7 +113,8 @@ const trackedPaths: string[] = execFileSync('git', ['ls-files', '-z'], {
 const trackedFiles: string[] = trackedPaths
   .filter((f) => f !== SELF && !BINARY_EXT.has(path.extname(f)));
 
-interface CorpusFile { file: string; lines: string[] }
+/** `blob` is the git object id of a range blob (`rangeCorpus` sets it, and only it); the tip walks leave it out. */
+interface CorpusFile { file: string; lines: string[]; blob?: string }
 
 const CORPUS: CorpusFile[] = [];
 for (const file of trackedFiles) {
@@ -232,7 +234,7 @@ function rangeCorpus(cwd: string, range: string): CorpusFile[] {
     if (!Number.isFinite(size)) break;
     const body = buf.subarray(nl + 1, nl + 1 + size);
     pos = nl + 1 + size + 1;
-    out.push({ file: pathOf.get(sha) as string, lines: body.toString('utf8').split('\n') });
+    out.push({ file: pathOf.get(sha) as string, lines: body.toString('utf8').split('\n'), blob: sha });
   }
   return out;
 }
@@ -469,9 +471,43 @@ function scoresOn(cls: ForbiddenClass, token: string): number {
     .filter((m) => !cls.allowed?.(m[0])).length;
 }
 
+/** The per-case bound of every case that walks a whole corpus. The corpus is
+ *  read ONCE per file (module scope above), so what a case spends is the scan:
+ *  the hashed class hashes every line of every tracked file and measured 16.7 s
+ *  alone, 21 to 24.4 s on the busy CI shards, against the suite's default 20 s,
+ *  and the tree only grows. A per-case argument, never a config or file-wide
+ *  change; the pin below keeps it explicit. A numeric per-case argument
+ *  REPLACES the config's `testTimeout` (`vitest.config.ts`: `scaled(20_000)`,
+ *  `scaled(90_000)` on macOS), so a bare literal would LOWER the bound where
+ *  the config gives more. It is built with `platformDeadline` (D-8277, D-8398;
+ *  `timeScale.ts`) instead: 60 s on Linux, and longer, never shorter, on macOS
+ *  and in a traced run, so on every platform and mode it is at least what the
+ *  config would give and at least 60 s. */
+const TREE_WALK_TIMEOUT_MS = platformDeadline(60_000);
+
 /** The tree row's corpus and the branch row's, per class (see `match`). */
 const treeCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? CORPUS_WITH_SELF : CORPUS);
 const branchCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? NET_ADDED_CORPUS : HISTORY_CORPUS);
+
+/** D-9475: the range row's one exemption, argued here beside the pattern as this file's header requires, and keyed on
+ *  git object ids, never on a token, a pattern or a path. Three historical blobs of `server/test/private-node.test.ts`
+ *  (effortless install wave 5, #4469) carry a malformed four-part version string as a fixture: a version the semver
+ *  check must refuse, not an address. They were already on the public pull request when the range row first read them,
+ *  and the tip writes those fixtures in a private range, so the tree row passes them. Only the range row skips these
+ *  ids, and only for the public IPv4 class. Every other blob, a new blob of that same file and every other class still
+ *  reds, and the cases below pin all three. */
+const RANGE_EXEMPT_BLOBS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['public IPv4', new Set([
+    '331279af9b1756d8af0146e1f6066e659ed7ced2',
+    '6001bc0107226560009ebf2bde7265e9efcb1ea3',
+    'fe5ca21f6f9f915e4ec9c4bba7cddf92814f9232',
+  ])],
+]);
+/** The range corpus less the blobs D-9475 exempts for `cls`: a file with no blob id (a tip walk's) is never dropped. */
+const rangeExemptFrom = (cls: ForbiddenClass, corpus: CorpusFile[]): CorpusFile[] => {
+  const ids = RANGE_EXEMPT_BLOBS.get(cls.name);
+  return ids ? corpus.filter((f) => f.blob === undefined || !ids.has(f.blob)) : corpus;
+};
 
 describe('the corpus this walks', () => {
   it('registers exactly eight forbidden classes', () => {
@@ -551,6 +587,38 @@ describe('the corpus this walks', () => {
     const paths = PATH_CORPUS.map((c) => c.file);
     expect(paths).toContain(SELF);
     expect(paths.length).toBeGreaterThanOrEqual(CORPUS.length);
+  });
+});
+
+describe('the corpus walks carry an explicit bound', () => {
+  // Without a per-case argument vitest applies its 20 s default, and the hashed
+  // class's tree scan sits at that edge (21 to 24.4 s on busy CI shards, no
+  // violation listed). A comment is a request; this text check is the mechanism.
+  const source = readFileSync(path.join(root, SELF), 'utf8');
+
+  it('builds the one 60 s bound with the scaled platform helper, never a bare literal', () => {
+    // A bare number would replace the config's testTimeout and lower it on
+    // macOS (90 s) and in a traced run, which the helper never does.
+    expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = platformDeadline\(60_000\);$/m);
+  });
+
+  it('is at least 60 s, and at least the config would give, whatever the platform or mode', async () => {
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+    // The config's own default, read from `vitest.config.ts` itself (as time-scale.test.ts reads it), never a copy of its
+    // spelling: a default raised above this bound would make the per-case bound LOWER what these cases get, and so goes red
+    // here (review 4724 F1).
+    const { default: config } = await import('../vitest.config.js');
+    const configured = config.test?.testTimeout;
+    expect(typeof configured, 'vitest.config.ts sets no numeric testTimeout').toBe('number');
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(configured as number);
+  });
+
+  it('closes each of the three known corpus-walking cases of the class loop with that bound', () => {
+    const bounded = source.match(
+      /violationsOf\(cls, (?:treeCorpusOf\(cls\)|rangeExemptFrom\(cls, branchCorpusOf\(cls\)\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
+    ) ?? [];
+    expect(bounded.length, 'expected the three known corpus-walking cases of the class loop to close with TREE_WALK_TIMEOUT_MS')
+      .toBe(3);
   });
 });
 
@@ -655,25 +723,58 @@ for (const cls of FORBIDDEN) {
 
     it('nothing in the tree speaks it', () => {
       expect(violationsOf(cls, treeCorpusOf(cls))).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and nothing this branch ADDS speaks it (every blob of the range; a hashed class: its net added lines)', () => {
       // D-208: the rows above pass over a branch whose MIDDLE commits are
       // dirty. This one reads every blob `<base>..HEAD` introduces, so a token
       // added and later removed still reds the branch that would publish it.
       // The hashed class reads the branch's NET added lines instead
-      // (`netAddedCorpus` says why).
-      expect(violationsOf(cls, branchCorpusOf(cls))).toEqual([]);
-    });
+      // (`netAddedCorpus` says why). D-9475's blob ids are the one exemption (`RANGE_EXEMPT_BLOBS`).
+      expect(violationsOf(cls, rangeExemptFrom(cls, branchCorpusOf(cls)))).toEqual([]);
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and no tracked path is NAMED after it', () => {
       // D-207: the pseudo-line rides the same violationsOf machinery as the
       // content scan, so the liveness rows above cover this walk too — a
       // neutered violationsOf reds them before it could quietly green this.
       expect(violationsOf(cls, PATH_CORPUS)).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
   });
 }
+
+describe('D-9475: the range row exempts three blob ids, of one class, and nothing else', () => {
+  const ipv4 = FORBIDDEN.find((c) => c.name === 'public IPv4')!;
+  const cgnat = FORBIDDEN.find((c) => c.name === 'CGNAT tailnet IP')!;
+  const EXEMPT = '331279af9b1756d8af0146e1f6066e659ed7ced2';
+  const FILE = 'server/test/private-node.test.ts';
+
+  it('holds exactly the three ids, for the public IPv4 class only', () => {
+    expect([...RANGE_EXEMPT_BLOBS.keys()]).toEqual(['public IPv4']);
+    expect([...RANGE_EXEMPT_BLOBS.get('public IPv4')!].sort()).toEqual([
+      '331279af9b1756d8af0146e1f6066e659ed7ced2',
+      '6001bc0107226560009ebf2bde7265e9efcb1ea3',
+      'fe5ca21f6f9f915e4ec9c4bba7cddf92814f9232',
+    ]);
+  });
+
+  it('a token in an exempt blob passes; the same token in a new blob of that same file, or in any other blob, reds', () => {
+    const corpus: CorpusFile[] = [
+      { file: FILE, lines: ['a fixture 1.2.3.4'], blob: EXEMPT },
+      { file: FILE, lines: ['a fixture 1.2.3.4'], blob: 'a'.repeat(40) },
+      { file: 'README.md', lines: ['an address 1.2.3.4'], blob: 'b'.repeat(40) },
+      { file: FILE, lines: ['a tip line 1.2.3.4'] },
+    ];
+    expect(violationsOf(ipv4, rangeExemptFrom(ipv4, corpus))).toEqual([
+      `${FILE}:1: 1.2.3.4`, 'README.md:1: 1.2.3.4', `${FILE}:1: 1.2.3.4`,
+    ]);
+  });
+
+  it('the exempt ids exempt no other class: a CGNAT token in an exempt blob still reds', () => {
+    const corpus: CorpusFile[] = [{ file: FILE, lines: ['an address 100.64.7.7'], blob: EXEMPT }];
+    expect(violationsOf(cgnat, rangeExemptFrom(cgnat, corpus))).toEqual([`${FILE}:1: 100.64.7.7`]);
+  });
+});
 
 describe('the hashed class: its entries, its exemptions, its branch corpus', () => {
   it('opens with the canary, then entries sorted, none repeated, each well formed', () => {
