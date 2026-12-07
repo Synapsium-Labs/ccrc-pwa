@@ -219,6 +219,19 @@ of 156 (P4 4 818 ms) and this wave's head 9 of 156 (P4 4 986 ms). This wave chan
 with no opening. `mockup-libraries-built.test.ts` builds the console in its setup within 170 s and timed out there under
 load; the console's own build passed at the head.
 
+## What the first checks caught
+
+The checks on the first pushed tip (`4f7ab39836`) were red on two cases, both this wave's, fixed in one commit:
+
+- **The Integrations card headings.** The Docs folders suite pins the Integrations page's level-3 headings in order; the
+  new card made them six. The settings census was updated for the card and this second list was missed. It now ends
+  with "Pages that remember".
+- **The record guard.** The ring guard that keeps the wire's guard kit (`isRecord`, `isObject`, `isNum`, `isCount`,
+  `isOneOf`) in `pwa/src/lib/wire.ts` alone found a copy of `isRecord` in `memoryPlace.ts` (M2b.1). The module now
+  imports the wire's own, which has the same meaning (a plain object: not null, not an array), and drops its copy.
+  Measured over every `pwa/src` file this wave changes: no other copy of any of the five. `memoryPlace.ts` keeps one
+  local `isStr`, which is not in the kit and has no wire counterpart.
+
 ## Deviation numbers
 
 D-9487 is defined once, in the plan's "Deviations found" (carry 4). The wave's other issued numbers are unused; the

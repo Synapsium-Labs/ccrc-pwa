@@ -26,7 +26,7 @@ import {
   type DocPin, type DocSectionSlug, type DocsPageLocation, type DocsShowOk,
 } from '../../../../shared/docs';
 import { hasSecretMaskNotice } from '../../../../shared/docsTracker';
-import { isCount } from '../../lib/wire';
+import { isCount, isRecord } from '../../lib/wire';
 import { docsLocation } from '../docLinkTarget';
 import { wordOf, type MemoryOpening, type PageMemoryTarget } from './memoryWire';
 import type { MockupContext } from './ports';
@@ -73,7 +73,6 @@ export function memoryTargetOf(page: Leaf, context: MockupContext): PageMemoryTa
 
 // ===== The memory read (design §6.2) =====
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const refOrNull = (v: unknown): string | null | undefined => v === null || v === '' ? null : typeof v === 'string' ? v : undefined;
 
 function roomOf(v: unknown): { page: number; project: number; box: number } | null {
