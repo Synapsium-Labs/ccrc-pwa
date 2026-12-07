@@ -2859,7 +2859,7 @@ These headers apply to docs routes only. The rest of the server gets a global ba
 
 - **Sandbox tokens.** `MOCKUP_SANDBOX_STATIC = ''` and `MOCKUP_SANDBOX_SCRIPTED = 'allow-scripts'` (`pwa/src/docs/mockup/policy.ts`). The attribute is always present, because an absent `sandbox` means no sandbox. No other token is ever used (`allow-same-origin`, `allow-popups`, `allow-popups-to-escape-sandbox`, `allow-top-navigation*`, `allow-forms`, `allow-modals`, `allow-downloads`; lab 7). No `src`, `name`, `allow` or `allowfullscreen`.
 - **`csp` attribute.** This is Chromium's embedded enforcement; other browsers ignore it. It always equals the srcdoc `<meta>` policy, produced by the same function.
-- **No message channel in either direction.** The parent never calls `postMessage` and never listens for `message`. That makes lab 3's "self-navigate, then receive `postMessage('*')`" moot. A mockup Export's frame (amended 2026-10-13, §5.6.9) lives in the saved file, not in `MockupFrame`, and opens no channel either.
+- **No message channel in either direction.** The parent never calls `postMessage` and never listens for `message`. That makes lab 3's "self-navigate, then receive `postMessage('*')`" moot. A mockup Export's frame (amended 2026-10-13, §5.6.9) lives in the saved file, not in `MockupFrame`, and opens no channel either. Except the memory port of a scripted walls frame (interactive pages design §7.2, D-9367): one transferred port, still no window listener (amended 2026-12-07; wave M2b).
 
 **The parent wall.** `pwa/index.html` gains the line below immediately after `<meta charset="UTF-8" />` (line 4), preceded by an HTML comment naming this section:
 

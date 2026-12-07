@@ -49,7 +49,7 @@ The contract release also carries X2's five layouts (X2 spec §4.2): `default`, 
 |---|---|---|
 | Reader frame sandbox | Exactly `allow-scripts`; no `allow`, no `allowfullscreen` | rich-docs §4.1 |
 | Shell CSP | `frame-src 'none'` | completion plan, Global Constraints |
-| Frame and console | No parent-DOM access, no new channel, no window `message` listener in `pwa/src`; frame ops additive on the existing port | rich-docs §4.4, §5.1 |
+| Frame and console | No parent-DOM access, no new channel, no window `message` listener in `pwa/src`; frame ops additive on the existing port. Except the memory port of a scripted walls frame (interactive pages design §7.1, §7.2): one transferred port, still no window listener (amended 2026-12-07; wave M2b) | rich-docs §4.4, §5.1 |
 | Library | Exactly 1.1.0 in this design wave; XR1 on the contract release as X1's wave C pins it, XR2 on the release carrying LX6. A library change is designed here, not made | brief; the coordinator's ruling on review 2933 F7 |
 | Phone | Both 2026-11-06 phone blocks byte for byte; the tap, one-bar and desktop-fit budgets stand | completion plan, Global Constraints |
 | Appearance | Reader mode uses ccrc's appearance through X1's contract. No new palette, catalogue or token list | X1 spec §2, §10 |
