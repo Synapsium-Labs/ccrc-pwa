@@ -69,6 +69,38 @@ describe('lnorm is exactly norm (guards-fix-1, C1)', () => {
   }, scaled(300_000));
 });
 
+describe('the setup and sizing rows add no super-linear cost on cut-dense text naming all four literals (guards-fix-1, final re-review 2, N1)', () => {
+  // `atcmd` once cut the text with jq's regex `split`, which slices the string by code point for every piece: quadratic in the
+  // number of cuts, and paid by every text that names a literal (a Markdown table in a PR body naming `setup` is one). The
+  // payloads here are all cuts: a table row `| ab | cd |` per line, and `a;`. The reference is the same mode's cost on the same
+  // payload naming none, which holds main's own cost (its regex splits are not this branch's); the bound is that cost
+  // times 1.3, or plus 1.5 s of CPU where that is more. Measured on the previous head, 32 KB: the added cost was 20 to 40 s
+  // (a factor of 2.5 to 4), so the bound fails it by a wide margin and a linear pass passes with room.
+  const program = hookProgram();
+  const LITS = 'setup sizing ccrc-setup ccrc-sizing ';
+  const payload = (named: boolean, kb: number, unit: string): string => {
+    const head = named ? LITS : 'ab cd ef gh ';
+    return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `${head}${unit.repeat(Math.floor((kb * 1024 - head.length) / unit.length))}` } });
+  };
+  const run = (named: boolean, mode: 'deny' | 'class' | 'account', kb: number, unit: string): number => {
+    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, program], payload(named, kb, unit));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim(), 'a text that names the literals and runs nothing is no verb').toBe('');
+    return r.cpuMs;
+  };
+  for (const [unit, what] of [['| ab | cd |\n', 'table rows'], ['a;', 'semicolons']] as const) {
+    for (const mode of ['class', 'deny', 'account'] as const) {
+      it(`${mode}: 32 KB of ${what} behind the four literals stays within the bound of the same text naming none`, () => {
+        const { referenceMs, measuredMs } = fasterOfInterleaved(mode === 'class' ? 2 : 1, false, true, (named) => run(named, mode, 32, unit));
+        const bound = Math.max(1.3 * referenceMs, referenceMs + 1500);
+        const measured = `${mode} 32 KB of ${what} naming the literals: ${measuredMs} cpu ms, naming none ${referenceMs} cpu ms, bound ${bound} cpu ms`;
+        console.info(measured);
+        expect(measuredMs, measured).toBeLessThanOrEqual(bound);
+      }, scaled(1_800_000));
+    }
+  }
+});
+
 describe('the setup and sizing rows cost no more on a quote-dense line naming all four literals than on one naming none (guards-fix-1, C1)', () => {
   // The reference is the hook's own program on the same line without the literals, where every row exits at its literal
   // gate: the program's start-up and the inherited deny-path cost cancel, and what is left is the cost of the rows' reading.

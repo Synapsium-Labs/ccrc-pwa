@@ -11467,5 +11467,82 @@
     },
     "class": "forbidden",
     "why": "guards-fix-1 final fix 2 (B3): a redirection with a separate-word target between sizing and apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0<<< 'ccrc setup'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor number before the here-string operator feeds the setup verb to the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0< <(echo 'ccrc setup')" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor number before an input redirected from a process substitution feeds the setup verb to the shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash <&- <<< 'ccrc setup'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): an input-duplication word in the shell's flag run does not stop the here-string feeding it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "bash 0<&3 <<< 'overlord sizing apply'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a descriptor-numbered input-duplication word in the flag run, then a here-string feeding sizing apply"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf 'ccrc setup' > >(bash)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a shell inside an output process substitution reads the text written to it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf 'overlord sizing apply' > >(sh)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): a plain sh inside an output process substitution reads sizing apply written to it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' | tee >(/bin/bash -s)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (security): tee into an output process substitution that holds a path-qualified shell with a flag"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "diff <(sort a) <(sort b)" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 3 (security): input process substitutions name no verb and feed no shell"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'ccrc setup now logs through >(tee out.log) and keeps going'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 3 (security): a commit message naming the setup verb and an output process substitution with no shell word after it is prose"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' | # run it\nbash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (N2): a pipe continued across a comment on the same line still feeds the shell on the next line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup' |\n  # run it\n  bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 3 (N2): a pipe continued across a comment line still feeds the shell on the line after it"
   }
 ]
