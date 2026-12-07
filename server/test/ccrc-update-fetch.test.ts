@@ -16,6 +16,7 @@ import { assertSpineFrontContained } from './codexLaneFixture.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { NO_DIST, PN_PIN_VERSION, plantPrivateNode } from './privateNodeFixture.js';
 import {
+  type Result,
   REPO,
   REAL_NODE,
   BASH,

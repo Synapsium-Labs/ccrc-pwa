@@ -97,3 +97,15 @@ request body names `ccd/ccrc` as a Go core and Windows port collision.
   - A marker whose job is gone makes the next install rebuild.
   - Update `ccrc-install-graphify.test.ts`'s step census.
 - [ ] **Step 4: Implement**, then run the three families, `ccrc-update-kept`, `node-callsites` and `install-census`. Commit.
+
+## Deviations found
+
+- **D-9473** (`bundle-engine-lib-growth`) - the bodies this wave adds would grow `ccd/ccrc` past its +40, so they live in
+  two new ccrc-only libraries, which `ccd/ccrc` sources beside `ccd/lib/private-node.sh`: `ccd/lib/ccrc-install-bundle.sh`
+  (the asset picker, the symlink check against `MANIFEST.links`, and the decision about a bundle's `node_modules`) and
+  `ccd/lib/ccrc-graphify-engine.sh` (the engine venv's background build: ready, building, dead, start). The growth check
+  holds a new `ccd/lib/*.sh` to the limit of 40, as it did `private-node.sh` (D-9474). Measured against the merge base by
+  the check's own function: +85 and +78 net code lines. Each carries its own waiver,
+  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-install-bundle-sh.json` (`maxDelta` 85) and
+  `server/test/growth-waivers/D-9473-ccd-lib-ccrc-graphify-engine-sh.json` (`maxDelta` 78); no other file is waived.
+  `ccd/ccrc` itself is +15 net. The coordinator issued the number (call 3793's block, answer 55845).

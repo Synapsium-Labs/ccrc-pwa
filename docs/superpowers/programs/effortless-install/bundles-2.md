@@ -154,6 +154,9 @@ to create by hand."
   from the venv. While the engine is not ready, the kit leaves the graphify skill out of the package and says so; the build
   job places the skill tree when it finishes, and the next install (or update) adds it to the package. Until then a launch's
   kit has no graphify skill. The build job does not rebuild the kit package.
+- **D-9473** (issued by the coordinator, answer 55845; defined in the wave file's `## Deviations found`). The two new
+  ccrc-only libraries are over the growth check's limit for a new `ccd/lib/*.sh` (+85 and +78); each carries its own
+  waiver at its measured delta.
 
 ## Corrections to other notes (never edited here)
 
