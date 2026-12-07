@@ -366,7 +366,9 @@ const RUN_REDIR = String.raw`(?:\d*(?:&>>?|[<>]{1,2}&?)(?:[^\s&<>]\S*\s+|\s+[^\s
 const RUN_LEAD = String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|elif|if|while|until|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}` + RUN_REDIR;
 const ACCOUNT_OP_RUN = new RegExp(RUN_LEAD
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
-const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** Cut as the hook's `SEG` cuts: never at the `&` of `>&` or `&>`, so `2>&1 node deploy/account-op.mjs` is read whole
+ *  (guards-fix-1, final review M4). */
+const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;|]|(?<![<>])&(?!>)/).some((s) => ACCOUNT_OP_RUN.test(s));
 /** The "command position" reading shared by the setup and sizing rows below (guards-fix-1). The text is read as bash would
  *  run it (`pruneNorm`: quotes and backslashes removed, a `$` before a quote dropped), then cut into pieces at a newline,
  *  `;`, `|`, `(`, `)`, a backtick, an `&` that is no part of a redirection (not after `<`/`>`, not before `>`) and a `find`
@@ -375,33 +377,63 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  prose that merely names a verb (a commit message, a `grep` pattern, a PR body, a heredoc body) is not a run, while a
  *  quoted verb word, a quoted program and the verb inside `$(…)` or a backtick still are. `lit` is a literal the text must
  *  hold (a cheap exit before the cut). Linear in the text: each piece is tested once against a bounded, anchored regex.
- *  Residuals, an accident guard as every row here: a wrapper flag that takes an operand (`sudo -u x …`, `env -u X …`; an
- *  optional operand would give each word two parses inside the nested bounded groups and put D-5299's linearity at risk),
- *  an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`, for the
- *  setup verb; closing it would refuse every `<prog> $VERB`); and a quoted mention whose own line, or `;`/`&`/`|`/`(`/
- *  backtick-delimited piece, begins with the verb (read as a command, the safe direction). */
+ *
+ *  A SHELL FED ON STDIN runs its input (final review I1a), so when some piece is a shell with flags only (`SHELL_FED`:
+ *  `echo '<prog> setup' | bash`) or a piece holds a shell word before a `<<<` (`bash <<< '<prog> setup'`), the whole normed
+ *  text is also tested with the row's match-anywhere regex `any` (a word edge, the program, flags, the verb tail). Prose
+ *  never pipes into a shell, so no prose row comes back. One anchored test per piece plus one anywhere test: still linear.
+ *
+ *  Residuals, an accident guard as every row here (named in both copies; the cost if wrong is a form that stays approvable,
+ *  never a wrongly forbidden one, except where said): a quoted assignment value that holds whitespace before the program
+ *  (`NAME='a b' <prog> setup`: `pruneNorm` unwraps the value, so the lead reads `b` as the program; a collapse before the
+ *  norm would be a `replace` over match-dense text, quadratic as C1 was); a wrapper flag that takes an operand (`sudo -u x …`,
+ *  `timeout -s KILL 30 …`, `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the
+ *  nested bounded groups and put D-5299's linearity at risk); the wrappers `flock`, `strace`, `script` and `su -c`
+ *  (`doas` is read); an assembled string, a script file, another interpreter; a verb word held in a variable (`<prog> $X`,
+ *  for the setup verb; closing it would refuse every `<prog> $VERB`); a backtick expansion in the sizing verb's slot
+ *  (`<prog> sizing \`echo apply\``: the backtick cuts the piece at `sizing `; reading to the piece's end would refuse bare
+ *  `sizing`); and, in the OTHER direction, a quoted mention whose own line, or `;`/`&`/`|`/`(`/backtick-delimited piece,
+ *  begins with the verb is read as a command, including a Markdown code span in a PR body (the backtick cuts), a safe
+ *  direction that refuses prose. */
 const RUN_CUT = /[\n;|(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
-const runsAtCommand = (lit: string, re: RegExp) => (t: string): boolean => {
-  const n = pruneNorm(t);
-  return n.includes(lit) && n.split(RUN_CUT).some((s) => re.test(s));
-};
+const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
+const SHELL_WORD = new RegExp(String.raw`(?:^|\s)(?:\S*/)?${SHELL_WORDS}(?=\s|$)`);
+/** Whether a piece feeds a shell: it is a shell and flags and nothing else (its input comes from the pipe before it, or a
+ *  redirection), or it holds a shell word before a here-string. The hook's `feeds` is the twin. */
+const feedsShell = (piece: string, shellFed: RegExp): boolean => shellFed.test(piece)
+  || (piece.includes('<<<') && SHELL_WORD.test(piece.split('<<<').slice(0, -1).join('<<<')));
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
-const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
-const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+(?:-\S+\s+)*`;
+const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
+const SHELL_FED = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+-\S*){0,8}\s*$`);
+const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boolean => {
+  const n = pruneNorm(t);
+  if (!n.includes(lit)) return false;
+  const pieces = n.split(RUN_CUT);
+  return pieces.some((s) => re.test(s)) || (pieces.some((s) => feedsShell(s, SHELL_FED)) && any.test(n));
+};
+/** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
+ *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a
+ *  digit, `&`, `<` or `>`), a redirection target never starts with `&`, `<` or `>`, and `>&1` has one reading. */
+const RUN_FLAGS = String.raw`(?:(?:-\S+|\d*(?:&>>?|[<>]{1,2}&?)[^\s&<>]\S*)\s+){0,32}`;
+const RUN_CCRC = String.raw`(?:\S*/)?${NAMES('ccrc')}\s+${RUN_FLAGS}`;
 /** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
- *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's `fmatch` refuses the same way
- *  (`SETUPRUN`). A read of the script is not a run. */
-const SETUP_RUN = new RegExp(RUN_LEAD
-  + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:bash|sh|dash|zsh|ksh)\s+(?:-\S*\s+){0,8})?(?:\S*/)?ccrc-setup(?![\w.-])`);
-const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN);
+ *  after a shell or any wrapper (`RUN_WRAP`, as the sizing script's row; final review I2), by any path: `ccrc setup` without
+ *  its verb row, which the hook's `fmatch` refuses the same way (`SETUPRUN`). A read of the script is not a run. */
+const SETUP_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-setup(?![\w.-])`);
+/** What each row reads over the whole normed text after a shell fed on stdin: the word edge, the program, flags, the tail. */
+const SETUP_ANY = new RegExp(`${WB}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*setup(?![\\w-])`);
+const SIZING_ANY = new RegExp(`${WB}${NAMES('ccrc')}\\s+(?:-\\S+\\s+)*sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
+const SIZING_SCRIPT_ANY = new RegExp(`${WB}ccrc-sizing\\s+(?:-\\S+\\s+)*(?:apply(?![\\w-])|\\$)`);
+const SETUP_SCRIPT_ANY = new RegExp(`${WB}ccrc-setup(?![\\w.-])`);
+const runsSetupScript = runsAtCommand('ccrc-setup', SETUP_RUN, SETUP_SCRIPT_ANY);
 /** `ccrc setup` (the verb), `ccrc sizing apply` (and its variable form `ccrc sizing $X`, which a quoted or assembled word
  *  could hide) and a direct run of `ccd/ccrc-sizing` with `apply` or an expansion: each read at the command position, after
  *  wrappers, by the shared reading above. Bare `ccrc sizing` and `ccrc sizing --json` only read and stay open. The hook's
  *  `SETUPV`, `SIZEV` and `SIZERUN` are the twins. */
 const SETUP_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`setup(?![\w-])`);
-const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+(?:-\S+\s+)*(?:apply(?![\w-])|\$)`);
-const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-sizing\s+(?:-\S+\s+)*(?:apply(?![\w-])|\$)`);
+const SIZING_VERB_RUN = new RegExp(RUN_LEAD + RUN_WRAP + RUN_CCRC + String.raw`sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
+const SIZING_SCRIPT_RUN = new RegExp(RUN_LEAD + RUN_WRAP + String.raw`(?:\S*/)?ccrc-sizing\s+${RUN_FLAGS}(?:apply(?![\w-])|\$)`);
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
@@ -420,9 +452,9 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
   { why: 'git worktree prune', test: runsWorktreePrune },
   { why: 'a direct run of the account verb script', test: runsAccountOp },
   { why: 'a direct run of the setup script', test: runsSetupScript },
-  { why: 'ccrc setup', test: runsAtCommand('setup', SETUP_VERB_RUN) },
-  { why: 'ccrc sizing apply', test: runsAtCommand('sizing', SIZING_VERB_RUN) },
-  { why: 'a direct run of the sizing script', test: runsAtCommand('ccrc-sizing', SIZING_SCRIPT_RUN) },
+  { why: 'ccrc setup', test: runsAtCommand('setup', SETUP_VERB_RUN, SETUP_ANY) },
+  { why: 'ccrc sizing apply', test: runsAtCommand('sizing', SIZING_VERB_RUN, SIZING_ANY) },
+  { why: 'a direct run of the sizing script', test: runsAtCommand('ccrc-sizing', SIZING_SCRIPT_RUN, SIZING_SCRIPT_ANY) },
   ...[
     { why: 'tmux', re: new RegExp(`${WB}tmux(?=$|[\\s;&|)'"])`) },
     { why: 'a registry path', re: /\/\.(?:cc-sessions|cc-limits|ccrc)(?![\w.-])/ },

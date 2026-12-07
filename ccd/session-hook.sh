@@ -5966,13 +5966,31 @@ fi
 # and also refuses an expansion where the verb word would stand (`sizing $X`); setup is an `account` row (every session).
 # The cut is at a newline, `;`, `|`, `(`, `)`, a backtick, an `&` outside a redirection and a `find` action word (` -exec `,
 # ` -execdir `, ` -ok `, ` -okdir `); the lead takes up to four redirection words (`RREDIR`: `>/tmp/log`, `> out`, `2>&1`),
-# `elif` and `until` as keywords, and `eval` and `coproc` are wrappers.
-# Residuals: a wrapper flag with an operand (`sudo -u x …`, `env -u X …`; an optional operand would give each word two
-# parses inside the nested bounded groups and put D-5299's linearity at risk), an assembled string, a script file, another
-# interpreter, a setup verb word held in a variable, and a quoted mention whose own line or piece begins with the verb
-# (read as a command, the safe direction). The classifier's `FORBIDDEN_PATTERNS` hold the same rows, in `class` mode too.
-# `atcmd` runs `norm` only when a quote-tolerant scan (`qi`) finds the row's literal, so a text that does not name the verb
-# costs one linear scan: `norm` is quadratic on quote-dense text, and four more passes of it would add to the prune row's cost bounds.
+# `elif` and `until` as keywords, and `eval`, `coproc` and `doas` are wrappers (`RWRAP`; the setup script's row, `SETUPRUN`,
+# reads the same wrappers as the sizing script's). The flag run after the program and after `sizing` (`RFLAGS`) also takes a
+# redirection word of the lead's shape (`>/dev/null`, `2>&1`). A SHELL FED ON STDIN runs its input, so when some piece is a
+# shell with flags only (`SHFED`: `echo '…' | bash`) or holds a shell word before a here-string (`SHW`, `<<<`), `feeds`, the
+# whole normed text is also tested with the row's match-anywhere regex (`SETUPANY`, `SIZEANY`, `SIZERUNANY`, `SETUPRUNANY`):
+# prose never pipes into a shell. One anchored test per piece and one anywhere test, so still linear.
+# Residuals, an accident guard as every row here (the cost if wrong is a form that stays approvable, never a wrongly
+# forbidden one, except M1 and M5): (I1b) a quoted assignment value that holds whitespace before the program
+# (`NAME='a b' <prog> setup`: `norm` unwraps the value and the lead reads `b` as the program; a collapse before `norm` is a
+# `gsub` over match-dense text, quadratic as C1 was); a wrapper flag with an operand (`sudo -u x …`, `timeout -s KILL 30 …`,
+# `exec -a x …`, `env -u X …`; an optional operand would give each word two parses inside the nested bounded groups and
+# put D-5299's linearity at risk); the wrappers `flock`, `strace`, `script` and `su -c` (a wrapper with an operand, or one
+# that takes the command as a string); an assembled string, a script file, another interpreter; a setup verb word held in a
+# variable; (M2) a backtick expansion in the sizing verb's slot (`<prog> sizing `echo apply``: the backtick cuts the piece
+# at `sizing `, and reading to the piece's end would refuse bare `sizing`); (M1) a quoted mention whose own line or
+# piece begins with the verb is read as a command, including a Markdown code span in a PR body (the backtick cuts), the
+# safe direction that refuses prose; (M5) deny and account modes run `fmatch` over the text and over `norm` of it, so a text
+# with a doubled backslash before the program (`x;\\<prog> setup`) is normalised twice and refused where bash would run
+# `\<prog>`, also the safe direction. The classifier's `FORBIDDEN_PATTERNS` hold the same rows, in `class` mode too.
+# `fmatch` computes `lnorm` once, behind a quote-tolerant scan (`qi`) for `setup` or `sizing` (the four literals all hold one),
+# so a text that names neither costs one linear scan. `lnorm` is `norm` in four linear passes (backslash-newline out, a `$`
+# before a quote out, each `\x` read as `x` left to right, every quote out; two `split`/`join` passes for the literals and one
+# `explode`/`reduce`/`implode` pass for the other two), equal to `norm` for every input
+# (`session-hook-atcmd-linear.test.ts` holds that). `norm` is a chain of `gsub`s, quadratic on match-dense text: the first
+# version of these rows ran it per row and took 4.5 s at 16 KB in `class` mode (final review C1). `norm` stays for the other rows.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
 # (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
@@ -6157,16 +6175,34 @@ def BT: "(?![A-Za-z0-9_.-])";
 def norm: gsub("\\\\\n"; "") | gsub("\\$(?=[" + $q + "\"])"; "") | gsub("\\\\(?<c>[\\s\\S])"; .c) | gsub("[" + $q + "\"]"; "");
 def RREDIR: "(?:[0-9]*(?:&>>?|[<>]{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*" + SP + "+|" + SP + "+[^" + WS + "&<>]" + NS + "*" + SP + "+)){0,4}";
 def RLEAD: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}" + RREDIR;
-def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
-def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + FLAGS;
+def RWRAP: "(?:(?:" + NS + "*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)" + SP + "+(?:(?:-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}";
+def RFLAGS: "(?:(?:-" + NS + "+|[0-9]*(?:&>>?|[<>]{1,2}&?)[^" + WS + "&<>]" + NS + "*)" + SP + "+){0,32}";
+def RPROG: "(?:" + NS + "*/)?(?:ccrc|overlord)" + SP + "+" + RFLAGS;
 def SETUPV: RLEAD + RWRAP + RPROG + "setup" + NW;
-def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
-def SIZERUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
-def SETUPRUN: RLEAD + "(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
+def SIZEV: RLEAD + RWRAP + RPROG + "sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-sizing" + SP + "+" + RFLAGS + "(?:apply" + NW + "|\\$)";
+def SETUPRUN: RLEAD + RWRAP + "(?:" + NS + "*/)?ccrc-setup" + BT;
+def SETUPANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
+def SIZEANY: WB + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
+def SIZERUNANY: WB + "ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
+def SETUPRUNANY: WB + "ccrc-setup" + BT;
+def SHFED: RLEAD + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+-" + NS + "*){0,8}" + SP + "*$";
+def SHW: "(?:^|" + SP + ")(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?=" + SP + "|$)";
+def feeds: test(SHFED) or (contains("<<<") and (split("<<<") | .[0:-1] | join("<<<") | test(SHW)));
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
-def atcmd($w; $re): test(qi($w)) and (norm as $n | ($n | test($w)) and any($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; test($re)));
+def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
+  | explode
+  | reduce .[] as $c ({o: [], e: false};
+      if .e then (if $c == 39 or $c == 34 then .e = false else .o += [$c] | .e = false end)
+      elif $c == 92 then .e = true
+      elif $c == 39 or $c == 34 then .
+      else .o += [$c] end)
+  | (if .e then .o + [92] else .o end)
+  | implode;
+def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or (any($p[]; feeds) and ($n | test($any)))));
 def fmatch:
-  (("ws-rm", "ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
+  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | (
+  (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(CCD + $v + NW)) | "verb\tccd \($v)"),
   (select(hbt("[;&|]"; CCD + "ws-gc(?=" + SP + "|$)"; SP + "--prune" + NW)) | "verb\tccd ws-gc --prune"),
   (select(test(WB + "tmux(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\ttmux"),
@@ -6174,17 +6210,17 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
-  (select(atcmd("setup"; SETUPV)) | "account\tccrc setup"),
-  (select(atcmd("ccrc-setup"; SETUPRUN)) | "account\ta direct run of the setup script"),
-  (select(atcmd("sizing"; SIZEV)) | "verb\tccrc sizing apply"),
-  (select(atcmd("ccrc-sizing"; SIZERUN)) | "verb\ta direct run of the sizing script"),
+  (select(atcmd($ln; "setup"; SETUPV; SETUPANY)) | "account\tccrc setup"),
+  (select(atcmd($ln; "ccrc-setup"; SETUPRUN; SETUPRUNANY)) | "account\ta direct run of the setup script"),
+  (select(atcmd($ln; "sizing"; SIZEV; SIZEANY)) | "verb\tccrc sizing apply"),
+  (select(atcmd($ln; "ccrc-sizing"; SIZERUN; SIZERUNANY)) | "verb\ta direct run of the sizing script"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
   (select(hbt("\n"; WB + "(?:systemctl|systemd-run|kill|pkill|killall)" + NW; "claude-session@|ccrc|tmux")) | "other\ta session unit or the tmux scope"),
   (select(hbt("[\n;&|]"; WR; SENS)) | "other\tan edit to a settings file, a hook or a CLAUDE.md"),
   (select(hbt("[\n;&|]"; WR; BUILD)) | "other\ta write to a Claude Code build or its launcher"),
-  (select(hbt("[\n;&|]"; WB + "(?:cat|head|tail|less|more|base64|xxd|strings|od|nl|bat)" + NW; CRED)) | "other\tprinting a secret");
+  (select(hbt("[\n;&|]"; WB + "(?:cat|head|tail|less|more|base64|xxd|strings|od|nl|bat)" + NW; CRED)) | "other\tprinting a secret"));
 def GVAL: "(?:\\$\\([^()\n]*\\)|`[^`\n]*`|" + $q + "[^" + $q + "]*" + $q + "|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|\\\\[\\s\\S]|[^" + WS + "`$" + $q + "\"\\\\;|&]|\\$(?!\\())+";
 def GITPRE: "(?:^|\\$\\(|[(`{])" + SP + "*(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,4}(?:[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?" + SP + "+){0,8}(?:(?:" + NS + "{0,256}/)?(?:sudo|env|command|exec|nohup|nice|time|timeout|bash|sh|zsh|dash)" + SP + "+(?:(?:-[A-Za-z]*[oO]" + SP + "+" + GVAL + "|-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}(?:" + NS + "{0,256}/)?git" + SP + "+";
 def GOPT: "(?:-[Cc]" + SP + "+" + GVAL + "|--(?:git-dir|work-tree|namespace|config-env|attr-source)(?:=(?:" + GVAL + ")?|" + SP + "+" + GVAL + ")|--exec-path(?:=(?:" + GVAL + ")?)?|--(?:no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|no-advice)|-[pP])" + SP + "+";

@@ -47,3 +47,34 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
 ## Done in this run
 
 To be filled in as each item lands.
+
+## The final review's fix round, and the residual list
+
+The final whole-branch review found the hook's new rows quadratic (C1: `norm` is a chain of `gsub`s, and each row ran it once a
+text named a literal, 0.06 s to 4.5 s at 16 KB in `class` mode). The rows now read through `lnorm`, four linear passes equal to
+`norm` for every input, computed once per `fmatch` call behind one quote-tolerant scan; the equality and the cost at 64 KB with
+all four literals named are pinned in `server/test/session-hook-atcmd-linear.test.ts`, and the classifier's rows have 256 KB
+units that name the literals in `approvalguard.test.ts`. Also closed: a shell fed on stdin (a pipe into a shell with flags
+only, or a here-string) now tests the whole text with the row's match-anywhere regex (I1a); `doas` is a wrapper and the setup
+script's row reads the wrappers the sizing script's does (I2); a redirection word may stand among the program's words (M3); the
+classifier's account-script row cuts as the hook does (M4).
+
+What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
+never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
+
+- **I1b.** A quoted assignment value that holds whitespace before the program (`NAME='a b'` then the verb): `norm` unwraps the
+  value, so the lead reads its second word as the program. Collapsing the value first is a `replace` over match-dense text,
+  quadratic as C1 was.
+- A wrapper flag that takes an operand (`sudo -u x`, `timeout -s KILL 30`, `exec -a x`, `env -u X`): an optional operand gives each
+  word two parses inside nested bounded groups. The wrappers `flock`, `strace`, `script` and `su -c` are not read either.
+- An assembled string, a script file, another interpreter, and a setup verb word held in a variable.
+- **M1.** A quoted mention whose own piece begins with the verb is read as a command, including a Markdown code span in a PR
+  body (the backtick cuts). M-b is closed for the four shapes named above and partial for this one; it refuses prose, the safe
+  direction.
+- **M2.** A backtick expansion in the sizing verb's slot (the backtick cuts the piece at `sizing `).
+- **M5.** Deny and account modes run `fmatch` over the text and over `norm` of it, so a doubled backslash before the program
+  is normalised twice and refused where bash would run `\<prog>`; the safe direction.
+- The two split-word corpus rows (`se'tu'p`, `a\pply`) were green on arrival; they do guard the quote-tolerant scan: narrowing it
+  to a plain literal test turns `class` mode silent on the quoted form and reds the parity row.
+- **M6.** The corpus rows for a flag between `sizing` and `apply`, or before `sizing`, say what they pin: the script rejects that
+  flag order, so the form runs nothing, and it is refused all the same, a harmless over-refusal kept for a simple row.
