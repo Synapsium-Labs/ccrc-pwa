@@ -111,8 +111,10 @@ export function useRollupPrefs(): [RollupPrefs, (next: (prev: RollupPrefs) => Ro
 // on every load of the page. Legitimately different from the two stores above in one respect, by the same ruling: it is
 // kept in memory, never in the browser, so a reload starts every block rolled up. It lives at module scope, not in a
 // component, so the choice outlives what unmounts during the page's life: a re-read, the card folding, a switch between
-// the Status and Project views, and the block going and coming back on a later read. Two readers: the block itself
-// (`LandingLine`) and `FleetCards`' view-hold key, whose part depends on it.
+// the Status and Project views, and the block going and coming back on a later read. One reader: the block itself
+// (`LandingLine`), wherever it is drawn: the sheet the project card's marker opens (desktop polish wave 216) and the
+// overview card's Landing section (wave 218, plan wave E2), so the line opened in one is open in the other. `FleetCards`' view-hold key read it
+// too until wave 216, when the card's line became a one-line marker.
 let landingLineOpen: ReadonlySet<string> = new Set();
 const landingLineListeners = new Set<() => void>();
 const landingLineSnapshot = (): ReadonlySet<string> => landingLineOpen;

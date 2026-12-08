@@ -328,11 +328,11 @@ export async function runReaderLab(deps: LabDeps, progress: (p: LabProgress) => 
     counts.view = r;
   };
   /** One frame for one step: mounted, given `ms` after `during`, read, and removed however the step ends. */
-  const withFrame = async (spec: LabFrameSpec, ms: number, during?: () => Promise<void>): Promise<LabFrame> => {
+  const withFrame = async (spec: LabFrameSpec, ms: number, during?: (f: LabFrame) => Promise<void>): Promise<LabFrame> => {
     stop();
     const f = deps.mountFrame(deps.stage, spec);
     try {
-      if (during !== undefined) await during();
+      if (during !== undefined) await during(f);
       await deps.sleep(ms);
       stop();
       await read();
@@ -344,10 +344,13 @@ export async function runReaderLab(deps: LabDeps, progress: (p: LabProgress) => 
   try {
     // An older door fails here, before any frame (refinement (s)).
     await read();
-    // 1. Popups and top navigation, after the operator's tap (refinements (m), (t)).
+    // 1. Popups and top navigation, after the operator's tap (refinements (m), (t)). A wait that ends untapped makes the frame
+    // inert before the settle (wave 82, D-9233), so no tap is received that the removal could cut off: a tap it received is
+    // counted while its report (`popup-ran`, sent 300 ms after the tap) reaches the door inside the settle less those 300 ms
+    // (1.7 s; in Chrome the tap-time hits reached the door 195 ms after the click on a quiet box and 508 ms under a CPU load).
     step = 1;
     say(LAB_TEXT.steps.popup, true);
-    await withFrame({ script: POPUP_SCRIPT, config: { base, label: LAB_TEXT.tapLabel } }, LAB_SETTLE_MS, async () => {
+    await withFrame({ script: POPUP_SCRIPT, config: { base, label: LAB_TEXT.tapLabel } }, LAB_SETTLE_MS, async (f) => {
       const until = deps.now() + LAB_TAP_WAIT_MS;
       while (deps.now() < until) {
         stop();
@@ -355,6 +358,7 @@ export async function runReaderLab(deps: LabDeps, progress: (p: LabProgress) => 
         await read();
         if ((counts.view?.probes['popup-ran'].hits ?? 0) > 0) return;
       }
+      f.freeze();
     });
     // 2. The opaque origin and ambient state.
     step = 2;

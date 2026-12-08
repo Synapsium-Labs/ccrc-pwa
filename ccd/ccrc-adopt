@@ -605,7 +605,12 @@ fi
 TMP_JSON="$(mktemp)"
 trap 'rm -f "$TMP_JSON"' EXIT
 printf '%s' "$PRETTY" > "$TMP_JSON"
-if ! GEN_ERR="$(node "$GEN_ACCOUNTS" "$TMP_JSON" 2>&1 >/dev/null)"; then
+# THE BOX'S NODE (effortless install wave 5): the private Node the current tree names, else PATH's, by the one resolver
+# (`_pn_resolve`, ccd/lib/private-node.sh); a box placed before that library runs PATH's, as before.
+_pn_lib="${BASH_SOURCE[0]%/*}/lib/private-node.sh"; [ -f "$_pn_lib" ] || _pn_lib="$HOME/.local/libexec/ccrc/lib/private-node.sh"
+# shellcheck disable=SC1090  # the library is found at run time: beside this file, else the installed copy
+{ . "$_pn_lib" && _pn_resolve; } 2>/dev/null || : "${CCRC_NODE:=node}"
+if ! GEN_ERR="$("$CCRC_NODE" "$GEN_ACCOUNTS" "$TMP_JSON" 2>&1 >/dev/null)"; then
   echo "$PROG: the roster this run assembled does not parse — this is a bug in $PROG, not your box. Nothing was written." >&2
   echo "$PROG: $GEN_ERR" >&2
   exit 1

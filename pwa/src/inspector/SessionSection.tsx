@@ -1,27 +1,32 @@
 // The overview card's Session section (session overview card, plan wave A, task A3; spec 2026-11-29 §2.3, row 2): the
 // header's fact chips after the status (`SessionFactChips`: the lane, a restart, the repository, the archived chip, the
-// model and effort doors, the branch), then every other fact in full (`SessionDetails placement="card"`: no details door
-// and no lifted glance, at a phone's width too). L4: it draws the header's own view and reads no store, so no fact gains a
-// second reader. Nothing to draw (`sessionSectionShows`) draws nothing.
+// model and effort doors, the branch), then the lane's meter under them (`LaneMeter`, desktop polish wave 231: the Lane
+// section is gone), then every other fact in full (`SessionDetails`: no details door and no lifted glance, at a phone's
+// width too). The model and effort chips' pending marks say what the routing record asks and the pane has not read back
+// yet (wave 231: the Routing section is gone). L4: it draws the header's own view, and the meter reads the fleet store's
+// usage as the Lane section did, so no fact gains a second reader. Nothing to draw (`sessionSectionShows`) draws nothing.
 //
-// `details={false}` (the coordinator's ruling B, wave 213): until wave D slims the header, the card passes it and the
-// section draws the chips only, so the details (worktrees and their controls included) are on the page once, in the
-// header. Wave D's first step removes the prop and the card's `false`.
+// The details are drawn here and only here (wave D): the header keeps one line. The worktrees left them for a section of
+// their own in wave 231 (`WorktreesSection`, spec §2.8).
 import type { ReactNode } from 'react';
 import { SessionFactChips } from '../session/SessionHeader';
 import { SessionDetails } from '../session/SessionDetails';
 import { headerChip, type SessionHeaderView } from '../session/sessionHeaderView';
 import { InspectorSection } from './InspectorSection';
+import { LaneMeter } from './LaneMeter';
 import { sessionSectionShows } from './overviewWords';
 
-export function SessionSection({ view, details: withDetails = true }: { view: SessionHeaderView; details?: boolean }): ReactNode {
-  if (!sessionSectionShows(view, withDetails)) return null;
-  const details = withDetails ? headerChip(view, 'details') : undefined;
+export function SessionSection({ view }: { view: SessionHeaderView }): ReactNode {
+  if (!sessionSectionShows(view)) return null;
+  const details = headerChip(view, 'details');
   return (
-    <InspectorSection id="session" title="Session">
+    <InspectorSection id="session" title="Session" fold="session">
       <div className="insp-session-facts">
-        <SessionFactChips view={view} details={false} />
-        {details !== undefined && <SessionDetails facts={details.facts} coordination={details.coordination} placement="card" />}
+        <div className="insp-session-chips">
+          <SessionFactChips view={view} />
+        </div>
+        <LaneMeter />
+        {details !== undefined && <SessionDetails facts={details.facts} coordination={details.coordination} />}
       </div>
     </InspectorSection>
   );

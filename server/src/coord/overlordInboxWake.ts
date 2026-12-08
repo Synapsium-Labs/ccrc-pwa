@@ -5,7 +5,8 @@
 // The facts, each through its one reader: the designation (`CoordStore.designationRead`), the gate's verdict for the `inbox` row as a
 // read (`overlordGateRun.ts#overlordReadGate`, the runner's own readers, no fence and no witness), `mail-disabled` from the tick's
 // listing, an undelivered wake (`CoordStore.hasOutstandingMail`, which `queueSystemMail` asks too), and the rows the inbox door
-// composes (`composeInbox` over the open probe round and `OperatorModelStore.unsettledFacts`, text-free). The send is
+// composes (`composeInbox` over the open probe round, `OperatorModelStore.unsettledFacts` and the open name pool asks through
+// `openAsksFact`, text-free). The send is
 // `queueSystemMail`, the wake's one writer.
 //
 // It holds two things in memory and nothing in a table (question 9): `woken`, the keys its last wake covered, and `lastHold`, the
@@ -16,7 +17,7 @@ import type { GateVerdict } from './overlordGate.js';
 import { laneArmRowViewOf } from './laneArm.js';
 import { callerGenerationOf } from './overlordGateRun.js';
 import {
-  composeInbox, inboxProbeSourceOf, inboxWakeVerdict, type InboxComposed, type ProbeRowsFact, type WakeHold,
+  composeInbox, inboxProbeSourceOf, inboxWakeVerdict, type InboxComposed, type OpenAskFacts, type ProbeRowsFact, type Source, type WakeHold,
 } from './overlordInbox.js';
 import type { WatcherCoordPort } from './ports.js';
 import { queueSystemMail } from './rundefsTx.js';
@@ -35,6 +36,16 @@ export function openRoundFact(reads: Pick<WatcherCoordPort, 'openProbeRound'>, s
     const r = reads.openProbeRound(sessionId);
     return r.ok ? { ok: true, rows: r.rows.map((x) => ({ roundId: x.roundId, kind: x.kind, askedAt: x.askedAt })) } : { ok: false, detail: r.detail };
   } catch (err) { return { ok: false, detail: err instanceof Error ? err.message : String(err) }; }
+}
+
+/** The open name pool asks cut to the fields the inbox may carry: ids and times, never the character or a name (delegated rulings
+ *  PR 13). No store, or a throwing read, is unmeasured with its detail. The inbox door and the wake read the asks through this one
+ *  function. */
+export function openAsksFact(reads: Pick<WatcherCoordPort, 'namePoolOpenAsks'> | undefined): Source<readonly OpenAskFacts[]> {
+  if (reads === undefined) return { kind: 'unmeasured', why: 'no coordination store' };
+  try {
+    return { kind: 'measured', value: reads.namePoolOpenAsks().map((a) => ({ askId: a.askId, askedAt: a.askedAt })) };
+  } catch (err) { return { kind: 'unmeasured', why: err instanceof Error ? err.message : String(err) }; }
 }
 
 export interface InboxWakePorts {
@@ -74,6 +85,7 @@ export function createInboxWakeLane(ports: InboxWakePorts): { pass(input: InboxW
           callerGenerationOf({ generations: () => ports.coord.liveGenerations(), continuityLive }, sessionId, designation).generation,
           () => openRoundFact(ports.coord, sessionId)),
         messages: ports.operatorModel === undefined ? { kind: 'unmeasured', why: NO_STORE } : ports.operatorModel.unsettledFacts(),
+        asks: openAsksFact(ports.coord),
       });
       const verdict = inboxWakeVerdict({ designated: designated !== null, gate, mailDisabled, outstanding, composed, woken });
       if (verdict.kind === 'hold') { holdWith(verdict.why); return; }

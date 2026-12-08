@@ -26,13 +26,13 @@ const renderOpen = (ui: ReactElement): RenderResult => {
   return r;
 };
 
-function Card({ state, onReload, pause, withdraw }: {
-  state: LandingCardState; onReload?: () => void; pause?: LandingPauser; withdraw?: LandingWithdrawer;
+function Card({ state, onReload, pause, withdraw, mine }: {
+  state: LandingCardState; onReload?: () => void; pause?: LandingPauser; withdraw?: LandingWithdrawer; mine?: number | null;
 }): ReactNode {
   const ref = useRef<HTMLElement>(null);
   return (
     <section ref={ref} tabIndex={-1} data-testid="card" aria-label="the card">
-      <LandingLine project={P} state={state} onReload={onReload} focusFallback={ref} pause={pause} withdraw={withdraw} />
+      <LandingLine project={P} state={state} onReload={onReload} focusFallback={ref} pause={pause} withdraw={withdraw} mine={mine} />
       <button type="button">elsewhere</button>
     </section>
   );
@@ -423,5 +423,34 @@ describe('accessibility', () => {
     expect(pauseButton('Pause line')).toBeTruthy();
     fireEvent.click(withdrawButton(104));
     expect(screen.getByRole('dialog', { name: 'Withdraw #104?' })).toBeTruthy();
+  });
+});
+
+// Desktop polish wave 216 (overview card, plan wave E1): `mine` names the open session's PR. Its row is marked and
+// tagged, and the rolled-up summary reads its role first; no `mine`, or one not in the line, draws as before.
+describe('the open session\'s PR (wave 216)', () => {
+  const marked = (): string[] => [...region().querySelectorAll('[data-mine]')].map((el) => el.querySelector('.landing-line-pr')?.textContent ?? '');
+  const summary = (): string | null | undefined => region().querySelector('.landing-line-summary')?.textContent;
+  it('open: only the session\'s row carries data-mine, and it alone is tagged as this session', () => {
+    renderOpen(<Card state={stateOf(lineView())} mine={104} />);
+    expect(marked()).toEqual(['#104']);
+    const row = withdrawButton(104).closest('li')!;
+    expect(within(row).getByText('this session')).toBeTruthy();
+    expect(within(withdrawButton(101).closest('li')!).queryByText('this session')).toBeNull();
+  });
+  it('rolled up: the summary reads the session\'s PR and its role first', () => {
+    render(<Card state={stateOf(lineView())} mine={104} />);
+    expect(summary()).toBe('This session\'s #104: in line. 5 in line: #101, #104, #107 (waiting on a withdrawn entry), #102 (sent back), #109 (set aside)');
+  });
+  it('no mine, a null mine, and a PR not in the line each draw as today: no mark, no tag, the plain summary', () => {
+    for (const mine of [undefined, null, 999]) {
+      const r = render(<Card state={stateOf(lineView())} mine={mine} />);
+      expect(summary()).toBe('5 in line: #101, #104, #107 (waiting on a withdrawn entry), #102 (sent back), #109 (set aside)');
+      fireEvent.click(screen.getByRole('button', { name: LINE_TITLE }));
+      expect(marked()).toEqual([]);
+      expect(within(region()).queryByText('this session')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: LINE_TITLE }));
+      r.unmount();
+    }
   });
 });

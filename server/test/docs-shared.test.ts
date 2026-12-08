@@ -6,12 +6,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  DOC_SECTIONS, DOC_SECTION_SLUGS, isDocsSection, docRepoPath,
+  DOC_SECTIONS, DOC_SECTION_SLUGS, DOC_SECTION_WORDS, isDocsSection, docRepoPath, docSectionTakesComments,
   DOCS_MAX_FILE_BYTES, DOCS_MAX_DOC_BYTES, DOCS_MAX_IMAGE_BYTES, DOCS_ENVELOPE_RESERVE, DOCS_MAX_ANSWER_BYTES,
   DOCS_MAX_LISTING_WIRE_BYTES, DOCS_MAX_ENTRIES, DOCS_DRAFT_HASH_BUDGET, DOCS_MAX_DRAFTS, DOCS_MAX_IMAGES_PER_PAGE,
   DOCS_FETCH_MIN_INTERVAL_MS, DOCS_STALE_MS, DOCS_RETRY_FLOOR_MS,
   DOCS_LOG_MAX_ENTRIES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_WIRE_BYTES,
-  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, type DocsLogEntry, type DocsLogOk,
+  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, docsLookupPlace, isListedDocument, docsBranchAddressable,
+  type DocsLogEntry, type DocsLogOk,
 } from '../../shared/docs.js';
 
 describe('ico structural validation', () => {
@@ -99,8 +100,41 @@ describe('DOC_SECTIONS: the sections, declared once', () => {
       conventions: 'docs/conventions',
       vision: 'docs/vision',
       promise: 'docs/promise',
+      programs: 'docs/superpowers/programs',
     });
-    expect(DOC_SECTION_SLUGS).toEqual(['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise']);
+    expect(DOC_SECTION_SLUGS).toEqual(['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise', 'programs']);
+  });
+
+  it('the programmes folder is the seventh section, last (spec 2026-12-03 §3.2, N1)', () => {
+    expect(DOC_SECTION_SLUGS.at(-1)).toBe('programs');
+    expect(isDocsSection('programs')).toBe(true);
+    expect(docRepoPath('programs', 'programme-a.md')).toBe('docs/superpowers/programs/programme-a.md');
+    expect(docRepoPath('programs', 'programme-a/note.md')).toBe('docs/superpowers/programs/programme-a/note.md');
+  });
+
+  it('the table of section words: one row per section, today\'s words unchanged, ranks 1 to 7 (N17)', () => {
+    expect(Object.keys(DOC_SECTION_WORDS)).toEqual([...DOC_SECTION_SLUGS]);
+    // Today's label, noun of one and order, written out, so a drift of the table is red here and not only in the reader.
+    const today = (s: keyof typeof DOC_SECTION_WORDS) => {
+      const w = DOC_SECTION_WORDS[s];
+      return [w.label, w.one, w.order];
+    };
+    expect(today('specs')).toEqual(['specs', 'spec', 'newest-first']);
+    expect(today('plans')).toEqual(['plans', 'plan', 'newest-first']);
+    expect(today('product-design')).toEqual(['design', 'design', 'alphabetical']);
+    expect(today('conventions')).toEqual(['conventions', 'convention', 'alphabetical']);
+    expect(today('vision')).toEqual(['vision', 'vision', 'alphabetical']);
+    expect(today('promise')).toEqual(['promise', 'promise', 'alphabetical']);
+    expect(today('programs')).toEqual(['programmes', 'programme', 'alphabetical']);
+    const groups = DOC_SECTION_SLUGS.map((s) => [DOC_SECTION_WORDS[s].groupRank, DOC_SECTION_WORDS[s].listGroup] as const)
+      .sort((a, b) => a[0] - b[0]);
+    expect(groups).toEqual([
+      [1, 'Specs'], [2, 'Plans'], [3, 'Notes'], [4, 'Design'], [5, 'Conventions'], [6, 'Vision'], [7, 'Promise'],
+    ]);
+  });
+
+  it('docSectionTakesComments: the programmes folder takes none, every other section does (N16)', () => {
+    for (const s of DOC_SECTION_SLUGS) expect(docSectionTakesComments(s), s).toBe(s !== 'programs');
   });
 
   it('isDocsSection admits the slugs and nothing else, an inherited key included', () => {
@@ -256,17 +290,25 @@ describe('docs failure vocabulary', () => {
     // The outside-folder reads' sign-in gate (X2 P2.3)
     ['auth-off', 'server', 'none'],
     ['unauthenticated', 'server', 'none'],
+    // The programme read's six words (W96, design 2026-12-03 section 5.3), in a group of their own after the sign-in pair
+    ['bad-programme', 'server', 'none'],
+    ['no-such-programme', 'server', 'manual'],
+    ['no-ledger', 'server', 'manual'],
+    ['programme-elsewhere', 'server', 'none'],
+    ['ledger-too-large', 'server', 'none'],
+    ['programme-unmeasured', 'server', 'auto'],
   ];
 
   const sorted = (xs: readonly string[]): string[] => [...xs].sort();
 
   describe('DOCS_FAILURES and DOCS_FAILURE_RETRY (row 53, L0 half)', () => {
-    it('the hand table is whole: 71 distinct words, 53 ccd and 18 server', () => {
+    // W96: the programme read's six server words took the table from 71 words (18 server) to 77 (24 server).
+    it('the hand table is whole: 77 distinct words, 53 ccd and 24 server', () => {
       const words = SPEC_WORDS.map(([w]) => w);
-      expect(new Set(words).size).toBe(71);
-      expect(words).toHaveLength(71);
+      expect(new Set(words).size).toBe(77);
+      expect(words).toHaveLength(77);
       expect(SPEC_WORDS.filter(([, o]) => o === 'ccd')).toHaveLength(53);
-      expect(SPEC_WORDS.filter(([, o]) => o === 'server')).toHaveLength(18);
+      expect(SPEC_WORDS.filter(([, o]) => o === 'server')).toHaveLength(24);
     });
 
     it('DOCS_FAILURE_RETRY and DOCS_FAILURES name the same words, in both directions', () => {
@@ -1893,5 +1935,167 @@ describe('outside folders (L0)', () => {
       .toBe(`/api/docs-folders/notes/range?section=plans&path=a.md&pin=${encodeURIComponent('fp:' + FP)}&prepare=1`);
     expect(docsR.docsApi.folderRangeFrame('notes', 'plans', 'a.md', { kind: 'stat', size: 3, mtimeNs: '4' }, 'e'.repeat(32), 5, 6))
       .toBe(`/api/docs-folders/notes/range?section=plans&path=a.md&pin=${encodeURIComponent('stat:3:4')}&snapshot=${'e'.repeat(32)}&offset=5&length=6`);
+  });
+});
+
+// ===== W96 build 2, Task 2.1: the programme read's L0 vocabulary (design 2026-12-03 sections 5.2, 5.3 and 5.6) =====
+// The wire types, the six caps, the six failure words (their table rows are above), the facts port's default and the one
+// URL builder. Every runtime list is derived from its type, so a case compares a list with the members the design names.
+describe('W96 the programme read\'s vocabulary', () => {
+  it('the six caps each hold their own value (design 5.6)', () => {
+    expect({
+      DOCS_PROGRAMME_LEDGER_MAX_BYTES: docsR.DOCS_PROGRAMME_LEDGER_MAX_BYTES,
+      DOCS_PROGRAMME_MAX_LINKS: docsR.DOCS_PROGRAMME_MAX_LINKS,
+      DOCS_PROGRAMME_MAX_ENTRIES: docsR.DOCS_PROGRAMME_MAX_ENTRIES,
+      DOCS_PROGRAMME_MAX_KEY: docsR.DOCS_PROGRAMME_MAX_KEY,
+      DOCS_PROGRAMME_MAX_LOOKUPS: docsR.DOCS_PROGRAMME_MAX_LOOKUPS,
+      DOCS_PROGRAMME_TITLE_MAX_CHARS: docsR.DOCS_PROGRAMME_TITLE_MAX_CHARS,
+    }).toEqual({
+      DOCS_PROGRAMME_LEDGER_MAX_BYTES: 2097152,
+      DOCS_PROGRAMME_MAX_LINKS: 5000,
+      DOCS_PROGRAMME_MAX_ENTRIES: 500,
+      DOCS_PROGRAMME_MAX_KEY: 50,
+      DOCS_PROGRAMME_MAX_LOOKUPS: 8,
+      DOCS_PROGRAMME_TITLE_MAX_CHARS: 200,
+    });
+  });
+
+  it('the six words are the server\'s, sit together after the sign-in pair, and carry their retry classes', () => {
+    const SIX = ['bad-programme', 'no-such-programme', 'no-ledger', 'programme-elsewhere', 'ledger-too-large',
+      'programme-unmeasured'] as const;
+    const words = Object.keys(docsR.DOCS_FAILURES);
+    expect(words.slice(words.indexOf('unauthenticated') + 1)).toEqual([...SIX]);
+    for (const w of SIX) expect(docsR.DOCS_FAILURES[w], w).toBe('server');
+    expect(SIX.map((w) => docsR.DOCS_FAILURE_RETRY[w])).toEqual(['none', 'manual', 'manual', 'none', 'none', 'auto']);
+    for (const w of SIX) expect(docsR.DOCS_CCD_FAILURES, `ccd never prints ${w}`).not.toContain(w);
+  });
+
+  it('a failure context names the project of programme-elsewhere and the why, branch, size and cap of the other words', () => {
+    const ctx: docsR.DocsFailureContext = { project: 'project-a', why: 'branch', branch: 'ws/a', size: 3, cap: 2 };
+    const body: docsR.DocsFailureBody = { ok: false, failure: 'programme-elsewhere', ...ctx };
+    expect(body.project).toBe('project-a');
+  });
+
+  it('DOCS_PROGRAMME_WHERE_WORDS lists the seven where words in the design\'s order, derived from the type', () => {
+    expect(docsR.DOCS_PROGRAMME_WHERE_WORDS)
+      .toEqual(['list-ref', 'default', 'unchecked', 'branch', 'default-carries', 'nowhere', 'unmeasured']);
+    // One value of each arm compiles, so a type word with no list entry (or a list word with no arm) is a type error here.
+    const arms: Record<docsR.DocsProgrammeWhere['word'], docsR.DocsProgrammeWhere> = {
+      'list-ref': { word: 'list-ref' }, default: { word: 'default' }, unchecked: { word: 'unchecked' },
+      branch: { word: 'branch', branch: 'ws/a' }, 'default-carries': { word: 'default-carries' },
+      nowhere: { word: 'nowhere' }, unmeasured: { word: 'unmeasured', cause: 'cut' },
+    };
+    expect([...docsR.DOCS_PROGRAMME_WHERE_WORDS]).toEqual(Object.keys(arms));
+    // A lookup's word is a failure word or `cut`.
+    const causes: docsR.DocsProgrammeLookupWord[] = ['cut', 'git-timeout', 'unsupported'];
+    expect(causes).toHaveLength(3);
+  });
+
+  it('the answer\'s other word lists are derived from their types, in the design\'s order', () => {
+    expect(docsR.DOCS_ON_DEFAULTS).toEqual(['yes', 'no', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_FACTS_WORDS).toEqual(['not-asked', 'recorded', 'unrecorded', 'unreadable', 'unavailable']);
+    expect(docsR.DOCS_PROGRAMME_KEY_FROMS).toEqual(['heading', 'fallback', 'none', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_PINS).toEqual(['not-needed', 'used', 'none', 'refused', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_DROP_WORDS).toEqual(['bad-section', 'bad-path']);
+  });
+
+  it('the answer types compose: an entry, the ok body and the 200 wrapper', () => {
+    const entry: docsR.DocsProgrammeEntry = {
+      section: 'specs', path: 'a.md', title: null, titleFrom: 'file', key: false, keyRank: null,
+      where: { word: 'default' }, onDefault: 'yes',
+    };
+    const ok: docsR.DocsProgrammeOk = {
+      project: 'project-a', slug: 'slug-a', facts: 'recorded',
+      ledger: { path: 'programs/slug-a.md', served: 'refs/remotes/origin/main', commit: 'c'.repeat(40), draft: false, onDefault: 'yes' },
+      keyFrom: 'heading', pin: 'not-needed', groups: [{ group: 'Specs', entries: [entry] }], count: 1, listed: 1,
+      bounded: { references: false, entries: false, lookups: 0 }, dropped: { 'bad-path': 1 },
+    };
+    const res: docsR.DocsProgrammeResponse = { ok: true, programme: ok, cacheAgeMs: null };
+    expect(res.programme.groups[0]?.entries[0]?.section).toBe('specs');
+  });
+
+  it('the facts port answers unavailable by default, and the default is frozen', () => {
+    expect(docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE).toEqual({ state: 'unavailable' });
+    expect(Object.isFrozen(docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE)).toBe(true);
+    const answers: docsR.DocsProgrammeFactsAnswer[] = [
+      { state: 'recorded', homeProject: null, specPath: null }, { state: 'unrecorded' }, { state: 'unreadable' },
+      docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE,
+    ];
+    expect(answers.map((a) => a.state)).toEqual(['recorded', 'unrecorded', 'unreadable', 'unavailable']);
+  });
+
+  it('docsApi.programme writes the slug first and the ref only when there is one, each through encodeURIComponent', () => {
+    expect(docsR.docsApi.programme('demo', 'slug-a', null)).toBe('/api/docs/demo/programme?slug=slug-a');
+    expect(docsR.docsApi.programme('demo', 'slug-a', { kind: 'bare', name: 'ws/a' }))
+      .toBe('/api/docs/demo/programme?slug=slug-a&ref=ws%2Fa');
+    expect(docsR.docsApi.programme('demo', 'slug-a', { kind: 'qualified', ref: 'refs/remotes/origin/main' }))
+      .toBe('/api/docs/demo/programme?slug=slug-a&ref=refs%2Fremotes%2Forigin%2Fmain');
+    // A project and a slug that need encoding.
+    expect(docsR.docsApi.programme('my proj', 'a/b+c', null)).toBe('/api/docs/my%20proj/programme?slug=a%2Fb%2Bc');
+  });
+});
+
+describe('docsLookupPlace (W96 2.2): the one path gate for a section and a path', () => {
+  it('admits a section and a section-relative path, the seventh section included', () => {
+    expect(docsLookupPlace('specs', 'a.md')).toEqual({ ok: true, section: 'specs', path: 'a.md' });
+    expect(docsLookupPlace('programs', 'a/b.md')).toEqual({ ok: true, section: 'programs', path: 'a/b.md' });
+  });
+
+  it('refuses an unknown section with bad-section, before it looks at the path', () => {
+    expect(docsLookupPlace('notes', 'a.md')).toEqual({ ok: false, why: 'bad-section' });
+    expect(docsLookupPlace('toString', 'a.md')).toEqual({ ok: false, why: 'bad-section' });
+    expect(docsLookupPlace('notes', '../x.md')).toEqual({ ok: false, why: 'bad-section' });
+  });
+
+  it('refuses a parent step, an empty component and a leading dash with bad-path', () => {
+    for (const bad of ['../x.md', 'a//b.md', '-x.md', '-a/b.md']) {
+      expect(docsLookupPlace('specs', bad), bad).toEqual({ ok: false, why: 'bad-path' });
+    }
+  });
+
+  it('never throws on any string, and answers either an admission or one of the two words', () => {
+    const HOSTILE = ['', '\u0000', 'a\u0000b.md', 'x'.repeat(100_000), '%2e%2e', '%2e%2e/x.md', 'a\\b.md', '..\\x.md',
+      '‮.md', '\ud800.md', '/abs.md', ' ', '-', '--', '\n'];
+    for (const section of ['', 'specs', ...HOSTILE]) {
+      for (const path of HOSTILE) {
+        const answer = docsLookupPlace(section, path);
+        if (answer.ok) expect(DOC_SECTION_SLUGS as readonly string[]).toContain(answer.section);
+        else expect(['bad-section', 'bad-path']).toContain(answer.why);
+      }
+    }
+  });
+
+  it('W96-M5: a leading dash is refused whatever the rest of the path is', () => {
+    for (const dashed of ['-x.md', '-', '--flag', '-a/b.md']) {
+      expect(docsLookupPlace('plans', dashed), dashed).toEqual({ ok: false, why: 'bad-path' });
+    }
+    // A dash anywhere but first is an ordinary character.
+    expect(docsLookupPlace('plans', 'a-x.md')).toEqual({ ok: true, section: 'plans', path: 'a-x.md' });
+  });
+});
+
+describe('isListedDocument (W96 2.2): a path the Docs reader lists as a document', () => {
+  it('is true for a markdown or html extension, in any case', () => {
+    for (const listed of ['x.MD', 'y.htm', 'z.markdown', 'a.html', 'dir/b.md']) expect(isListedDocument(listed), listed).toBe(true);
+  });
+
+  it('is false for any other class, no extension, and an extension that is not the last one', () => {
+    for (const other of ['w.png', 'v', 'x.md.png', '.md', 'dir/.md', 'a.pdf']) expect(isListedDocument(other), other).toBe(false);
+  });
+});
+
+describe('docsBranchAddressable (W96 2.2): only a bare name is an address a link may carry', () => {
+  it('is true for a bare name, which includes an origin/ name and a sha-shaped name', () => {
+    expect(docsBranchAddressable('ws/x')).toBe(true);
+    // `origin/x` is a bare name by the grammar: the reader serves the origin branch when no local one has that whole name.
+    expect(docsBranchAddressable('origin/x')).toBe(true);
+    // The name grammar cannot tell a short sha from a branch, so a short sha is a bare name.
+    expect(docsBranchAddressable('abc1234')).toBe(true);
+  });
+
+  it('is false for a qualified name, HEAD, a tag ref and a name outside the grammar', () => {
+    for (const no of ['refs/heads/x', 'refs/remotes/origin/x', 'refs/tags/v1', 'HEAD', '', 'bad name?', 'a..b']) {
+      expect(docsBranchAddressable(no), no).toBe(false);
+    }
   });
 });

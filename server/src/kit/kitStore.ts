@@ -1,6 +1,6 @@
 // L3 adapter, context C12 (Kit): the kit store in coord.db (migration in schema.ts; Kit W1, Task A5). Functions over the `DatabaseSync`
 // that `CoordStore.db` carries, synchronous, one `tx()` per write, as `continuity/quizStore.ts` is. THE ONE WRITER of every
-// kit table, and `kit-store.test.ts` scans `server/src` for any other statement that writes one:
+// kit table but `kit_service_sign_ins`, whose one writer is `oauthStore.ts`, and `kit-store.test.ts` scans `server/src` for any other statement that writes one:
 // - `kit_packages`: `applySeed` alone (the seed's packages, origin 'seed');
 // - `kit_sources`: `applySeed` (the seed's marketplaces, origin 'seed') and `setSourceTrust` (the operator's trust, origin 'operator');
 // - `kit_layers`: `applySeed` (the seed's role layers) and `setLayer` (the operator's row; an empty list is stored, never deleted);

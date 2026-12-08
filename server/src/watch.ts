@@ -30,7 +30,7 @@ import { defaultCachePath, inventoryBuildAgreement, inventoryBuilds, persistFlee
 import { readTasks, taskProgress } from './tasks/read.js';
 import { CCD_ARGV, EXPIRE_CHILD_CAP, RECLAIM_PAUSE_CAP, capSupported, ccdCan, sweepDec } from './ccdargv.js';
 import {
-  boundPrCreatedAt, isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, sweepFailureReason, ticketTexts, type CcdPrFailure,
+  boundPrCreatedAt, isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, repoCellOfLine, sweepFailureReason, ticketTexts, type CcdPrFailure,
   type PrLandingLine, type PrQueueRead,
 } from './prstate.js';
 import { liveStateReaderOver, readLiveState, readLiveStateMeasured } from './livestate.js';
@@ -103,6 +103,7 @@ import { DiskAlarmLane } from './diskAlarmLane.js';
 import { ProviderRetryLane } from './providerRetryLane.js';
 import { DiskLaneStallLane } from './diskLaneStallLane.js';
 import { PressureLane } from './pressureLane.js';
+import { AdaptiveCapLane } from './adaptiveCapLane.js';
 import { VisibilityLane, type TeamLinkInputs } from './linking/visibilityLane.js';
 import { ticketTally } from './linking/teamLink.js';
 import { ProjectWalkCache, listProjects, ccdEnding } from './lifecycle.js';
@@ -180,6 +181,7 @@ import { LEDGER_FLOOR_DIRS, SWEEP_POLICY, readLedgerDocs } from './coord/ledgers
 import type { ProvenancePair } from './coord/store.js';
 import { incarnationsOfSessions, withChildIds, withLastMoves, withVerdicts, withWorkerSeen } from './coord/runWire.js';
 import { createRunVerdicts, type RunVerdicts } from './coord/runVerdicts.js';
+import { producedPass } from './coord/producedLane.js';
 import { createWorkerSeen, workerSeenOf, type WorkerSeen, type WorkerSeenBoard } from './coord/workerSeen.js';
 import { runStuckPass } from './coord/runStuckPass.js';
 import { isUntoldNotice, untoldPass } from './coord/untold.js';
@@ -189,7 +191,7 @@ import { gatherGenerationReadings, generationsPass, type CompactionsMemo, type E
 import { iso } from './continuity/card.js';
 import { renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
-import { runOverlordAttempt, type OverlordLanePort } from './continuity/renewalActs.js';
+import { runOverlordAttempt, runOverlordStartPass, type OverlordLanePort } from './continuity/renewalActs.js';
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
 import { runTimersLane, timerListingOf } from './continuity/timerLane.js';
 import { runQuizLane } from './continuity/quizLane.js';
@@ -216,6 +218,8 @@ import { abandonDeadDispatches } from './coord/abandonDeadDispatch.js';
 import { skillInstallPass } from './coord/skillInstallLane.js';
 import { rolloutListingOf, skillRolloutPass } from './coord/skillRolloutLane.js';
 import { isSkillRolloutMail } from './coord/skillRollout.js';
+import { isDocCommentMail } from '../../shared/docComments.js';
+import { runDocCommentsEraseLane } from './coord/docCommentsEraseLane.js';
 import type { PushPayload } from './push.js';
 import { noticeTitle } from './pushOutbox.js';
 import { notify, noticeSink, notifyPushOnly, questionOutboxOf, type NoticeOpts } from './notice.js';
@@ -238,6 +242,8 @@ import { fixedLinePushOf, heldDeliveryIdsOf, mailNudgeOf, notHeldUntilAcked, swe
 import { operatorNudgeFor } from './operatorModel/operatorNudge.js';
 import { finishFixedLineAck, settleNudge } from './operatorModel/nudgeLane.js';
 import { createInboxWakeLane } from './coord/overlordInboxWake.js';
+import { createNamePoolAskLane } from './face/namePoolAskLane.js';
+import { readPrivateNameList } from './operatorModel/nameListRead.js';
 import { timerLineHold, type overlordReadGate } from './coord/overlordGateRun.js';
 import { isInboxWakeMail } from '../../shared/overlordInbox.js';
 import { isProviderRetryMail } from '../../shared/provider-retry.js';
@@ -1149,6 +1155,9 @@ export class FleetWatcher {
   private readonly diskLaneStall = new DiskLaneStallLane(() => this.deps);
   /** The host-pressure beat (#1170): its last reading classifies a stalled link. */
   private readonly pressureLane = new PressureLane(() => this.deps);
+  /** The adaptive run cap's lane (collaboration design 2026-12-01 section 5): the one writer of the cap's row. Built on the first
+   *  tick that has a store, so its clean clock starts at boot (plan Q3); a watcher with no store has none. */
+  private adaptiveCapLane: AdaptiveCapLane | null = null;
   /** D-8147: one repository-visibility reading per PR pass at most; D-8405: then the automatic team link. */
   private readonly visibilityLane = new VisibilityLane(() => this.deps);
   /** D-8405: each project's ticket ids per key (`ticketTally`) from the PR sweep's last full read of it: its branches, pull
@@ -1323,6 +1332,8 @@ export class FleetWatcher {
   private readonly designationEpisode = new DesignationEpisode();
   /** The inbox wake lane, made at its first pass (its ports read `deps`), and the read gate `buildServer` hands over. */
   private inboxWake: ReturnType<typeof createInboxWakeLane> | undefined;
+  /** The name pool's ask lane (delegated rulings PR 13), run in the inbox wake's tick before the wake. */
+  private namePoolAsks: ReturnType<typeof createNamePoolAskLane> | undefined;
   private inboxReadGate: ReturnType<typeof overlordReadGate> | undefined;
   private overlordLane: OverlordLanePort | undefined;
   /** D-5838: when each PARKED delivery's box was last probed, so the probe runs
@@ -2040,6 +2051,25 @@ export class FleetWatcher {
   /** What the provider-failure ladder says of each session, for every assembly of the fleet. */
   currentProviderRetries(): ReturnType<ProviderRetryLane['wire']> { return this.providerRetry.wire(); }
 
+  /** The failures the provider ladder's last pass measured, for the adaptive cap's `provider-overload` signal; `null` before its first pass. */
+  currentProviderFailures(): ReturnType<ProviderRetryLane['failureSnapshot']> { return this.providerRetry.failureSnapshot(); }
+
+  /** One pass of the adaptive run cap's lane, with the live readers. A watcher with no store runs none. */
+  private adaptiveCapPass(now: number): void {
+    const coord = this.deps.coord;
+    if (coord === undefined) return;
+    this.adaptiveCapLane ??= new AdaptiveCapLane({
+      coord, notifyLog: this.deps.notifyLog, hostMachine: () => this.hostMachine(),
+      memory: () => this.pressureLane.memoryReading(),
+      // The wake gate's floor, the one config reader (`config.ts#wakeGateConfigOf`): 0 is off.
+      headroomFloorBytes: () => ((this.deps.cfg as Partial<typeof this.deps.cfg>).wakeGate ?? WAKE_GATE_DEFAULT).headroomMinBytes,
+      fleet: () => { const l = this.currentFleetListing(); return l === null ? null : { at: l.listedAt, sessions: l.sessions }; },
+      provider: () => this.currentProviderFailures(),
+      testQueue: (at) => this.pressureLane.testQueueReading(at),
+    }, now);
+    this.adaptiveCapLane.pass(now);
+  }
+
   /** The latest pass's control bundle of one project, a copy, or `undefined` when none was measured or (on a remote box) the
    *  agent link is down: a prior connection's bundle is never handed out. Values only; the binding's freshness is the decider's. */
   currentLandingControl(project: string, nowMs = Date.now()): LandingControlRead | undefined {
@@ -2218,6 +2248,8 @@ export class FleetWatcher {
    *  derived from (`coord/dispatch.ts#capNow`). ONE reading for the dispatch door, the send-back door, the caps view and
    *  the admission wake. Issues no read. */
   hostMachine(): HostMachineReading { return this.pressureLane.machineReading(); }
+  /** D-9364: the end of the adaptive cap lane's last pass, or `null` before its first: the cap ports' `adaptiveLanePass`. */
+  adaptiveLanePass(): number | null { return this.adaptiveCapLane?.lastPassAt() ?? null; }
   /** The host-pressure beat (#1170). PUBLIC for the reason `sweepDisk` is: `tick()` dispatches it with `void`. */
   async sweepPressure(): Promise<void> { await this.pressureLane.sweep(); }
   /** `FleetHealth.backup` (D-7858); `null` before the first read landed (absence is UNKNOWN). */
@@ -2682,7 +2714,7 @@ export class FleetWatcher {
     if (!this.primed || !coord) return;
     const turnReads = turnReadDeps(this.deps, this);
     await this.runLane('admissionWake', () => admissionWakePass({ coord, names, serial: this.stopDoneSerial,
-      workerFacts: (sid) => workerFactsFor(turnReads, sid), hostMachine: () => this.hostMachine(),
+      workerFacts: (sid) => workerFactsFor(turnReads, sid), hostMachine: () => this.hostMachine(), adaptiveLanePass: () => this.adaptiveLanePass(),
       freedSlotRecent: () => this.freedSlotRecent, memory: this.admissionWakeMemory,
       push: (n) => this.pushOne(n, this.activeProjects), warn: (line) => console.warn(line) }));
   }
@@ -2793,6 +2825,9 @@ export class FleetWatcher {
       void this.runLane('diskLaneStall', () => { this.diskLaneStall.pass(this.diskAlarm.block(), this.coord, this.lastFleet); });
       // The host-pressure beat (#1170), above the fail-shut return for the same reason: a thrash is when that read fails.
       void this.sweepPressure();
+      // The adaptive run cap's sample (collaboration design 2026-12-01 section 5), above the fail-shut return too: a strained box is
+      // when the registry read fails, and the cap's evidence is what the other lanes last measured. Its row is `adaptiveCap`.
+      void this.runLane('adaptiveCap', () => { this.adaptiveCapPass(Date.now()); })?.catch(() => { /* one bad pass must not kill the poll */ });
       // The backup-health beat (D-7858) reads no registry either, so it sits with the two above and never waits behind it.
       void this.sweepBackup();
       // The test box's poll (D-7411), above the fail-shut return too: it lists the registry itself. Own clock, never awaited.
@@ -3019,6 +3054,7 @@ export class FleetWatcher {
       // NEVER awaited, the same reasons: the TIMERS lane (Overlord §3.3.12, W1a): cleanup, then each due timer fired with its one mail.
       void this.sweepTimers(records, registryRead.listedIds, listedAt, registryRead.names).catch(() => { /* one bad sweep must not kill the poll */ });
       void this.sweepSequenceRetention().catch(() => { /* one bad sweep must not kill the poll */ }); // the sequence's 90 days (§10.4)
+      void this.sweepDocCommentsErase().catch(() => { /* one bad sweep must not kill the poll */ }); // section comments' 90 days (D-9227)
       void this.sweepInvariants().catch(() => { /* one bad sweep must not kill the poll */ }); // the invariant monitor, shadow until armed (§10.4)
       void this.sweepPushOutbox().catch(() => { /* one bad sweep must not kill the poll */ });
       void this.sweepResponses().catch(() => { /* one bad sweep must not kill the poll */ });
@@ -3567,7 +3603,8 @@ export class FleetWatcher {
         // A system sender marked `record-only` (a fired timer, review 2053 F2; the Overlord's relay, C16) is recorded, never pushed. A
         // provider retry is another: the outage has one notice of its own (`providerRetryLane.ts`). A row of the fixed-line table
         // that says `record-only` (a report to the Overlord, request ids A, C16) is read from that row, the one rule its hold reads.
-        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || isRecordOnlySystemSender(m.fromId) || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
+        // A section comment's notice (`isDocCommentMail`, D-9226) is one too: the operator is not pushed about their own comment.
+        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || isDocCommentMail(m) || isRecordOnlySystemSender(m.fromId) || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
       }, projects);
       this.lastMailNotifyId = m.deliveryId;
     }
@@ -6434,6 +6471,9 @@ export class FleetWatcher {
       });
       if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
+      // The start lane's pass (auto-start PR 2 recorded only; PR 3 acts under the start consent), with the item reach, so the
+      // item its stop raises pushes once (review 4992 F3); a throw is logged, never thrown.
+      if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line), this.itemReach);
       // The PreCompact field's retraction runs live or shadow (ruling F2 on review 2312): a `refuse` never outlives its reason.
       if (pass.retract.length > 0) await acts.retract(pass.retract);
     });
@@ -6509,14 +6549,25 @@ export class FleetWatcher {
     }, read.records.map((r) => ({ id: r.id, route: r.route })), read.switches[MAIL_DISABLED_MARKER] === 'set'));
   }
 
-  /** The Overlord inbox's wake (`coord/overlordInboxWake.ts`) on this tick's listing. PUBLIC so a test can await it. */
+  /** The Overlord inbox's wake (`coord/overlordInboxWake.ts`) on this tick's listing, after the name pool's ask lane
+   *  (`face/namePoolAskLane.ts`, Q7 of delegated rulings PR 13): an ask it opens is a row of the same tick's wake. PUBLIC so a
+   *  test can await it. */
   async sweepInboxWake(read: FleetReadModel): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
     this.inboxWake ??= createInboxWakeLane({ coord, operatorModel: this.deps.operatorModel, gate: () => this.inboxReadGate,
       log: (line) => console.warn(line) });
+    this.namePoolAsks ??= createNamePoolAskLane({
+      coord, rung: () => this.deps.followUps?.rung() ?? { kind: 'unmeasured', why: 'no ladder port' },
+      list: () => readPrivateNameList(this.deps.operatorModel, this.deps.cfg.ccrcDir), log: (line) => console.warn(line),
+    });
     const lane = this.inboxWake;
-    await this.runLane('inboxWake', () => lane.pass({ mailDisabled: read.switches[MAIL_DISABLED_MARKER] }, this.deps.time.clock.wall()));
+    const asks = this.namePoolAsks;
+    await this.runLane('inboxWake', () => {
+      const now = this.deps.time.clock.wall();
+      try { asks.pass(now); } catch (err) { console.warn(`ccrc-server: the name pool ask lane failed: ${err instanceof Error ? err.message : String(err)}`); }
+      return lane.pass({ mailDisabled: read.switches[MAIL_DISABLED_MARKER] }, now);
+    });
   }
 
   /** The timers lane (Overlord §3.3.12, W1a; `continuity/timerLane.ts`), on this tick's own listing, passed rather than read
@@ -6538,6 +6589,15 @@ export class FleetWatcher {
     const coord = this.deps.coord;
     if (!coord) return;
     await this.runLane('sequenceRetention', () => { runSequenceRetentionLane({ coord, clock: this.deps.time.clock, log: (line) => console.warn(line) }); });
+  }
+
+  /** The section comments' erase lane (spec 2026-11-30 §9; `coord/docCommentsEraseLane.ts`): one pass through the store's method. */
+  async sweepDocCommentsErase(): Promise<void> {
+    const coord = this.deps.coord;
+    if (!coord) return;
+    await this.runLane('docCommentsErase', () => {
+      runDocCommentsEraseLane({ store: { eraseDue: (now) => coord.eraseDocComments(now) }, clock: this.deps.time.clock, log: (line) => console.warn(line) });
+    });
   }
 
   /** The invariant monitor (Overlord §10.4, Table 11.1c; `coord/invariantLane.ts`): one pass, shadow until its Shadow lanes row is Live. */
@@ -6636,11 +6696,14 @@ export class FleetWatcher {
     await this.runLane('pushOutbox', () => senderFor(this.deps).drain(this.deps.time.clock.wall(), this.outboxSettled));
   }
 
-  /** The response lane (Overlord §4.3, W1 responses B): each response row sealed once its window closes, then retention. */
+  /** The response lane (Overlord §4.3, W1 responses B): each response row sealed once its window closes, then retention; the
+   *  private store's research rows ride the same pass (Overlord W2r PR 3, §9.4 rule 10). */
   async sweepResponses(): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
-    await this.runLane('responses', () => { this.responses.run(coord, this.deps.responseStamp, this.deps.time.clock.wall()); });
+    await this.runLane('responses', () => {
+      this.responses.run(coord, this.deps.responseStamp, this.deps.time.clock.wall(), this.deps.operatorModel);
+    });
   }
 
   /** One pass of the dead-coordinator lane — `sweepDeadCoordinators`'s body, run only while no other pass runs. */
@@ -7450,7 +7513,10 @@ export class FleetWatcher {
         markUnreadableSince, providerRetryOwed: this.providerRetry.holdsQuiet(mark),
       },
     };
-    let v = stallVerdict(input, now);
+    // The produced clock (collaboration 6.1 A): shadow answers today's verdict and records; live hands the verdict its start.
+    const lane = await producedPass({ io: this.deps.io, projectsRoot: this.deps.cfg.projectsRoot, notifyLog: this.deps.notifyLog }, store, input, tick, now);
+    input = lane.input;
+    let v = lane.verdict;
     if (v.act === 'measure-coordinator') {
       // D-3570 `r2-measures-on-demand`: the reclaim door's own re-measurement, only when r2 falls due.
       const measured = await measureClaimant(
@@ -9351,7 +9417,7 @@ export class FleetWatcher {
         // statement. The loop's own `project` is what `ccd pr-state
         // --project` was CALLED with, which is the same argument the failure
         // arm above already uses for the same reason.
-        this.retainRepo(project, repoCellFor({ slug: line.repo }));
+        this.retainRepo(project, repoCellOfLine(line));
       }
       // D-8405: the team link's evidence, from what this read already holds (no call of its own).
       this.ticketTallies.set(project, ticketTally(lines.filter(isFullLine).flatMap(ticketTexts)));

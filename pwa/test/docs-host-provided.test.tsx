@@ -25,6 +25,7 @@ import { DocsHostContext, type DocsHost } from '../src/docs/docsHost';
 import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
 import type { DocsFileAnswer } from '../src/docs/failures';
 import { readerLayoutAddress, setReaderLayoutAddress } from '../src/docs/reader/layoutPref';
+import { resetReaderOnlyForTests } from '../src/docs/readerHistory';
 import { clearAuthLost } from '../src/lib/auth';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import { parseMarkdown } from '../src/lib/markdownParse';
@@ -103,11 +104,12 @@ afterEach(() => {
   clearAuthLost();
   vi.restoreAllMocks();
   setReaderLayoutAddress(null);
+  resetReaderOnlyForTests();
   history.replaceState(null, '', '/');
 });
 
 describe('a provided Docs host reaches the screen\'s call sites, never the browser', () => {
-  it('a link followed in the document reaches the provided host\'s follow: the screen hands its children the host it resolved', async () => {
+  it('a link followed in the document reaches the provided host\'s follow, not the browser adapter', async () => {
     const { host } = fakeHost(AT);
     const push = vi.spyOn(history, 'pushState');
     renderUnder(host);

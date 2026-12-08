@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# ccrc-second-names — the second command names, placed beside the first (the rebrand to Overlord, phase 3, PR B:
+# docs/superpowers/specs/2026-11-29-overlord-rebrand-design.md §5, rules 1 and 4).
+#
+# RULE 1, BOTH NAMES REACH ONE FILE. Each pair below names a command's installed name and its second name. The second
+# name is a RELATIVE symlink in the same directory (`ovd -> ccd`), never a copy, so no behaviour can differ between the
+# two: `overlord` reaches the `ccrc` launcher, `overlord-api` the client, and `ovd` ccd's direct entry, whose launcher
+# finds its body from its own canonical path (`ccd/ccd-entry.py#body_path`), so a protected verb under `ovd` starts
+# exactly as it does under `ccd`. A relative link also follows a renamed or moved `$HOME`.
+#
+# RULE 4, A FILE THIS DID NOT PLACE IS NEVER REPLACED. A box may already have its own `overlord` or `ovd`. Anything at a
+# second name that is not this file's link is `foreign` when its old name is installed (the name is owed, and `place`
+# refuses it, says why, and leaves it exactly as it is; doctor's `second-names` check reports it until the operator
+# moves it), and `idle` when its old name is not installed (nothing is owed there, so nothing is refused or touched).
+# The one exception at either name: a link that reaches nothing and whose target cannot be read reads `unmeasured`,
+# and `place` refuses it instead.
+#
+# THE ONE DECIDER. The install spine (`_inst_bins` in ccd/ccrc), the fallback installer (`deploy/deploy.sh`), uninstall
+# (`_uninst_tree_bins`) and doctor (`_check_second-names`) all ask this file, and none of them judges a second name
+# itself. `server/test/rebrand-command-names.test.ts` holds SECOND_NAMES equal to `shared/api.ts#commandNames`, and
+# `server/test/install-census.test.ts` reads it as the names those callers place and remove.
+#
+# THE VERDICTS, one per pair, as `check` prints them (`<new> <verdict> <old>`). "Installed" means `<bin>/<old>` reaches
+# a file (`-e`); an old name that is itself a link reaching nothing is not installed.
+#   ours        a link that reaches the same file as the installed `<bin>/<old>` (`-ef`; no `readlink` needed)
+#   absent      nothing at `<bin>/<new>`, and `<old>` is installed: the link is owed
+#   idle        `<old>` is not installed (a server-role box places no client), so nothing is owed: either nothing is
+#               at `<bin>/<new>`, or something this file did not place is, and it is left exactly as it is
+#   stale       a link that reaches nothing, whose text is this file's (`<old>` or `<bin>/<old>`), and whose `<old>` is
+#               not installed: it is still ours
+#   unmeasured  a link that reaches nothing and whose text could not be read (no `readlink`): never taken for foreign
+#   foreign     `<old>` is installed and `<bin>/<new>` is anything but its link: a file, a directory, a link to another
+#               file, or a link that reaches nothing (an unreadable one of those reads `unmeasured` instead)
+# A ROLLBACK to a build that does not know the names leaves each link standing and working: that build still places the
+# old names, so the link reaches its file and a later install reads it `ours`. An uninstall by such a build removes the
+# old names and never asks this file, so it leaves the links reaching nothing; their text reads `stale`, never
+# `foreign`. The next install of this build first puts back the old names its role installs, so each such link reaches
+# its file again, reads `ours` and is re-used, and a link whose old name stays gone (`overlord-api` on a server-role
+# box) is removed by `place`; the next uninstall of this build removes them. Neither ever refuses its own link.
+#
+# THE VERBS (`<bin>` is the directory the old names are installed in, `$HOME/.local/bin` on a box):
+#   place <bin>   absent -> placed with `ln -sn` and no `-f`, then confirmed: `<bin>/<new>` must be a link that
+#                 reaches `<old>`. A file, a link, or a link to a directory that appears at the name meanwhile fails
+#                 the link (`-n` keeps `ln` from following that last one), and nothing is written; a real directory
+#                 that appears meanwhile takes the link inside it, and the confirmation reports the name not placed.
+#                 ours -> left; stale -> removed; idle -> nothing; foreign and unmeasured -> refused, left untouched.
+#                 A refusal's remedy names the update verb with `--to` the running version, `--downgrade` and
+#                 `--force`; this file cannot read that version, so it prints a placeholder and points at doctor's
+#                 `second-names` line, which prints the version.
+#                 Exit 0 when nothing was refused, 3 when a name was refused or could not be placed, 2 on bad usage.
+#   remove <bin>  ours and stale links removed; every other verdict left, and anything left at a name is named.
+#                 Exit 0, or 3 when a removal failed.
+#   check <bin>   the verdict lines. Exit 0, or 2 on bad usage.
+#   name <old> <bin>
+#                 the name a text should print for the command `<old>` on this box: its second name when the verdict
+#                 is `ours`, and `<old>` itself on every other verdict, because only `ours` proves the second name
+#                 in `<bin>` is our link to our file (a `foreign` one runs someone else's program; an `absent` one
+#                 runs nothing). It proves the file in `<bin>`, not which file a reader's PATH runs first: a foreign
+#                 `overlord` earlier on PATH still reads `ours` here, a known residual carried as
+#                 `doctor-name-path-precedence`. A
+#                 reader that prints a command for a person or a session to run (doctor's remedies first; the
+#                 rebrand's text phase) asks this once per run and never judges a name itself. Changes nothing. Exit
+#                 0, or 2 on bad usage (an `<old>` that is not in SECOND_NAMES, or an empty `<bin>`).
+set -u
+
+# @anchor second-names
+SECOND_NAMES=(ccrc:overlord ccd:ovd ccrc-api:overlord-api)
+
+_sn_usage() { printf 'usage: ccrc-second-names place|remove|check <bin dir>\n       ccrc-second-names name <old name> <bin dir>\n' >&2; exit 2; }
+
+_sn_verdict() {   # <bin> <old> <new> -> one verdict word on stdout
+  local bin="$1" old="$2" new="$3" text
+  if [ -L "$bin/$new" ]; then
+    # A link that reaches a file: ours exactly when that file is the installed `<old>` (bash's `-ef`, so no
+    # `readlink` is needed, which is what lets doctor measure it on a PATH that has lost coreutils).
+    if [ -e "$bin/$new" ]; then
+      if [ -e "$bin/$old" ] && [ "$bin/$new" -ef "$bin/$old" ]; then printf 'ours'
+      elif [ -e "$bin/$old" ]; then printf 'foreign'
+      else printf 'idle'; fi
+      return 0
+    fi
+    # A link that reaches nothing: only its text can say whose it is, so a text that cannot be read is unmeasured.
+    text="$(readlink -- "$bin/$new" 2>/dev/null)" || { printf 'unmeasured'; return 0; }
+    if [ -e "$bin/$old" ]; then
+      printf 'foreign'   # the old name is installed, and this link does not reach it
+    elif [ "$text" = "$old" ] || [ "$text" = "$bin/$old" ]; then
+      printf 'stale'
+    else
+      printf 'idle'      # the operator's own dangling link at a name that is owed nothing
+    fi
+    return 0
+  fi
+  if [ -e "$bin/$new" ]; then
+    if [ -e "$bin/$old" ]; then printf 'foreign'; else printf 'idle'; fi
+    return 0
+  fi
+  if [ -e "$bin/$old" ]; then printf 'absent'; else printf 'idle'; fi
+}
+
+_sn_what() {   # <path> -> what is there, for a refusal's sentence
+  local t
+  if [ -L "$1" ]; then t="$(readlink -- "$1" 2>/dev/null)" || t="a target that could not be read"; printf 'a link to %s' "$t"
+  elif [ -d "$1" ]; then printf 'a directory'
+  elif [ -f "$1" ]; then printf 'a file'
+  else printf 'something that is not a link'; fi
+}
+
+_sn_there() { [ -e "$1" ] || [ -L "$1" ]; }   # <path> -> 0 when anything stands at it, a dangling link included
+
+if [ "${1-}" = name ]; then   # name <old> <bin>: the proved name, read only
+  [ "$#" -eq 3 ] && [ -n "$3" ] || _sn_usage
+  for pair in "${SECOND_NAMES[@]}"; do
+    [ "${pair%%:*}" = "$2" ] || continue
+    if [ "$(_sn_verdict "$3" "$2" "${pair#*:}")" = ours ]; then printf '%s\n' "${pair#*:}"; else printf '%s\n' "$2"; fi
+    exit 0
+  done
+  _sn_usage
+fi
+
+[ "$#" -eq 2 ] || _sn_usage
+verb="$1" bin="$2"
+case "$verb" in place|remove|check) ;; *) _sn_usage ;; esac
+[ -n "$bin" ] || _sn_usage
+
+rc=0
+for pair in "${SECOND_NAMES[@]}"; do
+  old="${pair%%:*}" new="${pair#*:}"
+  v="$(_sn_verdict "$bin" "$old" "$new")"
+  case "$verb" in
+    check) printf '%s %s %s\n' "$new" "$v" "$old" ;;
+    remove)
+      case "$v" in
+        ours|stale)
+          if rm -f -- "$bin/$new"; then printf 'second-names: %s removed (it was the link to %s)\n' "$new" "$old"
+          else printf 'second-names: %s could not be removed\n' "$new" >&2; rc=3; fi ;;
+        foreign|idle)
+          if _sn_there "$bin/$new"; then
+            printf 'second-names: %s left in place — it is %s, not a link ccrc placed\n' "$new" "$(_sn_what "$bin/$new")"
+          fi ;;
+        unmeasured) printf 'second-names: %s left in place — it is a link whose target could not be read\n' "$new" ;;
+      esac ;;
+    place)
+      case "$v" in
+        ours) printf 'second-names: %s -> %s already in place\n' "$new" "$old" ;;
+        idle)
+          if _sn_there "$bin/$new"; then
+            printf 'second-names: %s not placed — %s is not installed in %s, so nothing is owed at %s; %s/%s is %s, left untouched\n' \
+              "$new" "$old" "$bin" "$new" "$bin" "$new" "$(_sn_what "$bin/$new")"
+          else
+            printf 'second-names: %s not placed — %s is not installed in %s\n' "$new" "$old" "$bin"
+          fi ;;
+        absent)
+          if ln -sn -- "$old" "$bin/$new" 2>/dev/null && [ -L "$bin/$new" ] && [ "$bin/$new" -ef "$bin/$old" ]; then
+            printf 'second-names: %s -> %s placed\n' "$new" "$old"
+          else
+            printf 'second-names: REFUSED %s — it could not be placed as a link to %s (something appeared at %s/%s meanwhile, or %s cannot be written); nothing was replaced\n' \
+              "$new" "$old" "$bin" "$new" "$bin" >&2
+            rc=3
+          fi ;;
+        stale)
+          if rm -f -- "$bin/$new"; then printf 'second-names: %s removed — it was the link to %s, which is not installed in %s\n' "$new" "$old" "$bin"
+          else printf 'second-names: %s is a link to %s, which is not installed, and it could not be removed\n' "$new" "$old" >&2; rc=3; fi ;;
+        foreign)
+          printf 'second-names: REFUSED %s — %s/%s is %s, which ccrc did not place; left untouched, and %s is not touched either. To give %s to ccrc, move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force (the second-names line of ccrc doctor prints it with the version)\n' \
+            "$new" "$bin" "$new" "$(_sn_what "$bin/$new")" "$old" "$new" >&2
+          rc=3 ;;
+        unmeasured)
+          printf 'second-names: REFUSED %s — %s/%s is a link that reaches nothing and whose target could not be read, so whether ccrc placed it is unmeasured; left untouched\n' \
+            "$new" "$bin" "$new" >&2
+          rc=3 ;;
+      esac ;;
+  esac
+done
+exit "$rc"

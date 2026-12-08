@@ -92,6 +92,16 @@ CCRC_PROJ_MAX=64
 CCRC_ID_MAX=128
 # ── END GENERATED HOOK HELPERS ──
 
+# THE NODE THIS HOOK RUNS (effortless install wave 5): the box's Node shim, which runs the private Node the current tree
+# names and node on PATH otherwise (ccd/ccrc-node), so a box whose only Node is the private one runs the compact card,
+# the digest fallback and the verifier too. A home without the shim (one installed before wave 5) runs node on PATH, as
+# before. `_hook_node_present` is the one presence probe: the shim always exists, so it asks the shim's `--ccrc-which`.
+HOOK_NODE="$HOME/.local/libexec/ccrc/ccrc-node"
+[ -x "$HOOK_NODE" ] || HOOK_NODE=node
+_hook_node_present() {
+  if [ "$HOOK_NODE" = node ]; then command -v "$HOOK_NODE"; else "$HOOK_NODE" --ccrc-which; fi >/dev/null 2>&1
+}
+
 _hook_timeout() {
   local bin
   for bin in timeout gtimeout; do
@@ -101,6 +111,36 @@ _hook_timeout() {
     fi
   done
   return 127
+}
+# THE COMMAND NAMES THIS FILE'S TEXT PRINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a reason or a
+# card that tells a session to run `ccrc`, `ccd` or the client names its second name (`overlord`, `ovd`, `overlord-api`)
+# only where the box's one decider proves that name ours (`ccrc-second-names name <old> <bin>`, verdict `ours`), and the
+# old name on every other verdict, with no decider, or when it fails, hangs or answers anything but one plain name. This
+# file never judges a name itself. `_hook_names` asks at most once a run, in the caller's own shell (never inside `$( )`,
+# so what it sets stands), and only on a path that prints a name, never on every call; the decider is the tree's file
+# beside this one, else the box tree's (`~/ccrc/ccd`). The commands this file runs, its deny labels' vocabulary and the
+# markers a program matches keep the old names; a label reaches the text through `_hook_named`.
+HN_CCRC=ccrc HN_CCD=ccd HN_API=ccrc-api HN_ASKED=""
+_hook_proved_name() {   # <decider> <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n=$(_hook_timeout 2 "$BASH" "$1" name "$2" "$HOME/.local/bin" 2>/dev/null) || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$2" ;; *) printf '%s' "$n" ;; esac
+}
+_hook_names() {   # -> HN_CCRC, HN_CCD and HN_API, asked once a run; the old names stand when the decider gives none
+  [[ -z "$HN_ASKED" ]] || return 0
+  HN_ASKED=1
+  local sn="${BASH_SOURCE[0]%/*}/ccrc-second-names"
+  [[ -f "$sn" ]] || sn="$HOME/ccrc/ccd/ccrc-second-names"
+  [[ -f "$sn" ]] || return 0
+  HN_CCRC=$(_hook_proved_name "$sn" ccrc) HN_CCD=$(_hook_proved_name "$sn" ccd) HN_API=$(_hook_proved_name "$sn" ccrc-api)
+}
+_hook_named() {   # <label> -> the label with its leading command word (`ccd `, `ccrc `, `ccrc-api `) named as `_hook_names` proved
+  case "$1" in
+    'ccd '*) printf '%s' "$HN_CCD ${1#ccd }" ;;
+    'ccrc '*) printf '%s' "$HN_CCRC ${1#ccrc }" ;;
+    'ccrc-api '*) printf '%s' "$HN_API ${1#ccrc-api }" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
 # THE NETWORK BUDGET (Overlord W1a, the anchor piece; fix round 1, F5): every server read this file makes in one invocation
 # (the anchor, the roster card, the start report's send and resends, the owed anchor) asks here first, in the caller's own
@@ -135,7 +175,7 @@ _hook_net_bound() {   # <max ms> -> NET_LEFT_MS, and NET_B (seconds, for `_hook_
 # the header states — the hookstate-first bounded helper wait, D-2605's bounded
 # stable-lock acquisition, and the roster card's one bounded server read. Every
 # other read below is a local file or a git ref.
-_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] -> one JSON line on stdout, or nothing at all
+_hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both clips under ROSTER_CARD_MAX_CHARS] [<anchor>, FIRST, under ANCHOR_CARD_MAX_CHARS] [<work state>, after the anchor, in the room under HOOK_CONTEXT_MAX_CHARS] -> one JSON line on stdout, or nothing at all
   local j="" text=""
   # THE STANDING CLIP LIVES HERE, at the ONE site every subject passes through.
   # A per-subject clip is one each new subject can forget; this one cannot be.
@@ -156,6 +196,20 @@ _hook_emit_context() {   # <standing> [<compact>] [<roster>, D4 #757, after both
   # THE ANCHOR'S SLOT (Overlord C38, the anchor piece): FIRST, before the standing clip's text, under its own ceiling, so
   # every other slot keeps its clip and the sum `session-hook.test.ts` pins is 1500 + 1 + 2400 + 1 + 4000 + 1 + 2048. The
   # one character between the anchor and the next slot is a newline, so the anchor's own lines stay lines (fix round 1, F9).
+  # THE WORK STATE'S SLOT (collaboration section 3, F1): after the anchor, before the rest, in the room left under the spill
+  # (HOOK_CONTEXT_MAX_CHARS) once everything else is counted, never over WORK_STATE_CARD_MAX_CHARS; under WORK_STATE_MIN_CHARS
+  # of room it prints nothing, and a longer text prints WORK_STATE_CUT_LINE alone. The door's text is fenced, so it is never
+  # cut here: a cut would drop its closing fence and leave every slot after it inside an open untrusted block (fix round 1,
+  # F2). The door fits its own text under WORK_STATE_CARD_MAX_CHARS, so only a narrower room reaches this arm.
+  if [ -n "${5:-}" ]; then
+    local pre="" take ws="$5"
+    [ -z "${4:-}" ] || pre="${4:0:$ANCHOR_CARD_MAX_CHARS}"$'\n'
+    take=$(( HOOK_CONTEXT_MAX_CHARS - 1 - ${#pre} - ${#text} - 1 )); (( take <= WORK_STATE_CARD_MAX_CHARS )) || take=$WORK_STATE_CARD_MAX_CHARS
+    if (( take >= WORK_STATE_MIN_CHARS )); then
+      (( ${#ws} <= take )) || ws="$WORK_STATE_CUT_LINE"
+      text="$ws${text:+$'\n'$text}"
+    fi
+  fi
   [ -z "${4:-}" ] || text="${4:0:$ANCHOR_CARD_MAX_CHARS}${text:+$'\n'$text}"
   # RETURNS 1 when the envelope could not be built — nothing was printed, and
   # the SessionStart arm must not stamp `served` for a card that never went
@@ -775,7 +829,8 @@ _hook_ccrc_card() {
   local n="other supervised rows name" s=""
   [ "$CT_N" -eq 1 ] && n="other supervised row names"
   [ "$CT_U" -eq 0 ] || s="at least "
-  CARD_CCRC="ccrc: $s$CT_N $n project \`$CT_PROJ\`; \`~/.local/bin/ccrc-api peers list --of $id\` names them and returns the five peer rules."
+  _hook_names
+  CARD_CCRC="ccrc: $s$CT_N $n project \`$CT_PROJ\`; \`~/.local/bin/$HN_API peers list --of $id\` names them and returns the five peer rules."
   return 0
 }
 
@@ -998,8 +1053,9 @@ _hook_hold_card() {
   local rc h wd="" subj="this workspace"
   _ct_read "$REG/$id.hold"; rc=$?
   [ "$rc" -eq 1 ] && return 0                      # absent — nothing to say
+  _hook_names
   if [ "$rc" -eq 2 ]; then                         # unreadable — doubt reads as HELD
-    CARD_HOLD="ccrc-program: this workspace is held and the hold's reason could not be read — \`~/.cc-sessions/$id.hold\` exists but is not a readable file. Every other reader on this box treats that as HELD. If a program wave is running here, \`~/.local/bin/ccrc-api runs list\` is the only thing that can say so."
+    CARD_HOLD="ccrc-program: this workspace is held and the hold's reason could not be read — \`~/.cc-sessions/$id.hold\` exists but is not a readable file. Every other reader on this box treats that as HELD. If a program wave is running here, \`~/.local/bin/$HN_API runs list\` is the only thing that can say so."
     return 0
   fi
   h="$CT_V"
@@ -1023,7 +1079,7 @@ _hook_hold_card() {
   # and hands over the one authority that can answer the rest, exactly as the
   # unreadable arm does.
   if [ -z "$h" ]; then
-    CARD_HOLD="ccrc-program: this workspace is held and the hold names no program — \`~/.cc-sessions/$id.hold\` is present, readable, and carries no reason. \`ccd ws-hold\` refuses to write one that way, so a \`touch\` or a hand-edit did. Every other reader on this box treats a present \`.hold\` as HELD. If a program wave is running here, \`~/.local/bin/ccrc-api runs list\` is the only thing that can say so."
+    CARD_HOLD="ccrc-program: this workspace is held and the hold names no program — \`~/.cc-sessions/$id.hold\` is present, readable, and carries no reason. \`$HN_CCD ws-hold\` refuses to write one that way, so a \`touch\` or a hand-edit did. Every other reader on this box treats a present \`.hold\` as HELD. If a program wave is running here, \`~/.local/bin/$HN_API runs list\` is the only thing that can say so."
     return 0
   fi
   (( ${#h} <= CCRC_HOLD_MAX )) || return 0
@@ -1102,10 +1158,10 @@ _hook_hold_card() {
   # exist yet, and `ledger-template.md` still instructs a hand hold.
   case "$h" in
     *" run:"*) ;;
-    *) CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. It names NO run: a close claimed this workspace for a next wave, or a human wrote it by hand — no dispatch placed it. Run \`~/.local/bin/ccrc-api runs list\` before acting on it; whether any run is open, and whether a brief was sent, are answered there and never by this file."
+    *) CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. It names NO run: a close claimed this workspace for a next wave, or a human wrote it by hand — no dispatch placed it. Run \`~/.local/bin/$HN_API runs list\` before acting on it; whether any run is open, and whether a brief was sent, are answered there and never by this file."
        return 0 ;;
   esac
-  CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. Run that skill. Any brief sent to you is listed by \`~/.local/bin/ccrc-api mail list --to $id\`, and one you already acked is not listed again — the plan it named is the durable record. The hold can outlive the run that wrote it: whether that run is still open, and whether any brief was sent, are answered only by \`~/.local/bin/ccrc-api runs list\`, never by this file."
+  CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. Run that skill. Any brief sent to you is listed by \`~/.local/bin/$HN_API mail list --to $id\`, and one you already acked is not listed again — the plan it named is the durable record. The hold can outlive the run that wrote it: whether that run is still open, and whether any brief was sent, are answered only by \`~/.local/bin/$HN_API runs list\`, never by this file."
   return 0
 }
 
@@ -1468,7 +1524,8 @@ _hook_lock_acquire() {   # <wait-seconds> -> 0 acquired (HOOK_LOCK_FD set); 1 re
   # zero owned artifacts and a crash leaves at most one aged, exact-family name.
   rm -f "$al" 2>/dev/null || true
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
-  flock -w "$1" "$fd" 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
+  # Flock's stdout goes to /dev/null: Homebrew's flock (macOS) exits 1 when its stdout is closed, after taking the lock.
+  flock -w "$1" "$fd" >/dev/null 2>/dev/null || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   _hook_lock_same "$fd" "$lock" || { { exec {fd}>&-; } 2>/dev/null; return 1; }
   HOOK_LOCK_FD="$fd"
   return 0
@@ -1702,7 +1759,7 @@ _hook_compact_pre() {
   # record's trigger comes from the PostCompact payload at `measure` time.
   setstage="$REG/.$id.compactset.$$.$nonce.stage"
   cardstage="$REG/.$id.compactcard.$$.$nonce.stage"
-  _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" card \
+  _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" card \
     --transcript "$CS_TRANSCRIPT" --cwd "$GM_CWD" \
     --graph "$GM_CWD/graphify-out/graph.json" \
     --labels "$GM_CWD/graphify-out/.graphify_labels.json" \
@@ -2039,10 +2096,10 @@ _hook_compact_post() {
     fi
   fi
   if [[ -n "$snap" && -z "$norm" ]]; then
-    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" measure \
+    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" measure \
              --set "$snap" --trigger "$trig" 2>/dev/null) || meas=""
   else
-    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" node "$COMPACT_HELPER" measure \
+    meas=$(printf '%s' "$summary" | _hook_timeout "$COMPACT_HELPER_TIMEOUT" "$HOOK_NODE" "$COMPACT_HELPER" measure \
              --trigger "$trig" 2>/dev/null) || meas=""
   fi
   # EXACTLY ONE DOCUMENT, and a cheap shape gate BEFORE the strictly stronger
@@ -3286,6 +3343,37 @@ _hook_roster_eligible() {   # -> 0 iff this event may carry a roster card: main 
   [ -e "$CCRC_CARD_OFF" ] || [ -e "$REG/$id.child" ] || [ -L "$REG/$id.child" ] && return 1
   return 0
 }
+# THE WORK STATE'S ELIGIBILITY (collaboration G; design 2026-12-01 §3.2 and §8; plan 2026-12-04 Task 6): the main thread
+# (`$paid` empty), no card kill switch, and a row ccd created (`generation`). It does NOT test `.child`, unlike the roster
+# card's rule above: a child keeps a work state too (§3.2). The SessionStart slot below asks it, then `work-state-v1`.
+_hook_work_state_eligible() {   # -> 0 iff this event may carry the work-state slot
+  [[ -z "$paid" && ! -e "$CCRC_CARD_OFF" && -e "$REG/$id.generation" ]]
+}
+# `_hook_server_cap <word>` (D-5232's gate, plan 2026-10-16 Task 9b; spec §6.1): 0 iff the server this box talks to
+# advertises <word>, measured. `~/.ccrc/server-caps` is written every minute by `ccd-update-sync` on a `fleet` node and
+# by the server itself on a `server` or `both` node. It counts only when it is EXACTLY three `\n`-terminated lines
+# (`at <1–11 digits>`, `caps` then zero or more words of `[a-z0-9-]{1,64}` each after one space, `end`, nothing after),
+# its `at` is not in the future and at most 180 s old by this hook's clock, and <word> is listed whole (never a prefix).
+# Anything else (absent, torn, malformed, stale, future, unlisted) reads as NOT advertised, and the gated arm writes
+# exactly what it writes today: the fail-safe direction. Builtins only, no fork: one grouped `read` of the file, and the
+# clock is `EPOCHREALTIME`'s seconds, the source `_hook_epoch_ms` reads first (bash 5.0+), else `printf '%(%s)T'`, the
+# same realtime clock as a 4.4 builtin. The file name `server-caps` and the lease `180` are the bash copies of
+# `SERVER_CAPS_FILE` and `SERVER_CAPS_LEASE_S` (shared/api.ts); `session-hook-compact-carry.test.ts` holds them equal
+# and iterates the grammar against `parseServerCaps`. Task 2's carry reuses this gate with its own word.
+# Defined HERE, above the SessionStart block, since collaboration G moved it unchanged from beside its first reader (`hms`,
+# far below): the work-state slot in that block asks it, and a function is defined only when the line that defines it has run.
+_hook_server_cap() {   # <word> -> 0 advertised and current; 1 otherwise
+  local want="$1" l1="" l2="" l3="" l4="" at now
+  { { IFS= read -r l1 && IFS= read -r l2 && IFS= read -r l3 && ! IFS= read -r l4; } < "$HOME/.ccrc/server-caps"; } 2>/dev/null || return 1
+  [[ -z "$l4" && "$l3" == end && "$l1" =~ ^at\ ([0123456789]{1,11})$ ]] || return 1
+  at=$(( 10#${BASH_REMATCH[1]} ))
+  # The word class is spelled out, never a range: under a UTF-8 locale `a-z` may collate non-ASCII letters into it.
+  [[ "$l2" =~ ^caps(\ [abcdefghijklmnopqrstuvwxyz0123456789-]{1,64})*$ ]] || return 1
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then now="${EPOCHREALTIME%%[.,]*}"; else printf -v now '%(%s)T' -1; fi
+  [[ "$now" =~ ^[0123456789]+$ ]] || return 1
+  (( at <= now && now - at <= 180 )) || return 1
+  [[ " ${l2#caps} " == *" $want "* ]]
+}
 # THE ANCHOR (Overlord W1a, the anchor piece; spec §3.3.3 C38, plan `w1a-anchor.md`): the card's short part, which the
 # server renders (`server/src/continuity/anchor.ts#renderAnchor`) and serves from the card door's `part=anchor`. This file
 # decides nothing about its text: it asks, with one `_hook_timeout 4` read, and prints what came back in the emitter's
@@ -3308,14 +3396,28 @@ _hook_anchor_fetch() {   # <form: start|prompt|fork> -> ANCHOR_WORD (text, dark,
     elif .live == true and $f == "fork" then "live\n" elif (.text | type) == "string" and (.text | startswith("ccrc-anchor: ")) then "text\n", .text else empty end' <<<"$out" 2>/dev/null) 2>/dev/null
   return 0
 }
+# THE WORK STATE'S SLOT (collaboration section 3): the door renders, this file only proves the answer's shape and prints it.
+HOOK_CONTEXT_MAX_CHARS=10000 WORK_STATE_CARD_MAX_CHARS=2048 WORK_STATE_MIN_CHARS=256   # the spill, the slot's ceiling, its floor
+WORK_STATE_CUT_LINE="ccrc-work-state: cut to fit; the whole state is on the console's Work state card and in ccrc-api work-state show."   # = shared/work-state.ts
+_hook_work_state_uncarded() {   # 0 unless this start served the anchor: the card the anchor names carries the state (fix round 1, F1)
+  [ -z "${CARD_ANCHOR:-}" ]
+}
+_hook_work_state_fetch() {   # -> CARD_WORK_STATE, only from an answer that is ok, names part work-state and starts with the prefix; 0 always
+  local out=""
+  _hook_net_bound 4000 || return 0
+  out=$(_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" work-state show --hook 2>/dev/null) || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }
+  CARD_WORK_STATE=$(jq -r 'if .ok == true and .part == "work-state" and (.text | type) == "string" and (.text | startswith("ccrc-work-state: ")) then .text else empty end' <<<"$out" 2>/dev/null) || CARD_WORK_STATE=""
+  return 0
+}
 _hook_roster_card() {   # <event word> -> sets CARD_ROSTER (armed) or appends the shadow log (unarmed); 0 on every path
   local body="" card="" log="$HOME/.ccrc/roster-card-shadow.log"
   CARD_ROSTER=""
   _hook_roster_eligible || return 0
   _hook_net_bound 4000 || return 0   # the invocation's one network budget (fix round 1, F5)
   body=$(_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" runs list 2>/dev/null) || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }
-  card=$(jq -L "$ROSTER_CARD_LIB" -r --arg me "$id" --argjson now "$(_hook_epoch_ms)" \
-    --argjson max $(( ROSTER_CARD_MAX_CHARS - 64 )) 'include "roster-card"; roster_card($me; $now; $max)' <<<"$body" 2>/dev/null) || return 0
+  _hook_names
+  card=$(jq -L "$ROSTER_CARD_LIB" -r --arg me "$id" --argjson now "$(_hook_epoch_ms)" --arg api "$HN_API" \
+    --argjson max $(( ROSTER_CARD_MAX_CHARS - 64 )) 'include "roster-card"; roster_card($me; $now; $max; $api)' <<<"$body" 2>/dev/null) || return 0
   [ -n "$card" ] || return 0
   if jq -e '.rosterCard == "live"' <<<"$body" >/dev/null 2>&1; then
     CARD_ROSTER="$card"
@@ -3343,6 +3445,110 @@ REPLY_READ_MAX_BYTES=4194304
 REPLY_REPORT_MAX_BYTES=65536
 REPLY_SPOOL_MAX=8
 _hook_door_report() { _hook_net_bound "$(( REPORT_TIMEOUT_S * 1000 ))" || return 0; printf '%s\n' "$1" | _hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" sessions report "$id" --json - >/dev/null 2>&1 || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }; }   # <body JSON> -> one send; any failure is silent
+# ── THE DENY REPORT AND THE LOOP STATE (collaboration G; design 2026-12-01 §6.2, §6.3, §8; plan 2026-12-04 Task 4) ──────────
+# Defined here, beside the door's one sender, so the approval park's own print reaches it; CALLED once, after the one print of
+# `pre_json` (`_hook_deny_tail`), on a PreToolUse whose envelope is a deny that names its arm (`deny_arm`, set beside every
+# `_hook_deny_json` call from `shared/hook-deny-arms.ts`'s list), and by `_apr_park_print` with the arm `approval-park`.
+# THE REPORT: one `deny` body, `{kind, arm, tool, rule, fromId, fromUuid, at}`, from every session (children too) and every
+# thread, through `_hook_door_report`: the arm's id, the tool's name (cut to 128) and the arm's rule word where it holds one
+# (the classifier's category, the test verdict, the fan-out case), NEVER the command or the reason text. One send, silent on
+# failure, spooling nothing; an older server's `400` changes nothing either. An allowed call sends nothing and forks nothing.
+# THE LOOP (§6.2), the main thread only (no joined subagent, a row ccd created): the marker's `loop` folds the deny through
+# `_hook_turn_mark loop`. Its fingerprint is the first 16 hex of `_apr_sha256` over `loop_fp_text` (`LOOP_FP_JQ`: source,
+# tool, then `arm:rule`, one per line, cut to 120 characters; no command, no reason, D-9330); the vectors file
+# `server/test/fixtures/loop-fp/vectors.json` holds it. The same fingerprint counts up, another starts again at 1, and at
+# exactly the third (`LOOP_THIRD`) one `loop` body is sent; the fourth and later send none (6.2 dedupes server-side). A
+# main-thread PostToolUse of the loop's own tool drops it (`loop-reset`, at the marker write). G folds denies only (D-9329).
+# The approval park folds nothing: it is a wait for a ruling, and running the command again is what the park asks for.
+LOOP_FP_JQ='def loop_fp_text($source; $tool; $arm; $rule): ($source + "\n" + $tool + "\n" + $arm + ":" + $rule) | .[0:120]; '
+_hook_deny_report() {   # <arm> <rule> -> one deny report; DENY_FP_TEXT the loop fingerprint's text. 0 always
+  local body="" rule="$2"
+  DENY_FP_TEXT=""
+  [[ "$rule" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}$ ]] || rule=""   # spelled out, never a range (the caps reader's rule)
+  { IFS= read -r body; IFS= read -r -d '' DENY_FP_TEXT; } < <(jq -j --arg id "$id" --arg arm "$1" --arg rule "$rule" --argjson at "$(_hook_epoch_ms)" \
+    "$LOOP_FP_JQ"'(.tool_name // "" | tostring | .[0:128]) as $t
+    | ({kind: "deny", arm: $arm, tool: $t, rule: (if $rule == "" then null else $rule end), fromId: $id, fromUuid: (.session_id // "" | tostring), at: $at} | tojson)
+      + "\n" + loop_fp_text("deny"; $t; $arm; $rule)' <<<"$payload" 2>/dev/null)
+  [[ "$body" == '{"kind":"deny",'* ]] && _hook_door_report "$body"
+  return 0
+}
+_hook_loop_mark() {   # <loop|loop-reset> -> the marker's loop fold, stamped with this run's time; the run's `hts` is left as it was
+  local hts="${hts:-${hcat:-$(_hook_epoch_ms)}}"
+  _hook_turn_mark "$1"
+}
+_hook_loop_reset() {   # -> drops the marker's loop when this PostToolUse's tool is the loop's (PostToolUse parses no tool name above, so a local one)
+  local tool
+  tool=$(jq -r '.tool_name // empty | strings' <<<"$payload" 2>/dev/null) && [[ -n "$tool" ]] && _hook_loop_mark loop-reset
+}
+_hook_deny_tail() {   # -> the deny report; on the main thread the loop fold and, at its third repeat, one loop report. 0 always
+  local fp="" lp=""
+  _hook_deny_report "$deny_arm" "$deny_rule"
+  [[ -z "$tmsub" && -e "$REG/$id.generation" && -n "$DENY_FP_TEXT" ]] || return 0
+  fp=$(printf '%s' "$DENY_FP_TEXT" | _apr_sha256) && fp=${fp:0:16} && [[ "$fp" =~ ^[0-9a-f]{16}$ ]] || return 0
+  loop_fp=$fp tmout=""
+  _hook_loop_mark loop || return 0
+  # The third repeat's body is the loop object jq just wrote (its fields as the marker keeps them, already JSON), then the
+  # sender's three: no fork. `id` and `psid` are the payload parse's plain words.
+  lp="\"loop\":{\"fp\":\"$fp\",\"n\":3,"
+  [[ "$tmout" == *"$lp"* ]] || return 0
+  lp="${tmout#*\"loop\":\{}" && lp="${lp%%\}*}"
+  [[ "$id" =~ ^[A-Za-z0-9_-]+$ && "$psid" =~ ^[A-Za-z0-9-]*$ ]] || return 0
+  _hook_door_report "{$lp,\"kind\":\"loop\",\"fromId\":\"$id\",\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
+  return 0
+}
+# ── THE TURN-END REPORT AND THE TURN'S TOOL COUNTS (collaboration G; design 2026-12-01 §2.2, §6.1, §8; plan 2026-12-04 Task 5) ──
+# At a CHILD's main-thread `Stop` (a `.child` row, no joined subagent, a row ccd created: the main-thread block's own test), ONE read,
+# BEFORE the done marker is written: `tail -c REPLY_READ_MAX_BYTES` of `transcript_path` (an absolute regular file) through
+# `turn_end_report` (ccd/lib/transcript.jq), handed the arm's own last key, `$REG/<id>.turnendkey` (Q1: the X5 constraint, its own
+# file, never the reply's). It answers the turn's word (`text`, `no-text`, `start-not-in-tail`), its text cut to
+# TURN_END_TEXT_MAX_BYTES, and its counts: `tet_tools` and `tet_plumb` join the `done` line (`_hook_turn_mark`), and are absent,
+# never 0, when the start was not in the window. AFTER the marker, beside the reply arm, `_hook_turn_end_report` writes the new key
+# (owner-only, through a temp file and `mv`, as `replykey` is written, taken by `_reg_purge` and by the generation re-check) and
+# sends ONE `turn-end` body through the door's one sender, with `stopAt` the marker's time (`hts`) and the event's own session id.
+# It SPOOLS NOTHING (Q7): a lost turn-end is never sent again, and the next one reports only its own turn; the server stores no
+# row and acts on none yet (§8's groundwork). A non-child row, a SubagentStop and a subagent's event pay nothing: no read, no
+# counts, no send. One deadline, REPORT_TIMEOUT_S, bounds the read and the jq; the send has the door's own bound. THE READ IS
+# BOUNDED IN WORK TOO (review 4958 F1): the counts read at most `tt_budget` characters of commands a turn, and past it they are cut
+# (`toolsCut` on the body and the done line). A read that fails or passes its deadline sends nothing and writes no counts, and it
+# records the span as SKIPPED: a second read, of the last 256 KiB under a 1 s bound, keeps that tail's last assistant row as the key
+# (`turn_end_skip_key`), so the next Stop reads only what follows and one long turn costs at most one bounded read, not one a Stop.
+# When the skip read itself fails or answers no key, the old key stands and the next turn-end covers the skipped span too.
+# X5 (D-9411 to D-9413): the read also takes the PREVIOUS Stop's `stopAt` from this session's marker line (a builtin read, no fork) and
+# hands it to the jq as `$since`, so a fallback prompt that does not postdate it is `start-not-in-tail`; the body carries it as
+# `sinceAt`. A key with nothing after it answers no report (`tet_word=nothing`: no body, no counts, the key stands). `tet_word` keeps
+# the read's outcome (`text`, `no-text`, `start-not-in-tail`, `nothing`; empty when the read failed or did not run) for the marker.
+TURN_END_TEXT_MAX_BYTES=16384   # shared/continuity-reports.ts's TURN_END_TEXT_MAX_BYTES, held equal by session-hook-collab-g.test.ts
+TET_BODY="" TET_KEY="" tet_tools="" tet_plumb="" tet_cut="" tet_word=""
+_hook_turn_end_read() {   # -> TET_BODY, TET_KEY, tet_tools, tet_plumb, tet_cut, tet_word on a child's main-thread Stop; 0 always
+  local kf="$REG/$id.turnendkey" mf="$REG/$id.turn.json" k="" tp="" out="" l1="" ml="" since=null re='"stopAt":([1-9][0-9]{0,15})[,}]'
+  [[ "$event" == Stop && -z "$paid" && "$id" =~ ^[A-Za-z0-9_-]+$ && -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] || return 0
+  [[ -f "$kf" && ! -L "$kf" ]] && { IFS= read -r k < "$kf"; } 2>/dev/null
+  # The PREVIOUS Stop's stamp (this Stop's done line is not written yet): the marker line's `stopAt`, this session's own line only.
+  [[ -f "$mf" && ! -L "$mf" ]] && { IFS= read -r ml < "$mf"; } 2>/dev/null
+  [[ "$ml" == *"\"sessionId\":\"$msid\","* && "$ml" =~ $re ]] && since=${BASH_REMATCH[1]}
+  tp=$(jq -r '.transcript_path | strings' <<<"$payload" 2>/dev/null)
+  [[ "$tp" == /* && -f "$tp" ]] || return 0
+  # The tail and the jq run side by side in one pipeline, so each bound by REPORT_TIMEOUT_S is the read's one deadline
+  # (`_hook_left`, the reply arm's, is defined below the marker block that calls this).
+  out=$(_hook_timeout "$REPORT_TIMEOUT_S" tail -c "$REPLY_READ_MAX_BYTES" -- "$tp" 2>/dev/null | _hook_timeout "$REPORT_TIMEOUT_S" jq -Rsr -L "$ROSTER_CARD_LIB" \
+    --arg k "${k:0:36}" --arg id "$id" --argjson s "$hts" --argjson m "$TURN_END_TEXT_MAX_BYTES" --argjson since "$since" 'include "transcript"; turn_end_report(.; $k; $id; $s; $m; $since)' 2>/dev/null) \
+    || { l1=$(_hook_timeout 1 tail -c 262144 -- "$tp" 2>/dev/null | _hook_timeout 1 jq -Rsr -L "$ROSTER_CARD_LIB" 'include "transcript"; turn_end_skip_key(.)' 2>/dev/null); [[ "$l1" =~ ^[0123456789abcdef-]{36}$ ]] && TET_KEY=$l1; return 0; }
+  l1=${out%%$'\n'*} out=${out#*$'\n'}
+  [[ "$l1" == '- - -' && "$out" == '-' ]] && { tet_word=nothing; return 0; }   # X5b: a key with nothing after it, no report
+  [[ "$out" == '{"kind":"turn-end",'* && "$out" != *$'\n'* && "$l1" =~ ^([0-9a-f-]{36}|-)\ ([0-9]{1,9}|-)\ ([0-9]{1,9}|-)$ ]] || return 0
+  TET_BODY=$out TET_KEY=${BASH_REMATCH[1]#-} tet_tools=${BASH_REMATCH[2]#-} tet_plumb=${BASH_REMATCH[3]#-}; [[ "$out" == *'"toolsCut":true,'* ]] && tet_cut=1
+  # tet_word is read by `_hook_turn_mark`, which hands it to the marker program as `$tword` (the produced clock's `producedAt`)
+  k=${out#*\"word\":\"} tet_word=${k%%\"*}
+  return 0
+}
+_hook_turn_end_report() {   # 0 on every path
+  local kf="$REG/$id.turnendkey"
+  [[ -n "$TET_BODY$TET_KEY" ]] || return 0   # a read that failed or passed its deadline keeps its skip key and sends nothing (no skip key read: the old key stands, and the next turn-end covers the span)
+  [[ -n "$TET_KEY" ]] && { ( umask 077; printf '%s\n' "$TET_KEY" > "$kf$$" ) && mv -f -- "$kf$$" "$kf"; } 2>/dev/null
+  [[ -n "$TET_BODY" && "$psid" =~ ^[0-9a-f-]{36}$ ]] && _hook_door_report "${TET_BODY%\}},\"fromUuid\":\"$psid\",\"at\":$(_hook_epoch_ms)}"
+  [[ -e "$REG/$id.generation" ]] || rm -f -- "$kf" "$kf$$" 2>/dev/null   # a purge during the arm, as the reply arm's side (a)
+  return 0
+}
 # ── THE REPLY REPORT (Overlord W1 chat, PR B; plan w1-chat.md Task 5, slugs a-reply-is-a-turns-text and reply-report-spools) ──
 # Defined here, beside the door's one sender, and CALLED after the loads arm (`_hook_reply_report || true`): defined above the child deny arm for the reason
 # `_hook_mail_hold` is (slug growth-counter-false-heredoc), so the growth check counts its comment lines as comments.
@@ -3417,6 +3623,12 @@ _hook_typed_model() {   # -> 0 when this prompt is a typed /model in a session w
   jq -e "$MODEL_REPORT_JQ"'typed | startswith("/model") and (.[6:7] | IN("", " ", "\t", "\n", "\r"))' <<<"$payload" >/dev/null 2>&1 || return 1
   j=$(_hook_prompt_block_json "ccrc: a typed /model is refused in this session. Its model is the designation's, set at each start; a change inside a generation reads as model drift. Change the designated model in the Overlord's Settings: it takes effect at the next generation.") || return 1
   _hook_model_report typed-refused; printf '%s\n' "$j"
+}
+# THE RESEARCHER ARM (Overlord W2r PR 2, Task 12): a research child reads nothing this hook would print into its context. The
+# one predicate is asked at the hook's four print sites (the start's emit, the delta's read, the roster wake, the owed
+# anchor) and nowhere else: the hookstate and every other write stand. Its start prints `{}`, an envelope with no context.
+_hook_is_researcher() {   # the role word, read as the surface arm reads it
+  local p="${CCRC_LAUNCH_PROFILE:-}"; [[ "${p%%:*}" == researcher ]]
 }
 
 state="" ask_json="null" interrupted="false" src="" gcmd="" stopfail="" bg="-1" crons="-1" bgk="" bgi="" err="" hts="" msid="" sessend="" apr=""
@@ -3566,7 +3778,7 @@ case "$event" in
     }
     # THE ROSTER CARD (D4, #757): `_hook_roster_card`, above the `case` (R-5a, D-8201), on compact, resume and clear
     # of a main-thread session; the wake arm in the tail is its other caller.
-    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""
+    CARD_ROLE=""; CARD_ANCHOR=""; ANCHOR_WORD=""; CARD_WORK_STATE=""
     # THE ANCHOR'S SLOT (the anchor piece): a start's anchor, or a fork's one line only on the door's `live` (ruling R6); a
     # `dark` answer or none leaves the slot empty, and the role card below prints as it did before the anchor.
     case "$src" in startup|resume|clear|compact) _hook_anchor_fetch start; [[ "$ANCHOR_WORD" == text ]] && CARD_ANCHOR="$ANCHOR_TEXT" ;;
@@ -3575,6 +3787,12 @@ case "$event" in
     _hook_hold_card  || true
     [ -n "$CARD_ANCHOR" ] || _hook_role_card  || true
     _hook_ccrc_card  || true; case "$src" in compact|resume|clear) _hook_roster_card "$src" || true ;; esac
+    # THE WORK STATE'S SLOT (collaboration G, D-9332; section 3): eligible main thread (children included), then no anchor
+    # served this start (the card an anchor names carries the state, so no role gets it twice and none goes without it on
+    # compact: fix round 1, F1), then `work-state-v1`, then the one bounded read, made AFTER the roster read so a slow door
+    # loses only its own slot. The word is advertised from landing, so the read runs in shadow too; the door answers dark
+    # until the row is Live, and dark prints nothing.
+    case "$src" in compact|resume|clear) { _hook_work_state_eligible && _hook_work_state_uncarded && _hook_server_cap work-state-v1 && _hook_work_state_fetch; } || true ;; esac
     # THE FOURTH SUBJECT, compact only (compaction-card spec §3.3): a card
     # describes the compacted context and nothing else, so startup, resume
     # and clear never read the file. It is passed to the emitter SEPARATELY —
@@ -3586,8 +3804,9 @@ case "$event" in
     [ -z "$CARD_CCRC" ] || CARD="${CARD:+$CARD }$CARD_CCRC"
     # The stamp follows the PRINT, never the intent: only an emitter that
     # returned 0 with a compact subject in hand records `served`.
-    if [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR" ]; then
-      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
+    if _hook_is_researcher; then printf '{}\n'
+    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR$CARD_WORK_STATE" ]; then
+      if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" "$CARD_WORK_STATE" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
     fi
     # A start the door answered owes no prompt anchor (Task 3), whatever its source (fix round 1, F4): its own start carried
     # it, or the slot is dark, or it is a fork, whose prompt must never carry the original's anchor.
@@ -3711,14 +3930,35 @@ fi
 # provider's appends its own stamp; another token leaves the list; done and clear empty it; working and restart carry it
 # (a restart relabels a failed line done, so the list is what still says a retry is owed). The tokens are
 # `server/src/coord/stopFailure.ts#PROVIDER_FAILURE_ERRORS`; session-hook-turnmark.test.ts holds the two equal.
+# `loop` (collaboration G, §6.2; D-9328 adds its `tool`): `{fp, n, source, tool, firstAt, lastAt}`, present only while a
+# main-thread deny repeats; carried on every kind for the same session, dropped by clear and by a foreign line. Kind `loop`
+# folds one deny into the previous line and keeps every other field, and writes nothing for a tool name longer than a report's
+# (`TOOL_NAME_MAX`, 128), so the line stays inside the reader's 4096 bytes; `loop-reset` drops it when `$ltool` is its tool, else
+# writes nothing. `tools` and `plumb` (G, §6.1): a child's done line only, and only when measured (absent, never 0).
+# `producedAt` (Collaboration 6.1 A, X6): a CHILD's line only (`$child`), by four steps: SET to `$at` on a done with no `tools` or
+# `tools > 0`, on a failed, and on a `working` written over a SAME-session `working` line (an interrupted turn: an interrupt
+# fires no Stop and the hook cannot see its moment, so the clock restarts at the next prompt's start, D-9385. That time is
+# no output: the next prompt is usually a delivered mail nudge. Within one session an interrupt restarts the clock this way
+# at most once, in the safe direction (a later first check), since the nudge's turn ends with a Stop that writes done. Only
+# a prompt submit writes such a line; a tool event leaves a working line alone. A restart line over an interrupted turn
+# carries the older value and a clear starts a new session, so across those the start can fall back to it), except a done
+# with no `tools` whose turn-end read answered `nothing` (`$tword`, the turn-end read's
+# `tet_word`: a repeated or early Stop with nothing after the key), which carries; CARRY the previous `v:1` line's own value (a
+# time or `none`) for ANY session id, on every other kind, `clear` too; STATE `none` when the marker file is ABSENT (`$mabs`, one
+# builtin test in `_hook_turn_mark`: a file that exists but is unreadable or empty is no measurement of "no work yet"); else
+# ABSENT (an unreadable or older-hook line is never written over).
+# It sits before the counts, so the done line's last three keys stay `tools`, `plumb`, `toolsCut`.
 TURN_MARK_PROGRAM='
 def csv: split(",") | map(select(length > 0));
 def fitk: reduce .[] as $k (""; if (length + (if length > 0 then 1 else 0 end) + ($k|length)) <= 200 then (if length > 0 then . + "," + $k else $k end) else . end);
 def fiti: .[0:8] | join(",");
-($prev | try fromjson catch null) as $raw
+($ARGS.named.lfp // "") as $lfp | ($ARGS.named.ltool // "") as $ltool | ($ARGS.named.tools // "") as $tools | ($ARGS.named.plumb // "") as $plumb | ($ARGS.named.cut // "") as $cut | ($ARGS.named.child // "") as $child | ($ARGS.named.tword // "") as $tword | ($ARGS.named.mabs // "") as $mabs
+| ($prev | try fromjson catch null) as $raw
 | (if ($raw | type) == "object" and $raw.v == 1 then $raw else null end) as $p
 | ($p != null and $p.sessionId == $sid) as $same
-| {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at,
+| (if $p != null and ($p.producedAt == "none" or ($p.producedAt | type) == "number") then $p.producedAt else null end) as $pa
+| (if $child != "1" then {} elif $pa != null then {producedAt: $pa} elif $prev == "" and $mabs == "1" then {producedAt: "none"} else {} end) as $pf
+| ({v: 1, sessionId: $sid, state: "done", event: $ev, at: $at,
    turnAt: (if $same then $p.turnAt else null end),
    stopAt: (if $same then $p.stopAt else null end),
    bg: (if $same then ($p.bg // -1) else -1 end),
@@ -3730,24 +3970,38 @@ def fiti: .[0:8] | join(",");
    lostKinds: (if $same then ($p.lostKinds // "") else "" end),
    lostIds: (if $same then ($p.lostIds // "") else "" end),
    crons: (if $same then ($p.crons // -1) else -1 end),
-   failAts: (if $same and ($p.failAts | type) == "array" then ($p.failAts | map(numbers) | .[-8:]) else [] end)} as $b
+   failAts: (if $same and ($p.failAts | type) == "array" then ($p.failAts | map(numbers) | .[-8:]) else [] end)}
+   + (if $same and ($p.loop | type) == "object" then {loop: $p.loop} else {} end)
+   + $pf) as $b
 | if $kind == "working" then $b + {state: "working", turnAt: $at, lostBg: 0, lostKinds: "", lostIds: ""}
+    + (if $child == "1" and $same and $p.state == "working" then {producedAt: $at} else {} end)
   elif $kind == "done" then $b + {stopAt: $at, bg: $bg, bgKinds: ($bgk | csv | unique | fitk), bgIds: ($bgi | csv | fiti), crons: $crons, failAts: []}
-  elif $kind == "failed" then $b + {state: "failed", stopAt: $at, err: $err}
+    + (if $child == "1" and (($tools == "" and $tword != "nothing") or ($tools != "" and ($tools | tonumber) > 0)) then {producedAt: $at} else {} end)
+    + (if $tools == "" then {} else {tools: ($tools | tonumber), plumb: ($plumb | tonumber)} + (if $cut == "1" then {toolsCut: true} else {} end) end)
+  elif $kind == "loop" then (if $same and ($ltool | length) <= 128 then $p + {loop: (if ($p.loop | type) == "object" and $p.loop.fp == $lfp
+      then $p.loop + {n: ((if ($p.loop.n | type) == "number" then $p.loop.n else 0 end) + 1), lastAt: $at}
+      else {fp: $lfp, n: 1, source: "deny", tool: $ltool, firstAt: $at, lastAt: $at} end)} else empty end)
+  elif $kind == "loop-reset" then (if $same and ($p.loop | type) == "object" and $p.loop.tool == $ltool then $p | del(.loop) else empty end)
+  elif $kind == "failed" then $b + {state: "failed", stopAt: $at, err: $err} + (if $child == "1" then {producedAt: $at} else {} end)
     + (if $err == "server_error" or $err == "overloaded" then {failAts: (($b.failAts + [$at]) | .[-8:])} else {} end)
   elif $kind == "restart" then $b
     + (if $same and ($p.state == "done" or $p.state == "failed") then {lostBg: (($p.lostBg // 0) + ([($p.bg // -1), 0] | max)), lostKinds: ((($p.lostKinds // "") + "," + ($p.bgKinds // "")) | csv | unique | fitk), lostIds: ((($p.lostIds // "") + "," + ($p.bgIds // "")) | csv | fiti)} else {} end)
     + {restartAt: $at, bg: 0, bgKinds: "", bgIds: ""}
-  elif $kind == "clear" then {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at, turnAt: null, stopAt: null, bg: -1, bgKinds: "", bgIds: "", err: null, restartAt: null, lostBg: 0, lostKinds: "", lostIds: "", crons: -1, failAts: []}
+  elif $kind == "clear" then {v: 1, sessionId: $sid, state: "done", event: $ev, at: $at, turnAt: null, stopAt: null, bg: -1, bgKinds: "", bgIds: "", err: null, restartAt: null, lostBg: 0, lostKinds: "", lostIds: "", crons: -1, failAts: []} + $pf
   else empty end'
-_hook_turn_mark() {   # <kind: working|done|failed|restart|clear> -> 0 written; 1 not written (never fatal)
-  local kind="$1" mf="$REG/$id.turn.json" prev="" out
+_hook_turn_mark() {   # <kind: working|done|failed|restart|clear|loop|loop-reset> -> 0 written (the line in tmout); 1 not written (never fatal)
+  local kind="$1" mf="$REG/$id.turn.json" prev="" out child="" mabs=""
+  [[ -f "$REG/$id.child" && ! -L "$REG/$id.child" ]] && child=1   # `producedAt` is a child's field only (X6); the done path's own test, one builtin, no fork
+  [[ ! -e "$mf" && ! -L "$mf" ]] && mabs=1   # `none` is written only over an ABSENT marker file, never over one that exists and read empty (F15)
   [[ "$bg" =~ ^-?[0-9]+$ ]] || bg=-1
   [[ "$crons" =~ ^-?[0-9]+$ ]] || crons=-1
+  [[ "${tet_tools:-}" =~ ^[0-9]{1,9}$ && "${tet_plumb:-}" =~ ^[0-9]{1,9}$ ]] || tet_tools="" tet_plumb="" tet_cut=""
   { IFS= read -r prev < "$mf"; } 2>/dev/null   # braces: a missing file's redirection error stays silent (D-1691)
   out=$(jq -cn --arg prev "$prev" --arg kind "$kind" --arg sid "$msid" --arg ev "$event" --argjson at "$hts" \
-    --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
+    --argjson bg "$bg" --argjson crons "$crons" --arg bgk "$bgk" --arg bgi "$bgi" --arg err "$err" \
+    --arg lfp "${loop_fp:-}" --arg ltool "${tool:-}" --arg tools "$tet_tools" --arg plumb "$tet_plumb" --arg cut "${tet_cut:-}" --arg child "$child" --arg tword "${tet_word:-}" --arg mabs "$mabs" "$TURN_MARK_PROGRAM" 2>/dev/null) || return 1
   [[ -n "$out" ]] || return 1
+  tmout=$out
   _hook_write_atomic "$mf" "turn-$hts" "$out"
 }
 msid="${CLAUDE_CODE_SESSION_ID:-$psid}"
@@ -3807,7 +4061,7 @@ _hook_join_record() {   # $aid -> 0 appended; 1 refused (never fatal: the caller
     # is never true there and the rotation never ran (measured, D-5435). Both sides through `/dev/fd` carry the same device on either
     # platform, so the inode decides. A failed open (the path was renamed away) skips; fd2 is closed on every path.
     same=0
-    if flock -n "$fd" 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
+    if flock -n "$fd" >/dev/null 2>/dev/null && [[ ! -L "$jf" && -f "$jf" ]] && { exec {fd2}<"$jf"; } 2>/dev/null; then
       [[ "/dev/fd/$fd2" -ef "/dev/fd/$fd" ]] && same=1
       { exec {fd2}<&-; } 2>/dev/null
     fi
@@ -3855,7 +4109,10 @@ if [[ -z "$tmsub" && -e "$REG/$id.generation" ]]; then
     StopFailure) tmkind=failed ;;
     SessionStart) if [[ "$src" == compact ]]; then :; elif [[ "$src" == clear ]]; then tmkind=clear; else tmkind=restart; fi ;;   # compact is inert (D-306: PreCompact/PostCompact own that transition); absent or unknown is a restart (D-1248)
   esac
-  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; _hook_turn_mark "$tmkind" || true; fi
+  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; [[ "$tmkind" == "done" ]] && _hook_turn_end_read; _hook_turn_mark "$tmkind" || true; fi
+  # THE LOOP'S RESET (collaboration G, §6.2): the same tool succeeding drops the loop state. A line read with no loop decides it
+  # with builtins; only a line holding one forks, and the program writes only when the loop's tool is this one.
+  if [[ "$event" == PostToolUse && "$tmline" == *'"loop":{'* ]]; then _hook_loop_reset || true; fi
 fi
 # THE GATE AND THE APPEND, AS ONE TAIL FUNCTION (W3-1 Task 1C). It sits right above the spool block, not in it: the
 # block's S1 pins scan the block as straight-line code and each function it calls as a body of its own. It appends
@@ -4181,7 +4438,7 @@ _hook_start_loads() {   # 0 on every path
     [[ -f "$tp" ]] && (( $(wc -c 2>/dev/null < "$tp" || echo "$LOADS_MAX_BYTES"1) <= LOADS_MAX_BYTES )) && out=$(_hook_timeout "$(_hook_left "$dl")" jq -L "$ROSTER_CARD_LIB" -nc --rawfile h <(head -c "$off" "$tp") --rawfile w <(tail -c "+$(( off + 1 ))" "$tp") --rawfile c <([[ -z "$c" ]] || { tail -c "+$(( lo + 1 ))" "$tp" | head -c "$(( le - lo ))"; }) --arg s "$sc" --argjson last "$(( t + 1 >= LOADS_TRIES ))" 'include "transcript"; start_loads($h; $w; $c; $s; $last == 1)' 2>/dev/null)
     if [[ "$out" =~ ^\{\"state\":\"ready\",\"end\":([0-9]+), ]]; then
       we=$(( off + BASH_REMATCH[1] ))
-      while IFS= read -r -d '' e; do if [[ "$e" == F* ]]; then [[ -f "${e#F}" ]] && (( $(wc -c 2>/dev/null < "${e#F}" || echo 0) <= LOADS_FILE_MAX )) && h=$(_hook_timeout "$(_hook_left "$dl")" cat -- "${e#F}" | _apr_sha256) || h=x; hs+=("$h"); else hs+=("$(printf '%s' "${e#C}" | _apr_sha256 || echo x)"); fi; done < <(jq -L "$ROSTER_CARD_LIB" -j 'include "transcript"; loads_hash_items' <<<"$out" 2>/dev/null)
+      while IFS= read -r -d '' e; do if [[ "$e" == F* ]]; then [[ -f "${e#F}" ]] && (( $(wc -c 2>/dev/null < "${e#F}" || echo 0) <= LOADS_FILE_MAX )) && h=$(_hook_timeout "$(_hook_left "$dl")" cat -- "${e#F}" | _apr_sha256) || h=x; hs+=("$h"); else hs+=("$(printf '%s' "${e:1}" | _apr_sha256 || echo x)"); fi; done < <(jq -L "$ROSTER_CARD_LIB" -j 'include "transcript"; loads_hash_items' <<<"$out" 2>/dev/null)
       [[ -f "$REG/$id.workdir" ]] && IFS= read -r wd < "$REG/$id.workdir"
       body=$(jq -L "$ROSTER_CARD_LIB" -c --argjson o "$out" --arg id "$id" --arg rid "$rid" --arg lp "$lp" --arg rc "${CCRC_LAUNCH_RC:-}" --arg ver "$ver" --arg wd "$wd" --arg cf "${c:+$lr}" --argjson at "$(_hook_epoch_ms)" 'include "transcript"; loads_body($o; $ARGS.positional; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at)' --args ${hs[@]+"${hs[@]}"} <<<"$payload" 2>/dev/null) || body=""
     fi
@@ -4430,14 +4687,16 @@ _hook_mail_hold() {   # PreToolUse or Stop -> pre_json (A's deny or E's nudge) a
     [[ -f "$d/$id" && ! -L "$d/$id" ]] && { IFS= read -r -d '' -n 4096 seen < "$d/$id"; } 2>/dev/null
     if [[ -f "$ROSTER_CARD_LIB/mail-hold.jq" ]]; then
       [[ -e "$REG/mailhold-notice-live" ]] && a=notice; [[ -e "$REG/mailhold-refuse-live" ]] && a+=,refuse
+      [[ -z "$a" ]] || _hook_names   # an armed arm may print a name; an unarmed one only logs
       { IFS=$'\x1f' read -r -d '' o t l s; } < <(jq -L "$ROSTER_CARD_LIB" -j --arg strip "$strip" --arg ran "$ran" --arg cap "$MERGE_PARSE_CAP" --arg thread "${tmsub:+sub}" \
-        --arg pairs "$p" --arg state "$st" --arg armed "$a" --arg sid "$id" --arg now "$now" --arg seen "$seen" --arg ack "$k" 'include "mail-hold"; mail_hold($ARGS.named)' <<<"$payload" 2>/dev/null) 2>/dev/null
+        --arg pairs "$p" --arg state "$st" --arg armed "$a" --arg sid "$id" --arg now "$now" --arg seen "$seen" --arg ack "$k" \
+        --arg api "$HN_API" --arg ccd "$HN_CCD" 'include "mail-hold"; mail_hold($ARGS.named)' <<<"$payload" 2>/dev/null) 2>/dev/null
     elif [[ "${seen%%$'\n'*}" != "$p" || $'\n'"$seen" != *$'\n'module-missing$'\n'* ]]; then   # the hook's one key: the module cannot decide it
       [[ -n "$seen" && "${seen%%$'\n'*}" == "$p" ]] || seen="$p"$'\n'   # a seen text, even for no pairs, opens with its pairs line
       s="${seen}module-missing"$'\n' l="$now"$'\t'"$id"$'\t-\tmodule-missing\t'"$dl"$'\t-\n'
     fi
   fi
-  if [[ "$o" == deny ]] && j=$(_hook_deny_json "$t"); then pre_json=$j
+  if [[ "$o" == deny ]] && j=$(_hook_deny_json "$t"); then pre_json=$j deny_arm=mail-hold deny_rule=
   elif [[ "$o" == notice ]] && j=$(_hook_nudge_json "$t"); then pre_json=$j; fi
   [[ -n "$l" ]] && mkdir -p "$d" 2>/dev/null || return 0
   if [[ -n "$s" ]]; then { printf '%s' "$s" > "$d/.$id.$$" && mv -f "$d/.$id.$$" "$d/$id"; } 2>/dev/null || rm -f "$d/.$id.$$"; fi
@@ -4588,8 +4847,10 @@ _hook_compact_pre_line() {   # [phase] -> one line on $REG/<id>.compactevents; r
 # ONE LINE PER EVENT: `Read` is never gated and `Grep`/`Glob`/`Bash` is never
 # nudged, so the two branches below are mutually exclusive by the tool name,
 # and `pre_json` (the deny's `deny_json`, generalised) holds whichever one was
-# built.
-pre_json=""
+# built. `deny_arm` and `deny_rule` (collaboration G): every deny the hook itself decides sets them beside its envelope, on the
+# same line, from `shared/hook-deny-arms.ts`'s list; the deny report after the print reads them (`_hook_deny_tail`). The approval
+# wait's ruled deny is deliberately unreported: it relays a ruling a coordinator, the operator or the Overlord made, not the hook's.
+pre_json="" deny_arm="" deny_rule=""
 if [[ "$event" == PreToolUse && "$hs_unreadable" -eq 0 && "$gq" -eq 0 ]] \
    && [ ! -e "$GRAPH_GATE_OFF" ]; then
   gated=0 nudged=0 fpath=""
@@ -4661,7 +4922,7 @@ if [[ "$event" == PreToolUse && "$hs_unreadable" -eq 0 && "$gq" -eq 0 ]] \
     # measured on the branch before the fix, with the registry unwritable every
     # search read "Denial 1 of 3" forever, and the one graphify query that
     # would have opened the gate was lost by the same failed write.
-    if pre_json=$(_hook_deny_json "$greason"); then gd=$((gd + 1)); else pre_json=""; fi
+    if pre_json=$(_hook_deny_json "$greason"); then gd=$((gd + 1)) deny_arm=graph-gate deny_rule=; else pre_json=""; fi
   elif [[ "$nudged" -eq 1 ]] && _hook_graph_measure && _hook_gate_tree; then
     # The card's own vocabulary again, measured by the card's own function, and
     # the act — but no bound and no count: the nudge is advice, it spends
@@ -4790,7 +5051,9 @@ if [[ "$event" == PreToolUse && -z "$pre_json" && "${tool:-}" == Bash ]] \
     lreason+=" (3) the coordinator's fix-round mail names this PR ejected from the landing line with a base sha, or next to land in a strict-protection repository."
     lreason+=" (4) the coordinator's mail whose subject begins \`conflict-sync:\` names this PR and a base sha for a conflict it measured, and your own probe of that commit agrees: absorb exactly that commit, once per mail, before this round's wave-done only."
     lreason+=' Otherwise leave main alone: a clean branch lands as it is, and every needless sync restarts CI.'
-    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run `~/.local/bin/ccrc restamp <file>` (`ccd/ccd` carries no committed stamp, so it never has one).'
+    _hook_names
+    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run '
+    lreason+="\`~/.local/bin/$HN_CCRC restamp <file>\` (\`ccd/ccd\` carries no committed stamp, so it never has one)."
     pre_json=$(_hook_nudge_json "$lreason") || pre_json=""
   fi
 fi
@@ -5016,6 +5279,12 @@ fi
 # above: `bash -c "…"`, a quoted or variable command word, a quoted verb, `xargs`, `eval`, an unlisted or path-spelled
 # wrapper, a leading redirection), a command over MERGE_PARSE_CAP, a verb split so that `ws-add` is not in the payload
 # (`ws\-add`), a script file and another interpreter.
+# THE CHILD'S HAND-RUN DENY (Kit W3 PR B) rides the same strip and the same head grammar (CCD_KITRUN_RE) for `ccd kit-run`,
+# the person's hand run with the plain kit, which no session runs (a top-level session is refused by the verb itself,
+# CLAUDECODE set); for a child it is the second layer beside the deny file's `Bash(ccd kit-run:*)`, with its own reason.
+# Not covered, the same class as ws-add's residual above (review 4587 A4): `env -u CLAUDECODE ccd kit-run …` (which also
+# defeats the verb's own CLAUDECODE refusal), `env -i`, `nice`, `stdbuf` and `setsid` before it, a quoted verb, and a
+# payload over MERGE_PARSE_CAP.
 #
 # THE WORKER READY DENY (D-8997, D-8998). A PR still under review must not be landable (the owner's ruling of
 # 2026-11-24): an unattended lander lands every green, non-draft PR whose author holds the maintainer role or higher on
@@ -5279,10 +5548,11 @@ GH_API_RE=${GH_MERGE_RE%%"$GH_API_CUT"*}$'[ \t]+api([[:space:];&|()<>]|$)'
 # path prefix, then the command word `gh` and the `(` that opens its flag group) occurs once in GH_MERGE_RE, right after
 # the wrapper prefix, so cutting there leaves the head alone and the door's own command word and verb follow it.
 CCD_DOOR_CUT=$'([^[:space:];&|()]*/)?gh('
-CCD_DOOR_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?ccd[ \t]+pr-admin-merge([[:space:];&|()<>]|$)'
+CCD_DOOR_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?(ccd|ovd)[ \t]+pr-admin-merge([[:space:];&|()<>]|$)'
 # CCD_WSADD_RE (D-8978): the same head grammar with `ccd ws-add`, cut at the same place as CCD_DOOR_RE, so the four never
 # drift. Asked of a child only, by THE CHILD'S WORKSPACE DENY below.
-CCD_WSADD_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?ccd[ \t]+ws-add([[:space:];&|()<>]|$)'
+CCD_WSADD_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?(ccd|ovd)[ \t]+ws-add([[:space:];&|()<>]|$)'
+CCD_KITRUN_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?(ccd|ovd)[ \t]+kit-run([[:space:];&|()<>]|$)'   # Kit W3 PR B: the hand run, a child's never
 # GH_READY_RE (D-8998): the same head grammar and gh flags with `ready` for `merge`, DERIVED from GH_MERGE_RE's own text:
 # GH_READY_CUT (a blank class, then `merge(`, spelled with a real tab as GH_MERGE_RE spells it) occurs once in it, at its
 # verb tail, so cutting the shortest suffix there leaves the head, `gh` and `pr` with their flags. Asked of a worker only,
@@ -5379,7 +5649,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash && ( "$payload" == *ready* |
 fi
 if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       && ( "$payload" == *merge* || "$payload" == *Merge* || "$payload" == *enqueuePullRequest* \
-           || ( -n "$wchild" && "$payload" == *ws-add* ) || -n "$wready" ) \
+           || ( -n "$wchild" && ( "$payload" == *ws-add* || "$payload" == *kit-run* ) ) || -n "$wready" ) \
       && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   mout=$(jq -r --arg q "'" --argjson cap "$MERGE_PARSE_CAP" --arg allow "$ALLOW_ADMIN_RE" "$MERGE_STRIP_JQ" <<<"$payload" 2>/dev/null) || mout=""
   mcmd="" mover="" mkinds="" mflags="" mmerge="" mbypass="" mapi="" madmin=""
@@ -5406,6 +5676,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
   if [[ -n "$madmin" || -n "$mapi" ]]; then mbypass=1; fi
   if [[ -n "$mmerge" || -n "$mbypass" ]]; then
     mwhy="" mreason=""
+    _hook_names
     if [[ -n "$mmerge" ]]; then
       if _ct_read "$REG/$id.hold" && (( ${#CT_V} <= CCRC_HOLD_MAX )) && [[ "$CT_V" =~ $CCRC_HOLD_WAVE_RE ]]; then
         mwhy="this workspace's hold reads \`$CT_V\` — a programme wave's session"
@@ -5415,7 +5686,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
     fi
     if [[ -n "$mwhy" && -n "$mover" ]]; then
       mreason="ccrc: this command is $mover bytes, over the merge deny's $MERGE_PARSE_CAP-byte parse cap, and its raw text reads as a \`gh … pr … merge\` command, so the deny cannot read whether it runs one; $mwhy, and a wave's session never merges (landing-order R5: the coordinator merges, workers never do)."
-      mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or rephrase it so its text does not read as a \`gh … pr … merge\` command (prose that names gh, pr and merge in that order reads as one, a mail or PR body that quotes it included): write a long mail body to a file with the Write tool and send it with \`ccrc-api mail send --json <file>\`, which keeps the command short, or a long PR body to a file for \`gh pr create --body-file <file>\`. A landing is the operator's, from their own shell."
+      mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or rephrase it so its text does not read as a \`gh … pr … merge\` command (prose that names gh, pr and merge in that order reads as one, a mail or PR body that quotes it included): write a long mail body to a file with the Write tool and send it with \`$HN_API mail send --json <file>\`, which keeps the command short, or a long PR body to a file for \`gh pr create --body-file <file>\`. A landing is the operator's, from their own shell."
     elif [[ -n "$mwhy" ]]; then
       mreason="ccrc: $mwhy, and a wave's session never merges (landing-order R5: the coordinator merges, workers never do)."
       mreason+=" Report wave-done to your coordinator; it lands the PR."
@@ -5440,13 +5711,13 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
         if [[ -n "$madmin" ]]; then mread="a \`gh … pr … merge\` command that names \`--admin\`"; fi
         if [[ -n "$mapi" ]]; then mread+="${mread:+ and }a \`gh … api\` command that names a merge mutation or \`/merge\`"; fi
         mreason="ccrc: \`--admin\` and \`gh api\` merges are refused in every session, and this command is $mover bytes, over the deny's $MERGE_PARSE_CAP-byte parse cap, and its raw text holds $mread: the hook cannot tell prose from a command over the cap, so it refuses the text."
-        mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or write the text with the Write tool and pass it as a file (\`--body-file <file>\` for \`gh pr create\`, \`ccrc-api mail send --json <file>\` for a mail), which keeps the command short."
+        mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or write the text with the Write tool and pass it as a file (\`--body-file <file>\` for \`gh pr create\`, \`$HN_API mail send --json <file>\` for a mail), which keeps the command short."
         mreason+=" A landing is \`gh pr merge <n> --match-head-commit <sha>\`, which enqueues the PR; a bypass is R9's door, the operator's own shell or GitHub's UI."
-        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`ccd pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
+        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`$HN_CCD pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
       elif [[ -z "$mallow" ]]; then
         mreason="ccrc: \`--admin\` and \`gh api\` merges are refused in every session: the merge queue is how a PR lands, and a bypass of it is not a session's to take (landing-order spec §5.2)."
         mreason+=" Land a PR with \`gh pr merge <n> --match-head-commit <sha>\`, which enqueues it, and read whether it merged with \`gh pr view <n> --json state,mergedAt\`. A bypass is R9's door: the operator's own shell or GitHub's UI."
-        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`ccd pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
+        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`$HN_CCD pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
         if [[ -n "$mapi" ]]; then
           mreason+=" A \`gh api\` call is refused when its command names a merge mutation (\`mergePullRequest\`, \`enqueuePullRequest\`, \`enablePullRequestAutoMerge\`, \`mergeBranch\`) or a merge path (\`repos/<o>/<r>/pulls/<n>/merge\`, \`repos/<o>/<r>/merges\`), by any method, a GET included: the hook cannot tell a read of the merge path from a write, so \`gh pr view <n> --json state,mergedAt\` is how a session asks whether a PR merged."
           mreason+=" Note that the whole command is read, quoted text included, once it holds a \`gh api\` or merge command, so a real \`gh api\` call and an unrelated mention of a mutation word or merge path in one command is refused too: run them as separate commands, name an output file another way, or pass a body with \`-F body=@<file>\`."
@@ -5456,14 +5727,20 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       fi
     fi
     if [[ -n "$mreason" ]]; then
-      pre_json=$(_hook_deny_json "$mreason") || pre_json=""
+      pre_json=$(_hook_deny_json "$mreason") && deny_arm=merge-bypass deny_rule= || pre_json=""
     fi
   fi
   # THE CHILD'S WORKSPACE DENY (D-8978), asked after the merge questions and only when they set no deny.
   if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_WSADD_RE ]]; then
-    wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`ccd ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
+    _hook_names
+    wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`$HN_CCD ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
     wreason+=" If your task needs another worktree or a second session, ask your coordinator; for scratch files use \`\$TMPDIR\`."
-    pre_json=$(_hook_deny_json "$wreason") || pre_json=""
+    pre_json=$(_hook_deny_json "$wreason") && deny_arm=workspace-add deny_rule= || pre_json=""
+  fi
+  # THE CHILD'S HAND-RUN DENY (Kit W3 PR B), on the same terms as the workspace deny above.
+  if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_KITRUN_RE ]]; then
+    _hook_names
+    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`$HN_CCD kit-run\` is the person's own hand run with the plain kit (\`$HN_CCRC run\`), never a session's. Ask your coordinator if your task needs another session.") && deny_arm=kit-run deny_rule= || pre_json=""
   fi
   # THE WORKER READY DENY (D-8998), asked last and only when nothing above set a deny.
   if [[ -n "$wready" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
@@ -5477,7 +5754,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       rreason="ccrc: $rwhy, and a worker opens its PR as a draft: a \`gh pr create\` without \`--draft\` opens a PR that an unattended lander lands once its checks pass, before its review has run (D-8997)."
       rreason+=" Open it with \`gh pr create --draft …\`; your coordinator marks it ready once its review passes. A PR you already opened ready goes back to a draft with \`gh pr ready <n> --undo\`."
     fi
-    if [[ -n "$rreason" ]]; then pre_json=$(_hook_deny_json "$rreason") || pre_json=""; fi
+    if [[ -n "$rreason" ]]; then pre_json=$(_hook_deny_json "$rreason") && deny_arm=worker-ready deny_rule= || pre_json=""; fi
   fi
 fi
 
@@ -5549,7 +5826,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Skill && -n "$paid" \
     if [[ "$rsk" == "$rname" || "$rbare" == "$rname" ]]; then
       rreason="ccrc: this call loads the \`$rname\` skill from a subagent (a session started by another session's Agent tool or a workflow agent() call), and that skill makes whoever loads it act as the session."
       rreason+=" A subagent never acks, claims or sends ccrc mail and never opens or dispatches a run: do the task you were given and return your report to your parent."
-      if rjson=$(_hook_deny_json "$rreason"); then pre_json=$rjson; fi
+      if rjson=$(_hook_deny_json "$rreason"); then pre_json=$rjson deny_arm=role-skill deny_rule=; fi
       break
     fi
   done
@@ -5567,17 +5844,20 @@ fi
 # FAIL-CLOSED, AGAINST THIS FILE'S HEADER, for a recorded reason: the variable says the session runs under a surface, so a row
 # that cannot be read (an absent role, a role word outside the grammar: only the text before the variable's first colon is
 # judged, so `overlord:x:y` reads the overlord row; a file that is not JSON, a row without its flags, or flags that
-# lack `--tools` or `--agents`: malformed, never a usable surface) denies. Before its arms the hook still fails open (an
+# lack `--tools`, or lack `--agents` in a row that names no tool server of its own: malformed, never a usable surface)
+# denies. A row with no reader types (the researcher's, W2r PR 2) renders no `--agents` and names its door in `toolServer`
+# instead, so its session may call that server's tools; a row with `--agents` never reads the key. Before its arms the hook still fails open (an
 # unreadable id, registry or jq exits 0 first), and a timeout lets the call run. For a tool this is defence in depth behind
 # Claude Code's own `--tools` and deny rules; for an `Agent` call's agent type and a `Skill` name it is the only refusal at
 # the call, since Claude Code offers its built-in agent types and bundled skills whatever the profile (the server's check of
 # the loaded lists is the other cover).
 SURFACE_ARM_JQ='($rows[0][$r] // null) as $row | (.tool_name // "" | tostring) as $t | (.tool_input.subagent_type? // "" | tostring) as $at | skillname as $sk
   | ($row.flags | index("--tools")) as $ti | ($row.flags | index("--agents")) as $ai
-  | if $ti == null or $ai == null then error("row") else . end
-  | ($row.flags[$ti + 1] | split(",")) as $tools | ($row.flags[$ai + 1] | fromjson) as $ag
+  | if $ti == null or ($ai == null and (($row.toolServer | type) != "string" or ($row.toolServer | test("^[a-z][a-z0-9-]*$") | not))) then error("row") else . end
+  | ($row.flags[$ti + 1] | split(",")) as $tools | (if $ai == null then {} else ($row.flags[$ai + 1] | fromjson) end) as $ag
   | if ($row.stagedSkills | type) != "object" or ($ag | type) != "object" then error("row") else . end
-  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"] | unique) as $srv
+  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"]
+     + (if $ai == null then ["mcp__" + $row.toolServer + "__"] else [] end) | unique) as $srv
   | if (($tools | index(if $t == "Task" then "Agent" else $t end)) == null and ([$srv[] as $p | $t | startswith($p)] | any | not)) then "the tool `" + $t + "`"
     elif ($t == "Agent" or $t == "Task") and ($ag | has($at) | not) then "the agent type `" + (if $at == "" then "(none)" else $at end) + "`"
     elif $t == "Skill" and ($row.stagedSkills | has($sk) | not) then "the skill `" + $sk + "`"
@@ -5588,7 +5868,7 @@ if [[ "$event" == PreToolUse && -n "${CCRC_LAUNCH_PROFILE:-}" && "$pre_json" != 
   if [[ -z "$sok" ]]; then sreason="ccrc: this session runs under a launch profile (\`${CCRC_LAUNCH_PROFILE%%:*}\`) whose row could not be read, so every tool call is refused until it can be (W1 sandbox, the surface arm)."
   elif [[ -n "$sout" ]]; then sreason="ccrc: this session runs under the \`$srole\` launch profile, which does not list $sout, so the call is refused (W1 sandbox, the surface arm). Use the tools, reader type and skill the profile gives you."
   else sreason=""; fi
-  if [[ -n "$sreason" ]] && sjson=$(_hook_deny_json "$sreason"); then pre_json=$sjson; fi
+  if [[ -n "$sreason" ]] && sjson=$(_hook_deny_json "$sreason"); then pre_json=$sjson deny_arm=launch-profile deny_rule=; fi
 fi
 
 # ── THE CHILD'S APPROVAL-SURFACE AND FORBIDDEN-VERB DENY (plan Task 14, spec §6.6, D-5297, D-5299) ──────
@@ -5679,14 +5959,27 @@ fi
 # `ccrc doctor`'s `jq_regex` check names that box.
 # THE ACCOUNT ARM ON EVERY SESSION (D-6202; accounts plan Task A9, spec §3.1). The same program runs for a session that
 # is NOT a child in a fourth mode, `account`, which answers only the `account` category: the account-management verbs
-# (`ccrc account <ACCTV>` in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
+# (`ccrc account <ACCTV>` and `ccrc setup`, effortless install wave 9, in `fmatch` and, for a `$VAR` program naming `ccrc`, `xmatch`; `ccd account-pane`; the
 # `ccd-account-auth` program, never a file merely named like it), read as written and as bash runs it (`norm`), and
 # `apmatch`: a Bash call naming a secret or scratch path (`~/.cc-secrets`, `~/.ccrc/auth-scratch`,
 # `~/.ccrc/codex/<x>/runtime.env`, `~/.ccrc/agent.env`, D-7675's Linear slot store `~/.ccrc/linear/` and legacy key
-# `~/.ccrc/linear.key`, and plan PL6's operator-secret slots `~/.ccrc/operator-secrets/`), a write under
+# `~/.ccrc/linear.key`, and plan PL6's operator-secret slots `~/.ccrc/operator-secrets/`), a launch's gateway credential
+# under `~/.cc-sessions/kit/cred/` (Kit W4 Task 9: `ASEC`, `APSEC` for Read, Grep and Glob; which only the gateway's MCP
+# process reads), also reached by a glob whose two components under `~/.cc-sessions` can match `kit` and `cred` (`credm`,
+# `globw`; with a further component, or in a `grep`/`rg` line), a recursive `grep` or `rg` of `~/.cc-sessions` or
+# `~/.cc-sessions/kit`, the Grep tool on either, and after a `cd` into either a relative name or glob that can reach it or a
+# `grep`/`rg` of `.` (the kit directory's other files, its listing, the package and a run's settings file stay readable;
+# not covered, review 4677 F8: after that `cd`, a `grep -r` or `rg` with no path or of a relative directory such as `kit`,
+# and a `find`; a `find` of `~/.cc-sessions` itself with any reading `-exec` (`cat`, `head`) or piped into `xargs cat`, which
+# recurses into `kit/cred` (review 4683 B1: this row reads no `find`; for a `find` of `~/.cc-sessions/kit` a reading
+# `-exec` is refused by the kit package's write arm, as a find naming the package, not here, and a pipe into `xargs cat` is open;
+# a `find` naming `kit/cred` itself is refused here, as any word naming that path is, review 4690 W4);
+# `egrep -r`, `fgrep -r`, `ack` and `ag`; a glob or brace in the grep root (`ki?`, `{kit,run}`); a recursive `grep` of an
+# ancestor above the registry (`~`, `/`); an archive or copy of the whole registry; and a `..` climb into it), a write under
 # `~/.cc-sessions/.auth` or `.accounts`, a write of the roster `~/.ccrc/accounts.json` or its mirror `accounts.sh`
 # (`ARF`, `APRF` for the edit tools; reads stay open), a write under `~/.cc-sessions/kit/` (the ccrc package) or of a
-# session's `<id>.kit` or `<id>.kitpin` (`AKIT`, `APKIT`; Kit W2 PR B; a path under `/tmp`, `/var/tmp` or `$TMPDIR` is a
+# session's `<id>.kit`, `<id>.kitpin` or launch credential digest record `<id>.launchcred` (Kit W4; every row below that reads
+# `.kitpin` reads `.launchcred` too) (`AKIT`, `APKIT`; Kit W2 PR B; a path under `/tmp`, `/var/tmp` or `$TMPDIR` is a
 # fixture home's, `kstrip`/`kitexempt`, and stays open: `kstrip` exempts only a word that is fully literal, `KNL` names what
 # is not (`$`, braces, glob characters, a backslash, `~`, `..`), so a temp-root word that expands onward is read as written;
 # a write through a glob under `~/.cc-sessions` that can match one of those names (`AKG`, `kitcomp`: no guessing of
@@ -5703,7 +5996,25 @@ fi
 # `cd` into `~/.ccrc` (the `kit` word); a glob component directly under `~/.ccrc` (`CCG`, `CCGREL`, `kitg`) is refused in a
 # write when a further path component follows it or when it can match `kit`: the component read as a bash glob (`g2re`),
 # case-insensitively, failing closed on an extglob, a `[^` negation, a brace range, a `$`, a nested or unbalanced
-# bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused. The
+# bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused.
+# The store's PARENT as a destination (`hseg`, review 4587 F3): a recursive `cp` or `scp` (`-r`, `-R`, `-a`, `--recursive`,
+# `--archive` and GNU's abbreviations of the two, `--rec…`, `--ar…`, and rm's `--r`, `--re`; review 4619 F3) whose last
+# operand (before any redirection, `&>` and `&>>` included, `DIRL`) or `-t` target is `~/.ccrc`, any `mv` naming it, an
+# `rsync` into it and a recursive `rm` of it are refused; so is a `find` rooted at `~/.ccrc` itself with `-delete`, a writing
+# `-exec` or an `xargs` writer (`FABS`, review 4619 F1), and, after a `cd` or `pushd` into `~/.ccrc` (`cd --` and a `/.`
+# after the directory included, `CDH`, `CDT`, review 4641 F4, for the registry's row too), the same copy, move, rsync or `rm`
+# with `.` as its operand (an option word after it included, `DIRL`, F5), a `find` of `.` or `kit`, or with no path, with a
+# writer (`hseg(DOT)`, `FDOT`, review 4619 F1 and F2, 4641 F1), a find of `.` piped to an `xargs` writer and an `xargs` that
+# runs a recursive `rm` or `cp`, an `mv` or an `rsync` (`xargsw(FDOT)`, `xrw`, 4641 F2), and a `tar -x` or an `unzip` into `.`
+# or with no target (`xseg`, the registry row's two lines, 4641 F3). A single file copied in without `-r`, a reading find, a
+# find rooted below the home, the removal of one file under it and a non-recursive `xargs rm` after the cd stay open; a find
+# of the home with a writer is refused whatever its predicates (`find ~/.ccrc -name '*.log' -delete`).
+# KNOWN LIMITS of the store guard (`AKIT`, `APKIT`, `AKDYN`, `hseg`): the store name spelt with ANSI-C escapes (`$'\153'it`,
+# `$'\x6b'it`) is read as its escape text, not as `kit`, by the prefilter and the program alike; `ln` or `install` into
+# `~/.ccrc` and a non-recursive `cp` of a file named `kit` into it are not read as store writes; a glob or a brace in the
+# home's own name (`~/.cc[r]c`, `~/{.ccrc,x}`, `~/.c?rc`) is not read as the home by the prefilter or the program; and after a
+# `cd` into `~/.ccrc`, an `xargs` that runs its writer through a shell (`xargs sh -c …`), `-C.` or `-d.` glued to the dot, and
+# an option word after a redirection that follows the destination are not read as writes into it. The
 # registry directory and the store as a DESTINATION (F4 of review 4464; `RD`, `dseg`,
 # answered by `dmatch`, which runs after the build arm so a child's build reason still wins): a pin and the package live directly in the
 # registry, so a `cp`, `mv`, `rsync`, `install` or `ln` whose LAST operand is the directory, a `cp`/`mv`/`install` with `-t` or
@@ -5724,10 +6035,17 @@ fi
 # `| xargs` is the find's, and `-fprint*` and `-fls` are refused wherever they point. The price, accepted: a kit-word or
 # registry-rooted find with an action also refuses a redirect, a `; rm …` or a second deleting find AFTER its own exec
 # (`-exec cat {} \; > /tmp/out`, `-exec grep -l x {} + > /tmp/out`); a find with no action and no writer, `-exec cat {} \;` alone,
-# `-exec cat {} \; | xargs cat`, `-print; ls` and an unrelated `find . -name '*.tmp' -delete` stay open. The third find row,
-# after a `cd` or `pushd` into the registry directory or the store, reads the same way (`CDREST`: the rest of the line from the
-# first such `cd`, then `FREST`, a find of `.` or of a bare predicate (`FREL`) with an action and any writer is refused; the
-# per-segment clause of `dseg` still covers a `cd` and a find on two lines). The kit-word
+# `-exec cat {} \; | xargs cat`, `-print; ls` and an unrelated `find . -name '*.tmp' -delete` stay open. The rule reads the whole
+# rest of the line, not the find's own words, so it also refuses (accepted, review 4529 F4) an unrelated deleting find followed on
+# its line by a mere READ that names a kit word or the registry (`find /tmp/scratch -delete && ls ~/.cc-sessions`). The third find
+# row, after a `cd` or `pushd` into the registry directory or the store, reads the same way (`CDREST`: the rest of the PAYLOAD
+# from the first such `cd`, on its line and every later one, then `FREST` per line; a find whose root is relative, `.`, a name,
+# a glob or a bare predicate (`FREL`), with an action and any writer is refused, review 4529 F1 and F3; a later `cd` elsewhere
+# is not read, so a relative deleting find after it is refused too, accepted). An `xargs` behind a
+# wrapper (`command`, `sudo`, `nice`, a path) or on the line after its pipe is still an `xargs` writer (`xargsw`, F9). Not
+# covered: a quoted newline inside a find's argument splits the find across the hook's lines (F2); after a cd into the
+# registry or the store, a root that `FREL` reads as absolute because it starts with `~` or `$` (`find ~+`, `find "$PWD"`,
+# `find $(pwd)`), and an `xargs` behind `|&`, which `xargsw` does not split at (review 4587 A5). The kit-word
 # predicate reads a glob that CONTAINS the word `kit`, `.kit` or `.kitpin`, not every glob that could match one: a broad glob
 # such as `*.k*`, a regex such as `.*kitpin`, or `kitpin` without its dot is not read (a known limit, the follow-up widens
 # `FKR`). `kitchen`, `kits` and `*.tmp` are not kit names, so `find . -name '*.tmp' -delete` stays open; a root in a fixture HOME under the temp root is no
@@ -5736,10 +6054,12 @@ fi
 # fixture HOME in the temp root stay open; so does a read of the store, but a `cp` that names a store path as its SOURCE is
 # refused as the `kit/` row refuses it (a writer anywhere before the path); a `git clone`, `git -C … apply`, `ex`, `cpio`, `pax`,
 # `ditto`, `rclone` and `mktemp -p` into the directory are left to the list below, the same class as other interpreters: an
-# open-ended list of writer verbs. Not covered, an accident guard's known limits: a path
+# open-ended list of writer verbs (`gzip`, `bzip2`, `xz`, `zstd`, `rename` and `split` joined `BWR` with review 4529 F10, as
+# a command word followed by a space, so jq's `split(` is no writer). Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
-# segment's program, bare or after a runtime, by any path; a read of it passes), and a
+# segment's program, bare or after a runtime, by any path; a read of it passes), a direct run of `ccd/ccrc-setup`
+# (`SETUPRUN`, the same shape after a shell, effortless install wave 9, D-9454), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
 # `printenv TMUX` pass); and `acctpath` for Read, Grep, Glob and the edit tools. A child's `deny` mode answers the same
 # category beside its own. `class` mode gains only the verb rows (the classifier's `FORBIDDEN_PATTERNS` hold the same).
@@ -5762,6 +6082,12 @@ fi
 # removes: any `$`, any newline; `PANC`'s form) is asked of the command as written before `norm` is computed. The saving
 # exists only while the anchor fails: a command that holds the four letters in order, or names the quiz, costs what it
 # cost without the gate. `session-hook-gate-equivalence.test.ts` holds the equivalence and the cost.
+# THE GATEWAY ROW ON EVERY FLEET SESSION (Kit W4, Task 11). `gwmatch` answers the category `gateway`, in `deny` and `account`
+# modes only, as `qzmatch` does and behind the same kind of literal gate (`GWANC`): the box client (the quiz row's program forms)
+# followed by `gateway`, any verb. Those rows are ccrc's own tool server's (`ccrc-mcp`), which sends the launch's credential;
+# a fleet session's shell never runs them. A hand run (`ccrc run`) is the person's own session: this hook finds no fleet
+# session there and refuses nothing, so the row does not reach it. The prefilter reads `gateway` followed by a blank, a stripped `t` or `n`, or a
+# backslash. An accident guard, as the launch credential is: `bash -c` with an assembled string or a script file runs past it.
 # THE PRUNE ROW ON EVERY SESSION (cleanup un-wedge, Task R3; spec 2026-11-04 §5, D9 to D11). A repository-wide
 # `git worktree prune` deletes git's record of every gone worktree of the repository at once, and ccd's cleanup reads
 # those records, so one session's prune holds the cleanup of every lane on the box. `pmatch` answers the category
@@ -5790,9 +6116,8 @@ fi
 # Candidate segments are checked before quote parsing; the timing suite compares actual historical and current
 # forbidden programs in single invocations. Existing norm passes outside this row remain quadratic on quote-dense input. An accident guard, not a wall: an assembled string, a script
 # file, an alias, `eval`, a `$VAR` program (no `xmatch` row), a wrapper or redirection the grammar does not read, and
-# `git gc` (which prunes records older than `gc.worktreePruneExpire`) run past it, and so do `pr$'u'ne` (the prefilter
-# keeps the `$`) and a top-level payload over APF_ACCT_STRIP_MAX that spells `prune` with quotes (the prefilter reads it
-# as written). Text bash would run (a backticked or `$(…)` mention in double quotes or an unquoted heredoc) is refused,
+# `git gc` (which prunes records older than `gc.worktreePruneExpire`) run past it (`pr$'u'ne` and a quote-split
+# `prune` over APF_ACCT_STRIP_MAX no longer do: the prefilter strips as `norm` does, review 4587 F1). Text bash would run (a backticked or `$(…)` mention in double quotes or an unquoted heredoc) is refused,
 # and the reason names the file workaround. The scoped act stays open: `git -C <main> worktree remove <path>`.
 APPROVAL_FORBIDDEN_JQ='def WS: "\t\n\u000b\f\r " + ([160, 5760, 8192, 45, 8202, 8232, 8233, 8239, 8287, 12288, 65279] | implode);
 def SP: "[" + WS + "]"; def NS: "[^" + WS + "]";
@@ -5801,7 +6126,7 @@ def NW: "(?![A-Za-z0-9_-])";
 def NB: "(?<![A-Za-z0-9_])";
 def NA: "(?![A-Za-z0-9_])";
 def FLAGS: "(?:-" + NS + "+" + SP + "+)*";
-def CCD: WB + "ccd[" + $q + "\"]?" + SP + "+" + FLAGS;
+def CCD: WB + "(?:ccd|ovd)[" + $q + "\"]?" + SP + "+" + FLAGS;
 def ACCTV: "add", "auth-start", "auth-code", "auth-cancel", "set", "check", "enable", "disable", "credential", "remove", "seed", "openrouter-management";
 def AAUTH: "(?:(?:^|[" + WS + ";&|()`" + $q + "\"=])|/\\.local/bin/)ccd-account-auth(?![A-Za-z0-9_.-])";
 def SENS: "(?:CLAUDE\\.md|settings(?:\\.local)?\\.json|session-hook\\.sh|/hooks/)";
@@ -5819,11 +6144,12 @@ def fmatch:
   (select(test(WB + "tmux(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\ttmux"),
   (select(test("/\\.(?:cc-sessions|cc-limits|ccrc)(?![A-Za-z0-9_.-])")) | "other\ta registry path"),
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
-  (select(test(WB + "ccrc[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
-  (ACCTV as $v | select(test(WB + "ccrc[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
+  (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "setup" + NW)) | "account\tccrc setup"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
-  (select(test("(?:ccrc-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
+  (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),
   (select(hbt("\n"; WB + "(?:systemctl|systemd-run|kill|pkill|killall)" + NW; "claude-session@|ccrc|tmux")) | "other\ta session unit or the tmux scope"),
   (select(hbt("[\n;&|]"; WR; SENS)) | "other\tan edit to a settings file, a hook or a CLAUDE.md"),
   (select(hbt("[\n;&|]"; WR; BUILD)) | "other\ta write to a Claude Code build or its launcher"),
@@ -5921,12 +6247,13 @@ def xmatch:
   (("ws-rm", "ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(EXPV + $v + NW)) | "verb\tccd \($v)"),
   (select(hbt("[;&|]"; EXPV + "ws-gc(?=" + SP + "|$)"; SP + "--prune" + NW)) | "verb\tccd ws-gc --prune"),
-  (select(test(WB + "ccrc" + NW) and test(EXPV + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (select(test(EXPV + "approvals" + NW)) | "surface\tthe approval surface"),
-  (ACCTV as $v | select(test(WB + "ccrc" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
-  (select(test(WB + "ccd" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
+  (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
+  (select(test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + "setup" + NW)) | "account\tccrc setup"),
+  (select(test(WB + "(?:ccd|ovd)" + NW) and test(EXPV + "account-pane" + NW)) | "account\tccd account-pane");
 def QZV: "record", "confirm", "status";
-def QZP: "(?:" + WB + "ccrc-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
+def QZP: "(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")quiz" + SP + "+" + FLAGS;
 def QZR: "quiz-record(?![A-Za-z0-9_.-])";
 def QZH: "ccrc-quiz-record(?![A-Za-z0-9_.-])";
 def QZCMD: "(?:^|[\n;&|(`]|\\$\\()" + SP + "*(?:env(?:" + SP + "+(?:-" + NS + "+(?:" + SP + "+[A-Za-z_][A-Za-z0-9_]*)?|[A-Za-z_][A-Za-z0-9_]*=" + NS + "*))*" + SP + "+)?(?:(?:bash|sh)" + SP + "+" + FLAGS + ")?[" + $q + "\"]?";
@@ -5934,8 +6261,10 @@ def QZANC: "q" + QCH + "u" + QCH + "i" + QCH + "z";
 def qzmatch:
   (QZV as $v | select(test(QZP + $v + NW)) | "quiz\tccrc-api quiz \($v)"),
   (select(test(QZP + EXP)) | "quiz\tccrc-api quiz with its act in a variable"),
-  (select(test(WB + "ccrc[" + $q + "\"]?" + SP + "+" + FLAGS + QZR) or (test(WB + "ccrc" + NW) and test(EXPV + QZR))) | "quiz\tccrc quiz-record"),
+  (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + QZR) or (test(WB + "(?:ccrc|overlord)" + NW) and test(EXPV + QZR))) | "quiz\tccrc quiz-record"),
   (select(test("(?:^|[" + WS + ";&|()`" + $q + "\"=]|/\\.local/bin/)" + QZH) or test(QZCMD + "[^" + WS + ";&|()`" + $q + "\"]*/" + QZH)) | "quiz\tccrc-quiz-record");
+def GWANC: "g" + QCH + "a" + QCH + "t" + QCH + "e" + QCH + "w" + QCH + "a" + QCH + "y";
+def gwmatch: select(test("(?:" + WB + "(?:ccrc|overlord)-api[" + $q + "\"]?" + SP + "+" + FLAGS + "|" + EXPV + ")gateway" + NW)) | "gateway\tccrc-api gateway";
 ([($ARGS.named.deny // "") | try (fromjson | .permissions.deny | arrays | .[] | strings) catch empty]) as $dl
 | ([$dl[] | capture("^Bash\\((?<p>[a-z][a-z0-9-]{0,31}) install:\\*\\)$") | .p | select(. != "claude")
     | . as $p | select(any($dl[]; . == "Bash(" + $p + " update:*)"))] | unique) as $ups
@@ -5962,13 +6291,14 @@ def BUILDX: "(?:" + LOC + "share" + SEPP + "claude" + SEPP + "versions" + BT
 def SEG: "\n|;|(?<!>)&(?!>)|(?<!>)\\|";
 def RDR: "(?>&>>?|>(?!&[0-9-])(?:>|\\||&)?)(?!" + SP + "{0,8}/dev/null" + NW + ")";
 def BWR: "(?:" + RDR + "|" + NB + "tee" + NA + "|" + NB + "sed" + SP + "+" + FLAGS + "-i|" + NB + "perl" + SP + "+-" + NS + "*i|" + NB
-  + "(?:mv|cp|ln|truncate|rm|install|dd|rsync|tar|unzip|chmod|chown|touch|mkdir|curl|wget|unlink|shred|patch)" + NA + ")";
+  + "(?:mv|cp|ln|truncate|rm|install|dd|rsync|tar|unzip|chmod|chown|touch|mkdir|curl|wget|unlink|shred|patch)" + NA + "|" + NB
+  + "(?:gzip|bzip2|xz|zstd|rename|split)(?=" + SP + "))";
 def hb1($head; $tail): ([match("^[\\s\\S]*(?=" + $tail + ")")] | if length == 0 then -1 else .[0].length end) as $last
   | $last >= 0 and (.[0:$last] | test($head));
 def END: "(?=$|[" + WS + ";&|)])";
 def ANC: "(?:(?:~|\\$\\{?HOME\\}?|/[^" + WS + ";&|()<>]{0,256}?)?" + SEPP + "|\\./)?";
-def CDH: "(?:^|[" + WS + "(])(?:cd|pushd)" + SP + "+(?:-[PLe]{1,3}" + SP + "+){0,2}";
-def CDT($dir): CDH + ANC + $dir + "/{0,8}" + END;
+def CDH: "(?:^|[" + WS + "(])(?:cd|pushd)" + SP + "+(?:(?:-[PLe]{1,3}|--)" + SP + "+){0,3}";
+def CDT($dir): CDH + ANC + $dir + "(?:/\\.?){0,8}" + END;
 def OPW: "(?<![^" + WS + "=/])";
 def VERSD: CDT("\\.local" + SEPP + "share" + SEPP + "claude" + SEPP + "versions");
 def cdthen($cd; $gate; f): test($cd) and test($gate) and (split(SEG; null) as $s
@@ -5988,9 +6318,9 @@ def COMP($n): "(?:^|[" + WS + "/=])" + $n + "(?=$|[" + WS + "/;&|)])";
 def pdirw($d; $n): test(PDIR($d)) and test(COMP($n)) and any(split(SEG; null)[]; test(BWR) and test(PDIR($d)) and test(COMP($n)));
 def findw($re): test(NB + "find" + NA) and test($re) and any(split(SEG; null)[]; test(NB + "find" + NA) and test($re)
   and test(SP + "-(?:delete|exec|execdir|ok|okdir)" + NW));
-def xargsw($re): test(NB + "xargs" + NA) and test($re) and any(split("[\n;&]"; null)[]; split("|") as $p
+def xargsw($re): test(NB + "xargs" + NA) and test($re) and any(gsub("\\|" + SP + "+"; "| ") | split("[\n;&]"; null)[]; split("|") as $p
   | ([range(0; $p | length) | select($p[.] | test($re))] | .[0]) as $k
-  | $k != null and any($p[$k + 1:][]; test("^" + SP + "*xargs" + NA) and test(BWR)));
+  | $k != null and any($p[$k + 1:][]; test(NB + "xargs" + NA) and test(BWR)));
 def INTERP: NB + "(?:python[0-9.]{0,8}|node|perl|ruby|bun|deno)" + NA;
 def varw($re): test($re) and test("=") and (. as $c
   | [limit(17; match("(?:^|[" + WS + ";&|(])(?<n>[A-Za-z_][A-Za-z0-9_]{0,63})=(?<v>[^" + WS + ";&|()]{0,1024})"; "g")
@@ -6034,33 +6364,39 @@ def pnorm: (if startswith("~/") then ($ENV.HOME // "~") + .[1:] else . end)
   | if startswith("/") then "/" + (split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then .
       elif $s == ".." then .[:-1] else . + [$s] end) | join("/")) else . end;
 def edittool: . == "Write" or . == "Edit" or . == "MultiEdit" or . == "NotebookEdit";
-def ASEC: "(?:" + DANC + "\\.cc-secrets(?![A-Za-z0-9_.-])|" + DANC + "\\.cc-sessions" + SEPP + "\\.door(?![A-Za-z0-9_.-])|" + DANC + "\\.ccrc" + SEPP + "(?:auth-scratch(?![A-Za-z0-9_.-])|agent\\.env(?![A-Za-z0-9_.-])|linear(?:\\.key)?(?![A-Za-z0-9_.-])|operator-secrets(?![A-Za-z0-9_.-])|operator-model\\.db|privacy-journal\\.log(?![A-Za-z0-9_.-])|privacy-journal\\.torn(?![A-Za-z0-9_.-])|coordination-restore\\.(?:stage|foreign)" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "operator-model\\.db|codex" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "runtime\\.env(?![A-Za-z0-9_.-]))|" + DANC + "ccrc-backups" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "operator-model\\.db)";
+def ASEC: "(?:" + DANC + "\\.cc-secrets(?![A-Za-z0-9_.-])|" + DANC + "\\.cc-sessions" + SEPP + "(?:\\.door|kit" + SEPP + "cred)(?![A-Za-z0-9_.-])|" + DANC + "\\.ccrc" + SEPP + "(?:auth-scratch(?![A-Za-z0-9_.-])|agent\\.env(?![A-Za-z0-9_.-])|linear(?:\\.key)?(?![A-Za-z0-9_.-])|operator-secrets(?![A-Za-z0-9_.-])|operator-model\\.db|privacy-journal\\.log(?![A-Za-z0-9_.-])|privacy-journal\\.torn(?![A-Za-z0-9_.-])|coordination-restore\\.(?:stage|foreign)" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "operator-model\\.db|codex" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "runtime\\.env(?![A-Za-z0-9_.-]))|" + DANC + "ccrc-backups" + SEPP + "[^" + WS + "/;&|()<>]{1,64}" + SEPP + "operator-model\\.db)";
 def AWD: DANC + "\\.cc-sessions" + SEPP + "\\.(?:auth|accounts|door)(?![A-Za-z0-9_.-])";
 def ENVP: "(?:[(`{]|\\$\\()";
 def ENVB: "^" + SP + "*(?:" + ENVP + SP + "*){0,4}(?:[A-Za-z_][A-Za-z0-9_]{0,63}=" + NS + "*" + SP + "+){0,8}(?:exec" + SP + "+)?(?:" + NS + "*/)?(?:env|printenv)(?:" + SP + "+(?:-0|--null))*" + SP + "*[)`}]{0,4}" + SP + "*$";
 def ENVS: "(?:\\$\\(|`)" + SP + "*(?:[^" + WS + "/)`]*/)?(?:env|printenv)(?:" + SP + "+(?:-0|--null))*" + SP + "*[)`]";
 def BSHC: "^" + SP + "*(?:" + NS + "*/)?(?:bash|sh)" + SP + "+-c" + SP + "+";
 def ARF: DANC + "\\.ccrc" + SEPP + "accounts\\.(?:json|sh)" + BT;
-def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")|\\.ccrc" + SEPP + "kit(?![A-Za-z0-9_.-]))";
-def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | if length > 1 and . != ($ENV.HOME // "") then "|" + (rtrimstr("/") | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
+def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.(?:kit(?:pin)?|launchcred)" + BT + ")|\\.ccrc" + SEPP + "kit(?![A-Za-z0-9_.-]))";
+# `$TMPDIR` is a temp root only when HOME is not inside it, by containment (HOME + "/" under TMPDIR + "/"), never by string
+# equality: a TMPDIR that is HOME or any ancestor of it would exempt every path of the home (the scanner finding of #3913).
+def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if ($t | length) > 1 and ((($ENV.HOME // "") | rtrimstr("/")) + "/" | startswith($t + "/") | not) then "|" + ($t | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
+def SETUPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?ccrc-setup" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
 def g2re: gsub("(?<c>[.+^$()|\\\\])"; "\\\(.c)") | gsub("\\[!"; "[^") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
   | gsub("\\{(?<x>[^{}]*)\\}"; "(?:" + (.x | gsub(","; "|")) + ")");
 def pmglob: [match(DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBW + "[*?\\[{]" + GLOBW + ")(?=$|[" + WS + META + "])"; "g") | .captures[0].string]
   | any(.[]; g2re as $r | any(PMNS[]; try test("^(?:" + $r + ")$") catch true));
+def globw($w): gsub("[\\\\" + $q + "\"]"; "") | . as $c | g2re as $r
+  | ($c | test("[(@+$`]|!$|\\[\\^|\\{[^}]*\\.\\.|\\[[^\\]]*[*?{]")) or (([$c | match("\\["; "g")] | length) != ([$c | match("\\]"; "g")] | length))
+    or (([$c | match("\\{"; "g")] | length) != ([$c | match("\\}"; "g")] | length)) or ($r | test("[{}]")) or (try ($w | test("^(?:" + $r + ")$"; "i")) catch true);
 def GLOBM: GLOBW + "[*?\\[{]" + GLOBW + "|" + GLOBW + "[@!+](?=\\()";
 def AKG: DANC + "\\.cc-sessions" + SEPP + "(?<g>" + GLOBM + ")(?=$|/|[" + WS + META + "])";
 def AKGREL: "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?(?<g>" + GLOBM + ")(?=$|/|[" + WS + META + "])";
-def AKREL: "(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?:\\./)?(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")";
+def AKREL: "(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?:\\./)?(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.(?:kit(?:pin)?|launchcred)" + BT + ")";
 def kitcomp: gsub("[\\\\" + $q + "\"]"; "") as $c
   | (([$c | match("\\["; "g")] | length) == ([$c | match("\\]"; "g")] | length) and ([$c | match("\\{"; "g")] | length) == ([$c | match("\\}"; "g")] | length)) as $bal
   | (if $bal then ($c | sub("^.*[*?\\]}]"; "")) else "" end) as $s0
   | (if ($s0 | test("[$`]")) then "" else ($s0 | ascii_downcase) end) as $s
-  | $s == "" or ($s | test("[^A-Za-z0-9_.-]")) or ("kit" | endswith($s)) or (".kit" | endswith($s)) or (".kitpin" | endswith($s)) or ($s | test("\\.kit(?:pin)?$"));
+  | $s == "" or ($s | test("[^A-Za-z0-9_.-]")) or ("kit" | endswith($s)) or (".kit" | endswith($s)) or (".kitpin" | endswith($s)) or (".launchcred" | endswith($s)) or ($s | test("\\.(?:kit(?:pin)?|launchcred)$"));
 def kgm($re): [match($re; "g") | select(.captures[0].string | kitcomp) | .offset];
 def kgw($re): kgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def kgany($re): (kgm($re) | length) > 0;
@@ -6072,69 +6408,86 @@ def AKDYN: DANC + "\\.cc-sessions" + SEPP + "[^" + WS + ";&|()<>`" + $q + "\"$]{
 def lnsym: any(split(SEG; null)[]; test(NB + "ln" + NA) and test(SP + "-(?:-symbolic" + NA + "|[A-Za-z]*s)") and test(DANC + "\\.cc-sessions"));
 def RD: DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)(?:/\\.?){0,8}(?=$|[" + WS + META + "])";
 def DOT: "(?<=[" + WS + "=])\\.(?:/\\.?){0,8}/?(?=$|[" + WS + META + "])";
-def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*" + SP + "*$";
+def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+-" + NS + "*)*(?:" + SP + "*(?:&|[0-9]*)[<>]+&?" + SP + "*" + NS + "*)*" + SP + "*$";
 def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
 def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
 def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
 def ACT: SP + "-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)" + NW;
 def WRT: "(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "|" + SP + "-(?:delete|fprint0?|fprintf|fls)" + NW + ")";
 def FREST: split("\n")[] | . as $l | [match(NB + "find" + NA; "g").offset][] | $l[.:];
-def CDREST($cd): split("\n")[] | . as $l | ([match($cd; "g").offset] | .[0]) as $k | select($k != null) | $l[$k:] | FREST;
-def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
+def CDREST($cd): ([match($cd; "g").offset] | .[0]) as $k | select($k != null) | .[$k:] | FREST;
+def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.(?:kit(?:pin)?|launchcred)|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
 def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
-def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
-def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?:\\./*(?=$|" + SP + ")|-|!|\\()";
+def FABS: NB + "find" + NA + ".*?(?:" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT + "|" + PDIR("\\.ccrc") + ")";
+def FDOT: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*(?:" + SP + "+(?:" + DOT + "|(?:\\./)?kit" + BT + "|-[a-z]|\\\\?[(!])|" + SP + "*(?=$|[;&|)]))";
+def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?![" + $q + "\"]?[/~$])" + NS;
+def xseg($d; $rel): (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
+  or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))));
 def dseg($d; $fr; $rel):
   (test(NB + "(?:cp|mv|rsync|install|ln|scp)" + NA) and test($d + DIRL))
   or (test(NB + "(?:cp|mv|install)" + NA) and test(DIRT + $d))
   or (test(NB + "(?:wget|curl)" + NA) and test(DIRP + $d))
   or ($rel and test("^" + SP + "*xargs" + NA) and test(BWR))
   or (test(NB + "(?:mv|rm|rmdir|unlink|shred)" + NA) and test($d))
-  or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
-  or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
+  or xseg($d; $rel)
   or (test($fr) and test(ACT) and test(WRT));
+def RCP: "(?:^|" + SP + ")(?:-[A-Za-z]*[rRa][A-Za-z]*|--(?:r(?:e(?:c[a-z]*)?)?|ar[a-z]*))(?=$|[=" + WS + "])";
+def hseg($d): (test(NB + "(?:cp|scp)" + NA) and test(RCP) and test($d + DIRL + "|" + DIRT + $d)) or (test(NB + "mv" + NA) and test($d))
+  or (test(NB + "rsync" + NA) and test($d + DIRL)) or (test(NB + "rm" + NA) and test(RCP) and test($d));
+def xrw: test("^" + SP + "*xargs" + NA) and (test(NB + "(?:mv|rsync)" + NA) or any(match(NB + "(?:rm|cp|scp)" + NA + "(?<r>.*)$"); .captures[0].string | test(RCP)));
 def PMEX: "^" + SP + "*(?:ls|rm)" + NW;
 def PMBULK: NB + "(?:tar|zip|grep|rg)" + NA;
 def PMCOPY: NB + "(?:cp|rsync|scp)" + NA;
 def PMCPT: NB + "cp" + NA + "[^\n]*(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?=$|[=" + WS + "])";
+def GC: "[^" + WS + "/;&|<>`]{1,64}";
+def GT: "(?<t>/[^" + WS + ";&|<>`])?";
+def RLB: "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?";
+def GREP: NB + "(?:grep|rg)" + NA;
+def credm($re; $g): test(GREP) as $rr | any(match($re; "g"); [.captures[] | {key: .name, value: .string}] | from_entries
+  | (((.a // "") + .b) | test("[*?\\[{$`(@!+]")) as $gl | (.a == null or (.a | globw("kit"))) and (.b | globw("cred")) and ($gl or ($g | not)) and (.t != null or $rr or ($gl | not)));
+def CRK: CDT("\\.cc-sessions" + SEPP + "kit");
 def apmatch:
   (select(test(ASEC)) | "account\ta secret or scratch path of a fleet account"),
+  (select(test("\\.cc-sessions") and (credm(DANC + "\\.cc-sessions" + SEPP + "(?<a>" + GC + ")" + SEPP + "(?<b>" + GC + ")" + GT; true)
+     or any(split(SEG; null)[]; test(GREP + ".*" + PDIR("\\.cc-sessions(?:" + SEPP + "kit)?")))
+     or cdthen(CDT("\\.cc-sessions"); "[^" + WS + "]"; credm(RLB + "(?<a>" + GC + ")" + SEPP + "(?<b>" + GC + ")" + GT; false) or (test(GREP) and test(DOT)))
+     or cdthen(CRK; "[^" + WS + "]"; credm(RLB + "(?<b>" + GC + ")" + GT; false) or (test(GREP) and test(DOT))))) | "account\ta read that can reach a launch credential under ~/.cc-sessions/kit/cred (a glob, a recursive read or a cd)"),
   (select(test(PMN) and cdthen(CDT("\\.ccrc"); PMN; test("(?:^|[" + WS + "/=])" + PMN))) | "account\tthe private store or its journal, after a cd into ~/.ccrc"),
   (select(test("\\.ccrc") and any(split(SEG; null)[]; (test(PMEX) | not) and pmglob)) | "account\ta glob under ~/.ccrc that can match the private store or its journal"),
   (select(test("\\.ccrc") and any(split(SEG; null)[]; (test(PMBULK) and test(PDIR("\\.ccrc")))
      or (test(PMCOPY) and test(PDIR("\\.ccrc") + SP + "+[^" + WS + META + "]")) or (test(PMCPT) and test(PDIR("\\.ccrc"))))) | "account\ta copy or recursive read of ~/.ccrc, which holds the private store"),
   (select(test(AWD) and (hbt(SEG; BWR; AWD) or findw(AWD) or xargsw(AWD))) | "account\ta write under the account state directories"),
   (select(test(ARF) and (hbt(SEG; BWR; ARF) or findw(ARF) or xargsw(ARF))) | "account\ta write of the roster or its mirror"),
-  (select(test("kit")) | kstrip | select(test(AKIT) and (hbt(SEG; BWR; AKIT) or findw(AKIT) or xargsw(AKIT))) | "account\ta write under the ccrc package or of a kit route file or pin"),
+  (select(test("kit|launchcred")) | kstrip | select(test(AKIT) and (hbt(SEG; BWR; AKIT) or findw(AKIT) or xargsw(AKIT))) | "account\ta write under the ccrc package or of a kit route file or pin"),
   (select(test("\\.cc-sessions") and test(AKG) and (any(split(SEG; null)[]; kgw(AKG)) or ((findw(AKG) or xargsw(AKG)) and kgany(AKG)))) | "account\ta write through a glob under ~/.cc-sessions, which can reach the ccrc package or a kit route file or pin"),
-  (select(test("\\.cc-sessions")) | kstrip | select(cdthen(CDT("\\.cc-sessions"); "kit|[*?\\[{]"; kitrel)) | "account\ta write of the ccrc package, a kit route file or a pin, after a cd into ~/.cc-sessions"),
+  (select(test("\\.cc-sessions")) | kstrip | select(cdthen(CDT("\\.cc-sessions"); "kit|launchcred|[*?\\[{]"; kitrel)) | "account\ta write of the ccrc package, a kit route file or a pin, after a cd into ~/.cc-sessions"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(cdthen(CDT(AKDIR); BWR; kitin)) | "account\ta write to a relative name after a cd into ~/.cc-sessions/kit, which is the ccrc package"),
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
+  (select(test("ccrc-setup") and any(split(SEG; null)[]; test(SETUPRUN))) | "account\ta direct run of the setup script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
 def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
 def CCGREL: "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?(?<g>" + GLOBM + ")" + CCT;
-def kitg: gsub("[\\\\" + $q + "\"]"; "") | . as $c | g2re as $r
-  | ($c | test("[(@+$`]|!$|\\[\\^|\\{[^}]*\\.\\.|\\[[^\\]]*[*?{]")) or (([$c | match("\\["; "g")] | length) != ([$c | match("\\]"; "g")] | length))
-    or (([$c | match("\\{"; "g")] | length) != ([$c | match("\\}"; "g")] | length)) or ($r | test("[{}]")) or (try ("kit" | test("^(?:" + $r + ")$"; "i")) catch true);
+def kitg: globw("kit");
 def ccgm($re): [match($re; "g") | select(.captures[1].string != null or (.captures[0].string | kitg)) | .offset];
 def ccgw($re): ccgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def dmatch:
   (select(test("\\.ccrc") and test(CCG) and (any(split(SEG; null)[]; ccgw(CCG)) or ((findw(CCG) or xargsw(CCG)) and (ccgm(CCG) | length) > 0))) | "account\ta write through a glob under ~/.ccrc that can name the kit package store"),
-  (select(test("kit"; "i")) | select(xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and test(ACT) and test(WRT))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
-  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
+  (select(test("kit|launchcred"; "i")) | select(xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and test(ACT) and test(WRT))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false) or hseg(PDIR("\\.ccrc"))) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions, ~/.ccrc or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | CDT("(?:\\.cc-sessions|" + AKDIR + ")") as $cd | select(cdthen($cd; BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true)) or any(CDREST($cd); test(FREL) and test(ACT) and test(WRT))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
+  (select(test("\\.ccrc")) | kstrip | CDT("\\.ccrc") as $cd | select(cdthen($cd; BWR + "|" + NB + "scp" + NA; hseg(DOT) or xseg(DOT; true) or xrw) or any(CDREST($cd); (test(FDOT) and test(ACT) and test(WRT)) or xargsw(FDOT))) | "account\ta recursive copy, a move or a removal into or of the current directory after a cd into ~/.ccrc, which holds the kit package store"),
   (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
-def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
+def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/(?:\\.door|kit/cred)(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
 def APWD: "/\\.cc-sessions/\\.(?:auth|accounts|door)(?:/|$)";
 def APRF: "/\\.ccrc/accounts\\.(?:json|sh)$";
-def APKIT: "/\\.cc-sessions/(?:kit(?:/|$)|[^/]+\\.kit(?:pin)?$)|/\\.ccrc/kit(?:/|$)";
+def APKIT: "/\\.cc-sessions/(?:kit(?:/|$)|[^/]+\\.(?:kit(?:pin)?|launchcred)$)|/\\.ccrc/kit(?:/|$)";
 def kitexempt: startswith("/") and (pnorm | test("^" + KTMP + "/"));
 def acctpath($t; $i):
   if ($t | edittool) then first(($i.file_path, $i.notebook_path) | select(type == "string") | . as $raw | pnorm | select(test(APSEC) or test(APWD) or test(APRF) or (test(APKIT) and ($raw | kitexempt | not))) | "account\ta write to an account path")
-  elif $t == "Read" or $t == "Grep" or $t == "Glob" then first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string") | pnorm | select(test(APSEC)) | "account\ta read of a secret or scratch path of a fleet account")
+  elif $t == "Read" or $t == "Grep" or $t == "Glob" then first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string") | pnorm | select(test(APSEC) or ($t == "Grep" and test("/\\.cc-sessions(?:/kit)?$"))) | "account\ta read of a secret or scratch path of a fleet account")
   else empty end;
 def pathwhy($t):
   first((.file_path, .path, .notebook_path) | select(type == "string")
@@ -6146,12 +6499,12 @@ def pathwhy($t):
 (.tool_name | if type == "string" then . else "" end) as $t
 | (.tool_input | if type == "object" then . else {} end) as $i
 | if $mode == "deny" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
      elif ($t | edittool) then (first(($i.file_path, $i.notebook_path) | select(type == "string" and test("approval-signing|approval-verify\\.mjs")) | "surface\ta write to the approval surface") // acctpath($t; $i) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(BUILDX)) | BW) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(TRUST)) | BTR) // "")
      elif $t == "Read" or $t == "Grep" or $t == "Glob" then (first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string" and test("approval-signing")) | "surface\ta read of a signing key") // acctpath($t; $i) // "")
      else "" end)
   elif $mode == "account" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | dmatch) // "" else "" end)
      else acctpath($t; $i) // "" end)
   elif $t == "Bash" then ($i.command | if type == "string" then first(fmatch, pmatch) // "" else "" end)
   elif ($t | startswith("mcp__")) and any($i | .. | strings; first(fmatch, pmatch) != null) then "other\tan MCP call naming a forbidden act"
@@ -6164,21 +6517,24 @@ APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192 
 apf="" amode=""
 if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   apf=$payload
-  # The strip is quadratic in bash on a quote- or backslash-dense payload, so on a session that is not a child it runs
-  # only under APF_ACCT_STRIP_MAX bytes; over that the account arm's prefilter reads the payload as written (a verb
-  # split by quotes inside a longer payload is a residual of the accident guard, D-6202). A child's arm is as before.
-  if [[ "${tool:-}" == Bash && "$apf" == *[\'\"\\]* ]] \
-     && { [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); }; then
-    apf=${apf//\\\\\\n/}; apf=${apf//[\'\"\\]/}
+  # The strip is quadratic in bash on a quote- or backslash-dense payload, so on a session that is not a child bash runs it
+  # only under APF_ACCT_STRIP_MAX bytes (D-6202), and `sed` runs the same strip over that. A child's arm is as before.
+  # Over the cap the same strip runs in one linear `sed` (the payload is one JSON line): a quote-split path in a long payload
+  # once skipped the program (the scanner finding of #3913). Both strips drop a `$` before a quote (`$'…'`, `$"…"`, a `$\"` in
+  # the JSON) before the quotes go, as `norm` does (review 4587 F1), so the prefilter and `norm` read the same letters; neither
+  # decodes an ANSI-C escape (`$'\153'`), which bash does: that spelling stays a known limit of both.
+  if [[ "${tool:-}" == Bash && "$apf" == *[\'\"\\]* ]]; then
+    if [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); then apf=${apf//\\\\\\n/}; apf=${apf//\$\'/}; apf=${apf//\$\\\"/}; apf=${apf//[\'\"\\]/}
+    else apf=$(LC_ALL=C sed -e 's/\\\\\\n//g' -e 's/\$'\''//g' -e 's/\$\\"//g' -e 's/['\''"\\]//g' <<< "$apf" 2>/dev/null) || apf=$payload; fi
   fi
   if [[ -n "$id" && -e "$REG/$id.child" ]]; then
     amode=deny
-    [[ "$apf" == *ccd* || "$apf" == *ccrc* || "$apf" == *approval* \
+    [[ "$apf" == *ccd* || "$apf" == *ccrc* || "$apf" == *ovd* || "$apf" == *overlord* || "$apf" == *approval* \
        || "$apf" == *install* || "$apf" == *update* || "$apf" == *upgrade* || "$apf" == *respawn* \
        || "$apf" == *anthropic-ai/claude-code* || "${apf,,}" == *downloads.claude.ai* || "${apf,,}" == *claude.ai/install* || "$apf" == *.local* \
        || "$apf" == *.cc-sessions* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *account-op* || "$apf" == *accounts.json* \
-       || "$apf" == *accounts.sh* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "${apf,,}" == *find*kit* || "$apf" =~ $APF_ENV_RE ]] || apf=""
+       || "$apf" == *accounts.sh* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" == *gateway[[:space:]tn\\]* || "${apf,,}" == *find*kit* || "${apf,,}" == *launchcred* || "$apf" =~ $APF_ENV_RE ]] || apf=""
   else
     # THE ACCOUNT ARM ON EVERY OTHER SESSION (D-6202): the account verbs, paths and bare `env`/`printenv` only.
     amode=account
@@ -6190,11 +6546,11 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     # A `$` or a backtick after `.cc-sessions` (a name something builds) and an `ln` reach it too: the dynamic-name and the
     # symbolic-link rows.
     [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
-       || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
-    [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
+       || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" == *grep* || "$apf" == *rg* || "${tool:-}" == Grep || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
+    [[ -n "$apf_cs" || "$apf" == *account* || ( "$apf" == *setup* && ( "$apf" == *ccrc* || "$apf" == *overlord* ) ) || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
-       || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
+       || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "${apf,,}" == *launchcred* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" == *gateway[[:space:]tn\\]* || "$apf" =~ $APF_ENV_RE ]] || apf=""
   fi
 fi
 # The deny file is read once here, by a bounded builtin read, and its text passed as `--arg deny` (D-6066). Read by jq's
@@ -6225,15 +6581,22 @@ if [[ -n "$apf" ]]; then
       areason=""
       case "$afw" in
         verb$'\t'*)
-          areason="ccrc: this call runs \`${afw#*$'\t'}\`, which a dispatched child never runs in any form (CLAUDE.md's SAFETY section; spec 2026-10-17 §6.6). It is the operator's act, and a top-level session's only after asking the operator."
+          _hook_names
+          areason="ccrc: this call runs \`$(_hook_named "${afw#*$'\t'}")\`, which a dispatched child never runs in any form (CLAUDE.md's SAFETY section; spec 2026-10-17 §6.6). It is the operator's act, and a top-level session's only after asking the operator."
           areason+=" Report what you need to your coordinator instead." ;;
         surface$'\t'*)
-          areason="ccrc: this call reaches the approval surface (\`ccrc-api approvals\`, \`/api/approvals\`, a signing key or the verifier), which a dispatched child never calls, reads or writes: your coordinator rules on your permission prompts, and the operator on the rest."
+          _hook_names
+          areason="ccrc: this call reaches the approval surface (\`$HN_API approvals\`, \`/api/approvals\`, a signing key or the verifier), which a dispatched child never calls, reads or writes: your coordinator rules on your permission prompts, and the operator on the rest."
           areason+=" Carry on with your task; a prompt you raise reaches them by itself." ;;
         account$'\t'*)
-          areason="ccrc: this call is ${afw#*$'\t'}: an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`ccd swap-self <lane>\`, \`ccd prefer\` and \`ccd swap\` stay open." ;;
+          _hook_names
+          areason="ccrc: this call is $(_hook_named "${afw#*$'\t'}"): an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`$HN_CCD swap-self <lane>\`, \`$HN_CCD prefer\` and \`$HN_CCD swap\` stay open." ;;
         quiz$'\t'*)
-          areason="ccrc: this call runs \`${afw#*$'\t'}\`: the replay quiz's record, confirmation and status are the weekly timer's acts (\`ccd-quiz-weekly.timer\`), never a session's, in any form (the operator's ruling of 2026-11-22; review 3232 F1). A session reads the quiz on the Shadow lanes card; the Overlord coordinator's Live (\`ccrc-api quiz live\`) stays open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
+          _hook_names
+          areason="ccrc: this call runs \`$(_hook_named "${afw#*$'\t'}")\`: the replay quiz's record, confirmation and status are the weekly timer's acts (\`ccd-quiz-weekly.timer\`), never a session's, in any form (the operator's ruling of 2026-11-22; review 3232 F1). A session reads the quiz on the Shadow lanes card; the Overlord coordinator's Live (\`$HN_API quiz live\`) stays open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
+        gateway$'\t'*)
+          _hook_names
+          areason="ccrc: this call runs \`$HN_API gateway\`: the credential gateway's rows are called only by ccrc's own tool server, which sends this launch's credential (Kit W4). A session uses a gateway service through that server's tools (\`mcp__plugin_ccrc_ccrc__…\`), never through its shell. An accident guard, as the launch credential itself is. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
         prune$'\t'*)
           areason="ccrc: this call runs \`git worktree prune\`, which deletes git's records of every gone worktree of the repository at once, and ccd's cleanup reads those records: one prune holds the cleanup of every lane on this box (the cleanup un-wedge spec, section 5)."
           areason+=" To remove one stale record, use \`git -C <main> worktree remove <path>\`; a dry run (\`-n\`) is allowed."
@@ -6242,7 +6605,7 @@ if [[ -n "$apf" ]]; then
           areason="ccrc: this call is ${afw#*$'\t'}, which a dispatched child never does: rolling, installing and selecting a Claude Code build are the operator's acts and ccrc's own (CLAUDE.md's SAFETY section; spec 2026-10-18 §7.6; D-5696)."
           areason+=" Report what you need to your coordinator instead." ;;
       esac
-      if [[ -n "$areason" ]] && ajson=$(_hook_deny_json "$areason"); then pre_json=$ajson; fi ;;
+      if [[ -n "$areason" ]] && ajson=$(_hook_deny_json "$areason"); then pre_json=$ajson deny_arm=forbidden-call deny_rule=${afw%%$'\t'*}; fi ;;
   esac
 fi
 
@@ -6264,7 +6627,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* \
       else "" end' <<<"$payload" 2>/dev/null) || fbl=""
   if [[ "$fbl" == y ]]; then
     freason="ccrc: this ${tool} call names a Fable model. Fable runs only when the operator selects it (operator ruling 2026-10-24; D-6792): a coordinator, a worker, an agent or a script never picks it. Use opus, sonnet or haiku for the agent's model instead, and leave the choice of Fable to the operator."
-    if fjson=$(_hook_deny_json "$freason"); then pre_json=$fjson; fi
+    if fjson=$(_hook_deny_json "$freason"); then pre_json=$fjson deny_arm=fable-model deny_rule=; fi
   fi
 fi
 
@@ -6300,12 +6663,13 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* &
     tverdict=""
     [[ -z "$tcmd" ]] || tverdict=$(${hooktmo:+"$hooktmo" 5} ccrc test --classify-shell -- "$tcmd" 2>/dev/null) || tverdict=""
     treason=""
+    [[ "$tverdict" == wrapped || "$tverdict" == heavy ]] && _hook_names
     if [[ "$tverdict" == wrapped ]]; then
-      treason="ccrc: run tests and typechecks through \`ccrc test -- <command>\` (for example \`ccrc test -- npx vitest run --maxWorkers=2 test/foo.test.ts\`), never under a systemd-run of your own: \`ccrc test\` puts the run in the fleet's test slice, whose caps keep sessions ahead of tests, and queues heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) fleet-wide (D-7298)."
+      treason="ccrc: run tests and typechecks through \`$HN_CCRC test -- <command>\` (for example \`$HN_CCRC test -- npx vitest run --maxWorkers=2 test/foo.test.ts\`), never under a systemd-run of your own: \`$HN_CCRC test\` puts the run in the fleet's test slice, whose caps keep sessions ahead of tests, and queues heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) fleet-wide (D-7298)."
     elif [[ "$tverdict" == heavy && "$tfleet" == 1 ]]; then
-      treason="ccrc: this command starts a heavy test or typecheck outside \`ccrc test\`, so it would run in this session's own scope, past the fleet's test slice and its queue. Run it as \`ccrc test -- <command>\` (for example \`ccrc test -- npx tsc --noEmit -p test/tsconfig.tests.json\`): heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) queue fleet-wide inside the slice, whose caps keep sessions ahead of tests (D-7298)."
+      treason="ccrc: this command starts a heavy test or typecheck outside \`$HN_CCRC test\`, so it would run in this session's own scope, past the fleet's test slice and its queue. Run it as \`$HN_CCRC test -- <command>\` (for example \`$HN_CCRC test -- npx tsc --noEmit -p test/tsconfig.tests.json\`): heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) queue fleet-wide inside the slice, whose caps keep sessions ahead of tests (D-7298)."
     fi
-    if [[ -n "$treason" ]] && tjson=$(_hook_deny_json "$treason"); then pre_json=$tjson; fi
+    if [[ -n "$treason" ]] && tjson=$(_hook_deny_json "$treason"); then pre_json=$tjson deny_arm=test-slice deny_rule=$tverdict; fi
   fi
 fi
 
@@ -6324,7 +6688,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
       [[ -z "$rd" && "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" == 1 && -n "${CLAUDE_CODE_SUBAGENT_MODEL:-}" ]] && rmod=$(jq -r '.tool_input.model | strings' <<<"$payload" 2>/dev/null) \
         && [[ -n "$rmod" && "$rmod" != "$CLAUDE_CODE_SUBAGENT_MODEL" ]] && rd="ccrc: a subagent here runs on the pinned model, $CLAUDE_CODE_SUBAGENT_MODEL; this call names $rmod. Leave the model out, or name the pinned one." ;;
   esac
-  [[ -n "$rd" ]] && rj=$(_hook_deny_json "$rd") && pre_json=$rj
+  [[ -n "$rd" ]] && rj=$(_hook_deny_json "$rd") && pre_json=$rj deny_arm=reader-guard deny_rule=
 fi
 
 # A FAN-OUT NAMES ITS MODEL, AND A WORKFLOW AGENT ITS EFFORT TOO (D-6798; operator ruling 2026-10-24): on every session, an
@@ -6429,7 +6793,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* \
   if [[ "$fo" == agent || "$fo" == workflow ]]; then
     if [[ "$fo" == agent ]]; then foname="names no model"; else foname="has an agent() call that names no model or no effort (a haiku call needs no effort)"; fi
     foreason="ccrc: this ${tool} call ${foname}, so it would run at the lane default (operator ruling 2026-10-24; D-6798). Name them from the routing matrix: pass model (opus, sonnet or haiku) on an Agent or Task call, and model on every agent() call in a Workflow script, and effort too unless the model is haiku (haiku takes no effort level). Take the row for the work: a mechanical task is haiku or sonnet, judgement is opus."
-    if fojson=$(_hook_deny_json "$foreason"); then pre_json=$fojson; fi
+    if fojson=$(_hook_deny_json "$foreason"); then pre_json=$fojson deny_arm=fan-out-model deny_rule=$fo; fi
   fi
 fi
 
@@ -6442,29 +6806,8 @@ if [[ ( "$event" == PreToolUse || "$event" == Stop ) && "$pre_json" != *'"permis
 waitby=""
 [[ "$state" == waiting && -n "$paid" ]] && waitby="subagent"
 
-# `_hook_server_cap <word>` (D-5232's gate, plan 2026-10-16 Task 9b; spec §6.1): 0 iff the server this box talks to
-# advertises <word>, measured. `~/.ccrc/server-caps` is written every minute by `ccd-update-sync` on a `fleet` node and
-# by the server itself on a `server` or `both` node. It counts only when it is EXACTLY three `\n`-terminated lines
-# (`at <1–11 digits>`, `caps` then zero or more words of `[a-z0-9-]{1,64}` each after one space, `end`, nothing after),
-# its `at` is not in the future and at most 180 s old by this hook's clock, and <word> is listed whole (never a prefix).
-# Anything else (absent, torn, malformed, stale, future, unlisted) reads as NOT advertised, and the gated arm writes
-# exactly what it writes today: the fail-safe direction. Builtins only, no fork: one grouped `read` of the file, and the
-# clock is `EPOCHREALTIME`'s seconds, the source `_hook_epoch_ms` reads first (bash 5.0+), else `printf '%(%s)T'`, the
-# same realtime clock as a 4.4 builtin. The file name `server-caps` and the lease `180` are the bash copies of
-# `SERVER_CAPS_FILE` and `SERVER_CAPS_LEASE_S` (shared/api.ts); `session-hook-compact-carry.test.ts` holds them equal
-# and iterates the grammar against `parseServerCaps`. Task 2's carry reuses this gate with its own word.
-_hook_server_cap() {   # <word> -> 0 advertised and current; 1 otherwise
-  local want="$1" l1="" l2="" l3="" l4="" at now
-  { { IFS= read -r l1 && IFS= read -r l2 && IFS= read -r l3 && ! IFS= read -r l4; } < "$HOME/.ccrc/server-caps"; } 2>/dev/null || return 1
-  [[ -z "$l4" && "$l3" == end && "$l1" =~ ^at\ ([0123456789]{1,11})$ ]] || return 1
-  at=$(( 10#${BASH_REMATCH[1]} ))
-  # The word class is spelled out, never a range: under a UTF-8 locale `a-z` may collate non-ASCII letters into it.
-  [[ "$l2" =~ ^caps(\ [abcdefghijklmnopqrstuvwxyz0123456789-]{1,64})*$ ]] || return 1
-  if [[ -n "${EPOCHREALTIME:-}" ]]; then now="${EPOCHREALTIME%%[.,]*}"; else printf -v now '%(%s)T' -1; fi
-  [[ "$now" =~ ^[0123456789]+$ ]] || return 1
-  (( at <= now && now - at <= 180 )) || return 1
-  [[ " ${l2#caps} " == *" $want "* ]]
-}
+# `_hook_server_cap <word>` (D-5232's gate) is defined above the SessionStart block, beside `_hook_work_state_eligible`:
+# collaboration G moved it there unchanged, so the work-state slot in that block can ask it.
 # `hook-main-state-v1` (D-5232): read once, and only for an agent event (`$paid`); a main event never pays for it.
 hms=""
 [[ -n "$paid" ]] && _hook_server_cap hook-main-state-v1 && hms=1
@@ -6683,8 +7026,8 @@ apr_route="" apr_digest="" apr_nonce="" apr_body="" apr_api="" apr_ti="" apr_dd=
 _apr_sha256() {   # stdin -> 64 lowercase hex on stdout; rc 1 with no tool
   local s=""
   if command -v shasum >/dev/null 2>&1; then s=$(shasum -a 256 2>/dev/null)
-  elif command -v node >/dev/null 2>&1; then
-    s=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' 2>/dev/null)
+  elif _hook_node_present; then
+    s=$("$HOOK_NODE" -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(0)).digest("hex"))' 2>/dev/null)
   else return 1; fi
   s="${s%% *}"; [[ "$s" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s' "$s"
@@ -6712,7 +7055,7 @@ _hook_approval_gate() {   # -> apr_route, and on `sent` the request's apr_digest
   [[ -f "$REG/child-deny.settings.json" && ! -L "$REG/child-deny.settings.json" ]] || { apr_route=deny-unreadable; return 0; }
   managed=$(_apr_sha256 < "$REG/child-deny.settings.json") || { apr_route=deny-unreadable; return 0; }
   if [[ "$managed" != "$sum" ]]; then _apr_deny_history "$sum" || { apr_route=deny-unknown; return 0; }; apr_dd="$sum"; fi
-  command -v node >/dev/null 2>&1 || { apr_route=no-node; return 0; }
+  _hook_node_present || { apr_route=no-node; return 0; }
   [[ -f "$REG/approval-verify.mjs" ]] || { apr_route=no-verifier; return 0; }
   [[ -f "$HOME/.ccrc/approval-signing.pub" ]] || { apr_route=no-key; return 0; }
   apr_api="$HOME/.local/bin/ccrc-api"; [[ -x "$apr_api" ]] || { apr_route=no-client; return 0; }
@@ -6830,6 +7173,9 @@ fi   # hs_skip
 # will see it (D-1689). The nudge counts nothing, but it shares this site so
 # that neither branch can ever print from inside the arm.
 [ -z "$pre_json" ] || printf '%s\n' "$pre_json"
+# The deny report and the loop state (collaboration G, `_hook_deny_tail`, defined beside the door's sender): after the print,
+# so the envelope is out first; an allowed call never enters.
+if [[ "$event" == PreToolUse && -n "$deny_arm" && "$pre_json" == *'"permissionDecision":"deny"'* ]]; then _hook_deny_tail || true; fi
 # ── THE DOOR PROCESS'S DELTA (Overlord W1 door process A2, Task 6; spec §3.3.3 C38 "A delta on every prompt") ─────────
 # A session with a door (its spawn put `CCRC_DOOR_NONCE_SHA256` in the environment: a fact, never a role's name) gets one
 # short line on every prompt, which the door process keeps fresh in `$REG/.door/<id>/delta` (first line `v=1 at=<ms>
@@ -6854,7 +7200,7 @@ _hook_door_delta() {   # -> DOOR_DELTA: the cache's line while its lease holds, 
   raw="${raw//[[:cntrl:]]/}"; raw="${raw//$'\xc2\x85'/}"; raw="${raw//$'\xe2\x80'[$'\xa8'-$'\xae']/}"; raw="${raw//$'\xe2\x81'[$'\xa6'-$'\xa9']/}"
   [[ -z "$head1" || "$raw" == 'ccrc-delta: '* ]] && DOOR_DELTA="${raw:0:$DOOR_DELTA_MAX_BYTES}"   # dark, the server's prefix, or unknown
 }
-[[ "$event" == UserPromptSubmit && "${CCRC_DOOR_NONCE_SHA256-}" =~ ^[0-9a-f]{64}$ ]] && { _hook_door_delta || true; }
+[[ "$event" == UserPromptSubmit && "${CCRC_DOOR_NONCE_SHA256-}" =~ ^[0-9a-f]{64}$ ]] && ! _hook_is_researcher && { _hook_door_delta || true; }
 # ── THE ROSTER CARD'S WAKE ARM (R-5a, D-8201; the worktree-economy spec's "wake arm for D4") ─────────────────────────
 # Claude Code's idle compaction (about 55 minutes after a turn ends, D-5373) starts no turn and fires none of the card's
 # three SessionStart events, so a coordinator next wakes on the server's mail nudge, or on its idle-compaction nudge,
@@ -6889,7 +7235,7 @@ _hook_roster_wake() {   # UserPromptSubmit: prints at most one envelope carrying
   printf '%s\n' "$j" && ROSTER_WOKE=1
 }
 ROSTER_WOKE=""
-if [[ "$event" == UserPromptSubmit && ( "$payload" == *"$ROSTER_WAKE_MAIL"* || "$payload" == *"${ROSTER_WAKE_IDLE:0:30}"* ) ]]; then
+if [[ "$event" == UserPromptSubmit && ( "$payload" == *"$ROSTER_WAKE_MAIL"* || "$payload" == *"${ROSTER_WAKE_IDLE:0:30}"* ) ]] && ! _hook_is_researcher; then
   _hook_roster_wake || true
 fi
 # ── THE ANCHOR OWED (the anchor piece, Task 3; Proposal 2 of the W0 results) ───────────────────────────────────────
@@ -6913,7 +7259,7 @@ _hook_anchor_owed() {   # UserPromptSubmit: prints at most one envelope carrying
   return 0
 }
 ANCHOR_PRINTED=""
-[[ "$event" == UserPromptSubmit && -z "$ROSTER_WOKE" && -f "$REG/$id.anchor-owed" && ! -L "$REG/$id.anchor-owed" ]] && { _hook_anchor_owed || true; }
+[[ "$event" == UserPromptSubmit && -z "$ROSTER_WOKE" && -f "$REG/$id.anchor-owed" && ! -L "$REG/$id.anchor-owed" ]] && ! _hook_is_researcher && { _hook_anchor_owed || true; }
 # The delta's own envelope, only when neither the roster wake nor the owed anchor printed one (one envelope an event).
 if [[ -n "$DOOR_DELTA" && -z "$ROSTER_WOKE" && -z "$ANCHOR_PRINTED" ]]; then
   jq -cn --arg c "$DOOR_DELTA" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", additionalContext:$c}}' 2>/dev/null || true
@@ -6981,7 +7327,9 @@ APPROVAL_PARK_DENY_TAIL="is parked for a ruling. Do not run this command again n
 _apr_park_print() {   # <row id> -> prints the park deny
   local t
   t=$(jq -cn --arg m "approval $1 $APPROVAL_PARK_DENY_TAIL" \
-    '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}' 2>/dev/null) && printf '%s\n' "$t"
+    '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}' 2>/dev/null) && printf '%s\n' "$t" \
+    && deny_arm=approval-park deny_rule= && _hook_deny_report "$deny_arm" "$deny_rule"   # collaboration G: its own deny report, no loop fold
+  return 0
 }
 # `APPROVAL_REQUEST_MAX_BYTES`, `APPROVAL_DIGEST_JQ` and `_apr_sha256` are defined with THE APPROVAL GATE, above the
 # hookstate write, because the gate reads them before this block runs (approvals plan Task 1.2).
@@ -7106,7 +7454,7 @@ _hook_approval_wait() {
             [[ "$state" == parked ]] && { _apr_park_print "$rid"; _hook_approvals_drop; return 0; }
             j=$(jq -c '.ruling // empty' <<<"$APR_BODY" 2>/dev/null) || j=""
             if [[ -n "$j" ]]; then
-              verdict=$(node "$REG/approval-verify.mjs" "$id" "$aid" "$apr_digest" "$apr_nonce" "$rid" "$(_hook_epoch_ms)" <<<"$j" 2>/dev/null) || verdict=""
+              verdict=$("$HOOK_NODE" "$REG/approval-verify.mjs" "$id" "$aid" "$apr_digest" "$apr_nonce" "$rid" "$(_hook_epoch_ms)" <<<"$j" 2>/dev/null) || verdict=""
               reason="${verdict#* }"; who="${verdict%% *}"
               case "$verdict" in
                 'allow '*|'allow:operator '*)
@@ -7135,6 +7483,7 @@ _hook_approval_wait() {
 if [[ "$event" == PermissionRequest && -n "$apr" ]]; then _hook_approval_wait || true; fi
 _hook_start_loads || true
 _hook_reply_report || true   # the reply report (Overlord W1 chat, PR B), defined beside the door's sender above
+_hook_turn_end_report || true   # the turn-end report (collaboration G), read before the done marker above; a child's only, as the reply is a non-child's
 # The two compaction arms run LAST, after the `working`/`done` stamp is on
 # disk: each calls the helper under one locally resolved deadline, and the
 # state write must never wait on either. Nothing below prints except one PreCompact payload: the refusal arm's block decision (`_hook_compact_refuse`, dark until the route says refuse; Overlord C39),

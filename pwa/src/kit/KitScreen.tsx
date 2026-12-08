@@ -6,6 +6,9 @@
 //   Packages and sources  `GET /api/kit`         each package's version, source, parts and hook warning; each source's trust toggle
 //   Seed                  `GET /api/kit/seed`    only while unseeded: the preview, and Apply, which carries the preview's expectation unchanged
 //
+// Kit W5 adds a Services block inside Packages and sources, under the gateway line (`GET /api/kit/services`, read with the others): the
+// operator's sign-in to a remote OAuth service. It is not a fifth part, so the four parts stay as listed.
+//
 // READ ONCE, READ AGAIN ON REQUEST, NEVER POLLED. Each drift and preview read runs a census on the fleet box, so the screen asks for
 // each once on open and again on "Read again", and after a write that could have moved it (a save re-reads the store and the drift,
 // the seed all three; a refusal re-reads only what it was about). Each read is kept as its `KitRead` (`useKitRead`): a refusal is an answer, read by word, so a part says which read failed and why.
@@ -15,7 +18,7 @@
 // operator presses the act again. A refusal reads through `kitRefusalText`, never as its wire word.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, PageScaffold, Section, Select } from '@ccrc/ui';
-import type { DriftRow, KitPackage, KitSource, SeedPlan, SeedExpectation } from '../../../shared/kit';
+import type { DriftRow, KitPackage, KitServicesAnswer, KitSource, SeedPlan, SeedExpectation, SignInService } from '../../../shared/kit';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { api } from '../lib/api';
@@ -26,8 +29,10 @@ import {
   sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
-  KIT_PART_NAMES,
+  KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines, oauthLaneOf, type OauthLane,
+  SERVICE_WORDS as SW, authorizeUrlOf, checkWords, pasteFinishWords, serviceHomesLine, serviceStateLine, signInNoticeOf, signInRefusalOf, signOutWords, takeSignInParam,
 } from './kitWords';
+import { SECRET_INPUT } from '../lib/secretInput';
 import './kit.css';
 
 const NO_STEP_UP_DEPS: StepUpDeps = {};
@@ -298,10 +303,148 @@ function SeedPart({ ctx, plan, expect, held, reading, reread }: {
   );
 }
 
+// ── Services (Kit W5): the console's sign-in to a remote OAuth service ──
+
+/** Where the OAuth services' gateway lane stands, read once on open (`kitWords.ts#oauthLaneOf` reads the answer, whatever its shape). */
+function useOauthLane(): OauthLane {
+  const [lane, setLane] = useState<OauthLane>('pending');
+  useEffect(() => {
+    let mounted = true;
+    api.laneArm().then((v: unknown) => {
+      if (mounted) setLane(oauthLaneOf(v));
+    }, () => { if (mounted) setLane('unread'); });
+    return () => { mounted = false; };
+  }, []);
+  return lane;
+}
+
+/** One service: its state in words, Sign in (and Use a pasted address), the paste field while a paste sign-in is open, Check again,
+ *  Sign out, and the fallback line. Every act goes through the card door; only Sign in asks the step-up, as the server decides. */
+function ServiceItem({ ctx, svc, lane, reading, reread }: {
+  readonly ctx: SectionCtx; readonly svc: SignInService; readonly lane: OauthLane; readonly reading: boolean; readonly reread: () => Promise<void>;
+}): ReactNode {
+  const card = `service:${svc.service}`;
+  const door = useCardDoor(ctx, card, signInRefusalOf);
+  const hold = useSettling();
+  // The authorization address of a sign-in started in paste mode: the button the operator taps opens it (on the tap, so no pop-up is
+  // blocked). It is no secret. The pasted ADDRESS is another matter: it carries the code, so it lives in the input alone, never in state.
+  const [pasteUrl, setPasteUrl] = useState<string | null>(null);
+  const [emptyPaste, setEmptyPaste] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const off = door.busy || hold.settling || reading || ctx.held(card);
+  const signedUp = svc.state !== 'signed-out';
+  const homes = svc.adapter === null || lane !== 'live' ? serviceHomesLine(svc.homes) : null;
+  const settle = async (): Promise<void> => { await hold.settle(reread); };
+
+  const start = (mode: 'callback' | 'paste'): void => {
+    hold.hold();
+    setEmptyPaste(false);
+    setPasteUrl(null);
+    const got: { url: string | null } = { url: null };
+    void door.run(
+      async () => { got.url = authorizeUrlOf(await api.kitSignIn(svc.service, mode)); },
+      () => (got.url === null ? [SW.signInNoAddress] : mode === 'paste' ? [SW.signInOpened] : [SW.signInGoing]),
+      async (o) => {
+        if (o === 'done' && got.url !== null) {
+          if (mode === 'paste') setPasteUrl(got.url);
+          else window.location.assign(got.url);
+        }
+        await settle();
+      },
+    );
+  };
+  const finish = (): void => {
+    const el = field.current;
+    const text = el === null ? '' : el.value.trim();
+    // Cleared before the post is sent, whatever the answer: the address is used once.
+    if (el !== null) el.value = '';
+    if (text === '') { setEmptyPaste(true); return; }
+    setEmptyPaste(false);
+    setPasteUrl(null);
+    hold.hold();
+    void door.run(() => api.kitSignInCode(svc.service, text), pasteFinishWords, settle);
+  };
+  const act = (call: () => Promise<unknown>, words: (answer: unknown) => readonly string[]): void => {
+    hold.hold();
+    setPasteUrl(null);
+    setEmptyPaste(false);
+    void door.run(call, words, settle);
+  };
+
+  return (
+    <li className="kit-item" data-kit-service={svc.service} data-kit-service-state-word={svc.state}>
+      <p className="kit-name">{svc.service.charAt(0).toUpperCase() + svc.service.slice(1)} <span className="kit-note">{svc.host}</span></p>
+      <p className="kit-summary" data-kit-service-state>{serviceStateLine(svc)}</p>
+      {svc.state === 'signed-in' && svc.dropped > 0 && <p className="kit-note">{SW.droppedLine(svc.dropped)}</p>}
+      {svc.adapter === null ? <p className="kit-note">{SW.noAdapter}</p> : (
+        <div className="kit-actions">
+          <Button variant="primary" size="fit" disabled={off} onClick={() => start('callback')}>{SW.signIn}</Button>
+          <Button variant="ghost" size="fit" disabled={off} onClick={() => start('paste')}>{SW.signInPasted}</Button>
+          {signedUp && <Button variant="ghost" size="fit" disabled={off} onClick={() => act(() => api.kitServiceCheck(svc.service), checkWords)}>{SW.checkAgain}</Button>}
+          {signedUp && <Button variant="ghost" size="fit" disabled={off} onClick={() => act(() => api.kitServiceSignOut(svc.service), signOutWords)}>{SW.signOut}</Button>}
+        </div>
+      )}
+      {pasteUrl !== null && (
+        <div className="kit-paste" data-kit-paste>
+          <div className="kit-actions">
+            {/* Opened on the tap itself (a pop-up opened after an await may be blocked), with no opener. */}
+            <Button variant="ghost" size="fit" onClick={() => { window.open(pasteUrl, '_blank', 'noopener,noreferrer'); }}>{SW.openSignIn}</Button>
+          </div>
+          <p className="kit-note">{SW.pasteHelp}</p>
+          <label className="kit-note" htmlFor={`kit-paste-${svc.service}`}>{SW.pasteLabel}</label>
+          <input
+            id={`kit-paste-${svc.service}`} ref={field} className="kit-paste-field" type="password" {...SECRET_INPUT}
+            disabled={off}
+          />
+          {emptyPaste && <p className="kit-warning" role="status">{SW.pasteEmpty}</p>}
+          <div className="kit-actions"><Button variant="primary" size="fit" disabled={off} onClick={finish}>{SW.finishPaste}</Button></div>
+        </div>
+      )}
+      {homes !== null && <p className="kit-note" data-kit-service-homes>{homes}</p>}
+      {ctx.confirmFor(card)}
+      <DoorLines said={door.said} refusal={door.refusal} card={card} />
+    </li>
+  );
+}
+
+/** The sign-in's return notice, drawn at the top of the page whatever state the store read is in (it is consumed from the address once). */
+function SignInNotice({ notice }: { readonly notice: { readonly tone: 'ok' | 'warn'; readonly text: string } | null }): ReactNode {
+  return notice === null ? null : <p className={notice.tone === 'ok' ? 'kit-note' : 'kit-warning'} role="status" data-kit-signin-notice={notice.tone}>{notice.text}</p>;
+}
+
+/** The part under the gateway line: one row per remote service from `GET /api/kit/services`. */
+function ServicesPart({ ctx, read, reading, reread }: {
+  readonly ctx: SectionCtx; readonly read: KitRead<KitServicesAnswer> | null; readonly reading: boolean; readonly reread: () => Promise<void>;
+}): ReactNode {
+  const lane = useOauthLane();
+  const rows = read?.kind === 'view' ? read.view.services : null;
+  return (
+    <div className="kit-part" data-kit-services>
+      <h3 className="kit-subtitle">{SW.title}</h3>
+      <ReadNote part="services" read={read} />
+      {rows !== null && (
+        <ul className="kit-list">
+          {rows.map((s) => <ServiceItem key={s.service} ctx={ctx} svc={s} lane={lane} reading={reading} reread={reread} />)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDeps?: StepUpDeps }): ReactNode {
   const store = useKitRead(() => api.kitStore());
   const drift = useKitRead(() => api.kitDrift());
   const seed = useKitRead(() => api.kitSeedPreview());
+  const services = useKitRead(() => api.kitServices());
+  // The callback's return (`?signin=<word>`) is read once and taken out of the address, so a reload does not show it again. The raw
+  // value is never drawn: `signInNoticeOf` maps it through the words table. An effect, so a double mount still finds it set.
+  const [notice, setNotice] = useState<{ readonly tone: 'ok' | 'warn'; readonly text: string } | null>(null);
+  useEffect(() => {
+    const got = takeSignInParam(window.location.search);
+    if (got === null) return;
+    setNotice(signInNoticeOf(got.word));
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${got.rest}${window.location.hash}`);
+  }, []);
   const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const [asking, setAsking] = useState<string | null>(null);
   const ask = useCallback((card: string | null): void => { setAsking(card); }, []);
@@ -310,7 +453,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   // therefore never consulted here.
   const ctx: SectionCtx = { stepUp, gate: { kind: 'absent' }, confirmFor, ask, held: (card) => asking === card && stepUp.needed };
 
-  const readAll = async (): Promise<void> => { await Promise.all([store.reread(), drift.reread(), seed.reread()]); };
+  const readAll = async (): Promise<void> => { await Promise.all([store.reread(), drift.reread(), seed.reread(), services.reread()]); };
   /** After a layer or a source act: a save moved the store and what drifts from it; a refusal only the store. A step-up moved nothing.
    *  A row settles on the store read; the drift census runs unawaited (A2), so a slow fleet box never keeps a row greyed. */
   const afterWrite = async (done: boolean): Promise<void> => { if (done) void drift.reread(); await store.reread(); };
@@ -319,16 +462,22 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   const afterSeed = async (done: boolean): Promise<void> => { if (done) void drift.reread(); await Promise.all([store.reread(), seed.reread()]); };
 
   const kit = store.read?.kind === 'view' ? store.read.view : null;
+  const gatewayLine = kit === null ? null : gatewayLineOf(kit.gateway);
+  // Kit W5 (final review I1): the OAuth services' own record, the shadow record the `kit-gateway-oauth` row's Live confirm names.
+  const gatewayOAuthLine = kit === null ? null : gatewayOAuthLineOf(kit.gatewayOAuth);
+  // Review 4749 F9b: a failed tool-list fetch's word, for a service the Services part reads as signed in.
+  const catalogFailedLines = kit === null ? [] : gatewayCatalogFailedLines(kit.gatewayOAuth, services.read?.kind === 'view' ? services.read.view.services : null);
   const driftV = drift.read?.kind === 'view' ? drift.read.view : null;
   const seedV = seed.read?.kind === 'view' ? seed.read.view : null;
   const back = { label: 'Back to Settings', onClick: () => navigate('/settings') };
   // M9: a read is a census on the fleet box, so Read again is held while any read is in flight.
-  const reading = store.reading || drift.reading || seed.reading;
+  const reading = store.reading || drift.reading || seed.reading || services.reading;
   const actions = <Button variant="ghost" size="fit" disabled={reading} onClick={() => { void readAll(); }}>{W.readAgain}</Button>;
 
   if (store.read?.kind === 'absent') {
     return (
       <PageScaffold title={W.title} back={back}>
+        <SignInNotice notice={notice} />
         <p className="kit-note" role="status" data-kit-absent>{W.absent}</p>
       </PageScaffold>
     );
@@ -337,6 +486,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   const seedPart = seedPartOf(store.read, seed.read);
   return (
     <PageScaffold title={W.title} back={back} actions={actions}>
+      <SignInNotice notice={notice} />
       <div className="kit-place" data-kit-place>
         <Section level={2} title={W.driftTitle} purpose={W.driftPurpose} data-kit-part="drift">
           <div className="kit-part">
@@ -372,6 +522,10 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
             <ReadNote part="store" read={store.read} />
             {kit !== null && (
               <>
+                {gatewayLine !== null && <p className="kit-note" data-kit-gateway>{gatewayLine}</p>}
+                {gatewayOAuthLine !== null && <p className="kit-note" data-kit-gateway-oauth>{gatewayOAuthLine}</p>}
+                {catalogFailedLines.map((l) => <p key={l} className="kit-note" data-kit-gateway-oauth-failed>{l}</p>)}
+                <ServicesPart ctx={ctx} read={services.read} reading={services.reading} reread={services.reread} />
                 {kit.packages.length === 0 ? <p className="kit-note">{W.noPackages}</p> : (
                   <ul className="kit-list">{kit.packages.map((p) => <PackageItem key={p.name} pkg={p} sources={kit.sources} />)}</ul>
                 )}

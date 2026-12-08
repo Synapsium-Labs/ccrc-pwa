@@ -5,6 +5,7 @@
 // code the cases judge: the decider was not opened while they were written (the oracle discipline).
 import { expect } from 'vitest';
 import type { SuiteCase } from './sim/mutate.js';
+import { PROGRAM_SLUG_MAX_CHARS } from '../../shared/api.js';
 
 export type RequestAnswerDeciders = typeof import('../src/coord/requestAnswers.js');
 
@@ -420,20 +421,23 @@ export function blockedBodyOfCases(m: RequestAnswerDeciders): Record<string, Sui
       expect(blk(blocked('request:9007199254740991'))).toEqual({ ok: true, dependsOn: { kind: 'request', id: 9_007_199_254_740_991 } });
       allGive(['request:9007199254740992', 'request:99999999999999999999'], (v) => blocked(v), blk, DEPENDS_ON_BAD);
     },
+    // The slug is a PROGRAMME slug (`isProgramSlug`: `shapeProgramSlug`'s grammar, untrimmed, at most PROGRAM_SLUG_MAX_CHARS),
+    // never the secret-slot grammar these cases once pinned by copy (overlord wave 291): an upper-case letter, an underscore
+    // and a leading hyphen are a programme's.
     'a programme dependency answers kind programme and its slug': () => {
-      for (const slug of ['p', 'q', 'a-b', 'ccrc-pwa-overlord', '0', '9lives', 'a--b', 'a-']) {
+      for (const slug of ['p', 'q', 'a-b', 'ccrc-pwa-overlord', '0', '9lives', 'a--b', 'a-', 'Bad', 'BAD', 'a_b', '-a', 'Prog_A-1']) {
         expect(blk(blocked(`programme:${slug}`)), slug).toEqual({ ok: true, dependsOn: { kind: 'programme', slug } });
       }
     },
-    'a programme slug of 40 characters is valid and 41 is bad-request depends-on': () => {
-      const slug = 'a'.repeat(40);
-      expect(blk(blocked(`programme:${slug}`))).toEqual({ ok: true, dependsOn: { kind: 'programme', slug } });
-      expect(blk(blocked(`programme:${slug}a`))).toEqual(DEPENDS_ON_BAD);
-      expect(blk(blocked(`programme:a${'-b'.repeat(20)}`))).toEqual(DEPENDS_ON_BAD);
-      expect(blk(blocked(`programme:${'a1-'.repeat(13)}x`))).toEqual({ ok: true, dependsOn: { kind: 'programme', slug: `${'a1-'.repeat(13)}x` } });
+    'a programme slug of 41 and 56 characters is valid and 57 is bad-request depends-on': () => {
+      for (const slug of ['a'.repeat(41), 'a'.repeat(PROGRAM_SLUG_MAX_CHARS), `a${'-b'.repeat(20)}`]) {
+        expect(blk(blocked(`programme:${slug}`)), slug).toEqual({ ok: true, dependsOn: { kind: 'programme', slug } });
+      }
+      expect(PROGRAM_SLUG_MAX_CHARS).toBe(56);
+      expect(blk(blocked(`programme:${'a'.repeat(PROGRAM_SLUG_MAX_CHARS + 1)}`))).toEqual(DEPENDS_ON_BAD);
     },
-    'a programme slug that is not a slot slug is bad-request depends-on': () => {
-      allGive(['programme:', 'programme:Bad', 'programme:BAD', 'programme:-a', 'programme:a_b', 'programme:a b', 'programme:a/b', 'programme:a.b',
+    'a programme slug that is not a programme slug is bad-request depends-on': () => {
+      allGive(['programme:', 'programme:a b', 'programme:a/b', 'programme:a.b',
         'programme:a:b', 'programme:request:1', 'programme: p', 'programme:p ', 'programme:p\n', 'programme:\np', 'programme:é',
         'programme:p\u0000'], (v) => blocked(v), blk, DEPENDS_ON_BAD);
     },

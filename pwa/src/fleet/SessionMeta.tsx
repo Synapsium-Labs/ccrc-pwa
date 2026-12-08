@@ -2,8 +2,10 @@
 //
 // `card`: the fleet row's second line, a GLANCE — the state word, ONE context
 // cell and at most ONE attention marker, exactly the facts `cardFacts` chose.
-// `header`: the session header's details — every other fact the session has,
-// each in full, so the header is a superset of the card. Which facts exist,
+// `header`: the session's details — every other fact the session has, each in
+// full, so the header and the overview card together are a superset of the card
+// (since the card's wave D the details are the overview card's Session section's,
+// and the header keeps the fault, `CardMarker`). Which facts exist,
 // what they say and which one the card keeps is decided ONCE, by the pure model
 // in `sessionFacts.ts`; this file only draws its answer.
 //
@@ -30,8 +32,9 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { RoleBadge, WARN_GLYPH } from '@overlord/ui';
 import { programmeWaveTail, type ChildRunContext } from './runWords';
 import { GraphChip, LastSpawnChip } from './chips';
+import type { SpawnChip } from './spawnWords';
 import {
-  COORDINATOR_BADGE, PROGRAMME_BUDGET, cardFacts, headerMetaCells, heldWords, shortenByToken, type Fact, type MarkerKey,
+  COORDINATOR_BADGE, PROGRAMME_BUDGET, cardFacts, cardStatusLine, headerMetaCells, heldWords, shortenByToken, type Fact, type MarkerKey,
   type SessionFactSet,
 } from './sessionFacts';
 import { buildText } from './buildWords';
@@ -75,7 +78,8 @@ export function Fit({ full, short }: { full: string; short?: string | undefined 
   );
 }
 
-/** One attention marker. `short` on the card, the full text in the header; the full text always in `title`. */
+/** One attention marker. `short` on the fleet row's card and in the header's fault (`CardMarker`), the full text in the
+ *  session's details (the overview card's Session section); the full text always in `title`. */
 function Marker({ fact, full }: { fact: Fact; full: boolean }): ReactNode {
   const key = fact.key as MarkerKey;
   const tip = fact.title ?? fact.text;
@@ -90,6 +94,16 @@ function Marker({ fact, full }: { fact: Fact; full: boolean }): ReactNode {
       {full ? fact.text : (fact.short ?? fact.text)}
     </span>
   );
+}
+
+/** THE ROW'S ONE ATTENTION MARKER, shared (session overview card, plan wave D, task D1; spec §2.5, "the fault beside the
+ *  status"): the fleet row's marker cell and the session header's fault, drawn by this one renderer from the one choice
+ *  (`cardFacts(f).marker`; the header's `SessionHeaderView.fault` is exactly that), so the header and the row never
+ *  disagree. A failed spawn is the spawn chip (`LastSpawnChip`, which carries its `data-spawn`); every other marker is
+ *  `Marker` in its card form. `marker: null` draws nothing. */
+export function CardMarker({ marker, spawn }: { marker: Fact | null; spawn: SpawnChip | null }): ReactNode {
+  if (marker === null) return null;
+  return marker.key === 'spawn' ? <LastSpawnChip chip={spawn} /> : <Marker fact={marker} full={false} />;
 }
 
 export interface SessionMetaProps {
@@ -155,14 +169,16 @@ export function SessionMeta({
     // TWO lines, never one squeezed line: the state word and its one marker, then the context fact on a line
     // of its own. Measured at 360: the text column is 226px, ~34 characters — `working · terminal-drawer… ·
     // wave 3 of 5 · coordinator gone` cut three cells to an ellipsis on one line, and fits on two.
+    // The first of them, the STATUS LINE, is one line at every width (desktop polish wave 227, spec 2026-12-01 §3.1
+    // R2-A): main let its marker wrap, and at a desk "3h" was drawn under and over the words beside it. In fleet.css a
+    // state word that cannot fit drops whole, and only then is the marker cut, by an ellipsis; its whole text
+    // (`cardStatusLine`) is its `title` here and the row button's description (`SessionLine`).
+    const statusLine = cardStatusLine(glance, f.spawn?.word ?? null);
     return (
       <>
-        <span className="sess-meta">
+        <span className="sess-meta" title={statusLine}>
           <span className={`sess-state sess-state--${f.stateTone}`} title={glance.status.title}>{glance.status.text}</span>
-          {glance.marker !== null && glance.marker.key === 'spawn' && <LastSpawnChip chip={f.spawn} />}
-          {glance.marker !== null && glance.marker.key !== 'spawn' && (
-            <Marker fact={glance.marker} full={false} />
-          )}
+          <CardMarker marker={glance.marker} spawn={f.spawn} />
         </span>
         {(glance.role !== null || context !== null) && (
           <span className="sess-meta sess-meta--context" style={metaStyle}>

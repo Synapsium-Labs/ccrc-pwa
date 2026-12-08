@@ -7,7 +7,9 @@ no drawer, no Sheet arm, no session screen change, no link hook's opener arm (wa
 
 Base: `main` at `8e426171ab`. Commits, in the plan's order: Task 1.1 (jsdom characterization), Task 1.2 (real-Chrome
 characterization), Task 1.3 (the guard, red), Task 1.4 (the port, the adapter and the moves), a fix to the Task 1.2 file
-(below), one merge of `main` at `0482483665` (which holds this plan and spec), the plan's wave 1 amendments, and this note.
+(below), one merge of `main` at `0482483665` (which holds this plan and spec), the plan's wave 1 amendments, and this note;
+then fix round 1's three commits (the provided-host file and the two repaired characterization cases, the plan's and the
+browser file's wording, and this note's corrections).
 
 ## What changed
 
@@ -196,8 +198,8 @@ files red in their shards, none touched by this wave, each green alone). Shards 
 shards 11 to 16 after it. That merge (the coordinator's direction, to bring this plan and spec in) took `main` at
 `0482483665`: five merged pull requests (#3884, #3930, #3923, #3926, #3927), 15 files, namely this drawer's spec and plan, the
 section-comments spec and plan, the Docs head's focus-carry fix with its tests, the frame reducer's carries in
-`shared/framesReduce.ts` with its test, the agent's dependency bump and two programme notes. None of them is a file of this
-wave. After the merge, re-run: this wave's browser file three times in a row (2 passed, each time),
+`shared/framesReduce.ts` with its test, the agent's dependency bump and three programme notes. None of them is a file of this
+wave except the drawer plan, which this wave then amends (below). After the merge, re-run: this wave's browser file three times in a row (2 passed, each time),
 `docs-compact-head.browser` (160 passed, 1 skipped), and in jsdom the characterization (26), the guard (3), the adapter
 test (11), `docs-desk-head` (47), `docs-compact-head` (57) and `docs-screen` (142); the typecheck exited 0.
 
@@ -220,7 +222,7 @@ Tests and words only: no moved call site, the port and the adapter are unchanged
   | (b) `useFollowLink` ignores the provided host | "the head's Up action (useFollowLink) follows in the provided host" |
   | (c) `ReaderFrame` hands the history start no host | "a version move from the reader follows in the provided host" |
   | (d) the screen never sets the layout address slot | "the layout address slot answers the provided host's address while the screen is mounted, and is cleared with it" |
-  | (d) the screen clears the slot on unmount whoever holds it | "the screen clears it only if it is still its own" |
+  | (d') the screen clears the slot on unmount whoever holds it | "the screen clears it only if it is still its own" |
   | (e) the screen provides the browser adapter instead of the host it resolved | the link, Up action, visit and version move cases (4 red) |
 
 - **F3, the `from` option at the call.** The new file pins the redirect's replace at the call: `follow` receives
@@ -230,24 +232,30 @@ Tests and words only: no moved call site, the port and the adapter are unchanged
   handed (a transparent wrapper over `useDocsVisit`'s `setFragment`, one function per original, so no identity changes): the
   re-open case records `handed: [['sec', '/docs/demo/specs/a.md']]` and `openAt: [['sec']]`, the plain hash case on the
   same kind of mount `handed: []` and `openAt: []`. Same history calls in both, as before.
-- **F2, this note.** Corrected above: 729 files; what the merge of `main` at `0482483665` brought; which commit edits the plan
-  and which carries the trailer; and the signature sentence, said against the plan as merged.
+- **F2, this note.** Corrected in its sections: 729 files and what the merge of `main` at `0482483665` brought (Task 1.5,
+  above); which commit edits the plan and which carries the trailer, and the signature sentence, said against the plan as
+  merged (Deviations and notes, below).
 - **Words.** The real-Chrome file's header and the plan's Task 1.2 lines no longer say the token is left out during a smooth
-  scroll or a pin (that is another function of the library); they say a jump's token is absent only with no block in the
-  reading band at the top of the page.
+  scroll or a pin (that is another function of the library); they say a jump's token can be absent only if no block is in the
+  reading band at the top of the viewport, under the bar, which is a necessary condition, not a sufficient one (the library
+  still makes a token from a scrolled page with no block in the band). That last clause was added by the drawer's build
+  wave 2, with the provided-host file's first case retitled to what it proves and its teardown resetting the reader-only
+  state.
 - **The layout test reset** (`resetReaderLayoutChoiceForTests`) is unchanged: the new cases clear the slot themselves and
   every screen clears its own at unmount, so no reset needs it, and no app file that imports `layoutPref.ts` was touched.
 
 ## Deviations and notes for the ledger
 
-- No deviation number was needed: no scope line was crossed. Against the plan as it was merged, two names are new: the
-  history start's optional `host` input and the layout slot's getter `readerLayoutAddress()`, both the last review's
-  corrections, which the amended plan now names; the port's nine members are exactly the merged plan's.
+- No deviation number was needed: no scope line was crossed. Against the plan as it was merged, one name is new, the layout
+  slot's getter `readerLayoutAddress()`, and one input changed shape: the merged plan already gave the history start a host
+  input, and it is now optional with the browser adapter as its default. Both are the last review's corrections, which the
+  amended plan now names; the port's nine members are exactly the merged plan's.
 - The guard reads with the repository's parser rather than stripping text by hand; the rule it applies is the plan's.
 - The plan's wave 1 text is amended for the last review's four corrections (the position token normalised beside the visit
   id; `startReaderHistory`'s host optional with the browser default; per-case visit ids; five mutants, the layout slot's
-  getter, and the type-only import), in a commit of its own after the plan reached `main`. Waves 2 and 3 are not amended.
-- The plan is edited by its own commit (`373aa422b4`, and fix round 1's wording commit), which carries no trailer; the
+  getter, and the type-only import), in two commits after the plan reached `main` (`373aa422b4`, and fix round 1's wording
+  commit `c5b723db31`). Waves 2 and 3 are not amended.
+- The plan is edited by those two commits, neither of which carries a trailer; the
   ledger guard reads the trailer from the branch's head commit only, so the head commit of each push carries
   `Ledger-Edit:`, first the note's (`f5204c9c52`), then fix round 1's last.
 - Observed while recording, for wave 2: Back from another document passes over the first visit's places, which ended with

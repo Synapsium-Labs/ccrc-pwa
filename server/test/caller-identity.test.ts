@@ -7,7 +7,11 @@ import { localIO, type FleetIO } from '../src/io.js';
 import { attributionVerdict } from '../src/coord/attribution.js';
 import { incarnationOf } from '../src/coord/delegationLeaseDoor.js';
 import { actorOf, gateActorOf, isGateActor, isMintedActor } from '../src/accounts/audit.js';
-import { attributionIdentity, consoleSubject, isRecordedActor } from '../src/auth/attributionIdentity.js';
+import {
+  attributionIdentity, consentRefOf, consoleSubject, isAccountGateOperator, isConsentActor, isRecordedActor, serverActorOf,
+} from '../src/auth/attributionIdentity.js';
+import type { ConsentRead } from '../src/coord/overlordConsent.js';
+import type { AuthorityState } from '../src/coord/overlordAuthorityCoherence.js';
 import { parseSource } from './scan/parse.js';
 import { countingIO, fixtureConfig, type FakeRegistry } from './registryCountingIO.js';
 
@@ -152,6 +156,58 @@ describe('isRecordedActor and the freeze', () => {
     }
     expect(isRecordedActor(null)).toBe(false);
     expect(isRecordedActor('operator')).toBe(false);
+  });
+});
+
+describe('consent (auto-start PR 1, Task 8)', () => {
+  const values = { opKey: 'op-c1', model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: [] } as const;
+  const ON: ConsentRead = { word: 'on', values, tryAgainAt: null };
+  const COHERENT: AuthorityState = { kind: 'coherent' };
+  const over = (read: ConsentRead, authority: AuthorityState = COHERENT) => attributionIdentity({
+    attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }),
+    consent: () => ({ read, authority }),
+  });
+
+  it('answers a frozen, minted server actor tied to the record, only while the consent is on and the guard coherent', () => {
+    const a = over(ON).consent();
+    expect(a).toEqual({ kind: 'server', subject: 'ccrc server: overlord-start', issuer: 'server', strength: 'attributed' });
+    expect(Object.isFrozen(a)).toBe(true);
+    expect(isRecordedActor(a)).toBe(true);
+    expect(isAccountGateOperator(a)).toBe(false);
+    expect(isConsentActor(a)).toBe(true);
+    expect(consentRefOf(a)).toBe('op-c1');
+  });
+
+  it.each<[string, ConsentRead, AuthorityState]>([
+    ['off', { word: 'off', values }, COHERENT],
+    ['unconfirmed (never)', { word: 'unconfirmed', why: 'never' }, COHERENT],
+    ['unconfirmed (held)', { word: 'unconfirmed', why: 'held', values }, COHERENT],
+    ['unmeasured', { word: 'unmeasured', detail: 'x' }, COHERENT],
+    ['on, the guard rolled back', ON, { kind: 'rolled-back', cause: 'malformed' }],
+    ['on, the guard unmeasured', ON, { kind: 'unmeasured', why: 'journal' }],
+  ])('answers null when the consent reads %s', (_why, read, authority) => {
+    expect(over(read, authority).consent()).toBeNull();
+  });
+
+  it('answers null with no consent read wired, and when the read throws', () => {
+    expect(identityOver(countingIO(registry()).io).consent()).toBeNull();
+    const throwing = attributionIdentity({
+      attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }),
+      consent: () => { throw new Error('disk'); },
+    });
+    expect(throwing.consent()).toBeNull();
+  });
+
+  it('only the minted actor is the consent actor: a server actor of the same subject, a literal or a copy is not', () => {
+    const a = over(ON).consent()!;
+    const lookAlikes = [serverActorOf('overlord-start'), { ...a }, JSON.parse(JSON.stringify(a)) as unknown,
+      { kind: 'server', subject: 'ccrc server: overlord-start', issuer: 'server', strength: 'attributed' }];
+    for (const l of lookAlikes) {
+      expect(isConsentActor(l)).toBe(false);
+      expect(consentRefOf(l)).toBeNull();
+    }
+    expect(consentRefOf(null)).toBeNull();
+    expect(consentRefOf(over(ON).operator(gateActorOf('device-a', 'abcdef0123456789')))).toBeNull();
   });
 });
 

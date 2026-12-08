@@ -973,6 +973,27 @@ describe('ccrc uninstall: the remove set (spec §7)', () => {
     expect(r.stdout).toMatch(/ccrc-codex, ccrc-api and the ccrc launcher removed/);
   });
 
+  it('the second command names go as the links ccrc placed, and a FOREIGN file at one of them stays, byte for byte, with its "left in place" line (rebrand phase 3 PR B)', () => {
+    // `_uninst_tree_bins` asks `ccd/ccrc-second-names remove` (the decider beside the RUNNING ccrc) before the tree
+    // goes. `ovd` and `overlord-api` are the relative links `_inst_bins` places; `overlord` is the operator's own file,
+    // which the decider reads `foreign` and leaves. Neither `_uninst_wrappers` nor the census may judge any of them.
+    const home = mkTmp('ccrc-uninst-second-names-');
+    plantInstalledBox(home);
+    const bin = join(home, '.local', 'bin');
+    symlinkSync('ccd', join(bin, 'ovd'));
+    symlinkSync('ccrc-api', join(bin, 'overlord-api'));
+    const mine = '#!/bin/sh\n# the operator\'s own overlord\nexit 0\n';
+    writeFileSync(join(bin, 'overlord'), mine, { mode: 0o755 });
+    const r = runVerb(home, 'uninstall');
+    expect(r.code, r.stderr).toBe(0);
+    expect(() => lstatSync(join(bin, 'ovd')), 'the ovd link survived').toThrow();
+    expect(() => lstatSync(join(bin, 'overlord-api')), 'the overlord-api link survived').toThrow();
+    expect(readFileSync(join(bin, 'overlord'), 'utf8'), 'a file ccrc never placed was removed').toBe(mine);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: ovd removed \(it was the link to ccd\)$/m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: overlord-api removed \(it was the link to ccrc-api\)$/m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: overlord left in place — it is a file, not a link ccrc placed$/m);
+  });
+
   it('ccd\'s BODY goes with its launcher, and ~/.local/libexec/ccrc only when that leaves it empty (D-3696)', () => {
     // The pair: `_inst_bins` publishes the launcher at ~/.local/bin/ccd and the
     // body at ~/.local/libexec/ccrc/ccd, so an uninstall that removed only the
@@ -1007,14 +1028,18 @@ describe('ccrc uninstall: the remove set (spec §7)', () => {
     const home = mkTmp('ccrc-uninst-redactor-');
     plantInstalledBox(home);
     const libexec = join(home, '.local', 'libexec', 'ccrc');
-    for (const rel of ['ccd', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh', 'shared/redact.mjs', 'shared/redact-cli.mjs', 'door-process.mjs']) {
+    // The eighth library and the Node shim are planted too (review 5250 F4): the directory is removed only once it is
+    // empty, so its absence below proves both files were removed, not only named in the line.
+    const planted = ['ccd', 'lib/disk-retention.sh', 'lib/train-proof.sh', 'lib/delegation-lease.sh', 'lib/pool-set.sh', 'lib/long-lived.sh', 'lib/door.sh', 'lib/model-aliases.sh', 'lib/private-node.sh', 'shared/redact.mjs', 'shared/redact-cli.mjs', 'door-process.mjs', 'ccrc-second-names', 'ccrc-node'];
+    for (const rel of planted) {
       mkdirSync(path.dirname(join(libexec, rel)), { recursive: true });
       writeFileSync(join(libexec, rel), `# fixture ${rel}\n`, { mode: 0o644 });
     }
     const r = runVerb(home, 'uninstall');
     expect(r.code, r.stderr).toBe(0);
+    for (const rel of planted) expect(existsSync(join(libexec, rel)), `${rel} survived the uninstall`).toBe(false);
     expect(existsSync(libexec), 'a ccrc libexec directory survived the uninstall').toBe(false);
-    expect(r.stdout).toContain('its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs) with it; ');
+    expect(r.stdout).toContain('its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, lib/private-node.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, ccrc-second-names, the Node shim ccrc-node) with it; ');
   });
 
   it('W29-I3: uninstall removes the reader, and ~/.local/libexec/ccrc with it only when that leaves it empty', () => {

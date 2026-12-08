@@ -8,8 +8,9 @@ import { createHash } from 'node:crypto';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, type CcrcPackageState, type CensusHome, type CensusLine, type CensusPart, type DriftCcrcPackage, type DriftRow,
-  type DriftUnmeasured, type KitDecision, type KitLaunchView, type KitPinView,
+  type DriftUnmeasured, type KitDecision, type KitEntry, type KitLaunchView, type KitPinView, type LaunchCensusEntry,
 } from '../../../shared/kit.js';
+import { isGatewayServicePackage } from '../../../shared/gateway.js';
 import { LAUNCH_HOOK_COMMAND } from '../continuity/launchProfile.js';
 import { userSourceLoads } from './decideKit.js';
 import { kitPinComposeOf } from './kitRoute.js';
@@ -52,9 +53,16 @@ const launchOf = (pin: KitPinView | undefined): KitLaunchView | undefined => {
   return c === undefined || c.state === 'none' || c.state === 'shadow' ? undefined : c;
 };
 
+/** What a live pin's own launch settings file loads beside its kit (Kit W3 PR B): its state as the launch census read it, and how
+ *  many of its hooks are not ccrc's (`OWN_HOOK_FINGERPRINT`, the one comparison: the ccrc package's hooks are all that command). A
+ *  census that could not be read, or that does not list the session, is `unmeasured`, never a clean file. */
+const launchSettingsOf = (entry: LaunchCensusEntry | 'unmeasured'): NonNullable<DriftRow['launchSettings']> =>
+  entry === 'unmeasured' ? { state: 'unmeasured', foreignHooks: 0 }
+    : { state: entry.settings.state, foreignHooks: entry.settings.hooks.filter((h) => h.fingerprint !== OWN_HOOK_FINGERPRINT).length };
+
 export function driftOf(
   s: DriftSession, census: ReadonlyMap<string, CensusHome>, kitFor: (role: FleetRole) => KitDecision, seeded: boolean,
-  ccrcPackage?: CcrcPackageState, pin?: KitPinView,
+  ccrcPackage?: CcrcPackageState, pin?: KitPinView, launchEntry?: LaunchCensusEntry | 'unmeasured',
 ): DriftRow {
   // A live pin decides the launch (Kit W2, the live arm): ccd composes it from the pin's own entries with `--setting-sources
   // project,local`, so nothing loads from the home whatever the role's profile says, and where the pin refuses or cannot be
@@ -82,11 +90,13 @@ export function driftOf(
   if (decision.kind === 'refused') return unmeasured(`kit-refused:${decision.refusal}`);
 
   const entries = decision.kit.entries;
-  const kitNames = new Set(entries.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name));
+  // A gateway service's entry is built in like `ccrc`: ccd composes no plugin directory for it, so it is neither loaded nor missing.
+  const isPlugin = (e: KitEntry): boolean => !e.builtin && e.name !== KIT_CCRC_PACKAGE && !isGatewayServicePackage(e.name);
+  const kitNames = new Set(entries.filter(isPlugin).map((e) => e.name));
   // A live pin that composes launches its OWN entries and nothing from the home (`--plugin-dir` per package, `_kit_pin_read`'s
   // `KIT_LIST`), so what loads is the pin's kit, not the current layers' (D-9198): a layer changed since the mint shows as drift.
   const pinned = pin?.state === 'pinned' && launch?.state === 'composes' ? pin.pin.entries : undefined;
-  const loadsNow = pinned !== undefined ? sorted(pinned.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name))
+  const loadsNow = pinned !== undefined ? sorted(pinned.filter(isPlugin).map((e) => e.name))
     : loads ? sorted(home.installedPlugins.map((p) => p.key).filter((k) => home.enabledPlugins[k] === true)) : [];
   const loaded = new Set(loadsNow);
   const missing = sorted([...kitNames].filter((n) => !loaded.has(n)));
@@ -100,10 +110,16 @@ export function driftOf(
     ? { skills: homeSkills, agents: sorted(home.agents), mcpServers: sorted(home.mcpServers), foreignHooks: home.hooks.filter((h) => h.fingerprint !== OWN_HOOK_FINGERPRINT).length }
     : NO_HOME_ONLY;
 
+  // The launch census (Kit W3 PR B): a live pin that composes loads its own settings file too, and a hook there that is not
+  // ccrc's is drift. Only such a pin carries it, and only when the route asked the census (`launchEntry` given).
+  const launchSettings = pinned !== undefined && launchEntry !== undefined ? launchSettingsOf(launchEntry) : undefined;
+  const foreign = launchSettings !== undefined && launchSettings.foreignHooks > 0;
+
   return {
     sessionId: s.sessionId, account: s.account, project: s.project, role: s.role,
-    state: missing.length === 0 && extra.length === 0 ? 'same' : 'differs', why: null,
+    state: missing.length === 0 && extra.length === 0 && !foreign ? 'same' : 'differs', why: null,
     kit: entries, loadsNow, missing, extra, homeOnly, userSourceLoads: loads, ccrcPackage: packageWord,
     ...(launch === undefined ? {} : { launch }),
+    ...(launchSettings === undefined ? {} : { launchSettings }),
   };
 }

@@ -21,11 +21,11 @@ import { refuseRoute } from '../refuse.js';
 import { INBOX_SERVED_BANDS, parseMessageId, type InboxAnswer } from '../../../shared/overlordInbox.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
-import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
+import { MAIL_TOKEN_HEADER, TOKEN_DETAIL, checkMailToken, type BoxTokenHolder } from './token.js';
 import { doorRow, type OverlordDoorRow } from './overlordDoors.js';
 import { callerGenerationOf, type overlordGateRun } from './overlordGateRun.js';
 import { acknowledgeVerdict, composeInbox, inboxProbeSourceOf, type GenerationFact } from './overlordInbox.js';
-import { openRoundFact } from './overlordInboxWake.js';
+import { openAsksFact, openRoundFact } from './overlordInboxWake.js';
 import type { ReadComposed, runOverlordRead } from './overlordRead.js';
 import type { CoordStore } from './store.js';
 
@@ -38,20 +38,17 @@ export interface OverlordInboxRoutesDeps {
   readonly readRunner: ReturnType<typeof runOverlordRead>;
   /** The private store's readers and its one state writer, or undefined on a server that never opened it. */
   readonly inboxStore: Pick<OperatorModelStore, 'unsettledFacts' | 'messageFactsById' | 'messageById' | 'moveMessage'> | undefined;
-  /** The inbox's three coordination reads, and the acknowledgement's separate, post-commit sequence write. */
-  readonly reads: Pick<CoordStore, 'designationRead' | 'liveGenerations' | 'openProbeRound' | 'recordInboxAcknowledgement'> | undefined;
+  /** The inbox's four coordination reads (the open name pool asks the fourth), and the acknowledgement's separate, post-commit
+   *  sequence write. */
+  readonly reads: Pick<CoordStore, 'designationRead' | 'liveGenerations' | 'namePoolOpenAsks' | 'openProbeRound' | 'recordInboxAcknowledgement'> | undefined;
   /** Whether the `continuity` row is live, for `effectiveGeneration` (as the gate's port is). */
   readonly continuityLive: () => boolean;
   readonly now: () => number;
 }
 
 const IDENTITY_RE = /^[A-Za-z0-9_-]{1,128}$/;
-/** Each box-token verdict's detail (the history door answers the same words). */
-export const TOKEN_DETAIL = {
-  legacy: `no box token presented: this lane takes the box token (${MAIL_TOKEN_HEADER}) and nothing else`,
-  bad: 'wrong box token',
-  unconfigured: 'no box token is configured on this server: this lane fails shut, it does not fail open',
-} as const;
+/** Each box-token verdict's detail, owned by `./token.js` beside the check; re-exported for the history, sequence and board doors. */
+export { TOKEN_DETAIL };
 
 /** The caller's pair, from the query of a `GET` or the body of a `POST`: a shape check only, answered before the gate (the
  *  history door's too). */
@@ -111,7 +108,7 @@ export function registerOverlordInboxRoutes(app: FastifyInstance, deps: Overlord
         const gen = generationOf(c.id);
         const probe = inboxProbeSourceOf(gen, () => (deps.reads === undefined ? { ok: false, detail: NO_COORD } : openRoundFact(deps.reads, c.id)));
         const messages = deps.inboxStore === undefined ? { kind: 'unmeasured' as const, why: NO_STORE } : deps.inboxStore.unsettledFacts();
-        const composed = composeInbox({ probe, messages });
+        const composed = composeInbox({ probe, messages, asks: openAsksFact(deps.reads) });
         if (composed.kind === 'unmeasured') {
           return { kind: 'refuse', word: 'unmeasured', detail: composed.source, scope: 'inbox', outcome: 'unmeasured' };
         }

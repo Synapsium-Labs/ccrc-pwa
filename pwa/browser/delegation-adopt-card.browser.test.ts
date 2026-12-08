@@ -498,10 +498,28 @@ describe('the focus once a write settles, against the answer\'s timing (D-8114; 
       try {
         c.serveNext((v) => ({ ...v, state: 'clear' }));   // another actor turns it off as soon as the answer is out
         // In the page: as soon as the answer's on is checked, poll (the page clock's re-read), and note whether the off that poll
-        // reads lands while the sheet is still in the document.
+        // reads lands while the sheet is still in the document. The sheet's exit is held from its start until that off has landed,
+        // then let run to its end: the sheet leaves the document only at its exit animation's end (Radix's presence waits for
+        // `animationend`), so its animations are paused as the exit begins (the dialog's `data-state` turning `closed`, seen in a
+        // microtask before any frame is drawn) and played on once the off is in. Unheld, the exit ran on the wall clock while the
+        // re-read's round trip ran on a slow page, and on a loaded box the off landed after the sheet had gone (a merge-queue run of
+        // 2026-12-06; locally, with the page's CPU throttled 6 times, 34 reds in 60 unheld, and none in 100 held at 6 and 10 times).
         await c.page.evaluate((name) => {
-          const w = window as unknown as { f3?: { offInExit: boolean | null } };
-          w.f3 = { offInExit: null };
+          const w = window as unknown as { f3?: { offInExit: boolean | null; held: number } };
+          w.f3 = { offInExit: null, held: 0 };
+          const held: Animation[] = [];
+          const exit = new MutationObserver(() => {
+            const dialog = document.querySelector('[role="dialog"]');
+            if (dialog === null || dialog.getAttribute('data-state') !== 'closed') return;
+            exit.disconnect();
+            for (const a of dialog.getAnimations({ subtree: true })) {
+              if (a.playState !== 'running') continue;
+              a.pause();
+              held.push(a);
+            }
+            w.f3!.held = held.length;
+          });
+          exit.observe(document.body, { attributes: true, attributeFilter: ['data-state'], subtree: true });
           let sawOn = false;
           const tick = (): void => {
             const radio = (v: string): HTMLInputElement | null => document.querySelector(`input[name="${name}"][value="${v}"]`);
@@ -511,6 +529,7 @@ describe('the focus once a write settles, against the answer\'s timing (D-8114; 
             }
             if (sawOn && radio('off')?.checked === true) {
               w.f3!.offInExit = document.querySelector('[role="dialog"]') !== null;
+              for (const a of held) a.play();
               return;
             }
             requestAnimationFrame(tick);
@@ -522,6 +541,7 @@ describe('the focus once a write settles, against the answer\'s timing (D-8114; 
         const offInExit = (): Promise<boolean | null> => c.page.evaluate(() => (window as unknown as { f3: { offInExit: boolean | null } }).f3.offInExit);
         await expect.poll(offInExit, { timeout: 10_000 }).not.toBe(null);
         expect(await offInExit(), 'the poll that read off landed after the sheet had gone: this row measures nothing').toBe(true);
+        expect(await c.page.evaluate(() => (window as unknown as { f3: { held: number } }).f3.held), 'CONTROL: the sheet\'s exit was held (an animation was paused as it began)').toBeGreaterThan(0);
         await expect.poll(() => c.sheet.count(), { timeout: 10_000 }).toBe(0);
         await c.page.waitForTimeout(300);
         const before = await c.focus();

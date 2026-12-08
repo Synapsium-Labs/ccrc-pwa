@@ -141,9 +141,11 @@ single-definition rule.
 - **Protocol blocks are observations, never acts.** The engine moves a programme past `dispatch`, `verify` or
   `review` when the run machine reports that transition. It never writes a run's state: the run routes stay its one
   writer.
-- **An instruction or skill block** is entered by sending its prompt (vars filled, the role's kickoff prefix first) to the
-  role's session by mail — the path briefs take today. The session answers with an outcome through one box-token door,
-  `POST /api/flows/outcome` (attribution-checked like the claim lanes). `nextBlock(doc, at, outcome)` is the L1 decider.
+- **An instruction or skill block** is entered live by sending its prompt (vars filled, the role's kickoff prefix first)
+  to the role's session by mail — the path briefs take today. In wave 3b, only the programme's bound coordinator, checked
+  by its current UUID (D-8985), reports a declared outcome through the box-token door
+  `POST /api/coord/programmes/:slug/flow-outcome` (D-8896). The L1 `decideOutcome` checks the pinned version and returns
+  the next block and what entering it would do; wave 3b records that in shadow without sending a prompt.
 - **A gate** is measured by the server: `approval` raises a Waiting-on-you item and passes when the operator ticks it;
   `pr-state` reads the PR phase ccrc already measures. **`attested`** is the honest name for "a command passes": the session
   reports the outcome with evidence and the server records who attested it. The server never runs the command (§2, the
@@ -178,8 +180,10 @@ every `schema` it ever shipped (builder check Q2). A published version is never 
 pins is refused with its own word, `flow-pinned` (409, with "pinned by N programmes"), and deletes nothing (wave 2);
 deleting a flow nothing pins deletes its published versions with it and clears it as the default, and the console says
 both. Wave 2 adds `flow_settings` (one row: `defaultFlowId`, the flow new programmes pin) and the programme's pin,
-`programs.flowId` and `programs.flowVersion`, written once by the programme row's one creator. coord.db's snapshot carries
-all three tables.
+`programs.flowId` and `programs.flowVersion`, written by the programme row's creator. Wave 3b adds the append-only
+`flow_outcomes (id, program, flowId, version, blockId, outcome, nextBlock, wouldSend, byId, at)`, indexed by programme,
+flow and time. The programmes read selects the latest outcome per programme and flow. A deleted flow's outcomes remain
+as history; its auto-incremented ID is never reused. coord.db's snapshot carries all four tables.
 
 ## 8. Doors (all session-gated operator doors; no box token)
 
@@ -217,9 +221,15 @@ hues stay accounts') and live positions (a breathing dot on a block).
    sends the composed brief live, because removing the method from the skills before then removes it from every session.
 3. **The engine, shadow then live**: positions, the outcome door, instruction and skill blocks. *As built so far
    (`plans/2026-11-20-flows-w3a.md`, 3a):* a programme's position on the protocol blocks, derived from its runs on every read
-   and shown on the flow's page; the outcome door and the engine's shadow are 3b.
-4. **Gates**: approval, PR state, attested.
-5. **The canvas**: drag and drop, connect by dragging, live positions.
+   and shown on the flow's page. 3b (`plans/2026-11-20-flows-w3b.md`): the outcome door, as
+   `POST /api/coord/programmes/:slug/flow-outcome` (the programme's bound coordinator by current UUID, D-8985; instruction
+   and skill blocks only), records in shadow what the engine would do next. Going live is the operator's arm, after the
+   shadow has run.
+4. **Gates**: approval, PR state, attested. *As built so far (`plans/2026-11-20-flows-w4a.md`, 4a):* `attested`, through the
+   outcome door with required evidence (one to 2000 characters), recorded with who attested it and never run; approval and
+   PR state are 4b (D-8897).
+5. **The canvas**: drag and drop, connect by dragging, live positions. *As built so far (`plans/2026-11-20-flows-w5a.md`, 5a):*
+   moving a step by pointer or keyboard, with no library; connecting and live positions are 5b (D-8898).
 6. **Plugins**: per-session loading, plugin templates, `requires` and the confirm-to-install screen (§14.3).
 7. **Harnesses** (§14.2), once the harness adapter seam exists: capability tables, derived support levels, the policy hook.
 8. **Managed flows** (§14.4): the managed door and read-only managed flows.

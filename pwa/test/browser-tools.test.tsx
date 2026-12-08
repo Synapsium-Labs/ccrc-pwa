@@ -1,25 +1,37 @@
 // D-8121: browser MCP servers off by default — the console's half. The words module's readers (`browserMcpView`,
-// `browserBoxOf`, `browserFleetCount`), the Settings › Automation › Browser tools card, the session's Browser tools sheet
-// (its write is `api.route(id, 'browser', …)`, a 501 said in words) and the New session sheet's Browser field.
+// `browserBoxOf`, `browserFleetCount`), the Settings › Automation › Browser tools card, the session's Browser tools switch
+// in the overview card (desktop polish wave 232; a sheet until then: its write is `api.route(id, 'browser', …)`, a 501
+// said in words) and the New session sheet's Browser field.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ToastHost } from '@overlord/ui';
 import type { BoxSettingName, BoxSettingRowV2, BoxSettingsDocV2, BoxSettingsRead, FleetSession, NodeWire } from '../../shared/api';
 import { BOX_SETTING_SPECS, BROWSER_MCP_SERVERS_DEFAULT } from '../../shared/api';
 import { ApiError, api } from '../src/lib/api';
 import { useFleetStore } from '../src/stores/fleet';
 import { BrowserToolsSection } from '../src/fleet/BrowserToolsSection';
-import { BrowserSheet } from '../src/session/BrowserSheet';
 import {
-  BROWSER_SHEET_TEXT, BROWSER_TEXT, browserBoxOf, browserCountLine, browserFleetCount, browserLine, browserMcpView,
+  BROWSER_SWITCH_TEXT, BROWSER_TEXT, browserBoxOf, browserCountLine, browserFleetCount, browserLine, browserMcpView,
+  browserSwitchNote, browserSwitchOn, browserSwitchWrite,
 } from '../src/fleet/browserMcpWords';
+import { DOOR_EVENT } from '../src/command/door';
 import { PANE_SCOPE_STOP_ANCHOR } from '../src/fleet/paneScopeStopWords';
 import { sessionMenu } from '../src/session/sessionMenu';
 import { fleetSession } from './fleetFixture';
+import { SessionHeaderHost, type HeaderHostProps } from './sessionHost';
 import { node } from './settingsViewFixture';
+
+/** The shell's one updates poll, as the switch reads it (`useChromeUpdatesIfMounted`): none mounted unless a case sets it. */
+const chromeUpdates = vi.hoisted(() => ({ value: undefined as unknown }));
+vi.mock('../src/fleet/FleetChrome', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/fleet/FleetChrome')>()),
+  useChromeUpdatesIfMounted: () => chromeUpdates.value,
+}));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  chromeUpdates.value = undefined;
   act(() => useFleetStore.setState({ sessions: [] }));
 });
 
@@ -133,37 +145,130 @@ describe('Settings › Automation › Browser tools (D-8121)', () => {
   });
 });
 
-describe('the session\'s Browser tools sheet (D-8121)', () => {
-  it('the ⋯ menu offers it once the row is there', () => {
-    expect(sessionMenu(live()).find((e) => e.id === 'session-browser')).toEqual({ id: 'session-browser', label: 'Browser tools', enabled: true });
-    expect(sessionMenu(null).find((e) => e.id === 'session-browser')?.enabled).toBe(false);
+// DESKTOP POLISH WAVE 232 (spec 2026-11-29 §2.8; the operator, 2026-12-03: "Browser tools is just a switch, doesn't need a
+// popup"): the session's Browser tools sheet is gone, and the overview card's Overview section draws one row with a switch.
+// RED FIRST on main: no `browserSwitchOn`, `browserSwitchWrite` or `browserSwitchNote`, no switch in the card (its row was a
+// door to the sheet), and the card's door opened a dialog.
+describe('the switch\'s words (wave 232)', () => {
+  it('reads On from what the next start applies, else what the run has, and a tap writes the other word', () => {
+    const v = (over: Partial<FleetSession>, dflt: 'on' | 'off' | null = null) => browserMcpView(live(over), dflt);
+    expect(browserSwitchOn(v({ route: route({ browser: 'on' }), browserMcp: 'off' }))).toBe(true);   // asked on, waiting
+    expect(browserSwitchOn(v({ route: null, browserMcp: 'on' }, 'off'))).toBe(false);                 // follows the box, off
+    expect(browserSwitchOn(v({ route: null, browserMcp: 'on' }))).toBe(true);                         // nothing known: the run
+    expect(browserSwitchOn(v({ route: null, browserMcp: null }))).toBe(false);                        // no record, nothing known
+    expect(browserSwitchWrite(v({ route: route({ browser: 'on' }), browserMcp: 'on' }))).toBe('off');
+    expect(browserSwitchWrite(v({ route: route({ browser: 'off' }), browserMcp: 'on' }))).toBe('on');
   });
 
-  it('a session with no field reads the box default once the sheet opens and says the change its next start makes', async () => {
-    vi.spyOn(api, 'updates').mockResolvedValue({ nodes: [fleetNode()] } as never);
-    render(<BrowserSheet id="demo-a" session={live({ route: null, browserMcp: 'on' })} open onClose={() => undefined} />);
-    expect(await screen.findByText('Browser tools are on in this run. It follows the box default, off, from its next restart.')).toBeInTheDocument();
-    expect(document.querySelector('[data-browser-queued]')?.getAttribute('data-browser-queued')).toBe('yes');
+  it('says a line only when it says something the switch does not', () => {
+    const v = (over: Partial<FleetSession>, dflt: 'on' | 'off' | null = null) => browserMcpView(live(over), dflt);
+    // What it asked is what its run has: nothing to add.
+    expect(browserSwitchNote(v({ route: route({ browser: 'on' }), browserMcp: 'on' }), false)).toBeNull();
+    expect(browserSwitchNote(v({ route: route({ browser: 'off' }), browserMcp: 'off' }), false)).toBeNull();
+    // A change waiting for the next start.
+    expect(browserSwitchNote(v({ route: route({ browser: 'off' }), browserMcp: 'on' }), false))
+      .toBe('Browser tools are on in this run. Asked: off, at its next restart.');
+    // The box default it follows.
+    expect(browserSwitchNote(v({ route: null, browserMcp: 'off' }, 'off'), false)).toBe('Browser tools are off in this run. It follows the box default.');
+    // What it asked could not be read; a run that predates the record; an older server.
+    expect(browserSwitchNote(v({ route: route({}, ['browser']), browserMcp: 'on' }), false))
+      .toBe('Browser tools are on in this run. What it asked for could not be read.');
+    expect(browserSwitchNote(v({ route: route({ browser: 'on' }), browserMcp: null }), false))
+      .toBe('This run started before Overlord managed browser tools, so it has what its account enables.');
+    expect(browserSwitchNote(v({ route: route({ browser: 'on' }) }), false)).toBe('This server does not report browser tools.');
+    // A box that cannot take the field, and disabled before the first frame, with the reason.
+    expect(browserSwitchNote(v({ route: route({ browser: 'on' }), browserMcp: 'on' }), true)).toBe(BROWSER_SWITCH_TEXT.unsupported);
+    expect(browserSwitchNote(null, false)).toBe(BROWSER_SWITCH_TEXT.noRow);
   });
+});
 
-  it('marks what the session asked, says what its run has, and a tap writes the field', async () => {
-    vi.spyOn(api, 'updates').mockRejectedValue(new Error('offline'));
+describe('the overview card\'s Browser tools switch (wave 232)', () => {
+  const header = (session: FleetSession | null): HeaderHostProps => ({
+    session, status: 'idle', statusUpdatedAt: null, onInterrupt: vi.fn(), onBack: vi.fn(),
+    onOpenTerminal: vi.fn(), onChangeModel: vi.fn(), onChangeEffort: vi.fn(), onMoveAccount: vi.fn(), onArchive: vi.fn(),
+    onRestore: vi.fn(), onOpenHistory: vi.fn(), onReapWorkspace: vi.fn(), card: true,
+    ...(session === null ? { fallback: { title: 'demo-a', wrapper: 'lane-a' } } : {}),
+  });
+  const mount = (session: FleetSession | null) => render(<><ToastHost /><SessionHeaderHost {...header(session)} /></>);
+  const overview = (): HTMLElement => document.querySelector<HTMLElement>('[data-section="overview"]')!;
+  const theSwitch = (): HTMLElement => within(overview()).getByRole('switch', { name: 'Browser tools' });
+
+  it('is one row of the Overview section: a real switch named Browser tools, its state said, no sheet behind it', async () => {
     const write = vi.spyOn(api, 'route').mockResolvedValue({ ok: true } as never);
-    const onClose = vi.fn();
-    render(<BrowserSheet id="demo-a" session={live({ route: route({ browser: 'off' }), browserMcp: 'on' })} open onClose={onClose} />);
-    expect(screen.getByText('Browser tools are on in this run. Asked: off, at its next restart.')).toBeInTheDocument();
-    fireEvent.click(screen.getByText(BROWSER_SHEET_TEXT.label.on));
-    await waitFor(() => expect(write).toHaveBeenCalledWith('demo-a', 'browser', 'on'));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    mount(live({ id: 'demo-a', route: route({ browser: 'on' }), browserMcp: 'on' }));
+    const sw = theSwitch();
+    expect(sw.tagName).toBe('BUTTON');
+    expect(sw).toHaveAttribute('aria-checked', 'true');
+    expect(sw).toHaveAttribute('data-command', 'session-browser');
+    // The row's name is the switch's label: a tap on it reaches the switch.
+    const label = within(overview()).getByText(BROWSER_SWITCH_TEXT.title, { selector: 'label' });
+    expect(label).toHaveAttribute('for', sw.id);
+    // The hover text says what On does and when it applies (the sheet's sublabel and foot).
+    expect(sw.getAttribute('title')).toBe(`${BROWSER_SWITCH_TEXT.sublabel.on} ${BROWSER_SWITCH_TEXT.foot}`);
+    // Nothing to add: no note, no description.
+    expect(overview().querySelector('.insp-switch-note')).toBeNull();
+    expect(sw).not.toHaveAttribute('aria-describedby');
+    // No Browser tools door or sheet anywhere.
+    expect(screen.queryByRole('button', { name: 'Browser tools' })).toBeNull();
+    fireEvent.click(sw);
+    await waitFor(() => expect(write).toHaveBeenCalledWith('demo-a', 'browser', 'off'));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText(BROWSER_SWITCH_TEXT.saved.off)).toBeInTheDocument();
   });
 
-  it('a box whose ccd does not take the field (501) leaves the sheet open', async () => {
-    vi.spyOn(api, 'updates').mockRejectedValue(new Error('offline'));
+  it('a tap on the name writes too, and a second tap while one write is in flight sends nothing', async () => {
+    let settle: (v: unknown) => void = () => {};
+    const write = vi.spyOn(api, 'route').mockImplementation(() => new Promise((r) => { settle = r; }) as never);
+    mount(live({ id: 'demo-a', route: route({ browser: 'off' }), browserMcp: 'off' }));
+    fireEvent.click(within(overview()).getByText(BROWSER_SWITCH_TEXT.title, { selector: 'label' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('demo-a', 'browser', 'on'));
+    await waitFor(() => expect(theSwitch()).toHaveAttribute('aria-busy', 'true'));
+    expect(theSwitch()).toBeDisabled();
+    act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-browser' })); });
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => { settle({ ok: true }); });
+    await waitFor(() => expect(theSwitch()).not.toBeDisabled());
+  });
+
+  it('a change waiting for the next start is said under the switch, and describes it', () => {
+    mount(live({ id: 'demo-a', route: route({ browser: 'off' }), browserMcp: 'on' }));
+    const sw = theSwitch();
+    expect(sw, 'it shows what the next start applies').toHaveAttribute('aria-checked', 'false');
+    const note = overview().querySelector<HTMLElement>('.insp-switch-note')!;
+    expect(note.textContent).toBe('Browser tools are on in this run. Asked: off, at its next restart.');
+    expect(sw.getAttribute('aria-describedby')).toBe(note.id);
+    expect(overview().querySelector('[data-browser-queued]')?.getAttribute('data-browser-queued')).toBe('yes');
+  });
+
+  it('a session with no field of its own follows the box default read off the shell\'s one updates poll', () => {
+    const updates = vi.spyOn(api, 'updates');
+    chromeUpdates.value = { view: { nodes: [fleetNode()] } } as never;
+    mount(live({ id: 'demo-a', route: null, browserMcp: 'on' }));
+    expect(theSwitch()).toHaveAttribute('aria-checked', 'false');
+    expect(overview().querySelector('.insp-switch-note')?.textContent)
+      .toBe('Browser tools are on in this run. It follows the box default, off, from its next restart.');
+    expect(updates, 'no read of its own').not.toHaveBeenCalled();
+  });
+
+  it('a box whose ccd does not take the field (501) says so, in a toast and under the switch', async () => {
     vi.spyOn(api, 'route').mockRejectedValue(new ApiError(501, { ok: false, error: 'unsupported' }));
-    const onClose = vi.fn();
-    render(<BrowserSheet id="demo-a" session={live()} open onClose={onClose} />);
-    fireEvent.click(screen.getByText(BROWSER_SHEET_TEXT.label.off));
+    mount(live({ id: 'demo-a', route: route({ browser: 'on' }), browserMcp: 'on' }));
+    fireEvent.click(theSwitch());
     await waitFor(() => expect(api.route).toHaveBeenCalledWith('demo-a', 'browser', 'off'));
-    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(overview().querySelector('.insp-switch-note')?.textContent).toBe(BROWSER_SWITCH_TEXT.unsupported));
+    expect(await screen.findAllByText(BROWSER_SWITCH_TEXT.unsupported)).toHaveLength(2);
+    expect(theSwitch()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('before the first fleet frame it is disabled, with the reason under it', () => {
+    const write = vi.spyOn(api, 'route');
+    expect(sessionMenu(null).find((e) => e.id === 'session-browser')?.enabled).toBe(false);
+    mount(null);
+    const sw = theSwitch();
+    expect(sw).toBeDisabled();
+    expect(overview().querySelector('.insp-switch-note')?.textContent).toBe(BROWSER_SWITCH_TEXT.noRow);
+    act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-browser' })); });
+    expect(write).not.toHaveBeenCalled();
   });
 });

@@ -40,7 +40,7 @@ import {
   cardAbroad, cardBoxes, fleetHues, foldedCard, rowRun, trayOf, type BoxState, type ProgHue, type ProgrammeBoxView, type SummaryRow,
 } from './programmeBoxes';
 import { ProgrammeBox } from './ProgrammeBox';
-import { LandingLine } from './LandingLine';
+import { LandingMarker } from './LandingMarker';
 import type { LandingCardState } from './landingLineView';
 import { SessionLine } from './SessionLine';
 import { sameCardProps } from './lineProps';
@@ -245,14 +245,15 @@ function ProjectCardView({
   rollup?: CardRollup;
   /** Open or close a coordinator's worker line, by the coordinator's id. */
   onToggleChildren?: (parentId: string) => void;
-  /** Landing order wave 5k: this project's landing line as last read (`useLandingLines`), absent while unread. Never
-   *  spelled `landing` alone (`rings/pwa-one-owner`). */
+  /** Landing order wave 5k: this project's landing line as last read (the chrome's one `useLandingLines` poll), absent
+   *  while unread; the card draws its marker (desktop polish wave 216). Never spelled `landing` alone
+   *  (`rings/pwa-one-owner`). */
   landingLine?: LandingCardState;
   /** Re-read every card's line, after a door's answer. */
   onLandingLineReload?: () => void;
 }): ReactNode {
   const collapsed = rollup?.collapsed ?? collapsedProp;
-  /** The card's own section: where the landing block's focus falls back once the block has gone (wave 5k, R6). */
+  /** The card's own section: where the focus falls back once the landing marker has gone (wave 5k, R6; wave 216). */
   const cardRef = useRef<HTMLElement>(null);
   // A measured row carries pool and placement from one `/api/projects` read.
   // Only a legacy row's forecast falls back to the global projection; no row
@@ -482,7 +483,11 @@ function ProjectCardView({
           now={nowMs}
           pinnedOpen={rollup?.pinnedOpen ?? false}
         />
-      {landingLine !== undefined && <LandingLine project={group.project} state={landingLine} onReload={onLandingLineReload} focusFallback={cardRef} />}
+      {/* Desktop polish wave 216 (plan wave E3): the card draws its line's marker, which opens the line in a sheet; the
+          session overview card's Landing section draws it too (wave 218, plan wave E2). */}
+      {landingLine !== undefined && (
+        <LandingMarker project={group.project} state={landingLine} onReload={onLandingLineReload} focusFallback={cardRef} />
+      )}
 
       {!collapsed && (
         <div className="proj-card-body">

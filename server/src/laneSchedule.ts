@@ -211,6 +211,9 @@ export const DISK_LANE_STALL_SWEEP_MS = 5 * 60_000;
 /** The run-close lane's pass (D-8077, rows E1 and E1r): a minute, the dead-coordinator lane's own sibling cadence. DERIVED from
  *  it by reference (`CHILD_RECLAIM_SWEEP_MS`), never a second literal: R7's budget is "per pass" and a pass is that throttle. */
 export const RUN_CLOSE_SWEEP_MS = CHILD_RECLAIM_SWEEP_MS;
+/** The adaptive run cap's sample (collaboration design 2026-12-01 section 5, plan Task 9): a minute. It IS `adaptiveCap.ts#ADAPTIVE_SAMPLE_MS`,
+ *  declared here for the reason `STOP_DONE_SWEEP_MS` is (the L0 table imports no L1 file); `adaptive-cap-lane.test.ts` pins the two equal. */
+export const ADAPTIVE_CAP_SWEEP_MS = 60_000;
 /** The admission wake's lane (D-6095): a coordinator the concurrency cap refused is mailed when the cap has room, at most
  *  `WAKE_BURST` a window. Its cadence IS the wake budget's window (`WAKE_WINDOW_MS`, `coord/wakeBudget.ts`), declared here for
  *  the reason `STOP_DONE_SWEEP_MS` is (the L0 table imports no L1 file); `admission-wake.test.ts` pins the two equal. */
@@ -227,10 +230,10 @@ export type LaneFlight = 'skip' | 'join' | 'join-rerun' | 'none';
 export type LaneName =
   | 'caps' | 'catalogue' | 'inventory' | 'landingChecks' | 'landingRadar' | 'landed' | 'fleetTickets' | 'serverCaps'
   | 'tasks' | 'usage' | 'pr' | 'names' | 'divergences' | 'lifecycle' | 'readiness' | 'ledgerReconcile' | 'ledgerFloor' | 'drift'
-  | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
+  | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'adaptiveCap' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
   | 'childReclaim' | 'collect' | 'archivedExpiry' | 'deadCoordinator' | 'orphanTrees' | 'delegation'
   | 'sleepRunDone' | 'sleepIdleHours' | 'rollIdle' | 'diskAlarm' | 'diskLaneStall' | 'tmpCensus' | 'staleArchive' | 'runStuck' | 'runUntold' | 'runClose' | 'cases' | 'overlaps' | 'generations'
-  | 'launchProfile' | 'advisorCount' | 'timers' | 'followUps' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness' | 'doneTests' | 'actHeadSign';
+  | 'launchProfile' | 'advisorCount' | 'timers' | 'followUps' | 'sequenceRetention' | 'docCommentsErase' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness' | 'doneTests' | 'actHeadSign';
 
 export interface LaneRow {
   readonly name: LaneName | (string & {});
@@ -321,6 +324,9 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   // failure with its own sentence, so no warnKey. Its beat is the wake budget's window (pinned equal in admission-wake.test.ts):
   // the lane wakes at most WAKE_BURST coordinators a window, so a finer beat buys nothing.
   { name: 'admissionWake', cadenceMs: ADMISSION_WAKE_SWEEP_MS, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: null },
+  // The adaptive run cap's sample: one synchronous pass a minute that catches its own failure with its own sentence, so no
+  // warnKey. `none`: the pass awaits nothing, so two can never overlap and there is no flight to guard.
+  { name: 'adaptiveCap', cadenceMs: ADAPTIVE_CAP_SWEEP_MS, derivedFrom: null, clock: 'mono', flight: 'none', warnKey: null },
   { name: 'idleNudge', cadenceMs: IDLE_NUDGE_SWEEP_MS, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: null },
   { name: 'mail', cadenceMs: MAIL_SWEEP_MS, derivedFrom: null, clock: 'mono', flight: 'none', warnKey: null },
   // The mailhold projection (mid-turn mail spec §3.4, plan Task 4.3; `coord/mailHoldLane.ts`): one pass at a time at the mail
@@ -463,6 +469,10 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   // one pass at a time, hourly; a pass deletes at most SEQUENCE_PRUNE_BATCH lines, so a long-stopped server catches up over a
   // few passes. The throttle is monotonic, as every row's is; the verdict reads the wall clock through the time port.
   { name: 'sequenceRetention', cadenceMs: 60 * 60_000, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the sequence retention lane failed' },
+  // The section comments' erase lane (spec 2026-11-30 §9's retention, 90 days by the wall clock; `coord/docCommentsEraseLane.ts`;
+  // D-9227): one pass at a time, hourly. No sweep on `main` erased rows like these, so this is a row of its own; a restore that
+  // brings erased words back is erased again on the next pass. The throttle is monotonic; the verdict reads the wall clock.
+  { name: 'docCommentsErase', cadenceMs: 60 * 60_000, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the doc comments erase lane failed' },
   // `invariants`: the invariant monitor's runner (Overlord spec §10.4, Table 11.1c; `coord/invariantLane.ts`). One pass at a time,
   // a minute; a pass gathers only when the sequence head moved, or at INVARIANT_TABLE_SWEEP_MS for the table invariants (I2, I7,
   // I17 read tables that stamp no line). Shadow until its row of the Shadow lanes card is Live.

@@ -280,3 +280,43 @@ describe('readTurnMarkMeasured: failAts', () => {
     }
   });
 });
+
+// Collaboration 6.1 A, the produced clock (task 3): `producedAt`, the last time the worker produced, a time or the word
+// `none` (measured, no work yet). Additive: absent means an older hook or a value this reader cannot judge, and an odd
+// value never condemns the line.
+describe('readTurnMarkMeasured: producedAt', () => {
+  it('an epoch reads as itself', async () => {
+    expect(await read(seed({ producedAt: T - 5 * MIN }))).toMatchObject({ ok: true, producedAt: T - 5 * MIN });
+  });
+  it('the word none reads as none', async () => {
+    expect(await read(seed({ producedAt: 'none' }))).toMatchObject({ ok: true, producedAt: 'none' });
+  });
+  it('a line without it reads no field (an older hook)', async () => {
+    const r = await read(seed());
+    expect(r).toMatchObject({ ok: true });
+    expect('producedAt' in r).toBe(false);
+  });
+  it('an odd value reads no field and the line stays ok', async () => {
+    for (const bad of ['None', 'x', '', '1', -1, 1.5, 8.64e15 + 1, null, [], {}, true]) {
+      const r = await read(seed({ producedAt: bad }));
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: true, state: 'done' });
+      expect('producedAt' in r, JSON.stringify(bad)).toBe(false);
+    }
+  });
+  it('the bound itself is an epoch, and zero too', async () => {
+    expect(await read(seed({ producedAt: 8.64e15 }))).toMatchObject({ ok: true, producedAt: 8.64e15 });
+    expect(await read(seed({ producedAt: 0 }))).toMatchObject({ ok: true, producedAt: 0 });
+  });
+  it('every refusal answers as before for the same bytes', async () => {
+    expect(await read(seed({ producedAt: T }), OTHER)).toEqual(FOREIGN);
+    expect(await read(seed({ producedAt: T, at: 1, stopAt: 1 }), UUID, { startedAt: T })).toEqual(STALE);
+    expect(await read(seed({ producedAt: T, bg: 'x' }))).toEqual(MALFORMED);
+    expect(await read(seed({ producedAt: T, state: 'nope' }))).toEqual(MALFORMED);
+  });
+  it('the other fields read the same with it as without it', async () => {
+    const a = await read(seed());
+    const b = await read(seed({ producedAt: T }));
+    const { producedAt: _p, ...rest } = b as Record<string, unknown>;
+    expect(rest).toEqual(a);
+  });
+});

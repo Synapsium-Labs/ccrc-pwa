@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
+import { GATEWAY_SERVICES } from '../../shared/gateway.js';
 import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
 import { decideKit, kitDigestOf, layerRefusalOf, layerSeedRefusalOf, layerWidens, mayCarryHook, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
 
@@ -105,6 +106,30 @@ describe('decideKit', () => {
     expect(d.kind).toBe('kit');
   });
 
+  // Kit W4 Task 10 (open choice 4): the gateway service's package is built in, version `builtin`, with `builtin: false` (that flag is
+  // ccrc's alone: the kit digest hashes it on both sides, and ccd's digest sets it for `ccrc=builtin` only).
+  describe('a gateway service package (ccrc-linear)', () => {
+    const SVC: KitEntry = { name: GATEWAY_SERVICES.linear.package, version: 'builtin', builtin: false };
+    it('rides the kit as a built-in entry, from a role or a project layer, with no store row and nothing to trust', () => {
+      const fromRole = decideKit(inputs({ roleLayer: layer('role', 'worker', [SVC.name]) }));
+      expect(fromRole.kind === 'kit' && fromRole.kit.entries).toEqual([CCRC, SVC]);
+      const both = decideKit(inputs({ roleLayer: layer('role', 'worker', [SVC.name]), projectLayer: layer('project', 'project-a', [SVC.name, 'pkg-a@market-a']),
+        store: store([pkg('pkg-a@market-a', '1.0.0')]) }));
+      expect(both.kind === 'kit' && both.kit.entries).toEqual([CCRC, SVC, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }]);
+      expect(both.kind === 'kit' && both.kit.digest).toBe(kitDigestOf([CCRC, SVC, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }]));
+    });
+    it('the digest sees it: a kit with it differs from one without', () => {
+      const a = decideKit(inputs({ roleLayer: layer('role', 'worker', [SVC.name]) }));
+      const b = decideKit(inputs());
+      expect(a.kind === 'kit' && b.kind === 'kit' && a.kit.digest !== b.kit.digest).toBe(true);
+    });
+    it('the Overlord takes it (it carries no hook), and a store row of its name is never read', () => {
+      const hooked = pkg(SVC.name, '9.9.9', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['Stop'] } });
+      const d = decideKit(inputs({ role: 'overlord', roleLayer: layer('role', 'overlord', [SVC.name]), store: store([hooked], []) }));
+      expect(d.kind === 'kit' && d.kit.entries).toEqual([CCRC, SVC]);
+    });
+  });
+
   it('the project layer is opaque: its key does not change the result', () => {
     const a = decideKit(inputs({ projectLayer: layer('project', 'project-a', []) }));
     const b = decideKit(inputs({ projectLayer: layer('project', 'project-b', []) }));
@@ -130,10 +155,11 @@ describe('kitDigestOf', () => {
 });
 
 describe('userSourceLoads', () => {
-  it('is false for the Overlord (its surface names no user source) and true for every other role', () => {
-    expect(userSourceLoads(FLEET_ROLES.overlord.launchProfile)).toBe(false);
+  it('is false for the Overlord and the researcher (their surfaces name no user source) and true for every other role', () => {
+    const closed: readonly FleetRole[] = ['overlord', 'researcher'];
+    for (const role of closed) expect(userSourceLoads(FLEET_ROLES[role].launchProfile), role).toBe(false);
     for (const role of Object.keys(FLEET_ROLES) as FleetRole[]) {
-      if (role !== 'overlord') expect(userSourceLoads(FLEET_ROLES[role].launchProfile)).toBe(true);
+      if (!closed.includes(role)) expect(userSourceLoads(FLEET_ROLES[role].launchProfile), role).toBe(true);
     }
   });
   it('is true for a surface whose sources name user', () => {
@@ -200,6 +226,12 @@ describe('layerRefusalOf (Kit W1 A8: what a layer write may name, decided before
   it('names the packages the store does not hold, the built-in ccrc among them (it is built in, never a layer entry)', () => {
     expect(layerRefusalOf(layer('project', 'project-a', ['pkg-z@market-a', 'ccrc', 'pkg-a@market-a']), st))
       .toEqual({ word: 'unknown-package', packages: ['ccrc', 'pkg-z@market-a'] });
+  });
+  it('accepts a gateway service package, held by no store, in any layer, the Overlord role layer included', () => {
+    expect(layerRefusalOf(layer('role', 'worker', ['ccrc-linear']), st)).toBeNull();
+    expect(layerRefusalOf(layer('project', 'project-a', ['ccrc-linear']), st)).toBeNull();
+    expect(layerRefusalOf(layer('role', 'overlord', ['ccrc-linear']), st)).toBeNull();
+    expect(layerRefusalOf(layer('role', 'worker', ['ccrc-linear', 'pkg-z@market-a']), st)).toEqual({ word: 'unknown-package', packages: ['pkg-z@market-a'] });
   });
   it('refuses a package with a hook in the Overlord role layer alone (spec §10)', () => {
     expect(layerRefusalOf(layer('role', 'overlord', ['pkg-a@market-a', 'pkg-h@market-a']), st))

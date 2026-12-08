@@ -1,11 +1,17 @@
 // The in-walls loader's fetch shim (X2 P6.2, plan 2026-11-18-native-docs-parity Task P6.2; spec 4.8). Ring L1: one constant
-// and one pure builder, no DOM, no I/O. The build (`load.ts`) writes its text as the first script of the page's head, before
-// every script of the page's own, when the page names at least one planned sibling to fetch.
+// and one pure builder, no DOM, no I/O. The build (`load.ts`) writes its text in the page's head, after the memory helper when
+// the opening has one and before every script of the page's own, when the page names at least one planned sibling to fetch.
 //
 // It is a CONVENIENCE, NEVER A WALL. It answers `fetch` of a planned sibling from the bytes the loader read, and hands every
 // other call to the browser's own `fetch` unchanged, which fails as it did before this loader: the frame's policy
-// (`MOCKUP_CSP`) has no `connect-src`, so it falls back to `default-src 'none'`. Page script can reach the browser's own
+// (`MOCKUP_CSP`) has no `connect-src`, so it falls back to `default-src 'none'`; a frame whose page loads three.js runs under
+// `mockupCspWithThree`, whose `connect-src data: blob:` lets `fetch` read bytes the page already holds; neither governs a
+// peer connection (design 2026-12-04 §1.3, T18). Page script can reach the browser's own
 // `fetch` past this shim, and nothing rests on it for safety; the policy and the sandbox are the walls.
+//
+// The shim speaks to nothing outside the frame. The walls frame's one message port, in a scripted opening that keeps memory,
+// belongs to the memory helper (`memoryHelper.ts`), which the build writes before this shim; `memoryPort.ts` opens it and
+// `memoryPortWorker.ts` holds the console's end (interactive pages M2a, D-9367).
 //
 // What it compares: the request's URL against each planned literal's URL, both resolved against `document.baseURI` with the
 // query and the fragment set aside, for a GET or HEAD only. A base it cannot resolve against matches nothing, so every call

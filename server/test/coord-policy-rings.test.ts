@@ -111,7 +111,10 @@ describe('the coordination policy files have no runtime path to node:sqlite (D-5
     'landingWritesAct.ts',
     // wave 5i: the next-to-land cue's decider, the read-side binding view, and the transaction body of applyLandingControl
     // (it holds the handle structurally and takes node:sqlite as no import)
-    'landingNext.ts', 'landingReadView.ts', 'landingControlTx.ts'];
+    'landingNext.ts', 'landingReadView.ts', 'landingControlTx.ts',
+    // Overlord W2r PR 1 (review 4837 A3): the landing line's one read, which holds the store by type only, and the reader
+    // doors' pure narrowing and marks
+    'landingRead.ts', 'overlordReaders.ts'];
   for (const f of POLICY) {
     it(`coord/${f}`, () => {
       expect(existsSync(coord(f)), `coord/${f} is gone — a moved file must turn this red, not disarm it`).toBe(true);

@@ -3,13 +3,17 @@
 // 5.6.6; rows M5.10, M5.11, M5.21, M5.EX3). Placeholders only (`a.example`, `cdn.example`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOCS_MAX_DOC_BYTES, type DocPin, type DocsEntry } from '../../shared/docs';
+import type { PageMemorySeed } from '../../shared/pageMemory';
+import { MEMORY_HELPER_TAG_CHARS, MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
+import { MEMORY_HELPER_CHARS } from '../src/docs/mockup/memoryHelper';
+import type { KeepOpening, MemoryOpening } from '../src/docs/mockup/memoryWire';
 import { parseMockupOrigin, SCRIPT_TEXT_ORIGIN_MAX, scriptTextOrigins } from '../src/docs/mockup/origins';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import {
-  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_MAX_SRCDOC_CHARS, MOCKUP_SANDBOX_SCRIPTED,
-  MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp,
+  MOCKUP_ASSET_MIME, MOCKUP_CLICK_GUARD, MOCKUP_CSP, MOCKUP_MAX_ASSET_BYTES, MOCKUP_MAX_ASSETS, MOCKUP_MAX_CSS_DEPTH, MOCKUP_PAGE_SRCDOC_CHARS,
+  MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC, isMockupOrigin, metaFor, mockupCsp, mockupCspWithThree,
 } from '../src/docs/mockup/policy';
 import type { HttpsOrigin, MockupAssetPlan, MockupAssetReader, MockupContext } from '../src/docs/mockup/ports';
 import { COMMIT_A, SERVED, entry, holder, treeOk } from './docsFixtures';
@@ -202,6 +206,27 @@ describe('mockupCsp: the four directives and no other (M5.21, base 5.6.4)', () =
   it('a value that is not an exact origin cannot be put in the policy, even by a cast', () => {
     expect(() => mockupCsp(["https://a.example; connect-src *" as HttpsOrigin])).toThrow();
     expect(() => mockupCsp(["https://a.example 'unsafe-eval'" as HttpsOrigin])).toThrow();
+  });
+});
+
+// Interactive pages plan, Task LIB.3 (design 2026-12-04 §3.2, Q3): the three.js builder.
+describe('mockupCspWithThree: one directive', () => {
+  it('is mockupCsp with "; connect-src data: blob:" appended, exactly, with no origin and with two', () => {
+    expect(mockupCspWithThree([])).toBe(`${MOCKUP_CSP}; connect-src data: blob:`);
+    const two = [origin('https://a.example'), origin('https://cdn.example:8443')];
+    expect(mockupCspWithThree(two)).toBe(`${mockupCsp(two)}; connect-src data: blob:`);
+    const d = directives(mockupCspWithThree(two));
+    expect(d.get('connect-src')).toEqual(['data:', 'blob:']);
+    expect([...d.keys()].at(-1)).toBe('connect-src');
+    expect(d.get('default-src')).toEqual(["'none'"]);
+  });
+
+  it('leaves MOCKUP_CSP byte for byte as on main, and refuses what mockupCsp refuses', () => {
+    expect(MOCKUP_CSP).toBe(
+      "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'",
+    );
+    expect(mockupCsp([])).toBe(MOCKUP_CSP);
+    expect(() => mockupCspWithThree(["https://a.example; connect-src *" as HttpsOrigin])).toThrow();
   });
 });
 
@@ -756,16 +781,48 @@ describe('buildMockupSrcdoc: the output cap (D-8662)', () => {
   });
 });
 
-describe('MOCKUP_MAX_SRCDOC_CHARS: derived from the spec\'s worst case (D-8662)', () => {
+describe('MOCKUP_PAGE_SRCDOC_CHARS: derived from the spec\'s worst case (D-8662)', () => {
   it('is the worst case the spec states, built from the existing constants, and at most E4\'s measured render ceiling', () => {
     const longestPrefix = Math.max(...Object.values(MOCKUP_ASSET_MIME).map((r) => `data:${r.mime};base64,`.length));
-    expect(MOCKUP_MAX_SRCDOC_CHARS).toBe(
+    expect(MOCKUP_PAGE_SRCDOC_CHARS).toBe(
       DOCS_MAX_DOC_BYTES + 4 * Math.ceil(MOCKUP_MAX_ASSET_BYTES / 3) + MOCKUP_MAX_ASSETS * longestPrefix
       + metaFor(MOCKUP_CSP).length + MOCKUP_CLICK_GUARD.length + '<!doctype html>'.length,
     );
+    expect(MOCKUP_PAGE_SRCDOC_CHARS).toBeLessThanOrEqual(11_200_000);
     expect(MOCKUP_MAX_SRCDOC_CHARS).toBeLessThanOrEqual(11_200_000);
     expect(MOCKUP_MAX_SRCDOC_CHARS).toBeGreaterThan(DOCS_MAX_DOC_BYTES);
   });
+});
+
+describe('the frame\'s cap carries its terms (interactive pages plan, LIB.7)', () => {
+  const MAX = Number.MAX_SAFE_INTEGER;
+  const FLOOR: PageMemorySeed = { nonce: 'f'.repeat(32), epoch: MAX, revision: MAX, values: [] };
+  const keep = (seed: PageMemorySeed): KeepOpening => ({
+    mode: 'keep', target: { kind: 'folder', label: '', section: '', path: '' }, place: { kind: 'folder' }, seed,
+  });
+
+  // LIB.8 measured the worst case over its budget, so LIB-2 took the listed files' and the seed's terms out again (D-9485):
+  // the cap is the page part, the helper with its element and the longer meta.
+  it('cap terms: the page part, the helper with its element and the longer meta, each recomputed from the real writers and the two policy builders', async () => {
+    // The helper, as the real build writes it: the page built with each seedless opening less the page built with none.
+    const bare = '<!doctype html><html><head></head><body><p>x</p></body></html>';
+    const { doc: helperDoc, assets: helperAssets } = await prepare(bare, {});
+    const lengthWith = (memory?: MemoryOpening): number => {
+      const b = buildMockupSrcdoc(helperDoc, helperAssets, [], true, memory);
+      if (!b.ok) throw new Error('the helper build was refused');
+      return b.page.length;
+    };
+    const helper = Math.max(
+      lengthWith({ mode: 'none' }), lengthWith(keep(FLOOR)), lengthWith({ mode: 'read-only', seed: FLOOR }),
+    ) - lengthWith();
+
+    // The meta's correction, from the two policy builders, counted once as the difference.
+    const meta = metaFor(mockupCspWithThree([])).length - metaFor(MOCKUP_CSP).length;
+    expect(meta).toBeGreaterThan(0);
+
+    expect(helper).toBe(MEMORY_HELPER_CHARS + MEMORY_HELPER_TAG_CHARS);
+    expect(MOCKUP_MAX_SRCDOC_CHARS).toBe(MOCKUP_PAGE_SRCDOC_CHARS + helper + meta);
+  }, 120_000);
 });
 
 describe('buildMockupSrcdoc: the page alone against the cap (D-8662, ruled)', () => {

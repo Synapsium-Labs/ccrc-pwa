@@ -11,7 +11,9 @@
 // - wave 2: "Use for new programmes" sends one PUT to `/api/flows/default`, the editor then offers "Stop using…", a pinned
 //   flow shows its pin, its delete is refused `flow-pinned` and said in words, and the list marks the default and the pin.
 // - wave 3a: a pinned flow's page reads `/api/flows/1/programmes` once and lists each programme with its step and the fact read.
-// Nothing here runs a flow: waves 1 to 3a are definitions, the store, the doors, the editor, sharing, the pin and a read.
+// - wave 3b: a programme's newest reported outcome shows under it, with what the flow would do, said as not acted on.
+// Nothing here runs a flow: waves 1 to 3b are definitions, the store, the doors, the editor, sharing, the pin, reads and a
+// shadow record.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> CCRC_SHOTS=<a directory> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/flows-screen.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -186,6 +188,31 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
     }
   }, 60_000);
 
+  // Kit wave 15 PR A: Publish takes the account gate's step-up. A publish answered `step-up-required` shows the editor's one
+  // step (the passphrase arm: the fixture box has no passkey) and says nothing changed; nothing scrolls sideways.
+  it('Kit wave 15: a publish answered step-up-required shows the step and says nothing changed', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows/1', '.flow-step');
+    try {
+      const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const posts: string[] = [];
+      await ctx.route('**/api/flows/1/publish', async (route) => {
+        posts.push(route.request().method());
+        await route.fulfill(json({ ok: false, error: 'step-up-required' }, 403));
+      });
+      await ctx.route('**/api/auth/step-up/start', (route) => route.fulfill(json({ allowCredentialIdsB64url: [] })));
+      await page.getByRole('button', { name: 'Publish v1' }).click();
+      await expect.poll(() => page.getByText("Changing this flow needs a fresh check that it's you.").isVisible()).toBe(true);
+      expect(await page.getByText("Nothing changed yet. Confirm it's you, then press Publish again.").isVisible()).toBe(true);
+      await expect.poll(() => page.getByLabel('Passphrase').isVisible()).toBe(true);
+      expect(posts, 'one publish, never re-sent by the step').toEqual(['POST']);
+      expect(await page.evaluate(sideways), 'sideways scroll with the step showing').toBe(0);
+      await shoot(page, `flows-step-up-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
   // Flows wave 2: the operator names the flow new programmes pin, a pinned flow says so, and its delete is refused in words.
   it('wave 2: Use for new programmes sends one PUT, the default and the pin show, and a pinned flow is not deleted', async () => {
     const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
@@ -263,6 +290,69 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       expect(reads).toEqual(['GET /api/flows/1/programmes']);
       expect(await page.evaluate(sideways), 'sideways scroll with the programmes shown').toBe(0);
       await shoot(page, `flows-editor-programmes-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Flows wave 3b: a programme's newest reported outcome, and what the flow would do, said as not acted on. The longest line
+  // the engine words (`send <role> <block> bytes=<n> missing=<vars>`) wraps inside the page.
+  it('wave 3b: the last reported outcome shows under its programme, as not acted on, and nothing scrolls sideways', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 1 };
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(json({ ...answerOf([1]), flow: pinned })));
+      await ctx.route('**/api/flows/1/programmes', (route) => route.fulfill(json({ programmes: [
+        { slug: 'programme-a', title: 'Programme A', version: 1,
+          position: { blockId: 'build', blockTitle: 'Build, test first', why: 'run 12 is working (wave 2 of 3)' },
+          lastOutcome: { blockId: 'brainstorm', blockTitle: 'Brainstorm the design', outcome: 'done', nextBlock: 'write-plan',
+            wouldSend: 'send coordinator write-plan bytes=1834 missing=spec.path,plan.path', at: 1 } },
+      ] })));
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      const line = page.getByText('Last reported: Brainstorm the design → done; the flow would send coordinator write-plan '
+        + 'bytes=1834 missing=spec.path,plan.path', { exact: true });
+      await expect.poll(() => line.count()).toBe(1);
+      await line.scrollIntoViewIfNeeded();
+      expect(await line.isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll with the outcome shown').toBe(0);
+      await shoot(page, `flows-editor-outcome-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Kit wave 15 B6: the entry line and the earlier-report line under a programme's last outcome. The longest entry a hold
+  // words (`held missing <vars>`) and a long block title wrap inside the page.
+  it('B6: the entry line and the earlier-report line show under the last outcome, and nothing scrolls sideways', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 1 };
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(json({ ...answerOf([1]), flow: pinned })));
+      await ctx.route('**/api/flows/1/programmes', (route) => route.fulfill(json({ programmes: [
+        { slug: 'programme-a', title: 'Programme A', version: 1,
+          position: { blockId: 'build', blockTitle: 'Build, test first', why: 'run 12 is working (wave 2 of 3)' },
+          lastOutcome: { blockId: 'brainstorm', blockTitle: 'Brainstorm the design with the whole team before any plan is written',
+            outcome: 'done', nextBlock: 'write-plan', wouldSend: 'send coordinator write-plan bytes=1834 missing=spec.path,plan.path', at: 2,
+            entered: 'held missing spec.path plan.path wave.tasks review.report programme.slug run.id',
+            prior: { nextBlock: 'write-plan' } } },
+      ] })));
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      const entry = page.getByText('held: missing spec.path plan.path wave.tasks review.report programme.slug run.id', { exact: true });
+      const prior = page.getByText('the coordinator then reported Brainstorm the design with the whole team before any plan is written, '
+        + 'not where the flow led', { exact: true });
+      await expect.poll(() => entry.count()).toBe(1);
+      await expect.poll(() => prior.count()).toBe(1);
+      await prior.scrollIntoViewIfNeeded();
+      expect(await entry.isVisible()).toBe(true);
+      expect(await prior.isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll with the entry and earlier-report lines shown').toBe(0);
+      await shoot(page, `flows-editor-entry-${width}`);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

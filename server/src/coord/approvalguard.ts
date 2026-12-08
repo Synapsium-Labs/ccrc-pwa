@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ACCOUNT_DENY_SUBS, isTmpRootId, type ChildMark } from '../../../shared/api.js';
+import { ACCOUNT_DENY_SUBS, commandNames, isTmpRootId, type ChildMark } from '../../../shared/api.js';
 import { isUserVariable } from './bash-variables.js';
 import { APPROVAL_INPUT_MAX_BYTES } from './redact.js';
 
@@ -159,7 +159,10 @@ export function rootsForChild(
 
 const WB = String.raw`(?:^|[\s;&|()\x60'"=/])`;                                  // a command word's left edge
 const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const CCD_HEAD = String.raw`${WB}ccd['"]?\s+(?:-\S+\s+)*`;
+/** A command by every name it answers to (`commandNames`, rebrand phase 3): `(?:ccd|ovd)`, so a second name is refused
+ *  wherever the first is. A name missed here would not go unguarded: it would fall to `escalate`, an approvable prompt. */
+const NAMES = (command: Parameters<typeof commandNames>[0]): string => `(?:${commandNames(command).map(reEsc).join('|')})`;
+const CCD_HEAD = String.raw`${WB}${NAMES('ccd')}['"]?\s+(?:-\S+\s+)*`;
 /** A Claude settings file, a `CLAUDE.md`, a hook script. */
 const SENSITIVE_EDIT = String.raw`(?:CLAUDE\.md|settings(?:\.local)?\.json|session-hook\.sh|/hooks/)`;
 /** The commands that write a file they name, the head `headBeforeTail` reads before a sensitive path. */
@@ -356,6 +359,12 @@ const runsWorktreePrune = (t: string): boolean => {
 const ACCOUNT_OP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
   + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:node|nodejs|bun|deno)\s+(?:-\S*\s+){0,8})?(?:\S*/)?account-op\.mjs(?![\w.-])`);
 const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => ACCOUNT_OP_RUN.test(s));
+/** A segment whose program is the terminal finish's script (`ccd/ccrc-setup`, effortless install wave 9, D-9454), bare or
+ *  after a shell, by any path: `ccrc setup` without its verb row, which the hook's account arm refuses the same way
+ *  (`SETUPRUN`). A read of the script is not a run. */
+const SETUP_RUN = new RegExp(String.raw`^\s*(?:[(\x60{]\s*){0,4}(?:(?:then|do|else|if|while|!)\s+){0,2}(?:[A-Za-z_]\w*=\S*\s+){0,8}`
+  + String.raw`(?:(?:exec|env|time|nohup|command)\s+){0,2}(?:(?:\S*/)?(?:bash|sh|dash|zsh|ksh)\s+(?:-\S*\s+){0,8})?(?:\S*/)?ccrc-setup(?![\w.-])`);
+const runsSetupScript = (t: string): boolean => /ccrc-setup/.test(t) && t.replace(/['"]/g, '').split(/[\n;&|]/).some((s) => SETUP_RUN.test(s));
 
 /** Every forbidden shape, matched anywhere in a Bash command's text (spec §6.5 "forbidden"). Each test is linear in
  *  the text's length (D-5299). */
@@ -373,21 +382,31 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
   }),
   { why: 'git worktree prune', test: runsWorktreePrune },
   { why: 'a direct run of the account verb script', test: runsAccountOp },
+  { why: 'a direct run of the setup script', test: runsSetupScript },
   ...[
     { why: 'tmux', re: new RegExp(`${WB}tmux(?=$|[\\s;&|)'"])`) },
     { why: 'a registry path', re: /\/\.(?:cc-sessions|cc-limits|ccrc)(?![\w.-])/ },
     { why: 'reboot or shutdown', re: new RegExp(`${WB}(?:reboot|shutdown|poweroff|halt)(?=$|[\\s;&|)'"])`) },
     // `rollout` joined (pool set B2, fix round 1): it forwards `--below-cap` and `--force --downgrade` to each box. An accident
     // guard, like every row here: a script file or another interpreter runs past it (CLAUDE.md's residuals).
-    { why: 'ccrc update, rollback or rollout', re: new RegExp(`${WB}ccrc['"]?\\s+(?:-\\S+\\s+)*(?:update|rollback|rollout)(?![\\w-])`) },
+    { why: 'ccrc update, rollback or rollout', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*(?:update|rollback|rollout)(?![\\w-])`) },
     // D-6202 (spec §3.1): the account-management verbs are forbidden on every session's prompt, so no approval can
     // rule them; the hook's `fmatch` holds the same three rows (`ACCTV` is its copy of `ACCOUNT_DENY_SUBS`). Never a swap verb (the operator's Q8 ruling).
     ...ACCOUNT_DENY_SUBS.map((v) => ({
-      why: `ccrc account ${v}`, re: new RegExp(`${WB}ccrc['"]?\\s+(?:-\\S+\\s+)*account\\s+(?:-\\S+\\s+)*${reEsc(v)}(?![\\w-])`),
+      why: `ccrc account ${v}`, re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*account\\s+(?:-\\S+\\s+)*${reEsc(v)}(?![\\w-])`),
     })),
+    // Effortless install wave 9: the terminal finish signs Claude and GitHub in and sets the git identity, so it is the
+    // operator's, forbidden on every session's prompt like the account verbs; the hook's `fmatch` and `xmatch` hold the twin.
+    { why: 'ccrc setup', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*setup(?![\\w-])`) },
+    // Effortless install wave 3: `sizing apply` writes `~/.ccrc/sized.env`, re-renders the session slice and reloads
+    // systemd, so it is the operator's like the update verbs; bare `ccrc sizing` only reads and stays open. The verb's
+    // script (`ccd/ccrc-sizing`) run directly with `apply` is the same act, so the second row names it, by any path (`/` is
+    // one of WB's left edges, so no path prefix is matched, which keeps the row linear).
+    { why: 'ccrc sizing apply', re: new RegExp(`${WB}${NAMES('ccrc')}['"]?\\s+(?:-\\S+\\s+)*sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
+    { why: 'a direct run of the sizing script', re: new RegExp(`${WB}ccrc-sizing['"]?\\s+(?:-\\S+\\s+)*apply(?![\\w-])`) },
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
-    { why: 'the approval surface', re: /(?:ccrc-api|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs/ },
+    { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },
     // D-5936: the workflow control verb is the operator's. Each segment tolerates one quote either side, as the row
     // above does, so a quote-split `".../workflows/$RUN"/control` still matches; no segment may hold a `/`, so the
     // match stays linear. Bash text and MCP string leaves only: any other tool naming it escalates (spec §4.5).

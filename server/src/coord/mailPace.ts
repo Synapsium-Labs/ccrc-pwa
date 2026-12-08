@@ -55,6 +55,10 @@ export const MAIL_PACE = {
    *  pair, for the auditor row's reason, until that lane measures otherwise. */
   replay: { quietMs: 60_000, cooldownMs: 120_000 },
 
+  /** A research child (W2r). It is short-lived and reads no mail it acts on, so it takes the worker pair, for the
+   *  auditor row's reason, until the research lane measures otherwise. */
+  researcher: { quietMs: 60_000, cooldownMs: 120_000 },
+
   /** A dispatched child on a work run, and the row every session reads whose role is undecided between worker and
    *  reviewer.
    *

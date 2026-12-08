@@ -185,10 +185,11 @@ export const LIFECYCLE: readonly LifecycleClass[] = [
   // history-replay-out keeps describing one W2 run. The operator names it; the module makes it by the driver's --out rule and
   // marks it beside the driver's marker. Nothing in the tree removes it.
   // Run 3212: the weekly unattended run names these too (~/.ccrc/quiz/setup.<n> and ~/.ccrc/quiz/weeks/<YYYY-Www>), the module
-  // still makes them, and the runner removes its own week directories beyond the newest four once their week closed.
+  // still makes them, and the runner removes its own week directories beyond the newest four once their week closed. Run 4809:
+  // a week's fresh attempt is a directory beside its first (~/.ccrc/quiz/weeks/<YYYY-Www>.a2), removed with its week.
   { name: 'history-quiz-single-out', root: 'the single-arm module\'s --out, operator-chosen or named by the weekly unattended run under ~/.ccrc/quiz/, outside any git tree, mode 0700, marked by .ccrc-history-quiz-single beside the driver\'s own marker', pattern: 'O',
     creators: ['deploy/history-quiz-single.mjs', 'deploy/history-quiz-unattended.mjs (through the module)'],
-    collector: 'deploy/history-quiz-unattended.mjs (its own week directories beyond the newest four, once their week is confirmed or failed)',
+    collector: 'deploy/history-quiz-unattended.mjs (its own week directories beyond the newest four, each week\'s attempt directories with it, once their week is confirmed or failed)',
     bound: 'the setup directory for as long as the quiz lane runs; a week directory until its run is confirmed or discarded', tier: 'one setup\'s frozen list, or one week\'s transcripts and scores',
     // Review 3232 F10: the collector covers the runner's own week directories only, so what it never removes keeps a ruling.
     ruling: 'operator-made for what the runner does not collect: a hand-run --out, and a setup directory the runner left after a refusal, is removed by hand once its run is confirmed or discarded' },

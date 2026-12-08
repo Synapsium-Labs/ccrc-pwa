@@ -139,6 +139,19 @@ describe('reader mode: full screen and its refusals', () => {
     expect(readerModeStep(READER_MODE_OFF, { kind: 'full-screen-lost' })).toEqual({ state: READER_MODE_OFF, acts: [] });
   });
 
+  it('reader mode: a loss of full screen while the entry is still the fill is the echo of an earlier exit, and changes nothing', () => {
+    // An entry made right after an exit, while the exit's own `fullscreenchange` is still to be dispatched (a late rendering
+    // step): the browser grants a request before it fires the entering change, so an entry still in the fill held no full
+    // screen to lose. Reader mode stays on, and the grant that follows takes full screen.
+    for (const placed of [true, false]) {
+      const fill = on({ how: 'fill', placed });
+      expect(readerModeStep(fill, { kind: 'full-screen-lost' }), `placed ${placed}`).toEqual({ state: fill, acts: [] });
+      expect(readerModeStep(fill, { kind: 'full-screen-granted' }).state, `placed ${placed}`).toEqual(on({ how: 'full-screen', placed }));
+    }
+    // CONTROL: once full screen was granted, the same event is the loss it says.
+    expect(readerModeStep(on({ how: 'full-screen' }), { kind: 'full-screen-lost' }).state).toEqual(READER_MODE_OFF);
+  });
+
   it('reader mode: settled after a pop landed below steps nothing, otherwise steps back once', () => {
     expect(readerModeStep(READER_MODE_OFF, { kind: 'settled', landedBelow: true })).toEqual({ state: READER_MODE_OFF, acts: [] });
     expect(readerModeStep(READER_MODE_OFF, { kind: 'settled', landedBelow: false })).toEqual({ state: READER_MODE_OFF, acts: ['step-back'] });

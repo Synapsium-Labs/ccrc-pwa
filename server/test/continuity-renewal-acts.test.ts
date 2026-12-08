@@ -331,6 +331,8 @@ describe('the renewal act, live (Task 4)', () => {
     const items = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open;
     expect(items.map((i) => i.title)).toEqual([expect.stringMatching(/^Renewal of lane-a-project-a \(generation 1\) degraded: /)]);
     expect(items[0]!.why).toMatch(/no conversation running/);
+    // The ask list (overlord wave 320, D-9315): an item with no action names its class; whether the session works is O5.
+    expect(items[0]!.operatorClass).toBe('O5');
   });
 
   it('wake-failed is terminal: degraded at once with no retry, and the item says the session sleeps (review 2149 F5)', async () => {
@@ -579,6 +581,62 @@ describe('the renewal mails by role (Overlord W1 door process B1: RENEWAL_MAIL_O
     expect(mails.slice(0, 2).join('\n')).not.toContain('ccrc-api');
     expect(OVERLORD_HANDOVER_BODY).toContain('note handover door');
     expect(OVERLORD_SPOT_PROBE_BODY).toContain('probe door');
+  });
+});
+
+describe('the start round notice (wave 350, the start probe race)', () => {
+  it('mails the role\'s probe notice once per round: a second plan for the same round is skipped, another round is mailed', async () => {
+    const mails: string[] = [];
+    const target = (sessionId: string, role: 'overlord' | 'coordinator') =>
+      ({ genId: 1, identity: sessionId, sessionId, role, n: 2, startId: 3, cls: null, episode: 0 }) as never;
+    const logs: string[] = [];
+    const memo = new Set<string>();
+    const deps = { coord: {} as never, host: {} as never, mail: (to: string, subject: string, body: string) => { mails.push(`${to} ${subject}: ${body}`); return true; },
+      now: () => 0, log: (l: string) => logs.push(l), memo };
+    const first = await runRenewalActs(deps, [
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-1' } },
+      { target: target('lane-a-overlord', 'overlord'), act: { kind: 'start-probe', roundId: 'r-2' } },
+    ]);
+    const again = await runRenewalActs(deps, [
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-1' } },
+      { target: target(COORD, 'coordinator'), act: { kind: 'start-probe', roundId: 'r-3' } },
+    ]);
+    expect(logs).toEqual([]);
+    expect([first.mailed, again.mailed, again.skipped]).toEqual([2, 1, 1]);
+    expect(mails).toEqual([
+      `${COORD} ${SPOT_PROBE_SUBJECT}: ${SPOT_PROBE_BODY}`, `lane-a-overlord ${SPOT_PROBE_SUBJECT}: ${OVERLORD_SPOT_PROBE_BODY}`,
+      `${COORD} ${SPOT_PROBE_SUBJECT}: ${SPOT_PROBE_BODY}`,
+    ]);
+  });
+
+  it('a notice one is still outstanding for is not queued again, and the round is not mailed later either', async () => {
+    let asked = 0;
+    const memo = new Set<string>();
+    const target = { genId: 1, identity: COORD, sessionId: COORD, role: 'coordinator', n: 2, startId: 3, cls: null, episode: 0 } as never;
+    // `false`: the mail store holds one outstanding (the earlier notice, still undelivered), which says the same.
+    const deps = { coord: {} as never, host: {} as never, mail: () => { asked += 1; return false; }, now: () => 0, log: () => undefined, memo };
+    const r = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }, { target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([r.mailed, r.skipped, asked]).toEqual([0, 2, 1]);
+  });
+
+  it('a notice whose mail throws is not remembered: the act is logged failed, and the next pass sends it (review 5311 F3)', async () => {
+    let calls = 0;
+    const mails: string[] = [];
+    const logs: string[] = [];
+    const memo = new Set<string>();
+    const target = { genId: 1, identity: COORD, sessionId: COORD, role: 'coordinator', n: 2, startId: 3, cls: null, episode: 0 } as never;
+    // Pass 1's mail write throws (another writer holds the database); pass 2's is queued.
+    const deps = { coord: {} as never, host: {} as never, now: () => 0, log: (l: string) => logs.push(l), memo,
+      mail: (to: string, subject: string) => { calls += 1; if (calls === 1) throw new Error('database is locked'); mails.push(`${to} ${subject}`); return true; } };
+    const pass1 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass1.mailed, pass1.failed, pass1.skipped]).toEqual([0, 1, 0]);
+    expect(logs).toEqual([`ccrc-server: renewal: start-probe for ${COORD} n=2 failed: database is locked`]);
+    const pass2 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass2.mailed, pass2.failed, pass2.skipped]).toEqual([1, 0, 0]);
+    expect(mails).toEqual([`${COORD} ${SPOT_PROBE_SUBJECT}`]);
+    // Sent once, it is remembered: a third pass is skipped.
+    const pass3 = await runRenewalActs(deps, [{ target, act: { kind: 'start-probe', roundId: 'r-1' } }]);
+    expect([pass3.mailed, pass3.skipped, calls]).toEqual([0, 1, 2]);
   });
 });
 

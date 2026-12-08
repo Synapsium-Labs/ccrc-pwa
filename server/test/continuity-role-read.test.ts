@@ -30,10 +30,15 @@ const cardRole = async (c: CoordStore, over: Partial<CardFactsDeps> = {}) => {
   const { facts, renderer } = await gatherCardFacts(deps(c, over), ME, NOW);
   const card = { role: facts.role, roleWhy: facts.roleWhy, renderer, intent: facts.intent };
   // The role read also carries the designation it read (Overlord W1 designation A, X5), for the card's generation lookup:
-  // the four pinned outputs are compared alone, and a store with no designation row answers `none`.
-  const { designation, ...four } = await sessionRoleRead(deps(c, over), ME);
+  // the four pinned outputs are compared alone, and a store with no designation row answers `none`. It carries the
+  // incarnation and the child mark it read too (collaboration section 3, Task 6), each exactly the registry's answer, so the
+  // card keys its work state and its note keys by the same read.
+  const d = deps(c, over);
+  const { designation, incarnation, child, ...four } = await sessionRoleRead(d, ME);
   expect(four).toEqual(card);
   expect(designation).toEqual({ kind: 'none' });
+  expect(incarnation).toEqual(await d.incarnation(ME));
+  expect(child).toEqual(await d.childMark(ME));
   return card;
 };
 

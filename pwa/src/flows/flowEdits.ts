@@ -1,7 +1,7 @@
 // The Flows editor's edits and reads (flows design 2026-11-19 §9). Ring L1: pure, no store, no DOM. Every edit takes a
 // document and answers a new one; the screen keeps the draft and saves it. None decides what is publishable: that is
 // `shared/flows.ts#validateFlow`, which the screen runs on every edit.
-import { BLOCK_KINDS, FLOW_ROLES, PROTOCOL, type BlockKind, type FlowBlock, type FlowDoc, type FlowEdge, type FlowRole } from '../../../shared/flows';
+import { BLOCK_KINDS, FLOW_LIMITS, FLOW_ROLES, PROTOCOL, type BlockKind, type FlowBlock, type FlowDoc, type FlowEdge, type FlowRole } from '../../../shared/flows';
 
 /** The words a block's kind is shown with. */
 export const KIND_WORD: Readonly<Record<BlockKind, string>> = {
@@ -135,4 +135,30 @@ export const protocolNote = (b: FlowBlock): string =>
 export function flowFileName(title: string, version: number): string {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'flow';
   return `${slug}-v${version}.flow.json`;
+}
+
+/** The canvas grid a moved step snaps to (wave 5a), in diagram pixels. */
+export const GRID = 8;
+/** On the grid and on the canvas: 0 to `FLOW_LIMITS.canvas` each way, the validator's own bound (rule 7), which is a whole
+ *  number of grid cells. */
+const snap = (v: number): number => Math.min(FLOW_LIMITS.canvas, Math.max(0, Math.round(v / GRID) * GRID));
+
+/** Places a step at `at`, snapped to the grid and kept on the canvas (never above, left of or past its far edges). Any step
+ *  moves, ccrc's own included: a locked step can be placed, never edited (spec §4). An unknown id, or a place that snaps to
+ *  where the step already is, returns `doc` itself, so a move that changes nothing is no edit. */
+export function moveBlock(doc: FlowDoc, id: string, at: { x: number; y: number }): FlowDoc {
+  const block = doc.blocks.find((b) => b.id === id);
+  if (block === undefined) return doc;
+  const to = { x: snap(at.x), y: snap(at.y) };
+  if (to.x === block.at.x && to.y === block.at.y) return doc;
+  return { ...doc, blocks: doc.blocks.map((b) => (b === block ? { ...b, at: to } : b)) };
+}
+
+/** Where a key press takes one coordinate: `cells` grid cells in `dir` (-1, 0 or 1), counted from the nearest grid line on
+ *  the near side, so a step off the grid (an imported file) lands on the next line in that direction, never part of a cell
+ *  away. `dir` 0 leaves the coordinate as it is. */
+export function gridStep(v: number, dir: number, cells: number): number {
+  if (dir > 0) return Math.floor(v / GRID) * GRID + cells * GRID;
+  if (dir < 0) return Math.ceil(v / GRID) * GRID - cells * GRID;
+  return v;
 }

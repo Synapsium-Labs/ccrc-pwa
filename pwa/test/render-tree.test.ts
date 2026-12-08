@@ -3,7 +3,7 @@
 // render with the library itself (highlight off, as the job does) and read the answer in 0-based source lines, [from, to).
 import { render } from '@synapsium-labs/pinax-lib/render';
 import { describe, expect, it } from 'vitest';
-import { parseRendered, renderedBlocks, type MdBlock } from '../src/lib/renderTree';
+import { parseRendered, renderedBlocks, renderedHeadings, type MdBlock } from '../src/lib/renderTree';
 
 const blocksOf = (md: string): readonly MdBlock[] => {
   const r = render(md, { highlight: false });
@@ -268,5 +268,32 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
   it('render tree footnote: an item with no marked descendant yields no block', () => {
     const root = parseRendered(`${FN_HTML}<p>x</p>${FN_END}`);
     expect(renderedBlocks(root, '[^1]:\n    x\n')).toEqual([]);
+  });
+});
+
+describe('renderedHeadings (SC4.1)', () => {
+  const list = (html: string, src: string): unknown => renderedHeadings(parseRendered(html), src);
+
+  it('keeps a marked heading, with no id as null, and reads the level from the tag', () => {
+    expect(list('<h2 id="x" data-line="1-1">X</h2><h3 data-line="3-3">Y</h3>', '## X\n\n### Y\n')).toEqual([
+      { id: 'x', level: 2, line: 1, lineEnd: 1, label: 'X' },
+      { id: null, level: 3, line: 3, lineEnd: 3, label: 'Y' },
+    ]);
+  });
+
+  it('skips a heading with a missing or malformed mark', () => {
+    expect(list('<h2 id="a" data-line="3-2">A</h2><h2 id="b">B</h2><h2 id="c" data-line="x">C</h2><h2 id="d" data-line="0-1">D</h2>', '## A\n## B\n## C\n## D\n')).toEqual([]);
+  });
+
+  it('walks every depth, in document order', () => {
+    expect(list('<div><section><h2 id="a" data-line="1-1">A</h2></section></div><h1 id="b" data-line="3-3">B</h1>', '## A\n\n# B\n')).toEqual([
+      { id: 'a', level: 2, line: 1, lineEnd: 1, label: 'A' },
+      { id: 'b', level: 1, line: 3, lineEnd: 3, label: 'B' },
+    ]);
+  });
+
+  it('drops a heading whose lines the shared check refuses', () => {
+    expect(list('<h2 id="a" data-line="1-1">A</h2>', '### A\n')).toEqual([]);
+    expect(list('<h2 id="a" data-line="5-5">A</h2>', '## A\n')).toEqual([]);
   });
 });

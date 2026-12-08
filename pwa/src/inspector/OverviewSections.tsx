@@ -1,8 +1,12 @@
 // The overview card's body (session overview card, plan wave A, task A4; spec 2026-11-29 §2.3): every section in the
-// spec's order, Overview doors, Session, Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers, Routing,
-// Lane. History is a door of the Overview section only (the coordinator's ruling 5 of 2026-11-30), so the card has no
+// spec's order, Overview doors, Session, Worktrees (wave 231, §2.8), Programme, the Landing slot (filled in wave E), Tasks, Mail, Helpers. Routing
+// and Lane left the card in desktop polish wave 231 (spec §2.8): the model and effort are the Session chips, their asks the
+// chips' pending marks, and the lane's meter is drawn in Session. Pull requests left it in wave 232 (spec §2.8, the
+// operator's ruling of 2026-12-04): the Landing section shows where the session's PR stands, and the PR sheet's one door is
+// the command palette's "Open the pull request". History is a door of the Overview section only (the
+// coordinator's ruling 5 of 2026-11-30), so the card has no
 // History section. Each section draws nothing when it has nothing to show, as the Inspector's already do; the list
-// sections pass `fold`, the card's count and "show N more" (A1). The slot's prop is `landingSlot`, not the plan's `landing`:
+// sections pass `fold`: each folds from its heading, with its count, and shows four rows then "See all" (wave H). The slot's prop is `landingSlot`, not the plan's `landing`:
 // an identifier named `landing` anywhere in pwa/src reads as a second reader of the row's landing fact
 // (`rings/pwa-one-owner.test.ts`), and this slot reads none, it only places what wave E hands it.
 //
@@ -11,14 +15,12 @@
 import type { ReactNode } from 'react';
 import type { SessionHeaderView } from '../session/sessionHeaderView';
 import { HelpersSection } from './HelpersSection';
-import { LaneSection } from './LaneSection';
 import { MailSection } from './MailSection';
 import { OverviewDoorsSection } from './OverviewDoorsSection';
-import { PrSection } from './PrSection';
 import { ProgrammeSection } from './ProgrammeSection';
-import { RoutingSection } from './RoutingSection';
 import { SessionSection } from './SessionSection';
 import { TasksSection } from './TasksSection';
+import { WorktreesSection } from './WorktreesSection';
 import './inspector.css';
 
 export function OverviewSections({ view, landingSlot = null, strips = true }: {
@@ -32,16 +34,13 @@ export function OverviewSections({ view, landingSlot = null, strips = true }: {
   return (
     <>
       <OverviewDoorsSection view={view} />
-      {/* The details stay in the header until wave D (the coordinator's ruling B, wave 213): wave D drops this `false`. */}
-      <SessionSection view={view} details={false} />
+      <SessionSection view={view} />
+      <WorktreesSection view={view} />
       <ProgrammeSection view={view} />
-      <PrSection />
       {landingSlot}
       {strips && <TasksSection fold />}
       {strips && <MailSection fold />}
       {strips && <HelpersSection fold />}
-      <RoutingSection />
-      <LaneSection />
     </>
   );
 }

@@ -174,6 +174,43 @@ export const ICONS = {
     ['path', { d: 'M10 14 21 3' }],
     ['path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }],
   ],
+  history: [
+    ['path', { d: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }],
+    ['path', { d: 'M3 3v5h5' }],
+    ['path', { d: 'M12 7v5l4 2' }],
+  ],
+  'app-window': [
+    ['rect', { x: '2', y: '4', width: '20', height: '16', rx: '2' }],
+    ['path', { d: 'M10 4v4' }],
+    ['path', { d: 'M2 8h20' }],
+    ['path', { d: 'M6 4v4' }],
+  ],
+  'git-pull-request': [
+    ['circle', { cx: '18', cy: '18', r: '3' }],
+    ['circle', { cx: '6', cy: '6', r: '3' }],
+    ['path', { d: 'M13 6h3a2 2 0 0 1 2 2v7' }],
+    ['line', { x1: '6', x2: '6', y1: '9', y2: '21' }],
+  ],
+  'undo-2': [
+    ['path', { d: 'M9 14 4 9l5-5' }],
+    ['path', { d: 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11' }],
+  ],
+  'maximize-2': [
+    ['path', { d: 'M15 3h6v6' }],
+    ['path', { d: 'm21 3-7 7' }],
+    ['path', { d: 'm3 21 7-7' }],
+    ['path', { d: 'M9 21H3v-6' }],
+  ],
+  'minimize-2': [
+    ['path', { d: 'm14 10 7-7' }],
+    ['path', { d: 'M20 10h-6V4' }],
+    ['path', { d: 'm3 21 7-7' }],
+    ['path', { d: 'M4 14h6v6' }],
+  ],
+  copy: [
+    ['rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' }],
+    ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
+  ],
 } as const satisfies Readonly<Record<string, readonly IconNode[]>>;
 
 export type IconName = keyof typeof ICONS;

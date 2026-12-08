@@ -14,6 +14,8 @@
 //     a float re-entered open ...................................................... "an opened float comes back closed…"
 //   focus left on the body when the card folds or closes with focus inside it ..... "folding with focus inside the card…",
 //                                                                                   "closing a float with focus inside it…"
+//   focus left on the body when a column or float crossing takes the card away .... "a column narrowed to a float with the focus…",
+//                                                                                   "a float widened to a folded column…"
 //   the strips in the chat beside a card that holds them, or twice .............. "the strips leave the chat at a desk…"
 //   the toggle or the command offered where no card is placed ..................... "toggle-overview is offered only…"
 //   the button with a handler of its own, or its state not said .................. "the Overview button is a door…"
@@ -224,7 +226,8 @@ describe('the column (B3)', () => {
       expect(card()!.getAttribute('aria-label')).toBe('Overview');
       expect(card()!.closest('main')).not.toBeNull();
       expect(document.querySelector('main aside')).toBeNull();
-      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1' })).toBeInTheDocument();
+      // The pill reads the running task's place over the total (wave 231): the one task runs.
+      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1 / 1' })).toBeInTheDocument();
       expect(button()!.getAttribute('aria-expanded')).toBe('true');
 
       expect(press('i'), 'the key was taken').toBe(false);
@@ -268,10 +271,10 @@ describe('the column (B3)', () => {
     expect(cardOpen(), 'the same screen, another session: open again').toBe(true);
   });
 
-  // The coordinator's ruling B (wave 213, 2026-11-30): until wave D slims the header, the card's Session section draws the
-  // fact chips only and the details (worktrees and their controls included) stay in the header, so every control and focus
-  // path is on the page once at every width.
-  it("at a column desk the details are drawn once, in the header; the card's Session section holds no details row", () => {
+  // Wave D (it was the coordinator's ruling B of wave 213 until then, with the details in the header): the header keeps
+  // one line, and the card's Session section draws the details, so every control and focus path is on the page once, in
+  // the card, at every width.
+  it("at a column desk the details are drawn once, in the card's Session section; the header holds none", () => {
     open(1920, 1400);
     act(() => useFleetStore.setState({
       sessions: [{ ...row(ID, 'quiet-basin'), held: 'waiting on the schema decision' }, row(OTHER, 'still-cove')],
@@ -279,11 +282,11 @@ describe('the column (B3)', () => {
     expect(cardOpen()).toBe(true);
     const details = [...document.querySelectorAll('.chat-facts')];
     expect(details, 'the details are drawn once').toHaveLength(1);
-    expect(header().contains(details[0]!), 'in the header').toBe(true);
     const session = card()!.querySelector('[data-section="session"]');
-    expect(session, "the card's Session section draws its chips").not.toBeNull();
-    expect(session!.querySelector('.chat-facts'), 'and no details row').toBeNull();
-    expect(session!.textContent).not.toContain('waiting on the schema decision');
+    expect(session, "the card's Session section").not.toBeNull();
+    expect(session!.contains(details[0]!), 'in the Session section').toBe(true);
+    expect(session!.textContent).toContain('waiting on the schema decision');
+    expect(header().querySelector('.chat-facts, .chat-coord, .metachip, .chat-meta'), 'the header holds none of them').toBeNull();
   });
 
   it("the folded rail's door opens the column again", () => {
@@ -373,13 +376,13 @@ describe('the column (B3)', () => {
     expect(cardOpen()).toBe(false);
     expect(document.activeElement, 'the button: on the button').toBe(button());
 
-    // Focus elsewhere: the More door keeps it.
+    // Focus elsewhere: the Terminal door keeps it (the More door, which held this place, went in desktop polish wave 232).
     act(() => { fireEvent.click(button()!); });
-    const more = within(header()).getByRole('button', { name: 'More' });
-    act(() => more.focus());
-    press('i', more);
+    const terminal = within(header()).getByRole('button', { name: 'Terminal' });
+    act(() => terminal.focus());
+    press('i', terminal);
     expect(cardOpen()).toBe(false);
-    expect(document.activeElement, 'focus outside the card moves nowhere').toBe(more);
+    expect(document.activeElement, 'focus outside the card moves nowhere').toBe(terminal);
   });
 
   it('closing a float with focus inside it puts focus on the Overview button', () => {
@@ -393,6 +396,54 @@ describe('the column (B3)', () => {
     expect(document.activeElement).toBe(button());
   });
 
+  // Review 4558 F3: a crossing between the column and the float keeps the header's door, but it can take the card holding the
+  // focus away (the float is entered closed; a folded column draws only its rail). The focus then goes to the Overview button,
+  // as the phone and desk crossings send it to theirs, once the crossing's task has ended; never to the body. RED FIRST at
+  // the wave's first head: the body.
+  const inside = (): HTMLElement => {
+    const c = card()!.querySelector<HTMLElement>('.overview-sections button, button:not(.overview-unfold)');
+    expect(c, 'a control inside the open card').not.toBeNull();
+    act(() => c!.focus());
+    expect(card()!.contains(document.activeElement), 'the focus is in the card').toBe(true);
+    return c!;
+  };
+  const crossingSettles = (): Promise<void> => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+  it('a column narrowed to a float with the focus in the open column puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    expect(placed()).toBe('column');
+    inside();
+    resizePane(900);
+    expect(card(), 'the float is entered closed').toBeNull();
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to a folded column with the focus in the open float puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    press('i');
+    resizePane(900);
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen(), 'the float opened').toBe(true);
+    inside();
+    resizePane(1400);
+    expect(card()!.getAttribute('data-open'), 'the column comes back folded').toBe('false');
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to an open column with the focus in it leaves the focus where it is', async () => {
+    open(1280, 950);
+    await crossingSettles();
+    act(() => { fireEvent.click(button()!); });
+    const c = inside();
+    resizePane(1400);
+    expect(cardOpen(), 'the column is open').toBe(true);
+    await crossingSettles();
+    expect(document.activeElement, 'the same control').toBe(c);
+  });
+
   it('the strips leave the chat at every desk width and stay on a phone, each mounted once', () => {
     for (const [width, pane] of [[1920, 1400], [1280, 950], [900, 600]] as const) {
       open(width, pane);
@@ -404,8 +455,11 @@ describe('the column (B3)', () => {
     expect(strips(), 'phone').toEqual({ task: 1, mail: 1 });
     expect(card(), 'no card on a phone until the handle opens its sheet').toBeNull();
     cleanup();
-    // At a column the card holds them, once: the strips are nowhere else.
+    // At a column the card holds them, once: the strips are nowhere else. Mail starts folded (wave H, D10): its heading
+    // holds the count, and opening it draws the strip.
     open(1920, 1400);
+    expect(document.querySelectorAll('.mail-strip'), 'folded: not drawn at all').toHaveLength(0);
+    fireEvent.click(within(card()!).getByRole('button', { name: 'Mail 1' }));
     expect(within(card()!).getByText('rebase before you start?')).toBeInTheDocument();
     expect(document.querySelectorAll('.mail-strip')).toHaveLength(1);
   });
@@ -471,6 +525,14 @@ describe('the command and the button (B2)', () => {
         if (other === door || other.classList.contains('keycap--esc')) continue;
         expect(door.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING, other.className).toBeTruthy();
       }
+      // The last of the header's one action family (desktop polish wave 219, review 4645 F1): the group holds exactly the
+      // two doors, in order (the PR door left the header in desktop polish wave 229, the More door in wave 232), and this
+      // door is its last child.
+      const group = header().querySelector<HTMLElement>('.chat-head-actions')!;
+      expect(group.getAttribute('role')).toBe('group');
+      expect([...group.querySelectorAll('.keycap')].map((k) => k.getAttribute('data-command')))
+        .toEqual(['open-terminal', 'toggle-overview']);
+      expect(group.lastElementChild).toBe(door);
       // One tap, one door event naming the command: the layer runs it.
       const heard: unknown[] = [];
       const listen = (e: Event): void => { heard.push((e as CustomEvent<string>).detail); };
@@ -515,13 +577,14 @@ describe('the command and the button (B2)', () => {
   });
 });
 
-describe('Refined places no inspector (B3)', () => {
-  it("Refined's frame draws no inspector rail at 1920: no aside content, data-inspector none", () => {
+// B3 unplaced Refined's rail; wave F (F2) retired the frame's inspector slot, so there is no aside to be empty.
+describe('Refined places no inspector (B3, F2)', () => {
+  it("Refined's frame draws no inspector at 1920: no aside, no data-inspector, the card in the main landmark", () => {
     open(1920, 1400);
-    expect(document.querySelector('.ref-inspector')).toBeNull();
-    expect(document.querySelector('.app-shell')!.getAttribute('data-inspector')).toBe('none');
-    const aside = document.querySelector('aside.shell-inspector');
-    expect(aside === null || aside.innerHTML === '').toBe(true);
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
+    expect(document.querySelector('.app-shell')!.hasAttribute('data-inspector')).toBe(false);
+    expect(document.querySelector('aside')).toBeNull();
+    expect(document.querySelector('main#content #overview')).not.toBeNull();
   });
 });
 
@@ -572,7 +635,8 @@ describe('the float (B4)', () => {
     open(1280, 950);
     act(() => { fireEvent.click(button()!); });
     expect(cardOpen()).toBe(true);
-    act(() => { fireEvent.click(within(header()).getByRole('button', { name: 'More' })); });
+    // The float's own Move row opens the swap sheet over it (the ⋯ menu that did this went in desktop polish wave 232).
+    act(() => { fireEvent.click(card()!.querySelector<HTMLElement>('[data-command="session-swap"]')!); });
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('data-state'), 'an open dialog').toBe('open');
     press('Escape', dialog);
@@ -604,21 +668,23 @@ describe('the float (B4)', () => {
     expect(interrupt).toHaveBeenCalledTimes(1);
   });
 
-  it('a press in the chat closes the float and still does what it does: the More door opens its menu', () => {
+  // The More door this case pressed went in desktop polish wave 232: the Terminal door, the header's other door, opens its
+  // drawer the same way.
+  it('a press in the chat closes the float and still does what it does: the Terminal door opens its drawer', () => {
     open(1280, 950);
     act(() => { fireEvent.click(button()!); });
     expect(cardOpen()).toBe(true);
-    const more = within(header()).getByRole('button', { name: 'More' });
+    const terminal = within(header()).getByRole('button', { name: 'Terminal' });
     // The pressed control's own pointerdown handler runs: the press was neither stopped on its way down nor prevented.
     const heard = vi.fn();
-    more.addEventListener('pointerdown', heard);
-    const down = fireEvent.pointerDown(more);
-    more.removeEventListener('pointerdown', heard);
+    terminal.addEventListener('pointerdown', heard);
+    const down = fireEvent.pointerDown(terminal);
+    terminal.removeEventListener('pointerdown', heard);
     expect(down, 'the press was not prevented').toBe(true);
     expect(heard, 'the press reached the control (not stopped)').toHaveBeenCalledTimes(1);
     expect(card(), 'closed by the press').toBeNull();
-    act(() => { fireEvent.click(more); });
-    expect(screen.getByRole('dialog'), 'and the press still opened the menu').toBeInTheDocument();
+    act(() => { fireEvent.click(terminal); });
+    expect(screen.getByRole('dialog', { name: 'Terminal' }), 'and the press still opened the drawer').toBeInTheDocument();
   });
 
   it('a press on the Overview button itself is the toggle, not a press in the chat', () => {
@@ -752,5 +818,102 @@ describe('the sheet (C2)', () => {
     act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
     expect(sheet()).toBeNull();
     expect(document.activeElement, 'the handle, never the body').toBe(foot());
+  });
+});
+
+// Wave H (spec §2.7): what the card's CSS says, pinned as written, because jsdom applies no hover, no media query and no
+// layout. RED FIRST, and what each case catches:
+//   a chevron always shown with a mouse, or hidden on a touch screen ........ "the chevron shows on hover and focus…"
+//   a chevron hidden by display (the heading moves when it appears) ........ the same case
+//   a section that opens or folds with an animation ......................... "no section folds with an animation"
+describe("the card's CSS (wave H)", () => {
+  const css = readFileSync(path.join(import.meta.dirname, '..', 'src/inspector/overview.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** Each rule's selector list (whitespace folded) and body, in order; a rule inside an at-rule carries its prelude. */
+  const rules = (): { at: string; sel: string; body: string }[] => {
+    const out: { at: string; sel: string; body: string }[] = [];
+    const walk = (text: string, at: string): void => {
+      let i = 0;
+      while (i < text.length) {
+        const open = text.indexOf('{', i);
+        if (open === -1) return;
+        const head = text.slice(i, open).trim().replace(/\s+/g, ' ');
+        let depth = 1;
+        let j = open + 1;
+        while (j < text.length && depth > 0) {
+          if (text[j] === '{') depth += 1;
+          else if (text[j] === '}') depth -= 1;
+          j += 1;
+        }
+        const body = text.slice(open + 1, j - 1);
+        if (head.startsWith('@')) walk(body, head);
+        else out.push({ at, sel: head, body: body.replace(/\s+/g, ' ').trim() });
+        i = j;
+      }
+    };
+    walk(css, '');
+    return out;
+  };
+  const visibilityOf = (sel: string, at = ''): string | undefined => rules()
+    .filter((r) => r.at === at && r.sel.split(',').map((s) => s.trim()).includes(sel))
+    .map((r) => /visibility:\s*([a-z]+)/.exec(r.body)?.[1])
+    .find((v) => v !== undefined);
+
+  it('the chevron shows on hover and focus with a fine pointer, and always with a coarse one; hidden by visibility', () => {
+    expect(visibilityOf('.overview .insp-fold .insp-fold-chevron'), 'hidden at rest').toBe('hidden');
+    expect(visibilityOf('.overview .insp-fold:hover .insp-fold-chevron', '@media (hover: hover)'), 'on hover').toBe('visible');
+    expect(visibilityOf('.overview .insp-fold:focus-visible .insp-fold-chevron'), 'on keyboard focus').toBe('visible');
+    expect(visibilityOf('.overview .insp-fold .insp-fold-chevron', '@media (hover: none), (pointer: coarse)'), 'touch').toBe('visible');
+    // Never `display: none`: the heading would move when the chevron appears.
+    for (const r of rules().filter((x) => x.sel.includes('insp-fold-chevron'))) expect(r.body, r.sel).not.toMatch(/display:\s*none/);
+  });
+
+  it('no section folds or opens with an animation', () => {
+    expect(css).not.toMatch(/\b(transition|animation)\b/);
+  });
+
+  // Tasks H3 and H4. RED FIRST, and what each case catches:
+  //   a list row that wraps instead of one line cut with an ellipsis ......... "a list row is one line…"
+  //   a door row with no highlight under the pointer or on keyboard focus .... "a door row takes a rounded highlight…"
+  //   one line after the doors only, or none between the sections ............ "a hairline between every section…"
+  //   a card at a desk with square corners, no edge, or no inset ............. "at a desk the card is a panel…"
+  const bodyOf = (sel: string, at = ''): string => rules()
+    .filter((r) => r.at === at && r.sel.split(',').map((s) => s.trim()).includes(sel))
+    .map((r) => r.body).join(' ');
+  const oneLine = (body: string): boolean => /white-space:\s*nowrap/.test(body) && /text-overflow:\s*ellipsis/.test(body)
+    && /overflow:\s*hidden/.test(body);
+
+  it('a list row is one line cut with an ellipsis: a door label, a task subject, a mail subject, a helper label', () => {
+    for (const sel of ['.overview .insp-row-label', '.overview .insp-task-subject', '.overview .mail-strip--rows .mail-strip-subject',
+      '.overview .helpers-strip .helper-what']) {
+      expect(oneLine(bodyOf(sel)), sel).toBe(true);
+    }
+  });
+
+  it('a door row takes a rounded highlight under the pointer and on keyboard focus, its ink beside its ground', () => {
+    for (const [sel, at] of [['.overview .insp-doors .insp-link:not(:disabled):hover', '@media (hover: hover)'],
+      ['.overview .insp-doors .insp-link:focus-visible', '']] as const) {
+      expect(bodyOf(sel, at), sel).toMatch(/background:\s*var\(--bg-hover\)/);
+      expect(bodyOf(sel, at), sel).toMatch(/color:\s*var\(--ink-primary\)/);
+    }
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/border-radius:\s*var\(--r-md\)/);
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/text-decoration:\s*none/);
+  });
+
+  it('a hairline between every section, and no other line after the doors', () => {
+    expect(bodyOf('.overview .insp-section + .insp-section')).toMatch(/border-top:\s*1px solid var\(--edge-subtle\)/);
+    expect(rules().filter((r) => /data-section=.overview.\]/.test(r.sel) && /border/.test(r.body))).toEqual([]);
+  });
+
+  it('at a desk the card is a panel: rounded, a subtle edge, inset by the spacing scale, as a column and as a float', () => {
+    for (const sel of ['.overview--column', '.overview--float']) {
+      const body = bodyOf(sel);
+      expect(body, sel).toMatch(/border:\s*1px solid var\(--edge-subtle\)/);
+      expect(body, sel).toMatch(/border-radius:\s*var\(--r-lg\)/);
+    }
+    expect(bodyOf('.overview--column')).toMatch(/margin:\s*var\(--sp-3\)/);
+    // Inset inside the column's 320 px track, so the chat's box beside it does not move.
+    expect(bodyOf('.overview--column')).toMatch(/width:\s*calc\(320px - 2 \* var\(--sp-3\)\)/);
+    expect(bodyOf('.overview--float')).toMatch(/right:\s*var\(--sp-3\)/);
+    expect(bodyOf('.overview--float')).toMatch(/top:\s*calc\(var\(--session-head-h\) \+ var\(--sp-3\)\)/);
   });
 });

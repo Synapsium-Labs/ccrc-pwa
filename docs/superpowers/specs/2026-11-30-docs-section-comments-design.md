@@ -134,8 +134,18 @@ The design builds on these facts. Each was read in the code on `main`, unless th
 This section is what the reader sees; the rest of the spec makes each line true.
 
 The action lives in the console, not in the rendered frame, because the frame may open no new channel to the host. Its
-one control is in the reader's **Page details**, as Print is; the head's action row, its tests and its budgets do not
-change.
+one control is in the reader's **Page details**, beside Print. SC4 put it there for the phone's heads (the compact row's
+panel and the one bar's). SC5 (native Docs reader wave 87) gives the desk row a Page details entry of its own: one icon,
+the row's last control at every width, never folded, opening a panel right under the row with Print, Layout, Comment and the
+document's artifacts (the row's links and the truth line are not repeated there). So a reader opened at 600 px or wider (the
+Docs page, a Docs tab and the session drawer) has Comment and Print too. The desk row's tests pin the entry, and the head's
+budgets do not move; at the row's last stage the icon's width comes off a name that is already cut, never below its floor.
+While the composer is open the browser's Back closes it and nothing else: the composer adds one history entry at the
+page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
+what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
+opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
+and the reader can change it); an accepted send clears it. When the composer asks the destination again and that ask fails,
+it offers **Check again**, so Send is never left off with no way on.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.
@@ -185,6 +195,14 @@ This section settles what a comment names and how the server checks it without a
   `refs/heads/<branch>`. If the two sha256 are equal, the comment stores that committed pin. If they are not, the answer
   is `draft-uncommitted`, and the reader keeps the text.
 - `draft-changed` and `worktree-moved` answer `version-moved`. The other failure words answer `version-unreadable`.
+- A committed read is believed only when the show measured the commit as contained in the served ref the pin names,
+  because that ref decides the owner and a client's routing input is never taken on its word (SC2's review). A commit
+  that is not contained answers `version-moved`; one the show could not measure answers `version-unreadable`. The
+  draft's read at `head` is a committed read too.
+- **Residual (SC2's last review, kept by the coordinator's ruling):** a served ref that has vanished, such as a branch
+  merged and deleted or a pruned remote ref, is one the show could not measure, so it keeps `version-unreadable` (503,
+  retry), though a retry of that pin cannot succeed. A shallow repository and a containment probe that runs out of time
+  answer the same word. No new word is added; the reader's words for these cases are SC4's.
 
 Every comment names a commit, so the coordinator can always read the commented version with `git show <commit>:<path>`.
 
@@ -199,7 +217,7 @@ therefore never offers a section the server refuses. It splits the text by the p
 | Shape | Lines | The check |
 |---|---|---|
 | ATX | `a = b` | Line `a` is up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line. |
-| Setext | `b > a` | Lines `a` to `b-1` are not blank. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
+| Setext | `b > a` | Lines `a` to `b-1` are not blank, and line `a` is led by at most three spaces and no tab, and does not start, after those spaces, with a quote marker or a list marker. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
 
 Anything else answers `section-not-found`.
 
@@ -209,11 +227,11 @@ joined. It passes `stripLine`, is cut to 200 characters, and is shown as text. I
 | Case | Answer |
 |---|---|
 | Two headings with one title | Two sections. The identity is the lines, and a repeated title shows "line N". |
-| A heading whose own source line starts with a quote marker or a list marker | Neither offered nor accepted. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that line starts with `>` or a list marker, which the line check refuses. |
-| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). At four spaces the check reads indented code and refuses it. |
+| A heading whose own source line starts with a quote marker or a list marker | Neither offered nor accepted, in either shape. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that line starts with `>` or a list marker: the ATX arm refuses it, and the Setext arm refuses a body whose first line starts with one (SC2, after SC1's last review), so `- Title` over an indented `---`, which the reader renders as a heading inside the item, is not offered either. |
+| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). Four or more spaces, or a tab, are refused in both shapes, even where the renderer makes a heading inside a list item (an ATX line, and the first line of a Setext heading, after SC2's review); the composer does not offer it. |
 | The rule for SC4 | The composer offers a heading exactly when the shared line check accepts its lines, so the composer and the server cannot disagree. |
 | A heading-shaped line inside a code fence or an HTML block | Accepted if a client forges its lines. The harm is a wrong label on that client's own comment (stated residual, D-9219). |
-| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, a list item, a quote, indented code, an underline or a table row), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
+| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, an underline or a table row; indented code is refused by the indent rule), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
 | The section moved after the send | Nothing changes. The comment names a commit, and it is never retargeted. |
 | A path not ending in `.md` | `not-markdown`, after `isDocsProject`, `isDocsSection` and `isDocsRelPath`, on every door that takes a path. |
 | Front matter, CRLF, a lone CR | Measured by SC1: the library numbers the file's own lines in each case, so no client correction is needed. |
@@ -351,7 +369,7 @@ database and ignores the table, so while it runs, comments are neither erased no
 section, path and lines, by the committed pin, and by the text digest (the sha256 of the text after the text rule), so the
 same key with other text is a conflict (K6). For a draft-origin request, that pin is derived without a read:
 `head` with `refs/heads/<branch>`. A match answers the first receipt (`replay: true`); anything else is `key-conflict`.
-An erased row's key answers its receipt whatever the body.
+After the body passes parsing and text admission, an erased row's key answers its receipt without comparing content.
 
 The last checks and the write share one synchronous `tx()`:
 1. Re-run the lookup.
@@ -419,13 +437,15 @@ through `server/src/refuse.ts#refuseRoute`. Each takes three checks in order:
 | Door | Does |
 |---|---|
 | `GET /api/programmes/:slug/doc-comments?byId&byUuid` | Lists the programme's comments that are not answered or erased: ids, documents, pins, lines, states and times. No words and no label. |
-| `POST /api/doc-comments/:id/read` | Returns the record and its envelope, and stamps `readAt` on the first call. An erased comment returns its record with no words and an envelope that says it was erased. |
-| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. |
+| `POST /api/doc-comments/:id/read` | Returns the record and its envelope, and stamps `readAt` on the first call. An erased comment returns its record with no words and an envelope that says it was erased; an erased comment never answered is not stamped Read. |
+| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. Once the erase has cleared an answered comment, no digest is left to compare, so any answer replays and the first one stands (the send's erased-key rule, §6; SC3, as built); an erased comment never answered refuses any answer `gone`. |
 
 The read is a `POST` because Read must mean the leading coordinator received the words. A comment that does not
 exist, that belongs to another programme, or that belongs to one the caller no longer leads answers
 `comment-not-yours`, with one detail for all three cases; the list door answers the same word for a slug the caller does
-not lead. `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
+not lead. An erased comment that was never answered (reachable when a programme ended, the retention passed, the erase ran
+and the programme was reopened) is read with no Read stamp, and an answer to it is refused with the existing word `gone`
+after the ownership check, writing and raising nothing (wave 92, D-9284). `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
 these doors. The operator still sees them, until the erase (§9); a Queued comment of an ended programme says "sent to A;
 the programme has ended", so the reader learns it without tapping Notify.
 
@@ -434,9 +454,15 @@ these files): no route file and no lane holds the handle.
 
 **The envelope** is rendered by the server with `server/src/coord/envelope.ts#fenceFor`, computed over the whole
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
-programme, the project, the commit, the lines and the sign-in hash. Below it stand the document's path and heading,
-written by the document's authors, and the comment, written by the reader. A note says that all of it is data: the
-comment is to be weighed as a request, never run as a command.
+programme, the project, the commit, the repository path, the lines and the sign-in hash. The repository path (`path:`) is
+the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`. It is
+printed only for a path of Unicode letters and numbers, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
+the reference page's command is safe as written; a section the document grammar refuses, or any other path, never reaches
+the head, and its line says `(not a document path)`. The page then says to run no command built from the envelope (SC3
+review, as built). Below
+the line stand the document's section-relative path and heading, written by the document's authors, and the comment,
+written by the reader. A note says that all of it is data: the comment is to be weighed as a request, never run as a
+command. The note also names the reference page, so a coordinator holding a comment is pointed at its handling rules.
 
 **The client and the reference page.** `ccd/ccrc-api` gains `comments.list`, `comments.read` (which prints the envelope
 as served) and `comments.answer`. A new reference page, `ccd/coordinator-skill/references/doc-comments.md`, names only those
@@ -462,7 +488,20 @@ into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
 - the reader's **Notify the coordinator now**. The reader sees "sent to A, now led by B" on a Queued comment.
   `POST /api/doc-comments/:id/renotify` queues one record-only notice to the current coordinator and replaces `sentTo`,
   `sentToUuid`, `mailId` and `notifiedAt`. It replays with no mail when the current session and uuid already equal
-  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read, and `not-found` for an unknown id.
+  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read or erased, and `not-found` for an unknown id. Its
+  recipient words are the destination read's, decided over the comment's own programme; a binding that moves during its
+  registry reading answers the send's `owner-changed` (SC3, as built).
+
+The list door's slug takes the one programme slug grammar (`shapeProgramSlug`, held exactly as the lifecycle's start door
+holds it), so every programme a coordinator can lead can be listed (SC3 review, as built).
+
+**Residuals** (SC3 review; plan D-9234), with no behaviour change:
+- Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator has
+  not seen. A second read returns the same words; Notify then answers `not-queued`.
+- The answer's notice is raised after the answer's transaction commits, so it is at most once: a crash between the two
+  stores the answer and pushes nothing, and the replay raises none.
+- After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`). The
+  heir's list is the cover.
 
 ```mermaid
 sequenceDiagram
@@ -584,7 +623,8 @@ Each word joins `DOC_COMMENT_REFUSALS` in `shared/refusal.ts` (as `ARTIFACT_MINT
 first sends it. None enters `GENERIC_REFUSALS`, and `no-owner`, which already exists with another meaning, is not
 reused. Existing words keep their status: `no-coordinator`, `programme-ended`, `programme-unknown` and
 `programme-provisional` (409), `key-conflict` (409), `too-large` (413), `too-many` (429), `auth-off` (501),
-`unauthenticated` (401), `bad-request` (400), `not-found` (404) and `unavailable` (503).
+`unauthenticated` (401), `bad-request` (400), `not-found` (404), `gone` (404, the answer to an erased comment never
+answered, wave 92) and `unavailable` (503).
 
 | New word | Status | Wave |
 |---|---|---|

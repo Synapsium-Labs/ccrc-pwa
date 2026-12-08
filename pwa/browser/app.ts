@@ -12,6 +12,11 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from 'playwright-c
 import { inject } from 'vitest';
 import { SKIN_STORAGE_KEY, THEME_STORAGE_KEY, resolveTheme } from '@ccrc/ui';
 import type { FleetSession } from '../../shared/api';
+import type { WorkStateView } from '../../shared/work-state';
+import {
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  type PageMemoryRead, type PageMemoryRevision,
+} from '../../shared/pageMemory';
 import { fleetSession } from '../test/fleetFixture';
 import { CONSOLE_TAB_MARK } from '../src/lib/tabMark';
 import { DIST_KEY } from './dist';
@@ -71,11 +76,47 @@ export async function serveDist(dist: string): Promise<DistServer> {
 export const NO_TIMERS_ANSWER = { ok: true, timers: [] } as const;
 const SESSION_TIMERS_PATH = /^\/api\/sessions\/[^/]+\/timers$/;
 
-/** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, else `{}`. */
-const unroutedAnswer = (pathname: string): unknown => (SESSION_TIMERS_PATH.test(pathname) ? NO_TIMERS_ANSWER : {});
+/** What a session's work-state read (`GET /api/sessions/:id/work-state`) answers when the fixture names none: the server's
+ *  own answer for a session that keeps no state and has no open run. The section reads `{}` as a failed read and says so
+ *  (collaboration section 3, Task 10), so `{}` would put a "could not read" card under every session page's transcript;
+ *  this is the answer of a real session with nothing kept, which the quiet section draws as nothing. A row that wants
+ *  another answer names the path. */
+export function noWorkStateAnswer(sessionId: string) {
+  // Tied to the view's type (review 5181 F3): a field `WorkStateView` gains is a compile error here, not a red browser leg.
+  return {
+    ok: true, sessionId, run: null, printable: false, thread: { kind: 'none' },
+    state: { goal: null, phase: null, reason: null, phaseAt: null, tried: [], artifacts: [], updatedAt: null, unreadable: 0 },
+  } satisfies { ok: true } & WorkStateView;
+}
+const SESSION_WORK_STATE_PATH = /^\/api\/sessions\/([^/]+)\/work-state$/;
+
+/** What a page's memory read (`GET /api/docs-page-memory`) answers when the fixture names none: the server's own answer for a
+ *  page that has never kept anything (no row, the whole room left; `server/src/coord/pageMemoryRoutes.ts`'s read). The walls
+ *  view reads `{}` as a body it cannot read, which is the could-not-be-checked sentence with Reload under every scripted page
+ *  (design §5.3), so `{}` would put that line, and its Reload, under every scripted mockup a browser row opens (M2b fix round
+ *  2, R2); this is the answer of a real page that keeps nothing. A row that wants another answer names the path. */
+export const NO_PAGE_MEMORY_ANSWER = {
+  ok: true, held: false,
+  room: { page: PAGE_MEMORY_MAX_PAGE_BYTES, project: PAGE_MEMORY_MAX_PROJECT_BYTES, box: PAGE_MEMORY_MAX_BOX_BYTES },
+} as const satisfies PageMemoryRead;
+/** The focus check's revision read for that page: the server answers revision 0, epoch 0 for a page with no row. */
+export const NO_PAGE_MEMORY_REVISION_ANSWER = { ok: true, revision: 0, epoch: 0 } as const satisfies PageMemoryRevision;
+
+/** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, `noWorkStateAnswer`
+ *  for a session's work-state read, `NO_PAGE_MEMORY_ANSWER` and `NO_PAGE_MEMORY_REVISION_ANSWER` for a page's memory read
+ *  and its revision read, else `{}`. */
+function unroutedAnswer(pathname: string): unknown {
+  if (SESSION_TIMERS_PATH.test(pathname)) return NO_TIMERS_ANSWER;
+  const workState = SESSION_WORK_STATE_PATH.exec(pathname);
+  if (workState !== null) return noWorkStateAnswer(decodeURIComponent(workState[1]!));
+  if (pathname === '/api/docs-page-memory') return NO_PAGE_MEMORY_ANSWER;
+  if (pathname === '/api/docs-page-memory/revision') return NO_PAGE_MEMORY_REVISION_ANSWER;
+  return {};
+}
 
 /** What the app's `/api` and `/ws` answer. `api` is keyed by pathname; any other `/api` path answers `{}`, which every
- *  poller the shell mounts reads as "nothing to say", except a session's timers read (`NO_TIMERS_ANSWER`). `/ws/fleet`
+ *  poller the shell mounts reads as "nothing to say", except a session's timers read (`NO_TIMERS_ANSWER`) and its
+ *  work-state read (`noWorkStateAnswer`). `/ws/fleet`
  *  sends each of `fleetFrames` once it opens; every
  *  other socket opens and stays silent, unless `socketFrames` names its pathname: each frame listed there is sent once the
  *  socket opens (a session's backlog, for `/ws/session/<id>`). */

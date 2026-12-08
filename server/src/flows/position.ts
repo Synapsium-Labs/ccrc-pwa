@@ -49,7 +49,14 @@ function building(doc: FlowDoc): string | null {
 
 /** A position on `blockId`, titled from the pinned version the programme was placed on (review 4528 F6), never the draft. */
 const on = (doc: FlowDoc, blockId: string | null, why: string): FlowPosition =>
-  ({ blockId, blockTitle: blockId === null ? null : doc.blocks.find((b) => b.id === blockId)?.title ?? null, why });
+  ({ blockId, blockTitle: blockId === null ? null : titleIn(doc, blockId), why });
+const titleIn = (doc: FlowDoc, blockId: string): string | null => doc.blocks.find((b) => b.id === blockId)?.title ?? null;
+
+/** A block's title in a stored version (wave 3b: a reported outcome's block, titled from the version it was reported
+ *  against); null when that version cannot be read or holds no such block, so the console shows the id. */
+export function flowBlockTitleOf(doc: FlowParse | null, blockId: string): string | null {
+  return doc !== null && doc.ok ? titleIn(doc.doc, blockId) : null;
+}
 const nowhere = (why: string): FlowPosition => ({ blockId: null, blockTitle: null, why });
 
 export function flowPositionOf(doc: FlowParse | null, facts: FlowRunFacts): FlowPosition {

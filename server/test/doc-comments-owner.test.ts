@@ -1,7 +1,7 @@
 // Who owns a document (spec 2026-11-30-docs-section-comments-design.md §5; plan SC1.3): the store's read of the two ties
 // (`docCommentsStore.ts#ownerFactsOf`), the deciders (`docCommentsPolicy.ts#ownerOf`, `#recipientOf`, `#tiesOf`,
-// `#branchOfPin`, `#defaultBranchOf`). One row per line of §5's tables, and the plan's rows. Each filter has one home:
-// the default-branch skip and the specs-only spec tie are `tiesOf`'s (L1); the open-run and not-in-place filters are the
+// `#defaultBranchOf`), and `shared/docComments.ts#branchOfPin`. One row per line of §5's tables, and the plan's rows. Each
+// filter has one home: the default-branch skip and the specs-only spec tie are `tiesOf`'s (L1); the open-run and not-in-place filters are the
 // store's SQL; live, ambiguity and the order of the non-live words are `ownerOf`'s; the uuid rule is `recipientOf`'s, over
 // `coordinatorLineOf`. Fixtures: `project-a`, `programme-a`, `lane-a` only.
 import { describe, it, expect } from 'vitest';
@@ -10,8 +10,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openCoordDb } from '../src/coord/db.js';
 import { ownerFactsOf } from '../src/coord/docCommentsStore.js';
 import {
-  branchOfPin, defaultBranchOf, ownerOf, recipientOf, tiesOf, type DocOwnerQuery,
+  defaultBranchOf, ownerOf, recipientOf, tiesOf, type DocOwnerQuery,
 } from '../src/coord/docCommentsPolicy.js';
+import { branchOfPin } from '../../shared/docComments.js';
 import type { DocsIndexOk } from '../../shared/docs.js';
 import { mkTmp } from './tmpHelpers.js';
 

@@ -1,7 +1,8 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
 // This file holds pure vocabulary (types and literals), one pure rule both sides call (`roleLayersHeldOf`) and, since Kit W2,
-// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards). It imports nothing at runtime: its two
+// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards) and, since Kit W4, the entry list's one reader
+// (`parseKitEntries`, which the route reader and the launch record's reader call). It imports nothing at runtime: its two
 // imports are type-only (the read-failure words, declared once in `agent-protocol.ts`, and the role vocabulary,
 // `FleetRole`). The PWA bundles it, and the deciders, the store, the census reader and the doors all declare their shapes
 // here, once.
@@ -138,6 +139,57 @@ export interface CensusHome {
   agents: readonly string[];
   mcpServers: readonly string[];
   hooks: readonly CensusHook[];
+  /** The remote MCP hosts this home holds a sign-in for (Kit W5): hosts only, never a token. Optional: an older ccd does not
+   *  send it, and absent reads as `unmeasured` (`mcpSignInsOf`), never as "none signed in". */
+  mcpSignIns?: { state: CensusPartState; hosts: readonly string[] };
+}
+
+/** One home's sign-in part as a reader sees it: the part's own state, or `unmeasured` when the home carries none (an older ccd). */
+export interface McpSignInsRead {
+  state: CensusPartState | 'unmeasured';
+  hosts: readonly string[];
+}
+/** The one reader of a home's `mcpSignIns`: absent is `unmeasured` with no hosts, present is as it stands. */
+export function mcpSignInsOf(home: Pick<CensusHome, 'mcpSignIns'>): McpSignInsRead {
+  return home.mcpSignIns === undefined ? { state: 'unmeasured', hosts: [] } : { state: home.mcpSignIns.state, hosts: home.mcpSignIns.hosts };
+}
+
+/** The Kit page's fallback line for one remote host (Kit W5, `SignInService.homes`): of the `m` homes the census read, `n` whose
+ *  part was read and names the host, and `unmeasured` whose part was not read (absent from an older ccd, unreadable, malformed
+ *  or absent on disk), so an unread home is never counted as "not signed in". */
+export function signInHomesOf(homes: readonly Pick<CensusHome, 'mcpSignIns'>[], host: string): { n: number; m: number; unmeasured: number } {
+  let n = 0;
+  let unmeasured = 0;
+  for (const h of homes) {
+    const part = mcpSignInsOf(h);
+    if (part.state !== 'read') unmeasured++;
+    else if (part.hosts.includes(host)) n++;
+  }
+  return { n, m: homes.length, unmeasured };
+}
+
+// ─── The console sign-in view (Kit W5; `GET /api/kit/services`) ────────────────────────────────────────────────────
+
+/** One remote service's sign-in, as the Kit page reads it: where it stands, when it began and ends, how many tools the gateway
+ *  offers for it (null when not measured) and how many it dropped, and how many homes hold their own sign-in to its host
+ *  (`n` of `m` homes read, `unmeasured` not read at all; null when no home census was read). */
+export interface SignInService {
+  service: string;
+  host: string;
+  adapter: string | null;
+  state: 'signed-in' | 'expired' | 'signed-out' | 'unmeasured';
+  detail?: string;
+  signedInAt: number | null;
+  expiresAt: number | null;
+  tools: number | null;
+  dropped: number;
+  homes: { n: number; m: number; unmeasured: number } | null;
+}
+
+/** The answer of `GET /api/kit/services`. */
+export interface KitServicesAnswer {
+  v: 1;
+  services: SignInService[];
 }
 
 /** The ccrc package the fleet box's install spine staged (Kit W2, K7): its content version and the skills it holds, or why
@@ -154,6 +206,26 @@ export interface CensusLine {
   homes: readonly CensusHome[];
   /** Optional: a ccd from before Kit W2 sends none. */
   ccrcPackage?: CcrcPackageState;
+}
+
+/** The state of one launch's own settings file, as `ccd kit-launches --all` read it (Kit W3 PR B): a census part's words. */
+export type LaunchSettingsState = CensusPartState;
+
+/** One live kit launch as `ccd kit-launches --all` prints it (Kit W3 PR B): its id, its pinned entries, the word its launch refuses
+ *  with (null when none), and its own settings file's state, hooks (event and fingerprint, as a home's), status line presence and
+ *  env key count. Names and counts only: never a command, an env key or value, or a path. A part not `read` carries no hooks. */
+export interface LaunchCensusEntry {
+  id: string;
+  entries: readonly { name: string; version: string }[];
+  record: string | null;
+  settings: { state: LaunchSettingsState; hooks: readonly CensusHook[]; statusLine: boolean; envKeys: number };
+}
+/** `ccd kit-launches --all`'s one JSON line; `server/src/kit/launchCensus.ts` is its one reader. */
+export interface LaunchCensusLine {
+  v: 1;
+  verb: 'kit-launches';
+  ok: true;
+  launches: readonly LaunchCensusEntry[];
 }
 
 // ─── The route value and the pin (Kit W2, Task 3; spec K8, K13; D-9193) ───────────────────────────────────────────
@@ -174,17 +246,48 @@ export interface KitRouteValue {
 /** At most this many bytes in the route value: ccd refuses a longer one at the mint. */
 export const KIT_ROUTE_MAX_BYTES = 1024;
 /** A package name and a version as the route value carries them (ccd's check holds the same two classes). The grammar,
- *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`. Neither is
+ *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`, whose entry
+ *  list is read by `parseKitEntries` below, the one reader of the list for the pin and the launch record alike. Neither is
  *  `.` or `..`: ccd builds a plugin directory `<store>/<name>/<version>` from them, and either would step out of it. */
 export const KIT_ROUTE_NAME_RE = /^(?!\.{1,2}$)[a-z0-9._@-]{1,96}$/;
 export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
+
+/** A kit's entry list as the route value, the pin and a hand run's launch record all carry it, `name=version,…`: its one reader
+ *  (Kit W4 fix round 1, review 4650 A2), which `server/src/kit/kitRoute.ts#parseKitRoute` and `shared/gateway.ts`'s launch-record
+ *  reader both call. Each entry within its class, names strictly ascending, `ccrc=builtin` among them; null for anything else.
+ *  The length bound is the caller's: the route value bounds the whole value, the launch record the list. */
+export function parseKitEntries(list: string): KitEntry[] | null {
+  const entries: KitEntry[] = [];
+  for (const item of list.split(',')) {
+    const eq = item.indexOf('=');
+    const name = eq < 0 ? '' : item.slice(0, eq);
+    const version = eq < 0 ? '' : item.slice(eq + 1);
+    if (!KIT_ROUTE_NAME_RE.test(name) || !KIT_ROUTE_VERSION_RE.test(version)) return null;
+    const prev = entries[entries.length - 1];
+    if (prev !== undefined && !(prev.name < name)) return null;
+    entries.push({ name, version, builtin: name === KIT_CCRC_PACKAGE && version === 'builtin' });
+  }
+  // Every kit holds the built-in (K12): a list without it is no decided kit.
+  return entries.some((e) => e.builtin) ? entries : null;
+}
 
 /** What ccd records or journals when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never empty).
  *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the
  *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
 export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch',
-  'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped'] as const;
+  'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped',
+  'home-instructions-unreadable', 'launch-credential-unwritten'] as const;
 export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
+
+/** The launch words that are facts of the LANE a session sits on, not of its pin (Kit W3, review 4464 A1): a live pin whose first
+ *  launch recorded one is read as `ok` by ccd's `_kit_pin_read` and by `kitPinComposeOf`, and the spawn's own `_kit_live_compose`
+ *  re-checks the CURRENT lane at every spawn, so a fixed lane or a swap to a readable one launches. The pin keeps the word as history.
+ *  Every other word is a fact of the pin and keeps refusing. Each is in `KIT_LAUNCH_WORDS`; ccd's `KIT_LANE_WORDS=` line is held equal.
+ *  Only a BARE record is a lane word: `home-instructions-dropped:workdir-outside-home` keeps refusing (review 4574 F6).
+ *  `launch-credential-unwritten` (Kit W4) is a fact of the box at that moment, a credential that could not be written, so it is
+ *  re-tried at the next spawn as a lane word is. */
+export const KIT_LANE_WORDS = ['lane-env-unreadable', 'home-instructions-dropped', 'home-instructions-unreadable', 'kit-settings-unmergeable',
+  'launch-credential-unwritten'] as const;
 
 /** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was
  *  minted with, the ccrc package version it resolved (null when none was staged), when, and what ccd recorded. */
@@ -292,6 +395,11 @@ export interface DriftRow {
   /** The ccrc package's state as the census measured it. Optional on the wire (an older server sends none, which the console's
    *  one reader, `driftRowOf`, reads as `unmeasured`); the server always sets it. */
   ccrcPackage?: DriftCcrcPackage;
+  /** What a live pin's launch settings file loads beside its kit (Kit W3 PR B, the launch census): its state, or `unmeasured`
+   *  when the census could not be read or does not list the session, and how many of its hooks are not ccrc's. A hook not
+   *  ccrc's makes the row `differs`. Optional: only a live pin that composes carries it, and only while the fleet box's ccd
+   *  advertises the census. */
+  launchSettings?: { state: LaunchSettingsState | 'unmeasured'; foreignHooks: number };
 }
 
 // ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────
@@ -325,7 +433,54 @@ export interface KitStoreAnswer {
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
   layers: readonly KitLayer[];
+  /** The credential gateway's shadow record (Kit W4, open choice 6). Absent from a server older than the gateway, which the
+   *  console reads as "no record", never as an empty one. */
+  gateway?: GatewayRecordView;
+  /** The passthrough services' record (Kit W5): the `kit-gateway-oauth` row's line, kept apart from `gateway` (the `kit-gateway`
+   *  row's) so a flip of one row never mixes into the other's counts. Absent from a server older than Kit W5. Its outcomes are a
+   *  call's (`pass`, `tool-error` when the tool answered its own error, or the refusal word) and, with an empty `tool`, a failed
+   *  catalog fetch's, kept as `catalog:<word>` so it never counts as a call's outcome. */
+  gatewayOAuth?: GatewayRecordView;
 }
+
+/** One verdict of the credential gateway, as its in-memory record keeps it (Kit W4): when, which launch, the service and tool the
+ *  call named, the lane it was decided in, and the outcome. In live, `pass` only once the service answered ok, and otherwise the
+ *  service's own refusal word; in shadow, `pass` is a call that would have gone on to the service, which shadow never asks and
+ *  whose budget it never checks; elsewhere the word it was refused, or would be refused, with. Never the credential, its digest
+ *  or the call's input. */
+export interface GatewayRecordRow {
+  at: number;
+  launch: { kind: 'fleet' | 'hand'; id: string };
+  service: string;
+  tool: string;
+  lane: 'live' | 'shadow';
+  outcome: string;
+}
+
+/** The gateway's record as `GET /api/kit` answers it: each lane's count of each outcome, kept apart so a flip never mixes shadow's
+ *  would-pass with live's passed (review 4650 m2), since the record began (`since`: its first call or its first read, not the
+ *  server's start), and the newest verdicts of both lanes, newest first. A restart empties it. In the passthrough services'
+ *  record (`gatewayOAuth`, Kit W5) an outcome starting `catalog:` is a failed catalog fetch of the tools door, not a call, and
+ *  `tool-error` is a call the service answered with the tool's own error. */
+export interface GatewayRecordView {
+  counts: Record<'live' | 'shadow', Record<string, number>>;
+  last: readonly GatewayRecordRow[];
+  since: number;
+  /** The passthrough services' record only (`gatewayOAuth`, review 4749 F9b, I1): per service, the word of its LAST catalog
+   *  fetch when that fetch failed (the tools door's live fetch, Check again, or the fetch after a sign-in; the word alone, without
+   *  the `catalog:` prefix the rows carry) and when the fetch ended (epoch ms). The sign-in composition keeps it, not the record:
+   *  a later fetch that succeeds, and a sign-out, remove the service. Absent when no service's last fetch failed, and from a
+   *  server older than this field: absence permits, read as "no failure known". A restart empties it. */
+  catalogFailed?: Readonly<Record<string, { word: string; at: number }>>;
+}
+
+/** The record's outcome for a passthrough tool that answered with its own error (`isError: true`, Kit W5): the gateway passed the
+ *  call and the service answered, but the tool did not do what was asked. A record word, never a refusal: the Kit page counts it
+ *  as answered. Written by the gateway's call door, read by the Kit page's line. */
+export const TOOL_ERROR_OUTCOME = 'tool-error';
+/** The prefix the record puts before a failed catalog fetch's word (the tools door, in live), so the counts never mix a fetch's
+ *  failure with a call's outcome: `catalog:service-refused`. The Kit page leaves these out of its call count. */
+export const CATALOG_OUTCOME_PREFIX = 'catalog:';
 
 /** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */
 export interface KitDriftAnswer {

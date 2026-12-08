@@ -63,7 +63,7 @@ const DECLINE_SET = set(declineBodyOfCases, [
 
 const BLOCKED_SET = set(blockedBodyOfCases, [
   { id: 'B1 a leading zero passes', old: '/^request:([1-9][0-9]*)$/', new: '/^request:([0-9]+)$/' },
-  { id: 'B2 any programme slug passes', old: 'if (isSlotSlug(slug))', new: "if (slug !== '')" },
+  { id: 'B2 any programme slug passes', old: 'if (isProgramSlug(slug))', new: "if (slug !== '')" },
   { id: 'B3 the request form is not anchored', old: '/^request:([1-9][0-9]*)$/', new: '/request:([1-9][0-9]*)/' },
   { id: 'B4 no programme form', old: '  if (d.startsWith(PROGRAMME_PREFIX)) {', new: '  if (false) {' },
 ]);

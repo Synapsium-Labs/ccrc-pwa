@@ -20,7 +20,7 @@ import { badgePrint, placeBadge, useNavBadges } from '../fleet/navBadges';
 import { phoneDoorsFit, placesFor, type Place } from '../lib/places';
 import { useLocation } from '../lib/router';
 import { ROUTES, topRouteOf } from '../lib/routes';
-import { useDesignationState, useOverlordShown } from '../stores/overlord';
+import { useConsentHome, useDesignationState, useOverlordShown } from '../stores/overlord';
 
 /** `ROUTES`' title for a place, so the bar never spells a place's name of its own. */
 function titleOf(id: string): string {
@@ -68,7 +68,7 @@ export function PhoneBar(): ReactNode {
   const { path } = useLocation();
   const here = topRouteOf(path)?.id ?? null;
   const badges = useNavBadges();
-  const places = placesFor(useOverlordShown(), useDesignationState());
+  const places = placesFor(useOverlordShown(), useDesignationState(), useConsentHome());
   const [barRef, width] = useBarWidth();
   return (
     <div className="phone-bar" ref={barRef}>

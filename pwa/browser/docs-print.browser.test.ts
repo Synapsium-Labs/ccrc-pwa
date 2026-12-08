@@ -1136,6 +1136,20 @@ describe('the head with the Print row in Page details (PRINT-HEAD)', () => {
     });
   }, 180_000);
 
+  // SC5.2: the desk's Page details (the row's last icon) opens a panel after the row with Print in it, one tap away at a desk width.
+  it.each([[1280, 800], [1440, 900]] as const)('%i x %i, a mouse: Print is reachable from the desk row\'s Page details, in its panel and not in the row', async (width, height) => {
+    await withLeaf({ width, height, pointer: 'fine' }, FIXTURE_FILES, FIXTURE_NAME, 'markdown', async ({ page }) => {
+      await deskRow(page);
+      const print = await printRowOf(page);
+      expect(await print.evaluate((e) => e.closest('.docs-head > .docs-more-panel') !== null), 'Print is in the desk panel').toBe(true);
+      expect(await print.evaluate((e) => e.closest('.docs-head-bar') === null), 'Print is not in the row').toBe(true);
+      expect(await print.textContent(), 'its word').toMatch(/Print|Download to print|Preparing/);
+      const f = await deskRow(page);
+      expect(f.rowH, 'the row is still one tap tall with the panel open').toBeLessThanOrEqual(TAP + 0.5);
+      expect(f.scrollW, 'no sideways scroll').toBeLessThanOrEqual(f.innerW);
+    });
+  }, 180_000);
+
   it('412 x 915, the compact row of a text leaf: no Print among the icons, and Print worded in Page details, a tap, nothing scrolls sideways', async () => {
     await withLeaf({ width: 412, height: 915 }, FIXTURE_FILES, TEXT_NAME, 'text', async ({ page }) => {
       await page.waitForSelector('.docs-compact-bar', { timeout: 30_000 });

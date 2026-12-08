@@ -1,28 +1,28 @@
-// The session header's FULL SET of facts (D-5545): a superset of the fleet card.
+// The session's FULL SET of facts (D-5545): a superset of the fleet card.
 //
 // The card is a glance — name, state, one context fact, one marker, the
 // cross-project chip — and everything else it used to cram onto one truncating
 // line lives HERE, each fact in full: who this session works for (its
 // programme and wave and its coordinator, each a link, with the coordinator's
 // state), whose code it works on, the run number, the verbatim hold, the role,
-// the waiting question, the task tally, the last spawn, the graph counters, the
-// worktrees it holds, and EVERY attention marker, not just the first. Its helpers
-// are not here: the Helpers section lists and counts them (session helpers H3, D-8875).
+// the waiting question, the task tally, the last spawn, the graph counters,
+// and EVERY attention marker, not just the first. Its helpers are not here: the
+// Helpers section lists and counts them (session helpers H3, D-8875); nor are the
+// worktrees it holds, which the card's Worktrees section lists since desktop
+// polish wave 231 (spec §2.8, `WorktreesSection`).
 // The facts come from `sessionFacts` — the same model the card reads — so the
-// header can never know less than the card.
+// header and the overview card together can never know less than the card.
 //
-// At every width every fact stays reachable: from 900px up the details row is
-// always shown; on a phone it folds behind one "details" door beside the
-// coordination row, so the header stays short until it is asked.
-import { useId, useRef, useState } from 'react';
+// Since the session overview card's wave D they are drawn in the overview card, once, at every width: its Programme
+// section draws the coordination line, its Session section the details. The header keeps one line
+// (the title, the status and the row's fault), so the header and the overview card together are the card's superset.
+import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { Door, Icon } from '@overlord/ui';
+import { Door } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { runPath, sessionPath } from '../lib/routes';
-import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { SessionMeta } from '../fleet/SessionMeta';
-import { SessionWorktrees } from './SessionWorktrees';
-import { cardFacts, contextFact, heldWords, type SessionFactSet } from '../fleet/sessionFacts';
+import { contextFact, heldWords, type SessionFactSet } from '../fleet/sessionFacts';
 import { programmeWave } from '../fleet/runWords';
 import { openRunAt } from '../fleet/openers';
 import { coordinationLine, type Coordination } from '../fleet/fleetTree';
@@ -42,37 +42,15 @@ function CoordLink({ glyph, label, to, children }: { glyph: string; label: strin
   );
 }
 
-/** THE GOALS DOOR (desktop-polish PL11, D-7986; spec §2, D30): the programme's own glyph, the one its box's kicker wears, and
- *  its word, which chat.css shows from 1280; its accessible name and `title` name the programme
- *  (`sessionHeaderView`'s `goals.label`, review 1537 A10). It opens that programme's Goals page. */
-export function GoalsDoor({ goals }: { goals: { readonly href: string; readonly label: string } }): ReactNode {
-  return (
-    <Door
-      className="chat-coord-link chat-coord-goals" glyph={<Icon name="workflow" />} aria-label={goals.label} title={goals.label}
-      onClick={() => navigate(goals.href)}
-    >
-      <span className="chat-coord-goals-word">Goals</span>
-    </Door>
-  );
-}
-
 /** Who this session works for — whose code, its programme and wave (a link to the run board) and its
- *  coordinator with its state (a link to that session). Under the name, before the meta row.
- *
- *  GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): `goals` is
- *  the Goals door of the programme this session is in (`sessionHeaderView`'s `goals`), drawn LAST on this line, the line that
- *  already names the programme, so the door takes no width from the title beside the header's doors, and the clauses before
- *  it keep their places. On a phone Refined's rail scrolls this line sideways. At a desk, last on a line that wraps, it costs
- *  the header at most its own row (review 1548, ruled in fix round 2); its word shows from 1280 (chat.css). `goals.slot` says
- *  where else it stands (`GoalsSlot`). The programme's own glyph, the one its box's kicker wears. `null`/absent: no door. */
-export function SessionCoordination({ facts, coordination, goals = null }: {
+ *  coordinator with its state (a link to that session). The overview card's Programme section draws it (wave D). */
+export function SessionCoordination({ facts, coordination }: {
   facts: SessionFactSet;
   coordination: Coordination | null;
-  goals?: { readonly href: string; readonly label: string } | null;
 }): ReactNode {
   const { workingOn, run, from } = coordinationClauses(facts, coordination);
   const coordinatorId = coordination?.coordinatorId ?? null;
-  if (workingOn === null && run === null && from === null && goals === null) return null;
+  if (workingOn === null && run === null && from === null) return null;
   return (
     <div className="chat-coord" title={coordination === null ? undefined : coordinationLine(coordination).title}>
       {/* Each clause its own box, with no separator glyph between them: a wrapped line can never start
@@ -90,37 +68,27 @@ export function SessionCoordination({ facts, coordination, goals = null }: {
       ) : (
         <span className="chat-coord-part">{`coordinated from ${from}`}</span>
       ))}
-      {goals !== null && <GoalsDoor goals={goals} />}
     </div>
   );
 }
 
-/** Everything else, in full. In the header (`placement="header"`, the default): always shown from 900px, behind one
- *  "details" door on a phone. In the overview card's Session section (`placement="card"`, session overview card A3): shown in
- *  full at every width, with no door and no lifted glance, because the card is already the place a reader opened to see them. */
-export function SessionDetails({ facts, coordination, placement = 'header' }: {
+/** Everything else, in full, in the overview card's Session section (session overview card A3): at every width, with no
+ *  door and no lifted glance, because the card is already the place a reader opened to see them. The header's arm (a row
+ *  from 900px, behind one "details" door on a phone, with the card's marker and context lifted beside it) went in wave D,
+ *  when the header became one line: the header's fault is the row's marker (`CardMarker`), and the rest is here. */
+export function SessionDetails({ facts, coordination }: {
   facts: SessionFactSet;
   coordination: Coordination | null;
-  placement?: 'header' | 'card';
 }): ReactNode {
-  const wide = useMediaQuery(DESK_QUERY) || placement === 'card';
-  const [open, setOpen] = useState(false);
   const detailsId = useId();
   const s = facts.session;
   const ctx = contextFact(facts);
   const run = ctx?.key === 'programme' ? (facts.heldRun ?? facts.activeRun) : null;
   const rows = detailRows(facts, coordination);
   const runId = rows.runId;
-  // The row is drawn only when it has something to show (`detailsHaveFacts`, review 2963 F3 to F6): with nothing, no row and no door.
-  const shown = detailsHaveFacts(facts, coordination);
-  // Review 2995 F2: whether the details region is drawn, decided by THIS render, which every change of the facts makes. The
-  // worktree controls read it when their row leaves holding the focus: a region that goes in the same commit (its last
-  // worktree and its only other fact left together) cannot take the focus, so it goes to the header's title.
-  // One answer, read by the render below and by the worktree controls (review 3123 F14: it was spelled twice).
-  const drawnNow = shown && (wide || open);
-  const drawn = useRef(false);
-  drawn.current = drawnNow;
-  const details = (
+  // The row is drawn only when it has something to show (`detailsHaveFacts`, review 2963 F3 to F6): with nothing, no row.
+  if (!detailsHaveFacts(facts, coordination)) return null;
+  return (
     <div className="chat-facts" id={detailsId} tabIndex={-1}>
       {rows.name !== null && <Detail title="this session's name">{rows.name}</Detail>}
       {runId !== null && <Detail title="the run this wave belongs to — the run board names it">{`run #${runId}`}</Detail>}
@@ -134,39 +102,6 @@ export function SessionDetails({ facts, coordination, placement = 'header' }: {
         mode="header"
         onOpenRun={run?.id !== undefined ? openRunAt(run.id) : runId !== null && s.held !== null ? openRunAt(runId) : null}
       />
-      {/* The worktrees this session holds, each with its controls (D-8782: they moved here from the fleet list). */}
-      <SessionWorktrees worktrees={facts.worktrees} project={s.project} detailsStay={() => drawn.current} />
     </div>
-  );
-
-  // On a phone, before the door is opened, the header still says at least what the CARD says (verifier round 1):
-  // the card's one marker and its context fact, unless the coordination row (the programme) or the status word
-  // (`waiting on you`, `with coordinator`) already does.
-  const glance = cardFacts(facts);
-  const liftMarker = glance.marker !== null && glance.marker.key !== 'needs-you' && glance.marker.key !== 'with-coordinator'
-    ? glance.marker : null;
-  const liftContext = glance.context !== null && glance.context.key !== 'programme' ? glance.context : null;
-  const lifted = !wide && !open ? [
-    ...(liftContext === null ? [] : [{ key: 'context', text: liftContext.text, title: liftContext.title }]),
-    ...(liftMarker === null ? [] : [{
-      key: liftMarker.key,
-      text: liftMarker.key === 'spawn' ? `spawn: ${liftMarker.short ?? liftMarker.text}` : (liftMarker.short ?? liftMarker.text),
-      title: liftMarker.title ?? liftMarker.text,
-    }]),
-  ] : [];
-  return (
-    <>
-      {lifted.map((x) => (
-        <span key={x.key} className="chat-fact chat-glance" data-glance={x.key} title={x.title}>{x.text}</span>
-      ))}
-      {!wide && shown && (
-        <Door className="chat-details-toggle" glyph={open ? '▾' : '▸'}
-          aria-label="Session details" aria-expanded={open} aria-controls={open ? detailsId : undefined}
-          onClick={() => setOpen((v) => !v)}>
-          details
-        </Door>
-      )}
-      {drawnNow && details}
-    </>
   );
 }

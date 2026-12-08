@@ -8,6 +8,7 @@ import path from 'node:path';
 import { hostDigest, readHostIds, type HostIds } from '../../shared/host-identity.mjs';
 import type { AgentHostRelation, IsolationRead, Measured, PeerFacts } from '../../shared/isolation.js';
 import type { CcrcConfig } from './config.js';
+import { addressKeyOf } from './coord/decisionModel.js';
 import type { FleetState } from './fleetstate.js';
 import {
   holdingExposure, hostRelation, isolationWord, wakingHostKey, type LinkFacts, type PathStat, type ServerDigests, type ServerFacts,
@@ -67,19 +68,12 @@ export function realPeerSeams(procRoot = '/proc'): PeerSeams {
   };
 }
 
-/** One spelling per address: lower case, no zone, an IPv4-mapped IPv6 address as its IPv4 form. */
+/** One spelling per address: lower case, no zone, then the decision model's key (`addressKeyOf`, the one fold of the
+ *  IPv4-mapped form: an IPv4 address dotted, a mapped one as its IPv4 form, any other IPv6 address as eight groups with no
+ *  leading zeros). A text no parser reads stays as it is, so it equals only itself. */
 function canonicalAddress(addr: string): string {
   const a = addr.toLowerCase().replace(/%.*$/, '');
-  const mapped = /^(?:0{0,4}:){0,5}:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
-  if (mapped !== null) return mapped[1]!;
-  return a.includes(':') ? expandIpv6(a) : a;
-}
-function expandIpv6(a: string): string {
-  const [head, tail] = a.includes('::') ? a.split('::') as [string, string] : [a, null];
-  const h = head === '' ? [] : head.split(':');
-  const t = tail === null || tail === '' ? [] : tail.split(':');
-  const fill = tail === null ? [] : Array<string>(8 - h.length - t.length).fill('0');
-  return [...h, ...fill, ...t].map((g) => g.replace(/^0+(?=.)/, '')).join(':');
+  return addressKeyOf(a) ?? a;
 }
 function isLoopback(addr: string): boolean {
   return /^127\.\d+\.\d+\.\d+$/.test(addr) || addr === '0:0:0:0:0:0:0:1';

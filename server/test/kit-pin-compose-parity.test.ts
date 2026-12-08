@@ -7,12 +7,15 @@
 // into a fixture HOME's registry, asks ccd, and holds the server's answer to it: a live pin `composes` iff ccd answers rc 0,
 // `refused` iff rc 1 and then with ccd's own word (`KIT_WHY`); a shadow pin, or a torn pin under a valid shadow route, is `shadow`
 // and ccd passes it. A route the server could not READ is a server-only state (ccd reads the file itself): kit-route.test.ts.
-// ONE KNOWN DIFFERENCE, in TWO shapes, each named by its own row (`EXCEPTIONS`; review 4511 F2): the launch profiles file (ccd's
-// vocabulary, which the server cannot see) is unreadable, so ccd cannot check a role and refuses `kit-vocab-unavailable` where the
-// server answers from the line alone. (1) A torn pin under a valid shadow route: ccd cannot vouch for the route; the server reads
-// it as a shadow one. (2) A well-formed LIVE pin: ccd cannot check its role; the server says it composes. A well-formed SHADOW pin
-// in that state is no difference: both sides say shadow, and ccd launches it as main does (`AGREEING_UNREADABLE`). Every other
-// pin, torn in any field, is torn on both sides.
+// ONE KNOWN DIFFERENCE (review 4511 F2; review 4529 F5): the launch profiles file (ccd's vocabulary, which the server cannot see)
+// is unreadable, so ccd cannot check a role, and the two sides may answer differently for ANY pin whose role ccd cannot check: ccd
+// from what it can read, the server from the line alone. Two shapes are rows of their own (`EXCEPTIONS`): (1) a torn pin under a
+// valid shadow route: ccd cannot vouch for the route and refuses `kit-vocab-unavailable`; the server reads it as a shadow one.
+// (2) A well-formed LIVE pin: ccd refuses `kit-vocab-unavailable`; the server says it composes. A third is read from the code, not
+// a row: a SHADOW pin whose role has the right shape but is not a launch-profile row, which ccd launches as shadow and the server
+// reads as torn (`kit-pin-unreadable`, its role failing `isFleetRole`). A well-formed SHADOW pin with a fleet role in that state is
+// no difference: both sides say shadow, and ccd launches it as main does (`AGREEING_UNREADABLE`). Every other pin, torn in any
+// field, is torn on both sides.
 // Fixture HOMEs only; nothing here touches the live registry.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -20,7 +23,8 @@ import path from 'node:path';
 import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, kitPinComposeOf, kitPinViewOf, parseKitPinLine } from '../src/kit/kitRoute.js';
-import { KIT_LAUNCH_WORDS, type KitEntry } from '../../shared/kit.js';
+import { GATEWAY_SERVICES, GATEWAY_SERVICE_PACKAGES } from '../../shared/gateway.js';
+import { KIT_LANE_WORDS, KIT_LAUNCH_WORDS, parseKitEntries, type KitEntry } from '../../shared/kit.js';
 
 const ID = 'project-a-calm-mesa';
 const UUID = 'deadbeef-0000-4000-8000-000000000000';
@@ -70,9 +74,18 @@ const CASES: Case[] = [
   { name: 'a :detail outside the name class: torn', pin: pinLine('live', { record: 'package-absent:Pkg_B' }), route: null,
     expect: { state: 'refused', word: 'kit-pin-unreadable' } },
   { name: 'ok with a :detail: torn', pin: pinLine('live', { record: 'ok:x' }), route: null, expect: { state: 'refused', word: 'kit-pin-unreadable' } },
-  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed): the recorded word, detail and all',
+  // Kit W3 (open choice 6): a lane word is a fact of the lane, not of the pin, so the pin composes (the spawn re-checks the current lane).
+  // Review fix round 1 (F6): only the BARE record is a lane word; the detail form is the pin's own fact and refuses on both sides.
+  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed) is no lane word: both sides refuse with the whole word',
     pin: pinLine('live', { record: 'home-instructions-dropped:workdir-outside-home' }), route: null,
     expect: { state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' } },
+  { name: 'lane-env-unreadable: a lane word, so the pin composes', pin: pinLine('live', { record: 'lane-env-unreadable' }), route: null, expect: { state: 'composes' } },
+  { name: 'home-instructions-dropped: a lane word, so the pin composes', pin: pinLine('live', { record: 'home-instructions-dropped' }), route: null, expect: { state: 'composes' } },
+  { name: 'kit-settings-unmergeable: a lane word, so the pin composes', pin: pinLine('live', { record: 'kit-settings-unmergeable' }), route: null, expect: { state: 'composes' } },
+  { name: 'a lane word beside a mismatch: the mismatch is a fact of the pin and refuses', pin: pinLine('live', { entries: 'ccrc=builtin,pkg-a=1.0.1', record: 'kit-settings-unmergeable' }),
+    route: null, expect: { state: 'refused', word: 'kit-pin-mismatch' } },
+  { name: 'ccrc-package-absent: a pin word, so it refuses', pin: pinLine('live', { record: 'ccrc-package-absent' }), route: null, expect: { state: 'refused', word: 'ccrc-package-absent' } },
+  { name: 'kit-flags-conflict: a pin word, so it refuses', pin: pinLine('live', { record: 'kit-flags-conflict' }), route: null, expect: { state: 'refused', word: 'kit-flags-conflict' } },
   { name: 'a live pin with blanks around the line: the server trims it, so does ccd', pin: `  ${pinLine('live').trim()}  \n`, route: null, expect: { state: 'composes' } },
 ];
 
@@ -156,8 +169,56 @@ describe('the server\'s answer to "does this pin compose a launch" equals ccd\'s
       fs.writeFileSync(reg(`${ID}.kitpin`), pin);
       fs.rmSync(reg(`${ID}.kit`), { force: true });
       const server = serverAnswer({ name: w, pin, route: null, expect: { state: 'shadow' } });
-      expect(server, w).toEqual({ state: 'refused', word: record });
-      expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe(`rc=1 why=${record}`);
+      if ((KIT_LANE_WORDS as readonly string[]).includes(w)) {
+        expect(server, w).toEqual({ state: 'composes' });
+        expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe('rc=0 why=');
+      } else {
+        expect(server, w).toEqual({ state: 'refused', word: record });
+        expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe(`rc=1 why=${record}`);
+      }
     }
+  });
+
+  it('ccd\'s lane word list line is KIT_LANE_WORDS, and each lane word is a launch word', () => {
+    expect(h.sh('echo "$KIT_LANE_WORDS"')).toBe(KIT_LANE_WORDS.join(' '));
+    for (const w of KIT_LANE_WORDS) expect(KIT_LAUNCH_WORDS as readonly string[], w).toContain(w);
+  });
+});
+
+// Kit W4 Task 10 (open choice 4): a gateway service's package is a built-in entry at version `builtin`. `builtin: true` stays `ccrc`'s
+// alone on all three readers (`decideKit`, `parseKitEntries`, ccd's `_kit_entries_digest`), so a kit holding `ccrc-linear=builtin`
+// hashes to one digest everywhere, and ccd composes no plugin directory for it.
+describe('a gateway service package in the kit (ccrc-linear=builtin)', () => {
+  const SVC: KitEntry = { name: GATEWAY_SERVICES.linear.package, version: 'builtin', builtin: false };
+  const LIST_SVC = `ccrc=builtin,${SVC.name}=builtin,pkg-a=1.0.0`;
+  const ENTRIES: KitEntry[] = [CCRC, SVC, PKG_A];
+
+  it('ccd\'s list of service entries is GATEWAY_SERVICES, each at version builtin', () => {
+    expect(h.sh('echo "$KIT_SERVICE_ENTRIES"').trim().split(' ').sort()).toEqual(GATEWAY_SERVICE_PACKAGES.map((n) => `${n}=builtin`).sort());
+  });
+
+  it('the server\'s reader gives it builtin:false, and ccd\'s digest equals kitDigestOf over the server\'s entries', () => {
+    expect(parseKitEntries(LIST_SVC)).toEqual(ENTRIES);
+    expect(h.sh(`_kit_entries_digest '${LIST_SVC}'`)).toBe(kitDigestOf(ENTRIES));
+    // And a flag on it would change the digest: the parity is a fact of the three readers agreeing, not of the digest ignoring it.
+    expect(kitDigestOf([CCRC, { ...SVC, builtin: true }, PKG_A])).not.toBe(kitDigestOf(ENTRIES));
+  });
+
+  it('a live pin naming it composes on both sides, and ccd passes no --plugin-dir for it and never reads it as package-absent', () => {
+    const entries = LIST_SVC;
+    const pin = `v=1 mode=live role=reviewer digest=${kitDigestOf(ENTRIES)} entries=${entries} ccrc=${CCRC_V} at=1796000000 record=ok\n`;
+    fs.writeFileSync(reg(`${ID}.kitpin`), pin);
+    h.sh(`_reg_set ${ID} kit '${routeOf('live', ENTRIES)}'`);
+    expect(serverAnswer({ name: 'svc', pin, route: routeOf('live', ENTRIES), expect: { state: 'composes' } })).toEqual({ state: 'composes' });
+    expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+    const flags = h.sh(`_kit_live_compose ${ID} claude-a '' ${CCRC_V} '${entries}'; echo "rc=$?"; echo "$KIT_SPAWN_FLAGS"`);
+    expect(flags).toMatch(/^rc=0\n/);
+    expect(flags.match(/--plugin-dir/g), 'the ccrc package and pkg-a only').toHaveLength(2);
+    expect(flags).not.toContain(SVC.name);
+  });
+
+  it('only the exact built-in entry is skipped: the same name at another version is a store package, absent here', () => {
+    const out = h.sh(`_kit_live_compose ${ID} claude-a '' ${CCRC_V} 'ccrc=builtin,${SVC.name}=1.0.0'; echo "rc=$? why=$KIT_WHY"`);
+    expect(out).toBe(`rc=1 why=package-absent:${SVC.name}`);
   });
 });

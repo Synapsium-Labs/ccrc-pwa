@@ -1,16 +1,18 @@
-// Session header — the chat's sticky, safe-area-padded top strip: back
+// Session header — the chat's sticky, safe-area-padded top strip, ONE line (session overview card, plan wave D): back
 // chevron, the session's live name (fleet `name`, falling back to project),
-// status meta (breathing dot + mono word; busy ticks a live elapsed clock),
-// the account chip, and raised keycaps — `>_` opens the terminal drawer,
-// `⋯` opens the lifecycle overflow menu (change model / move account /
-// archive), and `esc` interrupts (DIRECTION: "a keycap, not an icon"), enabled
-// only while the session is busy. Confirm-free: pressing esc just sends it.
+// status meta (breathing dot + mono word; busy ticks a live elapsed clock) and
+// the row's own fault beside it, and raised keycaps — `>_` opens the terminal drawer,
+// the Overview button opens the overview card at a desk, and `esc` interrupts
+// (DIRECTION: "a keycap, not an icon"), enabled only while the session is busy.
+// Confirm-free: pressing esc just sends it. No ⋯ menu since desktop polish
+// wave 232: its acts are the overview card's rows and chips.
 // The esc cap is touch-only: where a physical keyboard exists ((pointer:
 // fine)) it hides and the real Escape key takes over instead — the session
 // screen's `useEscapeInterrupt`, never this header's (W2 Task S2d, D-5466).
-// The ⋯ menu and the PR sheet are `SessionFlows`', opened through
-// `useSessionFlows()`, so a skin switch that replaces this chrome keeps them.
-import { createContext, useContext } from 'react';
+// The PR sheet is `SessionFlows`', opened through the `session-pr` command
+// (the command palette's "Open the pull request" is its door), so a skin
+// switch that replaces this chrome keeps it.
+import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, RosterWire, RouteField, SessionStatus } from '../../../shared/api';
 import {
@@ -18,21 +20,18 @@ import {
 } from '@ccrc/ui';
 import { commandDoor, doorMark } from '../command/door';
 import { OverviewToggle } from '../inspector/OverviewToggle';
-import { navigate } from '../lib/router';
-import { useDesk, useMediaQuery } from '../lib/useMediaQuery';
+import { useMediaQuery } from '../lib/useMediaQuery';
 // main's TypedLabel import is dropped, not lost: the component lives in
 // @ccrc/ui now and the line above already carries it.
-import { PrKeycap } from './PrKeycap';
-import { useSessionFlows } from './SessionFlows';
 import './chat.css';
 import { chipTone, metaChipTone } from './chipTones';
-import { GoalsDoor, SessionCoordination, SessionDetails } from './SessionDetails';
+import { CardMarker } from '../fleet/SessionMeta';
 import type { Coordination } from '../fleet/fleetTree';
 import { COORDINATOR_BADGE, WAITING_ON_WORKERS, type SessionFactSet } from '../fleet/sessionFacts';
 // W2 Task S7a (D-5471): every word, chip and state below is the view's (`sessionHeaderView`), the one derivation both
 // skins' session chrome render from. This part holds the hooks (the clock, the pointer query, the flows' doors) and
 // the markup, nothing else.
-import { headerChip, headerTickMs, sessionHeaderView, type GoalsSlot, type SessionHeaderView } from './sessionHeaderView';
+import { headerChip, headerTickMs, sessionHeaderView, type ChipMarks, type SessionHeaderView } from './sessionHeaderView';
 
 export interface SessionHeaderProps {
   session: FleetSession | null;
@@ -70,9 +69,12 @@ export interface SessionHeaderProps {
   /** D-5545: the session's facts, from the same model the fleet card reads (`sessionFacts`), so the header
    *  holds every fact the card shows and the rest beside it. `null` before the first fleet frame. */
   facts?: SessionFactSet | null;
-  /** PL11 (D-7986): the session's programme, its slug (`sessionProgramme`) and title, for the Goals door. `null`/absent: in
-   *  none, no door. */
+  /** PL11 (D-7986): the session's programme slug (`sessionProgramme`) and title, for the overview card's Programme section.
+   *  `null`/absent: in none. */
   programme?: { readonly slug: string; readonly title: string } | null;
+  /** Wave 231: the routing record's words for the model and effort (`routingLine`'s `chipMarks`), which their chips'
+   *  pending marks say. Absent: nothing to say. */
+  marks?: ChipMarks;
 }
 
 /** The chrome's inputs, handed to a skin's `SessionChrome` part (W2 Task S7c, D-5471): a part takes no props (D-5678),
@@ -90,10 +92,11 @@ export function useSessionChromeInputs(): SessionHeaderProps {
   return inputs;
 }
 
-/** The header's view with the part's hooks (the clock, the pointer and desk queries): what every session chrome renders from. */
+/** The header's view with the part's hooks (the clock and the pointer query): what every session chrome, and the overview
+ *  card, renders from. */
 export function useSessionHeaderView({
   session, status, statusUpdatedAt, fallback, roster = [], queuedField = null, repo = null, coordination = null,
-  facts = null, programme = null,
+  facts = null, programme = null, marks,
 }: SessionHeaderProps): SessionHeaderView {
   // The clock ticks every second while `working` (the live elapsed clock), else every 30s.
   const now = useNow(headerTickMs(status, session));
@@ -102,10 +105,9 @@ export function useSessionHeaderView({
   // is the session screen's `useEscapeInterrupt` (W2 Task S2d), which reads the
   // same query, so the cap hides exactly where the key takes over.
   const finePointer = useMediaQuery('(pointer: fine)');
-  // Where the Goals door stands (`goals.slot`) turns at 900.
-  const desk = useDesk();
   return sessionHeaderView({
-    session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, desk, programme,
+    session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, programme,
+    ...(marks === undefined ? {} : { marks }),
   });
 }
 
@@ -123,38 +125,49 @@ export function HeaderBack({ onBack }: { onBack: () => void }): ReactNode {
  *  the fallback and the row then draws plainly (a TypedLabel mounted afresh never animates), and a main checkout
  *  mounts no TypedLabel, as before the title was the label (desktop polish T3c, D-6333).
  *
+ *  ONE LINE, CUT (desktop polish wave 229, the console visual polish's round 2, row R2-C): the title is one line at every
+ *  width, cut with an ellipsis (`chat.css`, `.chat-title > .chat-title-text`). Its node, `.chat-title-text`, is a box that
+ *  carries the whole title as its `title`, so a pointer reads it on hover; a screen reader reads the heading's text, the
+ *  title once (a `title` on the heading itself would be read again, as its description, where it differs from the heading's
+ *  name: Instrument's heading holds the crumb too). A typed-in title is the label inside that box.
+ *
+ *  THE WHOLE TITLE ON A TAP (review fix round 1): a touch screen has no hover, so that box is a real button. A tap, a click,
+ *  Enter or Space shows the whole title, wrapped (`chat.css`, the `aria-expanded` rules), and the next cuts it to one line
+ *  again; `aria-expanded` says which to a screen reader, and the header grows only while it is open. The state belongs to
+ *  the session it was opened on: the session screen mounts afresh for another session, and a header handed another
+ *  session's crumb and title starts cut too.
+ *
  *  A COORDINATOR'S BADGE SITS HERE (desktop polish C51, D-8834; the coordinator's ruling of 2026-11-20 on the operator's
  *  look at C50): on the title line, right after the name, in both skins. It is the same `RoleBadge` C50 drew in the details
  *  row (the network icon, the accessible name "coordinator", the role title on hover), sized to the name's text (`chat.css`,
- *  `.chat-title-role`) and on its baseline, in the title's own ink.
+ *  `.chat-title-role`) and on its baseline, in the title's own ink. It is the heading's item after the name's box, which
+ *  never shrinks, so however far the name is cut the badge stays on screen right after it; the glue box that kept it on
+ *  the name's last line while the title wrapped (review 2963 F1) is gone with the wrap.
  *
- *  IT IS GLUED TO THE NAME (review 2963 F1). A browser may break a line before an atomic inline such as the badge, and
- *  neither a word joiner nor a no-break space stops it (measured in Chrome, a probe page: 34 of 482 widths left the badge
- *  alone on a line of its own, with either). Only markup does: the name's last character and the badge sit in one
- *  `white-space: nowrap` box (`.chat-title-glue`), so the line can break anywhere it could before, except between that
- *  character and the badge. The last CHARACTER, not the last word, so a single token wider than the column keeps
- *  `overflow-wrap: break-word`'s emergency break inside it and the badge follows its last fragment.
- *
- *  THE COST: a coordinator's title is plain text, never a `TypedLabel`. The label's one text node and its `role="img"` root
- *  cannot hold a box that spans its last character and a sibling, so a rename of a coordinator's name no longer types in; it
+ *  A coordinator's title stays plain text, never a `TypedLabel`, as it has been since C51: a rename of a coordinator's name
  *  changes at once, as a main checkout's title does. */
 export function HeaderTitleText({ view }: { view: SessionHeaderView }): ReactNode {
-  if (view.coordinatorRole) {
-    const chars = Array.from(view.title);
-    const last = chars.pop() ?? '';
-    return (
-      <span className="chat-title-text">
-        {chars.join('')}
-        <span className="chat-title-glue">
-          {last}
-          <RoleBadge {...COORDINATOR_BADGE} className="chat-title-role" />
-        </span>
-      </span>
-    );
-  }
-  return view.renames
-    ? <TypedLabel className="chat-title-text" text={view.title} />
-    : <span className="chat-title-text">{view.title}</span>;
+  // Which session's title is shown whole, by its crumb and title, or null: cut.
+  const [wholeFor, setWholeFor] = useState<string | null>(null);
+  const which = `${view.crumb ?? ''}\u0000${view.title}`;
+  const whole = wholeFor === which;
+  const name = view.renames && !view.coordinatorRole
+    ? <TypedLabel className="chat-title-typed" text={view.title} />
+    : view.title;
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-title-text"
+        title={view.title}
+        aria-expanded={whole}
+        onClick={() => setWholeFor(whole ? null : which)}
+      >
+        {name}
+      </button>
+      {view.coordinatorRole && <RoleBadge {...COORDINATOR_BADGE} className="chat-title-role" />}
+    </>
+  );
 }
 
 /** The crumb's own node, both skins' (Refined adds its class): typed in on the rule the title follows. */
@@ -183,38 +196,6 @@ export function HeaderTitle({ view }: { view: SessionHeaderView }): ReactNode {
   );
 }
 
-/** D-5527: who this session works for. `goals`: the Goals door this line draws, or `null` where the chrome draws it in
- *  another slot (`GoalsSlot`). */
-export function HeaderCoordination({ view, goals = null }: {
-  view: SessionHeaderView; goals?: SessionHeaderView['goals'];
-}): ReactNode {
-  const coord = headerChip(view,'coordination');
-  return coord === undefined ? null : <SessionCoordination facts={coord.facts} coordination={coord.coordination} goals={goals} />;
-}
-
-/** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1 and review 1548 F1 to F3, ruled in
- *  fix rounds 1 and 2): the Goals door's `back-row` slot (`GoalsSlot`, the view's). It is the programme's own glyph, the one
- *  its box's kicker wears, and it opens that programme's Goals page. One door is drawn, in the slot the view gives it:
- *    - `back-row`, the shared header (Instrument) below 900: here, a glyph-only key first of the doors on Back's row, which has
- *      room for it, so a phone's header is the height it is out of a programme;
- *    - `coordination-line`, at a desk: last on the coordination line (`SessionCoordination`), the line that already names the
- *      programme, so the door takes no width from the title;
- *    - `chip-row`, at a desk, for a session whose line has no clause of its own (a coordinator, whose runs bind its workers):
- *      after its last chip.
- *  Refined has no Back's-row keys and one rail: it draws the door first on the coordination line in its rail on a phone, and
- *  as the rail's last item at a desk. Its word shows from 1280 (chat.css). At a desk the door stands last on a line that
- *  wraps, so where that line is full it takes a line of its own: the header is then taller by at most the door's own row (its
- *  height and its row's gap), and no other row of the header changes height; where the line has room it is the height it is
- *  out of a programme (`goals-door-height.browser.test.ts`). */
-export function HeaderGoalsKey({ view }: { view: SessionHeaderView }): ReactNode {
-  const goals = view.goals;
-  return goals === null ? null : (
-    <Keycap className="keycap--goals" aria-label={goals.label} title={goals.label} onClick={() => navigate(goals.href)}>
-      <span aria-hidden="true"><Icon name="workflow" /></span>
-    </Keycap>
-  );
-}
-
 /** The status: the lamp and its word (`with coordinator · <parent>` in its place while the parent holds the question). Nothing
  *  before the first frame gives a bucket. Its own part (overview card, wave A) because the header keeps it where the
  *  session's other facts leave for the overview card. */
@@ -240,27 +221,44 @@ export function HeaderStatus({ view }: { view: SessionHeaderView }): ReactNode {
   );
 }
 
-/** The meta chips, status first, in the view's order. `afterStatus` is a skin's slot beside the status (Refined's rail
- *  places the coordination line there); `beforeDetails` one after the last chip, before the details (the shared header's
- *  Goals door in its `chip-row` slot, `HeaderGoalsKey`); `afterDetails` the last (Refined's Goals door at a desk). */
-export function HeaderChips({ view, afterStatus = null, beforeDetails = null, afterDetails = null }: {
-  view: SessionHeaderView; afterStatus?: ReactNode; beforeDetails?: ReactNode; afterDetails?: ReactNode;
-}): ReactNode {
+/** THE HEADER'S ONE LINE AFTER THE TITLE (session overview card, plan wave D, tasks D1 and D2; spec §2.1): the status, the
+ *  lamp and its word with the clock, then the fault beside it, the row's own attention marker (`view.fault`, drawn by the
+ *  row's renderer, `CardMarker`), so a fault that needs attention now is seen without opening the card. Both skins draw it
+ *  beside the title. Every other fact is the overview card's. */
+export function HeaderStatusLine({ view }: { view: SessionHeaderView }): ReactNode {
+  const spawn = headerChip(view, 'details')?.facts.spawn ?? null;
+  if (headerChip(view, 'status') === undefined && view.fault === null) return null;
   return (
-    <>
+    <span className="chat-status">
       <HeaderStatus view={view} />
-      {afterStatus}
-      <SessionFactChips view={view} beforeDetails={beforeDetails} afterDetails={afterDetails} />
-    </>
+      <CardMarker marker={view.fault} spawn={spawn} />
+    </span>
   );
 }
 
-/** The session's facts after the status, in the view's order: the lane, a restart, the repository, the archived chip, the
- *  model and effort doors, the branch and every other fact (`SessionDetails`). `details: false` leaves the details out, for
- *  a place that draws them itself (the overview card's Session section, `SessionDetails placement="card"`). */
-export function SessionFactChips({ view, beforeDetails = null, afterDetails = null, details: withDetails = true }: {
-  view: SessionHeaderView; beforeDetails?: ReactNode; afterDetails?: ReactNode; details?: boolean;
-}): ReactNode {
+/** The words of a model or effort chip's pending mark: the routing record's (`ChipMarks`: "asked Opus", "set by the lane",
+ *  "routing could not be read"; wave 231, the Routing section that said them is gone), else `queued` for a write of this
+ *  page in flight with no record to say it, else none. */
+function markWords(chip: { readonly queued: boolean; readonly mark: string | null }): string | null {
+  return chip.mark ?? (chip.queued ? 'queued' : null);
+}
+
+function PendingMark({ chip }: { chip: { readonly queued: boolean; readonly mark: string | null } }): ReactNode {
+  const words = markWords(chip);
+  return words === null ? null : <span className="route-queued">{words}</span>;
+}
+
+/** A chooser door's accessible name, by its field (the Routing section's names, wave 231): "Model: <value>, change", with
+ *  its mark's words before "change" when it has one, so the name holds everything the chip shows. */
+function doorName(field: 'Model' | 'Effort', text: string, chip: { readonly queued: boolean; readonly mark: string | null }): string {
+  const words = markWords(chip);
+  return `${field}: ${text}${words === null ? '' : `, ${words}`}, change`;
+}
+
+/** The session's fact chips after the status, in the view's order: the lane, a restart, the repository, the archived chip,
+ *  the model and effort doors, the branch. The overview card's Session section draws them, then every other fact
+ *  (`SessionDetails`); the header draws none of them (wave D). */
+export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNode {
   const lane = headerChip(view,'lane');
   const restart = headerChip(view,'restart');
   const repoChip = headerChip(view,'repo');
@@ -268,7 +266,6 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
   const model = headerChip(view,'model');
   const effort = headerChip(view,'effort');
   const branch = headerChip(view,'branch');
-  const details = withDetails ? headerChip(view,'details') : undefined;
   return (
     <>
       {lane !== undefined && (
@@ -287,27 +284,25 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
         </Chip>
       )}
       {archived !== undefined && <Chip className={chipTone('archived')}>{archived.parts}</Chip>}
-      {/* Status, account, model, effort and branch share ONE row — two fixed
-          rows cost a line of chat height on every screen to say what fits
-          comfortably on one. Tapping the model or effort chip opens its chooser. */}
-      {model !== undefined && (model.text !== null ? (
-        <button type="button" className={metaChipTone('model')} {...commandDoor('session-model')}>
+      {/* Tapping the model or effort chip opens its chooser: both are drawn whenever the session has a fleet row (F3). */}
+      {model !== undefined && (
+        <button type="button" className={metaChipTone('model')} aria-label={doorName('Model', model.text, model)}
+          {...commandDoor('session-model')}>
           {/* D-5100's 🤖, drawn as the icon (W2 Task S7c). */}
           <span className="metachip-glyph" aria-hidden="true"><Icon name="bot" /></span>
           <span className="metachip-text">{model.text}</span>
-          {model.queued && <span className="route-queued">queued</span>}
+          <PendingMark chip={model} />
         </button>
-      ) : (
-        <span className="route-queued">queued</span>
-      ))}
+      )}
       {effort !== undefined && (
         <button
           type="button"
           className={metaChipTone(effort.ultra ? 'ultra' : 'plain')}
+          aria-label={doorName('Effort', effort.text, effort)}
           {...commandDoor('session-effort')}
         >
           <span className="metachip-text">{effort.text}</span>
-          {effort.queued && <span className="route-queued">queued</span>}
+          <PendingMark chip={effort} />
         </button>
       )}
       {branch !== undefined && (
@@ -316,66 +311,54 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
           <span className="metachip-text">{branch.text}</span>
         </span>
       )}
-      {beforeDetails}
-      {/* D-5545: every other fact, in full — a details row from 900px, behind one door on a phone. */}
-      {details !== undefined && <SessionDetails facts={details.facts} coordination={details.coordination} />}
-      {afterDetails}
     </>
   );
 }
 
-/** The doors on the header's edge: the terminal, ⋯ and the PR cap. `esc` is the shared header's alone. */
-export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openMenu: () => void }): ReactNode {
-  // The PR cap runs `session-pr` (D-5469's door rule), which opens `SessionFlows`' PR sheet.
-  const prDoor = commandDoor('session-pr');
-  const pr = headerChip(view,'pr');
-  // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they
-  // stay glyphs at 44px and the More sheet lists each door with its word (`sessionMenu`).
+/** The doors on the header's edge, both skins': the terminal and the overview card's door, as ONE action family (desktop
+ *  polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as one quiet unit
+ *  (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names, commands and
+ *  gates are the doors' own. `esc` is the shared header's alone, outside the group. No PR door (desktop polish wave 229;
+ *  the operator, 2026-12-03: nobody opens a PR by hand): the overview card's Landing section shows where the PR stands,
+ *  and the command palette opens its sheet (the card's PR section went in wave 232).
+ *  No ⋯ More door (desktop polish wave 232, spec 2026-11-29 §2.8): every act its menu held lives in the overview card or
+ *  here (`SESSION_ACT_HOMES`). */
+export function HeaderDoors(): ReactNode {
+  // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they stay
+  // glyphs at 44px, each named by its `aria-label` (Terminal; on a phone the overview card's door is the handle above the
+  // composer, `OverviewHandle`, not a header door).
   return (
-    <>
+    <div className="chat-head-actions" role="group" aria-label="Session actions">
       <Keycap className="keycap--term" aria-label="Terminal" title="Terminal" {...commandDoor('open-terminal')}>
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
       </Keycap>
-      <Keycap className="keycap--more" aria-label="More" title="More" onClick={openMenu}>
-        <span aria-hidden="true">⋯</span>
-        <span className="keycap-word" aria-hidden="true">More</span>
-      </Keycap>
-      {/* Top right, to the right of the ···. `esc` keeps the OUTER edge because
-          it is the interrupt and its position is muscle memory; on a fine
-          pointer esc is absent and this becomes rightmost naturally. */}
-      {pr !== undefined && (
-        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
-      )}
-    </>
+      {/* The spec's order (session overview card §2.1; review 4558 F7, less More since wave 232): Terminal, then the Overview
+          button. `esc` keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer
+          esc is absent. */}
+      {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
+          wave B). */}
+      <OverviewToggle />
+    </div>
   );
 }
 
 export function SessionHeader(props: SessionHeaderProps): ReactNode {
-  const { openMenu } = useSessionFlows();
   const view = useSessionHeaderView(props);
-  // The Goals door stands in the slot the view gives it (`GoalsSlot`, `HeaderGoalsKey`).
-  const goals = view.goals;
-  const at = (slot: GoalsSlot): typeof goals => (goals !== null && goals.slot === slot ? goals : null);
-  const chipRow = at('chip-row');
+  // ONE LINE (session overview card, plan wave D): the crumb and title, the status and the fault beside them, then the
+  // doors. Coordination, goal rows, chips and details are the overview card's (its Programme and Session
+  // sections), drawn there once. Below 900 Back and the doors share the first row and the title line takes the next.
   return (
     <header className="chat-head">
       <HeaderBack onBack={props.onBack} />
       <div className="chat-title-wrap">
         <HeaderTitle view={view} />
-        {/* D-5527: under the name, because it says what this session IS for —
-            whose code, whose programme — before the meta row says how it is. */}
-        <HeaderCoordination view={view} goals={at('coordination-line')} />
-        <div className="chat-meta">
-          <HeaderChips view={view} beforeDetails={chipRow === null ? null : <GoalsDoor goals={chipRow} />} />
-        </div>
+        <HeaderStatusLine view={view} />
       </div>
-      {at('back-row') !== null && <HeaderGoalsKey view={view} />}
-      <HeaderDoors view={view} openMenu={openMenu} />
-      {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
-          wave B). */}
-      <OverviewToggle />
-      {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). */}
+      {/* The doors, the overview card's door last among them, as one group (`HeaderDoors`). */}
+      <HeaderDoors />
+      {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). It stays outside the doors' group, on the
+          header's outer edge. */}
       {view.stop.shown && (
         <Keycap className="keycap--esc" aria-label="Esc (Stop)" disabled={!view.stop.enabled} onClick={() => props.onInterrupt('keycap')}>
           esc

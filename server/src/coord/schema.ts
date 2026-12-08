@@ -68,6 +68,13 @@ import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
 // The close-columns fill (entry 44) reads RunState's terminal set from its one home, never spelled as a literal tuple.
 const TERMINAL_STATES_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
 
+/** The produced clock's migration SQL (its entry's banner names the slot), one constant so a renumbering at land-sync moves
+ *  one entry and no text. */
+const RUN_TIP_SEEN_SQL = `
+  CREATE TABLE run_tip_seen (runId INTEGER PRIMARY KEY, tip TEXT NOT NULL, seenAt INTEGER NOT NULL);
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('stall-produced', 'shadow', 0);
+  `;
+
 export const MIGRATIONS: readonly string[] = [
   // ── 1: user_version 0 -> 1 ────────────────────────────────────────────────
   `
@@ -2545,8 +2552,9 @@ export const MIGRATIONS: readonly string[] = [
   // D-8274 (worktree economy spec 2026-10-28 R-6): `lane_arm_settings`, Settings › Automation › Shadow lanes. ONE ROW PER
   // LANE, keyed by its `LaneArmLane` name, seeded `shadow` at updatedAt 0 (the seed is what "never written" means to the
   // marker import). `choice` carries NO CHECK, `collect_lane_settings.choice`'s reason: a token a newer build writes reads
-  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called only by
-  // `POST /api/coord/lane-arm`, writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
+  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called by
+  // `POST /api/coord/lane-arm`, by the replay quiz's Live door and by the start lane's arm under the consent
+  // (`CoordStore.armLaneUnderConsent`), writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
   // one-time import, writes `importedAt` and `imported` (and `choice` once, for a never-written row whose marker stood).
   // Its readers go through `CoordStore.laneArmSetting`. A later lane joins with a migration that inserts its seed row.
   //
@@ -5086,6 +5094,449 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 148: user_version 147 -> 148 ──────────────────────────────────────────
+  // Comments on a document section, the accepted record (native Docs reader wave 81, SC2; spec
+  // `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §6; D-9225). ONE TABLE, `doc_comments`, whose states are
+  // times: `at` (Queued), `readAt` (Read), `answeredAt` (Answered), `erasedAt` (the words, the answer and both digests cleared by
+  // age, the row kept). The spec's `pin` is stored as its parts, the committed pin's `section`, `path`, `pinCommit` and `pinRef`
+  // (a draft-origin comment stores the pin derived from its head), so the console's list filters by place in SQL. `requestId` is
+  // unique on its own (S9: not scoped to a sign-in). `mailId` is NULL only inside the accepting transaction, between the row and
+  // its notice. ONE writer, `coord/docCommentsStore.ts`; no route and no lane holds the handle.
+  //
+  // ONE NEW TABLE: an older build opening a file at this entry's version takes rule 3 (it warns, reads as-is and migrates
+  // nothing); no statement of its names this table, so its comments are neither erased nor reachable while it runs. Agreed with
+  // the Linear rollout (#3952), which carries its own entry: whichever lands second takes the next slot by position, so this is
+  // 149 if that one lands first. RE-MEASURE the slot before merge (it must print 147 before this entry is counted as 148):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE doc_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, requestId TEXT NOT NULL, actor TEXT NOT NULL,
+    project TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, pinCommit TEXT NOT NULL, pinRef TEXT NOT NULL,
+    line INTEGER NOT NULL, lineEnd INTEGER NOT NULL, level INTEGER NOT NULL, label TEXT NOT NULL,
+    text TEXT, textDigest TEXT, program TEXT NOT NULL, sentTo TEXT NOT NULL, sentToUuid TEXT NOT NULL, mailId INTEGER,
+    notifiedAt INTEGER NOT NULL, at INTEGER NOT NULL, readAt INTEGER, readBy TEXT, answer TEXT, answerDigest TEXT,
+    answeredAt INTEGER, answeredBy TEXT, erasedAt INTEGER);
+  CREATE UNIQUE INDEX doc_comments_request ON doc_comments (requestId);
+  CREATE INDEX doc_comments_program ON doc_comments (program, answeredAt);
+  `,
+
+  // ── 149: user_version 148 -> 149 ──────────────────────────────────────────
+  // Flows wave 3b (plan `2026-11-20-flows-w3b.md`): the outcomes a programme's bound coordinator reports for an instruction or
+  // skill block of its pinned flow, each with the block the flow leads to and what the engine WOULD do there
+  // (`flows/outcome.ts#wouldSendOf`). The engine's shadow: a row is evidence, and nothing reads it to act. Inserted once,
+  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (166 adds its `entry` and `clientKey`,
+  // the same writer). ONE NEW TABLE AND ITS INDEX: an older
+  // build at this `user_version` never names it. The slot is POSITIONAL: whoever lands later merges main and renumbers this
+  // entry, its comment and the counts by position; RE-MEASURE (it must print 148 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flow_outcomes (
+    id INTEGER PRIMARY KEY, program TEXT NOT NULL, flowId INTEGER NOT NULL, version INTEGER NOT NULL,
+    blockId TEXT NOT NULL, outcome TEXT NOT NULL, nextBlock TEXT NOT NULL, wouldSend TEXT NOT NULL,
+    byId TEXT NOT NULL, at INTEGER NOT NULL
+  );
+  CREATE INDEX flow_outcomes_by_program ON flow_outcomes (program, flowId, at);
+  `,
+
+  // ── 150: user_version 149 -> 150 ──────────────────────────────────────────
+  // The Shadow lanes card's three kit rows beside the reviewer's `kit-launch` (Kit W3; plan
+  // docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md, Task 2): `kit-launch-worker`, `kit-launch-plain` and
+  // `kit-launch-overlord`, each seeded `shadow` on 144's precedent, so each role goes live on its own and in shadow nothing
+  // changes any launch. THREE ROWS in an existing table only: an older build opening a file at this entry's version takes rule
+  // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 were in flight); the
+  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 149 before this
+  // entry is counted as 150):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-worker', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-plain', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-overlord', 'shadow', 0);
+  `,
+
+  // ── 151: user_version 150 -> 151 ──────────────────────────────────────────
+  // Flows wave 4a (plan `2026-11-20-flows-w4a.md`): an attested gate's evidence on its reported outcome
+  // (`flows/outcome.ts#decideOutcome`); NULL for an instruction or skill block, and for every row written before. Writer:
+  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (166's two as well). ONE NULLABLE COLUMN: an older build
+  // opening a file at this `user_version` takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing); its INSERT names
+  // its own columns and never this one, so its rows read NULL, and its `SELECT *` read maps the fields it knows and drops
+  // the rest. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts
+  // by position; RE-MEASURE (it must print 150 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE flow_outcomes ADD COLUMN evidence TEXT;
+  `,
+
+  // ── 152: user_version 151 -> 152 ──────────────────────────────────────────
+  // The Shadow lanes card's `kit-gateway` row (Kit W4, the credential gateway; plan
+  // docs/superpowers/plans/2026-12-02-kit-w4-gateway.md, Task 6), seeded `shadow` on 144's and 150's precedent: in shadow the
+  // gateway runs every check and records its verdict, and answers no session's call through a service. ONE ROW in an
+  // existing table, `INSERT OR IGNORE` so a replay over a row the operator already set never fails: an older build opening a
+  // file at this entry's version takes `db.ts` rule 3 and boots, and reads the row as a lane it does not know. The slot is
+  // POSITIONAL (the coordinator's yes, 2026-12-02): whoever lands later merges main and renumbers this entry, its comment and
+  // the counts by position; RE-MEASURE (it must print 151 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway', 'shadow', 0);
+  `,
+
+  // ── 153: user_version 152 -> 153 ──────────────────────────────────────────
+  // Kit W5, OAuth passthrough (plan docs/superpowers/plans/2026-12-02-kit-w5-oauth.md, Task 3): one row per remote OAuth
+  // service the operator signs in to from the console, holding the facts that are not secret (the registered client's id,
+  // the redirect it was registered for, the issuer, the state, the times, the tool catalog). Every secret string (the access
+  // and refresh tokens, a client secret) lives in the server's own secret slots, never here. Writer:
+  // `server/src/kit/oauthStore.ts` alone, which names its columns. And the Shadow lanes card's `kit-gateway-oauth` row, seeded
+  // `shadow` on 152's precedent, `INSERT OR IGNORE`. A NEW TABLE and ONE ROW: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, never reads the table, and reads the row as a lane it does not know. The slot is
+  // POSITIONAL (the coordinator's ruling, 2026-12-03): whoever lands later merges main and renumbers this entry, its comment
+  // and the counts by position; RE-MEASURE (it must print 152 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE kit_service_sign_ins (
+    service      TEXT PRIMARY KEY,
+    client_id    TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    issuer       TEXT NOT NULL,
+    state        TEXT NOT NULL CHECK (state IN ('registered', 'signed-in', 'expired')),
+    signed_in_at INTEGER,
+    expires_at   INTEGER,
+    catalog_json TEXT,
+    catalog_at   INTEGER,
+    dropped      INTEGER NOT NULL DEFAULT 0,
+    updated_at   INTEGER NOT NULL
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway-oauth', 'shadow', 0);
+  `,
+
+  // ── 154: user_version 153 -> 154 ──────────────────────────────────────────
+  // The character's name (delegated rulings design 2026-12-02 section 4.4; plan docs/superpowers/plans/2026-12-03-dr-naming.md,
+  // Task 2): `face_names`, one row per named character, keyed by character so a third character is a row, not a column; and
+  // `face_settings.nameCardEndedAt`, the one-time "Meet your Overlord" card's end, NULL until its Save or "Not now". Writers:
+  // `CoordStore.setFaceName` (a clear deletes the row) and `CoordStore.endNameCard` (written once, its first stamp kept), both
+  // behind `POST /api/face`; reader `CoordStore.faceNames`, which drops a row whose character `isCharacter` refuses or whose name
+  // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
+  // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
+  // The slot is POSITIONAL (it stays 154: #4136's entry landed after it as 155): whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_names (
+    character TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    actor     TEXT NOT NULL
+  );
+  ALTER TABLE face_settings ADD COLUMN nameCardEndedAt INTEGER;
+  `,
+
+  // ── 155: user_version 154 -> 155 ──────────────────────────────────────────
+  // The Overlord's start consent and the start lane's own row (Overlord spec §3.2.1, C84 to C86; plan
+  // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md`, Task 4). `overlord_consent` is an authority table
+  // (`overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES`): its row carries the last `authority-consent` record's values,
+  // written only after that record by `overlordConsentStore.ts`, and `tryAgainAt` is the Try again flag, never journalled.
+  // `overlord_autostart` holds no authority value: the last boot epoch the lane recorded, the `on` record held after a foreign
+  // boot, and the spent marks of the lanes the consent ticked; its one writer is `overlordAutoStartStore.ts`, and PR 2 and PR 3
+  // add their columns by their own entries (D-9296). Neither is seeded: an absent consent row reads `unconfirmed`, an absent
+  // autostart row "no boot recorded, nothing held, nothing spent". TWO NEW TABLES: an older build opening a file at this
+  // `user_version` takes `db.ts` rule 3 and ignores both (Table 11.5). The slot is POSITIONAL: whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 154 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE overlord_consent (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    opKey TEXT NOT NULL,
+    model TEXT NOT NULL CHECK (model IN ('opus', 'fable')),
+    accountPools TEXT NOT NULL,
+    lanes TEXT NOT NULL,
+    tryAgainAt INTEGER,
+    actor TEXT NOT NULL,
+    actorKind TEXT NOT NULL,
+    actorIssuer TEXT NOT NULL,
+    actorStrength TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE overlord_autostart (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    lastBootEpoch INTEGER,
+    heldOpKey TEXT,
+    lanesSpent TEXT NOT NULL DEFAULT '[]',
+    lanesSpentFor TEXT,
+    updatedAt INTEGER NOT NULL
+  );
+  `,
+
+  // ── 156: user_version 155 -> 156 ──────────────────────────────────────────
+  // The start lane's counts and its last pass (Overlord spec §3.2.1, C83 and C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`, Task 7): the failed-start and the restart-and-rebind
+  // times (JSON arrays of ms), the back-off count, the next try, the digest, the stop, the last verdict word with its cause
+  // and gate, when the probe was last asked, the attempt the lane started, the binding last seen live and when, and the last
+  // Try again consumed. One writer, `overlordAutoStartStore.ts` (D-9296). Every column has a default or allows NULL, so a row
+  // PR 1 wrote reads "nothing counted". FIFTEEN ADDED COLUMNS: an older build opening a file at this `user_version` takes
+  // `db.ts` rule 3 and never reads them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 155 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedStarts TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN recoveries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN backoffCount INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE overlord_autostart ADD COLUMN nextTryAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN digest TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN stopped TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN lastOutcome TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN cause TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN gate TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN probeAskedAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN attemptId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveSessionId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveGeneration TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN wentLiveAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN tryAgainConsumedAt INTEGER;
+  `,
+
+  // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
+  // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
+  // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
+  // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
+  // generation it was checked under (0: no list was ever uploaded) and when the die showed it (`usedAt`, NULL while unused); and
+  // `face_name_pool_asks`, the batch ask's record, which holds counts and server words only, never a name. One writer of both,
+  // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
+  // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, and never reads them.
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_name_pool (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    character      TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    joined         TEXT NOT NULL,
+    folded         TEXT NOT NULL,
+    askId          INTEGER NOT NULL,
+    listGeneration INTEGER NOT NULL,
+    storedAt       INTEGER NOT NULL,
+    usedAt         INTEGER
+  );
+  CREATE UNIQUE INDEX face_name_pool_folded ON face_name_pool (character, folded);
+  CREATE TABLE face_name_pool_asks (
+    askId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    character TEXT NOT NULL,
+    askedAt   INTEGER NOT NULL,
+    endedAt   INTEGER,
+    ended     TEXT,
+    stored    INTEGER,
+    dropped   INTEGER,
+    why       TEXT
+  );
+  `,
+
+  // ── 158: user_version 157 -> 158 ──────────────────────────────────────────
+  // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
+  // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
+  // (`asks.releaseClass`, one writer: `CoordStore.declineAsk`), each with its proof beside it, O7's `notInferable` or O8's
+  // `reservedBy` (D-9314). A stated class O1 to O8, or `unclassed` for one raised or released in shadow with none (D-9318);
+  // NULL is a row from before this entry. No CHECK on any of the four: the delegated rulings' PR 2 adds the word `none`, and a
+  // word a newer build writes must not stop an older build opening the file. And the Shadow lanes card's `ask-class` row,
+  // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
+  // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
+  // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
+  // reservation (the coordinator's go, call 3270); it sat at 157 after #4219's entry (the coordinator's land-sync, 49770) and
+  // sits at 158 after #4211's (the coordinator's land-sync, 49965). Whoever lands later merges main and renumbers this entry,
+  // its comment, the counts and every rewind fixture that undoes it by position, on the actual landing base; RE-MEASURE (it
+  // must print 157 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;
+  ALTER TABLE operator_items ADD COLUMN classProof TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClass TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
+  `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
+  // The adaptive cap's one row and its Shadow lanes row (collaboration spec 2026-12-01 §5.3; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-adaptive-cap.md`, Task 5, which plans slot 159 behind the queue).
+  // `adaptive_cap_state` holds the effective cap between 1 and the ceiling it was decided against, its last move and the
+  // signals that moved it, and the last lowering and raise for the cooldown and the raise rate. One writer,
+  // `CoordStore.setAdaptiveCap`, called by the adaptive cap lane alone; one reader, `CoordStore.adaptiveCapRead`. No seed
+  // row: absent reads "at the ceiling, never moved". `move` and `signals` carry NO CHECK, `face_settings.character`'s
+  // reason: a word a newer build writes must not stop an older build opening the file (the reader reads it unreadable,
+  // which answers the ceiling). `cap-adaptive` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE
+  // SEED ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table,
+  // and reads the `cap-adaptive` row as no lane it knows. The slot is POSITIONAL: whoever lands later merges main and
+  // renumbers this entry, its comment and the counts by position (#4222's entry is 158); RE-MEASURE (it must print 158
+  // before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE adaptive_cap_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    effective   INTEGER NOT NULL CHECK (effective >= 1),
+    ceiling     INTEGER NOT NULL CHECK (ceiling >= 1),
+    movedAt     INTEGER NOT NULL,
+    move        TEXT NOT NULL,
+    signals     TEXT NOT NULL,
+    lastLowerAt INTEGER,
+    lastRaiseAt INTEGER
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('cap-adaptive', 'shadow', 0);
+  `,
+
+  // ── 160: user_version 159 -> 160 ──────────────────────────────────────────
+  // The effect an item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b; plan
+  // `docs/superpowers/plans/2026-12-04-dr-stated-none-effect.md`, Task 3): `operator_items.effect`, one act kind from the
+  // catalogue, `pick-option` beside the stated class `none` (one writer: `ledgersStore.ts#raiseItemInTx`). NULL is a row
+  // from before this entry or one raised with no effect stated. No CHECK: a word a newer build writes must not stop an older
+  // build opening the file, and the one reader, `readStoredEffect`, reads a word it does not know as `unknown`. ONE NULLABLE
+  // COLUMN: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots; its reads name their own
+  // columns. Positional slot 160 follows the adaptive cap at 159 (#4244).
+  `
+  ALTER TABLE operator_items ADD COLUMN effect TEXT;
+  `,
+
+  // ── 161: user_version 160 -> 161 ──────────────────────────────────────────
+  // The start lane's one `failed` item (Overlord spec §3.2.1, C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr3.md`, Task 5, D-9344): the id of the Waiting on you item the
+  // lane raised on its stop, or NULL, written in the same transaction as the stop and cleared when the item is settled. One
+  // writer, `overlordAutoStartStore.ts`. ONE ADDED COLUMN, NULL allowed, so a row PR 2 wrote reads "no item open": an older
+  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL and
+  // provisional (#4244's entry is 159 and #4285's is 160): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 160 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;
+  `,
+
+  // ── 162: user_version 161 -> 162 ──────────────────────────────────────────
+  // Page memory (Docs interactive pages design 2026-12-04 §6.1; plan docs/superpowers/plans/2026-12-05-docs-interactive-pages.md,
+  // M1.2): `docs_page_memory_pages`, one row per page that ever kept a value (its key, a random `handle`, anchor, default ref,
+  // revision, epoch, the last batches' answers, totals), and `docs_page_memory`, one row per kept value. One writer of both,
+  // `coord/pageMemoryStore.ts`. The pages' scope index serves the project limit; the values' table needs none (its totals are
+  // the pages' `bytes`). TWO NEW TABLES: an older build opening a file at this version takes `db.ts` rule 3 and boots, and never
+  // names them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts;
+  // RE-MEASURE (it must print 161 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE docs_page_memory_pages (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL,
+    handle TEXT NOT NULL UNIQUE,
+    anchor TEXT, defaultRef TEXT,
+    revision INTEGER NOT NULL, epoch INTEGER NOT NULL,
+    recentBatches TEXT NOT NULL,
+    bytes INTEGER NOT NULL, keys INTEGER NOT NULL,
+    savedAt INTEGER,
+    PRIMARY KEY (scope, view, section, path)
+  );
+  CREATE INDEX docs_page_memory_pages_scope ON docs_page_memory_pages (scope);
+  CREATE TABLE docs_page_memory (
+    scope TEXT NOT NULL, view TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL,
+    value TEXT NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL, savedAt INTEGER NOT NULL, savedBy TEXT NOT NULL,
+    PRIMARY KEY (scope, view, section, path, key)
+  );
+  `,
+
+  // ── 163: user_version 162 -> 163 ──────────────────────────────────────────
+  // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
+  // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
+  // research ask door records the question with its verdict and answers `research-shadow`, and nothing leaves.
+  // The row is gated (`LANE_ARM_TEXT.rows['overlord-research'].gate`), so Live is refused `lane-gated` until the research lane's
+  // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
+  // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
+  // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
+  // reads the row as a lane it does not know. Positional slot 163 follows page memory at 162 (#4364).
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
+  `,
+
+  // ── 164: user_version 163 -> 164 ──────────────────────────────────────────
+  // The stale arm's activity read, `CoordStore.childStaleActivity`, run per held child on every reclaim pass (#4434):
+  // measured on a live file of 53k mails and 53k deliveries, its `mail_deliveries WHERE toId = ?` SCANNED the table
+  // (115 ms a child), and its `mail WHERE fromId = ? OR toId = ?` walked all of `mail_by_at` for a child with no mail.
+  // Four PARTIAL indexes, one per MAX the read now takes, each `WHERE <column> > 0`, a term only that read states, so no
+  // other statement can plan on them. Not plain `toId`/`fromId` indexes: entry 15's measurement stands (an index led by
+  // `toId` takes over the outstanding-delivery reads from `mail_deliveries_due`, about 0.01 ms to 14 ms), and a plain
+  // `mail(fromId, at)` re-planned 19 of 78 mail statements the suites prepare, `runId = ? AND fromId = ?` among them,
+  // onto it. Not `IS NOT NULL`: `mail.at` is NOT NULL, so the planner drops that term and never matches the index; and
+  // every range on `deliveredAt` implies it. `stall-store.test.ts` pins the outstanding reads on `mail_deliveries_due`;
+  // `child-reclaim-stale.test.ts` pins these four plans. Write cost: one b-tree insert per mail row into each mail index,
+  // and one into a delivery index when that row is first stamped delivered or acked. `IF NOT EXISTS`, entry 15's reason.
+  // NEW INDEXES only: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, and its
+  // statements plan as before. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts; RE-MEASURE (it must print 163 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE INDEX IF NOT EXISTS mail_activity_from ON mail(fromId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_activity_to ON mail(toId, at) WHERE at > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_delivered ON mail_deliveries(toId, deliveredAt) WHERE deliveredAt > 0;
+  CREATE INDEX IF NOT EXISTS mail_deliveries_activity_acked ON mail_deliveries(toId, ackedAt) WHERE ackedAt > 0;
+  `,
+
+  // ── 165: user_version 164 -> 165 ──────────────────────────────────────────
+  // The work state's entries and its Shadow lanes row (collaboration spec 2026-12-01 §3; plan
+  // `docs/superpowers/plans/2026-12-05-overlord-collab-work-state.md`, Task 2). `work_state_entries` is append-only: each
+  // call of a session adds one row keyed by session, incarnation and run (NULL for no run), carrying only the fields the
+  // call set; `tried` and `artifacts` are JSON arrays of what that call added. One writer, `appendWorkStateEntry`; one
+  // reader, `workStateEntriesOf` (`server/src/continuity/workStateStore.ts`). `phase` carries NO CHECK,
+  // `face_settings.character`'s reason: a word a newer build writes must not stop an older build opening the file (the
+  // reader reads an unknown phase as unreadable). No prune in this wave (D-9399). `work-state` = `shadow` adds its switch to
+  // the Shadow lanes card. A NEW TABLE and ONE SEED ROW: an older build opening a file at this `user_version` takes `db.ts`
+  // rule 3 and boots, never reads the table, and reads the `work-state` row as no lane it knows. The slot is POSITIONAL
+  // (after #4435's 164): whoever lands later merges main and renumbers this entry, its comment and the counts by
+  // position; RE-MEASURE (it must print 164 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE work_state_entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sessionId   TEXT NOT NULL,
+    incarnation TEXT NOT NULL,
+    runId       INTEGER,
+    at          INTEGER NOT NULL,
+    goal        TEXT,
+    phase       TEXT,
+    reason      TEXT,
+    tried       TEXT,
+    artifacts   TEXT
+  );
+  CREATE INDEX work_state_entries_key ON work_state_entries (sessionId, incarnation, runId, id);
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('work-state', 'shadow', 0);
+  `,
+
+  // ── 166: user_version 165 -> 166 ──────────────────────────────────────────
+  // Kit wave 15, the Flows engine live (plan `docs/superpowers/plans/2026-12-03-kit-flows-engine-live.md`, Decision 6):
+  // `flow_outcomes.entry`, the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`,
+  // `held <why>` or `sent <role> <session> mail <id>`), defaulting `shadow` because every row written before was recorded in
+  // shadow; `flow_outcomes.clientKey`, the report's key, unique per programme where it is set, so a repeated report answers
+  // the first row and sends nothing again (D-9304); and the Shadow lanes card's `flows-engine` row, seeded `shadow`,
+  // `INSERT OR IGNORE` on 152's precedent. Writer of the two columns: `server/src/flows/flowsStore.ts#recordFlowOutcome`
+  // alone, which names its columns. TWO COLUMNS, ONE PARTIAL INDEX and ONE ROW: an older build opening a file at this
+  // `user_version` takes `db.ts` rule 3 and boots; its INSERT names its own columns, so its rows read `shadow` and a NULL
+  // key, which the index admits any number of, and it reads the row as a lane it does not know. The slot is POSITIONAL
+  // (after the work state's entries at 165): whoever lands later merges main and renumbers this entry, its comment
+  // and the counts by position; RE-MEASURE (it must print 165 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE flow_outcomes ADD COLUMN entry TEXT NOT NULL DEFAULT 'shadow';
+  ALTER TABLE flow_outcomes ADD COLUMN clientKey TEXT;
+  CREATE UNIQUE INDEX flow_outcomes_key_once ON flow_outcomes (program, clientKey) WHERE clientKey IS NOT NULL;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('flows-engine', 'shadow', 0);
+  `,
+
+  // ── 167: user_version 166 -> 167 ──────────────────────────────────────────
+  // The produced clock's tip row and its Shadow lanes row (collaboration 6.1 A; plan
+  // `docs/superpowers/plans/2026-12-05-overlord-collab-produced-clock.md`, Task 5). `run_tip_seen` holds, for one run, the
+  // last branch tip a stall sweep measured and when it first saw that tip: the tip time's only home. One writer,
+  // `runTipStore.ts#noteRunTip`, which also answers the time it holds. No CHECK: a word a newer build writes must not stop an older
+  // build opening the file. `stall-produced` = `shadow` adds its switch to the Shadow lanes card. A NEW TABLE and ONE SEED
+  // ROW: an older build opening a file at this `user_version` takes `db.ts` rule 3 and boots, never reads the table, and
+  // reads the `stall-produced` row as no lane it knows. The slot is POSITIONAL: it follows the Flows engine's entry at 166
+  // (#4232); whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE
+  // (it must print 166 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  RUN_TIP_SEEN_SQL,
+
+  // ── 168: user_version 167 -> 168 ──────────────────────────────────────────
   // The automatic rollout (Linear automation wave 9; plan docs/superpowers/plans/2026-12-01-linear-automation-w9-auto-rollout.md;
   // D-9221, D-9222, D-9223; decisions P3, P4, P10, P12). THREE OBJECTS in one entry: `linear_rollout`, the switch's one row (`id` 1),
   // which this entry does NOT seed (an absent row, or a null `choice`, reads On): its `choice`, `choiceAt` and `choiceBy` are the
@@ -5098,8 +5549,8 @@ export const MIGRATIONS: readonly string[] = [
   //
   // TWO NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
   // as-is and migrates nothing); its statements name their columns and never these, so it reads every migration as the operator's.
-  // Flows wave 2 (#3936) took slot 147 first, so this is 148 by position. RE-MEASURE the slot before merge (it must
-  // print 147 before this entry is counted):
+  // The produced clock took slot 167 first, so this is 168 by position. RE-MEASURE the slot before merge (it must
+  // print 167 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

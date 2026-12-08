@@ -185,6 +185,33 @@ worker that counts a timer as its wake (worker clause 17) binds it to the run
 only when the run's close should end the wait too; a coordinator that briefs a
 worker to wait on a timer says which.
 
+**Programme reports.** For a [call record](decision-procedure.md), use `ccrc-api calls record`;
+for [remaining work](wave-lifecycle-5-boundary.md), use `ccrc-api programme remaining`.
+To report an instruction or skill block's declared result, use
+`ccrc-api programme outcome <slug> --json -` with `{"block":"<block-id>","outcome":"<outcome>"}`.
+An attested gate's outcome takes the same command and adds `"evidence":"<what you checked and what it showed>"`,
+one to 2000 characters (else 400): the server runs nothing, records the evidence and who attested it, and never
+answers it back. Approval and PR-state gates still refuse. An instruction or skill block records no evidence.
+The client appends this pane's `byId` and `byUuid`. The server checks the bound coordinator's
+current incarnation and pinned version, then records the next block, what the engine would do,
+and what it did (`entered`). It never changes a run's state. An older server's 404 is a refusal, not a
+recorded outcome.
+
+Add `"key":"<id>"` to every outcome report: 1 to 80 characters of `A-Z a-z 0-9 . _ : -`, unique in
+the programme, for example `w3-brainstorm-done`. Mint a new key for each report you mean as new, a step
+reached again in a loop or under another flow version included, and read `repeat` in the answer: a
+report sent again with the same key and the same block, outcome and evidence answers the first one with
+`repeat: true` and sends nothing again; the same key with another body is refused 409. While the
+operator has the `flows-engine` Shadow lanes row in Shadow, `entered` is `shadow` and nothing is sent.
+Once it is Live, a report whose next step is an instruction or skill block needs the key to be sent (400
+without one); a held step records without it. The engine mails that step's prompt
+once, subject `flow-step`, from `coordinator`: to you, to the current work run's worker, or to the
+open review run's reviewer, and `entered` says `sent <role> <session> mail <id>`. A step it cannot
+send is `held <why>` (no session for the role, two review runs, or a prompt naming a value the server
+does not have), and that step is yours to send by hand. When the row is Live, report the outcome and do
+not also send the next step yourself. A flip back to Shadow stops the next report, not a mail already
+queued. Steps after a dispatch or a review stay yours, as before.
+
 **Answering a request.** A request the Overlord relays to your programme is
 answered through its doors, never through free mail, each with `<id> --json -`
 and the identity the client appends:

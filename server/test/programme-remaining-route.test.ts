@@ -28,10 +28,11 @@ afterEach(async () => {
 
 interface Rig { app: FastifyInstance; coord: CoordStore; runA: number; runB: number }
 
-/** prog-a is claimed by lane-a, prog-b by lane-b; lane-w is a worker that claims nothing. All three are in the registry. */
+/** prog-a is claimed by lane-a, prog-b by lane-b; lane-w is a worker that claims nothing; lane-c is free to start a programme
+ *  of its own (a coordinator owns one live programme). All four are in the registry. */
 async function rig(): Promise<Rig> {
   const home = mkTmp('ccrc-remaining-route-');
-  for (const id of ['lane-a', 'lane-b', 'lane-w']) seedRow(home, id);
+  for (const id of ['lane-a', 'lane-b', 'lane-w', 'lane-c']) seedRow(home, id);
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   app = await buildServer({ ...testDeps(home, recorder().run), mailToken: ID_GATE_TOKEN, coord }, new Bus());
   const open = (program: string, claimedBy: string): number =>
@@ -74,11 +75,38 @@ describe('POST /api/coord/programmes/:slug/remaining', () => {
 
   it('refuses a slug that is not a slug, and a body with no identity, 400, writing nothing', async () => {
     const r = await rig();
-    expect((await post(r, '/api/coord/programmes/Not_A_Slug/remaining', { ...as(), ...STATEMENT })).statusCode).toBe(400);
+    expect((await post(r, '/api/coord/programmes/not.a.slug/remaining', { ...as(), ...STATEMENT })).statusCode).toBe(400);
     const none = await post(r, URL_A, STATEMENT);
     expect(none.statusCode).toBe(400);
     expect((none.json() as { detail: string }).detail).toMatch(/byId and byUuid/);
     expect(rows(r)).toEqual([0, 0]);
+  });
+
+  // The door's slug is a PROGRAMME slug (`isProgramSlug`, `shapeProgramSlug`'s grammar exactly), never the secret-slot grammar:
+  // an underscore, an upper-case letter and up to PROGRAM_SLUG_MAX_CHARS (56) characters are a programme's.
+  describe('the programme slug grammar', () => {
+    for (const [what, slug] of [
+      ['an underscore', 'prog_a'], ['an upper-case letter', 'Prog-A'], ['41 characters', 'p'.repeat(41)], ['56 characters', 'p'.repeat(56)],
+    ] as const) {
+      it(`a programme slug with ${what} is accepted and the statement stored 200`, async () => {
+        const r = await rig();
+        r.coord.openRun({ program: slug, title: 'T', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-c' });
+        const res = await post(r, `/api/coord/programmes/${slug}/remaining`, { ...as('lane-c'), ...STATEMENT });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(rows(r)).toEqual([1, 0]);
+      });
+    }
+    for (const [what, seg] of [
+      ['57 characters', 'p'.repeat(57)], ['a slash', 'prog%2Fa'], ['a space', 'prog%20a'], ['an empty slug', ''],
+    ] as const) {
+      it(`a programme slug with ${what} is refused 400, writing nothing`, async () => {
+        const r = await rig();
+        const res = await post(r, `/api/coord/programmes/${seg}/remaining`, { ...as(), ...STATEMENT });
+        expect(res.statusCode, res.body).toBe(400);
+        expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
+        expect(rows(r)).toEqual([0, 0]);
+      });
+    }
   });
 
   it('refuses a bad body 400 with the decider\'s detail, writing nothing', async () => {

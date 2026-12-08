@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { makeCcdHarness, ghContainedEnv, harnessBin, CCD, WS_ADD, type CcdHarness, ccdSource } from './ccdWsHelpers.js';
 import { mungePath } from '../src/munge.js';
 import { CCD_CAPABILITY_TOKENS } from './ccdCapTokens.js';
-import { ACCOUNT_POOLS_CAP, ACTOR_FLAGS_CAP, BROWSER_ROUTE_CAP, CHILD_ARGV_CAP, COLLECT_CAP, DOCS_CAP, DOCS_FOLDERS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, EXPIRE_CAP, KEEP_AWAKE_CAP, KIT_HOMES_CAP, LAUNCH_SURFACE_CAP, MAILHOLD_ROUTE_CAP, POOL_SYNC_ABSENT_CAP, POOL_SET_CAP, POOL_SYNC_INSTALLED_CAP, POOLS_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, ROUTE_APPLY_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP, SWAP_BUSY_CAP, WIN_SIZE_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
+import { ACCOUNT_POOLS_CAP, ACTOR_FLAGS_CAP, BROWSER_ROUTE_CAP, CHILD_ARGV_CAP, COLLECT_CAP, DOCS_CAP, DOCS_FOLDERS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, DOCS_SECTIONS_V3_CAP, EXPIRE_CAP, KEEP_AWAKE_CAP, KIT_HOMES_CAP, KIT_LAUNCHES_CAP, LAUNCH_SURFACE_CAP, MAILHOLD_ROUTE_CAP, POOL_SYNC_ABSENT_CAP, POOL_SET_CAP, POOL_SYNC_INSTALLED_CAP, POOLS_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, ROUTE_APPLY_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP, SWAP_BUSY_CAP, WIN_SIZE_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
 
 /** sha256 of the empty string — what a failed read used to be indistinguishable
  *  from, and what a genuinely empty ignored set still legitimately hashes to. */
@@ -221,6 +221,9 @@ describe('ccd caps', () => {
     // The sections token (docs W5b-1): held equal to the constant the docs adapter's sections gate reads and to ccd's own
     // `echo docs-sections-v2`.
     expect(KNOWN_CAPABILITY_TOKENS).toContain(DOCS_SECTIONS_CAP);
+    // The programmes section's token (programme documents W95): held equal to the constant the docs adapter's third
+    // sections gate reads and to ccd's own `echo docs-sections-v3`.
+    expect(KNOWN_CAPABILITY_TOKENS).toContain(DOCS_SECTIONS_V3_CAP);
     // The history token (docs W5b-1): held equal to the constant the docs-log row reads and to ccd's own `echo docs-log-v1`.
     expect(KNOWN_CAPABILITY_TOKENS).toContain(DOCS_LOG_CAP);
     // The range token (X2 P1.2): held equal to the constant the docsShowRange row reads and to ccd's own `echo docs-range-v1`.
@@ -229,6 +232,8 @@ describe('ccd caps', () => {
     expect(KNOWN_CAPABILITY_TOKENS).toContain(DOCS_FOLDERS_CAP);
     // The census token (Kit W1 A6): held equal to the constant the `kitHomes` row reads and to ccd's own `echo kit-homes-v1`.
     expect(KNOWN_CAPABILITY_TOKENS).toContain(KIT_HOMES_CAP);
+    // The launch census token (Kit W3 PR B): held equal to the constant the `kitLaunches` row reads and to ccd's own `echo kit-launches-v1`.
+    expect(KNOWN_CAPABILITY_TOKENS).toContain(KIT_LAUNCHES_CAP);
     // The delegation broker's wave-3 token: the spool grammar plus ccd making each session's spool directory. The server-side constant
     // that gates ingestion arrives with the ingestion task; until then this list and ccd's own `echo delegation-events-v1` are the two
     // spellings, and `delegation-spool.test.ts` pins that the token is advertised exactly once.
@@ -1649,8 +1654,10 @@ describe('ws-restore', () => {
     const wt = workspace('demo', 'quiet-basin');
     h.sh(`${ARCH} cmd_ws_archive --session demo-quiet-basin`);
     fs.rmSync(wt, { recursive: true, force: true });
+    // Rebrand phase 3 C1.1: the remedy names ccd by the box's proved name (`ovd` where the decider answers ours, else
+    // `ccd`, which this fixture box renders), so the pin accepts either rendering of the one command.
     expect(shFail(`${ARCH} cmd_ws_restore --session demo-quiet-basin`).stderr)
-      .toMatch(/ccd ws-attic --session demo-quiet-basin/);
+      .toMatch(/see: (?:ccd|ovd) ws-attic --session demo-quiet-basin/);
   });
 });
 

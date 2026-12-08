@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HelpersStrip, finishedFacts, formatElapsed, formatTokens, mainFacts, type HelperItem } from '@overlord/ui';
+import { HelpersPanel, HelpersStrip, finishedFacts, formatElapsed, formatTokens, mainFacts, type HelperItem } from '@overlord/ui';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { helpersView } from '../src/session/helpersWords';
 import { applySessionMsg, createSessionStore, type SessionSnapshot } from '../src/stores/session';
@@ -210,5 +210,39 @@ describe('SessionScreen shows the workflows', () => {
     expect(screen.getByText('example-flow')).toBeTruthy();
     act(() => store.getState().apply({ type: 'workflows', workflows: [] }));
     expect(screen.queryByText('example-flow')).toBeNull();
+  });
+});
+
+// Desktop polish wave 221 (the coordinator's ruling on the card's helper rows): the overview card draws the panel with
+// `oneLine`, each row's line 2 visually hidden (the pwa's `sr-only`) but read, and its whole text in its `title`. The chat's
+// strip and a panel without the prop stay exactly as they were. RED FIRST, both ways:
+//   the chat's rows titled, or their line 2 hidden ......................... "the chat's strip and a plain panel are as they were"
+//   the card's line 2 drawn, or left out of the DOM, or the title missing .. "oneLine hides line 2 from the eye only…"
+describe("the overview card's rows (oneLine) and the chat's strip", () => {
+  const view = () => helpersView({ workflows: [wf()], workflowsUnreadable: false, agents: [], agentsUnmeasured: null, readEvery: null })!;
+
+  it("the chat's strip and a plain panel are as they were: line 2 shown, no row titled", () => {
+    strip([wf()]);
+    fireEvent.click(screen.getByRole('button', { name: /^Helpers/ }));
+    const row = document.querySelector('.helper-row')!;
+    expect(row.hasAttribute('title')).toBe(false);
+    expect(row.querySelector('.helper-line2')!.classList.contains('sr-only')).toBe(false);
+    cleanup();
+    render(<HelpersPanel view={view()} reports={{}} onReport={() => undefined} />);
+    const plain = document.querySelector('.helper-row')!;
+    expect(plain.hasAttribute('title')).toBe(false);
+    expect(plain.querySelector('.helper-line2')!.classList.contains('sr-only')).toBe(false);
+  });
+
+  it('oneLine hides line 2 from the eye only, and titles the row with its whole text', () => {
+    render(<HelpersPanel view={view()} reports={{}} onReport={() => undefined} oneLine />);
+    const row = document.querySelector('.helper-row')!;
+    const line2 = row.querySelector('.helper-line2')!;
+    expect(line2.classList.contains('sr-only')).toBe(true);
+    expect(line2.textContent).toContain('workflow');
+    expect(row.getAttribute('title')).toMatch(/^example-flow · workflow · running · phase Verify · 19\/20 agents/);
+    // Opening the row still shows its detail, as before.
+    fireEvent.click(screen.getByRole('button', { name: 'example-flow' }));
+    expect(row.querySelector('.helper-detail')).not.toBeNull();
   });
 });

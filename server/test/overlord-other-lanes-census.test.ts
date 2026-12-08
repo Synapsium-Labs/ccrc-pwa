@@ -155,7 +155,8 @@ describe('3. no key at the wrong door', () => {
   });
 
   it('the designate door writes the profile word the decider refuses (one word, two sides)', () => {
-    const src = read('server/src/coord/overlordRoutes.ts');
+    // The create's route fields live in the steps the doors and the start lane share (#4219 moved them out of the routes).
+    const src = read('server/src/coord/overlordStartSteps.ts');
     const words = [...src.matchAll(/\bprofile: (?:'([a-z-]+)'|(OVERLORD_PROFILE)\b)/g)].map((m) => m[1] ?? OVERLORD_PROFILE);
     expect(words, 'the route the designate door creates the body with').toEqual([OVERLORD_PROFILE]);
     expect(src).toMatch(new RegExp(`launchDigestOf\\((?:'${OVERLORD_PROFILE}'|OVERLORD_PROFILE)\\)`));
@@ -185,14 +186,19 @@ describe('5. the Linear and plan lanes', () => {
     }
   });
 
-  it('handle asks linearLaneOf and refuseOtherLane once, after attribution and before the validator', () => {
-    const handle = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+  it('the route handler attributes, then calls the entry; the entry asks linearLaneOf and refuseOtherLane once, before the validator', () => {
+    // The route's handler: attribution, then the entry, and no lane of its own (the entry is the one door of the lane).
+    const route = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+    expect(count(route, 'refuseOtherLane(')).toBe(0);
+    expect(before(route, 'deps.attribute(', 'linearProxyAnswer(')).toBe(true);
+    // The entry's handler: one lane ask, after nothing it attributes itself, before the validator.
+    const handle = between(LINEAR_PROXY_SRC, 'export async function linearProxyAnswer(', '\n  async function run(');
     expect(count(handle, 'linearLaneOf(verb)')).toBe(1);
     expect(count(handle, 'refuseOtherLane(')).toBe(1);
     // The lane it passes is linearLaneOf's result, never a literal (assertion 3 also finds no Linear key quoted there).
     expect(count(handle, 'const lane = linearLaneOf(verb);')).toBe(1);
     expect(count(handle, 'refuseOtherLane(reply, lane, ')).toBe(1);
-    expect(before(handle, 'deps.attribute(', 'refuseOtherLane(')).toBe(true);
+    expect(count(handle, 'deps.attribute(')).toBe(0);
     expect(before(handle, 'refuseOtherLane(', 'validateLinearCall(')).toBe(true);
   });
 
@@ -270,7 +276,7 @@ describe('6. the claimant lanes', () => {
 // ── 7. every write door is classified (the plan's question 8, Table 2) ────────────────────────────────────────────
 
 type DoorClass = 'run-ownership' | 'programme-ownership' | 'lease-ownership' | 'launch-profile' | 'stays-open'
-  | 'operator-sign-in' | 'overlord-door';
+  | 'operator-sign-in' | 'overlord-door' | 'linear-entry';
 
 /** The write doors outside Table 1 that a session's identity can reach (every one is in `gate.ts`' EXEMPT), by what
  *  stops the Overlord's body there. Hand-kept: a new such door is red until it has a row. */
@@ -294,6 +300,12 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/requests/:id/decline': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/blocked': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/failed': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  // The flow outcome door (Flows wave 3b): the caller must coordinate the programme in the path, the call record's order.
+  'POST /api/coord/programmes/:slug/flow-outcome': ['programme-ownership', 'attribution, then `claimsProgramme` (Flows wave 3b, shadow only)'],
+  // The coordinator's comment doors (spec 2026-11-30 §7, SC3): the caller must lead the comment's programme at the call; a
+  // missing comment, another programme's, or one of a programme it no longer leads is `comment-not-yours`.
+  'POST /api/doc-comments/:id/read': ['programme-ownership', 'attribution, then `claimsProgramme`'],
+  'POST /api/doc-comments/:id/answer': ['programme-ownership', 'attribution, then `claimsProgramme`'],
   'POST /api/leases/:lease/retain': ['lease-ownership', '`decideRetain` refuses `not-lease-parent`'],
   'POST /api/runs/:id/dispatch': ['launch-profile', 'box token only; the body carries no caller identity (residual, question 8)'],
   'POST /api/runs/:id/close': ['launch-profile', 'box token only; no caller identity (residual)'],
@@ -312,10 +324,18 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/continuity/quiz-baseline/live': ['programme-ownership', 'attribution, then `claimsProgramme` (the quiz\'s programme), then the baseline'],
   'POST /api/mail/:id/ack': ['stays-open', 'the Overlord acks its own deliveries: its timer mail reaches it as mail (question 5)'],
   'POST /api/linear/proxy/search': ['stays-open', 'a read sent as a POST (question 7)'],
+  // The credential gateway (Kit W4): a live pass answers through `linearProxyAnswer` with the caller's id, so a Linear write
+  // meets the entry's one `refuseOtherLane` as the proxy's routes do (`gateway-routes.test.ts`, the Overlord's body case).
+  'POST /api/gateway/tools': ['stays-open', 'a read sent as a POST: it lists tool names and calls no service'],
+  'POST /api/gateway/call': ['linear-entry', 'box token, attribution, launch credential, kit, then the Linear entry, whose `refuseOtherLane` refuses the Overlord\'s body a write'],
   'POST /api/linking/suggest': ['stays-open', 'a box-token write lane, attribution-checked, that the Overlord uses too: below the full rung it suggests a team instead of linking (D-8808, spec §3.1 step 5); it stores the caller\'s own suggestion only'],
   'POST /api/linking/confirm': ['overlord-door', 'an Overlord door (`link-team` in `OVERLORD_DOORS`, class `other`, others refused): it runs the Overlord gate, which refuses every caller that is not the designated Overlord and allows the act at `full` only (D-8809)'],
   'POST /api/overlord/messages/:id/acknowledge': ['overlord-door', 'an Overlord door (`acknowledge` in `OVERLORD_DOORS`, class `other`, others refused, fenced): it runs the Overlord gate, which refuses every caller that is not the designated Overlord (the W1 inbox piece)'],
   'POST /api/overlord/history': ['overlord-door', 'an Overlord door (`history` in `OVERLORD_DOORS`, class `other`, others refused, fenced): a read sent as a POST so its search words ride the body, behind the Overlord gate, which refuses every caller that is not the designated Overlord (W1 PR B1)'],
+  'POST /api/overlord/docs': ['overlord-door', 'an Overlord door (`docs` in `OVERLORD_DOORS`, class `other`, others refused, not fenced): a read of committed documents sent as a POST so a path rides the body, behind the Overlord gate, which refuses every caller that is not the designated Overlord (W2r PR 1, C94)'],
+  'POST /api/overlord/name-pool': ['overlord-door', 'an Overlord door (`name-pool` in `OVERLORD_DOORS`, class `other`, others refused, fenced, no act kind): the batch of names that answers one open ask, behind the Overlord gate, which refuses every caller that is not the designated Overlord (delegated rulings PR 13)'],
+  'POST /api/overlord/research': ['overlord-door', 'an Overlord door (`research` in `OVERLORD_DOORS`, class `other`, others refused, fenced, no act kind): the research ask, recorded in shadow with its question and ledger line, behind the Overlord gate, which refuses every caller that is not the designated Overlord; nothing leaves (W2r PR 3)'],
+  'POST /api/sessions/:id/work-state': ['stays-open', 'a session keeps its own work state: the path\'s session must be the caller, then attribution'],
   'POST /api/auth/login': ['operator-sign-in', 'the operator\'s sign-in door; no session identity rides it'],
   'POST /api/auth/passkey/assert/start': ['operator-sign-in', 'the operator\'s passkey door'],
   'POST /api/auth/passkey/assert/finish': ['operator-sign-in', 'the operator\'s passkey door'],

@@ -644,6 +644,16 @@ describe('W8a Task 4: a render job on the same runner', () => {
     expect(Object.keys(workers[0]!.posts[2]!).sort()).toEqual(['id', 'kind', 'src']);
   });
 
+  it('a render job with headings: true posts exactly {id, kind: render, src, headings: true}, and one without has no headings key (SC4.1)', () => {
+    const { runner, workers } = harness();
+    void runner.render('# T', { ...RENDER, headings: true });
+    void runner.render('# V', { ...RENDER, headings: undefined });
+    expect(workers[0]!.posts[0]).toEqual({ id: expect.any(Number), kind: 'render', src: '# T', headings: true });
+    expect(Object.keys(workers[0]!.posts[0]!).sort()).toEqual(['headings', 'id', 'kind', 'src']);
+    workers[0]!.send({ id: workers[0]!.posts[0]!.id, outcome: NOT_RENDERED });
+    expect(Object.keys(workers[0]!.posts[1]!).sort()).toEqual(['id', 'kind', 'src']);
+  });
+
   it('a render job with print: true posts exactly {id, kind: render, src, print: true}, and one without has no print key (X2 P6.1 Step 1)', () => {
     const { runner, workers } = harness();
     void runner.render('# T', { ...RENDER, print: true });

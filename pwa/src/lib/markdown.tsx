@@ -29,6 +29,7 @@ import { MARK_ATTR, isMarkKind, wholeMark, type Mark } from './chatMarks';
 import { refHref, type RefTarget } from './chatRefs';
 import { messageRepos } from './chatRepoEvidence';
 import { routedHref } from './routes';
+import { sameOriginDocsHref } from './sameOriginDocs';
 import { useTabLink } from './useTabLink';
 import { ChatRefsContext, MessageReposContext } from '../session/chatRefsContext';
 import { LANG_LABEL, codeLanguage } from './highlightNames';
@@ -370,9 +371,10 @@ export const CHAT_COMPONENTS: Components = {
     // text, as an image there does, so the outer link is the one anchor and one click (review 1606 F1; desktop-polish Task
     // C14, D-8110).
     if (insideLink) return <>{children}</>;
-    // A path the console routes moves within the app (Task L); anything else, an unrouted or protocol-relative path included,
-    // keeps the external arm.
-    const inApp = href === undefined ? null : routedHref(href);
+    // A path the console routes moves within the app (Task L), and so does an absolute link to THIS origin's Docs page, by its
+    // root-relative address (drawer wave 3, Task 3.1); anything else, an unrouted or protocol-relative path and every other
+    // absolute link included, keeps the external arm.
+    const inApp = href === undefined ? null : (routedHref(href) ?? sameOriginDocsHref(href, location.origin));
     return (
       <ChatLink target={inApp === null ? { href: href ?? '', external: true } : { href: inApp, external: false }}>
         <InsideLinkContext value>{children}</InsideLinkContext>

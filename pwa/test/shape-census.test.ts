@@ -217,7 +217,9 @@ const REGISTERED: Record<string, string> = {
   // blocks — see design/audit.mjs's `ruleKey`) or has a reason of its own.
 
   // ── DIFFERENT THINGS: these rules agree and will keep agreeing ──────────
-  ['chat.css .chat-meta + fleet.css .settings-release-actions, .settings-node-actions']:
+  // The session header's meta row (`.chat-meta`) seeded this entry until the session overview card's wave D took the row out
+  // of the header; the terminal's chip row, the next rule of the idiom in sheet order, seeds it now. Same argument.
+  ['chat.css .term-chips + fleet.css .settings-release-actions, .settings-node-actions']:
     'DIFFERENT THINGS. Five declarations — flex, centred, wrapping, one gap '
     + 'token, one row-gap — which is the most common five in the tree. This is '
     + 'a utility that these elements write as a rule because they already have '
@@ -231,21 +233,32 @@ const REGISTERED: Record<string, string> = {
   ['chat.css .compaction--sys .compaction-label + fleet.css .acct-card-label '
     + '+ ui/workbench-account-row.css .wb-acct-row .wb-acct-name '
     + '+ ui/workbench-sidebar.css .wb-side .wb-side-clip '
-    + '+ ui/workbench-sidebar.css .wb-side-agent .wb-side-name '
-    + '+ ui/workbench-tabs.css .wb-tabs-title']:
+    + '+ ui/workbench-sidebar.css .wb-side-agent .wb-side-name']:
     'DIFFERENT THINGS. Four declarations that spell `truncate`: min-width 0, '
     + 'hidden, ellipsis, nowrap. A component here would be a `<span>` with a '
     + 'utility on it. The workbench sheets joined it when they were enrolled '
-    + '(an account name, a chip\'s clipped text, an agent name, a tab title): '
+    + '(an account name, a chip\'s clipped text, an agent name): '
     + 'each sits on a ground of its own and carries the idiom because a long '
     + 'id must ellipsize there, not because they are one component. The '
     + 'Accounts card\'s label joined it with the state words (D-7718): a long '
-    + 'label gives way to the lamp on the card\'s first line.',
-  'ui/workbench-account-row.css .wb-acct-head .wb-acct-lead + ui/workbench-sidebar.css .wb-side-row .wb-side-word':
+    + 'label gives way to the lamp on the card\'s first line. The workbench '
+    + 'tab title left it for the shrinking-flex entry below when the session '
+    + 'header\'s title joined that one (desktop polish wave 229).',
+  // The clustering is greedy against a seed in sheet order: the session header's title (chat.css) sorts first and seeds this
+  // entry, and pulls the workbench tab title in from the entry above, one declaration closer to it.
+  ['chat.css .chat-title > .chat-title-text '
+    + '+ ui/workbench-account-row.css .wb-acct-head .wb-acct-lead '
+    + '+ ui/workbench-sidebar.css .wb-side-row .wb-side-word '
+    + '+ ui/workbench-tabs.css .wb-tabs-title']:
     'DIFFERENT THINGS. The same `truncate` idiom as a shrinking flex item '
     + '(`flex: 0 1 auto` beside the four). One is the folded account line\'s '
-    + 'lead, which yields so the off accounts after it never do; the other is '
-    + 'a session row\'s state word, the last thing on its line to yield. Their '
+    + 'lead, which yields so the off accounts after it never do; another is '
+    + 'a session row\'s state word, the last thing on its line to yield. The '
+    + 'session header\'s title (desktop polish wave 229) is one line at every '
+    + 'width and the one part of its heading that yields: the crumb, the '
+    + 'separator and a coordinator\'s badge keep their width (`.chat-title > *`), '
+    + 'and its `flex` undoes that rule for the title alone; its `nowrap` is the '
+    + 'heading\'s. The workbench tab title clips a long id on its own tab. Their '
     + 'shared part is the yield, and each sheet\'s yield order is its own.',
   'fleet.css .proj-card-last + shell.css .shell-accounts .account-gauge-label':
     'DIFFERENT THINGS. The same `truncate` idiom as a shrinking flex item '
@@ -266,8 +279,13 @@ const REGISTERED: Record<string, string> = {
   // and seeds the copies it is closest to, and the two it is not close enough
   // to cluster on their own. Same argument for both.
   // The theme picker's head left it when Theme became a preview grid (settings Task R2e, D-5503).
-  ['chat.css .term-confirm + fleet.css .acct-url-acts + fleet.css .child-reclaim-status '
-    + '+ fleet.css .settings-release-head']:
+  // Wave D of the session overview card: the header's status group (`.chat-status`, the lamp, the word and the row's fault
+  // beside the title) sorts before the terminal's confirm in chat.css and seeds two of this entry's former members.
+  'chat.css .chat-status + fleet.css .acct-url-acts + fleet.css .settings-release-head':
+    'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross axis, one gap token: the session '
+    + 'header\'s status group (the lamp, the status word and the row\'s fault, which drops under the status before it '
+    + 'squeezes it), the sign-in URL card\'s link row and the theme picker\'s head. Layout glue, nothing they mean.',
+  'chat.css .term-confirm + fleet.css .child-reclaim-status':
     'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross '
     + 'axis — the same idiom as the actions rows above, in three parts of the '
     + 'tree. The terminal drawer\'s ^C confirm (the consequence, then `send ^C` '

@@ -380,4 +380,21 @@ export interface FlowAnswer {
  *  placed on (review 4528 F6); absent from an older server, which a reader answers with `blockId`. */
 export interface FlowPosition { blockId: string | null; blockTitle?: string | null; why: string }
 /** Wave 3a: one programme that pins a flow, and where it is. */
-export interface FlowProgrammeRow { slug: string; title: string; version: number; position: FlowPosition }
+export interface FlowProgrammeRow {
+  slug: string; title: string; version: number; position: FlowPosition;
+  /** Wave 3b: the newest outcome its coordinator reported against this flow, recorded in shadow; absent for none (or an
+   *  older server). `blockTitle` is the block's title in the version it was reported against, null when unreadable. */
+  lastOutcome?: {
+    blockId: string; blockTitle?: string | null; outcome: string; nextBlock: string; wouldSend: string; at: number;
+    /** Kit wave 15: the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`, `held <why>` or
+     *  `sent <role> <session> mail <id>`); absent from an older server, which a reader answers as recorded, not sent. */
+    entered?: string;
+    /** Kit wave 15: the outcome reported before this one, when there is one: the step the flow led to then, so the page
+     *  shows whether the coordinator's next report (this one) named it. Absent for none (or an older server). */
+    prior?: { nextBlock: string };
+  };
+}
+
+/** The subject of the mail the flows engine sends when it enters an instruction or skill step (Kit wave 15, Decision 1),
+ *  spelled once beside the model. */
+export const FLOW_STEP_SUBJECT = 'flow-step';

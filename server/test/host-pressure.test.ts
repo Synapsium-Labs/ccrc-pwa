@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { buildServer, type Deps } from '../src/server.js';
 import { loadConfig } from '../src/config.js';
 import { Tmux, type Runner } from '../src/exec.js';
-import { localIO, type FleetIO, type MeasuredPressure } from '../src/io.js';
+import { localIO, localIOFor, type FleetIO, type MeasuredPressure } from '../src/io.js';
 import { ccdRunner } from '../src/lifecycle.js';
 import { KeyedQueue } from '../src/inject/queue.js';
 import { Bus } from '../src/bus.js';
@@ -18,12 +18,14 @@ import { FleetWatcher } from '../src/watch.js';
 import { PressureLane } from '../src/pressureLane.js';
 import {
   EMPTY_PRESSURE, PRESSURE_EVIDENCE_MS, PRESSURE_INFLIGHT_STALL_MS, PRESSURE_SWEEP_MS, machineAfter, machineReadingOf, memoryLevelOf,
-  memoryReadingOf, pressureAskDue, pressureBlock, pressureLevelOf,
+  memoryReadingOf, pressureAskDue, pressureBlock, pressureLevelOf, testQueueReadingOf,
   type PressureState,
 } from '../src/pressure.js';
 import {
-  readHostMachine, readHostPressure, type HostMachine, type HostMachineReading, type HostPsi, type HostUnmeasuredWhy,
+  readHostMachine, readHostPressure, readTestQueue, type HostMachine, type HostMachineReading, type HostPsi, type HostUnmeasuredWhy,
+  type TestQueueReading,
 } from '../../shared/pressure.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { NotifyLog } from '../src/notifylog.js';
 import { capNow } from '../src/coord/dispatch.js';
 import { withRealHostSize } from './hostSize.js';
@@ -363,6 +365,107 @@ describe('the host\'s size on the pressure beat (D-8920)', () => {
         derived: { kind: 'measured', cap: 16, bound: 'cores', memTotalBytes: BIG.memTotalBytes, cores: 16 } });
       expect(recorded(), 'the cap moved with no operator act: the feed says so').toEqual(['workers 3 → automatic (16)']);
     } finally { await app.close(); coord.db.close(); }
+  });
+});
+
+// D-9334: the test slots' queue on the same beat (adaptive dispatch cap, plan Task 3). `testQueueAfter` is the one place
+// the answer's field is read (through L0's `readTestQueue`), and `testQueueReadingOf` the one place its age is judged.
+describe('the test queue on the pressure beat (D-9334)', () => {
+  const QUEUE = { waiting: 2, oldestSince: T - 700_000 };
+  const BIG: HostMachine = { memTotalBytes: 64 * 2 ** 30, cores: 16, sessionMemLimit: 'none' };
+  const size = (machine: HostMachine): HostMachineReading => ({ kind: 'measured', machine });
+  const measured = (q: { waiting: number; oldestSince: number | null }): TestQueueReading => ({ kind: 'measured', ...q });
+  const noQueue = (why: 'no-reading' | 'agent-older' | 'read-failed'): TestQueueReading => ({ kind: 'unmeasured', why });
+  function rig(answers: MeasuredPressure[]) {
+    let now = T;
+    let n = 0;
+    const io = { ...localIO, pressureMeasured: (): Promise<MeasuredPressure> => Promise.resolve(answers[Math.min(n++, answers.length - 1)]!) } satisfies FleetIO;
+    const lane = new PressureLane(() => ({ io }), () => now);
+    return { lane, tick: (ms: number) => { now += ms; } };
+  }
+
+  it('nothing answered yet reads no-reading', () => {
+    expect(rig([]).lane.testQueueReading()).toEqual(noQueue('no-reading'));
+    expect(testQueueReadingOf(EMPTY_PRESSURE, T)).toEqual(noQueue('no-reading'));
+  });
+
+  it('a reply with the field is measured, through the one reader', async () => {
+    const r = rig([{ ok: true, psi: psi(1), testQueue: QUEUE }]);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading()).toEqual(measured(QUEUE));
+  });
+
+  it('nobody waiting is measured, never no-reading', async () => {
+    const r = rig([{ ok: true, psi: psi(1), testQueue: { waiting: 0, oldestSince: null } }]);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading()).toEqual(measured({ waiting: 0, oldestSince: null }));
+  });
+
+  it('an older agent\'s reply (no field) reads agent-older', async () => {
+    const r = rig([{ ok: true, psi: psi(1) }]);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading()).toEqual(noQueue('agent-older'));
+  });
+
+  it('a null or malformed field reads read-failed', async () => {
+    for (const bad of [null, { waiting: -1, oldestSince: null }, { waiting: 1, oldestSince: null }, 'queue']) {
+      const r = rig([{ ok: true, psi: psi(1), testQueue: bad }]);
+      await r.lane.sweep();
+      expect(r.lane.testQueueReading(), JSON.stringify(bad)).toEqual(noQueue('read-failed'));
+    }
+  });
+
+  it('a stale reading reads unmeasured no-reading, on the same bound as the PSI', async () => {
+    const r = rig([{ ok: true, psi: psi(1), testQueue: QUEUE }]);
+    await r.lane.sweep();
+    r.tick(PRESSURE_EVIDENCE_MS);
+    expect(r.lane.testQueueReading(), 'at the bound').toEqual(measured(QUEUE));
+    r.tick(1);
+    expect(r.lane.testQueueReading(), 'past it').toEqual(noQueue('no-reading'));
+  });
+
+  it('an unanswered ask keeps the last reading until it ages out, and does not refresh it', async () => {
+    const r = rig([{ ok: true, psi: psi(1), testQueue: QUEUE }, { ok: false, reason: 'unanswered' }, { ok: false, reason: 'unsupported' }]);
+    await r.lane.sweep();
+    r.tick(PRESSURE_SWEEP_MS);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading(), 'unanswered').toEqual(measured(QUEUE));
+    r.tick(PRESSURE_SWEEP_MS);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading(), 'unsupported with no field').toEqual(measured(QUEUE));
+    r.tick(PRESSURE_EVIDENCE_MS - 2 * PRESSURE_SWEEP_MS + 1);
+    expect(r.lane.testQueueReading(), 'aged out from the answer that carried it').toEqual(noQueue('no-reading'));
+  });
+
+  it('the size-only reply (no PSI) carries a queue the lane records', async () => {
+    const r = rig([{ ok: false, reason: 'unanswered', machine: size(BIG), testQueue: QUEUE }]);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading()).toEqual(measured(QUEUE));
+  });
+
+  it('a newer answer replaces the held one, a failed read included', async () => {
+    const r = rig([{ ok: true, psi: psi(1), testQueue: QUEUE }, { ok: true, psi: psi(1), testQueue: null }]);
+    await r.lane.sweep();
+    r.tick(PRESSURE_SWEEP_MS);
+    await r.lane.sweep();
+    expect(r.lane.testQueueReading()).toEqual(noQueue('read-failed'));
+  });
+
+  it('local mode measures the configured home\'s slot directory, with or without PSI', async () => {
+    const home = mkTmp('ccrc-testq-home-');
+    expect((await localIOFor(home).pressureMeasured()).testQueue).toEqual({ waiting: 0, oldestSince: null });
+    mkdirSync(path.join(home, '.cc-sessions', 'test-slots'), { recursive: true });
+    writeFileSync(path.join(home, '.cc-sessions', 'test-slots', `wait-${process.pid}`), 'pid\n');
+    const q = (await localIOFor(home).pressureMeasured()).testQueue;
+    expect(readTestQueue({ testQueue: q })).toMatchObject({ kind: 'measured', waiting: 1 });
+  });
+
+  it('remote mode carries the reply\'s field untouched, and nothing when the reply has none', async () => {
+    const remote = (reply: unknown): FleetIO => createIo({ state: { agentOps: [PRESSURE_OP] }, request: async () => reply } as unknown as FleetClient);
+    expect(await remote({ ...psi(3), testQueue: QUEUE }).pressureMeasured()).toMatchObject({ ok: true, testQueue: QUEUE });
+    expect(await remote({ ...psi(3), testQueue: null }).pressureMeasured()).toMatchObject({ ok: true, testQueue: null });
+    expect(await remote({ ...psi(3) }).pressureMeasured()).not.toHaveProperty('testQueue');
+    expect(await remote({ machine: BIG, testQueue: QUEUE }).pressureMeasured()).toMatchObject({ ok: false, reason: 'unanswered', testQueue: QUEUE });
   });
 });
 

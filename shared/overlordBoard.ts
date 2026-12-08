@@ -13,6 +13,7 @@ import type { DispatchAbandonChoice } from './dispatch-abandon.js';
 import type { RunCloseChoice } from './run-close.js';
 import type { PlainAutoMemoryChoice } from './plainAutoMemory.js';
 import type { AdvisorChoice } from './coordinatorAdvisor.js';
+import type { ConsentReadWord } from './overlord-consent.js';
 import type { ItemKind, ItemState, NeededBy } from './ledgers.js';
 import type { ProgrammeLifecycle, CoordinatorLine } from './programmeLifecycle.js';
 import type { Measure, ServiceClass } from './portfolio.js';
@@ -56,6 +57,12 @@ const BOARD_TEXT_SOURCE_MAP = {
   'session-name': 'a session id or name',
   'item-title': 'a ledger item\'s title, written by a coordinator',
   'goal-text': 'goal text the operator has not ratified',
+  // The Overlord's reader doors (W2r PR 1, C94) mark what they serve with this same mark (review 4837 F1).
+  'document-text': 'a committed document\'s text, written by sessions and people',
+  'document-path': 'a committed document\'s path in its tree, named by whoever wrote the file',
+  'item-text': 'a ledger item\'s why, steps, options, recommendation, soon label, answer, note or history note',
+  'story-text': 'a programme story line\'s why or detail',
+  'feed-text': 'a feed event\'s title or body',
 } as const;
 export type BoardTextSource = keyof typeof BOARD_TEXT_SOURCE_MAP;
 export const BOARD_TEXT_SOURCES = Object.keys(BOARD_TEXT_SOURCE_MAP) as BoardTextSource[];
@@ -154,10 +161,11 @@ export interface BoardLatch {
 /** A live condition, as the ladder read answers it: its cause, its reading and its effect (closed words each). */
 export interface BoardCondition { readonly cause: string; readonly reading: ConditionReading; readonly effect: LadderEffect }
 
-/** A word a settings row of the switchboard can hold, as that row's own predicate reads it (board B3). */
+/** A word a settings row of the switchboard can hold, as that row's own predicate reads it (board B3). The start consent's row
+ *  (auto-start PR 1) reads `on`, `off` or `unconfirmed`; its unmeasured read is the row's `read-failed`, never a word. */
 export type BoardSettingWord =
   | StallLevelChoice | CollectLaneChoice | ClaudeRollTargets | DispatchAbandonChoice | RunCloseChoice | PlainAutoMemoryChoice
-  | AdvisorChoice | Rung;
+  | AdvisorChoice | Rung | Exclude<ConsentReadWord, 'unmeasured'>;
 /** What a settings row's store read found. */
 const BOARD_SETTING_STORED_MAP = {
   row: 'a row stands',

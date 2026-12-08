@@ -26,7 +26,7 @@
 //   still hold the depth before it: with none newer a compaction round records 0, never the old depth, and a spot round opens
 //   none (`ctxSinceCompaction`, review 2068 F1).
 // - Any other state opens nothing.
-import { SPOT_PROBE_EVERY_TOKENS, type GenerationState, type ProbeGrade, type ProbeRoundKind } from '../../../shared/continuity.js';
+import { RENEWAL_LANE_PERIOD_MS, SPOT_PROBE_EVERY_TOKENS, type GenerationState, type ProbeGrade, type ProbeRoundKind } from '../../../shared/continuity.js';
 import type { CardFacts, CardMail, CardNote } from '../../../shared/continuity-card.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import { roundVerdict, type RoundVerdict } from './probes.js';
@@ -135,25 +135,30 @@ export function probeFailedUnfixedOf(rounds: readonly RoundSummary[]): Reading<b
   return measured(last.verdict === 'failed' && done[done.length - 2]?.verdict === 'failed');
 }
 
+/** A `probing` generation's start round for this step opens on this pass: no start round stands past the failed ones it counts
+ *  (`probeRounds`), none of its rounds is open, and either no start round has failed yet or the card was read again after the
+ *  failed one was answered. One rule for the lane (`probeSchedule`'s `probing` branch) and the probe door (`noRoundAnswer`, which
+ *  answers `probe-not-yet-open` for `probing` only while it holds; wave 351, A), so the door says a round is about to open exactly
+ *  when the lane's next pass would open it. */
+export function startRoundOpens(probeRounds: number, rounds: readonly RoundSummary[], cardReadAt: Reading<number | null>): boolean {
+  const starts = rounds.filter((r) => r.kind === 'start');
+  if (starts[probeRounds] !== undefined || rounds.some((r) => r.answeredAt === null)) return false;
+  const prev = starts[probeRounds - 1];
+  return probeRounds === 0 || (prev?.answeredAt != null && reReadAfter(cardReadAt, prev.answeredAt));
+}
+
 /** One generation's probe step this pass. */
 export function probeSchedule(i: ProbeScheduleInput): ProbeSchedule {
   const probeFailedUnfixed = probeFailedUnfixedOf(i.rounds);
   const none: ProbeSchedule = { feed: null, open: null, probeFailedUnfixed };
-  const isOpen = i.rounds.some((r) => r.answeredAt === null);
 
   if (i.state === 'probing') {
-    const starts = i.rounds.filter((r) => r.kind === 'start');
-    const target = starts[i.probeRounds];
+    const target = i.rounds.filter((r) => r.kind === 'start')[i.probeRounds];
     if (target !== undefined) {
       if (target.verdict === 'passed' || target.verdict === 'failed') return { ...none, feed: { passed: target.verdict === 'passed' } };
       return none;
     }
-    if (isOpen) return none;
-    const prev = starts[i.probeRounds - 1];
-    if (i.probeRounds === 0 || (prev?.answeredAt != null && reReadAfter(i.cardReadAt, prev.answeredAt))) {
-      return { ...none, open: { kind: 'start', depthTokens: null, supersedes: null } };
-    }
-    return none;
+    return startRoundOpens(i.probeRounds, i.rounds, i.cardReadAt) ? { ...none, open: { kind: 'start', depthTokens: null, supersedes: null } } : none;
   }
 
   if (i.state !== 'active') return none;
@@ -175,6 +180,35 @@ export function probeSchedule(i: ProbeScheduleInput): ProbeSchedule {
   const baseline = marks.length === 0 ? 0 : marks[marks.length - 1]!.depthTokens;
   if (baseline !== null && depth - baseline >= SPOT_PROBE_EVERY_TOKENS) return { ...none, open: { kind: 'spot', depthTokens: depth, supersedes: null } };
   return none;
+}
+
+/** The empty start round (wave 350, shape 2; the coordinator's ruling on ask 1019, run 5264, a departure from slug
+ *  an-empty-round-is-not-opened, which assumed every coordinator has an open run to be asked about): what a round whose
+ *  composition asked nothing does. A start round over a carded snapshot that was read and measured empty has nothing on the
+ *  card to recall, so the matching card read that moved the generation to `probing` stands as the proof: `pass`, fed as a
+ *  passed round. One that failed reads made empty (`unmeasured`) is never folded into empty: `wait-unmeasured`, nothing is
+ *  fed and the generation waits, as a round graded `unmeasured` does (review 1999 F4b, slug unmeasured-round-waits). A
+ *  snapshot the lane could not read at all never reaches this: it composes nothing and waits for the next pass. Any other
+ *  kind is `not-asked`: an empty compaction or spot round is not asked, as before. */
+export type EmptyRoundAnswer = { readonly kind: 'pass' } | { readonly kind: 'wait-unmeasured' } | { readonly kind: 'not-asked' };
+export function emptyRoundFeed(kind: ProbeRoundKind, unmeasured: boolean): EmptyRoundAnswer {
+  if (kind !== 'start') return { kind: 'not-asked' };
+  return unmeasured ? { kind: 'wait-unmeasured' } : { kind: 'pass' };
+}
+
+/** How long a start round stands unanswered before its notice is sent: one lane period. A session that follows its first
+ *  prompt asks for its round at the door, which answers `probe-not-yet-open` until the round opens, and its client asks again
+ *  every few seconds; one that did not, or gave up, is mailed. Not on the pass that opens it, so a session already waiting is
+ *  not sent a notice that reaches it only after it answered (review 2149 F16 still holds for the opening pass). */
+export const START_NOTICE_AFTER_MS = RENEWAL_LANE_PERIOD_MS;
+
+/** The start probe race (wave 350): the round whose notice is due on this pass, or null. A `probing` generation's start round
+ *  that is still unanswered `START_NOTICE_AFTER_MS` after it was asked. The renewal act sends it once a round (its memo) and
+ *  the mail store queues none while one is outstanding, so this answers on every pass while it holds. */
+export function startNoticeOf(state: GenerationState, rounds: readonly RoundSummary[], now: number): string | null {
+  if (state !== 'probing') return null;
+  const open = rounds.find((r) => r.kind === 'start' && r.answeredAt === null);
+  return open !== undefined && now - open.askedAt >= START_NOTICE_AFTER_MS ? open.roundId : null;
 }
 
 /** The snapshot a round of `kind` is drawn from: none for a spot round; the one the generation was carded with for a start

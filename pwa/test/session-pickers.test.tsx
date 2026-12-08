@@ -1,7 +1,9 @@
 // Routing spec 2026-09-14 §5.3, slice 4, Task 5 — the model/effort pickers'
 // write. A tap sends `POST /api/sessions/:id/route` (`api.route`) instead of
-// a slash command, and the header chip wears a `queued` badge until the live
-// fleet frame reads the write back (or 60s pass with no confirmation).
+// a slash command, and the model/effort chip wears a `queued` badge until the live
+// fleet frame reads the write back (or 60s pass with no confirmation). Since wave D of the session overview card the
+// chips and their badges are drawn in the overview card's Session section, not in the one-line header, so the cases
+// open the card to read them (`inSession`).
 //
 // The harness is `session-lifecycle.test.tsx`'s own shape: the Virtuoso
 // stand-in jsdom needs, and `act`-wrapped `fireEvent`s against a real
@@ -79,11 +81,12 @@ const fakeSocket = (): WebSocket =>
 const fleetSession = (patch: Partial<FleetSession> = {}): FleetSession =>
   baseSession({
     id: ID, project: 'ProjectC', workdir: '/root/projects/ProjectC',
-    // Non-null model/effort — the header's model/effort chips only render at
-    // all once one of model/branch/effort/ultracode is truthy (`SessionHeader`'s
-    // `hasMeta`), and the `queued` badge for a field rides that field's own
-    // chip. `Sonnet 5`/`medium`, deliberately neither of the values these
-    // tests pick, so a tap is a real change to read back.
+    // Non-null model/effort — the card's model and effort chips are drawn for
+    // any fleet row (wave 231 fix round, F3; the meta rule, `hasMeta`, gates
+    // only the branch chip), with an unread word when nothing is read, and the
+    // `queued` badge for a field rides that field's own chip. `Sonnet 5`/`medium`,
+    // deliberately neither of the values these tests pick, so a tap is a real
+    // change to read back.
     model: 'Sonnet 5', effort: 'medium',
     ...patch,
   });
@@ -114,19 +117,45 @@ const renderScreen = (patch: Partial<FleetSession> = {}): { store: SessionStore;
   return { store, fleet };
 };
 
+/** The card's Session section: the model and effort chips and their pending marks live there now, not in the one-line
+ *  header (wave D). With no `matchMedia` the screen is below the desk, so the card is a sheet, closed on arrival: it is
+ *  opened by the foot handle the first time a case reads it (open, the sheet hides the rest of the page from the picker
+ *  doors, so the cases open it only to read). */
+const sessionSection = (): HTMLElement => {
+  // Read through the DOM, not the accessibility tree: since wave 232 a picker opens from the card's own chip, over the
+  // card's sheet, which hides that sheet from the tree while the picker is up.
+  const inSheet = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="dialog"] section[data-section="session"]');
+  if (inSheet() === null) fireEvent.click(document.querySelector<HTMLElement>('.chat .overview-handle')!);
+  expect(screen.getByRole('dialog', { name: 'Overview', hidden: true })).toBeInTheDocument();
+  return inSheet()!;
+};
+/** The asks the Session chips' pending marks show: "queued" for a local write before any routing record, and since wave 231
+ *  (the Routing section gone) the routing line's own words for a field asked and not read back ("asked effort high"). A
+ *  mark that only notes the read (the lane sets the field, or its read failed) is not an ask, so it is left out. */
+const asks = (): string[] => [...sessionSection().querySelectorAll('.route-queued')]
+  .map((m) => m.textContent ?? '')
+  .filter((t) => t === 'queued' || t.startsWith('asked '));
+/** Every mark the Session section's model and effort chips draw, an ask or not (wave 231: "set by the lane", "routing could
+ *  not be read" among them). */
+const marksDrawn = (): string[] => [...sessionSection().querySelectorAll('.route-queued')].map((m) => m.textContent ?? '');
+
 /** Live-frame read-back: replaces the one session in the fleet store. */
 const updateLive = (fleet: FleetStore, patch: Partial<FleetSession>): void => {
   act(() => { fleet.setState({ sessions: [fleetSession(patch)] }); });
 };
 
+/** The pickers open from the card's Session section's model and effort chips (since desktop polish wave 231; the header's
+ *  ⋯ menu that also opened them is gone since wave 232). The chip is a command door, so the picker opens over the card's
+ *  sheet, as a tap on the chip does in the app. */
+const chip = (command: 'session-model' | 'session-effort'): HTMLElement =>
+  sessionSection().querySelector<HTMLElement>(`[data-command="${command}"]`)!;
+
 const openEffortSheet = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(screen.getByRole('button', { name: /Change effort/ }));
+  fireEvent.click(chip('session-effort'));
 };
 
 const openModelSheet = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  fireEvent.click(screen.getByRole('button', { name: /Change model/ }));
+  fireEvent.click(chip('session-model'));
 };
 
 describe('session pickers write the routing record', () => {
@@ -138,17 +167,17 @@ describe('session pickers write the routing record', () => {
     expect(route).toHaveBeenCalledTimes(1);
     expect(route).toHaveBeenCalledWith(ID, 'effort', 'high');
     expect(prompt).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByText('queued')).toBeInTheDocument());
+    await waitFor(() => expect(asks()).not.toHaveLength(0));
   });
 
   it('a fleet frame with effort:"high" clears the queued badge', async () => {
     const { fleet } = renderScreen();
     openEffortSheet();
     fireEvent.click(screen.getByRole('button', { name: /^High/ }));
-    await waitFor(() => expect(screen.getByText('queued')).toBeInTheDocument());
+    await waitFor(() => expect(asks()).not.toHaveLength(0));
 
     updateLive(fleet, { effort: 'high' });
-    await waitFor(() => expect(screen.queryByText('queued')).not.toBeInTheDocument());
+    await waitFor(() => expect(asks()).toHaveLength(0));
   });
 
   it('a tap on Opus 5 calls api.route(id, "class", "opus"), and clears on model:"Opus 5"', async () => {
@@ -158,10 +187,10 @@ describe('session pickers write the routing record', () => {
 
     expect(route).toHaveBeenCalledWith(ID, 'class', 'opus');
     expect(prompt).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByText('queued')).toBeInTheDocument());
+    await waitFor(() => expect(asks()).not.toHaveLength(0));
 
     updateLive(fleet, { model: 'Opus 5' });
-    await waitFor(() => expect(screen.queryByText('queued')).not.toBeInTheDocument());
+    await waitFor(() => expect(asks()).toHaveLength(0));
   });
 
   it('Auto clears on the response — no live frame needed, absence is not readable', async () => {
@@ -170,7 +199,7 @@ describe('session pickers write the routing record', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
 
     expect(route).toHaveBeenCalledWith(ID, 'effort', 'auto');
-    await waitFor(() => expect(screen.queryByText('queued')).not.toBeInTheDocument());
+    await waitFor(() => expect(asks()).toHaveLength(0));
   });
 
   it('a read-back that lands while the write is still in flight leaves no orphan timer (fix round 1, finding 1)', async () => {
@@ -182,12 +211,12 @@ describe('session pickers write the routing record', () => {
       openEffortSheet();
       fireEvent.click(screen.getByRole('button', { name: /^High/ }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText('queued')).toBeInTheDocument();
+      expect(asks()).not.toHaveLength(0);
 
       // The fleet frame (e.g. `route --apply`'s own pane keystroke) reads
       // the value back WHILE the HTTP request is still unresolved.
       updateLive(fleet, { effort: 'high' });
-      expect(screen.queryByText('queued')).not.toBeInTheDocument();
+      expect(asks()).toHaveLength(0);
 
       // The write resolves after the read-back already cleared it.
       await act(async () => { resolveRoute?.(); await Promise.resolve(); });
@@ -210,7 +239,7 @@ describe('session pickers write the routing record', () => {
       openEffortSheet();
       fireEvent.click(screen.getByRole('button', { name: /^High/ }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText('queued')).toBeInTheDocument();
+      expect(asks()).not.toHaveLength(0);
 
       // A second pick lands before the first HTTP request resolves. `Low`,
       // not `Medium` — the live fixture already carries `effort: 'medium'`,
@@ -229,9 +258,9 @@ describe('session pickers write the routing record', () => {
       // without a read-back fires exactly one unconfirmed toast, not a stray
       // one from the abandoned first pick clearing the second's badge early.
       await act(async () => { await vi.advanceTimersByTimeAsync(59_000); });
-      expect(screen.getByText('queued')).toBeInTheDocument();
+      expect(asks()).not.toHaveLength(0);
       await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-      expect(screen.queryByText('queued')).not.toBeInTheDocument();
+      expect(asks()).toHaveLength(0);
       expect(screen.getAllByText('Routing queued; the pane has not confirmed it yet')).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -245,10 +274,10 @@ describe('session pickers write the routing record', () => {
       openEffortSheet();
       fireEvent.click(screen.getByRole('button', { name: /^High/ }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText('queued')).toBeInTheDocument();
+      expect(asks()).not.toHaveLength(0);
 
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-      expect(screen.queryByText('queued')).not.toBeInTheDocument();
+      expect(asks()).toHaveLength(0);
       expect(screen.getByText('Routing queued; the pane has not confirmed it yet')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -280,8 +309,8 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       route: { fields: { effort: 'high' }, degraded: null, inert: [], unreadable: [] },
     });
     // Mismatch between the intended record and the live read-back: queued,
-    // with nobody ever having tapped a row.
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    // with nobody ever having tapped a row. Since wave 231 the mark says the routing line's words for it.
+    expect(asks()).toEqual(['asked effort high']);
 
     // The pane catches up; the SAME route record rides the next frame.
     act(() => {
@@ -292,23 +321,52 @@ describe('the routing record on the wire drives the pickers directly (routing sl
         })],
       });
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
   });
 
-  it('an inert field renders its intended value with a marker, never a badge', () => {
+  it('an inert field renders its intended value with a marker, and its chip says the lane sets it, never an ask', () => {
     renderScreen({
-      effort: 'medium', // still mismatched — would be "queued" if it weren't inert
+      effort: 'medium', // still mismatched — would be asked if it weren't inert
       route: { fields: { effort: 'high' }, degraded: null, inert: ['effort'], unreadable: [] },
     });
 
-    // No badge: ccd will never apply this field on the current lane, so
-    // there is nothing for a queued badge to wait on.
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    // No ask: ccd will never apply this field on the current lane, so nothing is asked and waits; since wave 231 the
+    // effort chip's mark says the lane sets it instead (the Routing section's words).
+    expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual(['set by the lane']);
 
     openEffortSheet();
     const high = screen.getByRole('button', { name: /^High/ });
     expect(high.className).toContain('opt--selected');
     expect(high.textContent).toContain('inert on this lane');
+  });
+
+  // Wave 232, carry F5 of the card trim review (the coordinator's ruling), through the screen: with no effort read and the
+  // lane setting it, the effort door says the lane's word, as the Routing section's effort door did, and says it once (no
+  // mark repeating it). RED FIRST: the door read "Effort: set effort, set by the lane, change".
+  it('an unread effort the lane sets: the effort door says "set by the lane", once', () => {
+    renderScreen({
+      effort: null,
+      route: { fields: { effort: 'high' }, degraded: null, inert: ['effort'], unreadable: [] },
+    });
+    expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual([]);
+    const door = screen.getByRole('button', { name: 'Effort: set by the lane, change' });
+    expect(door.closest('[data-section="session"]')).not.toBeNull();
+  });
+
+  // Wave 231 review fix round (A2): the routing record's unreadable field, through the screen, says "routing could not be
+  // read" on its own chip, a door whose name says it too; the other chip says nothing of it.
+  it('a field the routing record could not read: its chip says "routing could not be read", and its door\'s name too', () => {
+    renderScreen({
+      effort: 'medium',
+      route: { fields: {}, degraded: null, inert: [], unreadable: ['effort'] },
+    });
+    expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual(['routing could not be read']);
+    const door = screen.getByRole('button', { name: 'Effort: medium, routing could not be read, change' });
+    expect(door.closest('[data-section="session"]')).not.toBeNull();
+    expect(door.querySelector('.route-queued')?.textContent).toBe('routing could not be read');
   });
 
   // Fix round 1, finding 1: `effort: 'auto'` and `class: 'default'` are
@@ -320,7 +378,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       effort: 'medium', // the live pane can never read "auto" back, ever
       route: { fields: { effort: 'auto' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openEffortSheet();
     expect(screen.getByRole('button', { name: 'Auto' }).className).toContain('opt--selected');
@@ -331,7 +389,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       model: 'Sonnet 5', // no model string this row could ever match
       route: { fields: { class: 'default' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openModelSheet();
     expect(screen.getByRole('button', { name: 'Default' }).className).toContain('opt--selected');
@@ -347,7 +405,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       effort: 'medium',
       route: { fields: { effort: 'ludicrous' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openEffortSheet();
     for (const name of ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultracode', 'Auto']) {
@@ -360,7 +418,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       model: 'Sonnet 5',
       route: { fields: { class: 'ludicrous' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openModelSheet();
     for (const name of ['Opus class', 'Sonnet class', 'Fable class', 'Haiku class', 'Default']) {
@@ -380,7 +438,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       effort: 'high', // would highlight "High" under the ordinary live-match fallback
       route: { fields: {}, degraded: null, inert: [], unreadable: ['effort'] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openEffortSheet();
     for (const name of ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultracode', 'Auto']) {
@@ -393,7 +451,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       model: 'Opus 5', // would highlight "Opus 5" under the ordinary live-match fallback
       route: { fields: {}, degraded: null, inert: [], unreadable: ['class'] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
 
     openModelSheet();
     for (const name of ['Opus class', 'Sonnet class', 'Fable class', 'Haiku class', 'Default']) {
@@ -501,7 +559,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       // No badge from either source: the wire's own record still agrees
       // (`effort: 'high'` === live `effort: 'high'`) until a NEW frame
       // arrives, and the tap armed no local timer to race it.
-      expect(screen.queryByText('queued')).not.toBeInTheDocument();
+      expect(asks()).toHaveLength(0);
 
       // 60s pass with no fleet frame at all — the false "not confirmed"
       // toast a local timer would have fired must never appear.
@@ -524,7 +582,7 @@ describe('the routing record on the wire drives the pickers directly (routing sl
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
       expect(route).toHaveBeenCalledWith(ID, 'effort', 'low');
-      expect(screen.queryByText('queued')).not.toBeInTheDocument();
+      expect(asks()).toHaveLength(0);
 
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(screen.queryByText('Routing queued; the pane has not confirmed it yet')).not.toBeInTheDocument();
@@ -546,7 +604,7 @@ describe('routing slice 6 whole-branch review fix wave', () => {
       model: 'Opus 5', // serving the degraded class, not the intended fable
       route: { fields: { class: 'fable' }, degraded: 'opus', inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
   });
 
   it('#3 control: the same live Opus model queues once `degraded` is dropped', () => {
@@ -554,7 +612,7 @@ describe('routing slice 6 whole-branch review fix wave', () => {
       model: 'Opus 5',
       route: { fields: { class: 'fable' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    expect(asks()).not.toHaveLength(0);
   });
 
   // Item #2: `xhigh` and `ultracode` share the same `live.effort: 'xhigh'`
@@ -566,7 +624,7 @@ describe('routing slice 6 whole-branch review fix wave', () => {
       effort: 'xhigh', ultracode: true,
       route: { fields: { effort: 'xhigh' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    expect(asks()).not.toHaveLength(0);
   });
 
   it('#2 control: intended ultracode agrees with the same live ultracode pane', () => {
@@ -574,7 +632,7 @@ describe('routing slice 6 whole-branch review fix wave', () => {
       effort: 'xhigh', ultracode: true,
       route: { fields: { effort: 'ultracode' }, degraded: null, inert: [], unreadable: [] },
     });
-    expect(screen.queryByText('queued')).not.toBeInTheDocument();
+    expect(asks()).toHaveLength(0);
   });
 
   // Item #4: `pick()` decides the local-timer carve-out from `routeInfo` at
@@ -589,7 +647,7 @@ describe('routing slice 6 whole-branch review fix wave', () => {
       openEffortSheet();
       fireEvent.click(screen.getByRole('button', { name: /^High/ }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText('queued')).toBeInTheDocument();
+      expect(asks()).not.toHaveLength(0);
 
       // The fleet sweep's first-ever routing record for this session lands
       // before 60s — still disagreeing with the live pane, so it is this
@@ -640,7 +698,7 @@ describe("the header's model chip asks only what the lane can read back (desktop
     for (const provider of [undefined, 'openrouter'] as const) {
       const { fleet } = renderScreen(askedOpus);
       act(() => { fleet.setState({ roster: withLaneProvider(provider) }); });
-      expect(document.querySelector('.route-queued')).toBeNull();
+      expect(asks()).toHaveLength(0);
       cleanup();
     }
   });
@@ -648,7 +706,7 @@ describe("the header's model chip asks only what the lane can read back (desktop
   it('control: the same session on an Anthropic lane shows its queued badge', () => {
     const { fleet } = renderScreen(askedOpus);
     act(() => { fleet.setState({ roster: withLaneProvider('anthropic') }); });
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    expect(asks()).not.toHaveLength(0);
   });
 });
 
@@ -818,22 +876,27 @@ describe("a managed Codex lane's pickers follow its roster kind (re-plan R1, D-8
     const readLanded = async (): Promise<void> => {
       openModelSheet();
       await screen.findByRole('button', { name: /Gamma 6\.1/ });
+      // The picker opened from the card's chip and took the card's sheet's place (wave 232); shut it, so the marks are
+      // read in the card again.
+      const open = screen.getAllByTestId('sheet-overlay').length;
+      fireEvent.click(screen.getAllByTestId('sheet-overlay').at(-1)!);
+      await waitFor(() => expect(screen.queryAllByTestId('sheet-overlay').length).toBeLessThan(open));
     };
 
     it('a class asked on a managed Codex lane shows queued while the pane runs another class', async () => {
       renderLaneB(LANE_B_ROW, { model: 'model-6-beta', route: route({ class: 'opus' }) });
       await readLanded();
-      expect(screen.getAllByText('queued').length).toBeGreaterThan(0);
+      expect(asks()).not.toHaveLength(0);
     });
 
     it('an effort the lit class does not list is not queued, and a listed one is', async () => {
       renderLaneB(LANE_B_ROW, { effort: 'low', route: route({ effort: 'max' }) });
       await readLanded();
-      expect(screen.queryByText('queued')).toBeNull();
+      expect(asks()).toHaveLength(0);
       cleanup();
       renderLaneB(LANE_B_ROW, { effort: 'low', route: route({ effort: 'high' }) });
       await readLanded();
-      expect(screen.getAllByText('queued').length).toBeGreaterThan(0);
+      expect(asks()).not.toHaveLength(0);
     });
   });
 });

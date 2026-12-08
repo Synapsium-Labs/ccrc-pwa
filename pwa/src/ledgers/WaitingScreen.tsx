@@ -27,6 +27,7 @@ import { itemRefIds, programmeSpecHref } from './ledgerLinks';
 import { inAppClick } from '../fleet/settingsText';
 import { AnswerMarkBoxes } from './AnswerMarkBox';
 import { ASK_HOW_WORD, ASK_NO_TEXT_WORD, askMarksFor, askRowsOf } from './answerMarkWords';
+import { classLabel, classMixLine } from './askClassWords';
 import type { AskMarkRow } from '../../../shared/answerMarks';
 import { apiErrorText } from '../lib/refusalWords';
 import { CALLS_GROUP_WORDS, CALL_TARGET_WORDS, OVERTURN_WORD, SEEN_WORD, callLine, callTargetOf, callRefusalText, callsApartOf, clearedCallsOf, openCallsOf, type CallFilter } from './callWords';
@@ -124,6 +125,19 @@ const NO_CALL_ACTS: CallActs = { seen: null, overturn: null, asked: new Set(), r
 const NO_PROGRAMME_KEY = ' none';
 const keyOf = (program: string | null): string => program ?? NO_PROGRAMME_KEY;
 
+/** The class a row reached the operator with (the ask list, collaboration spec §4.3), and an O7 or O8 row's proof under it;
+ *  nothing for a row with no class word. `askClassWords.ts` decides the words. */
+function ClassLabel({ word, proof }: { word: unknown; proof?: string | undefined }): ReactNode {
+  const label = classLabel(word);
+  if (label === null) return null;
+  return (
+    <span className="wl-class" data-class={String(word)}>
+      {label}
+      {typeof proof === 'string' && <span className="wl-class-proof">{`: ${itemPlainText(proof)}`}</span>}
+    </span>
+  );
+}
+
 /** What the list draws of the controls an item or a cap carries: the sheets' openers, the runs they name, and whether they act. */
 interface RowActs { readonly acts: ItemActs; readonly runs: readonly RunSummary[] | null; readonly enabled: boolean }
 
@@ -151,6 +165,7 @@ function ItemRow({ item, now, onOpen, current, rowActs, itemHref }: {
         <RowMain what={itemPlainText(item.title)} why={item.action !== undefined && item.action !== null ? itemPlainLines(item.why) : itemPlainText(item.why)}
                  lines={item.action !== undefined && item.action !== null}>
           {back && note !== null && <span className="wl-bounce">{`The coordinator sent it back: ${itemPlainText(note)}`}</span>}
+          <ClassLabel word={item.operatorClass} proof={item.classProof} />
         </RowMain>
         <RowMeta pills={itemPills(item)} when={meta} />
       </BareRow>
@@ -188,7 +203,9 @@ function QuestionButton({ q, now, onOpen, ask, current }: {
       <BareRow className="wl-item wl-question" data-session={q.sessionId} data-state="question" data-needed="soon"
                onClick={() => onOpen(q.sessionId)}>
         <span className="wl-kind">{QUESTION_WORD}</span>
-        <RowMain what={q.title} why="A session is waiting for your answer. Open it to answer." />
+        <RowMain what={q.title} why="A session is waiting for your answer. Open it to answer.">
+          {ask !== null && <ClassLabel word={ask.askClass} proof={ask.askClassProof} />}
+        </RowMain>
         <RowMeta pills={[{ tone: 'ask', word: QUESTION_PILL_WORD }]} when={q.at > 0 ? ageWords(q.at, now) : ''} />
       </BareRow>
       {/* Answer marks B: the boxes of the ask the session's dialog waits on, read live by the server; none for any other. Keyed
@@ -393,6 +410,7 @@ function ClearedAskRow({ ask, where, now, current }: { ask: AskMarkRow; where?: 
     <li className="wl-cleared-row" data-ask={ask.id}>
       <span aria-hidden="true">{ask.how === 'answered' ? '✓ ' : '? '}</span>{ask.question === '' ? ASK_NO_TEXT_WORD : ask.question}
       {` · ${tail.join(' · ')}`}
+      <ClassLabel word={ask.askClass} proof={ask.askClassProof} />
       <AnswerMarkBoxes item={ask} kind="ask" current={current} />
     </li>
   );
@@ -408,6 +426,7 @@ function ClearedItemRow({ item, where, now, current }: {
     <li className="wl-cleared-row">
       <span aria-hidden="true">✓ </span><s>{itemPlainText(item.title)}</s>
       {` · ${tail.join(' · ')}`}
+      <ClassLabel word={item.operatorClass} proof={item.classProof} />
       {/* An answer is often best judged once given (Overlord W1): the marks stay inside the Recently cleared window. */}
       <AnswerMarkBoxes item={item} current={current} />
     </li>
@@ -573,6 +592,8 @@ export function WaitingScreen(props: WaitingScreenProps): ReactNode {
     <CallsApart key={`calls:${p}`} program={p} title={titleOf(p)} hue={hues.get(p) ?? null} calls={callsFor(p)} now={now} acts={callActs} targetId={target?.at === 'open' ? targetId : null} scrolled={scrolled} />
   ));
   const clearedCalls = clearedCallsOf(view, callFilter);
+  // The ask list's counts by class (D-9322): no line when the server sent none, so absence never reads as zero.
+  const mixLine = classMixLine(view.classMix);
   return (
     <div className="wl">
       <WaitingHead />
@@ -596,6 +617,7 @@ export function WaitingScreen(props: WaitingScreenProps): ReactNode {
                 {words.map((w) => <li key={`${w.tone}:${w.text}`} className="wl-pill" data-tone={w.tone}>{w.text}</li>)}
               </ul>
             )}
+            {mixLine !== null && <p className="wl-classmix" data-classmix="">{mixLine}</p>}
             <div className="wl-grid">
               <nav className="wl-rail" aria-label="Programmes">
                 <BareRow className="wl-rail-btn" aria-pressed={!filtered} onClick={() => pick(null)}>

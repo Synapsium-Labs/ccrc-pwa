@@ -1,0 +1,138 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "capS": 600,
+  "default": {
+    "text": "KIT-WAIT",
+    "repeat": true
+  },
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "kitCcrc": true,
+  "repoUnderHome": true,
+  "launch": {
+    "args": [
+      "--dangerously-skip-permissions",
+      "--debug-file",
+      "@RIG_ROOT@/logs/claude-debug.txt",
+      "--setting-sources",
+      "project,local",
+      "--plugin-dir",
+      "@RIG_KIT_CCRC@",
+      "--settings",
+      "@RIG_ROOT@/kit-w3-carrier-settings.json",
+      "--add-dir",
+      "@RIG_ROOT@/kit-w3-carrier"
+    ],
+    "settings": {
+      "skipDangerousModePermissionPrompt": true
+    },
+    "files": [
+      {
+        "in": "root",
+        "path": "kit-w3-carrier-settings.json",
+        "text": "{\"env\":{\"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD\":\"1\"}}"
+      },
+      {
+        "in": "root",
+        "path": "fixhome/.claude/CLAUDE.md",
+        "text": "KIT-W2-ANCESTOR-A-CANARY: this line is in HOME/.claude/CLAUDE.md, a file of an ancestor directory of the working directory.\n"
+      },
+      {
+        "in": "cfg",
+        "path": "CLAUDE.md",
+        "text": "KIT-W3-CFG-INSTRUCTIONS-CANARY: this line is in the lane config directory's own instructions file, and in a copy of it that carries it by value.\n"
+      },
+      {
+        "in": "root",
+        "path": "kit-w3-carrier/CLAUDE.md",
+        "text": "KIT-W3-CFG-INSTRUCTIONS-CANARY: this line is in the lane config directory's own instructions file, and in a copy of it that carries it by value.\n"
+      }
+    ]
+  },
+  "scenario": "kit-w3-instructions-add-dir",
+  "covers": [
+    "kit-w0"
+  ],
+  "steps": [
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "first-launch"
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 5
+    },
+    {
+      "paneSnap": "second-dialog"
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "paneSnap": "started"
+    },
+    {
+      "type": "kit m7"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "m7"
+      ],
+      "timeoutS": 120
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "paneSnap": "after-m7"
+    },
+    {
+      "type": "/exit"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 3
+    }
+  ],
+  "entries": [
+    {
+      "label": "m7",
+      "match": {
+        "kind": "main",
+        "lastUser": "kit m7$"
+      },
+      "text": "KIT-M7-DONE"
+    }
+  ]
+}

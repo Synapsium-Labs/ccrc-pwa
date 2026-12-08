@@ -148,7 +148,7 @@ describe('the words', () => {
     expect(tickWords(chatTicksOf(row(1, 0, { state: 'picked-up', deliveredAt: T0, pickedUpAt: T0 })))).toBe('recorded, delivered, picked up');
     expect(tickWords(chatTicksOf(row(1, 0)))).toBe('recorded, queued');
     const d = divider(2, 1, 0, false, true);
-    expect(d.kind === 'divider' && [dividerWords(d), earlierWords(d)]).toEqual(['term 2, generation 1', 'Read generation 1 in ccrc history']);
+    expect(d.kind === 'divider' && [dividerWords(d), earlierWords(d)]).toEqual(['term 2, generation 1', 'Read generation 1 in overlord history']);
     const live = divider(1, 3, 0, true);
     expect(live.kind === 'divider' && [dividerWords(live), earlierWords(live)]).toEqual(['generation 3', null]);
     expect(ccrcLineWords('mail-nudge')).toBe('ccrc: mail nudge');

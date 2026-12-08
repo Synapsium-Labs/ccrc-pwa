@@ -728,8 +728,17 @@ describe('reader mode: the frame wiring (X6 XR1.4 with XR2.1)', () => {
     await flush();
     await frameReady(rig, 0);
     const calls = (places.markExitPending as Mock<(on: boolean) => void>).mock.calls;
+    // Full screen is granted first: only a full screen the entry held can be lost (wave 82, D-9232).
+    let fsEl: Element | null = null;
+    defineOwn(document, 'fullscreenEnabled', { value: true });
+    defineOwn(document, 'fullscreenElement', { get: () => fsEl });
+    const container = document.querySelector('.docs-reading') as HTMLElement;
+    defineOwn(container, 'requestFullscreen', { value: vi.fn(() => { fsEl = container; return Promise.resolve(); }) });
     act(() => { latest.enter('key'); });
+    await flush();
+    expect(latest.state.on && latest.state.how, 'CONTROL: full screen was granted').toBe('full-screen');
     // The browser takes full screen away: the exit waits for a pop in flight (the settle timer is armed).
+    fsEl = null;
     act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
     expect(latest.state.on).toBe(false);
     expect(places.stepBack).not.toHaveBeenCalled();

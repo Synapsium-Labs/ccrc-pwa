@@ -211,6 +211,15 @@ def is_protected(argv):
     return True
 
 
+def one_hop(path):
+    # `path` read as a link ONE hop, resolved beside itself without resolving
+    # its directory; '' when it is not a link or cannot be read.
+    try:
+        return os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+    except OSError:
+        return ''
+
+
 def body_path():
     # The launcher's OWN location, never an inherited HOME: its CANONICAL path
     # first, so absolute, relative, PATH and symlinked spellings converge; then,
@@ -219,12 +228,64 @@ def body_path():
     # or a hard link anywhere else names no body, so it refuses rather than
     # guessing one — and whichever path names it, the body still has to match
     # the digest below.
+    #
+    # A SECOND NAME (the rebrand's phase 3, PR B): `ovd` is placed as the
+    # relative link `~/.local/bin/ovd -> ccd`, so its canonical path is this
+    # file's and the first candidate finds the body. When ~/.local or
+    # ~/.local/bin is itself a link, that canonical path carries no
+    # `.local/bin`, and the path the kernel was handed ends in `ovd`, not
+    # `ccd`; the third candidate is that link read ONE hop, beside itself,
+    # which is the `~/.local/bin/ccd` the second candidate finds for `ccd`.
+    # So `ovd` and `ccd` find one body on every layout, and run alike. The
+    # third candidate reads no name: ANY link whose one-hop target is the
+    # installed `~/.local/bin/ccd` finds that body, as the first candidate
+    # already does for any name in the ordinary layout, and `check_body`
+    # holds it to the digest either way.
     given = os.path.abspath(sys.argv[0])
-    for me in (os.path.realpath(given), given):
+    for me in (os.path.realpath(given), given, one_hop(given)):
         if me.endswith(ENTRY_SUFFIX):
             return me[:-len(ENTRY_SUFFIX)] + BODY_SUFFIX
     refuse('layout', '%s is not an installed direct entry (…%s), so it names no ccd body to run'
            % (os.path.realpath(given), ENTRY_SUFFIX))
+
+
+# THE NAME A REMEDY PRINTS FOR ccrc (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): `overlord` only where
+# the box's one decider proves it ours (`ccrc-second-names name ccrc <bin>`, verdict `ours`), and `ccrc` on every other
+# verdict, with no decider, or when it fails, outlasts NAME_TIMEOUT_S or answers anything but one plain name. This file
+# never judges the name itself. Asked once, only on a refusal that prints the remedy; the decider is the box tree's
+# (`<home>/ccrc/ccd`, beside the body this launcher's home names), run startup-free like the probe. `ccd: refused` keeps
+# its name: the server parses it.
+NAME_TIMEOUT_S = 2.0
+
+
+def proved_ccrc(body):
+    if not body.endswith(BODY_SUFFIX):
+        return 'ccrc'
+    home = body[:-len(BODY_SUFFIX)]
+    # Its own session, so a bound that cuts it off ends every process it started, not only its bash: nothing it ran
+    # outlives the ask.
+    try:
+        proc = subprocess.Popen(['bash', home + '/ccrc/ccd/ccrc-second-names', 'name', 'ccrc', home + '/.local/bin'],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=startup_free_env(), close_fds=True, start_new_session=True)
+    except Exception:
+        return 'ccrc'
+    try:
+        out, _ = proc.communicate(timeout=NAME_TIMEOUT_S)
+    except Exception:
+        try:
+            os.killpg(proc.pid, 9)
+        except Exception:
+            pass
+        try:
+            proc.communicate(timeout=NAME_TIMEOUT_S)
+        except Exception:
+            pass
+        return 'ccrc'
+    name = out[:-1] if out.endswith(b'\n') else out
+    if proc.returncode != 0 or not name or any(c not in b'abcdefghijklmnopqrstuvwxyz-' for c in name):
+        return 'ccrc'
+    return name.decode('ascii')
 
 
 def check_body(body):
@@ -233,7 +294,8 @@ def check_body(body):
     try:
         st = os.lstat(body)
     except FileNotFoundError:
-        refuse('body-absent', 'the ccd body %s is absent — re-run ccrc update (or ccrc install)' % body)
+        name = proved_ccrc(body)
+        refuse('body-absent', 'the ccd body %s is absent — re-run %s update (or %s install)' % (body, name, name))
     except OSError as e:
         refuse('body-unreadable', 'the ccd body %s could not be examined: %s' % (body, e.strerror))
     if not stat.S_ISREG(st.st_mode):
@@ -256,8 +318,9 @@ def check_body(body):
     except OSError as e:
         refuse('body-unreadable', 'the ccd body %s could not be read: %s' % (body, e.strerror))
     if not hmac.compare_digest(digest.hexdigest(), BODY_SHA256):
+        name = proved_ccrc(body)
         refuse('body-digest', 'the ccd body %s is not the one this launcher was rendered for — an install or'
-               ' update is incomplete; re-run ccrc update (or ccrc install)' % body)
+               ' update is incomplete; re-run %s update (or %s install)' % (body, name, name))
 
 
 def startup_free_env():

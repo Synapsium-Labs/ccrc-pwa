@@ -80,8 +80,13 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_cred_mint -> _reg_set
+_kit_launch_ok -> _profile_digest_ok
 _kit_launch_ok -> _reg_get_to
+_kit_live_compose -> _profile_digest_ok
 _kit_live_compose -> _reg_get
+_kit_mint_ctx -> _id
+_kit_mint_ctx -> _reg_id_ok
 _kit_pin_read -> _reg_get_to
 _kit_pin_read -> _route_valid
 _kit_spawn_compose -> _reg_get_to
@@ -112,7 +117,7 @@ _pane_type_ready -> _reg_get
 _pane_type_ready -> _reg_set
 _pane_type_ready -> _tmux_t
 _panescope_record -> _reg_set
-_pool_sync_installed -> _svc_plist
+_pool_sync_installed -> _svc_plist_to
 _pr_bind_facts -> _reg_get
 _pr_num_valid -> _child_runid_valid
 _profile_digest_ok -> _reg_get_to
@@ -131,6 +136,7 @@ _redrive_after_spawn -> _reg_get
 _redrive_after_spawn -> _tmux_at
 _redrive_after_spawn -> _tmx
 _reg_generation_read -> _compact_lock_same
+_reg_lock_drop -> _compact_lock_same
 _reg_purge -> _compact_lock_acquire
 _reg_purge -> _compact_lock_release
 _reg_purge -> _door_purge
@@ -444,6 +450,7 @@ cmd_caps -> _pool_sync_installed
 cmd_clip -> _alive
 cmd_clip -> _tmux_t
 cmd_clip -> _tmx
+cmd_enable -> _kit_mint_ctx
 cmd_enable -> _ws_expire_refuse_return
 cmd_enable -> _ws_project_valid
 cmd_enable -> cmd_start
@@ -497,6 +504,8 @@ cmd_hibernate -> _tmux_t
 cmd_hibernate -> _tmx
 cmd_hibernate -> _ws_unsupervise
 cmd_keep_awake -> _reg_id_ok
+cmd_kit_run -> _is_valid_wrapper
+cmd_kit_run -> _route_valid
 cmd_menu -> _alive
 cmd_menu -> cmd_ensure
 cmd_pr_landing -> _reg_get
@@ -522,6 +531,8 @@ cmd_start -> _hib_wake_clear
 cmd_start -> _id
 cmd_start -> _is_valid_wrapper
 cmd_start -> _kit_launch_ok
+cmd_start -> _kit_mint_ctx
+cmd_start -> _kit_pair_in
 cmd_start -> _kit_refused
 cmd_start -> _lc_done
 cmd_start -> _pool_mismatch_why

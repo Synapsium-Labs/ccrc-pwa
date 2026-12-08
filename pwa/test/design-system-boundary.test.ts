@@ -92,7 +92,7 @@ export const OWNED = [
   'meter', 'meter-fill',                                         // Meter (D-5098)
   'limit-fill--ok', 'limit-fill--warn', 'limit-fill--crit', 'limit-fill--off',
   'skel',                                                        // Skeleton
-  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', // Sheet
+  'sheet-panel', 'sheet-panel--full', 'sheet-scrim', 'sheet-grabber', 'sheet-body', // Sheet; docsDrawer.css sets scroll clearance below the pinned first row (native Docs reader wave 93).
   'toast', 'toast--error', 'toast-action',                       // ToastHost / toast()
   'opt', 'opt--selected', 'opt-glyph', 'opt-idx',                // OptionRow
   'opt-body', 'opt-label', 'opt-desc', 'opt-enter',
@@ -114,6 +114,9 @@ export const OWNED = [
   // could see an app sheet or an app component reaching for one.
   'ask-live', 'ask-unanswered',                                  // ToolCard
   'tool-dot--run', 'tool-dot--ok', 'tool-dot--err',              // ToolCard
+  // ToolCard's in-place form (desktop polish wave 228): the card's own class and its modifier are written in one
+  // conditional, so they read as emitted literals; its sheet selects both.
+  'toolcard', 'toolcard--in-place',
   'attach-btn',                                                  // AttachButton
   'build-line-side--warn',                                       // BuildLine
   'task-card-status--ok', 'task-card-status--bad',               // TaskCard
@@ -143,6 +146,9 @@ export const OWNED = [
   // The Helpers section's line 2 (WorkflowStrip's STATE_GROUP): a fact, and the state with its times, as one
   // group that breaks only between its words, selected by `workflow-strip.css`.
   'helper-fact',
+  // The Helpers row's line 2 itself: written as a literal since desktop polish wave 221, where the overview card's rows add
+  // the pwa's visually hidden class to it (`HelperRow`'s `oneLine`); selected by `workflow-strip.css`.
+  'helper-line2',
 ];
 
 /** Tokens the derivation finds that are NOT vocabulary, each with the reason.
@@ -397,6 +403,9 @@ export const NOT_A_SKIN: Record<string, string> = {
   ASK_GLYPH: 'a glyph, not a class.',
   ASK_WORD: 'a word table, not a class.',
   TYPE_MS: 'a duration in milliseconds.',
+  SHEET_REST_SHARE:
+    "a number, not a class: the share of the window's height a stops sheet rests at, exported beside "
+    + '`Sheet` so the Docs drawer decides whether rest is too short by the one definition.',
   CONTROL_ROW_NOTE:
     "the NOTE beside a control row, worn by the `<p>` the call site already renders — three "
     + 'banners do exactly that. It is not the row.',
@@ -474,6 +483,8 @@ describe("the design system's class-string constants", () => {
     expect(SKINS.LIMIT_TRACK).toBeUndefined();
     expect(SKINS.EYEBROW).toBeUndefined();
     expect(SKINS.FOCUS_RING).toBeUndefined();
+    // a number exported beside `Sheet` is no class of it: a file may import it alone
+    expect(SKINS.SHEET_REST_SHARE).toBeUndefined();
   });
 
   it('reds on the shape it exists to refuse, and not on the sanctioned one', () => {
