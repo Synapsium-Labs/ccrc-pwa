@@ -285,6 +285,9 @@ Each file run alone through the fleet test wrapper, two workers, in the foregrou
 | fix round 1 (review 5426), each alone: `mockup-view.test.tsx`, `mockup-libraries.test.ts`, `mockup-load.test.ts`, `docs-screen.test.tsx`; browser `docs-mockup` and the lab case without the switch, then with it | 190, 11, 73, 143; 23; 1 passed and 7 skipped; 7 passed and 1 skipped |
 | fix round 1, the whole-tree guards | citations 4, anchors 9, growth check 63 (3 skipped), deviation refs 35, dtbd 1, hibernate census 13, delegation census 41, consolidation census 33, ccd contexts 15, binary files 2, reach census 14, ledger guard's layout 32; console: browser build 21, theme ids 15, theme catalogue 20, skin catalogue 17; the compile check passed; the ledger guard passed by its trailer |
 | one production build | passed |
+| fix round 2 (review 5439), each alone: `mockup-view.test.tsx`, `mockup-libraries.test.ts`, `docs-screen.test.tsx`, `docs-memory-place.test.ts`, `docs-scans.test.ts` | 191, 11, 143, 41; docs scans 203 passed both times, but the first run's file failed on a cleanup hook (removing its temporary copies) that passed its 10 s limit at load near 20; alone again: 203 passed, the file green |
+| fix round 2, the whole-tree guards | citations 4, anchors 9, deviation refs 35, dtbd 1, binary files 2, ledger guard's layout 32, reach census 14, growth check 63 (3 skipped), hibernate census 13, delegation census 41, consolidation census 33, ccd contexts 15; the compile check passed; the ledger guard passed by its trailer |
+| fix round 2, the lab file with `CCRC_MEASURE=1` | unrun: four tries between 16:42 and 16:59 UTC each ended before a file started (the build's 170 s limit; a direct build took 230 s then) |
 
 **The browser leg's start under load.** Several browser runs ended before any file started, with "No test files found" and
 a crash in vitest's error printer (`code.charCodeAt is not a function`). The cause is the shared build: the browser global
