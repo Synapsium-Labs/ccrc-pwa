@@ -3410,11 +3410,10 @@ _reg_get() { [[ -f "$REG/$1.$2" && ! -L "$REG/$1.$2" ]] || return 1; local __rg_
 # THE FOLD `_reg_get` KEEPS, AND THE READ THAT DOES NOT. `_reg_get` answers `""`
 # for a field that is ABSENT, one that is UNREADABLE and one that is EMPTY — the
 # overloaded null the ring rules forbid at a seam. It stays exactly as it is,
-# and the reason is a count rather than a preference: this file makes 211
-# invocations across 179 non-comment lines.
+# and the reason is a count rather than a preference: this file makes 210
+# invocations across 178 non-comment lines.
 #
-# THE LAST MOVE WAS `_spawn_mode` (#4536), the +1 call on its own line: the absence check reads the row's `wrapper`; before it
-# `_kit_live_compose` (Kit W2 PR B), the +1 call on its own line: the instructions-file rule reads the row's
+# THE LAST MOVE WAS `_kit_live_compose` (Kit W2 PR B), the +1 call on its own line: the instructions-file rule reads the row's
 # `workdir`; before it `_profile_workspace` (overlord W1 sandbox A2), the +1 call on its own line: the launch workspace reads the row's `workdir`; before it `_default_pool` (overlord W1 pool set A3), the −1 call on its own line: its project read for a pay-per-use lane became `_session_pool_side`'s; before it `_spawn_mode` (overlord W1a, fresh start), the −1 call on two fewer lines: four copies of the spawn-mode line's `started` read became one reader making three calls on two lines; before it `_pane_type_ready`'s refusal-memo read (D-8271), the +1 call on its own line; before it `cmd_forget`'s workspace read, now `_reg_read_to` (D-8140), the −1 call on its own line; before it `_default_pool`'s project read for a pay-per-use lane (D-8098), the +1 call on its own line; before it `cmd_pr_train_prove`'s project read (D-7378), the +1 call on its own line; before it `cmd_pr_landing`'s two reads (a session's `workspace` and `project`), the +2 calls on two lines; before it ws-expire's `--child-of` marker read (`_ws_expire_not_child`, D-6640), the +1 call on its own line; before it the named-workspace title verb's workspace gate (`cmd_ws_title`'s `workspace` read), the +1 call on its own line; before it the children's spawn record (plan Task 15, D-5299), the +1 (`_spawn_start`'s `.child` test); before it the tick diet's `_reg_get_to` conversions (D-4963), the −9 (`_session_hard_blocked` 2, `_auto_stale_check` 1, `_auto_swap_check` 2, `_auto_compact_check` 3, `_route_applied_get_to` 1: each hot read now fills its variable with builtins, no subshell); before it the forked-session transcript's review round 2 — the held-conversation wait (`_ci_held_wait` +3, `_supervised_start` +2, `_ci_bgwait_open`/`_ci_bgwait_close` +1 each — D-4944), the +7; before it its review round 1 (`_ci_bg_follow`, `_ci_chain_end`, `_ci_resume_follow` — D-4944/D-4945), the +3; before it the forked-session transcript's continued-in walk (`_sync_uuid`, `_follow_continued_in`), the +2; before it the read-back's lane gate (`_route_readback_transcript`), the +1; before it the read-back's transcript memo (`_route_readback_transcript`), the +1; before it the return gate's unarchive (workspace lifecycle wave 3b), the +2; before it the route read-back's uuid read (`_route_readback`), the +1; before it the EXPIRE region's reads (workspace lifecycle wave 3), the +10; before that the operator-choice reads (session-continuity wave 3), the +3; before that the rescue wait's reads (session-continuity wave 2), the +3;
 # then D-3526's carried-in verdict, the +6 (`_limit_dated`, `_limit_read`, `_never_came_up`, three in `_carried_in_note`); then the RECLAIM region's reads (#166 wave 3, Task 5), `_child_tmpdir`'s and #127's.
 # BEFORE THAT IT WAS ROUTING SLICE 4's, and naming it is what stops the next
@@ -27328,12 +27327,12 @@ _spawn_mode() {   # id -> `new` or `resume`: what a spawn of the row passes Clau
   # the spawn is `new`. It crosses into the unit's own process, where no argv or local can (plan review 1890 C2).
   # `_spawn_start` consumes it, leaving the receipt `used <uuid>` once its create answered 0, which `cmd_hibernate` reads as
   # its proof (no receipt: exit 7, `roll-fresh-unproven`); it removes a stale one (any other uuid), which this ignores.
-  # A claimed uuid with, measured, no transcript under the row's account is `new` too (#4536): it never had a turn, and
-  # `--resume` of it exits only after ~10 s, past `SPAWN_RESUME_SETTLE_S`, so the `--session-id` retry never fired.
+  # A claimed uuid with, measured, no transcript under ANY account is `new` too (#4536; `--resume` of it exits after ~10 s,
+  # past `SPAWN_RESUME_SETTLE_S`): it never had a turn, or retention removed it, which `_spawn_start` logs.
   local f u
   [[ "$(_reg_get "$1" started)" == 1 ]] || { echo new; return 0; }
   f=$(_reg_get "$1" fresh); u=$(_reg_get "$1" uuid)
-  if [[ -n "$f" && "$f" == "$u" ]] || _transcript_absent "$(_cfg_dir "$(_reg_get "$1" wrapper)")" "$u"; then echo new; else echo resume; fi
+  if [[ -n "$f" && "$f" == "$u" ]] || _transcript_absent_all "$u"; then echo new; else echo resume; fi
 }
 # @ccd-lib:aliaslaunch — the launch marker `$REG/<id>.aliaslaunch` and the tick's step that fills it (D-8744) live in ccd/lib/model-aliases.sh
 # @ccd-lib:held — a held Anthropic class's launch environment, `_held_model_env_to` (D24), lives in ccd/lib/model-aliases.sh; `_spawn_start` splices it
@@ -27373,7 +27372,9 @@ _spawn_start() {   # id mode(new|resume) -> creates the tmux session, sets SPAWN
   # for the job before it ever asks for a spawn (`_ci_held_wait`). Asked
   # BEFORE the expiry gate and the archive stamp: a pane that is not created
   # takes no lock and does not make the workspace any less dormant.
-  if [[ "$mode" == "resume" ]]; then
+  # A claimed row's `new` asks too (#4536): a job can hold an id before its first line is written (`_ci_chain_end`).
+  local claimed=''; _reg_get_to claimed "$id" started
+  if [[ "$mode" == "resume" || "$claimed" == 1 ]]; then
     _ci_resume_follow "$id" "$(_cfg_dir "$wrapper")"
     if [[ -n "$_CI_RESUME_HELD" ]]; then
       echo "ccd: $id: not spawning — background job $_CI_RESUME_HELD holds conversation $_CI_END_HID, and Claude Code refuses to resume it while that job runs; $wrapper attach $_CI_RESUME_HELD opens it there, $wrapper stop $_CI_RESUME_HELD ends it so it can resume here" >&2
@@ -27425,6 +27426,9 @@ _spawn_start() {   # id mode(new|resume) -> creates the tmux session, sets SPAWN
       rm -f -- "$REG/$id.fresh"
     fi
   fi
+  # Absent may be retention (cleanupPeriodDays), not a session that never had a turn: say which uuid starts anew (#4536).
+  [[ "$mode" == new && "$claimed" == 1 && $freshtake == 0 ]] \
+    && echo "$(date '+%F %T') spawn-new $id: $uuid: transcript absent under all accounts, starting it anew (--session-id)" >> "$REG/swap.log"
   # WHETHER THIS BOX DRIVES ITS SESSIONS OVER THE RC SOCKET — read ONCE, here,
   # and used by BOTH spawn lines below (the primary and the --session-id retry).
   # Once, not per line, so the two can never disagree: a resume that died and
@@ -29684,7 +29688,18 @@ _transcript_absent() {   # cfgdir uuid -> 0 measured: no transcript | 1 one exis
   [[ -z "$(_transcript_matches "$cfg" "$uuid")" ]] || return 1
   [[ -z "$( shopt -s nullglob; for pd in "$cfg"/projects/*/; do [[ -x "$pd" ]] || { printf x; break; }; done )" ]] || return 2
 }
-
+_TA_WHY=""   # `_transcript_absent_all`'s out-parameter on 1 or 2: why it is not absent, naming the account
+_transcript_absent_all() {   # uuid -> 0 measured: no transcript under any rostered account | 1 one exists | 2 unmeasured (#4536)
+  # ONE RULE for `_spawn_mode` and `cmd_swap`. A root missing under a searchable parent is absent (never signed in here);
+  # one that cannot be reached (a dangling link, EACCES, ENOTDIR) is unmeasured, as is an empty roster.
+  local a c p rc; _TA_WHY="the account roster is empty"; [[ -n "${CCRC_ACCOUNTS[*]-}" ]] || return 2
+  for a in "${CCRC_ACCOUNTS[@]}"; do
+    c=$(_cfg_dir "$a"); p="${c%/*}"
+    [[ -n "$c" && ! -e "$c" && ! -L "$c" && -d "${p:-/}" && -x "${p:-/}" ]] && continue
+    rc=0; _transcript_absent "$c" "$1" || rc=$?
+    _TA_WHY="$a cannot be searched"; (( rc == 1 )) && _TA_WHY="one is under $a"; (( rc == 0 )) || return "$rc"
+  done
+}
 _sidecar_matches() {   # cfgdir uuid -> every <cfgdir>/projects/*/<uuid>/ sidecar dir, no trailing slash.
   # Globbed in its OWN right, not "beside each jsonl": two of the incident's
   # sidecars sit in project dirs that hold no .jsonl for that uuid at all. The
@@ -32678,19 +32693,15 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   # pane, so a miss produced a session that was dead AND historyless. Advisory rather than
   # authoritative because the file the swap actually carries is the one that exists after
   # Claude Code has flushed below.
-  # NOTHING TO CARRY (#4536): a uuid with, measured, no transcript under ANY account never had a turn, so it moves and
-  # carries nothing, as `--force` would; a transcript elsewhere, or an account that cannot be searched, still refuses.
-  local empty="" a acfg
+  # NOTHING TO CARRY (#4536): with, measured, no transcript under ANY account (`_spawn_mode`'s rule) it moves and carries
+  # nothing, as `--force` would; a transcript elsewhere, or an account that cannot be searched, refuses and says which.
+  local empty=""
   if [[ -z "$force" && -z "$(_transcript_matches "$srccfg" "$uuid")" ]]; then
-    empty=1
-    for a in "${CCRC_ACCOUNTS[@]}"; do
-      acfg=$(_cfg_dir "$a"); [[ -n "$acfg" && ! -e "$acfg" ]] && continue
-      _transcript_absent "$acfg" "$uuid" || { empty=""; break; }
-    done
-    if [[ -z "$empty" ]]; then
-      _swap_refuse "$id" "$cur" "$target" "no transcript found for $uuid under $cur" 0
+    if ! _transcript_absent_all "$uuid"; then
+      _swap_refuse "$id" "$cur" "$target" "no transcript found for $uuid under $cur; $_TA_WHY" 0
       return 1
     fi
+    empty=1
   fi
   # A CONVERSATION A LIVE BACKGROUND JOB IS WRITING DOES NOT MOVE (D-4944), and
   # `--force` does not move it either: that flag accepts transcript LOSS, and
@@ -32825,10 +32836,12 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   if ! _is_anthropic_backend "$cur" && _is_anthropic_backend "$target"; then sanitize=1; fi
   local carry_rc=0
   _swap_carry_jsonl "$srccfg" "$dstcfg" "$uuid" "$mdir" "$sanitize" || carry_rc=$?
-  # Still nothing after the flush: nothing to carry, so no refusal and no warning (a first turn in the flush carried above).
-  [[ -n "$empty" && carry_rc -eq 1 && -z "$(_transcript_matches "$srccfg" "$uuid")" ]] && carry_rc=0
+  # Still nothing after the flush, measured: nothing to carry (a first turn in the flush carried above); else it refuses.
+  local reason=""
+  if [[ -n "$empty" && carry_rc -eq 1 ]]; then
+    if _transcript_absent_all "$uuid"; then carry_rc=0; else reason="no transcript found for $uuid under $cur after flush; $_TA_WHY"; fi
+  fi
   if (( carry_rc != 0 )); then
-    local reason
     # rc 1 covers two different causes it does not distinguish in its own return code:
     # nothing matched this uuid at all, OR matches existed and every copy failed (a full
     # disk, an EACCES). Ask _transcript_matches again — cheap, a read, and nothing on disk
@@ -32836,7 +32849,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
     # pointed at the right cause instead of always being told "not found" when the real
     # problem was a copy that failed. rc 2 needs no such probe: the carry already knows
     # exactly what happened and says so.
-    if (( carry_rc == 2 )); then
+    if [[ -n "$reason" ]]; then :
+    elif (( carry_rc == 2 )); then
       reason="transcript found for $uuid under $cur but the copy to $mdir failed — the directory the resumed session reads first"
     elif [[ -n "$(_transcript_matches "$srccfg" "$uuid")" ]]; then
       reason="transcript found for $uuid under $cur but every copy failed"

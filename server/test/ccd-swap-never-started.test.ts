@@ -22,6 +22,7 @@ afterEach(() => {
   for (const d of ['.claude', '.claude-a']) {
     const p = path.join(h.home, d, 'projects');
     if (fs.existsSync(p)) fs.chmodSync(p, 0o755);
+    if (fs.existsSync(path.join(p, '-x-other'))) fs.chmodSync(path.join(p, '-x-other'), 0o755);
   }
   h.cleanup();
 });
@@ -97,6 +98,31 @@ describe('_spawn_mode of a claimed row', () => {
     expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
   });
 
+  it('answers resume when the transcript is only under another account: one rule with the swap', () => {
+    // A `new` here would write a second conversation under the uuid, and a later swap back would carry the other
+    // account's copy over it.
+    const id = seed();
+    fs.mkdirSync(path.join(h.home, '.claude', 'projects'), { recursive: true });
+    plantTranscript('.claude-b');
+    expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
+  });
+
+  it('answers resume when one project directory cannot be searched (D-8376)', () => {
+    if (process.getuid?.() === 0) return;
+    const id = seed();
+    const other = path.join(h.home, '.claude', 'projects', '-x-other');
+    fs.mkdirSync(other, { recursive: true });
+    fs.chmodSync(other, 0o000);
+    expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
+  });
+
+  it('answers resume when an account root cannot be reached (a dangling link is not a missing root)', () => {
+    const id = seed();
+    fs.mkdirSync(path.join(h.home, '.claude', 'projects'), { recursive: true });
+    fs.symlinkSync(path.join(h.home, 'gone'), path.join(h.home, '.claude-b'));
+    expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
+  });
+
   it('still answers new for an unclaimed row', () => {
     const id = seed();
     h.sh(`_reg_set ${id} started 0`);
@@ -123,7 +149,31 @@ describe('a swap of a session that never had a turn', () => {
     const r = shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(r.code).not.toBe(0);
     expect(h.reg(id, 'wrapper')).toBe('claude');
-    expect(h.reg(id, 'swapblocked')).toMatch(new RegExp(`no transcript found for ${UUID} under claude$`));
+    expect(h.reg(id, 'swapblocked')).toMatch(new RegExp(`no transcript found for ${UUID} under claude; one is under claude-b$`));
+  });
+
+  it('still refuses when an account root cannot be reached, and names it', () => {
+    const id = seed();
+    fs.symlinkSync(path.join(h.home, 'gone'), path.join(h.home, '.claude-b'));
+    const r = shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
+    expect(r.code).not.toBe(0);
+    expect(h.reg(id, 'wrapper')).toBe('claude');
+    expect(h.reg(id, 'swapblocked')).toMatch(/; claude-b cannot be searched$/);
+  });
+
+  it('refuses after the flush when the account can no longer be searched: only measured absence moves the row', () => {
+    if (process.getuid?.() === 0) return;
+    const id = seed();
+    fs.mkdirSync(path.join(h.home, '.claude', 'projects'), { recursive: true });
+    const shut = `tmux() { echo "tmux $*" >> "$HOME/ccd-calls"; ${WIDE_PANE}
+      case "\${1:-}" in
+        kill-session) chmod 000 "$HOME/.claude/projects" ;;
+        has-session) echo "can't find session: x" >&2; return 1 ;;
+      esac; return 0; };`;
+    const r = shFail(`${SWAP_STUBS} ${shut} cmd_swap ${id} claude-a`);
+    expect(r.code).not.toBe(0);
+    expect(h.reg(id, 'wrapper')).toBe('claude');
+    expect(h.reg(id, 'swapblocked')).toMatch(/claude cannot be searched/);
   });
 
   it('still refuses when an account cannot be searched', () => {
@@ -134,6 +184,7 @@ describe('a swap of a session that never had a turn', () => {
     const r = shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(r.code).not.toBe(0);
     expect(h.reg(id, 'wrapper')).toBe('claude');
+    expect(h.reg(id, 'swapblocked')).toMatch(/; claude-a cannot be searched$/);
   });
 
   it('carries the transcript as before when the first turn lands during the flush', () => {
@@ -147,5 +198,49 @@ describe('a swap of a session that never had a turn', () => {
     expect(out).toContain(`swapped ${id}: claude -> claude-a`);
     expect(fs.readdirSync(path.join(h.home, '.claude-a', 'projects'), { recursive: true }).join('\n'))
       .toContain(`${UUID}.jsonl`);
+  });
+});
+
+describe('a spawn that starts a claimed row anew', () => {
+  const TMUX = `sleep() { :; };
+    tmux() {
+      echo "tmux $*" >> "$HOME/ccd-calls"
+      ${WIDE_PANE}
+      case "$1" in
+        new-session)  : > "$HOME/pane-up" ;;
+        has-session)  [[ -e "$HOME/pane-up" ]] ;;
+        capture-pane) printf '%s' '? for shortcuts' ;;
+      esac
+    };`;
+  const newSessions = (): string[] => h.calls().filter((c) => c.startsWith('tmux new-session'));
+  const swapLog = (): string => {
+    const f = path.join(h.home, '.cc-sessions', 'swap.log');
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  };
+
+  it('says so in swap.log, with the uuid: absent may be retention, not a session that never had a turn', () => {
+    const id = seed();
+    h.sh(`${TMUX} _spawn_start ${id} new 2>/dev/null`);
+    expect(newSessions()[0]).toContain(`--session-id '${UUID}'`);
+    expect(swapLog()).toMatch(new RegExp(`spawn-new ${id}: ${UUID}: transcript absent under all accounts`));
+  });
+
+  it('logs nothing for a row that was never claimed', () => {
+    const id = seed();
+    h.sh(`_reg_set ${id} started 0; ${TMUX} _spawn_start ${id} new 2>/dev/null`);
+    expect(newSessions()).toHaveLength(1);
+    expect(swapLog()).not.toContain('spawn-new');
+  });
+
+  it('does not spawn, unsupervised, while a background job holds the uuid that has no transcript yet', () => {
+    const id = seed();
+    const bg = `mkdir -p "$(_cfg_dir claude)/sessions"; __ps="$(LC_ALL=C TZ=UTC ps -o lstart= -p $$ | sed 's/ *$//')"; `
+      + `printf '{"pid":%s,"sessionId":"%s","cwd":"/w","startedAt":1,"procStart":"%s","version":"2.1.296",`
+      + `"peerProtocol":1,"kind":"bg","entrypoint":"cli","jobId":"%s"}' "$$" '${UUID}' "$__ps" '${UUID.slice(0, 8)}' `
+      + `> "$(_cfg_dir claude)/sessions/$$.json"; `;
+    const out = h.sh(`${bg} ${TMUX} _have_systemctl() { return 1; }; { _supervised_start ${id}; echo "RC:$?"; } 2>&1`);
+    expect(out).toContain(`background job ${UUID.slice(0, 8)} holds conversation ${UUID}`);
+    expect(/RC:(\d+)/.exec(out)?.[1]).toBe(h.sh('echo $_CI_HELD_RC').trim());
+    expect(newSessions()).toEqual([]);
   });
 });
