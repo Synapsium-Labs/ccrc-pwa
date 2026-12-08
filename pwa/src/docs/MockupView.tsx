@@ -231,15 +231,16 @@ const UNREAD: MemoryReadOutcome = { kind: 'unchecked', why: 'no-answer' };
 
 /** One answered read: the outcome, the anchor read it needed (`null`: none was needed), and the nonce drawn for the opening it
  *  gives. `id` is the read it answers; an answer of an older id is never used. `target` is the key the read was made for and
- *  `anchorServed` the served ref the anchor pin was built from (null: no anchor read), both measured when the read STARTED, so
- *  `memoryAnswerStands` can say whether the page now shown is still the one it answers for (review 5332, F1). */
+ *  `served` the name of the ref the tree read served then (the anchor pin, when one was read, was built from it), both measured
+ *  when the read STARTED, so `memoryAnswerStands` can say whether the page now shown is still the one it answers for (review 5332,
+ *  F1; M2b review 2, carry 4). */
 interface MemoryAnswer {
   readonly id: number;
   readonly outcome: MemoryReadOutcome;
   readonly anchor: AnchorRead;
   readonly nonce: string;
   readonly target: PageMemoryTarget | null;
-  readonly anchorServed: string | null;
+  readonly served: string;
 }
 
 /** What the view decided for a scripted build: Figure 3's verdict, the read it stood on and the opening built from both. */
@@ -588,7 +589,7 @@ function MockupLive(p: MockupViewProps & {
       if (!live) return;
       answeredId.current = id;
       setKept(keptOf(outcome));
-      setAnswer({ id, outcome, anchor, nonce: newNonce(), target, anchorServed: pin === null ? null : now.context.tree.ref.served });
+      setAnswer({ id, outcome, anchor, nonce: newNonce(), target, served: now.context.tree.ref.served });
     })();
     return () => { live = false; };
   }, [wantRead, readId]);

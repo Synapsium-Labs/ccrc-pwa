@@ -262,24 +262,35 @@ describe('memoryAnswerStands (review 5332, F1)', () => {
   const page = leaf({ ref: 'ws/board' });
   const c = ctx(branchTree());
   const target = memoryTargetOf(page, c);
-  it('an answer read for the target shown stands', () => {
-    expect(memoryAnswerStands({ target, anchorServed: null }, page, c)).toBe(true);
-    expect(memoryAnswerStands({ target, anchorServed: 'refs/heads/ws/board' }, page, c)).toBe(true);
+  const served = 'refs/heads/ws/board';
+  it('an answer read for the target shown, under the ref name now served, stands', () => {
+    expect(memoryAnswerStands({ target, served }, page, c)).toBe(true);
   });
   it('another ref, page or project does not', () => {
     const other = memoryTargetOf(leaf(), ctx(originMain()));
-    expect(memoryAnswerStands({ target: other, anchorServed: null }, page, c)).toBe(false);
-    expect(memoryAnswerStands({ target, anchorServed: null }, leaf(), ctx(originMain()))).toBe(false);
-    expect(memoryAnswerStands({ target, anchorServed: null }, { ...page, path: 'b.html' }, c)).toBe(false);
-    expect(memoryAnswerStands({ target, anchorServed: null }, { ...page, project: 'project-b' }, c)).toBe(false);
+    expect(memoryAnswerStands({ target: other, served }, page, c)).toBe(false);
+    expect(memoryAnswerStands({ target, served: 'refs/heads/main' }, leaf(), ctx(originMain()))).toBe(false);
+    expect(memoryAnswerStands({ target, served }, { ...page, path: 'b.html' }, c)).toBe(false);
+    expect(memoryAnswerStands({ target, served }, { ...page, project: 'project-b' }, c)).toBe(false);
   });
-  it('an anchor read against another served ref does not', () => {
-    expect(memoryAnswerStands({ target, anchorServed: 'refs/heads/ws/old' }, page, c)).toBe(false);
+  it('a read made while another ref name was served does not, with or without an anchor read (carry 4)', () => {
+    expect(memoryAnswerStands({ target, served: 'refs/heads/ws/old' }, page, c)).toBe(false);
+    // The default view's target is the same under both names; the answer, and the place it gives, is not.
+    const def = leaf();
+    const nowServed = ctx(tree({ served: 'refs/remotes/origin/master', name: 'master', via: 'default:origin-head' }));
+    const defTarget = memoryTargetOf(def, nowServed);
+    expect(defTarget).toEqual(memoryTargetOf(def, ctx(originMain())));
+    expect(memoryAnswerStands({ target: defTarget, served: 'refs/heads/main' }, def, nowServed)).toBe(false);
+    expect(memoryAnswerStands({ target: defTarget, served: 'refs/remotes/origin/master' }, def, nowServed)).toBe(true);
+  });
+  it('a re-list that only moves the commit under the same name keeps the answer (carry 4: the name is compared, not the commit)', () => {
+    const moved = ctx({ ...branchTree(), ref: { ...branchTree().ref, commit: 'c9' } } as DocsTreeOk, committed('c9', served));
+    expect(memoryAnswerStands({ target, served }, page, moved)).toBe(true);
   });
   it('an answer for no target stands only while none can be named', () => {
     const unkeyable = ctx(branchTree('ws/board', 'qualified'));
-    expect(memoryAnswerStands({ target: null, anchorServed: null }, page, unkeyable)).toBe(true);
-    expect(memoryAnswerStands({ target: null, anchorServed: null }, page, c)).toBe(false);
+    expect(memoryAnswerStands({ target: null, served }, page, unkeyable)).toBe(true);
+    expect(memoryAnswerStands({ target: null, served }, page, c)).toBe(false);
     expect(sameTarget(target, null)).toBe(false);
   });
 });

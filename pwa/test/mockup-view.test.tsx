@@ -2737,6 +2737,36 @@ describe('memory in the walls view (M2b.3)', () => {
     });
   });
 
+  describe('a re-list under another served ref name is measured again; one that only moves the commit is not (M2b review 2, carry 4)', () => {
+    const MASTER = 'refs/remotes/origin/master';
+    it('the default view, nothing kept yet, the page\'s bytes unchanged: the memory is read again and the new port keeps under the name now served', async () => {
+      const mem = memoryApi();
+      const m = mount({ html: SCRIPTED, memory: mem.api, context: ctxRef({}) });
+      const first = await runScripts(m);
+      expect(opened()[0]!.opening.place).toMatchObject({ kind: 'default', servedRef: SERVED });
+      m.again({ html: SCRIPTED, memory: mem.api, context: ctxRef({ served: MASTER, name: 'master' }) });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(opened()[0]!.closed).toBe(true);
+      expect(opened()[1]!.opening.place).toMatchObject({ kind: 'default', servedRef: MASTER });
+      expect(m.frame()).not.toBe(first);
+    });
+
+    it('a re-list that only moves the commit under the same name keeps the scripted element and its port, and reads nothing more', async () => {
+      const mem = memoryApi();
+      const m = mount({ html: SCRIPTED, memory: mem.api, context: ctxRef({}) });
+      const first = await runScripts(m);
+      const moved = ctxRef({ commit: COMMIT_B });
+      m.again({ html: SCRIPTED, memory: mem.api, context: { ...moved, pin: { ...moved.pin, commit: COMMIT_B } as MockupContext['pin'] } });
+      await waitFor(() => expect(vi.mocked(startMockupLoad)).toHaveBeenCalledTimes(2));
+      await flush();
+      expect(m.frame()).toBe(first);
+      expect(opened()).toHaveLength(1);
+      expect(opened()[0]!.closed).toBe(false);
+      expect(mem.reads).toHaveLength(1);
+    });
+  });
+
   it('the anchor read asks the loader for the pin of the page the target was read for, even when the page changed while the memory read was out', async () => {
     const gate = pendingRead();
     const f = fakeLoaders({ file: contains });
