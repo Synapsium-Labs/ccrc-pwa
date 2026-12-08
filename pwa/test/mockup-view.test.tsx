@@ -3035,6 +3035,19 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
     });
 
+    it('the sentence goes away on Reload, and does not come back with the frame Reload opens (M2b review 2, carry 1)', async () => {
+      const { m } = await clearWith(() => ({ status: 403, body: null }));
+      await confirm();
+      await waitFor(() => expect(screen.getByText(CARD_CLEAR_FAILED)).toBeInTheDocument());
+      // A refusal that carries Reload: its button is the view's own Reload, which reads the memory again and remounts.
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts');
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
     it('a clear that is refused and then done: the note shows, then the next Clear removes it and reloads the page empty', async () => {
       const answers: MemoryCall[] = [{ status: 403, body: null }, { status: 200, body: { ok: true } }];
       let calls = 0;
