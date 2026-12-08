@@ -49,12 +49,14 @@ vi.mock('../src/docs/mockup/load', async (importOriginal) => {
 // The memory port is stood in for (M2b.3): `defaultSpawn` throws in jsdom, and what the view does with a port is what these cases
 // read. Each `openMemoryPort` call is recorded with the opening it was given; `listeners` are the bar's subscribers, which a case
 // drives with `emit`, and `unsaved` makes `close` tell them the page was left with changes unsent, as the real port does.
+// `settled` is what the port's `settled()` answers: a case that plays a write still on its way sets it before the port closes.
 const ports = vi.hoisted(() => ({ opened: [] as unknown[] }));
 vi.mock('../src/docs/mockup/memoryPort', () => ({
   memoryPortDeps: () => ({}),
   openMemoryPort: (frame: HTMLIFrameElement, opening: unknown) => {
     const rec = {
       frame, opening, closed: false, unsaved: false, listeners: new Set<(b: unknown) => void>(), answeredListeners: new Set<(a: unknown) => void>(),
+      settled: Promise.resolve(),
     };
     ports.opened.push(rec);
     return {
@@ -71,11 +73,12 @@ vi.mock('../src/docs/mockup/memoryPort', () => ({
         rec.answeredListeners.add(cb);
         return () => rec.answeredListeners.delete(cb);
       },
+      settled: () => rec.settled,
     };
   },
 }));
 interface PortRec {
-  readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean;
+  readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean; settled: Promise<void>;
   readonly listeners: Set<(b: MemoryBarState) => void>;
   readonly answeredListeners: Set<(a: { readonly prev: number; readonly revision: number }) => void>;
 }
@@ -2764,6 +2767,49 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(opened()).toHaveLength(1);
       expect(opened()[0]!.closed).toBe(false);
       expect(mem.reads).toHaveLength(1);
+    });
+  });
+
+  describe('a read waits for the write the last port still has on its way (M2b review 2, carry 5)', () => {
+    it('Reload: no read goes out until the old port\'s write is settled; the frame stays static meanwhile, then opens from the read', async () => {
+      const mem = memoryApi({ read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 4, values: [{ key: 'tick', value: '2', rev: 4 }] })) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      const write = pendingRead();
+      opened()[0]!.settled = write.promise.then(() => undefined);
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await flush();
+      expect(opened()[0]!.closed).toBe(true);
+      expect(mem.reads).toHaveLength(1);
+      expect(m.frame()!.getAttribute('sandbox')).toBe('');
+      write.release({ status: 200, body: null });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(opened()[1]!.opening.seed).toMatchObject({ revision: 4, values: [['tick', '2', 4]] });
+    });
+
+    it('a re-list whose build differs: the second read waits for the old port\'s write too', async () => {
+      let n = 0;
+      const reader: MockupAssetReader = {
+        read: async () => {
+          n += 1;
+          return { kind: 'ok', bytes: n === 1 ? bytesOf(1, 2, 3) : bytesOf(4, 5, 6) };
+        },
+      };
+      const mem = memoryApi({ read: () => heldCall() });
+      const setup = (): Setup => ({ html: '<script>x()</script><img src="a.png">', context: ctxOf([entry('specs', 'a.png')]), reader, memory: mem.api });
+      const m = mount(setup());
+      await runScripts(m);
+      const write = pendingRead();
+      opened()[0]!.settled = write.promise.then(() => undefined);
+      m.again(setup());
+      await waitFor(() => expect(opened()[0]!.closed).toBe(true));
+      await flush();
+      expect(mem.reads).toHaveLength(1);
+      write.release({ status: 200, body: null });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
     });
   });
 

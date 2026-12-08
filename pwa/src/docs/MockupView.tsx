@@ -356,6 +356,8 @@ function MockupLive(p: MockupViewProps & {
   const known = useRef<Known>({ revision: 0, epoch: 0 });
   const answerCount = useRef(0);
   const answeredId = useRef(-1);
+  // The last port a keep opening opened: a read waits until no write of it is on its way (carry 5).
+  const lastPort = useRef<MemoryPort | null>(null);
   const rereading = useRef({ busy: false, again: false });
   // What the async parts read when they run: the freshest page, context, loaders, calls and read id (never closed over stale).
   const assetsNow = assets;
@@ -565,6 +567,11 @@ function MockupLive(p: MockupViewProps & {
       // after an await, so the anchor pin is the pin of the page the target was read for (review 5332, F1).
       const now = latest.current;
       const target = memoryTargetOf(now.page, now.context);
+      // A save the last port sent before it closed (a Reload, a rebuilt frame, Stop then Run) is still on its way: the read waits for
+      // it, within the write's own deadline, so the new seed holds it and the page's next save of that key is not refused as changed
+      // elsewhere (M2b review 2, carry 5). Until then the static frame shows, as for any read that is out.
+      await lastPort.current?.settled();
+      if (!live) return;
       let outcome: MemoryReadOutcome = UNREAD;
       if (target !== null) {
         try {
@@ -826,6 +833,7 @@ function MockupLive(p: MockupViewProps & {
     const onPort = keepOpening === undefined ? undefined : (port: MemoryPort): void => {
       const id = readId;
       const keep = keepOpening;
+      lastPort.current = port;
       setBar(null);
       // A new keep opening starts the focus check over: known is its seed (a page whose read found no row is seeded revision 0,
       // epoch 0, which is what the revision door answers for a page with no row), and no sentence is carried over.
