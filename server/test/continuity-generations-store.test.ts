@@ -495,7 +495,9 @@ describe('generationsOfSession: the renewal carry\'s read (#4537)', () => {
       if (!r.ok) throw new Error('start not recorded');
       return r.id;
     };
-    // The other session's generation first, so ids and start ids do not line up with the asked session's.
+    // A start that mints nothing, then the other session's generation, so generation ids and start ids differ (generation 2 is
+    // start 3), and a read that joins a generation to the start of its own id reads the wrong uuid.
+    startIn(OTHER_ID, '44444444-4444-4444-8444-444444444444', null);
     s.mintGeneration(mintIn(startIn(OTHER_ID, '33333333-3333-4333-8333-333333333333', null), { identity: OTHER_ID, sessionId: OTHER_ID }), null, false);
     s.mintGeneration(mintIn(startIn(ID, '11111111-1111-4111-8111-111111111111', R1), { rowIncarnation: R1 }), null, false);
     const r = generationsOfSession(s.db, ID);
@@ -503,5 +505,19 @@ describe('generationsOfSession: the renewal carry\'s read (#4537)', () => {
       { identity: ID, sessionId: ID, term: 1, n: 1, live: true, uuid: '11111111-1111-4111-8111-111111111111', rowIncarnation: R1 },
     ] });
     expect(generationsOfSession(s.db, 'lane-c-project-c')).toEqual({ ok: true, rows: [] });
+  });
+
+  it('a row incarnation that is not null and not a non-empty string fails the whole read (R2-F4)', () => {
+    const s = store();
+    reports += 1;
+    const st = s.insertStart({ sessionId: ID, reportId: `r-${reports}`, uuid: '11111111-1111-4111-8111-111111111111', source: 'startup',
+      model: 'claude-opus-5-5', rowIncarnation: null, reportedAt: NOW, receivedAt: NOW });
+    if (!st.ok) throw new Error('start not recorded');
+    s.mintGeneration(mintIn(st.id, {}), null, false);
+    expect(generationsOfSession(s.db, ID)).toMatchObject({ ok: true });
+    s.db.prepare('UPDATE continuity_generations SET rowIncarnation = ? WHERE sessionId = ?').run('', ID);
+    const r = generationsOfSession(s.db, ID);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.detail).toMatch(/not a generation this build can read/);
   });
 });

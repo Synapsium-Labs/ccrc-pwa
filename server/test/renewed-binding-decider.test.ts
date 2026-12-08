@@ -83,7 +83,24 @@ describe('renewedBindingOf', () => {
       .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
   });
 
-  it('a null row incarnation never blocks a carry: an older recorded generation carries none', () => {
+  it('a null on the newest generation under the stored uuid does not hide an older recorded row (fix round 2, R2-F1)', () => {
+    // Generation 1 on R1; generation 2 a resume under the same uuid whose pane carried no row incarnation; generation 3, the
+    // live one, on a re-created row R2: the stored uuid's own recorded row and the live one differ, so it is left.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R2 })]))
+      .toEqual({ kind: 'leave', why: 'row-changed' });
+    // The same chain on one row keeps carrying: a respawn, a swap or a wake of the same seat.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
+  });
+
+  it('the span counts the bound identity only: another identity\'s generation on another row between them does not block (R2-F3)', () => {
+    // The Overlord's generation in the same session, on another row, between the coordinator's two on one row.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ identity: 'overlord', n: 2, uuid: U3, rowIncarnation: R2 }),
+      g({ n: 3, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 3 });
+  });
+
+  it('a null row incarnation never blocks a carry: a generation with no row recorded agrees with any recorded row', () => {
     expect(renewedBindingOf(bound, [g({}), g({ n: 2, live: true, uuid: U2, rowIncarnation: R1 })]))
       .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 2 });
     expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, live: true, uuid: U2 })]))

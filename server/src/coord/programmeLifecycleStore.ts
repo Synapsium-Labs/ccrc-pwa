@@ -431,7 +431,8 @@ const RENEWAL_ACTOR: ProgrammeActor = { kind: 'system', id: 'unmeasured' };
 export interface RenewalRefusal {
   readonly slug: string;
   readonly toUuid: string;
-  readonly kind: 'owns-another-programme' | 'programme-ended';
+  /** The writer's own refusal words, derived from its result so a new refusal is one row there (R2-F6). */
+  readonly kind: Extract<BindResult, { ok: false }>['kind'];
   readonly by: string;
 }
 

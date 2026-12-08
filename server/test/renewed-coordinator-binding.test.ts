@@ -296,4 +296,44 @@ describe('(i) a carry the binding\'s writer refuses is logged once per programme
     // The first programme stays bound to the old incarnation until the operator acts.
     expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
   });
+
+  it('a refusal that stops standing and stands again logs again; a new target uuid logs its own line (R2-F2)', () => {
+    const f = fixture();
+    firstGeneration(f);
+    mintDirect(f, COORD, COORD, U2);
+    accepted(f.open(1, U2, 'programme-b'));
+    const linesSince = (mark: number): string[] => f.logs.slice(mark).filter((l) => l.includes('renewal carry'));
+    const progLines = (ls: string[]): string[] => ls.filter((l) => l.includes(`${PROG} stays bound`));
+    // The binding as an operator's hand-over would leave it (a plain write, so the file runs on main too).
+    const bindTo = (session: string, uuid: string): void => {
+      f.s.db.prepare('UPDATE programs SET coordinator = ?, coordinatorUuid = ? WHERE slug = ?').run(session, uuid, PROG);
+    };
+    let mark = f.logs.length;
+    f.pass();
+    expect(progLines(linesSince(mark))).toHaveLength(1);
+    // Handed to another session, the programme is not the bound session's to carry: the refusal no longer stands.
+    bindTo(OTHER, U3);
+    mark = f.logs.length;
+    f.pass();
+    expect(linesSince(mark)).toEqual([]);
+    // Handed back, the same refusal stands again, and is logged again, once.
+    bindTo(COORD, U1);
+    mark = f.logs.length;
+    f.pass();
+    f.pass();
+    const again = progLines(linesSince(mark));
+    expect(again).toHaveLength(1);
+    expect(again[0]).toContain(U2);
+    // The bound session renews again, and that incarnation owns a third programme before any pass: the refusal now targets
+    // the new uuid, which is its own line, though the programme is the same.
+    mintDirect(f, COORD, COORD, U4);
+    accepted(f.open(1, U4, 'programme-c'));
+    mark = f.logs.length;
+    f.pass();
+    f.pass();
+    const next = progLines(linesSince(mark));
+    expect(next).toHaveLength(1);
+    expect(next[0]).toContain(U4);
+    expect(f.binding()).toEqual({ coordinator: COORD, coordinatorUuid: U1 });
+  });
 });

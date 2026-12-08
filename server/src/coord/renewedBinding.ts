@@ -15,10 +15,13 @@
 // id reused by a new registry row (a workspace removed and added again under the same id). Each generation carries the row
 // incarnation it was minted on (`continuity_generations.rowIncarnation`, the row's `CCRC_SESSION_GENERATION`, which ccd mints
 // once when the row is created and keeps across every respawn, swap and wake of it). The carry moves the binding only when
-// `from`, `to` and every generation of the identity between them agree on it: two different values are `row-changed`. A NULL
-// row incarnation never blocks a carry: a start reported without one (a pane spawned without the variable, or a generation
-// recorded before the field existed) is read as "not recorded", not as another row. That is this rule's residual: a re-created
-// row whose starts report no row incarnation is still carried by the line alone.
+// every generation under the stored uuid, the live one and every generation of the identity between them agree on it: two
+// different values are `row-changed` (fix round 2, R2-F1: the stored uuid's older generations count too, so a null on the
+// newest of them never hides an older recorded row). A NULL row incarnation never blocks a carry: a start reported without one
+// (a pane spawned without the variable, or a generation recorded before the field existed) is read as "not recorded", not as
+// another row. That is this rule's residual, exactly: a chain whose recorded row incarnations are all one value, or all null,
+// carries, so a re-created row is still carried by the line alone when its own starts and the bound ones, between them, record
+// no second value.
 //
 // A resume keeps Claude Code's conversation id and still mints a generation (an account swap, a wake), so the stored uuid may
 // begin more than one ended generation of the identity (F2): `from` is the newest of them, and only the stored uuid under two
@@ -61,7 +64,7 @@ export type RenewedBindingLeave =
   /** More than one live generation of that identity, or the stored uuid under more than one identity or more than one
    *  non-null row incarnation: the record is not one line, and nothing is guessed. */
   | 'ambiguous'
-  /** The bound generation, the live one or one between them was minted on another registry row of the session id: the id
+  /** A generation under the stored uuid, the live one or one between them was minted on another registry row of the session id: the id
    *  was reused by a re-created row, not continued by the bound seat (F1). */
   | 'row-changed';
 
@@ -93,8 +96,8 @@ const rowsOf = (gs: readonly GenerationFact[]): number =>
  * - the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
  *   row incarnation, and `from` is the newest of them (a resume keeps the uuid and mints again);
  * - that identity has exactly one live generation in the bound session, later in the line than `from`;
- * - `from`, the live generation and every generation of the identity between them agree on the row incarnation (null agrees
- *   with any); and
+ * - every generation under the stored uuid, the live generation and every generation of the identity between `from` and it
+ *   agree on the row incarnation (null agrees with any); and
  * - the live generation's uuid differs from the stored one.
  * Anything else is `leave` with its reason. A row of another session never counts, whatever its uuid.
  */
@@ -114,6 +117,7 @@ export function renewedBindingOf(binding: BindingFact, generations: readonly Gen
   const to = live[0]!;
   if (!before(from, to)) return leave('no-live-generation');
   const span = own.filter((g) => g.identity === from.identity && !before(g, from) && !before(to, g));
-  if (rowsOf(span) > 1) return leave('row-changed');
+  // The stored uuid's own generations join the span, so a null on `from` never hides an older recorded row (R2-F1).
+  if (rowsOf([...earlier, ...span]) > 1) return leave('row-changed');
   return { kind: 'rebind', from: stored, to: to.uuid, identity: from.identity, fromN: from.n, toN: to.n };
 }
