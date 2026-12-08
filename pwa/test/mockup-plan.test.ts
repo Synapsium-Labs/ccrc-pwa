@@ -560,6 +560,44 @@ import { FontLoader } from 'three/addons/loaders/FontLoader.js';
     expect(originsOf(plan.rows, [], 'console.example').offered.map((o) => o.origin)).toEqual(['https://cdn.jsdelivr.net']);
   });
 
+  // Closeout wave 115 (the open item of LIB-1's note): a literal dynamic import of a bare name through a PREFIX key.
+  const ORBIT_URL = 'https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/controls/OrbitControls.js';
+  const ORBIT_NAME = 'three/addons/controls/OrbitControls.js';
+
+  it('prefix form: a literal dynamic import of a bare name through the prefix plans the addon listed, dynamic, with the name as written, and offers nothing', () => {
+    const { plan, extract } = planned(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">
+const { OrbitControls } = await import('${ORBIT_NAME}');
+</script></body></html>`);
+    const orbit = LISTED_FILES.find((f) => f.mapName === ORBIT_NAME)!;
+    const row = plan.rows.find((r) => r.ref.spec === 'import')!;
+    expect(row.verdict).toEqual({ v: 'listed', file: orbit });
+    expect(row.ref).toMatchObject({ raw: ORBIT_URL, dynamic: true, bare: ORBIT_NAME, spec: 'import', kind: 'module' });
+    const scriptOrigins = [...new Set(extract.scriptTexts.flatMap((t) => scriptTextOrigins(t)))];
+    expect(originsOf(plan.rows, scriptOrigins, 'console.example').offered).toEqual([]);
+  });
+
+  it('prefix form: the static import of the same name carries the name as written too, and an address written whole carries none', () => {
+    const { plan } = planned(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">
+import { OrbitControls } from '${ORBIT_NAME}';
+import { SkeletonUtils } from 'https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/utils/SkeletonUtils.js';
+</script></body></html>`);
+    const imports = plan.rows.filter((r) => r.ref.spec === 'import');
+    expect(imports.map((r) => r.ref.bare)).toEqual([ORBIT_NAME, undefined]);
+    expect(imports.map((r) => r.verdict.v)).toEqual(['listed', 'listed']);
+  });
+
+  it('prefix form: a dynamic bare import of an unlisted addon through the same prefix, and of an exact page entry, plan no row of their own', () => {
+    // As before: nothing is planned for either name (the exact entry's own map row loads three.js; an unlisted addon's address is
+    // not offered by Load external either, since only a STATIC import through the prefix names it as a reference), and the
+    // frame's policy decides what the browser does with the unlisted one.
+    const { plan } = planned(`<!doctype html><html><head>${DESIGN_MAP}</head><body><script type="module">
+const a = () => import('three/addons/loaders/FontLoader.js');
+const b = () => import('three');
+</script></body></html>`);
+    expect(plan.rows.filter((r) => r.ref.spec === 'import')).toEqual([]);
+    expect(originsOf(plan.rows, [], 'console.example').offered).toEqual([]);
+  });
+
   it('prefix form: with a shorter key that also matches, the import resolves through the longer one (longestMapKey)', () => {
     const { plan } = planned(`<!doctype html><html><head><script type="importmap">{ "imports": {
   "three/": "https://cdn.example/elsewhere/",

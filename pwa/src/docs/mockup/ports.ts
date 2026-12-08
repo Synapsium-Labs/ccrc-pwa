@@ -44,6 +44,11 @@ export interface MockupRef {
   /** LIB.2: a literal dynamic `import()` of a listed address. Its argument is never rewritten, so the build names the
    *  address itself in the frame's import map. */
   readonly dynamic?: true;
+  /** Closeout wave 115 (the coordinator's ruling on point 1, F5; the open item of LIB-1's note): on a listed reference, the bare
+   *  name the page wrote, which its import map resolves through a prefix key (`"three/addons/"`) to the listed address in `raw`.
+   *  The build keys the frame's import map by it (an exact key beats the page's prefix key), so the bare name resolves to the
+   *  console's copy, or, when that copy failed, to nothing. Absent where the page wrote the address itself. */
+  readonly bare?: string;
 }
 
 /** Why the in-walls loader does not follow what a script names (X2 P6.2, spec 4.8): a dynamic `import()` whose argument is not
@@ -78,7 +83,10 @@ export type MockupRefVerdict =
    *  admitted for it) and charged against the frame's cap by the build at each write. */
   | { readonly v: 'listed'; readonly file: ListedFile }
   /** A listed file not written in: its text did not match its pinned digest (`digest`), or its chunk, or the digest it is
-   *  checked against, could not be loaded (`load`). The reference stays as written, and nothing is fetched for it. */
+   *  checked against, could not be loaded (`load`). The reference's text may stand as written, but nothing resolves to the
+   *  address, whatever hosts the reader confirmed: the build writes an element naming it as an empty script and maps each
+   *  specifier that would resolve to it to null (blocked) in the frame's import map (closeout wave 115, the coordinator's
+   *  ruling on point 1, F5). */
   | { readonly v: 'listed-failed'; readonly file: ListedFile; readonly why: 'digest' | 'load' };
 
 /** The basis of a reservation (D-8659). `listed`: the listing's size, used only when it belongs to the exact admitted

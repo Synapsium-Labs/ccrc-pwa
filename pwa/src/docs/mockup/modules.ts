@@ -416,7 +416,8 @@ export function scriptRefs(
         const value = by === s.raw ? undefined : opts.mapValues?.get(by);
         if (value !== undefined && /^https:\/\//i.test(value)) {
           const address = value + s.raw.slice(by.length);
-          if (listedFileOf(address) !== null) push({ key: k, raw: address, basePath: base, kind: 'module', depth, spec: 'import' }, s);
+          // `bare`: the name as the page wrote it, which the build keys the frame's import map by (F5, closeout wave 115).
+          if (listedFileOf(address) !== null) push({ key: k, raw: address, basePath: base, kind: 'module', depth, spec: 'import', bare: s.raw }, s);
           else if (listedDirectoryOf(value) !== null) push({ key: k, raw: address, basePath: base, kind: 'module', depth, spec: 'import' }, null);
         }
         return;
@@ -440,7 +441,22 @@ export function scriptRefs(
       }
       return;
     }
-    if (d.literal !== null && specifierForm(d.literal) === 'bare' && mapNames(opts.mapKeys, d.literal)) return;
+    if (d.literal !== null && specifierForm(d.literal) === 'bare' && mapNames(opts.mapKeys, d.literal)) {
+      // Closeout wave 115 (the open item of LIB-1's note): a literal dynamic import of a bare name that a PREFIX key of the page's
+      // map resolves to a listed address is a listed reference, as the static one is: no site (the argument is never rewritten),
+      // `dynamic`, and `bare` the name as written, which the build keys the frame's import map by, so the name resolves to the
+      // console's copy and not through the page's prefix to the CDN. An exact entry stays the page's (its own reference loads it),
+      // and any other name stays as before: nothing here, and the frame's policy decides what the browser does with it.
+      const by = longestMapKey(opts.mapKeys, d.literal);
+      const value = by === null || by === d.literal ? undefined : opts.mapValues?.get(by);
+      if (by !== null && value !== undefined && /^https:\/\//i.test(value)) {
+        const address = value + d.literal.slice(by.length);
+        if (listedFileOf(address) !== null) {
+          push({ key: key('d', i), raw: address, basePath: base, kind: 'module', depth, spec: 'import', dynamic: true, bare: d.literal }, null);
+        }
+      }
+      return;
+    }
     push({ key: key('d', i), raw: d.literal ?? d.text, basePath: base, kind: 'module', depth, spec: 'import', unread: 'dynamic' }, null);
   });
   scan.literals.forEach((l, i) => {

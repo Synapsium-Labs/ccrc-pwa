@@ -1923,3 +1923,17 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   page gives, and none for Mermaid. The console's Mermaid copy is the reader library's module build, whose digest the
   table names through that library's manifest, not the CDN's `dist/mermaid.esm.min.mjs`, so no value the console pins
   belongs to that address. AP.1's case "the integrity values" derives each value from the table.
+- **D-9496** (wave 115, the libraries and planner carries; the coordinator's ruling of 2026-12-08 on review 1 of LIB-1,
+  its F5, call 4372) — LIB.2's interface says a `listed-failed` reference is not written in, and its "wrong digest" case
+  that the build writes nothing for it, so the reference stood as the page wrote it. A reader who confirmed the CDN's host
+  through Load external, for an unlisted file the page names beside it, then let the browser fetch the failed listed
+  address unchecked. Instead: a listed file that failed, for either reason, is written as a block that nothing resolves
+  through, whatever hosts the reader confirmed. An element naming its address by `src`, classic or module, is written
+  with no `src`, `integrity` or `crossorigin` and no text, and each specifier the page writes that would resolve to the
+  address (the address itself, or the bare name the page's prefix key takes to it, `MockupRef.bare`) is mapped to null in
+  the frame's import map, which the browser answers as an error and fetches nothing for. A page map's own entry for the
+  address is dropped, as before. Each null entry is charged against the frame's cap as any entry of the build's is; a
+  block the cap cannot hold is the cut's (`skipped: 'over-budget'`), and `census.ts#loaderUnfit` reads it as a cut, so
+  that page is not framed with scripts run. The `listed-failed` sentences, the content policy and the sandbox are
+  unchanged, and Load external still offers hosts, never files. The wave's note, `closeout-pages-libraries-carries.md`,
+  gives the cases and their measured red counts.

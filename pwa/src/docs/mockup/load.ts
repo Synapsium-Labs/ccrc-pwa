@@ -83,8 +83,10 @@ export interface MockupLoaderWrite {
   /** M2a.3: the frame's memory helper (`memoryHelper.ts#memoryHelperScript`), written as the head's first script; null or
    *  absent when the build writes none. */
   readonly helperText?: string | null;
-  /** LIB.2: a listed classic script's text, by its `<script src>` reference's key: the element loses its `src` and its
-   *  `integrity` and holds the text inline (design §3.2). */
+  /** LIB.2: a listed classic script's text, by its `<script src>` reference's key: the element loses its `src`, its
+   *  `integrity` and its `crossorigin` and holds the text inline (design §3.2). The text of a listed file that failed is the
+   *  empty string: the element fetches nothing and runs nothing (closeout wave 115, the coordinator's ruling on point 1, F5;
+   *  a `src` script's own text is never run, so the empty text loses nothing the page ran). It serves a module script too. */
   readonly classic?: ReadonlyMap<string, string>;
   /** LIB.2: the keys of the `<script src>` references the build replaced with a listed module's `data:` URL: each element
    *  loses its `integrity`, which named the address's bytes, not the URL written in its place. */
@@ -356,6 +358,7 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
         if (el === undefined) continue;
         el.removeAttribute('src');
         el.removeAttribute('integrity');
+        el.removeAttribute('crossorigin');
         el.textContent = text;
       }
       for (const key of loader.unpinned ?? []) scriptEls.get(key)?.removeAttribute('integrity');
@@ -806,6 +809,8 @@ function withVerdicts(
   listed: { readonly written: ReadonlySet<string>; readonly missing: ReadonlySet<string> } | null = null,
 ): MockupAssetPlan {
   const rows = plan.rows.map((row): MockupAssetRow => {
+    // F5: a failed listed file's block the cap cannot hold is the cut's, as a listed row's write is.
+    if (row.verdict.v === 'listed-failed') return listed !== null && skipped.has(row.ref.key) ? { ...row, verdict: { v: 'skipped', why: 'over-budget' } } : row;
     if (row.verdict.v === 'listed') {
       // LIB.2: a listed row the cut kept out is `skipped:'over-budget'` (review 5052's F3); one whose text the result does
       // not hold is `listed-failed:'load'`; one no use reached (its module was never written) is past the module graph's depth.
@@ -973,16 +978,17 @@ export function buildMockupSrcdoc(
         if (child !== undefined) out.push(child.ref.key, ...keysBelow(unitKeyOf(child.ref), depth + 1));
       }
     } else if (loaded !== null && loaded.row.verdict.kind === 'script') {
-      for (const row of classicListed(fileKey, loaded)) out.push(row.ref.key);
+      // A listed file that failed is written as a block, not a use: the cut keeps nothing out for it (`listedUse`).
+      for (const row of classicListed(fileKey, loaded)) if (row.verdict.v === 'listed') out.push(row.ref.key);
     }
     return out;
   };
   /** LIB-1 fix round 1 (F1): the listed rows a classic sibling script names, each a literal dynamic import of a listed
    *  module's address, in the order the script names them (the loader's own scan, so the keys agree). */
-  const classicListed = (fileKey: string, loaded: { row: InlineRow; bytes: Uint8Array<ArrayBuffer> }): ListedRow[] =>
+  const classicListed = (fileKey: string, loaded: { row: InlineRow; bytes: Uint8Array<ArrayBuffer> }): ListedAnyRow[] =>
     importsOf(fileKey, loaded).refs.flatMap((ref) => {
       const row = rowByKey.get(ref.key);
-      return row !== undefined && row.verdict.v === 'listed' ? [row as ListedRow] : [];
+      return row !== undefined && (row.verdict.v === 'listed' || row.verdict.v === 'listed-failed') ? [row as ListedAnyRow] : [];
     });
   /** THE CUT: this use does not fit, so it and every later use stay as written (a stylesheet's references with it). */
   const refuse = (key: string, fileKey: string, depth: number): null => {
@@ -1033,7 +1039,10 @@ export function buildMockupSrcdoc(
   const pageKeys = new Set(pageMap === null ? [] : pageMap.entries.map((e) => e.name));
   const pageKeyFile = new Map<string, string>(); // a page map key whose entry is a listed row -> its file
   for (const r of plan.rows) if (r.ref.mapKey !== undefined && r.verdict.v === 'listed') pageKeyFile.set(r.ref.mapKey, r.verdict.file.file);
-  const listedEntries: [string, string][] = []; // [key, URL]: the build's own listed entries, in the order written
+  // [key, URL]: the build's own listed entries, in the order written. A URL of null blocks the key: an import map resolves a
+  // specifier mapped to null as a TypeError and fetches nothing (the entry a failed listed address gets, F5).
+  const listedEntries: [string, string | null][] = [];
+  const emptied = new Set<string>(); // keys of the `<script src>` references of a failed listed file, written as empty scripts
   const listedKeys = new Set<string>();
   const listedUrls = new Map<string, string | null>(); // file -> the URL a reference to it writes; null: it did not fit
   const listedSites = new Map<string, readonly ScriptString[]>();
@@ -1063,7 +1072,7 @@ export function buildMockupSrcdoc(
     });
   };
   /** One entry of the build's own in the import map, charged once; false when it does not fit (the caller cuts). */
-  const listedEntry = (key: string, url: string): boolean => {
+  const listedEntry = (key: string, url: string | null): boolean => {
     if (listedKeys.has(key)) return true;
     const cost = (mapCharged ? 0 : NEW_MAP_CHARS) + scriptJson(key).length + 1 + scriptJson(url).length + 1;
     if (total + cost > cap) return false;
@@ -1123,18 +1132,18 @@ export function buildMockupSrcdoc(
     const url = listedUrl(dep);
     return url !== null && listedEntry(name, url) ? name : null;
   };
-  type ListedRow = MockupAssetRow & { readonly verdict: Extract<MockupAssetRow['verdict'], { v: 'listed' }> };
+  /** A row of a listed file, whose copy the build writes (`listed`) or whose copy the result does not hold (`listed-failed`). */
+  type ListedAnyRow = MockupAssetRow & { readonly verdict: Extract<MockupAssetRow['verdict'], { v: 'listed' | 'listed-failed' }> };
   /** One use of a listed row, replacing `refLen` characters: what is written at the reference's site (a map name, or a
-   *  module's URL), or null (a classic script is written as its element's text; a dynamic import is named by its address). */
-  const listedUse = (row: ListedRow, refLen: number): string | null => {
+   *  module's URL), or null (a classic script is written as its element's text; a dynamic import is named by its address).
+   *  A row whose copy the result does not hold (`listed-failed`, or a `listed` row with no text) is written as a block, never a
+   *  use: nothing may resolve to its address, whatever hosts are confirmed (closeout wave 115, the coordinator's ruling on
+   *  point 1, F5). */
+  const listedUse = (row: ListedAnyRow, refLen: number): string | null => {
     const { file } = row.verdict;
     const key = row.ref.key;
     if (cut) {
       skipped.add(key);
-      return null;
-    }
-    if (!listedHeld(file)) {
-      listedMissing.add(key);
       return null;
     }
     const before = total;
@@ -1148,6 +1157,16 @@ export function buildMockupSrcdoc(
       skipped.add(key);
       return null;
     };
+    if (row.verdict.v === 'listed-failed' || !listedHeld(file)) {
+      if (row.verdict.v === 'listed') listedMissing.add(key);
+      const { ref } = row;
+      // An element naming the address by `src` (classic or module) is written empty. A page map's own entry is dropped by the
+      // map's write-out below. Every other use is an import: its specifier as the page wrote it (the bare name when the page's
+      // prefix key resolved it to the address, else the address) is mapped to null, charged as any entry of the build's is.
+      if (ref.spec === undefined) emptied.add(key);
+      else if (ref.spec === 'import') return listedEntry(ref.bare ?? ref.raw, null) ? null : fail();
+      return null;
+    }
     const charge = (cost: number, out: string | null): string | null => {
       if (total + cost > cap) return fail();
       total += cost;
@@ -1162,9 +1181,10 @@ export function buildMockupSrcdoc(
       return out;
     }
     if (row.ref.dynamic === true) {
-      // A dynamic import's argument stays as written: the map names the address itself.
+      // A dynamic import's argument stays as written: the map names the address itself, or the bare name the page wrote when its
+      // map's prefix key resolves that name to the address (an exact key beats the page's prefix key; the open item of LIB-1's note).
       const url = listedUrl(file);
-      return url !== null && listedEntry(row.ref.raw, url) ? charge(0, null) : fail();
+      return url !== null && listedEntry(row.ref.bare ?? row.ref.raw, url) ? charge(0, null) : fail();
     }
     if (row.ref.spec === 'import') {
       const name = file.mapName!;
@@ -1197,9 +1217,10 @@ export function buildMockupSrcdoc(
     const { refs, sites } = importsOf(fileKey, loaded);
     const names = refs.map((ref, i): string | null => {
       const listedRow = rowByKey.get(ref.key);
-      if (listedRow !== undefined && listedRow.verdict.v === 'listed') {
-        // LIB.2: a sibling module's import of a listed address, rewritten to the name the build gives it.
-        const out = listedUse(listedRow as ListedRow, 0);
+      if (listedRow !== undefined && (listedRow.verdict.v === 'listed' || listedRow.verdict.v === 'listed-failed')) {
+        // LIB.2: a sibling module's import of a listed address, rewritten to the name the build gives it; one of a listed file
+        // that failed stays as written and is mapped to null (F5).
+        const out = listedUse(listedRow as ListedAnyRow, 0);
         return sites[i] === null ? null : out;
       }
       if (sites[i] === null || cut) return null;
@@ -1240,7 +1261,7 @@ export function buildMockupSrcdoc(
 
   /** One use of a file at nesting depth `depth`, replacing `refLen` characters: its `data:` URL, or null (as written). */
   const use = (row: MockupAssetRow, depth: number, refLen: number): string | null => {
-    if (row.verdict.v === 'listed') return listedUse(row as ListedRow, refLen);
+    if (row.verdict.v === 'listed' || row.verdict.v === 'listed-failed') return listedUse(row as ListedAnyRow, refLen);
     if (row.verdict.v !== 'inline') return null;
     const fileKey = unitKeyOf(row.ref);
     const loaded = assetOf(fileKey);
@@ -1373,7 +1394,7 @@ export function buildMockupSrcdoc(
   let mapText: string | null = null;
   if (idEntries.length > 0 || pageMap !== null || listedEntries.length > 0) {
     // No prototype, so a page's own `__proto__` entry is a key like any other (review finding 7).
-    const imports = Object.create(null) as Record<string, string>;
+    const imports = Object.create(null) as Record<string, string | null>;
     for (const e of pageMap?.entries ?? []) {
       const url = replacements.get(e.key);
       if (url !== undefined) imports[e.name] = url;
@@ -1392,7 +1413,8 @@ export function buildMockupSrcdoc(
   }
   extract.apply(replacements, {
     mapText, shimText: shimFiles.length === 0 ? null : mockupFetchShim(shimFiles, shimNames), helperText,
-    classic: new Map([...classic].filter(([k]) => listedWritten.has(k))),
+    // A failed listed file's element is written empty (F5): the empty text rides the classic write.
+    classic: new Map([...[...classic].filter(([k]) => listedWritten.has(k)), ...[...emptied].map((k): [string, string] => [k, ''])]),
     unpinned: new Set([...unpinned].filter((k) => listedWritten.has(k))),
   });
   // Every loaded row now agrees with the page. The cut's word first: a row it kept out is `skipped`. Then the depth word for

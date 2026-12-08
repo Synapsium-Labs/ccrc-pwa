@@ -12,7 +12,9 @@
 //                                 import map's prefix; and a classic script file whose `import()` names the three.js address
 //                                 (fix round 1, F1). The context counts the CDN requests that got past the frame's policy,
 //                                 and no row has one; a request the policy refuses never reaches that count (the frame
-//                                 lists no CDN origin), so the proof that a row used the console's copy is its drawn output.
+//                                 lists no CDN origin), and the count can miss one the frame makes while it loads (measured
+//                                 in the F5 rows below, which read the frame's own Resource Timing list instead), so the proof
+//                                 that a row used the console's copy is its drawn output.
 //   Mermaid's defaults            (the coordinator's ruling of 2026-12-05 on the front module) the import alone draws;
 //                                 `initialize({startOnLoad: true})` draws; with `false` nothing is drawn until the page calls
 //                                 `run`, then it draws; the page's theme is kept; a page naming `elk` gets the build's own
@@ -30,11 +32,11 @@ import { REFINED } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocPin } from '../../shared/docs';
 import { MOCKUP_TEXT, MOCKUP_VERDICT_SENTENCE, fillSentence } from '../src/docs/docsText';
 import { MockupFrame, mockupFrameProps } from '../src/docs/MockupFrame';
-import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
+import { MOCKUP_LISTED_READER, buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
 import { MOCKUP_CSP, MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC, metaFor, mockupCspWithThree } from '../src/docs/mockup/policy';
-import type { MockupAssetPlan, MockupContext } from '../src/docs/mockup/ports';
+import type { HttpsOrigin, MockupAssetPlan, MockupContext, MockupListedReader } from '../src/docs/mockup/ports';
 import { BLOB_1, COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { PAGE_MEMORY_READ_PATH, holdMemoryRead, openApp, serveDist, sharedDist, type DistServer } from './app';
 import { onePixelPng, resolveChrome, startOrigins, type Origins } from './harness';
@@ -104,9 +106,13 @@ const pinOf = (p: string): DocPin => ({ kind: 'committed', commit: COMMIT_A, ser
 
 interface Built { readonly page: string; readonly plan: MockupAssetPlan }
 
+/** What a row may change about the build: the listed reader (a wrapper that lets a file fail) and the origins the reader has
+ *  confirmed through Load external (none unless given). */
+interface BuildOptions { readonly listedReader?: MockupListedReader; readonly extra?: readonly HttpsOrigin[] }
+
 /** The page's bytes for the frame, built as the viewer builds them, with `files` as its sibling files (none unless given) and
  *  no listed origin (no Load external): the listed files come from the console's own reader. */
-async function build(html: string, files: Readonly<Record<string, string>> = {}): Promise<Built> {
+async function build(html: string, files: Readonly<Record<string, string>> = {}, o: BuildOptions = {}): Promise<Built> {
   const parsed = parseMockup(html);
   if (!parsed.ok) throw new Error(`the fixture was refused by the pre-scan: ${JSON.stringify(parsed.prescan)}`);
   const bytes = new Map(Object.entries(files).map(([p, t]) => [p, new TextEncoder().encode(t)]));
@@ -119,8 +125,8 @@ async function build(html: string, files: Readonly<Record<string, string>> = {})
       return b === undefined ? { kind: 'failed' as const, failure: 'missing' } : { kind: 'ok' as const, bytes: new Uint8Array(b) };
     },
   };
-  const result = await loadMockupAssets(plan, reader, new AbortController().signal);
-  const built = buildMockupSrcdoc(parsed.doc, result, [], true);
+  const result = await loadMockupAssets(plan, reader, new AbortController().signal, o.listedReader ?? MOCKUP_LISTED_READER);
+  const built = buildMockupSrcdoc(parsed.doc, result, o.extra ?? [], true);
   if (!built.ok) throw new Error('the fixture is too large to build');
   return { page: built.page, plan: built.plan };
 }
@@ -128,9 +134,9 @@ async function build(html: string, files: Readonly<Record<string, string>> = {})
 /** The page built, its references' verdicts checked against `verdicts` (each `listed` unless given), then opened in the
  *  production frame (scripted) on a host page with the built shell meta. Answers the frame. */
 async function open(
-  html: string, verdicts: number | readonly string[] | null, files: Readonly<Record<string, string>> = {},
+  html: string, verdicts: number | readonly string[] | null, files: Readonly<Record<string, string>> = {}, o: BuildOptions = {},
 ): Promise<{ readonly page: Page; readonly frame: Frame; readonly built: Built }> {
-  const built = await build(html, files);
+  const built = await build(html, files, o);
   const want = typeof verdicts === 'number' ? Array.from({ length: verdicts }, () => 'listed') : verdicts;
   if (want !== null) expect(built.plan.rows.map((r) => r.verdict.v)).toEqual(want);
   const frame = renderToStaticMarkup(createElement(MockupFrame, mockupFrameProps(built.page, true, 'Mockup: m.html', () => undefined)));
@@ -270,6 +276,21 @@ window.__out = { centre: [...px], controls: typeof controls.target, painted: pai
     expect(out.painted).toBeGreaterThan(1000);
   });
 
+  it('a dynamic import() of an addon by its bare name through the map\'s prefix resolves to the console\'s copy: a function, and no CDN origin given', async () => {
+    // Closeout wave 115 (the open item of LIB-1's note): the argument is never rewritten, so the frame's import map names the bare
+    // name; the page's own prefix would have taken it to the CDN, which the frame's policy refuses.
+    const { frame, built } = await open(doc(
+      `<script type="importmap">{ "imports": { "three": "${THREE}", "three/addons/": "${THREE_ADDONS}" } }</script>`,
+      `<script type="module">
+import * as THREE from 'three';
+const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+const controls = new OrbitControls(new THREE.PerspectiveCamera(), document.body);
+window.__out = { type: typeof OrbitControls, target: typeof controls.target };</script>`,
+    ), ['listed', 'external', 'listed']);
+    expect(built.plan.rows.map((r) => r.ref.raw)).toEqual([THREE, THREE_ADDONS, `${THREE_ADDONS}controls/OrbitControls.js`]);
+    expect(await outOf(frame, 'the dynamically imported addon')).toEqual({ type: 'function', target: 'object' });
+  });
+
   it('a classic script file\'s import() of the three.js address resolves to the console\'s copy, whose revision and drawn centre it reads', async () => {
     // LIB-1 fix round 1 (F1): the sibling is a classic script (a relative src, no module type) that takes the module by a
     // literal dynamic import, the usual way a classic script does. The sibling is written as its bytes; the frame's import map
@@ -282,6 +303,71 @@ window.__out = { revision: THREE.REVISION, centre: [...px] };
     const out = await outOf<{ revision: string; centre: number[] }>(frame, 'the scene from the classic script');
     expect(out.revision).toBe('185');
     expect(out.centre.slice(0, 3)).toEqual([255, 0, 0]);
+  });
+});
+
+// Closeout wave 115 (the coordinator's ruling on point 1, F5): a listed address whose copy failed to load is never fetched, though
+// the host of an UNLISTED file beside it is confirmed. The reader here is the console's own with one file's text rejecting (a chunk
+// that did not load), the build is given the CDN host as a confirmed extra origin, and two things count what the frame fetched:
+// the context's route (as in the rows above) and the frame's own Resource Timing list, which the page reports. MEASURED: the
+// route (and a `request` listener) is blind to a request a sandboxed frame makes while it loads, in most runs (a script the page
+// named in its markup was downloaded, 5027 bytes, and neither saw it), so the route alone cannot prove a listed address was not
+// fetched; the frame's own list sees every request it made. The unlisted file is therefore loaded late, by the page, after the
+// frame has settled, where the route does see it: its request is the proof the host is open, so the row is not vacuous. A listed
+// address's request is in neither.
+describe('a listed file that failed is never fetched, though its host is confirmed (F5)', () => {
+  const PLUGIN = `${JSD}/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js`;
+  const DOWN = new Set(['dist/chart.umd.min.js', 'build/three.module.min.js']);
+  const failing: MockupListedReader = {
+    text: (f) => (DOWN.has(f.file) ? Promise.reject(new Error('the chunk did not load')) : MOCKUP_LISTED_READER.text(f)),
+    digest: (f) => MOCKUP_LISTED_READER.digest(f),
+  };
+  const HOST = ['https://cdn.jsdelivr.net' as HttpsOrigin];
+  /** What the page reports once the late unlisted script has settled (loaded, or refused by the route): the page's own state and
+   *  the names of every resource the frame requested (Resource Timing lists a request the frame sent, never one its policy refused). */
+  interface Report { readonly chart: string; readonly static: string; readonly dynamic: string; readonly resources: readonly string[] }
+  const REPORT = `<script>addEventListener('load', () => setTimeout(() => {
+  const s = document.createElement('script');
+  s.src = '${PLUGIN}';
+  s.onload = s.onerror = () => { window.__out = { chart: typeof Chart, static: window.__static ?? 'not-run', dynamic: window.__dynamic ?? 'not-run',
+    resources: performance.getEntriesByType('resource').map((e) => e.name) }; };
+  document.head.append(s);
+}, 800));</script>`;
+  const LISTED_ADDRESS = /\/(three|chart\.js)@/;
+
+  it('a classic src, a static module import and a dynamic import of the failed addresses fetch nothing, and the imports fail', async () => {
+    const { frame, built } = await open(doc(
+      `<script src="${CHART}" integrity="sha384-abc" crossorigin="anonymous"></script>`,
+      `<script type="module">import * as T from '${THREE}'; window.__static = 'loaded';</script>
+<script type="module">
+let dynamic = 'loaded';
+try { await import('${THREE}'); } catch (e) { dynamic = 'failed'; }
+window.__dynamic = dynamic;</script>${REPORT}`,
+    ), ['listed-failed', 'listed-failed', 'listed-failed'], {}, { listedReader: failing, extra: HOST });
+    // The failed Chart.js element is written empty, and the three.js module's imports are mapped to null.
+    expect(built.page).not.toContain(`src="${CHART}"`);
+    expect(JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(built.page)![1]!)).toEqual({ imports: { [THREE]: null } });
+    const out = await outOf<Report>(frame, 'the failed libraries\' page');
+    expect(out).toMatchObject({ chart: 'undefined', static: 'not-run', dynamic: 'failed' });
+    // The unlisted file's request left the frame (the host is open); no listed address did, in either record.
+    expect(cdnRequests).toContain(PLUGIN);
+    expect(cdnRequests.filter((u) => LISTED_ADDRESS.test(u))).toEqual([]);
+    expect(out.resources.filter((u) => LISTED_ADDRESS.test(u))).toEqual([]);
+    cdnRequests.splice(0);
+  });
+
+  it('CONTROL: the same page with the files loading checks out its copies; the unlisted file is the only request, and the frame lists none for a listed address', async () => {
+    const { frame } = await open(doc(
+      `<script src="${CHART}"></script>`,
+      `<script type="module">import * as T from '${THREE}';
+const m = await import('${THREE}');
+window.__static = T.REVISION; window.__dynamic = m.REVISION;</script>${REPORT}`,
+    ), ['listed', 'listed', 'listed'], {}, { extra: HOST });
+    const out = await outOf<Report>(frame, 'the page with both libraries');
+    expect(out).toMatchObject({ chart: 'function', static: '185', dynamic: '185' });
+    expect(out.resources.filter((u) => LISTED_ADDRESS.test(u))).toEqual([]);
+    expect(cdnRequests).toEqual([PLUGIN]);
+    cdnRequests.splice(0);
   });
 });
 
