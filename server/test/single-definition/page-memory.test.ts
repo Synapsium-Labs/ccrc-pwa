@@ -80,6 +80,30 @@ describe('docs_page_memory and docs_page_memory_pages have one writer (design §
   });
 });
 
+/** Does this text, comment lines dropped, spell the two-notice check? Both notices are tested by the one `includes` pair, so the
+ *  second of them is the mark of a copy. */
+function spellsNoticeCheck(text: string): boolean {
+  const code = text.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line));
+  return code.some((line) => line.includes('.includes(SECRET_MASK_TOO_LARGE)'));
+}
+
+const NOTICE_OWNER = 'shared/docsTracker.ts';
+
+describe('the two-notice check has one owner', () => {
+  it('CONTROL: planted text that spells the check is named, a comment and an import are not', () => {
+    expect(spellsNoticeCheck('const has = (a: string) => a.includes(SECRET_MASK) || a.includes(SECRET_MASK_TOO_LARGE);\n')).toBe(true);
+    expect(spellsNoticeCheck('return text.includes(SECRET_MASK_TOO_LARGE);\n')).toBe(true);
+    expect(spellsNoticeCheck('// a.includes(SECRET_MASK_TOO_LARGE) is the owner\n * a.includes(SECRET_MASK_TOO_LARGE)\n')).toBe(false);
+    expect(spellsNoticeCheck("import { SECRET_MASK, SECRET_MASK_TOO_LARGE } from '../../../shared/api.js';\n")).toBe(false);
+  });
+
+  it('only shared/docsTracker.ts spells it; every other caller asks hasSecretMaskNotice', () => {
+    // `ALL` is the four source roots: `shared/`, `server/src/`, `pwa/src/` and `agent/src/`.
+    const holders = ALL.filter((f) => spellsNoticeCheck(readFileSync(f, 'utf8'))).map(rel).sort();
+    expect(holders).toEqual([NOTICE_OWNER]);
+  });
+});
+
 // The ring pins (plan M1.5): each file's ring is measured from its own imports by `serverRing`, never declared, and the
 // context is the row the architecture spec's table gives it (`coord/**`, Coordination). A policy that gained an `fs` or
 // fastify import, or a store that gained a reply, would measure another ring here first.
