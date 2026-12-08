@@ -80,7 +80,12 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
   (below) and was ruled done: these rows are an accident guard, and the next shape would be one more.
 - **Hook refusals met.** None on this run's own commands after the anchoring landed; one thread note naming the type-check tools
   was refused by the slice hook and reworded.
-- **No deviation.** D-9476 is not used.
+- **D-9476, the hook's growth.** Everything the hook gained lives in its static forbidden set, which the parity test compares
+  with the classifier, so it cannot move to a library: `ccd/session-hook.sh` measured +71 net code lines at the first fast run,
+  over the growth check's +40. A waiver for that file alone (`server/test/growth-waivers/D-9476-ccd-session-hook-sh.json`, max 71)
+  lifts it; the number is defined in `docs/superpowers/plans/2026-12-08-effortless-install-guards-fix-1.md`, where the growth
+  check reads it. The first fast run also found the two script names, `ccrc-setup` and `ccrc-sizing`, read as codes by the
+  kebab-token scan in `server/test/mail-routes.test.ts`; they are file names, now in its allowlist.
 
 ## The final review's fix round, and the residual list
 

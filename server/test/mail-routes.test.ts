@@ -778,6 +778,10 @@ describe('the rejection table is total, in both directions', () => {
       'content-encoding',    // coord/researchFetchChild.ts's response header name (Overlord W2r PR 4)
       'user-agent',          // coord/researchFetchChild.ts's request header name (Overlord W2r PR 4)
       'x-gzip',              // coord/researchFetchChild.ts's encoding token, read as gzip (Overlord W2r PR 4)
+      // Effortless install guards-fix-1 (D-9476): coord/approvalguard.ts's two script rows name the script file each one reads,
+      // `ccd/ccrc-setup` and `ccd/ccrc-sizing`, as their literal gate. A file name, not a mail or run refusal.
+      'ccrc-setup',
+      'ccrc-sizing',
       'not-configured',      // the generic "no store wired" answer, shared with push/notifyLog
       // D-2545 — the READ-FAILURE family, and the same family as
       // `not-configured` directly above: a fact about THIS BOX, not about the
