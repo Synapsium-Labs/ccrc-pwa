@@ -1923,6 +1923,15 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   page gives, and none for Mermaid. The console's Mermaid copy is the reader library's module build, whose digest the
   table names through that library's manifest, not the CDN's `dist/mermaid.esm.min.mjs`, so no value the console pins
   belongs to that address. AP.1's case "the integrity values" derives each value from the table.
+- **D-9491** (AP, wave 112; issued for this plan and defined at the closeout) — the wave table ("Waves, order and boxes")
+  classes wave AP as documents only, in its Box column ("None: documents"). Wave AP also carried product code: of the eleven
+  findings of review 3 of wave M2b that it carried, four changed the reader's view and its memory modules (carries 3 to 6:
+  the Clear confirmation bound to the read it was opened on, a read made under another served ref name read again, a new
+  read waiting for the save still on its way, and the port's state line), and the first fix round rewrote that Clear
+  confirmation's guard (review 5426's F2) and the second fix round changed one line of it (review 5439's F-A). The other
+  carries were tests, comments, the authors' page and the note. Instead: the table's row stands as it was approved, and
+  this entry records that wave AP also carried that product code; the wave's note, `ap-authors-page.md`, has the list, each
+  finding with its commit and its measured red count.
 - **D-9504** (wave 119, the server-side carries; the coordinator's ruling of 2026-12-08, call 4379) — design §4.2 bounds
   the whole box by bytes alone (64 MiB), and nothing bounded how many page rows it keeps: every page a console has saved
   keeps a row, and a Clear empties a row's values but keeps the row. Instead: the box keeps at most 4 096 page rows

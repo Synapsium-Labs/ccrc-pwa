@@ -57,7 +57,7 @@ spec and the code on `main` disagree, the code wins and the coordinator hears of
 | 1 (wave 95) | 1.1 to 1.8 | Source: `shared/docs.ts`, `shared/refusal.ts`, `shared/ledgers.ts`, `ccd/ccd`, `ccd/ccrc-doctor-checks`, `server/src/ccdargv.ts`, `server/src/docs/policy.ts`, `server/src/docs/ccdsource.ts`, `server/src/docs/cache.ts`, `server/src/docs/routes.ts`, `server/src/docs/ports.ts`, `server/src/coord/docCommentsPolicy.ts`, `pwa/src/docs/docsTree.ts`, `pwa/src/docs/comments/commentWords.ts`, `pwa/src/docs/comments/DocComments.tsx`, `pwa/src/fleet/settingsText.ts`, `pwa/src/docs/FolderPages.tsx` (and `pwa/src/docs/DocsHead.tsx` only if the coordinator rules against Task 1.3's route). Tests: the 27 files of "Build 1's test files" below. Docs: this plan, three older specs (one line each), the design (two sentences), two notes under `docs/superpowers/programs/native-docs-reader/` | the go |
 | 2 | 2.1 to 2.8 | Named under Build 2 | build 1 merged |
 | 3 | 3.1 to 3.5 | Named under Build 3 | build 2 merged |
-| 4 | 4.1, 4.2 | Named under Build 4 | build 3 merged |
+| 4 | 4.0 to 4.2 | Named under Build 4 | build 3 merged |
 
 ### Held paths at plan time (claims read 2026-12-03)
 
@@ -862,7 +862,8 @@ Tasks: 3.0 build 2's review carries; 3.1 `programmePageOf`; 3.2 the rows and mar
 - **The view is C9, not C5.** `ringContextMap` places `pwa/src/docs/**` in C9, the guard of task 3.0 reads only C5 files,
   and its own case "every display entry names a reader C5 file" would go red on a C9 entry. Ruled on plan-ready: no
   entry, and a case pins the two files outside the guard's set.
-- **The name (ruled on plan-ready, D-9362).** The drawer's bar reads the programme's name alone; the list's heading reads
+- **The name (ruled on plan-ready, D-9362; line one amended 2026-12-08, see the entry in "Deviations found").** The drawer's
+  bar reads the programme's name alone; the list's heading reads
   the name with a small "Programme" above it, on the page and in the drawer. The count line says "1 document" for one,
   by the tree's plural idiom, and the design's §6.1 gains that clause.
 
@@ -1161,7 +1162,7 @@ None of this build's paths was held. Wave 93's drawer files are not touched. Eve
 - [x] **Step 2:** Build it. Run the file. Expected: PASS (61 of 61).
 - [x] **Step 3: Commit** `fix(docs): the programme read's automatic re-read is for the key still shown (W101 4.0)`.
 
-**Mutation rows:** W101-M1, W101-M2 (below).
+**Mutation rows:** W101-M1, W101-M2 (in the Mutation rows section above).
 
 ### Task 4.1: `programmeKeyDocs`
 
@@ -1192,7 +1193,7 @@ None of this build's paths was held. Wave 93's drawer files are not touched. Eve
   `programmeList.ts` changes. The list's cases (`docs-programme-list`, `docs-programme-list-view`) stay green and unedited
   (143 of 143), and the pwa type check passes. Commit
   `refactor(docs): a programme entry's address and words, one L0 owner (W101 4.1)`.
-- [x] **Step 2: Failing cases** in `docs-programme-key-docs`: for `programmeEntryOpensAt`, each `where` word in both views,
+- [x] **Step 2: Failing cases** in `docs-programme-key-docs`: for `programmeEntryOpensAt`, each `where` word with the view's ref null (the only view the helper asks in; the list's own cases carry the `?ref=` views, and no case here has an addressable branch opening at its own branch under `?ref=`),
   a branch name that cannot be a link, and `nowhere`'s own arm; for `programmeEntryTitle`, a link's text, the file-name
   title below a folder, and a link-titled entry with no text; for `programmeKeyDocs`, the order (fifteen keys across four
   groups, no count taken), a ledger and a task note never key, each of the six group words, the fields and the address
@@ -1203,7 +1204,7 @@ None of this build's paths was held. Wave 93's drawer files are not touched. Eve
   (19 of 19).
 - [x] **Step 4: Commit** `feat(docs): programmeKeyDocs, what the programme card receives (W101 4.1)`.
 
-**Mutation rows:** W101-M3 to W101-M9 (below).
+**Mutation rows:** W101-M3 to W101-M9 (in the Mutation rows section above).
 
 ### Task 4.2: The hand-over note
 
@@ -1283,6 +1284,10 @@ Build 3 defines the number it uses, in the commit that needs it.
   heading (an `h1` in `ProgrammeListView`) reads the name with a small "Programme" above it, on the page and in the
   drawer. Why: the drawer then says "Programme" once, directly under its bar, and the bar repeats nothing, which is what
   the operator asked of that bar; the page's head is not edited. The design's §4.2 name line carries a dated clause.
+  Amended 2026-12-08 (review 5055, the coordinator's ruling): in the drawer, at every width, line one is the head's own
+  line, which draws the last crumb (the slug as written), not the name; the name is the list's heading below the head, and
+  `drawerTitle`'s name feeds the dialog's hidden title only. The design's §4.2 carries the same dated clause, and its §6.2
+  and §6.4 each carry one dated line.
 
 Build 4 defines the two numbers issued to it, in the commit that needs them.
 
