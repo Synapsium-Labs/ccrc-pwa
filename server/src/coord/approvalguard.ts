@@ -390,6 +390,12 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  only a shell with text before the pipe on its line, so a Markdown fence tagged bash, a table row `| bash | yes |`, and a
  *  backtick or newline before the shell word feed nothing; a plain `< file`, `bash < 5.1` and `source <https://…>` are no feed
  *  (final fix 2 review, B2). One anchored test per segment or piece plus one anywhere test: still linear.
+ *  Final fix 3 closed, as the hook's comment says: a descriptor number before the feed operator (`bash 0<<< '…'`,
+ *  `bash 0< <(…)`), an input-duplication word in the flag run (`bash <&- <<< '…'`), a shell right after `>(`
+ *  (`SHELL_OUT`: `printf '…' > >(bash)`, `… | tee >(sh)`) and a pipe continued across up to eight comment lines
+ *  (`SHELL_FED`'s lead). Named and left open there: `exec < <(…); bash` (reading it needs state across pieces), a wrapper
+ *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. The hook cuts once with string
+ *  splits (N1); this copy's V8 splits are linear and stay.
  *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
  *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
  *  anywhere making the whole text anywhere-tested (`echo hi | bash; git commit -m 'adds <prog> setup'` is refused, safe), and the
@@ -414,18 +420,22 @@ const SHELL_WORDS = String.raw`(?:bash|sh|dash|zsh|ksh)`;
  *  next word: a here-string (`<<<`), a process substitution (`<(`) or an input redirected from one (`< <(`), glued to the
  *  word or after blanks. A plain `< file` or a shell version bound (`bash < 5.1`) is no feed, nor is `source <https://…>`:
  *  the file's content cannot be read, and prose names them (final fix 2 review, B2 and B3). */
-const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?:\s+(?:-[^\s<]*|\d*(?:&>>?|>{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*))){0,8}\s*(?:<<<|<\(|<\s*<\()`);
+const SHELL_IN = new RegExp(String.raw`(?:^|\s)(?:(?:\S*/)?${SHELL_WORDS}|source|\.)(?:\s+(?:-[^\s<]*|\d*(?:&>>?|>{1,2}&?)(?:[^\s&<>]\S*|\s+[^\s&<>]\S*)|\d*<&(?:\d+|-))){0,8}(?:\s*(?:<<<|<\(|<\s*<\()|\s+\d+(?:<<<|<\s*<\())`);
+/** A shell right after `>(`: an output process substitution hands the text written to it to the shell's stdin
+ *  (`printf '…' > >(bash)`, `… | tee >(sh)`). A path-qualified shell and flags read; a wrapper before the shell (`>(sudo bash)`) stays open.
+ *  The hook's `SHOUT` is the twin. */
+const SHELL_OUT = new RegExp(String.raw`>\(\s*(?:[^\s()<>|;&]{0,64}/)?${SHELL_WORDS}(?![\w.-])`);
 /** The cut for the input-redirection reading: RUN_CUT without `(` and `)`, so `bash <(echo …)` stays one piece. */
 const RUN_CUT_IN = /[\n;|\x60]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s/;
 /** A piece (cut with `RUN_CUT_IN`) that a shell word, `source` or `.` is fed in: the hook's `feedsin` is the twin. */
-const feedsIn = (piece: string): boolean => SHELL_IN.test(piece);
+const feedsIn = (piece: string): boolean => SHELL_IN.test(piece) || SHELL_OUT.test(piece);
 /** Up to four wrapper commands before a program, each optionally path-qualified and followed by up to eight words that are
  *  a flag, an assignment or a duration (disjoint by first character; a flag takes no operand, so `sudo -u x …` is a residual). */
 const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|command|sudo|nice|timeout|xargs|setsid|stdbuf|ionice|watch|bash|sh|dash|zsh|ksh)\s+(?:(?:-\S*|[A-Za-z_]\w*=\S*|\d[\d.]*[smhd]?)\s+){0,8}){0,4}`;
 /** What follows a pipe, up to the next cut, when it is a shell and its flags or redirection words and nothing else (the
  *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
  *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
-const SHELL_FED = new RegExp(`^${RUN_LEAD0}` + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|${RUN_RDW})){0,8}\s*(?=$|[\n;(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s)`);
+const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|${RUN_RDW})){0,8}\s*(?=$|[\n;(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s)`);
 /** A shell fed by a pipe: some segment after a `|` or `|&` is a shell piece, and the segment before it has text on the last line
  *  of it (a pipe with nothing before it on its line, a Markdown table row `| bash | yes |`, feeds nothing; final fix 2 review, B2).
  *  A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */

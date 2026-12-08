@@ -5978,7 +5978,24 @@ fi
 # (`fedpipe`: the segment before it ends with a non-blank on its last line), so a Markdown fence tagged bash, a table row
 # `| bash | yes |` (first cell), a backtick or a newline before the shell word feed nothing; and a plain `< file`, `bash < 5.1` and
 # `source <https://…>` are no feed (a file's content cannot be read, and prose names them; final fix 2 review, B2). One
-# anchored test per segment or piece and one anywhere test, so still linear. Named and left open (B3, B4): `bash -s -- x` (a
+# anchored test per segment or piece and one anywhere test, so still linear. FINAL FIX 3 closed: a descriptor number before the feed
+# operator (`bash 0<<< '…'`, `bash 0< <(…)`: `SHIN`'s tail takes `SP+ digits` before `<<<` or `< <(`, not glued to the shell word),
+# an input-duplication word in the flag run (`bash <&- <<< '…'`, `bash 0<&3 <<< '…'`), a shell right after `>(` (`SHOUT`: `printf '…' > >(bash)`,
+# `… | tee >(/bin/bash)`: an output process substitution hands what is written to it to the shell's stdin; a plain `<(…)`
+# input substitution such as `diff <(sort a) <(sort b)` is no feed), and a pipe continued across comment lines (`SHFED`'s lead skips up to eight
+# `#…` lines, bounded; `| # c\nbash`, `|\n  # c\n  bash`; a ninth comment line stays open). Named and left open there: `exec < <(…); bash`
+# (reading it needs state across pieces: the redirection belongs to the shell, not to a later piece), a wrapper before the shell inside `>(`
+# (`>(sudo bash)`), and more than eight comment lines after a pipe. THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
+# normed text once per `fmatch` call, not once per row, with string `split`/`join` only, no regex `split` (jq's regex split slices the
+# string by code point per piece, quadratic in the number of cuts: 12 s at 16 KB on a Markdown table naming `setup`): `\u0001` is the
+# cut mark (a `\u0001` in the text is first made `\u0002`); a `find` action word with its blanks is replaced by `fcut`, an explicit
+# left-to-right pass that only runs when the text holds `-exec` or `-ok` (the leading blank is never a newline, which the first
+# alternative of the old regex had already taken as a cut, and the trailing blank is consumed, as the regex did); the `&` rule
+# (not after `<` or `>`, not before `>`) is read per boundary of a `split("&")`; then newline, `;`, backtick and `|` become the mark,
+# giving the pieces `feedsin` reads, and `(` and `)` too, giving the pieces the anchored rows read. `fedpipe` splits the text at `|`
+# (a following `&` is dropped from the segment, as `|&` was) and still tests the original characters of each segment, which `SHFED`'s lookahead needs. The
+# fed test is computed once and the rows only test the pieces that hold their own verb word. Pieces equal the old regex splits'
+# (fuzzed over 40,000 strings of blanks, cut characters and find words, empty pieces aside, which no row can match). Named and left open (B3, B4): `bash -s -- x` (a
 # shell given positional words), and `printf '<verb>\n' | bash` (`norm` reads `\n` in quotes as `n`, so the text ends `…setupn`);
 # a Markdown table whose shell word is NOT the first cell (`| Shell | bash |`), which is read as a fed shell and refused (the
 # safe direction); a real fed shell anywhere in a text makes the WHOLE text anywhere-tested (`echo hi | bash; git commit -m 'adds
@@ -6207,20 +6224,37 @@ def SETUPANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "setup" + NW;
 def SIZEANY: WBA + "(?:ccrc|overlord)" + SP + "+" + FLAGS + "sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SIZERUNANY: WBA + "ccrc-sizing" + SP + "+" + FLAGS + "(?:apply" + NW + "|\\$)";
 def SETUPRUNANY: WBA + "ccrc-setup" + BT;
-def SHFED: "\\A" + RLEAD0 + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|" + RDW + ")){0,8}" + SP + "*(?=\\z|[\n;(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP + ")";
-def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*))){0,8}" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()";
+def SHFED: "\\A(?:" + SP + "*#[^\n]*\n){0,8}" + RLEAD0 + RWRAP + "(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)(?:" + SP + "+(?:-" + NS + "*|" + RDW + ")){0,8}" + SP + "*(?=\\z|[\n;(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP + ")";
+def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)|[0-9]*<&(?:[0-9]+|-))){0,8}(?:" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()|" + SP + "+[0-9]+(?:<<<|<" + SP + "*<\\())";
+def SHOUT: ">\\(" + SP + "*(?:[^" + WS + "()<>|;&]{0,64}/)?(?:bash|sh|dash|zsh|ksh)(?![A-Za-z0-9_.-])";
 def WSH: WS | gsub("\n"; "");
-def fedpipe: split("\\|&?"; null) as $s | any(range(1; $s | length); . as $i | ($s[$i - 1] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$i] | test(SHFED)));
-def feedsin: test(SHIN);
+def fedpipe: split("|") as $r | ([$r[0]] + ($r[1:] | map(ltrimstr("&")))) as $s | any(range(1; $s | length); . as $i | ($s[$i] | contains("sh")) and ($s[$i - 1] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$i] | test(SHFED)));
+def feedsin: (contains("<") and test(SHIN)) or (contains(">(") and test(SHOUT));
+def isws: . as $c | ($c >= 9 and $c <= 13) or $c == 32 or $c == 160 or $c == 5760 or ($c >= 8192 and $c <= 8202) or $c == 8232 or $c == 8233 or $c == 8239 or $c == 8287 or $c == 12288 or $c == 65279;
+def alen($a; $i): if $a[$i + 1] != 45 then 0
+  elif $a[$i + 2:$i + 6] == [101, 120, 101, 99] then (if ($a[$i + 6] | isws) then 7 elif $a[$i + 6:$i + 9] == [100, 105, 114] and ($a[$i + 9] | isws) then 10 else 0 end)
+  elif $a[$i + 2:$i + 4] == [111, 107] then (if ($a[$i + 4] | isws) then 5 elif $a[$i + 4:$i + 7] == [100, 105, 114] and ($a[$i + 7] | isws) then 8 else 0 end)
+  else 0 end;
+def fcut: explode as $a | [foreach range(0; $a | length) as $i ({k: 0};
+    if .k > 0 then {k: (.k - 1)}
+    else $a[$i] as $c | (if ($c | isws) and $c != 10 then alen($a; $i) else 0 end) as $L | if $L > 0 then {k: ($L - 1), o: 1} else {k: 0, o: $c} end end;
+    .o // empty)] | implode;
+def ampcut: split("&") as $s | ($s | length) as $k
+  | [range(0; $k) as $i | (if $i == 0 then "" elif ((($s[$i - 1] | (endswith("<") or endswith(">"))) or ($s[$i] | startswith(">")))) then "&" else "\u0001" end) + $s[$i]] | join("");
+def cutinfo: . as $t
+  | ($t | split("\u0001") | join("\u0002") | (if contains("-exec") or contains("-ok") then fcut else . end) | ampcut
+     | split("\n") | join("\u0001") | split(";") | join("\u0001") | split("`") | join("\u0001") | split("|") | join("\u0001")) as $m
+  | {p: ($m | split("(") | join("\u0001") | split(")") | join("\u0001") | split("\u0001")),
+     f: (($t | fedpipe) or any($m | split("\u0001")[]; feedsin))};
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
 def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
   | split("\\\\") as $s | ($s | length) as $k
   | (if $k == 0 then "" else ([range(0; $k) as $i | $s[$i] | split("\\") | join("")]
       | .[$k - 1] += (if $s[$k - 1] | endswith("\\") then "\\" else "" end) | join("\\")) end)
   | explode | map(select(. != 39 and . != 34)) | implode;
-def atcmd($n; $w; $re; $any): $n != null and (($n | test($w)) and ($n | split("[\n;|(`)]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null) as $p | any($p[]; test($re)) or ((($n | fedpipe) or any($n | split("[\n;|`]|(?<![<>])&(?!>)|" + SP + "-(?:exec|execdir|ok|okdir)" + SP; null)[]; feedsin)) and ($n | test($any)))));
+def atcmd($n; $c; $w; $re; $any): $n != null and ($n | test($w)) and (any($c.p[]; contains($w) and test($re)) or ($c.f and ($n | test($any))));
 def fmatch:
-  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | (
+  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | ($ln | if . == null then null else cutinfo end) as $c | (
   (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(CCD + $v + NW)) | "verb\tccd \($v)"),
   (select(hbt("[;&|]"; CCD + "ws-gc(?=" + SP + "|$)"; SP + "--prune" + NW)) | "verb\tccd ws-gc --prune"),
@@ -6229,10 +6263,10 @@ def fmatch:
   (select(test(WB + "(?:reboot|shutdown|poweroff|halt)(?=$|" + SP + "|[;&|)" + $q + "\"])")) | "other\treboot or shutdown"),
   (select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "(?:update|rollback|rollout)" + NW)) | "verb\tccrc update, rollback or rollout"),
   (ACCTV as $v | select(test(WB + "(?:ccrc|overlord)[" + $q + "\"]?" + SP + "+" + FLAGS + "account" + SP + "+" + FLAGS + $v + NW)) | "account\tccrc account \($v)"),
-  (select(atcmd($ln; "setup"; SETUPV; SETUPANY)) | "account\tccrc setup"),
-  (select(atcmd($ln; "ccrc-setup"; SETUPRUN; SETUPRUNANY)) | "account\ta direct run of the setup script"),
-  (select(atcmd($ln; "sizing"; SIZEV; SIZEANY)) | "verb\tccrc sizing apply"),
-  (select(atcmd($ln; "ccrc-sizing"; SIZERUN; SIZERUNANY)) | "verb\ta direct run of the sizing script"),
+  (select(atcmd($ln; $c; "setup"; SETUPV; SETUPANY)) | "account\tccrc setup"),
+  (select(atcmd($ln; $c; "ccrc-setup"; SETUPRUN; SETUPRUNANY)) | "account\ta direct run of the setup script"),
+  (select(atcmd($ln; $c; "sizing"; SIZEV; SIZEANY)) | "verb\tccrc sizing apply"),
+  (select(atcmd($ln; $c; "ccrc-sizing"; SIZERUN; SIZERUNANY)) | "verb\ta direct run of the sizing script"),
   (select(test(CCD + "account-pane" + NW)) | "account\tccd account-pane"),
   (select(test(AAUTH)) | "account\tccd-account-auth"),
   (select(test("(?:ccrc-api|overlord-api|\\$\\{?API\\}?)[" + $q + "\"]?" + SP + "+" + FLAGS + "approvals" + NW + "|/api/approvals" + NW + "|/api/questions/approval-|approval-signing|approval-verify\\.mjs")) | "surface\tthe approval surface"),

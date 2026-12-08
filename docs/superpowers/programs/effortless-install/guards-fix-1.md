@@ -70,6 +70,26 @@ program flag run takes a redirection word with a separate target too (`<prog> > 
 appended, which was quadratic on plain text (re-review B1); `session-hook-atcmd-linear.test.ts` pins 64 KB of quotes, of kept
 text and of kept escapes behind the four literals.
 
+### Final fix 3 (re-review 2: N1, N2, and the security review of the previous head)
+
+- **N1, closed.** The hook cut the normed text with jq's regex `split` for each of the four rows, and a third time in `fedpipe`; that
+  split is quadratic in the number of pieces and was paid by every text naming `setup` or `sizing` (a Markdown table in a PR body:
+  about 12 s of CPU at 16 KB, a few times main's own). `fmatch` now cuts once (`cutinfo`): string `split`/`join` only, with the find
+  action words in an explicit pass that runs only when the text holds `-exec` or `-ok`, equal to the old splits on a 40,000-string
+  fuzz. The rows test only the pieces that hold their own verb word, and the fed test is computed once. The classifier's V8 splits
+  are linear and stay. `session-hook-atcmd-linear.test.ts` now pins 32 KB of table rows and of semicolons behind the four literals
+  in `class`, `deny` and `account` mode against the same mode's cost naming none (bound 1.3x, or plus 1.5 s); the previous head
+  measured 3x and 2.4x over that bound in `class` mode, and now costs what naming none costs.
+- **Security, closed in both copies:** a descriptor number before a feed operator (`bash 0<<< '…'`, `bash 0< <(…)`); an
+  input-duplication word in the shell's flag run (`bash <&- <<< '…'`, `bash 0<&3 <<< '…'`); a shell right after `>(`, an output
+  process substitution (`printf '…' > >(bash)`, `… | tee >(sh)`). Must-allow controls: `diff <(sort a) <(sort b)`, and a commit
+  message holding `>(` with no shell word after it.
+- **N2, closed.** `SHFED`'s lead skips up to eight `#…` comment lines (bounded, one scan per segment), so `| # c\nbash` and
+  `|\n  # c\n  bash` feed the shell, as in bash. A ninth comment line stays open.
+- **Still open, named in both copies' comments:** `exec < <(…); bash` (the redirection belongs to the shell, reading it needs state
+  across pieces); a wrapper before the shell inside `>(` (`>(sudo bash)`); more than eight comment lines after a pipe; and every
+  item above (B3, B4, I1b, M1, M2, M5, the flag-operand wrappers).
+
 What stays open, named in the comments of both copies (an accident guard: the cost of each is a form that stays approvable,
 never a wrongly forbidden one, except M1 and M5, which refuse more than bash would run):
 
