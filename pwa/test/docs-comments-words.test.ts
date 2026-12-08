@@ -86,7 +86,7 @@ describe('refusal sentences', () => {
   });
   it('writes the spec sentences', () => {
     expect(refusalSentence('version-moved')).toBe('The document changed since you opened it. Open it again to comment.');
-    expect(refusalSentence('not-queued')).toBe('This comment has been read already.');
+    expect(refusalSentence('not-queued')).toBe('This comment has been read already, or its words were erased.');
     expect(refusalSentence('too-many')).toBe('Too many comments are waiting right now. Try again later.');
   });
   it('too-large is about the document, never the comment, and does not suggest shortening (A1)', () => {

@@ -109,7 +109,7 @@ const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
   'empty': 'The comment is empty.',
   'comment-not-yours': 'This comment is not available.',
   'already-answered': 'This comment has been answered already.',
-  'not-queued': 'This comment has been read already.',
+  'not-queued': 'This comment has been read already, or its words were erased.',
   'no-coordinator': 'The programme that owns this document has no coordinator right now.',
   'programme-ended': 'The programme that owns this document has ended.',
   'programme-unknown': 'The programme that owns this document is not known.',

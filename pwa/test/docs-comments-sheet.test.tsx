@@ -1283,7 +1283,7 @@ describe('the list of this console\'s comments', () => {
     notify.mockResolvedValueOnce({ ok: false, word: 'not-queued' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Notify the coordinator now' })); });
     await settle();
-    expect(screen.getByText('This comment has been read already.')).toBeTruthy();
+    expect(screen.getByText('This comment has been read already, or its words were erased.')).toBeTruthy();
   });
 });
 
