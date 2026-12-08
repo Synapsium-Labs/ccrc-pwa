@@ -6,8 +6,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../../server/test/scan/parse';
+import { PAGE_MEMORY_NOT_HELD } from '../../shared/refusal';
+import { PAGE_MEMORY_WHY } from '../../shared/pageMemory';
+import { MOCKUP_TEXT, fillSentence } from '../src/docs/docsText';
+import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
 import { listedDigest, loadListedFile } from '../src/docs/mockup/libraryAssets';
+import { refusedSentence } from '../src/docs/mockup/memoryWords';
 
 const root = path.join(import.meta.dirname, '..');
 const READER_LIBRARY = '@synapsium-labs/pinax-lib';
@@ -224,6 +229,62 @@ describe('LIB.5: the notices', () => {
       const own = readFileSync(path.join(dir, files[0]!), 'utf8');
       expect(own.length).toBeGreaterThan(300);
       expect(holding[0]!.body.includes(`\n${files[0]}:\n\n${own}`), `${name}: its entry holds ${files[0]} as installed`).toBe(true);
+    }
+  });
+});
+
+// ---- Task AP.1: the authors' page -------------------------------------------------------------------------------------------
+// `docs/conventions/interactive-pages.md` (design §9) tells a page's author what to write. What it says that the console also
+// decides is read here from the console's own definitions, so the page never names a version, a figure or a sentence the
+// console does not hold: the listed table, the frame's cap and its sentence, the refusal sentences, and design §4.4's line.
+
+const AUTHORS_PAGE = path.join(root, '..', 'docs', 'conventions', 'interactive-pages.md');
+const authorsPage = (): string => readFileSync(AUTHORS_PAGE, 'utf8');
+/** The address an author copies for a row: jsDelivr's, in the row's minified spelling where it has one. */
+const copyAddress = (f: ListedFile): string =>
+  `https://cdn.jsdelivr.net/npm/${f.library}@${f.version}/${f.spellings.find((s) => s.includes('.min.')) ?? f.spellings[0]!}`;
+
+describe('AP.1: the authors\' page', () => {
+  it('the authors\' page names the listed versions: every listed file\'s address at the version the table holds, and no other version of a listed library', () => {
+    const page = authorsPage();
+    for (const f of LISTED_FILES) {
+      const address = copyAddress(f);
+      expect(listedFileOf(address), address).toBe(f);
+      expect(page.includes(address), `the page names ${address}`).toBe(true);
+    }
+    // Every `<library>@<version>` the page writes is a listed release: a version copied from a plan or a design (Chart.js
+    // 4.6.2, D-9383) is refused here, wherever on the page it stands.
+    const listed = new Set(LISTED_FILES.map((f) => `${f.library}@${f.version}`));
+    const named = [...page.matchAll(/\b(three|chart\.js|d3|mermaid)@(\d+\.\d+\.\d+)/g)].map((m) => `${m[1]}@${m[2]}`);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !listed.has(n))).toEqual([]);
+  });
+
+  it('the integrity values: each pinned digest as the browser checks it, for the address the page gives', () => {
+    const page = authorsPage();
+    for (const f of LISTED_FILES) {
+      if (!('sha256' in f.digest)) continue;
+      const sri = `sha256-${Buffer.from(f.digest.sha256, 'hex').toString('base64')}`;
+      expect(page.includes(sri), `${copyAddress(f)}: ${sri}`).toBe(true);
+    }
+  });
+
+  it('the cap: the figure the console renders, and its over-cap sentence word for word', () => {
+    const page = authorsPage();
+    const chars = MOCKUP_MAX_SRCDOC_CHARS.toLocaleString('en-US');
+    expect(page.includes(fillSentence(MOCKUP_TEXT.overPageCap, { chars })), `the over-cap sentence at ${chars}`).toBe(true);
+  });
+
+  it('the memory: design §4.4\'s fallback line verbatim, and every refusal word with the sentence the console shows for it', () => {
+    const page = authorsPage();
+    const design = readFileSync(path.join(root, '..', 'docs', 'superpowers', 'specs', '2026-12-04-docs-interactive-pages-design.md'), 'utf8');
+    const outside = design.slice(design.indexOf('### 4.4 Outside the console'));
+    const line = /```js\n([\s\S]*?)```/.exec(outside)?.[1];
+    expect(line).toBeDefined();
+    expect(page.includes(line!), 'the fallback line').toBe(true);
+    for (const why of PAGE_MEMORY_WHY) {
+      expect(page.includes(`\`${why}\``), why).toBe(true);
+      if (why !== PAGE_MEMORY_NOT_HELD) expect(page.includes(refusedSentence(why)), `${why}'s sentence`).toBe(true);
     }
   });
 });

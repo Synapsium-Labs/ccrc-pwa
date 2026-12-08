@@ -49,12 +49,14 @@ vi.mock('../src/docs/mockup/load', async (importOriginal) => {
 // The memory port is stood in for (M2b.3): `defaultSpawn` throws in jsdom, and what the view does with a port is what these cases
 // read. Each `openMemoryPort` call is recorded with the opening it was given; `listeners` are the bar's subscribers, which a case
 // drives with `emit`, and `unsaved` makes `close` tell them the page was left with changes unsent, as the real port does.
+// `settled` is what the port's `settled()` answers: a case that plays a write still on its way sets it before the port closes.
 const ports = vi.hoisted(() => ({ opened: [] as unknown[] }));
 vi.mock('../src/docs/mockup/memoryPort', () => ({
   memoryPortDeps: () => ({}),
   openMemoryPort: (frame: HTMLIFrameElement, opening: unknown) => {
     const rec = {
       frame, opening, closed: false, unsaved: false, listeners: new Set<(b: unknown) => void>(), answeredListeners: new Set<(a: unknown) => void>(),
+      settled: Promise.resolve(),
     };
     ports.opened.push(rec);
     return {
@@ -71,11 +73,12 @@ vi.mock('../src/docs/mockup/memoryPort', () => ({
         rec.answeredListeners.add(cb);
         return () => rec.answeredListeners.delete(cb);
       },
+      settled: () => rec.settled,
     };
   },
 }));
 interface PortRec {
-  readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean;
+  readonly frame: HTMLIFrameElement; readonly opening: KeepOpening; closed: boolean; unsaved: boolean; settled: Promise<void>;
   readonly listeners: Set<(b: MemoryBarState) => void>;
   readonly answeredListeners: Set<(a: { readonly prev: number; readonly revision: number }) => void>;
 }
@@ -1951,6 +1954,26 @@ describe('memory in the walls view (M2b.3)', () => {
     expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
   });
 
+  it.each([
+    ['a waiting line', { kind: 'waiting', reason: 'expired' } as MemoryBarState, () => waitingSentence('expired')],
+    ['a refusal', { kind: 'refused', why: 'too-fast' } as MemoryBarState, () => refusedSentence('too-fast')],
+    ['a port\'s no-memory-here', { kind: 'refused', why: 'no-memory-here' } as MemoryBarState, () => noMemorySentence('default-changed', VIEW)],
+  ])('the port\'s state line goes when the opening stops keeping: %s from the keep opening is not shown under the outside host\'s (M2b review 3, carry 6)', async (_n, state, sentence) => {
+    const mem = memoryApi({ read: () => heldCall() });
+    const m = mount({ html: OUTSIDE, memory: mem.api });
+    await runScripts(m);
+    emit(opened()[0]!, state);
+    expect(screen.getByText(sentence())).toBeInTheDocument();
+    fireEvent.click(button(/^Load external/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(m.frame()!.getAttribute('csp')).not.toBe(MOCKUP_CSP));
+    expect(opened()[0]!.closed).toBe(true);
+    expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
+    expect(screen.queryByText(sentence())).toBeNull();
+    expect(screen.queryByRole('button', { name: MOCKUP_TEXT.reload })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
   it('both lines while scripts run with memory: line 1 once a value is kept, line 2 with a seed or a port, TW\'s sentence then absent', async () => {
     const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api });
     await runScripts(m);
@@ -2717,6 +2740,79 @@ describe('memory in the walls view (M2b.3)', () => {
     });
   });
 
+  describe('a re-list under another served ref name is measured again; one that only moves the commit is not (M2b review 2, carry 4)', () => {
+    const MASTER = 'refs/remotes/origin/master';
+    it('the default view, nothing kept yet, the page\'s bytes unchanged: the memory is read again and the new port keeps under the name now served', async () => {
+      const mem = memoryApi();
+      const m = mount({ html: SCRIPTED, memory: mem.api, context: ctxRef({}) });
+      const first = await runScripts(m);
+      expect(opened()[0]!.opening.place).toMatchObject({ kind: 'default', servedRef: SERVED });
+      m.again({ html: SCRIPTED, memory: mem.api, context: ctxRef({ served: MASTER, name: 'master' }) });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(opened()[0]!.closed).toBe(true);
+      expect(opened()[1]!.opening.place).toMatchObject({ kind: 'default', servedRef: MASTER });
+      expect(m.frame()).not.toBe(first);
+    });
+
+    it('a re-list that only moves the commit under the same name keeps the scripted element and its port, and reads nothing more', async () => {
+      const mem = memoryApi();
+      const m = mount({ html: SCRIPTED, memory: mem.api, context: ctxRef({}) });
+      const first = await runScripts(m);
+      const moved = ctxRef({ commit: COMMIT_B });
+      m.again({ html: SCRIPTED, memory: mem.api, context: { ...moved, pin: { ...moved.pin, commit: COMMIT_B } as MockupContext['pin'] } });
+      await waitFor(() => expect(vi.mocked(startMockupLoad)).toHaveBeenCalledTimes(2));
+      await flush();
+      expect(m.frame()).toBe(first);
+      expect(opened()).toHaveLength(1);
+      expect(opened()[0]!.closed).toBe(false);
+      expect(mem.reads).toHaveLength(1);
+    });
+  });
+
+  describe('a read waits for the write the last port still has on its way (M2b review 2, carry 5)', () => {
+    it('Reload: no read goes out until the old port\'s write is settled; the frame stays static meanwhile, then opens from the read', async () => {
+      const mem = memoryApi({ read: (n) => (n === 1 ? heldCall() : heldCall({ revision: 4, values: [{ key: 'tick', value: '2', rev: 4 }] })) });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      const write = pendingRead();
+      opened()[0]!.settled = write.promise.then(() => undefined);
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await flush();
+      expect(opened()[0]!.closed).toBe(true);
+      expect(mem.reads).toHaveLength(1);
+      expect(m.frame()!.getAttribute('sandbox')).toBe('');
+      write.release({ status: 200, body: null });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(opened()[1]!.opening.seed).toMatchObject({ revision: 4, values: [['tick', '2', 4]] });
+    });
+
+    it('a re-list whose build differs: the second read waits for the old port\'s write too', async () => {
+      let n = 0;
+      const reader: MockupAssetReader = {
+        read: async () => {
+          n += 1;
+          return { kind: 'ok', bytes: n === 1 ? bytesOf(1, 2, 3) : bytesOf(4, 5, 6) };
+        },
+      };
+      const mem = memoryApi({ read: () => heldCall() });
+      const setup = (): Setup => ({ html: '<script>x()</script><img src="a.png">', context: ctxOf([entry('specs', 'a.png')]), reader, memory: mem.api });
+      const m = mount(setup());
+      await runScripts(m);
+      const write = pendingRead();
+      opened()[0]!.settled = write.promise.then(() => undefined);
+      m.again(setup());
+      await waitFor(() => expect(opened()[0]!.closed).toBe(true));
+      await flush();
+      expect(mem.reads).toHaveLength(1);
+      write.release({ status: 200, body: null });
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+    });
+  });
+
   it('the anchor read asks the loader for the pin of the page the target was read for, even when the page changed while the memory read was out', async () => {
     const gate = pendingRead();
     const f = fakeLoaders({ file: contains });
@@ -3035,6 +3131,19 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
     });
 
+    it('the sentence goes away on Reload, and does not come back with the frame Reload opens (M2b review 2, carry 1)', async () => {
+      const { m } = await clearWith(() => ({ status: 403, body: null }));
+      await confirm();
+      await waitFor(() => expect(screen.getByText(CARD_CLEAR_FAILED)).toBeInTheDocument());
+      // A refusal that carries Reload: its button is the view's own Reload, which reads the memory again and remounts.
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      expect(m.frame()!.getAttribute('sandbox')).toBe('allow-scripts');
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
     it('a clear that is refused and then done: the note shows, then the next Clear removes it and reloads the page empty', async () => {
       const answers: MemoryCall[] = [{ status: 403, body: null }, { status: 200, body: { ok: true } }];
       let calls = 0;
@@ -3049,6 +3158,161 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
       expect(m.frame()).not.toBe(first);
       expect(mem.clears).toHaveLength(2);
+    });
+  });
+
+  describe('the Clear sheet answers for the read it was opened on (M2b review 2, carry 3)', () => {
+    const OTHER = { page: { ...PAGE, path: 'n.html' }, context: ctxRef({}, 'n.html') };
+    /** A keep opening over a held row of 2 (handle `h-old`); the second read, for the other page, is `second`. */
+    function rig(second: Promise<MemoryCall> | MemoryCall, clear?: () => MemoryCall | Promise<MemoryCall>) {
+      const two = heldCall({ values: [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 3 }], handle: 'h-old' });
+      const mem = memoryApi({ read: (n) => (n === 1 ? two : second), clear });
+      const setup = (over: Partial<Setup> = {}): Setup => ({ html: SCRIPTED, memory: mem.api, ...over });
+      return { mem, setup };
+    }
+
+    it('a move while the sheet is open closes it; confirming is then impossible, and nothing is cleared, before or after the new read answers', async () => {
+      const gate = pendingRead();
+      const { mem, setup } = rig(gate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      expect(within(await screen.findByRole('dialog')).getByText(clearSheet(2).text)).toBeInTheDocument();
+      // Browser Back, in effect: the view now shows another page, and its read is out.
+      m.again(setup(OTHER));
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      gate.release(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      await flush();
+      // The sheet does not come back over the new page with the old page's count.
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText(clearSheet(2).text)).toBeNull();
+      expect(mem.clears).toHaveLength(0);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    it('a Clear confirmed before the move: the old page\'s handle is posted, and its refusal says nothing under the page now shown', async () => {
+      const clearGate = pendingRead();
+      const { mem, setup } = rig(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }), () => clearGate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+      m.again(setup(OTHER));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      clearGate.release({ status: 403, body: null });
+      await flush();
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      expect(opened()).toHaveLength(2);
+      expect(mem.reads).toHaveLength(2);
+      expect(mem.clears).toHaveLength(1);
+    });
+
+    it('a Clear confirmed before the move and done after it reads nothing again under the page now shown (review 5426, F2)', async () => {
+      const clearGate = pendingRead();
+      const { mem, setup } = rig(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }), () => clearGate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+      m.again(setup(OTHER));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      clearGate.release({ status: 200, body: { ok: true } });
+      // A read the clear asked for would need a render and its effect: give it several turns before saying none went out.
+      for (let i = 0; i < 5; i += 1) await act(flush);
+      expect(mem.reads).toHaveLength(2);
+      expect(opened()).toHaveLength(2);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    // Review 5426, F2: a new read on the SAME page (Reload, Stop then Run) moves the read id but not the page. Its read can answer
+    // before the clear lands and seed the frame with what is being cleared, so a done clear must still read the page again, and a
+    // refused one must still say so. Only a move to another page silences the clear's answer (the case above).
+    const TWO = [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 3 }];
+    /** Reads 1 and 2 answer the page's row of 2 (the second read answering before the clear lands); every later read, no row. */
+    function samePage(clear: () => Promise<MemoryCall>) {
+      const mem = memoryApi({ read: (n) => (n <= 2 ? heldCall({ values: TWO, handle: 'h-old' }) : NO_ROW), clear });
+      return { mem, m: mount({ html: SCRIPTED, memory: mem.api }) };
+    }
+    const confirmOnce = async (mem: ReturnType<typeof memoryApi>): Promise<void> => {
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+    };
+    const reloadSamePage = async (): Promise<void> => {
+      // A refusal that carries Reload, so the view's own Reload is on the bar while the clear is out.
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+    };
+    const stopThenRun = async (): Promise<void> => {
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+    };
+    /** The page after a done clear: read again, framed with nothing kept, and no count on the bar. */
+    const clearedPage = async (mem: ReturnType<typeof memoryApi>): Promise<void> => {
+      await waitFor(() => expect(opened()).toHaveLength(3));
+      expect(mem.reads).toHaveLength(3);
+      expect(opened()[2]!.opening.seed).toMatchObject({ values: [] });
+      expect(memoryLine()).toBeNull();
+      expect(screen.queryByRole('button', { name: clearSheet(2).confirm })).toBeNull();
+    };
+
+    it.each([
+      ['Reload', reloadSamePage],
+      ['Stop then Run', stopThenRun],
+    ])('a Clear that is done after %s on the same page reads the page again: it does not keep what was cleared (review 5426, F2)', async (_n, again) => {
+      const clearGate = pendingRead();
+      const { mem, m } = samePage(() => clearGate.promise);
+      await runScripts(m);
+      await confirmOnce(mem);
+      await again();
+      // The second read answered before the clear landed: the frame now holds the two values being cleared.
+      expect(opened()[1]!.opening.seed).toMatchObject({ values: [['a', '1', 2], ['b', '2', 3]] });
+      clearGate.release({ status: 200, body: { ok: true } });
+      await clearedPage(mem);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    it('a Clear that is refused after Reload on the same page still shows its sentence (review 5426, F2)', async () => {
+      const clearGate = pendingRead();
+      const { mem, m } = samePage(() => clearGate.promise);
+      await runScripts(m);
+      await confirmOnce(mem);
+      await reloadSamePage();
+      clearGate.release({ status: 403, body: null });
+      await waitFor(() => expect(screen.getByText(CARD_CLEAR_FAILED)).toBeInTheDocument());
+      await flush();
+      expect(mem.reads).toHaveLength(2);
+      expect(opened()).toHaveLength(2);
+    });
+
+    // Review 5439, F-A: the row a Clear removes is keyed by the target alone (project, view, section, path), never the served ref
+    // name. A branch page served from origin and then from its local ref is the same row, so a clear done after that move must
+    // read the page again, or the move's own read, which answered before the clear landed, keeps the cleared values on screen.
+    it('a Clear that is done after the same page moved only its served ref name reads the page again (review 5439, F-A)', async () => {
+      const clearGate = pendingRead();
+      const f = fakeLoaders({ file: contains });
+      const mem = memoryApi({
+        read: (n) => (n <= 2 ? heldCall({ values: TWO, anchor: COMMIT_ANCHOR, handle: 'h-old' }) : NO_ROW),
+        clear: () => clearGate.promise,
+      });
+      const setup = (context: MockupContext): Setup => ({ html: SCRIPTED, memory: mem.api, loaders: f.loaders, page: branchPage('main'), context });
+      const m = mount(setup(ctxRef({ via: 'origin' })));
+      await runScripts(m);
+      await confirmOnce(mem);
+      m.again(setup(ctxRef({ via: 'local', served: 'refs/heads/main' })));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      // The move's read answered before the clear landed: the frame now holds the two values being cleared.
+      expect(opened()[1]!.opening.seed).toMatchObject({ values: [['a', '1', 2], ['b', '2', 3]] });
+      clearGate.release({ status: 200, body: { ok: true } });
+      await clearedPage(mem);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
     });
   });
 
