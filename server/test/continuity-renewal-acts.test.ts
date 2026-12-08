@@ -85,6 +85,8 @@ interface Fx {
   /** One pass, then (live) its acts. */
   cycle(readings?: (g: GenRow) => GenReadings | undefined, canRenew?: boolean): Promise<ReturnType<typeof generationsPass>>;
   act(planned: readonly PlannedAct[]): ReturnType<typeof runRenewalActs>;
+  /** The server restarts: the acts' memo, which is this process's alone, is lost (wave 352). */
+  restart(): void;
   start(source: string, uuid: string): number;
   gen(): GenRow;
 }
@@ -123,7 +125,7 @@ function fx(live = true, decide?: GenerationsDeps['decide']): Fx {
     mail: (toId, subject, body) => { mails.push(`${toId} ${subject}: ${body}`); return true; },
   }, planned);
   return {
-    s, t, logs, mails, registry, host, pass, start, act, gen: () => liveRows()[0]!,
+    s, t, logs, mails, registry, host, pass, start, act, gen: () => liveRows()[0]!, restart: () => actsMemo.clear(),
     cycle: async (readings, canRenew) => { const r = pass(readings, canRenew); if (r.live) await act(r.planned); return r; },
   };
 }
@@ -526,6 +528,171 @@ describe('the renewal act, live (Task 4)', () => {
     const cp = f.s.db.prepare('SELECT notes FROM continuity_checkpoints WHERE generationId = ?').get(g.id) as { notes: string } | undefined;
     expect(cp).toBeDefined();
     expect(JSON.parse(cp!.notes)).toHaveLength(1);
+  });
+});
+
+/** A live coordinator degraded through a wake-failed renewal: its step raised one item for this stay, and the hold-off stands. */
+async function degradedOnce(): Promise<Fx> {
+  const f = await atRest();
+  f.host.answers = [{ kind: 'wake-failed' }];
+  await f.cycle(() => hardCap());
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen()).toMatchObject({ state: 'degraded', proven: false });
+  expect(f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open).toHaveLength(1);
+  return f;
+}
+const DEGRADED_ITEMS = "SELECT state FROM operator_items WHERE title LIKE 'Renewal of lane-a-project-a (generation 1) degraded%' ORDER BY id";
+const raises = (r: { planned: readonly PlannedAct[] }): PlannedAct[] => r.planned.filter((p) => p.act.kind === 'raise-item');
+/** The hold-off runs out; the hard trigger still stands, so the generation leaves `degraded`, renews, and degrades again. */
+async function degradeAgain(f: Fx): Promise<void> {
+  f.s.db.prepare("UPDATE continuity_generations SET holdOffUntilObservedMs = CAST(json_extract(observed, '$.ms') AS INTEGER) WHERE id = ?").run(f.gen().id);
+  f.host.answers = [{ kind: 'wake-failed' }];
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen().state).toBe('draining');
+  f.t.advance(PERIOD);
+  await f.cycle(() => hardCap());
+  expect(f.gen()).toMatchObject({ n: 1, state: 'degraded' });
+  expect(f.host.renews).toHaveLength(2);
+}
+/** Tick and confirm one item, as the operator and the coordinator do. */
+function confirmItem(f: Fx, id: number): void {
+  const now = f.t.ports.clock.wall();
+  expect(f.s.moveItem(id, 'tick', 'operator', { answer: null }, now, { programmeHasOpenRun: true }).ok).toBe(true);
+  expect(f.s.moveItem(id, 'confirm', 'coordinator', {}, now, { programmeHasOpenRun: true }).ok).toBe(true);
+}
+
+describe('the degraded item stands for its stay in any state (wave 352, slug degraded-item-stands-for-its-stay)', () => {
+  it('(a) the operator ticks the item and the coordinator confirms it: the next pass plans no raise, and none is raised after a restart', async () => {
+    const f = await degradedOnce();
+    const id = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    const now = f.t.ports.clock.wall();
+    expect(f.s.moveItem(id, 'tick', 'operator', { answer: null }, now, { programmeHasOpenRun: true }).ok).toBe(true);
+    expect(f.s.moveItem(id, 'confirm', 'coordinator', {}, now, { programmeHasOpenRun: true }).ok).toBe(true);
+    f.restart();
+    for (let i = 0; i < 3; i += 1) {
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.gen().state).toBe('degraded');
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+  });
+
+  it('(b) the operator dismisses the item: the next pass plans no raise, and none is raised after a restart', async () => {
+    const f = await degradedOnce();
+    const id = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    expect(f.s.moveItem(id, 'dismiss', 'operator', {}, f.t.ports.clock.wall(), { programmeHasOpenRun: false }).ok).toBe(true);
+    f.restart();
+    for (let i = 0; i < 3; i += 1) {
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'dismissed' }]);
+  });
+
+  it('(b2) an item held from the operator (the hold set here by hand) stands too: no raise after a restart', async () => {
+    const f = await degradedOnce();
+    f.s.db.prepare('UPDATE operator_items SET heldUntil = ?').run(f.t.ports.clock.wall() + 3_600_000);
+    expect(f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open).toEqual([]);
+    f.restart();
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r)).toEqual([]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'open' }]);
+  });
+
+  it('(c) control: a degraded stay whose raise was lost still raises its item on a later pass (review 2149 F3)', async () => {
+    const f = await degradedOnce();
+    // The raise was lost: no item row stands for the stay, and the process that raised it is gone.
+    f.s.db.exec('DELETE FROM operator_item_events');
+    f.s.db.exec('DELETE FROM operator_items');
+    // Items with the same title from another raiser, and from the same raiser on another programme, are not this stay's (F5).
+    f.s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-b', 'Q', 1, 'active')");
+    const title = 'Renewal of lane-a-project-a (generation 1) degraded: its renewal did not complete';
+    const other = { runId: null, kind: 'do' as const, title, why: 'w', how: ['h'], options: null, neededBy: 'soon' as const, soonLabel: 'renewal',
+      secretSlot: null, operatorClass: 'O5' as const };
+    f.s.raiseItem({ ...other, program: 'prog-a', raisedBy: 'lane-b-project-a' }, f.t.ports.clock.wall(), 'ccrc');
+    f.s.raiseItem({ ...other, program: 'prog-b', raisedBy: COORD }, f.t.ports.clock.wall(), 'ccrc');
+    f.restart();
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r).map((p) => p.act)).toEqual([{ kind: 'raise-item', why: 'its renewal did not complete' }]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(`${DEGRADED_ITEMS.replace(' ORDER BY id', '')} AND program = 'prog-a' AND raisedBy = ? ORDER BY id`).all(COORD))
+      .toEqual([{ state: 'open' }]);
+    // Raised once: the next pass finds it standing.
+    f.t.advance(PERIOD);
+    expect(raises(f.pass())).toEqual([]);
+  });
+
+  it('(d) control: a second degradation after a hard retry raises its own new item, the first one confirmed', async () => {
+    const f = await degradedOnce();
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    await degradeAgain(f);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }, { state: 'open' }]);
+  });
+
+  it('(d2) control: a second stay whose raise was lost raises its item on a later pass (review 2149 F3 for every stay; F3)', async () => {
+    const f = await degradedOnce();
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    // Every raise throws while the generation degrades again, the step's and the lane's alike.
+    const raise = f.s.raiseItem.bind(f.s);
+    let lost = true;
+    f.s.raiseItem = ((...a: Parameters<CoordStore['raiseItem']>) => {
+      if (lost) throw new Error('the raise was lost');
+      return raise(...a);
+    }) as CoordStore['raiseItem'];
+    await degradeAgain(f);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+    lost = false;
+    f.t.advance(PERIOD);
+    const r = f.pass();
+    expect(raises(r).map((p) => p.act)).toEqual([{ kind: 'raise-item', why: 'its renewal did not complete' }]);
+    await f.act(r.planned);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }, { state: 'open' }]);
+  });
+
+  it('(e) an earlier stay\'s item answered while the generation is degraded again covers that stay: no raise, after a restart too (F1)', async () => {
+    const f = await degradedOnce();
+    const first = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id;
+    // The first item is still open when the generation degrades again, so it stands and the step raises nothing.
+    await degradeAgain(f);
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'open' }]);
+    f.t.advance(PERIOD);
+    confirmItem(f, first);
+    for (let i = 0; i < 3; i += 1) {
+      if (i === 1) f.restart();
+      f.t.advance(PERIOD);
+      const r = f.pass();
+      expect(raises(r), `pass ${i}`).toEqual([]);
+      await f.act(r.planned);
+    }
+    expect(f.gen().state).toBe('degraded');
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
+  });
+
+  it('(f) the act asks the store itself: a raise planned before the stay\'s item was confirmed raises no second one after a restart (F2)', async () => {
+    const f = await degradedOnce();
+    // A raise planned for this stay while no item stood for it (its first raise lost), kept, then acted on.
+    f.s.db.exec('DELETE FROM operator_item_events');
+    f.s.db.exec('DELETE FROM operator_items');
+    f.restart();
+    f.t.advance(PERIOD);
+    const planned = raises(f.pass());
+    expect(planned).toHaveLength(1);
+    await f.act(planned);
+    confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
+    // A restart loses the memo of that raise; the same planned raise reaches the act again, and the store's answer stops it.
+    f.restart();
+    const r = await f.act(planned);
+    expect(r).toMatchObject({ raised: 0, skipped: 1 });
+    expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
   });
 });
 

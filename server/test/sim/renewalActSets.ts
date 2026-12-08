@@ -1,14 +1,18 @@
 // The renewal act's L1 deciders, their oracles and their mutant sets (Overlord W1a renewal act, Task 4; the floors rule is
-// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep` and `renewalHoldsMail`
-// (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict` (`renewalDrain.ts`) and `compactRefusal`
-// (`compactOwner.ts`). Each decider's cases are written ONCE here: `continuity-renewal-feed.test.ts` runs them against the
+// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep`, `renewalItemStanding` and
+// `renewalHoldsMail` (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict` (`renewalDrain.ts`) and `compactRefusal`
+// (`compactOwner.ts`); and one act's re-check, `raiseDegraded` (`renewalActs.ts`, wave 352's fix round 1), run on a real store. Each decider's cases are written ONCE here: `continuity-renewal-feed.test.ts` runs them against the
 // real modules, and `mutation-floors.test.ts` runs them against each textual mutant.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import { GENERATION_STATES, RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S, type GenerationState } from '../../../shared/continuity.js';
+import { ITEM_STATES, OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
 import type { HibernateLive, HibernateMark, HibernateRow } from '../../src/coord/hibernate.js';
-import type { RenewKind, RenewResult } from '../../src/continuity/sessionHost.js';
+import type { RenewKind, RenewResult, SessionHost } from '../../src/continuity/sessionHost.js';
+import { openCoordDb } from '../../src/coord/db.js';
+import { CoordStore } from '../../src/coord/store.js';
+import { mkTmp } from '../tmpHelpers.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/continuity');
@@ -16,6 +20,7 @@ type FeedModule = typeof import('../../src/continuity/renewalFeed.js');
 type OrderModule = typeof import('../../src/continuity/renewalOrder.js');
 type DrainModule = typeof import('../../src/continuity/renewalDrain.js');
 type CompactModule = typeof import('../../src/continuity/compactOwner.js');
+type ActsModule = typeof import('../../src/continuity/renewalActs.js');
 
 // ------------------------------------------------------------------------------------------------------------ overlordFirst
 
@@ -208,14 +213,40 @@ export function answerCases(m: FeedModule): Record<string, SuiteCase> {
         expect(m.answerActs(r), k).toEqual(k === 'kill-failed' ? [{ kind: 'raise-item', why: expect.any(String), about: 'kill-failed' }] : []);
       }
     },
-    'a degraded generation re-plans its item on every pass while none stands open on its programme; no other state does (review 2149 F3)': () => {
+    'a degraded generation re-plans its item on every pass while none stands on its programme; no other state does (review 2149 F3)': () => {
       for (const s of GENERATION_STATES) {
         expect(m.standingActs(s, 'none'), s).toEqual(s === 'degraded' ? [{ kind: 'raise-item', why: expect.any(String) }] : []);
       }
-      expect(m.standingActs('degraded', 'open')).toEqual([]);
+      expect(m.standingActs('degraded', 'stands')).toEqual([]);
       expect(m.standingActs('degraded', 'no-programme')).toEqual([]);
       expect(m.renewalItemPrefix('a', 2)).toBe('Renewal of a (generation 2) degraded');
       expect(m.renewalItemPrefix('a', 2, 'kill-failed')).toBe('Renewal of a (generation 2) stopped its unit');
+    },
+    'an item raised in this stay stands in every state; one of an earlier stay while it waits, or once closed in this stay (wave 352)': () => {
+      const p = m.renewalItemPrefix('a', 2);
+      const waits = (s: ItemState): boolean => OPEN_ITEM_STATES.includes(s);
+      // A waiting item has no close time; a closed one (done, dismissed, withdrawn) was closed at `closedAt`.
+      const item = (state: ItemState, raisedAt: number, closedAt: number, title = `${p}: why`) =>
+        ({ title, state, raisedAt, closedAt: waits(state) ? null : closedAt });
+      const STAY = 1_000;
+      for (const s of ITEM_STATES) {
+        // Raised in this stay, at its entry or after it: the item stands, whatever its state.
+        expect(m.renewalItemStanding([item(s, STAY, STAY + 1)], p, STAY), `${s} at the entry`).toBe(true);
+        expect(m.renewalItemStanding([item(s, STAY + 5, STAY + 6)], p, STAY), `${s} after it`).toBe(true);
+        // Raised at the entry and closed by a wall clock that stepped back before the stay (review 5412 F7): its raise time
+        // still makes it this stay's, so the close time is not the only clause that can hold it.
+        expect(m.renewalItemStanding([item(s, STAY, STAY - 1)], p, STAY), `${s} at the entry, closed before it by the clock`).toBe(true);
+        // Raised in an earlier stay and closed before this one began: it stands only while it still waits on the operator.
+        expect(m.renewalItemStanding([item(s, STAY - 10, STAY - 1)], p, STAY), `${s} earlier`).toBe(waits(s));
+        // Raised in an earlier stay and closed during this one, at its entry or after it: the answer covers this stay (fix round 1, F1).
+        expect(m.renewalItemStanding([item(s, STAY - 10, STAY)], p, STAY), `${s} earlier, closed at the entry`).toBe(true);
+        expect(m.renewalItemStanding([item(s, STAY - 10, STAY + 5)], p, STAY), `${s} earlier, closed in the stay`).toBe(true);
+      }
+      // No item, or only items of another generation, another session or the exit-6 item: none stands (review 2149 F3).
+      expect(m.renewalItemStanding([], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('done', STAY, STAY + 1, `${m.renewalItemPrefix('a', 3)}: why`)], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('open', STAY, STAY, `${m.renewalItemPrefix('a', 2, 'kill-failed')}: why`)], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('open', STAY, STAY, 'Something else')], p, STAY)).toBe(false);
     },
     'the item\'s words are true for each answer (review 2149 F5): asleep on 4, nothing proven on 5, the old conversation on 7': () => {
       expect(m.itemStandsWords('wake-failed')).toMatch(/sleep/);
@@ -323,6 +354,43 @@ export function compactCases(m: CompactModule): Record<string, SuiteCase> {
   };
 }
 
+// ------------------------------------------------------------------------------------------- raiseDegraded's own re-check
+
+const ACT_COORD = 'lane-a-project-a';
+
+/** The act's re-check before it raises (fix round 1 of wave 352, F2): an item answered between the lane's plan and the act
+ *  stands, and a process with no memo of the raise (a restart) asks the store. Each case runs the act on its own store, one
+ *  programme whose work run the coordinator claims, and gives each run of the act a fresh memo, as a restarted server has. */
+export function raiseActCases(m: ActsModule): Record<string, SuiteCase> {
+  const STAY = 5_000;
+  const target = { genId: 1, identity: ACT_COORD, sessionId: ACT_COORD, role: 'coordinator' as const, n: 1, startId: 1, cls: 'hard' as const, episode: STAY };
+  const setUp = () => {
+    const s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-raise-act-'), '.ccrc', 'coord.db')));
+    s.db.exec("INSERT INTO programs (slug, title, createdAt, state) VALUES ('prog-a', 'P', 1, 'active')");
+    s.db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind) VALUES ('prog-a', 1, 2, 'project-a', 'working', ?, 1, 'work')").run(ACT_COORD);
+    // No live generation row: the act takes the target's episode as the stay.
+    const run = (now: number) => m.runRenewalActs({ coord: s, host: {} as SessionHost, mail: () => true, now: () => now, log: () => {}, memo: new Set() },
+      [{ target, act: { kind: 'raise-item', why: 'its renewal did not complete' } }]);
+    const items = () => s.db.prepare('SELECT state FROM operator_items ORDER BY id').all();
+    return { s, run, items };
+  };
+  return {
+    'with no item for the stay, the act raises one (control)': async () => {
+      const f = setUp();
+      expect((await f.run(STAY + 1)).raised).toBe(1);
+      expect(f.items()).toEqual([{ state: 'open' }]);
+    },
+    'a raise planned before the stay\'s item was answered raises no second one, with no memo of the first': async () => {
+      const f = setUp();
+      await f.run(STAY + 1);
+      const id = (f.s.db.prepare('SELECT id FROM operator_items').get() as { id: number }).id;
+      expect(f.s.moveItem(id, 'dismiss', 'operator', {}, STAY + 2, { programmeHasOpenRun: false }).ok).toBe(true);
+      expect((await f.run(STAY + 3)).raised).toBe(0);
+      expect(f.items()).toEqual([{ state: 'dismissed' }]);
+    },
+  };
+}
+
 // --------------------------------------------------------------------------------------------------------------- the sets
 
 const FEED_TS = path.join(SRC, 'renewalFeed.ts');
@@ -377,6 +445,15 @@ const ANSWER_SET: MutantSet<FeedModule> = {
     { id: 'A5 exit 6 raises no item', old: "return answer.kind === 'kill-failed' ? [", new: "return answer.kind === 'never' as string ? [" },
     { id: 'A6 the degraded item not re-planned', old: "return state === 'degraded' && item === 'none' ? [", new: "return state === 'never' as string && item === 'none' ? [" },
     { id: 'A8 re-planned over an open item', old: "return state === 'degraded' && item === 'none' ? [", new: "return state === 'degraded' && item !== 'no-programme' ? [" },
+    // Wave 352: an answered item stands for its stay. A9 is main's reading on the states (main also left out a held item,
+    // which the lane's case (b2) pins, since this decider is never told whether an item is held).
+    { id: 'A9 only an open item stands', old: '(i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state) || (i.closedAt !== null && i.closedAt >= stay))', new: 'OPEN_ITEM_STATES.includes(i.state)' },
+    { id: 'A10 an earlier stay\'s open item no longer stands', old: ' || OPEN_ITEM_STATES.includes(i.state) ||', new: ' ||' },
+    { id: 'A11 an item of any title stands', old: 'i.title.startsWith(prefix)\n    && ', new: '' },
+    { id: 'A12 an item raised at the entry is an earlier stay\'s', old: 'i.raisedAt >= stay ||', new: 'i.raisedAt > stay ||' },
+    // Fix round 1 of wave 352 (F1): an answer given while the stay lasts covers it.
+    { id: 'A13 an answer in a later stay does not cover it', old: ' || (i.closedAt !== null && i.closedAt >= stay)', new: '' },
+    { id: 'A14 an answer at the stay\'s entry is an earlier stay\'s', old: 'i.closedAt >= stay', new: 'i.closedAt > stay' },
     { id: 'A7 every item says the session works on', old: '  switch (about) {\n', new: '  switch (undefined as ItemAbout | undefined) {\n' },
     { id: 'A3 a kill failure read as after', old: "case 'refused': case 'kill-failed': case 'capability-missing':", new: "case 'kill-failed': return { kind: 'host-failed', afterEnd: true };\n    case 'refused': case 'capability-missing':" },
     { id: 'O1 a claimed try owed again', old: 'return claimedTries.includes(attempts) ? null : attempts;', new: 'return attempts;' },
@@ -437,6 +514,14 @@ const COMPACT_SET: MutantSet<CompactModule> = {
   suite: compactCases,
 };
 
+const RAISE_ACT_SET: MutantSet<ActsModule> = {
+  modulePath: path.join(SRC, 'renewalActs.ts'),
+  mutants: [
+    { id: 'R1 the act raises without asking the store', old: 'if (renewalItemStanding(', new: 'if (false && renewalItemStanding(' },
+  ],
+  suite: raiseActCases,
+};
+
 export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/continuity/renewalFeed.ts#renewalPermit': PERMIT_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewalFeed': FEED_SET as MutantSet<never>,
@@ -445,4 +530,5 @@ export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/continuity/renewalOrder.ts#overlordFirst': ORDER_SET as MutantSet<never>,
   'server/src/continuity/renewalDrain.ts#drainVerdict': DRAIN_SET as MutantSet<never>,
   'server/src/continuity/compactOwner.ts#compactRefusal': COMPACT_SET as MutantSet<never>,
+  'server/src/continuity/renewalActs.ts#raiseDegraded': RAISE_ACT_SET as MutantSet<never>,
 };

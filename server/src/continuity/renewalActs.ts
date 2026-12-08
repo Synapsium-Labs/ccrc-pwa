@@ -19,10 +19,12 @@
 // `carded`'s nudge point gives a second chance), the handover ask and the spot-probe notice are system mail that the mail
 // store keeps from being queued twice while one is outstanding (the start round's notice too, which is also sent once a round
 // in this process, its memo), and the degraded item is raised once per generation: the
-// lane plans it on every pass while the generation stays degraded (review 2149 F3), and it is raised only while no open item
-// for that generation stands and none was raised for this stay in this process (so an item the operator dismissed is not
-// raised again until the generation degrades anew). A generation the item cannot be raised for (no claimed programme, a
-// role with none) is logged once per generation in this process.
+// lane plans it on every pass while the generation stays degraded and no item stands for this stay (review 2149 F3), and it
+// is raised only while `renewalItemStanding` (L1) still answers none: no item for the generation was raised in this stay, in
+// any state, and none of an earlier stay is still open or was closed during this one. So an item the operator ticked or
+// dismissed, or the coordinator withdrew, is not raised again until the generation degrades anew, across restarts too
+// (wave 352: the memo below is this process's alone, so before it a restart raised the answered item again). A generation
+// the item cannot be raised for (no claimed programme, a role with none) is logged once per generation in this process.
 import type { CoordStore } from '../coord/store.js';
 import type { ItemReachOf } from '../coord/pushOutboxStore.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
@@ -32,7 +34,7 @@ import { generationStep } from './generationMachine.js';
 import type { ActTarget, PlannedAct } from './generationsLane.js';
 import {
   FIRST_PROMPT_OF_ROLE, RENEWAL_HANDOVER_SUBJECT, RENEWAL_MAIL_OF_ROLE, SPOT_PROBE_SUBJECT, actsOfStep, answerActs, handoverInRenewal,
-  itemAboutOf, itemStandsWords, renewAnswerEvent, renewalItemPrefix, type ItemAbout, type RenewalAct,
+  itemAboutOf, itemStandsWords, renewAnswerEvent, renewalItemPrefix, renewalItemStanding, type ItemAbout, type RenewalAct,
 } from './renewalFeed.js';
 import type { SessionHost } from './sessionHost.js';
 import type { AttemptAction, DesignationRead, SettleFact } from '../../../shared/overlord-designation.js';
@@ -43,7 +45,7 @@ export const degradedItemTitle = (sessionId: string, n: number, why: string, abo
 
 /** The store members the acts reach, declared by this consumer. */
 export type RenewalActsCoord = Pick<CoordStore, 'liveGenerations' | 'stepGeneration' | 'setHoldOff' | 'claimRenewCall'
-  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'rulingRowsOf' | 'itemsFor' | 'raiseItem'
+  | 'answerRenewCall' | 'putCheckpoint' | 'liveNotes' | 'handoverOf' | 'rulingRowsOf' | 'itemsTitledFrom' | 'raiseItem'
   | 'bindingRunsOf' | 'run'>;
 
 export interface RenewalActsDeps {
@@ -257,8 +259,8 @@ function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: st
   else { r.skipped += 1; say(`the ${subject} mail was not queued: one is outstanding`); }
 }
 
-/** One item per degraded generation, on the coordinator's programme (slug degraded-item-on-the-programme): an open item
- *  already raised for the same generation, or one this process raised for this stay, is not raised again (the header). */
+/** One item per degraded generation's stay, on the coordinator's programme (slug degraded-item-on-the-programme): an item
+ *  that stands for the stay (`renewalItemStanding`), or one this process raised for it, is not raised again (the header). */
 function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'raise-item' }>, r: Counts, say: (l: string) => void): void {
   // The stay is the generation's entry into the state it holds now (a degrade written by this run's `renew` included).
   const stay = reread(deps, t.genId)?.enteredAt ?? t.episode;
@@ -275,7 +277,8 @@ function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAc
   const program = runs.ok ? runs.runs[0]?.program : undefined;
   if (program === undefined) { r.skipped += 1; once(`${a.why}; it claims no programme that could be read, so no item was raised`); return; }
   const now = deps.now();
-  if (deps.coord.itemsFor(program, now).open.some((i) => i.title.startsWith(renewalItemPrefix(t.sessionId, t.n, a.about)))) { r.skipped += 1; return; }
+  const prefix = renewalItemPrefix(t.sessionId, t.n, a.about);
+  if (renewalItemStanding(deps.coord.itemsTitledFrom(program, t.sessionId, prefix), prefix, stay)) { r.skipped += 1; return; }
   deps.coord.raiseItem({
     program, runId: null, raisedBy: t.sessionId, kind: 'do', title: degradedItemTitle(t.sessionId, t.n, a.why, a.about),
     why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about)}`,
