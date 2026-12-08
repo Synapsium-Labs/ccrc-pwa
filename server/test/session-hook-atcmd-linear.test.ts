@@ -141,3 +141,36 @@ describe('the setup and sizing rows cost no more on a quote-dense line naming al
     }
   }
 });
+
+describe('the quote-aware pipe scan adds no super-linear cost on quote-dense and pipe-dense text naming all four literals (guards-fix-1, final fix 4)', () => {
+  // `fedpipe` reads the raw text once, left to right, to find the pipes outside quotes (`realpipes`: one explode and one foreach
+  // that emits), then judges each segment between real pipes once. The payloads are all quotes and pipes: `'|` alternates a quote
+  // and a pipe (half of them real), `|a` is a real pipe every two characters (the most segments), `"|a` opens and closes double
+  // quotes around pipes, and `'a|b'` holds only quoted pipes. The reference is the same mode's cost on the same payload naming
+  // none of the four literals, where the program exits at the literal gate, so what is bounded is the cost of reading.
+  const program = hookProgram();
+  const LITS = 'setup sizing ccrc-setup ccrc-sizing ';
+  const payload = (named: boolean, kb: number, unit: string): string => {
+    const head = named ? LITS : 'ab cd ef gh ';
+    return JSON.stringify({ tool_name: 'Bash', tool_input: { command: `${head}${unit.repeat(Math.floor((kb * 1024 - head.length) / unit.length))}` } });
+  };
+  const run = (named: boolean, mode: 'deny' | 'class' | 'account', kb: number, unit: string): number => {
+    const r = childCpu(['jq', '-r', '--arg', 'q', "'", '--arg', 'mode', mode, program], payload(named, kb, unit));
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim(), 'a line that names the literals and runs nothing is no verb').toBe('');
+    return r.cpuMs;
+  };
+  for (const [unit, what] of [["'|", 'quote and pipe'], ['|a', 'real pipes'], ['"|a', 'double quotes round pipes'], ["'a|b'", 'quoted pipes']] as const) {
+    for (const mode of ['class', 'deny', 'account'] as const) {
+      // 16 KB, not 64: the reference itself is main's own quadratic on pipe text (measured at 64 KB of `'|`: 46 s of CPU in class
+      // mode and 117 s in deny mode with no literal named), so 64 KB would measure that and take minutes a row.
+      it(`${mode}: 16 KB of ${what} behind the four literals stays within the bound of the same text naming none`, () => {
+        const { referenceMs, measuredMs } = fasterOfInterleaved(mode === 'class' ? 2 : 1, false, true, (named) => run(named, mode, 16, unit));
+        const bound = Math.max(1.3 * referenceMs, referenceMs + 1500);
+        const measured = `${mode} 16 KB of ${what} naming the literals: ${measuredMs} cpu ms, naming none ${referenceMs} cpu ms, bound ${bound} cpu ms`;
+        console.info(measured);
+        expect(measuredMs, measured).toBeLessThanOrEqual(bound);
+      }, scaled(1_800_000));
+    }
+  }
+});

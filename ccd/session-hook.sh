@@ -5985,11 +5985,18 @@ fi
 # input substitution such as `diff <(sort a) <(sort b)` is no feed), and a pipe continued across comment lines (`SHFED`'s lead skips up to eight
 # `#…` lines, bounded; `| # c\nbash`, `|\n  # c\n  bash`; a ninth comment line stays open). Named and left open there: `exec < <(…); bash`
 # (reading it needs state across pieces: the redirection belongs to the shell, not to a later piece), a wrapper before the shell inside `>(`
-# (`>(sudo bash)`), and more than eight comment lines after a pipe. FINAL FIX 4 (NB1): a pipe on a line that begins with a pipe (blanks
-# allowed) is a Markdown table row, never a pipeline (bash refuses such a line), so it feeds no shell (`fedpipe` carries two flags per segment:
-# the line began with a pipe, and the text before the pipe on its line is blank; decided per segment, no regex over the whole text). Named and
-# left open there: `echo '…' | bash # done` (a trailing comment after the fed shell) and a `|` inside the comment that follows a pipe
-# (`echo '…' | # a | b` then `bash`). THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
+# (`>(sudo bash)`), and more than eight comment lines after a pipe. FINAL FIX 4 (NB1, the controller's ruling): a `|` is a pipe for the fed-shell
+# test only OUTSIDE quotes. `realpipes` reads the RAW command (`fedpipe` gets it from `fmatch($raw)`, so the second pass over `norm`'s quote-free
+# text asks the same question of the same text) once, left to right: one `explode` and one `foreach` state machine that emits the positions,
+# no append, no regex over the whole text. Quotes: single, double (a backslash escapes the next character) and `$'…'` (the same); a backslash
+# outside quotes skips the next character for quote purposes (an escaped `|` still counts as a pipe); outside quotes a `#` that starts a word (at the
+# start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline and the quotes in it change nothing; inside single
+# quotes and `$'…'` a `#`, a `$(` and a backtick are literal; once a `$(` or a backtick appears inside double quotes the nested quoting is NOT
+# scoped and every later `|` counts as a pipe; a quote still open at the end fails closed (every `|` counts). The text
+# between real pipes is each read through `lnorm`, then judged as before. So a Markdown table in a quoted `--body` or `-m` holds no pipe, and
+# a real newline inside quotes hides nothing. A backslash-newline is joined first (one logical line). Named and left open there: a heredoc body
+# is not tracked (a `|` in it counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
+# (a trailing comment after the fed shell). THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
 # normed text once per `fmatch` call, not once per row, with string `split`/`join` only, no regex `split` (jq's regex split slices the
 # string by code point per piece, quadratic in the number of cuts: 12 s at 16 KB on a Markdown table naming `setup`): `\u0001` is the
 # cut mark (a `\u0001` in the text is first made `\u0002`); a `find` action word with its blanks is replaced by `fcut`, an explicit
@@ -6232,14 +6239,6 @@ def SHFED: "\\A(?:" + SP + "*#[^\n]*\n){0,8}" + RLEAD0 + RWRAP + "(?:" + NS + "*
 def SHIN: "(?:^|" + SP + ")(?:(?:" + NS + "*/)?(?:bash|sh|dash|zsh|ksh)|source|\\.)(?:" + SP + "+(?:-[^" + WS + "<]*|[0-9]*(?:&>>?|>{1,2}&?)(?:[^" + WS + "&<>]" + NS + "*|" + SP + "+[^" + WS + "&<>]" + NS + "*)|[0-9]*<&(?:[0-9]+|-))){0,8}(?:" + SP + "*(?:<<<|<\\(|<" + SP + "*<\\()|" + SP + "+[0-9]+(?:<<<|<" + SP + "*<\\())";
 def SHOUT: ">\\(" + SP + "*(?:[^" + WS + "()<>|;&]{0,64}/)?(?:bash|sh|dash|zsh|ksh)(?![A-Za-z0-9_.-])";
 def WSH: WS | gsub("\n"; "");
-def hblank: test("\\A[" + WSH + "]*\\z");
-def lastline: (split("\n") | .[-1]) // "";
-def fedpipe: split("|") as $r | ([$r[0]] + ($r[1:] | map(ltrimstr("&")))) as $s | ($s | length) as $n
-  | any(foreach range(0; $n) as $k ({S: false, P: false};
-      ($s[$k] | contains("\n")) as $nl
-      | {S: (if $k == 0 or $nl then false else (.S or .P) end),
-         P: (if $nl then ($s[$k] | lastline | hblank) elif $k == 0 then ($s[$k] | hblank) else false end)};
-      ($k + 1 < $n) and (.S | not) and ($s[$k + 1] | contains("sh")) and ($s[$k] | test("[^" + WS + "][" + WSH + "]*\\z")) and ($s[$k + 1] | test(SHFED))); .);
 def feedsin: (contains("<") and test(SHIN)) or (contains(">(") and test(SHOUT));
 def isws: . as $c | ($c >= 9 and $c <= 13) or $c == 32 or $c == 160 or $c == 5760 or ($c >= 8192 and $c <= 8202) or $c == 8232 or $c == 8233 or $c == 8239 or $c == 8287 or $c == 12288 or $c == 65279;
 def alen($a; $i): if $a[$i + 1] != 45 then 0
@@ -6252,20 +6251,40 @@ def fcut: explode as $a | [foreach range(0; $a | length) as $i ({k: 0};
     .o // empty)] | implode;
 def ampcut: split("&") as $s | ($s | length) as $k
   | [range(0; $k) as $i | (if $i == 0 then "" elif ((($s[$i - 1] | (endswith("<") or endswith(">"))) or ($s[$i] | startswith(">")))) then "&" else "\u0001" end) + $s[$i]] | join("");
-def cutinfo: . as $t
-  | ($t | split("\u0001") | join("\u0002") | (if contains("-exec") or contains("-ok") then fcut else . end) | ampcut
-     | split("\n") | join("\u0001") | split(";") | join("\u0001") | split("`") | join("\u0001") | split("|") | join("\u0001")) as $m
-  | {p: ($m | split("(") | join("\u0001") | split(")") | join("\u0001") | split("\u0001")),
-     f: (($t | fedpipe) or any($m | split("\u0001")[]; feedsin))};
 def qi($w): $w | split("") | join("[" + $q + "\"\\\\$\n]*");
 def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") | join("\"")
   | split("\\\\") as $s | ($s | length) as $k
   | (if $k == 0 then "" else ([range(0; $k) as $i | $s[$i] | split("\\") | join("")]
       | .[$k - 1] += (if $s[$k - 1] | endswith("\\") then "\\" else "" end) | join("\\")) end)
   | explode | map(select(. != 39 and . != 34)) | implode;
+def realpipes: . as $a | ($a | length) as $n
+  | [foreach range(0; $n + 1) as $i ({q: 0, e: false, f: false, o: null};
+      .o = null
+      | if $i == $n then .o = (if .q >= 1 and .q <= 3 then -1 else -2 end)
+        else $a[$i] as $ch
+        | (if $ch == 124 and (.f or .q == 0) then .o = $i else . end)
+        | if .e then .e = false
+          elif .q == 0 then (if $ch == 92 then .e = true elif $ch == 39 then .q = (if $i > 0 and $a[$i - 1] == 36 then 3 else 1 end) elif $ch == 34 then .q = 2 elif $ch == 35 and ($i == 0 or ($a[$i - 1] | IN(9, 10, 32, 38, 40, 41, 59, 124))) then .q = 4 else . end)
+          elif .q == 1 then (if $ch == 39 then .q = 0 else . end)
+          elif .q == 2 then (if $ch == 92 then .e = true elif $ch == 34 then .q = 0 elif $ch == 96 or ($ch == 40 and $i > 0 and $a[$i - 1] == 36) then .f = true else . end)
+          elif .q == 4 then (if $ch == 10 then .q = 0 else . end)
+          else (if $ch == 92 then .e = true elif $ch == 39 then .q = 0 else . end) end
+        end;
+      .o // empty)]
+  | if .[-1] == -1 then [range(0; $n) | select($a[.] == 124)] else .[:-1] end;
+def fedpipe0: split("\\\n") | join("") | explode as $a | ($a | realpipes) as $P | ($a | length) as $n | ([-1] + $P + [$n]) as $B
+  | any(foreach range(0; $B | length - 1) as $k ({prev: null, cur: null};
+      {prev: .cur, cur: ($a[$B[$k] + 1:$B[$k + 1]] | implode | lnorm | if $k > 0 then ltrimstr("&") else . end)};
+      $k > 0 and (.cur | contains("sh")) and (.prev | test("[^" + WS + "][" + WSH + "]*\\z")) and (.cur | test(SHFED))); .);
+def fedpipe: if contains("|") then fedpipe0 else false end;
+def cutinfo($raw): . as $t
+  | ($t | split("\u0001") | join("\u0002") | (if contains("-exec") or contains("-ok") then fcut else . end) | ampcut
+     | split("\n") | join("\u0001") | split(";") | join("\u0001") | split("`") | join("\u0001") | split("|") | join("\u0001")) as $m
+  | {p: ($m | split("(") | join("\u0001") | split(")") | join("\u0001") | split("\u0001")),
+     f: (($raw | fedpipe) or any($m | split("\u0001")[]; feedsin))};
 def atcmd($n; $c; $w; $re; $any): $n != null and ($n | test($w)) and (any($c.p[]; contains($w) and test($re)) or ($c.f and ($n | test($any))));
-def fmatch:
-  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | ($ln | if . == null then null else cutinfo end) as $c | (
+def fmatch($raw):
+  (if test(qi("setup")) or test(qi("sizing")) then lnorm else null end) as $ln | ($ln | if . == null then null else cutinfo($raw) end) as $c | (
   (("ws-rm","ws-reap", "ws-archive", "ws-restore", "ws-reclaim", "ws-expire", "ws-collect", "ws-orphan", "scratch-rescue", "ws-shed-deps", "keep-awake", "ws-lease-mark", "delegation-adopt", "docs-folder", "roll", "claude") as $v
      | select(test(CCD + $v + NW)) | "verb\tccd \($v)"),
   (select(hbt("[;&|]"; CCD + "ws-gc(?=" + SP + "|$)"; SP + "--prune" + NW)) | "verb\tccd ws-gc --prune"),
@@ -6285,6 +6304,7 @@ def fmatch:
   (select(hbt("[\n;&|]"; WR; SENS)) | "other\tan edit to a settings file, a hook or a CLAUDE.md"),
   (select(hbt("[\n;&|]"; WR; BUILD)) | "other\ta write to a Claude Code build or its launcher"),
   (select(hbt("[\n;&|]"; WB + "(?:cat|head|tail|less|more|base64|xxd|strings|od|nl|bat)" + NW; CRED)) | "other\tprinting a secret"));
+def fmatch: fmatch(.);
 def GVAL: "(?:\\$\\([^()\n]*\\)|`[^`\n]*`|" + $q + "[^" + $q + "]*" + $q + "|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|\\\\[\\s\\S]|[^" + WS + "`$" + $q + "\"\\\\;|&]|\\$(?!\\())+";
 def GITPRE: "(?:^|\\$\\(|[(`{])" + SP + "*(?:(?:then|do|else|elif|if|while|until|!)" + SP + "+){0,4}(?:[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?" + SP + "+){0,8}(?:(?:" + NS + "{0,256}/)?(?:sudo|env|command|exec|nohup|nice|time|timeout|bash|sh|zsh|dash)" + SP + "+(?:(?:-[A-Za-z]*[oO]" + SP + "+" + GVAL + "|-" + NS + "*|[A-Za-z_][A-Za-z0-9_]*=(?:" + GVAL + ")?|[0-9][0-9.]*[smhd]?)" + SP + "+){0,8}){0,4}(?:" + NS + "{0,256}/)?git" + SP + "+";
 def GOPT: "(?:-[Cc]" + SP + "+" + GVAL + "|--(?:git-dir|work-tree|namespace|config-env|attr-source)(?:=(?:" + GVAL + ")?|" + SP + "+" + GVAL + ")|--exec-path(?:=(?:" + GVAL + ")?)?|--(?:no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|no-advice)|-[pP])" + SP + "+";
@@ -6627,12 +6647,12 @@ def pathwhy($t):
 (.tool_name | if type == "string" then . else "" end) as $t
 | (.tool_input | if type == "object" then . else {} end) as $i
 | if $mode == "deny" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then . as $cmd | first((., norm) | (fmatch($cmd), xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
      elif ($t | edittool) then (first(($i.file_path, $i.notebook_path) | select(type == "string" and test("approval-signing|approval-verify\\.mjs")) | "surface\ta write to the approval surface") // acctpath($t; $i) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(BUILDX)) | BW) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(TRUST)) | BTR) // "")
      elif $t == "Read" or $t == "Grep" or $t == "Glob" then (first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string" and test("approval-signing")) | "surface\ta read of a signing key") // acctpath($t; $i) // "")
      else "" end)
   elif $mode == "account" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | dmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then . as $cmd | first((., norm) | (fmatch($cmd), xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first(select(test(GWANC)) | (., norm) | gwmatch) // first((., norm) | dmatch) // "" else "" end)
      else acctpath($t; $i) // "" end)
   elif $t == "Bash" then ($i.command | if type == "string" then first(fmatch, pmatch) // "" else "" end)
   elif ($t | startswith("mcp__")) and any($i | .. | strings; first(fmatch, pmatch) != null) then "other\tan MCP call naming a forbidden act"

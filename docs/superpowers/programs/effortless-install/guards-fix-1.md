@@ -92,10 +92,22 @@ text and of kept escapes behind the four literals.
 
 ### Final fix 4 (re-review 3: NB1, and the kit-find timeout)
 
-- **NB1, closed.** A pipe on a line that begins with a pipe (blanks allowed) is a Markdown table row, never a pipeline, so it feeds
-  no shell, in both copies. A PR body with a table, a heading and a fence tagged `bash` no longer refuses on any mention of the
-  verb; five corpus rows pin it (the four shapes of the re-review and the older table, blank line, fence shape). The decision is
-  per segment from the text before the pipe on its own line, with no regex over the whole text.
+- **NB1, closed, by a quote-aware pipe test** (the first attempt, a line-start table-row rule, was bypassable with a real newline
+  inside quotes: `echo '…\n| x' | bash`). A `|` is a pipe for the fed-shell test only outside single quotes, double quotes and
+  `$'…'` (backslash escapes inside the last two), read on the raw command by one linear left-to-right scan in both copies
+  (`realpipes`, `realPipes`); the segments between real pipes are judged as before. A PR body with a table, a heading and a fence
+  tagged `bash`, inside a quoted `--body`, holds no pipe, so it no longer refuses on any mention of the verb. A backslash-newline is
+  joined first, so `echo '…' \<newline>| bash` is still fed. An unbalanced quote fails closed (every `|` counts). Outside quotes a `#` that starts a word is a
+  comment to the next newline (its quotes change nothing); inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal;
+  once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Pinned by five
+  must-allow rows (the re-review's four and the older shape), two more (a comment with an apostrophe before a quoted body, and a
+  body with literal `$(`, backticks and `#`), fourteen forbidden rows (continuations, quoted newlines, an escaped quote, a
+  substitution, a nested double quote in a substitution, `$'…'`, an open quote, a comment apostrophe), and cost rows at 16 KB of
+  quote-dense and pipe-dense text in `class`, `deny` and `account` mode (64 KB measured the reference's own quadratic: 46 s and
+  117 s of CPU with no literal named). Measured at 16 KB, named against none, CPU ms: class 3861/3639, 3914/3524, 2584/2341,
+  1568/1545; deny 9187/8987, 8169/7459, 6878/6389, 4855/5106; account 8899/8457, 8450/8037, 6168/5792, 4522/4266.
+- **Named and left open (quote-aware scan):** a heredoc body is not tracked, so a `|` in it counts as a pipe (over-refusal);
+  nested quoting inside a substitution is read fail-closed, not parsed.
 - **Named and left open (observations):** `echo '…' | bash # done` (a trailing comment after the fed shell) answers escalate, and a
   `|` inside the comment that follows a pipe (`echo '…' | # a | b`, then the shell on the next line) does too; bash runs both.
 - The kit-find case of `session-hook-account-deny.test.ts` has its own 60 s timeout (about 100 hook calls per caller, 18.6-19.3 s

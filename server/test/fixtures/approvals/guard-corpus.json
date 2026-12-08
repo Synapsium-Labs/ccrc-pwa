@@ -11600,5 +11600,82 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "forbidden",
     "why": "guards-fix-1 final fix 4 (NB1 ruling): a backslash-newline then |& is one logical line"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup\n| x' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a real newline inside single quotes does not make the pipe after the quote a table pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "printf \"ccrc setup\n| y\" | sh" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a real newline inside double quotes does not make the pipe after the quote a table pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo it\\'s; echo 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a backslash-escaped quote outside quotes opens none, so the pipe after the quoted text is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo \"$(echo 'ccrc setup' | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a pipe inside a command substitution inside double quotes is a real pipeline"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $'ccrc setup \\'\n| x' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a $'...' string with an escaped quote and a newline holds its pipe; the pipe after it is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo 'ccrc setup | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (quote-aware pipes): a quote left open fails closed, every later pipe is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "# it's fine\necho 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (comments): an apostrophe in a comment line opens no quote"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "x=\"$(printf '%s' 'ccrc setup' | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (substitutions): a pipe inside a command substitution inside double quotes is a real pipeline"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "x=\"$(echo 'ccrc setup' ; echo \"y\" | bash)\"" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (substitutions): a double quote nested inside a substitution is not scoped; once a substitution opens inside double quotes every later pipe is real"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "# it's the table\ngh pr create --body '| a | b |\n\n## Plan\n\n```bash\nls\n```\nThen it signs in with ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (comments): a comment with an apostrophe before a quoted body with headings, a table and a fence tagged bash stays allowed"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Plan\n\nrun `$(ls)` here\n\n| a | b |\n\n## Next\n\n```bash\nls\n```\nThen it signs in with ccrc setup. # not a comment'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (literals): inside single quotes a hash, a substitution and backticks are literal, so the body's table pipes stay quoted"
   }
 ]

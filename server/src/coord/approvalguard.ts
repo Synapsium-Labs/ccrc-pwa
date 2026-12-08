@@ -394,10 +394,11 @@ const runsAccountOp = (t: string): boolean => /account-op/.test(t) && t.replace(
  *  `bash 0< <(…)`), an input-duplication word in the flag run (`bash <&- <<< '…'`), a shell right after `>(`
  *  (`SHELL_OUT`: `printf '…' > >(bash)`, `… | tee >(sh)`) and a pipe continued across up to eight comment lines
  *  (`SHELL_FED`'s lead). Named and left open there: `exec < <(…); bash` (reading it needs state across pieces), a wrapper
- *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. Final fix 4 (NB1): a pipe on a
- *  line that begins with a pipe (blanks allowed) is a Markdown table row, never a pipeline (bash refuses such a line), so it
- *  feeds no shell (`fedPipe`, the twin of the hook's `fedpipe`). Named and left open in both: `echo '…' | bash # done` (a
- *  trailing comment after the fed shell) and a `|` inside the comment that follows a pipe. The hook cuts once with string
+ *  before the shell inside `>(` (`>(sudo bash)`), and a ninth comment line after a pipe. Final fix 4 (NB1): a `|` is a
+ *  pipe for the fed-shell test only outside quotes (`realPipes`, read on the raw command; the hook's `realpipes` is the twin), so
+ *  a Markdown table inside a quoted `--body` holds none. Named and left open in both: a heredoc body is not tracked (a `|` in it
+ *  counts), nested quoting inside a substitution is read fail-closed, and `echo '…' | bash # done` (a trailing comment after the fed shell).
+ *  The hook cuts once with string
  *  splits (N1); this copy's V8 splits are linear and stay.
  *  Named and left open (B3, B4), the same as the hook's comment: `bash -s -- x` (positional words), `printf '<verb>\n' | bash`
  *  (`pruneNorm` reads `\n` in quotes as `n`), a table whose shell word is not the first cell (refused, safe), a real fed shell
@@ -439,21 +440,62 @@ const RUN_WRAP = String.raw`(?:(?:\S*/)?(?:exec|eval|coproc|doas|env|time|nohup|
  *  program flag run's word shapes, disjoint by first character): its input comes from the pipe, `echo '…' | bash 2>/dev/null`.
  *  Tested on the text after a `|` or `|&` (`fedPipe`), so the text holds no `|` and each word is scanned once per segment. */
 const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RUN_WRAP + String.raw`(?:\S*/)?${SHELL_WORDS}(?:\s+(?:-\S*|${RUN_RDW})){0,8}\s*(?=$|[\n;(\x60)]|(?<![<>])&(?!>)|\s-(?:exec|execdir|ok|okdir)\s)`);
-/** A shell fed by a pipe: some segment after a `|` or `|&` is a shell piece, and the segment before it has text on the last line
- *  of it (a pipe with nothing before it on its line, a Markdown table row `| bash | yes |`, feeds nothing; final fix 2 review, B2).
- *  A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */
-const fedPipe = (n: string): boolean => {
-  const segs = n.split(/\|&?/);
-  // `table`: the line this pipe is on began with a pipe (a Markdown table row; bash refuses a line that begins with `|`).
-  // `blank`: the text before the pipe that follows this segment, on its line, is blank.
-  let table = false;
-  let blank = false;
-  for (let k = 0; k < segs.length; k++) {
-    const s = segs[k] as string;
-    const nl = s.includes('\n');
-    table = k === 0 || nl ? false : table || blank;
-    blank = nl ? /^[^\S\n]*$/.test(s.slice(s.lastIndexOf('\n') + 1)) : k === 0 ? /^[^\S\n]*$/.test(s) : false;
-    if (k + 1 < segs.length && !table && /[^\s][^\S\n]*$/.test(s) && SHELL_FED.test(segs[k + 1] as string)) return true;
+/** Where the pipes of a raw command are, by one left-to-right scan (final fix 4, NB1 ruling). A `|` counts only OUTSIDE single
+ *  quotes, double quotes (a backslash escapes the next character in them) and `$'…'` (the same); a backslash outside quotes
+ *  skips the next character for quote purposes, and an escaped `|` still counts as a pipe (the safe direction). Outside quotes a
+ *  `#` that starts a word (at the start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline, and
+ *  quotes in it change nothing. Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal. Once a `$(` or a backtick
+ *  appears inside double quotes, nested quoting is not scoped and every later `|` counts. A quote still open at the end fails
+ *  closed: every `|` counts. Named and left open: heredoc bodies are not tracked (a `|` there counts: over-refusal), and nested
+ *  quoting inside a substitution is read fail-closed, not parsed. The hook's
+ *  `realpipes` is the twin; the input is the text with backslash-newline already joined. */
+const realPipes = (a: string): number[] => {
+  const out: number[] = [];
+  const all: number[] = [];
+  let q = 0;
+  let e = false;
+  let f = false;
+  for (let i = 0; i < a.length; i++) {
+    const ch = a.charCodeAt(i);
+    if (ch === 124) {
+      all.push(i);
+      if (f || q === 0) out.push(i);
+    }
+    if (e) e = false;
+    else if (q === 0) {
+      if (ch === 92) e = true;
+      else if (ch === 39) q = i > 0 && a.charCodeAt(i - 1) === 36 ? 3 : 1;
+      else if (ch === 34) q = 2;
+      else if (ch === 35 && (i === 0 || [9, 10, 32, 38, 40, 41, 59, 124].includes(a.charCodeAt(i - 1)))) q = 4;
+    } else if (q === 1) {
+      if (ch === 39) q = 0;
+    } else if (q === 2) {
+      if (ch === 92) e = true;
+      else if (ch === 34) q = 0;
+      else if (ch === 96 || (ch === 40 && i > 0 && a.charCodeAt(i - 1) === 36)) f = true;
+    } else if (q === 4) {
+      if (ch === 10) q = 0;
+    } else if (ch === 92) e = true;
+    else if (ch === 39) q = 0;
+  }
+  return q >= 1 && q <= 3 ? all : out;
+};
+/** A shell fed by a pipe: some segment after a real pipe (`|` or `|&`, see `realPipes`) is a shell piece, and the segment before
+ *  it has text on the last line of it (a pipe with nothing before it on its line feeds nothing; final fix 2 review, B2). The
+ *  segments are the RAW text between real pipes, each read through `pruneNorm`, so a pipe inside a quoted argument (a Markdown
+ *  table in a PR body) splits nothing. A backtick, newline, `(` or `;` before a shell word is no pipe. The hook's `fedpipe` is the twin. */
+const fedPipe = (raw: string): boolean => {
+  const t = raw.replace(/\\\n/g, '');
+  const pipes = realPipes(t);
+  let prev = '';
+  let from = 0;
+  for (let k = 0; k <= pipes.length; k++) {
+    const end = k < pipes.length ? (pipes[k] as number) : t.length;
+    let cur = pruneNorm(t.slice(from, end));
+    if (k > 0 && cur.startsWith('&')) cur = cur.slice(1);
+    if (k > 0 && /[^\s][^\S\n]*$/.test(prev) && SHELL_FED.test(cur)) return true;
+    prev = cur;
+    from = end + 1;
   }
   return false;
 };
@@ -462,7 +504,7 @@ const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boo
   if (!n.includes(lit)) return false;
   const pieces = n.split(RUN_CUT);
   return pieces.some((s) => re.test(s))
-    || ((fedPipe(n) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
+    || ((fedPipe(t) ||n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
 };
 /** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
  *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a
