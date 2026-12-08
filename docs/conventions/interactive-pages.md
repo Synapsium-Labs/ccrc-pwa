@@ -179,7 +179,7 @@ page, since the call has already returned. `sessionStorage` is a copy that lives
 | One value | 64 KB as JSON |
 | One page | 256 KB, keys and values together, and at most 1 000 keys |
 | One project | 4 MB, every page of it together |
-| The whole console | 64 MB |
+| The whole console | 64 MB, and at most 4 096 pages |
 
 ### What each refusal means
 
@@ -198,7 +198,7 @@ The value was not kept; `read` answers the last confirmed value again.
 | `cleared-elsewhere` | The page's memory was cleared since this opening read it. Reload starts it afresh | What this page remembered was cleared. Reload to start again; this change was not kept. |
 | `not-kept-here` | This is an earlier version of the page: it reads what the page keeps but saves nothing | Changes are not kept on an earlier version of a page. |
 | `no-memory-here` | This opening has no memory (part 5): `read` answers `undefined` and every save is refused this way | The sentence of part 5 that says why |
-| `not-accepted` | A key the key rule refuses, a value JSON cannot carry or one nested deeper than 32 levels, or a change the console refused in a way trying again would not mend | The console could not accept this page's last changes. They were not kept. |
+| `not-accepted` | A key the key rule refuses, a value JSON cannot carry or one nested deeper than 32 levels, or a change the console refused in a way trying again would not mend, or the console already keeps as many pages as it can (4 096); a Clear frees bytes, not a page's place | The console could not accept this page's last changes. They were not kept. |
 
 One state is not a refusal and is never sent to the page: while a change waits to be tried again, the console says so
 under the page ("This page's last change is not saved yet: …"), and the page's promise goes on waiting.
