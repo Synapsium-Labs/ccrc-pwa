@@ -289,6 +289,16 @@ describe('POST /api/programmes/:slug/coordinator: the hand-over (spec §3 ladder
     expect(mails(r)).toEqual([]);
   });
 
+  it('characterization: a hand-over to the SAME session id after its conversation moved on keeps the old conversation bound', async () => {
+    const r = await rig();
+    // lane-a was renewed: the same session id, a new conversation in the registry.
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'renewed' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a' });
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(false);
+  });
+
   it('refuses an ended programme, and takes the step-up', async () => {
     const r = await rig();
     r.gate.mode = 'dark';
