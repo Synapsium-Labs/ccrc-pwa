@@ -217,8 +217,8 @@ describe('the badge stylesheet rules (note 2; the contrast gates measure the pai
     expect(chat.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('chat-fact-role');
     // The empty details row is decided in code (`detailsHaveFacts`), never by a stylesheet reading what rendered (review 2963 F3 to F6).
     expect(chat.replace(/\/\*[\s\S]*?\*\//g, ''), 'no `:has` rule on the details row').not.toMatch(/\.chat-facts[^{]*:has\(/);
-    // The header's glyph rule for the Goals door is untouched.
-    expect(values(chat, '.chat-coord-goals svg', 'width')).toEqual(['1em']);
+    // The retired Goals button no longer leaves a glyph rule in the header stylesheet.
+    expect(values(chat, '.chat-coord-goals svg', 'width')).toEqual([]);
     const session = lead();
     render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: sessionFacts({ session, now: NOW }) })} />);
     const badge = document.querySelector('.chat-head .chat-title [role="img"][aria-label="coordinator"]');

@@ -58,6 +58,13 @@ export function programmeSpecHref(slug: string, goals: readonly unknown[], runs:
   return specHref(entry === undefined ? null : (entry as GoalsView).specPath, homeProjectOf(slug, runs));
 }
 
+/** The pinned spec's Docs address at one goal (desktop polish wave 233; spec 2026-11-29 §2.8): `specAddress` (from
+ *  `programmeSpecHref`) with the epic's key as its fragment, encoded once, which the reader frame scrolls to and marks where the
+ *  spec carries `<!-- id:<key> -->`, and otherwise opens at the top. Null without a spec address: the goal row is then text. */
+export function goalHref(specAddress: string | null, epicKey: string): string | null {
+  return specAddress === null ? null : `${specAddress}#${encodeURIComponent(epicKey)}`;
+}
+
 /** What follows a document path to name the branch it lives on (overlord wave 304, item-doc-link-ref). */
 const DOC_REF_QUERY = '?ref=';
 

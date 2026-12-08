@@ -685,8 +685,8 @@ export function SessionScreen({
     onInterrupt: (source) => void interrupt(source),
     onBack: () => navigate(FLEET_PATH),
     queuedField,
-    // PL11 (D-7986; spec §2, D30): the Goals door, for a session in a programme, read off its row and the runs it already holds,
-    // named by the programme's title (review 1537 A10).
+    // PL11 (D-7986; spec §2, D30): the card's Programme section uses the session's programme, read off its row and the runs
+    // it already holds, and named by the programme's title (review 1537 A10).
     programme: programmeSlug === null ? null : { slug: programmeSlug, title: programmeTitle(programmeSlug, fleetRuns) },
     fallback: deepLinkFallback(id, roster, projects, { title: project, wrapper }),
     ...(marks === undefined ? {} : { marks }),

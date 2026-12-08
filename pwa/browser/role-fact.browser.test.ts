@@ -169,8 +169,7 @@ describe('D-8142, D-8817: the card wears the coordinator badge', () => {
 // D-8834 (C51), after D-8817 (C50): in the session header the badge sits on the TITLE line, right after the session's name,
 // sized to the name's text and on its baseline; the details row no longer carries it. Since wave D the header is one line and
 // the details row itself lives in the session overview card, so the header holds no details block at all. It is taller than a worker's header only where the name's last line has no room for the glyph, and the
-// sweep below measures that (review 2995 F6). A coordinator that holds a programme's run, so its card draws the Goals door, is
-// opened at each width in each skin and theme.
+// sweep below measures that (review 2995 F6). A coordinator with an open programme is shown at each width in each skin and theme.
 const HEAD_NOW = Date.now();
 const headRow = (id: string, extra: object = {}): object => ({
   ...row(id, extra), id: `${PROJECT}-${id}`, statusUpdatedAt: HEAD_NOW - 60_000, bucketSince: HEAD_NOW - 60_000, started: true,

@@ -15,7 +15,7 @@ import {
   type FleetSession, type RosterWire, type RouteField, type SessionBucket, type SessionStatus,
 } from '../../../shared/api';
 import { restartWords, type RestartWords } from '../lib/restart';
-import { programmeIsOpenable, programmePath } from '../lib/routes';
+import { programmeIsOpenable } from '../lib/routes';
 import { accountLabel } from '../lib/accounts';
 import { sessionLabel } from '../fleet/sessionLabel';
 import { hibernatedSince } from '../fleet/hibernated';
@@ -134,12 +134,9 @@ export interface SessionHeaderView {
   browserRow: Pick<FleetSession, 'route' | 'browserMcp'> | null;
   /** The interrupt: shown where no Escape key exists, enabled only while the LIVE status is busy. */
   stop: { shown: boolean; enabled: boolean };
-  /** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the door to the Goals page of the programme this
-   *  session is in, through the one programme-path builder (`programmePath`), or `null`: a session in no programme, or one whose
-   *  programme's slug the page would refuse (never a dead door). `label` is its accessible name and title, "Goals: <the
-   *  programme's title>", which begins with the word the door shows (review 1537 A10). One place draws it: the overview
-   *  card's Programme section, last on the coordination line (session overview card wave D; the header keeps one line). */
-  goals: { href: string; label: string } | null;
+  /** The programme whose plan the card's Programme section can read while open (desktop polish wave 233, spec §2.8).
+   *  Null if the session has no programme or the programme screen would refuse its slug. */
+  programme: NonNullable<SessionHeaderViewInput['programme']> | null;
   /** THE FAULT BESIDE THE STATUS (session overview card, plan wave D, task D1; spec §2.1 and §2.5): exactly the fleet row's
    *  one attention marker, `cardFacts(facts).marker`, so a fault that needs attention now is seen without opening the card
    *  and the header and the row never disagree. `null`: no marker, or no facts yet (before the first fleet frame). Both
@@ -199,8 +196,8 @@ export function coordinationClauses(facts: SessionFactSet, coordination: Coordin
   return { workingOn, run, from };
 }
 
-/** Whether the coordination line has a clause of its own to draw, beside which the Goals door can stand (PL11, D-7986; review
- *  1537 F1). A coordinator that holds no run of its own has none: its runs bind its workers. */
+/** Whether the coordination line has a clause of its own to draw. A coordinator that holds no run of its own has none:
+ *  its runs bind its workers. */
 export function hasCoordinationClause(facts: SessionFactSet, coordination: Coordination | null): boolean {
   const { workingOn, run, from } = coordinationClauses(facts, coordination);
   return workingOn !== null || run !== null || from !== null;
@@ -373,13 +370,12 @@ export function sessionHeaderView({
   if (hasMeta && branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });
 
-  const goals = programme !== null && programmeIsOpenable(programme.slug)
-    ? { href: programmePath(programme.slug), label: `Goals: ${programme.title}` }
-    : null;
   const fault = facts === null ? null : cardFacts(facts).marker;
   return {
     title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session),
     browserRow: session,
-    stop: { shown: !finePointer, enabled: busy }, goals, fault,
+    stop: { shown: !finePointer, enabled: busy },
+    programme: programme !== null && programmeIsOpenable(programme.slug) ? programme : null,
+    fault,
   };
 }
