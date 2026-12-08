@@ -611,7 +611,8 @@ export const GEN_EVENTS: GEvent[] = [
   { kind: 'host-ended' }, { kind: 'host-failed', afterEnd: false }, { kind: 'host-failed', afterEnd: true },
   { kind: 'started', resumed: false }, { kind: 'started', resumed: true }, { kind: 'card-read', hashMatches: true },
   { kind: 'card-read', hashMatches: false }, { kind: 'probes', passed: true }, { kind: 'probes', passed: false },
-  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'host-gave-up' }, { kind: 'disarmed' },
+  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'host-gave-up' }, { kind: 'disarmed' }, { kind: 'host-kept' },
+  { kind: 'late-proof', readAt: 1, passedAt: 2 },
 ];
 
 /** Every view: each state with `cls` and the counters at their edge values. */
@@ -661,6 +662,10 @@ export const GEN_RULES: readonly Rule[] = [
     st: ['clearing'], ev: (e) => e.kind === 'host-gave-up', then: (g) => DEGRADE({ ...g, hostEnded: true }) },
   { why: 'clearing: the receipt\'s first half', st: ['clearing'], ev: (e) => e.kind === 'host-ended',
     then: () => ({ state: 'clearing', over: { hostEnded: true }, actions: [] }) },
+  { why: 'wave 356: the re-measure at the clearing deadline finds the conversation still in the process from before clearing, so no try ended it',
+    st: ['clearing'], ev: (e) => e.kind === 'host-kept', then: () => ({ state: 'clearing', over: { hostEnded: false }, actions: [] }) },
+  { why: 'wave 356: a degraded generation that proved itself late (its current card read and a start round passed, both in the stay) is active, and its open item is settled',
+    st: ['degraded'], ev: (e) => e.kind === 'late-proof', then: () => ({ state: 'active', over: FRESH, actions: ['settle-item'] }) },
   { why: '"A failure before the first half returns the generation to active with a hold-off if it was proven"', st: ['clearing'],
     ev: (e) => e.kind === 'host-failed' && !e.afterEnd, when: (g) => !g.hostEnded, then: BACK },
   { why: '"A failure after it retries within the state\'s deadline"; renew is idempotent on n', st: ['clearing'],
@@ -719,7 +724,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     },
     'EXHAUSTIVE: every state x every event x cls x the counters\' edges, against Table 3.3.11a written out': () => {
       const views = genViews();
-      expect(views.length * GEN_EVENTS.length).toBe(1152 * 17);
+      expect(views.length * GEN_EVENTS.length).toBe(1152 * 19);
       for (const g of views) for (const e of GEN_EVENTS) expect(m.generationStep(g, e), JSON.stringify([g, e])).toEqual(expectedStep(g, e));
     },
     'every step into degraded carries raise-item, a carded deadline and an unproven back() included (plan Step 1; review 1912, F1)': () => {
@@ -752,7 +757,10 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
       for (let n = 0; n < 10_000; n++) {
         // `proof`: this generation read a matching card and passed a round in its conversation (the start one was
         // already working); the conversation ends at the receipt's first half.
-        let g: GView = m.GEN_ACTIVE; let cardOk = false; let proof = true; let renudges = 0; let starts = 0; let mints = 0;
+        // `atClearing`: the proof the conversation held when `clearing` began. `host-kept` (wave 356) is the measured denial of
+        // the first half, so that conversation and its proof stand again. `late-proof` (wave 356) is, by its definition, a
+        // matching card read and a passed start round in the degraded stay's conversation.
+        let g: GView = m.GEN_ACTIVE; let cardOk = false; let proof = true; let atClearing = true; let renudges = 0; let starts = 0; let mints = 0;
         for (let k = 0; k < 30; k++) {
           const e = GEN_EVENTS[Math.floor(rnd() * GEN_EVENTS.length)]!;
           const s = m.generationStep(g, e);
@@ -765,6 +773,9 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
           }
           if (g.state === 'probing' && e.kind === 'probes' && e.passed && cardOk) proof = true;
           if (g.state === 'clearing' && e.kind === 'host-ended') proof = false;
+          if (g.state !== 'clearing' && s.next.state === 'clearing') atClearing = proof;
+          if (g.state === 'clearing' && e.kind === 'host-kept') proof = atClearing;
+          if (g.state === 'degraded' && e.kind === 'late-proof') proof = true;
           if (s.next.state === 'active' && g.state !== 'active' && !proof) throw new Error(`${where}: active while not proven`);
           if (s.next.state === 'active' && !s.next.proven) throw new Error(`${where}: active with proven false`);
           if ((s.next.state === 'active' || s.next.state === 'degraded') && s.next.proven && !proof) throw new Error(`${where}: settled proven with no read card and passed round`);
@@ -830,6 +841,37 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
         expect(m.generationStep(g, ev('card-read', { hashMatches: true })), st).toEqual({ next: g, actions: [], changed: false });
       }
     },
+    'wave 356: a lost answer re-measured as the old conversation still running goes back, and only then (1046)': () => {
+      // The recorded order: a soft renewal, its handover never fresh, an unknown answer (host-failed after), the re-measure, the deadline.
+      const lost = [ev('due', { cls: 'soft' }), ev('drained'), ev('deadline'), ev('host-failed', { afterEnd: true })];
+      const kept = runChain(m, m.GEN_ACTIVE, [...lost, ev('host-kept'), ev('deadline')]);
+      expect(kept.views.at(-1)).toEqual(m.GEN_ACTIVE);
+      expect(kept.actions.at(-1)).toEqual(['release-deliveries', 'set-hold-off']);
+      const unkept = runChain(m, m.GEN_ACTIVE, [...lost, ev('deadline')]);
+      expect(unkept.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
+      expect(unkept.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
+      // An unproven generation still degrades with its item: the re-measure denies the half, not the missing proof.
+      const r0 = runChain(m, m.GEN_MINTED, [ev('deadline')]).views.at(-1)!;
+      const r = runChain(m, r0, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-failed', { afterEnd: true }), ev('host-kept'), ev('deadline')]);
+      expect(r.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
+      expect(r.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
+      for (const st of ['active', 'draining', 'checkpointed', 'carded', 'probing', 'degraded'] as const) {
+        const g = { ...m.GEN_ACTIVE, state: st, hostEnded: true };
+        expect(m.generationStep(g, ev('host-kept')), st).toEqual({ next: g, actions: [], changed: false });
+      }
+    },
+    'wave 356: a late proof takes degraded to active, proven, with settle-item; no other state takes it, and nothing else leaves degraded but a hard due or a start': () => {
+      const deg = runChain(m, m.GEN_MINTED, [ev('nudge-due'), ev('deadline')]).views.at(-1)!;
+      expect(deg).toMatchObject({ state: 'degraded', proven: false });
+      expect(m.generationStep(deg, ev('late-proof'))).toEqual({ next: m.GEN_ACTIVE, actions: ['settle-item'], changed: true });
+      for (const e of [ev('card-read', { hashMatches: true }), ev('probes', { passed: true }), ev('nudge-due'), ev('deadline'), ev('due', { cls: 'soft' })]) {
+        expect(m.generationStep(deg, e), JSON.stringify(e)).toEqual({ next: deg, actions: [], changed: false });
+      }
+      for (const st of ['active', 'draining', 'checkpointed', 'clearing', 'carded', 'probing'] as const) {
+        const g = { ...m.GEN_ACTIVE, state: st };
+        expect(m.generationStep(g, ev('late-proof')), st).toEqual({ next: g, actions: [], changed: false });
+      }
+    },
     'a full renewal: active, draining, checkpointed, clearing, ended; the next carded, probing, active': () => {
       const r = runChain(m, m.GEN_ACTIVE, [ev('due', { cls: 'soft' }), ev('drained'), ev('handover'), ev('host-ended'),
         ev('started', { resumed: false }), ev('card-read', { hashMatches: true }), ev('probes', { passed: false }), ev('probes', { passed: true })]);
@@ -861,6 +903,10 @@ const GEN_SET: MutantSet<GenModule> = {
     // review 2023 F5: `changed` compares the whole view, not the state alone (the lane's old skip).
     { id: 'G19', old: 'changed: VIEW_KEYS.some((k) => m.next[k] !== g[k])', new: 'changed: m.next.state !== g.state' },
     { id: 'G13', old: "    if (e.kind === 'handover' || e.kind === 'deadline') return clear(g);", new: "    if (e.kind === 'handover') return clear(g);\n    if (e.kind === 'deadline') return back(g);" },
+    // Wave 356: each of its two edges reverted, and the late proof's settle dropped.
+    { id: 'G20', old: "    if (e.kind === 'host-kept') return to(g, 'clearing', [], { hostEnded: false });\n", new: '' },
+    { id: 'G21', old: "    if (e.kind === 'late-proof') return to(GEN_ACTIVE, 'active', ['settle-item']);\n", new: '' },
+    { id: 'G22', old: "return to(GEN_ACTIVE, 'active', ['settle-item']);", new: "return to(GEN_ACTIVE, 'active', []);" },
   ],
   suite: generationStepCases,
 };

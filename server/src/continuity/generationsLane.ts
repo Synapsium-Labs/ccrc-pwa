@@ -93,7 +93,8 @@ import { generationStep, type GenEvent } from './generationMachine.js';
 import { snapshotFactsOf } from './card.js';
 import { probeRound } from './probes.js';
 import {
-  compactionWindowStart, emptyRoundFeed, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, startNoticeOf, type CtxReading, type ProbeScheduleInput,
+  compactionWindowStart, emptyRoundFeed, emptyTryKey, probeSchedule, roundSnapshotOf, roundsOf, spotFactsOf, startNoticeOf, startPassedEvent,
+  type CtxReading, type ProbeScheduleInput,
 } from './probeSchedule.js';
 import type { StartRow } from '../../../shared/continuity.js';
 import {
@@ -152,6 +153,9 @@ export interface GenReadings {
   readonly turn: TurnMarkRead;
   /** The roll's "behind" test: the session's process started before the node's current ccrc install completed. */
   readonly behind: Reading<boolean>;
+  /** When the session's running process started (null: not measured); absent when not read. The clearing deadline's
+   *  re-measure reads it (wave 356, `processKept`). */
+  readonly processStartedAt?: number | null;
   /** The hold table's drain (`drainVerdict`), read for a generation that drains or waits on a soft due; absent when not
    *  read, which holds as unmeasured. */
   readonly drain?: DrainRead;
@@ -464,9 +468,10 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
             last ? advance : null);
           if (w.ok) {
             minted += 1; cursorDone = last && advance !== null;
-            // A renewal's start minted the next generation: its first turn is the one line that sends it to its card
-            // (slug first-prompt-by-deliver). A start nobody renewed gets the nudge at `carded`'s nudge point instead.
-            if (live && verdict.outcome === 'renewed') {
+            // A start minted the next generation at `carded`: its first turn is the one line that sends it to its card (slug
+            // first-prompt-by-deliver), whoever started it. Wave 356: a start nobody renewed (a swap's resume) had only the
+            // re-nudge at `carded`'s nudge point, a lane period before the deadline, and degraded with its read half done.
+            if (live) {
               planned.push({ target: { genId: w.id, identity: s.sessionId, sessionId: s.sessionId, role: verdict.role, n: w.n,
                 startId: s.id, cls: null, episode: now }, act: { kind: 'first-prompt' } });
             }
@@ -498,7 +503,14 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
           if (first.kind === 'held') { held += 1; continue; }
           if (first.kind === 'none') continue;
           const w = coord.mintGeneration(mintInput(first.start, first.verdict), null, live, null);
-          if (w.ok) { minted += 1; firstMinted += 1; } else if (w.kind === 'superseded') superseded += 1;
+          if (w.ok) {
+            minted += 1; firstMinted += 1;
+            // Its first prompt, as every live mint's (wave 356).
+            if (live) {
+              planned.push({ target: { genId: w.id, identity: id, sessionId: id, role: first.verdict.role, n: w.n,
+                startId: first.start.id, cls: null, episode: now }, act: { kind: 'first-prompt' } });
+            }
+          } else if (w.kind === 'superseded') superseded += 1;
           else { stopped = true; break; }
         }
       }
@@ -535,27 +547,29 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       const newestRead: Reading<string | null> = card.ok ? { kind: 'measured', value: card.read?.snapshotId ?? null } : later(card.detail);
       const tried = deps.emptyTries.get(g.id);
       const compSnap = roundSnapshotOf('compaction', g.snapshotId, newestRead);
+      const eff = effectiveGeneration(g, live);
       const s = probeSchedule({
-        state: effectiveGeneration(g, live).state, probeRounds: g.probeRounds, rounds,
+        state: eff.state, probeRounds: g.probeRounds, rounds,
         cardReadAt: card.ok ? { kind: 'measured', value: card.read?.at ?? null } : later(card.detail),
         ...probeReadings(input.readings.get(g.id), compactionWindowStart(g.enteredAt, rounds), now),
         compactionStalled: compSnap.kind === 'measured' && tried?.get('compaction') === emptyTryKey('compaction', compSnap.value, null, null),
+        // Wave 356: a degraded generation's late proof is scheduled over its stay and a read of its current card.
+        degradedSince: g.enteredAt, cardReadCurrent: card.ok && card.read?.current === true,
       });
       probeFailed.set(g.id, s.probeFailedUnfixed);
       // A start round the session has not picked up a lane period after it opened is announced while live (wave 350, the start
       // probe race): `startNoticeOf` decides, the renewal act sends it once a round. Never past the state's deadline, which
       // degrades the generation on this pass's walk.
-      const eff = effectiveGeneration(g, live);
-      const notice = live ? startNoticeOf(eff.state, rounds, now) : null;
+      const notice = live ? startNoticeOf(eff.state, rounds, now, g.enteredAt) : null;
       if (notice !== null && beforeDeadline(now, eff.deadlineAt)) planned.push({ target: targetOf(g), act: { kind: 'start-probe', roundId: notice } });
       // A graded round answered at or after the state's deadline is not fed: the deadline wins (m6).
       const fedAt = rounds.filter((r) => r.kind === 'start')[g.probeRounds]?.answeredAt ?? now;
-      if (s.feed !== null && beforeDeadline(fedAt, effectiveGeneration(g, live).deadlineAt)) {
-        events.push({ gen: g, event: { kind: 'probes', passed: s.feed.passed }, card: null });
+      if (s.feed !== null && beforeDeadline(fedAt, eff.deadlineAt)) {
+        events.push({ gen: g, event: s.feed.passed ? startPassedEvent(eff.state, s.feed.lateProof) : { kind: 'probes', passed: false }, card: null });
       }
       if (s.open === null) continue;
       const waits = `generation ${g.id}'s ${s.open.kind} round waits for the next pass, and`;
-      const snap = roundSnapshotOf(s.open.kind, g.snapshotId, newestRead);
+      const snap = roundSnapshotOf(s.open.kind, g.snapshotId, newestRead, eff.state === 'degraded');
       if (snap.kind !== 'measured') { fail('card-reads', snap.why, waits); continue; }
       const spot = s.open.kind === 'spot';
       // A start or compaction try is keyed by its snapshot before its facts are read; a spot try by the rows it is drawn from.
@@ -585,7 +599,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
         const empty = emptyRoundFeed(s.open.kind, composed.unmeasured);
         if (empty.kind === 'pass' && beforeDeadline(now, eff.deadlineAt)) {
           emptyStarts.passed += 1;
-          events.push({ gen: g, event: { kind: 'probes', passed: true }, card: null });
+          const readAt = card.ok ? card.read?.at : undefined;
+          events.push({ gen: g, event: startPassedEvent(eff.state, readAt === undefined ? undefined : { readAt, passedAt: now }), card: null });
           deps.log(`ccrc-server: generations: generation ${g.id}'s start round had nothing to ask over a measured snapshot, so its card read stands as the proof (wave 350)`);
         } else {
           deps.emptyTries.set(g.id, new Map(tried).set(s.open.kind, key));
@@ -679,6 +694,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       state: eff.state, deadlineAt: eff.deadlineAt, now, due, drained: r?.drain?.held === false,
       handoverAt: handover !== null && handover.ok ? handoverSince(handover.handover?.at ?? null, g.enteredAt) : null, renudged: g.renudged,
       unansweredClaimAt: unanswered?.at ?? null, disarmed: !live && g.walk === 'live',
+      // Wave 356: the clearing deadline re-measures the half against the process that runs now.
+      processStartedAt: r?.processStartedAt, episodeFrom: g.enteredAt,
     });
     // The events were ordered for the state the pass read; once one moves the state, the rest (`deadline` above all) belong
     // to a state the generation has left, so the walk stops and the next pass reads the new state's facts.
@@ -1039,8 +1056,10 @@ export interface GatherPorts {
 /** The compactions last read per session and the stamp they were read at: a read cache, never a decision's memory. */
 export type CompactionsMemo = Map<string, { stamp: string; read: CompactionsRead }>;
 
-/** A generation the gather reads: one judged for due, or one whose walk drains (either column). */
-const gathered = (g: GenRow): boolean => judgedForDue(g) || g.state === 'draining' || g.shadowState === 'draining';
+/** A generation the gather reads: one judged for due, one whose walk drains (either column), or one clearing, whose deadline
+ *  re-measures its process (wave 356). */
+const gathered = (g: GenRow): boolean => judgedForDue(g) || g.state === 'draining' || g.shadowState === 'draining'
+  || g.state === 'clearing' || g.shadowState === 'clearing';
 /** A generation whose drain is read: one draining, or one at rest whose soft trigger waits on the hold table. */
 const drainRead = (g: GenRow): boolean => g.state === 'draining' || g.shadowState === 'draining' || (judgedForDue(g) && g.dueClass === 'soft');
 
@@ -1077,7 +1096,8 @@ export async function gatherGenerationReadings(coord: Pick<GenerationsCoord, 'li
       : release.kind === 'unreadable' ? later('install record unreadable')
       : started === null ? later('process start unmeasured') : { kind: 'measured', value: startedBeforeRelease(started, release.at) };
     const drain = ports.drainOf !== undefined && drainRead(g) ? await ports.drainOf(id) : undefined;
-    const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind } : { usage, compactions, turn, behind, drain };
+    const base: GenReadings = drain === undefined ? { usage, compactions, turn, behind, processStartedAt: started }
+      : { usage, compactions, turn, behind, processStartedAt: started, drain };
     const more = ports.w1 === undefined ? undefined : await ports.w1(g, base);
     out.set(g.id, more === undefined ? base : { ...base, w1: more.w1, soft: more.soft });
   }

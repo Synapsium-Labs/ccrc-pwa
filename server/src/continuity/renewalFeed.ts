@@ -89,6 +89,19 @@ export interface FeedFacts {
   readonly unansweredClaimAt: number | null;
   /** The row was switched off while this generation's walk is a live one (review 2149 F13). */
   readonly disarmed: boolean;
+  /** In `clearing` (wave 356): when the session's running process started, read this pass (null: not measured), and when this
+   *  `clearing` episode began. Absent: not read, which feeds nothing. */
+  readonly processStartedAt?: number | null;
+  readonly episodeFrom?: number;
+}
+
+/** Did no try of this renewal end the session's conversation (wave 356)? `ccd hibernate --roll --fresh` always replaces the
+ *  session's process, so a process that started at least one lane period before the `clearing` episode began is still the one
+ *  the renewal would have ended, whatever answer was lost: an unreachable answer or a claim never answered, which the machine
+ *  counts as after the first half. A process start that was not measured proves nothing. The margin keeps a fleet box clock a
+ *  little behind the server's from reading a fresh process as an old one. */
+export function processKept(processStartedAt: number | null | undefined, episodeFrom: number | undefined): boolean {
+  return typeof processStartedAt === 'number' && episodeFrom !== undefined && processStartedAt <= episodeFrom - RENEWAL_LANE_PERIOD_MS;
 }
 
 /** An event the feed stamped, before ordering. */
@@ -136,6 +149,10 @@ export function renewalFeed(f: FeedFacts): readonly GenEvent[] {
     stamped.push({ at: f.unansweredClaimAt, event: { kind: 'host-failed', afterEnd: true } });
   }
   const events = stamped.filter((s) => beforeDeadline(s.at, f.deadlineAt)).sort((a, b) => a.at - b.at).map((s) => s.event);
+  // Wave 356: at the clearing deadline the half is measured again, after every answer, so the deadline reads what it finds.
+  if (f.state === 'clearing' && f.deadlineAt !== null && f.now >= f.deadlineAt && processKept(f.processStartedAt, f.episodeFrom)) {
+    events.push({ kind: 'host-kept' });
+  }
   if (f.deadlineAt !== null && f.now >= f.deadlineAt) events.push({ kind: 'deadline' });
   return events;
 }
@@ -170,6 +187,8 @@ export type RenewalAct =
   | { readonly kind: 'assemble-checkpoint' }
   | { readonly kind: 'raise-item'; readonly why: string; readonly about?: ItemAbout }
   | { readonly kind: 'set-hold-off' }
+  // Wave 356: a late proof settles the stay's renewal item while it is open (`itemsToSettle`), with the proof in words.
+  | { readonly kind: 'settle-item'; readonly why: string }
   | { readonly kind: 'spot-probe' }
   // The start probe race (wave 350): a start round still unanswered a lane period after it opened (`startNoticeOf`), announced
   // by the spot round's notice, once a round. The renewing gate lets it through in `probing` (`renewalHoldsMail`).
@@ -232,6 +251,7 @@ export function actsOfStep(actions: readonly GenAction[], from: GenerationState,
   for (const a of actions) {
     if (a === 'assemble-checkpoint' || a === 'ask-handover' || a === 'renudge-card' || a === 'set-hold-off') out.push({ kind: a });
     else if (a === 'raise-item') out.push(about === undefined ? { kind: 'raise-item', why: degradeWhy(from, event) } : { kind: 'raise-item', why: degradeWhy(from, event), about });
+    else if (a === 'settle-item' && event.kind === 'late-proof') out.push({ kind: 'settle-item', why: lateProofWords(event.readAt, event.passedAt) });
   }
   if (actions.includes('raise-item') && !actions.includes('set-hold-off')) out.push({ kind: 'set-hold-off' });
   return out;
@@ -265,6 +285,20 @@ export interface RenewalItemRead {
 export function renewalItemStanding(items: readonly RenewalItemRead[], prefix: string, stay: number): boolean {
   return items.some((i) => i.title.startsWith(prefix)
     && (i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state) || (i.closedAt !== null && i.closedAt >= stay)));
+}
+
+/** The words a settled renewal item carries (wave 356): what proved the generation after it degraded. */
+export function lateProofWords(readAt: number, passedAt: number): string {
+  return `The server proved the session itself after the renewal degraded: its conversation read its current card by `
+    + `${new Date(readAt).toISOString()} and passed a start round at ${new Date(passedAt).toISOString()}, so it is working again.`;
+}
+
+/** The items a late proof settles (wave 356): the stay's degraded renewal items that still wait on the operator, `open` only.
+ *  Never one the operator ticked (`checking`), answered, dismissed or that is done, and never exit 6's item, whose prefix
+ *  (`stopped its unit`) the degraded prefix does not match. A settled item is `done`, raised in the stay, so it still stands for
+ *  that stay (`renewalItemStanding`, the one decider of standing, which this does not replace). */
+export function itemsToSettle<I extends RenewalItemRead>(items: readonly I[], prefix: string): readonly I[] {
+  return items.filter((i) => i.title.startsWith(prefix) && i.state === 'open');
 }
 
 /** The acts a live generation's state asks for on every pass, whatever stepped (review 2149 F3): a `degraded` one's item,

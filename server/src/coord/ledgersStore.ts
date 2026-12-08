@@ -354,9 +354,9 @@ export function itemRaisedWithTitle(db: DatabaseSync, program: string, raisedBy:
  *  reads). It is not `itemRaisedWithTitle`: a renewal item's title carries its reason after the prefix, which differs between
  *  stays, and whether an item stands turns on when it was raised and closed, not only on whether it exists. */
 export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: string, prefix: string):
-  { title: string; state: ItemState; raisedAt: number; closedAt: number | null }[] {
-  return db.prepare('SELECT title, state, raisedAt, closedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
-    .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number; closedAt: number | null }[];
+  { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null }[] {
+  return db.prepare('SELECT id, title, state, raisedAt, closedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
+    .all(program, raisedBy, prefix.length, prefix) as { id: number; title: string; state: ItemState; raisedAt: number; closedAt: number | null }[];
 }
 
 /** D-8293: has the operator released this review run's report? True only for a release-review item of it that the operator's

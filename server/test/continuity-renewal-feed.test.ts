@@ -11,6 +11,7 @@ import * as compact from '../src/continuity/compactOwner.js';
 import * as acts from '../src/continuity/renewalActs.js';
 import {
   answerCases, cardReadEventCases, compactCases, drainCases, feedCases, holdsMailCases, overlordFirstCases, permitCases, raiseActCases,
+  settleActCases,
 } from './sim/renewalActSets.js';
 
 const run = (cases: Record<string, () => void | Promise<void>>): void => { for (const [name, fn] of Object.entries(cases)) it(name, fn); };
@@ -26,3 +27,4 @@ describe('drainVerdict: the hold table, asked for a drain', () => run(drainCases
 describe('compactRefusal: the route doors leave compact to the launch-profile lane while continuity is live', () => run(compactCases(compact)));
 describe('cardReadEventOf: a carded generation\'s card read, fed only before the deadline (m6)', () => run(cardReadEventCases(feed)));
 describe('raiseDegraded\'s re-check: an item that stands for the stay is not raised again', () => run(raiseActCases(acts)));
+describe('settleDegraded (wave 356): a late proof settles the stay\'s open degraded item, and nothing else', () => run(settleActCases(acts)));

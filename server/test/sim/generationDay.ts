@@ -78,7 +78,9 @@ export const GEN_DAY_EDGES = ['soft-renewal', 'hard-renewal', 'renewed', 'crash-
   'clearing-timeout-degraded', 'soft-due-in-degraded', 'probing-timeout', 'crash-mid-pass', 'live-arm', 'shadow-arm',
   // the renewal act's faults
   'renew-refused', 'renew-after-half-failed', 'renew-late-start', 'renew-hang', 'link-drop', 'retry-skipped-by-receipt',
-  'crash-before-acts', 'crash-at-port-call', 'mail-held'] as const;
+  'crash-before-acts', 'crash-at-port-call', 'mail-held',
+  // wave 356
+  'late-proof'] as const;
 export type GenDayEdge = (typeof GEN_DAY_EDGES)[number];
 
 const START = Date.parse('2026-11-13T00:00:00Z');
@@ -199,6 +201,8 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
       const cardReadHash = new Map<string, string>();   // a conversation's uuid -> the hash of its newest read
       const servedHash = new Map<string, string>();     // a session -> the hash of the snapshot served last
       const lastGrade = new Map<string, boolean>();      // a session -> whether the round it answered last was passed
+      // Wave 356: a degraded generation's late round -> whether the read it opened on was of the card served then.
+      const lateCard = new Map<string, boolean>();
       let snaps = 0;
       const startUuid = (startId: number): string | undefined =>
         (db.prepare('SELECT uuid FROM continuity_starts WHERE id = ?').get(startId) as { uuid: string } | undefined)?.uuid;
@@ -224,6 +228,15 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
           line('probes', id, lastGrade.get(who) === true ? 'passed' : 'failed', 'lane');
           lastGrade.delete(who);
           cover('renewed');
+        }
+        // Wave 356, the late proof: the read and the round that moved a degraded generation, held to G1 as carded's and
+        // probing's are.
+        if (from === 'degraded' && next.state === 'active') {
+          line('card', id, lateCard.get(id) === true ? 'match' : 'mismatch', 'lane');
+          lateCard.delete(id);
+          line('probes', id, lastGrade.get(who) === true ? 'passed' : 'failed', 'lane');
+          lastGrade.delete(who);
+          cover('late-proof');
         }
         const eff = effectiveGeneration(before, live);
         if (TRANSIENT.has(from) && eff.deadlineAt !== null && wall() >= eff.deadlineAt && (next.state === 'degraded' || (next.state === 'active' && from !== 'probing'))) {
@@ -270,6 +283,16 @@ export function generationDay(mods: GenDayModules): Scenario<GenDayEdge> {
           liveNow = null;
           const g = w.changed ? rowById(a[0]) : undefined;
           if (g !== undefined) { cover('hold-off'); line('hold-off', idOf(g.identity, g.n), `until=${softTimesOf(g).holdOffUntilObservedMs}`, 'lane'); }
+          return w;
+        },
+        // Wave 356: the late round's read, judged when the round opens, as `carded`'s is judged at its step.
+        openRound: (...a: Parameters<CoordStore['openRound']>) => {
+          const g = rowById(a[0].generationId);
+          const w = store.openRound(...a);
+          if (w.ok && g !== undefined && g.state === 'degraded' && a[0].kind === 'start') {
+            const uuid = startUuid(g.startId);
+            lateCard.set(idOf(g.identity, g.n), uuid !== undefined && cardReadHash.get(uuid) === servedHash.get(g.identity));
+          }
           return w;
         },
         raiseItem: (...a: Parameters<CoordStore['raiseItem']>) => {
