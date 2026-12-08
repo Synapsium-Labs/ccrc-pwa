@@ -11701,6 +11701,13 @@
   },
   {
     "tool": "Bash",
+    "input": { "command": "echo a\\ #'x\necho ccrc setup' | bash\necho z\\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (word boundary): a hash after an escaped blank is part of a word, not a comment, so the quote after it opens a quote and the pipe after the next quote is real"
+  },
+  {
+    "tool": "Bash",
     "input": { "command": "gh pr create --body '## Plan\n\ncat <<EOF and $'\"'\"'x'\"'\"' stay literal\n\n| a | b |\n\n## Next\n\n```bash\nls\n```\nThen it signs in with ccrc setup.'" },
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "escalate",

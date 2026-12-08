@@ -443,7 +443,7 @@ const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RU
 /** Where the pipes of a raw command are, by one left-to-right scan (final fix 4, NB1 ruling). A `|` counts only OUTSIDE single
  *  quotes, double quotes (a backslash escapes the next character in them) and `$'…'` (the same); a backslash outside quotes
  *  skips the next character for quote purposes, and an escaped `|` still counts as a pipe (the safe direction). Outside quotes a
- *  `#` that starts a word (at the start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline, quotes
+ *  `#` that starts a word (at the start, or after an unescaped blank, newline or one of `;&|()` outside quotes; a flag in the scan state, so `a\ #` starts none) is a comment to the next newline, quotes
  *  in it change nothing and a `|` in it still counts (a `#` misread as a comment start hides no pipe). `$'…'` opens only after
  *  an unescaped bare `$` (not the second `$` of `$$`). Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal.
  *  Once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Once a `<<`
@@ -460,8 +460,10 @@ const realPipes = (a: string): number[] => {
   let f = false;
   let d = false;
   let h = false;
+  let b = true; // a word boundary: the start, or just after an unescaped blank, newline or one of `;&|()` outside quotes
   for (let i = 0; i < a.length; i++) {
     const ch = a.charCodeAt(i);
+    const nb = ((q === 0 && !e) || q === 4) && [9, 10, 32, 38, 40, 41, 59, 124].includes(ch);
     if (ch === 124) {
       all.push(i);
       if (f || q === 0 || q === 4) out.push(i);
@@ -474,7 +476,7 @@ const realPipes = (a: string): number[] => {
       if (ch === 92) e = true;
       else if (ch === 39) q = was ? 3 : 1;
       else if (ch === 34) q = 2;
-      else if (ch === 35 && (i === 0 || [9, 10, 32, 38, 40, 41, 59, 124].includes(a.charCodeAt(i - 1)))) q = 4;
+      else if (ch === 35 && b) q = 4;
       else if (ch === 60 && i > 0 && a.charCodeAt(i - 1) === 60 && a.charCodeAt(i + 1) !== 60 && (i < 2 || a.charCodeAt(i - 2) !== 60)) { h = true; f = true; }
       else if (ch === 36) d = !was;
     } else if (q === 1) {
@@ -487,6 +489,7 @@ const realPipes = (a: string): number[] => {
       if (ch === 10) q = 0;
     } else if (ch === 92) e = true;
     else if (ch === 39) q = 0;
+    b = nb;
   }
   return q >= 1 && q <= 3 ? all : out;
 };
