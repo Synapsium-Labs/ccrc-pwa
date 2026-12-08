@@ -322,8 +322,8 @@ export function draftAcrossVersions(
   const path = saved.path;
   const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest && samePath(headingPath(headings, h.line), path));
   if (same.length === 0) return none;
-  const atOld = same.find((h) => h.line === old);
-  const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
+  // The nearest match to the old lines: one at the old lines is at distance 0 (heading lines are unique), so it wins as the nearest.
+  const pick = same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
   return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1 || saved.twin, unknown };
 }
 
