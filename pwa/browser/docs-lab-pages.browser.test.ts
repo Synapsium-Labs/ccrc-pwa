@@ -38,6 +38,8 @@ const FOLDER = 'interactive-pages-lab';
 // nothing under docs/ in CI and docs/ stays foreign to both (`.github/ci/reach.mjs`, FOREIGN). The folder is joined from the
 // repository root, not written as one path leaving this tree, because the reach census (`server/test/ci-reach-census.test.ts`)
 // reads every such path as a read the leg makes, which this one is not: a docs-only change cannot break a CI browser case here.
+// So the census cannot see this read at all: what keeps it out of CI is the gating alone, and a read moved back to import time
+// would leave the census green. That blind spot is older than this file and is the census's own to close (review 5426, F7).
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const labFile = (name: string): Buffer => readFileSync(path.join(REPO, 'docs', SECTION, FOLDER, name));
 

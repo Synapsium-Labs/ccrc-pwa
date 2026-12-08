@@ -50,16 +50,44 @@ The brief's six points, each as built:
    Chrome 153 (`chromium-1243`, the full desktop build). Every page's table reached done (7 passed, 1 skipped). One row
    showed other than design §1.3 records, and is recorded as it showed and was mailed to the coordinator (2026-12-08): on
    the walls page, an import map entry naming a `data:` module was refused. It is the console's build, not the walls'
-   policy: `plan.ts#derive` refuses an import map value that carries its own bytes (spec 4.8, `refused:scheme`), and
-   `importMapRefusedBy` then refuses the page's map whole (D-9152), so the name is never mapped; §1.3 measured a bare frame.
-   That rule is pinned by an existing case, `pwa/test/mockup-loader.test.ts`, describe "X2 P6.2 the plan's seven cases",
-   "loader: an import map naming data: is refused" (the map is listed unsupported, no row names the `data:` value, and the
-   built page holds no import map), run on this branch: 1 passed. The coordinator ruled the row stands as it showed, with
-   no deviation number (call 4226). The protocol note says under its table that this refusal is the console's, so it is
-   expected in every engine and is not an engine gap. The authors' page now says which import maps the console keeps. The peer connection behaved as §1.3 expects: a
+   policy and not the engine: the build leaves the map out before any engine sees the page, so the name is never mapped;
+   §1.3 measured a bare frame. The coordinator ruled the row stands as it showed, with no deviation number (call 4226). The
+   protocol note says under its table that this refusal is the console's, so it is expected in every engine and is not an
+   engine gap. The authors' page now says which import maps the console keeps. The refusal has three layers, in this
+   order (fix round 1 of review 5426, F3; this note first named the second as the cause, and the coordinator's mail had
+   read it the same way):
+   1. **The map reader**, `modules.ts#readImportMap`: a value that is neither a path nor an `https:` URL makes the map
+      unreadable, and an unreadable map is refused whole. A `data:` value stops here.
+   2. **The planner's scheme refusal**, `plan.ts#derive` (spec 4.8, `refused:scheme`): a map value that carries its own
+      bytes is refused. A `data:` value never reaches it while the reader stands.
+   3. **The built-page check**, `plan.ts#importMapRefusedBy` (D-9152): a map with any entry the planner refused is
+      refused whole.
+
+   The case the first draft named, `pwa/test/mockup-loader.test.ts` "loader: an import map naming data: is refused",
+   pins the outcome through all three: the map is listed unsupported, no row names the `data:` value, and the built page
+   holds no import map. It stays green with either or both of the first two layers taken out (the review measured it), so
+   it pins no single layer. Each layer taken out alone, with the loader suite (54 cases), the plan suite (56) and the load
+   suite (73) each run alone:
+   - the reader's scheme check taken out: 1 of 54 loader cases red, "readImportMap refuses an unreadable map, another
+     top-level key, a non-string value and a sibling prefix";
+   - the planner's scheme refusal taken out for map values only: nothing red in any of the three. No value the reader
+     admits is a scheme the planner refuses, so for a map this layer is a second line no case can red alone. The review
+     took the refusal out for every specifier, imports included, and then "a specifier may name only a sibling or https:
+     data:, blob:, javascript:, http: and a climb out are refused" reds;
+   - the built-page check taken out: 7 of 54 loader cases red, the five "an import map whose entry is …, which the
+     planner refuses, is refused whole and removed" cases and two more of that round, a refused map's plan keeping its
+     mark through a stylesheet's extension and Export extracting a refused map's page. None of the seven is a `data:`
+     value.
+
+   In each of those runs, and in one with nothing taken out, one load-suite case timed out at 5 s with the box's load near
+   15: "a listed module both a page src and imported is charged for each write". That case is not this wave's, and this
+   branch changes neither that suite nor the planner. Run alone again with nothing taken out, at a load near 6, the suite
+   passed 73 of 73. The peer connection behaved as §1.3 expects: a
    reflexive candidate came back in all four deliveries, so `webrtc 'block'` held in none. The console's longest main-thread
-   pause: 94 ms under the busy loop, 101 ms under the strings flood and 111 ms under the objects flood (the frame is isolated
-   in this build), against §1.3's 104, 103 and 102 ms.
+   pause, over every measured run, is in the protocol note's IP-L5 cells: 91 to 196 ms under the busy loop, 92 to 291 ms
+   under the strings flood and 111 to 192 ms under the objects flood, over four runs, with the box's load between about 8
+   and 20 (the frame is isolated in this build). Set beside §1.3's 104, 103 and 102 ms, that range is what this box showed
+   under its load, not one run's figure (fix round 1 of review 5426, F8).
 6. **The helper's text and the cap.** No carry changed the helper: `memoryHelper.ts` and `frameCap.ts` are unchanged
    against the base, so `MEMORY_HELPER_CHARS` and the cap stand as they were and no measured bound moved.
 
@@ -71,7 +99,9 @@ Beside those six:
   (`sha256-` and the base64 of the digest), and the case "the integrity values" derives each from the table. On
   2026-12-08 one read each of six served files (Chart.js on jsDelivr and on unpkg, D3, the three.js module and core
   builds, `GLTFLoader`) answered exactly the table's digest, so the example page carries its value with
-  `crossorigin="anonymous"`.
+  `crossorigin="anonymous"`. In fix round 1 of review 5426 (F5) the rest were read too, at 14:32 UTC: each of the ten
+  files once from jsDelivr and once from its unpkg spelling, twenty reads, every one answering exactly the table's value.
+  The authors' page now says that, and no more.
 - **AP.1 has four cases, not one.** The plan names one, "the authors' page names the listed versions". The other three
   (the integrity values, the cap, the memory) pin the rest of what the page says that the console also decides, so the
   page cannot promise more than the code does.
@@ -108,10 +138,57 @@ the page again.
 and not waited for. So the authors' page need not warn of that refusal after a rebuild; it still says a page must expect
 `changed-elsewhere` from another tab or device.
 
+**What the review judge read as weakened (fix round 1 of review 5426, F9).** The judge's check names the place suite and
+the port suite among its words that do not block. Per file, each assertion that left and what stands in its place:
+
+- `pwa/test/docs-memory-port.test.ts`: no assertion left. Against the base the file only gains lines (70, carry 5's
+  cases).
+- `pwa/test/docs-memory-place.test.ts`: two cases were rewritten when carry 4 renamed the answer's field from
+  `anchorServed` (set only for an anchored read) to `served` (set for every read).
+  - The old "an answer read for the target shown stands" became "an answer read for the target shown, under the ref name
+    now served, stands":
+    - `{ target, anchorServed: null }` → true, and `{ target, anchorServed: 'refs/heads/ws/board' }` → true, are now the
+      one assertion `{ target, served }` → true. With every read carrying a name there is no unanchored form left to
+      test.
+    - The four false assertions (another target; the default page under `main`; another path; another project) stand,
+      with the field renamed.
+  - The old "an anchor read against another served ref does not" became "a read made while another ref name was served
+    does not, with or without an anchor read (carry 4)":
+    - `{ target, anchorServed: 'refs/heads/ws/old' }` → false stands as `{ target, served: 'refs/heads/ws/old' }` → false,
+      now for every read rather than only an anchored one.
+    - Two assertions are new: the default view's same target under another served name → false, and under the same name
+      → true.
+  - The old pair for a page with no target (`target: null` → true on an unkeyable context, false on a keyable one) stands
+    unchanged in the third case, "a re-list that only moves the commit under the same name keeps the answer". That case
+    adds one more: a moved commit under the same name → true.
+
+  The comparison only widened: an answer that stood at the base for an anchored read under another name falls now as
+  before, and an unanchored read under another name, which stood at the base, now falls. Carry 4's mutant (the name not
+  compared) reds 1 of 41 place cases and 3 of the view's.
+
 **Carry 11: two plan wordings, left as they are.**
 - The sentence above the plan's deviation entries names the page-memory waves' numbers only (M1's, M2a's, LIB-2's), not
   every entry below it; it is not edited.
 - AP.1's task text says Chart.js 4.6.2; the table holds 4.6.1 (D-9383), and the authors' page follows the table.
+
+## Fix round 1 (review 5426)
+
+The review read `37dbabe4b2` and said it cannot land, on F1 to F3. The coordinator's mail of 2026-12-08 named the round:
+three fixes, five document fixes and one ruling. Each red count is the suite run with the mutation in, against the green
+total without it.
+
+| Finding | What | Measured red |
+|---|---|---|
+| F2 | Carry 3's guard after the clear's post compares the page the clear was opened on (the answer the sheet stood on, by target and served ref name, as `memoryAnswerStands` compares them), not the read id. Reload or Stop then Run on the same page moves the read id; its read can answer before the clear lands with the values being cleared, so a done clear now reads the page again whatever read is current, and a refused one shows its sentence. Four cases: a done clear after Reload, and after Stop then Run, on the same page; a refused clear after Reload; a done clear after a move to another page | carry 3's read-id guard as it stood at `37dbabe4b2`: 3 of 189 view cases (the three same-page cases); the guard taken out: 2 of 190 (both move cases, the refused one and the new done one) |
+| F1 | The two-devices page and IP-L3's act say "the console's Clear under the page". The page's own button is renamed Untick all and says it removes the key `ticks`. The protocol no longer says that button "only saves an empty list": it saves `undefined`, which removes the key, a save and not a clear | none: page text |
+| F3 | The note names the import map refusal's three layers in order, and which case reds for each one taken out alone (point 5 above) | the reader: 1 of 54; the planner for map values: none can red; the built-page check: 7 of 54 |
+| F4 | The walls paragraph says the server folder moved by one line | none: the note |
+| F5 | The authors' page says what was checked: all ten files, on both CDNs, twenty reads, every one matching | none: page text |
+| F6 | The authors' page lists every other way the console refuses a map whole, each read against `modules.ts#readImportMap` and `load.ts` at this tip | none: page text |
+| F7 | Ruled: the spelling stands, and the census's blind spot is the coordinator's ticket. The case's comment and the note now say plainly that the census cannot see this read | none |
+| F8 | IP-L5's main-thread cells give the range over every measured run and the box's load, not the first run's figures | none: the protocol |
+| F9 | The section above on the place and port suites | none: the note |
+| Condition 3 | IP-L1's act and the list of pages say the page's one fetch asks the same host over `https`; the note says the condition holds as one host with two addresses | none |
 
 ## The STUN host
 
@@ -124,12 +201,18 @@ The coordinator's six conditions (call 4221), each as held:
    with no user name and no credential. Nothing the page computes, reads or keeps reaches the name or the checks. The
    table's row for that road says "not shown".
 3. **No other host.** The STUN host is the only outside address the walls page names, in all four attempts, and there is
-   no `turn:` address. Its network `fetch` probe asks the same host over `https`, which the walls refuse. The other lab
-   pages name only listed library addresses, which the console writes in from its own copy.
+   no `turn:` address. Its network `fetch` probe asks the same host over `https`, which the walls refuse. So condition 3
+   holds as one host with two addresses, `stun:` on port 19302 and `https://` on its own port, both built from the one
+   constant; the coordinator read it so in fix round 1 of review 5426. The visible sentence names both, and so do the
+   protocol's list of pages and IP-L1's act, which tells the person that opened outside the console their device makes
+   both contacts. The other lab pages name only listed library addresses, which the console writes in from its own copy.
 4. **Only the measure-switched case contacts it.** Without `CCRC_MEASURE=1` the lab case holds one empty case: 1 passed,
    7 skipped. Its browser starts, and the lab files are read, inside the switched block, so no page opens and no peer
-   connection is made. No other
-   browser file names a lab page.
+   connection is made. No other browser file names a lab page. Condition 4 holds by that gating, not by the reach census.
+   The case joins the folder from the repository root, and the census's text scan cannot see a read spelled that way:
+   moved back to import time, the read would leave the census green. The coordinator ruled the spelling stands (fix
+   round 1 of review 5426, F7) and tickets that gap in the census, which is older than this wave. The case's comment
+   says the same.
 5. **The row is what the run showed.** A reflexive candidate came back in all four attempts. No second host was tried.
 6. **The protocol note names the host.** IP-L1's act names `stun.l.google.com` on port 19302, and so does the list of
    pages.
@@ -137,7 +220,9 @@ The coordinator's six conditions (call 4221), each as held:
 ## The walls did not move
 
 No schema migration, no new door, nothing in the store or its policy, nothing in the sandbox attributes or the content
-policy's text. Against the base, `git diff b1f3a5565c HEAD -- server shared ccd` is empty; under `pwa/src` four files
+policy's text. Against the base, `git diff b1f3a5565c HEAD -- server shared ccd` changes one line, the binary-file
+guard's list of extensions (`server/test/source-bytes.test.ts` gains `glb`, with its comment; see "The pull request's first
+run" below), and nothing under `shared` or `ccd`; under `pwa/src` four files
 changed (`MockupView.tsx`, `mockup/memoryPlace.ts`, `mockup/memoryPort.ts`, `mockup/memoryWire.ts`, the last in a comment
 only), the view, the place file and the port the carries name; `mockup/policy.ts`, `shim.ts`, `memoryHelper.ts` and
 `frameCap.ts` are unchanged; and no added or removed line under `pwa/src` names `sandbox`, `allow-scripts`,
@@ -151,7 +236,7 @@ Each file run alone through the fleet test wrapper, two workers, in the foregrou
 | File | Count |
 |---|---|
 | `pwa/test/mockup-libraries.test.ts` (AP.1) | 11 passed |
-| `pwa/test/mockup-view.test.tsx` | 186 passed |
+| `pwa/test/mockup-view.test.tsx` | 186 passed (190 after fix round 1's four cases) |
 | `pwa/test/docs-memory-place.test.ts` | 41 passed |
 | `pwa/test/docs-memory-port.test.ts` | 55 passed |
 | `pwa/test/docs-memory-wire.test.ts` | 99 passed |
@@ -169,12 +254,14 @@ Each file run alone through the fleet test wrapper, two workers, in the foregrou
 | browser: `project-linking-card.browser.test.ts` | 12 passed alone; a first run, the box's load near 20, timed out one case at 120 s (the keyboard walk at 1280px) |
 | browser: `project-linking-card-wide.browser.test.ts` | 10 passed alone; the same first run timed out one case at 135 s (every row opened at 1470px, in both skins and both themes) |
 | browser: `docs-lab-pages.browser.test.ts`, without the switch | 1 passed, 7 skipped (the measured block skips whole; its browser is launched and the lab files are read inside that block, so no page, no file under `docs/` and no peer connection is opened) |
-| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, three times: the run at 08:14 UTC the protocol's column records, a second at 10:3x UTC, and a third at 12:2x UTC on the final lab file (its files read inside the measured block). Every row of the later two reads as the first (only the blob address's random id differs); the main-thread gaps were 196, 92 and 192 ms, then 122, 291 and 189 ms, the box's load near 10 to 20 |
+| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, three times: the run at 08:14 UTC the protocol's column records, a second at 10:3x UTC, and a third at 12:2x UTC on the final lab file (its files read inside the measured block). Every row of the later two reads as the first (only the blob address's random id differs); the main-thread gaps were 196, 92 and 192 ms, then 122, 291 and 189 ms, the box's load near 10 to 20. A fourth, in fix round 1 at 14:34 UTC on the round's lab files, the box's load 8 to 15: 7 passed, 1 skipped, every row as before, gaps 91, 118 and 178 ms |
 | `server/test/ci-ledger-guard.test.ts` (layout) | 32 passed |
 | after the first run's fixes (below): `server/test/source-bytes.test.ts`, `server/test/ci-reach-census.test.ts`, `server/test/deviation-refs.test.ts`, `pwa/test/docs-screen.test.tsx`, `pwa/test/mockup-view.test.tsx`, `pwa/test/browser-dist.test.ts` | 2, 14, 35, 143, 186 and 21 passed |
 | after those fixes, the browser files that mount the viewer again: `docs-mockup`, `docs-mockup-libraries`, `docs-memory-port`, `docs-mockup-export`, `docs-mockup-worst-case`, `mockup-loader`; and the compile check | 23, 18, 23, 20, 3 (2 skipped) and 6 passed; compile check passed |
 | the whole-tree guards | citations 4, anchors 9, growth check 63 (3 skipped), deviation refs 35, dtbd 1, hibernate census 13, delegation census 41, consolidation census 33, ccd contexts 15; console: browser build 21, theme ids 15, theme catalogue 20, skin catalogue 17 |
 | the console's compile check | passed, no errors (a first run was stopped by the test slice's memory cap, beside other heavy runs; alone it passed) |
+| fix round 1 (review 5426), each alone: `mockup-view.test.tsx`, `mockup-libraries.test.ts`, `mockup-load.test.ts`, `docs-screen.test.tsx`; browser `docs-mockup` and the lab case without the switch, then with it | 190, 11, 73, 143; 23; 1 passed and 7 skipped; 7 passed and 1 skipped |
+| fix round 1, the whole-tree guards | citations 4, anchors 9, growth check 63 (3 skipped), deviation refs 35, dtbd 1, hibernate census 13, delegation census 41, consolidation census 33, ccd contexts 15, binary files 2, reach census 14, ledger guard's layout 32; console: browser build 21, theme ids 15, theme catalogue 20, skin catalogue 17; the compile check passed; the ledger guard passed by its trailer |
 | one production build | passed |
 
 **The browser leg's start under load.** Several browser runs ended before any file started, with "No test files found" and
@@ -249,7 +336,8 @@ could do and ends with "done":
   a peer connection gets out;
 - **libraries** draws a 3D scene, a chart and a flowchart;
 - **model** loads a small textured cube;
-- **two-devices** keeps five tick boxes, so you can tick them on a desktop and see them on a phone;
+- **two-devices** keeps five tick boxes, so you can tick them on a desktop and see them on a phone. Its own Untick all
+  button only removes its ticks; the lab's clear is the console's Clear under the page;
 - **busy-loop** and the two **flood** pages keep a page busy, so you can see whether the console's own buttons still
   answer.
 
@@ -258,6 +346,8 @@ The protocol page says what to do with each on a phone and a desktop. It already
 **In the reader, from the carried fixes:**
 - Reload now takes away a "That could not be cleared" sentence left under a page.
 - The Clear question closes if the page under it moves on before you answer.
+- A Clear you confirmed, followed by Reload or Stop then Run on the same page before it finished, now leaves the page empty
+  as it should. Before this, the page could come back still showing what you had just cleared.
 - The line about a waiting or refused save goes away when the page stops keeping (after Load external, say).
 - A page is read again when its project's default branch changes while it is open.
 - After a rebuild, a page no longer starts before the change it was saving has finished.
