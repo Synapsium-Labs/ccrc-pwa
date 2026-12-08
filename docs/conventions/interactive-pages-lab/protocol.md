@@ -119,3 +119,9 @@ the page's table showed.
 | IP-L5, the busy loop | The page ran its loop for 2 500 ms; the console's 20 ms timer paused at most 94 ms | | |
 | IP-L5, the flood of strings | Ten 200 MiB strings posted on the port, each call 720 to 1 230 ms in the page; the console's timer paused at most 101 ms | | |
 | IP-L5, the flood of objects | Four arrays of 5 000 000 objects posted, each call 6 403 to 8 480 ms in the page; the console's timer paused at most 111 ms | | |
+
+**Whose refusal the import map row is.** The walls page's "import map entry to a `data:` module" row is refused by the
+console's build, not by the browser: the console leaves out a page's import map whole when an entry names a `data:` address,
+before the page reaches any engine (pinned by "loader: an import map naming data: is refused" in
+`pwa/test/mockup-loader.test.ts`). So it is expected to show refused in WebKit and in Firefox too. Record what it shows; a
+refusal there is not an engine gap. Opened outside the console, the same row works.
