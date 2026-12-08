@@ -149,6 +149,21 @@ describe('answerRenderJob', () => {
       .toEqual([{ id: 27, outcome: { kind: 'not-rendered', why: 'output-over-limit' } }]);
   });
 
+  // Wave 117 (ticket `x2-fu-footnote-nested-definition-leak`, review 4438 F5): the floor of a footnote definition's start scan
+  // (`renderTree.ts#noteStart`: the scan never crosses another block's mark) pinned on the production path, the worker's blocks
+  // job over the library's own render, not on a hand-built tree. The source is the review's, found by fuzzing the real library: a
+  // duplicate label, one nested in a quote. Measured: the library draws `[^1]` (nested in the first `[^2]`) as a paragraph on line
+  // 3 (0-based), whose scan finds `[^2]: x` on line 2, so its block is [2, 4); the second `[^2]` (in the quote) draws `y` and its
+  // lazy `para` from line 4, the quote's own line. That block's floor is 4, the end of `[^1]`'s, so its start stays at 4. Without
+  // the floor its scan reads up over `[^1]`'s indented line to `[^2]: x` and the answer is [[0, 1], [2, 6]].
+  it('render job: blocks: the footnote start scan stops at another block\'s mark, on the real render (review 4438 F5)', () => {
+    const src = 'See[^1][^2].\n\n[^2]: x\n    [^1]: y\n> [^2]: y\n    para\n';
+    const out = posts({ id: 60, kind: 'render', src, blocks: true })[0]!.outcome;
+    expect(out.kind).toBe('blocks');
+    const spans = out.kind === 'blocks' ? out.blocks.map((b) => [b.from, b.to]) : [];
+    expect(spans, 'the two definitions stay two blocks: the second one\'s scan never crosses the first one\'s mark').toEqual([[0, 1], [2, 4], [4, 6]]);
+  });
+
   it('render job: a job without blocks is answered as before', () => {
     const src = '# T\n\ntext ![a](a.png)\n\n```mermaid\nflowchart LR\n  A-->B\n```\n';
     const exact = {

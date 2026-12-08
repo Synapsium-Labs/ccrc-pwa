@@ -191,9 +191,37 @@ describe('a footnote definition\'s block starts at its label line (ticket x2-fu-
     });
   }
 
-  it('render tree footnote: a nested definition first: the library draws no block for the outer one, so there is nothing to move', () => {
-    // Measured: the outer item holds only its back link, and `para` is an ordinary top-level paragraph (line 6, 1-based).
-    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [5, 6, 'other'], [7, 8, 'other']]);
+  it('render tree footnote: a nested definition first: the paragraph the library draws out of the definition starts at its label line (wave 117)', () => {
+    // Measured: the outer item holds only its back link, and `para` is drawn as a top-level paragraph whose mark starts on its
+    // indented line (line 6, 1-based), while the lines after it are still read as the definition's. Until wave 117 this case pinned
+    // that start ([5, 6]) as "nothing to move"; a part that started there read `para`, and a comment opened after it, as code
+    // (ticket `x2-fu-footnote-nested-definition-leak`). The block now starts at the definition's label line.
+    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+  });
+
+  it('render tree footnote: a block drawn out of a definition whose label line is inside the block before it joins that block (wave 117)', () => {
+    // Measured: with `[^2]` named too, the nested definition draws `x` (line 4, 1-based), whose block starts at `[^1]:`'s label line
+    // (its own line is indented four columns, no label), so the scan from `para` reaches that block's end with no label line: the
+    // detached paragraph joins it, and no block starts on its indented line.
+    expect(span('See[^1][^2].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    // Measured: with text on the outer label line, the library draws nothing for the outer definition (its item holds only its back
+    // link, `a` included), so the scan from `para` finds the label line itself.
+    expect(span('See[^1].\n\n[^1]: a\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+  });
+
+  it('render tree footnote: detached blocks of every kind start at the label line; indented code and a source with no footnote are untouched (wave 117)', () => {
+    // A list, a quote and a heading drawn out of a definition, each on an indented line: the block after `See` starts at the label
+    // line (its end is the library's own, a list's taking the blank line after it).
+    for (const body of ['    - a', '    > q', '    ## h']) {
+      const starts = blocksOf(`See[^1].\n\n[^1]:\n    [^2]: x\n\n${body}\n\nafter\n`).map((b) => b.from);
+      expect(starts, JSON.stringify(body)).toEqual([0, 2, 7]);
+    }
+    // CRLF and a tab give the same lines.
+    expect(span('See[^1].\r\n\r\n[^1]:\r\n    [^2]: x\r\n\r\n    para\r\n\r\nafter\r\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    expect(span('See[^1].\n\n[^1]:\n\t[^2]: x\n\n\tpara\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 6, 'other'], [7, 8, 'other']]);
+    // Indented code at the top level starts on its indented line, as before: it is code in any part.
+    expect(span('See[^1].\n\n[^1]: note\n\nx\n\n    code\n')).toEqual([[0, 1, 'other'], [2, 3, 'other'], [4, 5, 'other'], [6, 7, 'code']]);
+    expect(span('para\n\n    code\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 3, 'code'], [4, 5, 'other']]);
   });
 
   it('render tree footnote: a first line that draws a block is unchanged', () => {
