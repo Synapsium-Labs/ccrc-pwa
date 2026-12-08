@@ -12,6 +12,7 @@ import { MOCKUP_TEXT, fillSentence } from '../src/docs/docsText';
 import { MOCKUP_MAX_SRCDOC_CHARS } from '../src/docs/mockup/frameCap';
 import { LISTED_FILES, listedFileOf, type ListedFile, type ListedLibrary } from '../src/docs/mockup/libraries';
 import { listedDigest, loadListedFile } from '../src/docs/mockup/libraryAssets';
+import { readImportMap } from '../src/docs/mockup/modules';
 import { refusedSentence } from '../src/docs/mockup/memoryWords';
 
 const root = path.join(import.meta.dirname, '..');
@@ -299,6 +300,17 @@ describe('AP.1: the authors\' page', () => {
     const named = [...page.matchAll(/\b(three|chart\.js|d3|mermaid)@(\d+\.\d+\.\d+)/g)].map((m) => `${m[1]}@${m[2]}`);
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((n) => !listed.has(n))).toEqual([]);
+  });
+
+  // Closeout wave 115 (AP review 3, M-4): the page lists the `https:` spellings that name no host, and the map reader refuses a
+  // map holding any of them whole, while the same map with a host is read.
+  it('the authors\' page names each hostless https spelling the map reader refuses', () => {
+    const page = authorsPage();
+    for (const value of ['https:///lib.js', 'https:lib.js']) {
+      expect(page.includes(`\`${value}\``), `the page names ${value}`).toBe(true);
+      expect(readImportMap(JSON.stringify({ imports: { lib: value } })), value).toEqual({ ok: false });
+    }
+    expect(readImportMap(JSON.stringify({ imports: { lib: 'https://cdn.example/lib.js' } })).ok).toBe(true);
   });
 
   it('the integrity values: each pinned digest as the browser checks it, for the address the page gives', () => {
