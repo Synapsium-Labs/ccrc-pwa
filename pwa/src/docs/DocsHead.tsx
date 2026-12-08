@@ -746,7 +746,7 @@ function ReaderModeAction(p: { readonly ctx: ReaderModeContextValue; readonly co
  *  on the link in the row and in the desk Page details alike, so the keyboard's place follows the link across the move. */
 function GithubAction(p: {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
-  readonly row?: boolean; readonly anchorRef?: (el: HTMLAnchorElement | null) => void;
+  readonly row?: boolean; readonly anchorRef?: AnchorRef;
 }): ReactNode {
   const noteId = useId();
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
@@ -829,6 +829,48 @@ function useFocusCarried(): (el: HTMLAnchorElement | null) => void {
       el.focus({ preventScroll: true });
     }
   }, []);
+}
+
+/** A ref callback for an anchor that may return its own cleanup (React 19): the cleanup names the element that left. */
+type AnchorRef = (el: HTMLAnchorElement | null) => void | (() => void);
+
+/** What the desk row's probe tells View on GitHub's carry (`useGithubCarried`): `probing`, true from a probe's first render to the end
+ *  of its last, and `settle`, called once when it ends. */
+interface ProbeHooks {
+  readonly probing: { current: boolean };
+  readonly settle: { current: () => void };
+}
+
+/** View on GitHub's carry of the keyboard's place (review 4775 F5; x6-f1-fu-desk-github-focus-carry, review 4798). The link is drawn
+ *  in the row or, at a coarse pointer's fifth stage, in the open Page details, and a probe walks the row's trial stages in between.
+ *  Outside a probe it is `useFocusCarried`'s rule: the link that leaves holding the focus hands it to a link that mounts in the same
+ *  commit, else the carry is dropped at the next commit. Inside a probe a link that leaves holding the focus sets a carry that lasts
+ *  until the probe settles, and no link takes it for a trial; `settle` then gives the focus, once, to the link where it now stands
+ *  (the row's or the panel's), and when there is none (the panel is closed) to Page details' button, the door to where it went.
+ *  Each link's own cleanup names it, since the row's and the panel's links share this one ref. */
+function useGithubCarried(hooks: ProbeHooks, fallback: RefObject<HTMLButtonElement | null>): AnchorRef {
+  const mounted = useRef<HTMLAnchorElement[]>([]);
+  const carry = useRef(false);
+  useLayoutEffect(() => {
+    if (!hooks.probing.current) carry.current = false;
+    hooks.settle.current = (): void => {
+      if (!carry.current) return;
+      carry.current = false;
+      (mounted.current.at(-1) ?? fallback.current)?.focus({ preventScroll: true });
+    };
+  });
+  return useCallback((el: HTMLAnchorElement | null) => {
+    if (el === null) return undefined;
+    mounted.current.push(el);
+    if (carry.current && !hooks.probing.current) {
+      carry.current = false;
+      el.focus({ preventScroll: true });
+    }
+    return () => {
+      if (document.activeElement === el) carry.current = true;
+      mounted.current = mounted.current.filter((m) => m !== el);
+    };
+  }, [hooks]);
 }
 
 /** Whether `store` has settled, re-read whenever it changes (its store-wide `subscribe()`); no store reads settled. */
@@ -1133,8 +1175,8 @@ interface ActionInputs {
   readonly githubMoved?: boolean;
   /** The desk row only: the ref that carries the focus when the anchor moves (`useFocusCarried`). */
   readonly openInBrowserRef?: (el: HTMLAnchorElement | null) => void;
-  /** The desk row only: View on GitHub's own carry (`useFocusCarried`), shared with the link the desk Page details draws at the fifth stage. */
-  readonly githubRef?: (el: HTMLAnchorElement | null) => void;
+  /** The desk row only: View on GitHub's own carry (`useGithubCarried`), shared with the link the desk Page details draws at the fifth stage. */
+  readonly githubRef?: AnchorRef;
   /** The desk row only: Page details' disclosure (`HeadRowAndLine`'s), whose button the row draws last; absent: none. */
   readonly pageDetails?: PageDetailsToggle;
 }
@@ -1431,28 +1473,47 @@ const ROW_WATCH: ProbeWatch = {
  *  (Open in browser leaving or joining the row at stage 3, fix round 2; View on GitHub's at stage 4, wave 91, item 7: a coarse
  *  pointer's alone) start no further probe because `useWidthProbe` takes the probe's own records back, not because anything is
  *  marked: a change of those nodes for another reason probes. A change of pointer (`stages`) probes again. With no ResizeObserver
- *  (jsdom) the row stays at 0. */
+ *  (jsdom) the row stays at 0.
+ *  `stage` is the trial the row draws, walked from 0 on every probe. `settled` is the stage the last probe ended at, set once at the
+ *  probe's end (inside `run`, so `takeRecords` covers it too): what a probe's trials must not move follows it (View on GitHub's place
+ *  in Page details). `probe` tells `useGithubCarried` when a probe runs and when it ends (`settle`). */
 function useRowStage(
   ref: { readonly current: HTMLElement | null }, stages: readonly RowStage[],
-): { readonly stage: RowStage; readonly readerWord: boolean } {
+): { readonly stage: RowStage; readonly settled: RowStage; readonly readerWord: boolean; readonly probe: ProbeHooks } {
   const [stage, setStage] = useState<RowStage>(0);
+  const [settled, setSettled] = useState<RowStage>(0);
+  const hooks = useRef<ProbeHooks>({ probing: { current: false }, settle: { current: () => undefined } }).current;
   // Whether Reader mode's own word shows (X6 XR1.5). It is drawn at stage 0 and, where the row fits with it, at stage 1 as well:
   // the row's first stage hides the OTHER actions' words, and Reader mode's gives way only at the next step, where the old row
   // (before reader mode was drawn) had hidden its words too. A row with no Reader mode action draws nothing for it, so the
   // extra step costs nothing there.
   const [readerWord, setReaderWord] = useState(true);
-  const probe = useCallback((row: HTMLElement): void => {
+  /** The stages' walk: the stage it ends at. */
+  const walk = useCallback((row: HTMLElement): RowStage => {
+    let last: RowStage = 0;
     for (const s of stages) {
+      last = s;
       flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
-      if (s === stages.at(-1) || rowFits(row)) return;
+      if (s === stages.at(-1) || rowFits(row)) return s;
       if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
         flushSync(() => setReaderWord(false));
-        if (rowFits(row)) return;
+        if (rowFits(row)) return s;
       }
     }
+    return last;
   }, [stages]);
+  const probe = useCallback((row: HTMLElement): void => {
+    hooks.probing.current = true;
+    try {
+      const final = walk(row);
+      flushSync(() => setSettled(final));
+      hooks.settle.current();
+    } finally {
+      hooks.probing.current = false;
+    }
+  }, [walk, hooks]);
   useWidthProbe(ref, probe, ROW_WATCH);
-  return { stage, readerWord };
+  return { stage, settled, readerWord, probe: hooks };
 }
 
 /** The skeleton both of the head's width probes (`useRowStage`, `useDrawerGiveWay`) share: run `probe(row)` for the row at `ref`
@@ -1556,7 +1617,7 @@ function HeadRow(p: {
  *  Page details, and the carry its link shares with the row's (`anchorRef`). */
 interface MovedGithub {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
-  readonly anchorRef: (el: HTMLAnchorElement | null) => void;
+  readonly anchorRef: AnchorRef;
 }
 
 /** The desk's Page details panel (SC5.2): in the DOM right after the row and before the truth line, so at the row's last stage the
@@ -1629,22 +1690,29 @@ function HeadRowAndLine(p: {
   const ref = useRef<HTMLDivElement>(null);
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
   const stages = rowStagesFor(coarse);
-  const { stage, readerWord } = useRowStage(ref, stages);
+  const { stage, settled, readerWord, probe } = useRowStage(ref, stages);
   const anchorRef = useFocusCarried();
-  // View on GitHub's own carry (review 4775 F5): every probe walks the stages from 0, so the panel's link unmounts and the row's
-  // mounts, then back, within one probe; the link that leaves holding the focus hands it to the one that comes, in each commit.
-  const githubRef = useFocusCarried();
   const details = usePageDetails(pageHeadKey(p.page), false);
+  // View on GitHub's own carry (review 4775 F5, review 4798 F1): every probe walks the stages from 0, but the panel's link follows
+  // the stage the probe SETTLES at, so a probe that ends at stage 4 again never unmounts it, and a focus the probe's trials take
+  // from a link is handed on once, when the probe settles.
+  const githubRef = useGithubCarried(probe, details.button);
   const href = p.actionInputs.openInBrowserHref;
   const moved = stage >= ROW_OPEN_MOVE_STAGE && href !== null;
   const leaf = isLeafPage(p.page) && p.listed !== null ? p.page : null;
   // View on GitHub moves into the panel only where there is a panel (a leaf's) and the pointer's list reaches the stage; the target
-  // (`null`: GitHub is not offered here) is `githubInputsFor`'s, the same the row reads.
-  const github = leaf !== null && p.listed !== null && githubLeavesRowFor(coarse) && stage >= ROW_GITHUB_MOVE_STAGE
+  // (`null`: GitHub is not offered here) is `githubInputsFor`'s, the same the row reads. The row's own link follows the trial `stage`,
+  // the panel's the settled one: the panel sits outside the observed row (`DeskPageDetails` is the row's next sibling), so a link
+  // drawn there during a trial changes no measurement.
+  const github = leaf !== null && p.listed !== null && githubLeavesRowFor(coarse)
     ? githubInputsFor(p.listed.page, p.listed.tree, p.visit.file) : null;
-  const githubIn: MovedGithub | null = github !== null && github.target !== null && p.listed !== null
-    ? { tree: p.listed.tree, target: github.target, showsDraft: github.showsDraft, onVersion: github.onVersion, anchorRef: githubRef } : null;
-  const githubMoved = githubIn !== null;
+  const githubTarget = github !== null && github.target !== null && p.listed !== null ? { github, target: github.target, listed: p.listed } : null;
+  const githubMoved = githubTarget !== null && stage >= ROW_GITHUB_MOVE_STAGE;
+  const githubIn: MovedGithub | null = githubTarget !== null && settled >= ROW_GITHUB_MOVE_STAGE
+    ? {
+      tree: githubTarget.listed.tree, target: githubTarget.target, showsDraft: githubTarget.github.showsDraft,
+      onVersion: githubTarget.github.onVersion, anchorRef: githubRef,
+    } : null;
   const inDrawer = useDrawerBar() !== null;
   const drawerListing = inDrawer && !isLeafPage(p.page);
   const lineTwo = inDrawer && leaf !== null;

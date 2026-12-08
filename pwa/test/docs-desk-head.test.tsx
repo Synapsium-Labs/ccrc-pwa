@@ -4,7 +4,7 @@
 // GitHub"; Share's and Export's words and names are as before. jsdom lays nothing out, so this file holds the markup and
 // the names; the stylesheet is docs-desk-css.test.ts's and the pixels are browser/docs-compact-head.browser.test.ts's.
 // `atWidth` answers a width query as a real engine would (docs-compact-head.test.tsx#atWidth's form).
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
@@ -339,6 +339,84 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     probe(1400);
     const inRow = within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
     expect(document.activeElement, 'the stage moves back: the focus follows the link into the row').toBe(inRow);
+  });
+
+  // x6-f1-fu-desk-github-focus-carry (review 4798): one focus move per probe. Every `focusin` is recorded; jsdom has no screen reader, so
+  // the count of moves is the measure. A probe walks the stages from 0, but View on GitHub's place in Page details follows the stage the
+  // probe settles at, so the panel's link never unmounts for a trial, and a focus the probe loses is handed on once, when it settles.
+  describe('the keyboard keeps its place across the fifth stage: one move per probe', () => {
+    let seen: Element[] = [];
+    const onFocusIn = (e: Event): void => { seen.push(e.target as Element); };
+    beforeEach(() => { seen = []; document.addEventListener('focusin', onFocusIn); });
+    afterEach(() => { document.removeEventListener('focusin', onFocusIn); });
+    const panelLink = (): HTMLElement => within(panelOf()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    const rowLink = (): HTMLElement => within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+
+    it('(a) panel open, focus on the panel link, a width change settles at stage 4 again: no focus move at all', () => {
+      atWidth(1280, { coarse: true });
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+      crowdRow();
+      render(headWith(OK));
+      probe(800);
+      openPanel();
+      const link = panelLink();
+      link.focus();
+      seen = [];
+      probe(801);
+      expect(seen, 'no focusin').toEqual([]);
+      expect(document.activeElement, 'the same node').toBe(link);
+      expect(panelLink(), 'the panel link was never replaced').toBe(link);
+    });
+
+    it('(b) focus on the row link, panel open, the row narrows to stage 4: one move, to the panel link', () => {
+      atWidth(1280, { coarse: true });
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+      const layout = crowdRow();
+      layout.crowded.now = false;
+      render(headWith(OK));
+      probe(1400);
+      openPanel();
+      rowLink().focus();
+      seen = [];
+      layout.crowded.now = true;
+      probe(800);
+      expect(seen).toHaveLength(1);
+      expect(seen[0], 'the panel link').toBe(panelLink());
+      expect(document.activeElement).toBe(panelLink());
+    });
+
+    it('(c) focus on the row link, panel closed, the row narrows to stage 4: one move, to the Page details button', () => {
+      atWidth(1280, { coarse: true });
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+      const layout = crowdRow();
+      layout.crowded.now = false;
+      render(headWith(OK));
+      probe(1400);
+      rowLink().focus();
+      seen = [];
+      layout.crowded.now = true;
+      probe(800);
+      const button = screen.getByRole('button', { name: DOCS_HEAD_TEXT.more });
+      expect(seen).toHaveLength(1);
+      expect(seen[0], 'the door to where the link went').toBe(button);
+      expect(document.activeElement, 'never the body').toBe(button);
+    });
+
+    it('(d) focus on the panel link, the row widens so GitHub is back in the row: one move, to the row link', () => {
+      atWidth(1280, { coarse: true });
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+      const layout = crowdRow();
+      render(headWith(OK));
+      probe(800);
+      openPanel();
+      panelLink().focus();
+      seen = [];
+      layout.crowded.now = false;
+      probe(1400);
+      expect(seen).toHaveLength(1);
+      expect(seen[0], 'the row link').toBe(rowLink());
+      expect(document.activeElement).toBe(rowLink());
+    });
   });
 
   // Review 4775 F7: on a tree GitHub refuses, the fifth stage moves the refusal into the open panel, and the row holds none of it.
