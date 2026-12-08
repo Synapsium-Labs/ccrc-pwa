@@ -8,7 +8,9 @@ sent to its waiting comments, a comment whose words were erased is never marked 
 and the comments' code comments and rules pages say what the code does.
 
 **Architecture:** Two small rules in the comments' pure policy (`server/src/coord/docCommentsPolicy.ts`), asked inside the
-store's existing transactions and refused by the existing coordinator route; everything else is words on the coordinator
+store's existing transactions and refused by the existing coordinator route (fix round 1 added a third, D-9284's Notify
+refusal: `queuedVerdict` reads `erasedAt`, so the operator's Notify of an erased comment answers `not-queued`; amended
+2026-12-08, review 4805 nit d); everything else is words on the coordinator
 skill's reference pages, the envelope's doc comments and spec §7. No new door, store field, migration, ccd verb or refusal
 word, and the envelope's bytes do not change.
 
@@ -39,10 +41,10 @@ Each mutant was made alone with the file tools, the named test file run through 
 | M3 | the answer route's `gone` refusal line deleted | doc-comments-coord | red: 1 failed (the `gone` case) |
 | M4 | `answerInTx` returns only `already-answered` early, so `gone` falls through to the write | doc-comments-coord | red: 1 failed (the `gone` case) |
 | M5 | a `gone` shortcut placed before the route's ownership check | doc-comments-coord | red: 2 failed (the `gone` case, the not-yours-first case) |
-| M6 | the page's listing command loses the quotes around `<directory>` | doc-comments-envelope | red: 2 failed (the table, the typed read) |
-| M7 | the page's table names `docs/superpowers/spec` for `specs` | doc-comments-envelope | red: 2 failed |
-| M8 | the page's listing command drops `-c core.quotePath=false` | doc-comments-envelope | red: 2 failed |
-| M9 | the page's read command loses the quotes around `<id>` | doc-comments-envelope | red: 2 failed |
+| M6 | the page's listing command loses the quotes around `<directory>` | doc-comments-envelope | red: 3 failed (the table, the typed read, the fetch case; 2 before fix round 1 added that case, which also reads the page's fallback paragraph; review 4805 F3) |
+| M7 | the page's table names `docs/superpowers/spec` for `specs` | doc-comments-envelope | red: 3 failed (as M6) |
+| M8 | the page's listing command drops `-c core.quotePath=false` | doc-comments-envelope | red: 3 failed (as M6) |
+| M9 | the page's read command loses the quotes around `<id>` | doc-comments-envelope | red: 3 failed (as M6) |
 | M10 | `resume.md` §7 no longer names `references/doc-comments.md` | doc-comments-envelope | red: 1 failed (the hand-over pointer) |
 | M11 | `queuedVerdict` drops `\|\| row.erasedAt !== null` (fix round 1) | doc-comments-renotify | red: 1 failed (the erased Notify case) |
 | M12 | the page's fetch command reads `git fetch` (fix round 1) | doc-comments-envelope | red: 3 failed (the table, the typed read, the fetch) |

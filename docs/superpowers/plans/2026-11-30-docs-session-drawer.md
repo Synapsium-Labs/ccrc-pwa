@@ -857,6 +857,9 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   plain word (the adapter exposes no address before the current one, so naming its target would widen the adapter). No row
   is drawn when there is nothing to go back to. When it leaves while it holds the focus, the dialog's own focus scope moves
   the focus to the drawer's panel (measured; no code of the drawer's), and a case pins it in jsdom and in real Chrome.
+  Also as built (2026-12-08, review 4643 m8): Previous's place runs through a new optional `arrival` prop on the Docs screen,
+  which `DocsDrawer.tsx` raises at each Previous and which makes `DocsScreen.tsx#honourIncoming` honour the fragment of the
+  entry stepped back to. `DocsScreen.tsx` is a file the task's list above does not name.
 
 ### Task 3.4: The browser proof and the hand-off
 

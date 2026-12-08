@@ -114,6 +114,16 @@ build at hand and Firefox is not installed, so both are **unmeasured** and becom
 | `Object.defineProperty(window, 'localStorage', …)` then bare `localStorage.setItem` | Works: the replacement answers both the bare name and `window.localStorage` | Same |
 | A peer connection (`RTCPeerConnection`) to a `stun:` and a `turn:` address the page names | **Works**: UDP packets reach the named host | Same |
 
+*Dated clause, 2026-12-08 (closeout, on the import map row above).* The row is what a bare frame did: an import map entry
+naming a `data:` module worked there, and the measurement stands. In the console the page never gets that far. A map with an
+entry that names a `data:` address is refused whole, before any engine sees it: first by the map reader
+(`pwa/src/docs/mockup/modules.ts#readImportMap`, which admits a value only as a path or an `https:` URL), then, for a path
+value, by the planner's refusal of the map (`plan.ts#importMapRefusedBy`), and the loader's built page then carries no such
+map and no such address (pinned by "loader: an import map naming data: is refused" in `pwa/test/mockup-loader.test.ts`). So
+the walls page's row shows refused in every engine here, and a refusal on it is the console's, not the engine's; opened
+outside the console the same row works. The lab protocol's row "Whose refusal the import map row is"
+(`docs/conventions/interactive-pages-lab/protocol.md`) says the same for the lab.
+
 Two side findings: adding `worker-src blob:` would break today's `data:` workers, because `worker-src` then stops falling
 back to `script-src`; and a page's console-side storage quota on this browser read 10 GiB, so device storage is not the
 constraint for anything here.
