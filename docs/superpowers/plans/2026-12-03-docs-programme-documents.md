@@ -1299,3 +1299,11 @@ Build 4 defines the two numbers issued to it, in the commit that needs them.
   reader's client slots stay the card's, through `programmeWordOf`. Each key entry carries three fields beside §7's four:
   `section` and `path`, the entry's own identity (the card's key, since the address is null for `nowhere`), and `date`, as
   `programmeEntryTitle` yields it. Each is passed through or taken from the one rule, never computed afresh.
+- **D-9505** (wave 119, the server-side carries; issued for this plan and defined in that wave's document commit). Task
+  2.3's `LedgerScanOptions` names three fields, and its scan counts every link toward `maxRefs` whatever its target's
+  length, so a ledger of links whose targets are too long to be a path could reach the cap and hide the links after them.
+  Instead: the options gain a required `targetMax`, and `PROGRAMME_SCAN_OPTIONS` sets it to `DOCS_PATH_MAX_BYTES` (1 024).
+  A link whose target is longer than that, in characters, is skipped by its length alone, before any of its characters is
+  read, and uses no part of `maxRefs`. Such a target is more than 1 024 bytes, so the path gate would refuse it anyway;
+  a shorter target is still put to the gate as before, and a code span is not affected. The wave's note,
+  `closeout-server-side-carries.md`, gives the cases and their measured red count.
