@@ -21,6 +21,7 @@ import { parseMarkdown } from '../src/lib/markdownParse';
 import { docsRunner, type MarkdownParser } from '../src/lib/markdownRunner';
 import { navigate, useLocation } from '../src/lib/router';
 import type { DocsVisit } from '../src/docs/useDocsVisit';
+import type { DocPin, DocsFailureBody } from '../../shared/docs';
 import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useReaderMode';
 import { READER_MODE_OFF } from '../src/docs/reader/readerMode';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
@@ -681,20 +682,22 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
       expect(DESK_DETAILS_TEXT).toEqual({
         opening: 'Still opening. Print and Comment appear when the document is here.',
         failed: 'This document did not open, so there is nothing to print or comment on.',
-        'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
-        'too-large-print': 'This document is too large to show whole here, so Comment is not offered.',
+        'failed-no-comment': 'This document did not open, so there is nothing to print.',
+        'too-large': 'This document is over the size limit here, so Print and Comment are not offered.',
+        'too-large-print': 'This document is over the size limit here, so Comment is not offered.',
+        'too-large-no-print': 'This document is over the size limit here, so Print is not offered.',
       });
     });
     // Review 4775 F1: a document read by range (too large for the file route, or a draft pinned by its stat) may still be printed,
     // by parts. The sentence then never says Print is not offered.
     it('a document read by range: the sentence names Print only when no print control is drawn', () => {
       for (const s of ['too-large', 'stat-pinned']) {
-        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', false), `${s}, no Print`).toBe('too-large');
-        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', true), `${s}, Print drawn`).toBe('too-large-print');
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', false, true), `${s}, no Print`).toBe('too-large');
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', true, true), `${s}, Print drawn`).toBe('too-large-print');
       }
-      expect(deskDetailsNoteFor({ s: 'ok' }, 'markdown', true)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', true)).toBe('opening');
-      expect(deskDetailsNoteFor({ s: 'unreachable' }, 'markdown', true)).toBe('failed');
+      expect(deskDetailsNoteFor({ s: 'ok' }, 'markdown', true, true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', true, true)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'unreachable' }, 'markdown', true, true)).toBe('failed');
     });
     it('a draft read by range with no print control says the too-large sentence in the open panel', () => {
       atWidth(1280);
@@ -780,17 +783,94 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     it('the decider: a too-large or range slot speaks only where the bytes are over the class cap and not drawn whole (review 4798 F1)', () => {
       // A draft pinned by its stat and within its class cap is shown whole (Markdown, text) or is a settled page that is not
       // Markdown: no sentence. A PDF up to the inline ceiling is drawn whole: none either.
-      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'markdown', false)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'text', true)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'html', false)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'too-large', size: 3_000_000 }, 'pdf', true)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'too-large', size: 5_000_000 }, 'pdf', false)).toBe('too-large');
-      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 3_000_000 }, 'markdown', true)).toBe('too-large-print');
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'markdown', false, true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'text', true, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'html', false, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 3_000_000 }, 'pdf', true, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 5_000_000 }, 'pdf', false, false)).toBe('too-large-no-print');
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 3_000_000 }, 'markdown', true, true)).toBe('too-large-print');
       // A settled slot with no read (an image, a class with no preview, a link or a nested repository entry): nothing to arrive.
-      expect(deskDetailsNoteFor({ s: 'none' }, 'raster', true)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'none' }, 'other', false)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'none' }, 'markdown', false)).toBeNull();
-      expect(deskDetailsNoteFor({ s: 'changing' }, 'markdown', false)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'none' }, 'raster', true, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'other', false, false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'markdown', false, true)).toBeNull();
+    });
+    // Review 4822: the sentence is chosen from positive evidence only, and Comment is named only where the page would offer it.
+    describe('positive evidence only (review 4822 F1, F2, F3, F4, F8; the ledger)', () => {
+      const TOO_LARGE_BODY = { ok: false, failure: 'too-large', size: 9_000_000, blob: 'a'.repeat(40) } as unknown as DocsFailureBody;
+      const ABSENT_BODY: DocsFailureBody = { ok: false, failure: 'absent' };
+      it('F1: a version page whose file route said too-large reads by range, so its slot is failed with that body: the size limit, not "did not open"', () => {
+        const failed = { s: 'failed', body: TOO_LARGE_BODY };
+        expect(deskDetailsNoteFor(failed, 'markdown', true, true)).toBe('too-large-print');
+        expect(deskDetailsNoteFor(failed, 'markdown', false, true)).toBe('too-large');
+        expect(deskDetailsNoteFor(failed, 'text', true, false)).toBeNull();
+        expect(deskDetailsNoteFor(failed, 'text', false, false)).toBe('too-large-no-print');
+        const small = { s: 'failed', body: { ...TOO_LARGE_BODY, size: 15 } as DocsFailureBody };
+        expect(deskDetailsNoteFor(small, 'text', false, false), 'a size within the cap is drawn whole: nothing proved').toBeNull();
+        expect(deskDetailsNoteFor({ s: 'failed', body: ABSENT_BODY }, 'markdown', true, true)).toBe('failed');
+      });
+      it('F2: the over-size sentence says nothing of how the page is shown (whole as text, in parts, or not at all)', () => {
+        expect(DESK_DETAILS_TEXT['too-large-print']).not.toMatch(/whole/);
+        expect(DESK_DETAILS_TEXT['too-large']).not.toMatch(/whole|show/);
+        expect(deskDetailsNoteFor({ s: 'too-large', size: 3_000_000 }, 'markdown', true, true)).toBe('too-large-print');
+      });
+      it('F3: a loading page that never takes Comment says nothing', () => {
+        for (const cls of ['pdf', 'text', 'html', 'svg', 'other'] as const) expect(deskDetailsNoteFor({ s: 'loading' }, cls, false, false), cls).toBeNull();
+        expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', false, true)).toBe('opening');
+      });
+      it('F4: a changed listing is not "still opening"', () => {
+        expect(deskDetailsNoteFor({ s: 'changing' }, 'markdown', false, true)).toBeNull();
+        expect(deskDetailsNoteFor({ s: 'changing' }, 'markdown', true, false)).toBeNull();
+      });
+      it('F8: over the cap with no Print, a class that never takes Comment never names it', () => {
+        for (const cls of ['svg', 'text'] as const) {
+          expect(deskDetailsNoteFor({ s: 'too-large', size: 99_000_000 }, cls, false, false), cls).toBe('too-large-no-print');
+          expect(deskDetailsNoteFor({ s: 'too-large', size: 99_000_000 }, cls, true, false), `${cls}, Print drawn`).toBeNull();
+        }
+      });
+      it('the ledger: a Markdown page in a section that takes no comments is never told about Comment', () => {
+        expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', false, false)).toBeNull();
+        expect(deskDetailsNoteFor({ s: 'too-large', size: 9_000_000 }, 'markdown', true, false)).toBeNull();
+        expect(deskDetailsNoteFor({ s: 'too-large', size: 9_000_000 }, 'markdown', false, false)).toBe('too-large-no-print');
+        expect(deskDetailsNoteFor({ s: 'unreachable' }, 'markdown', false, false)).toBe('failed-no-comment');
+        expect(deskDetailsNoteFor({ s: 'failed', body: ABSENT_BODY }, 'markdown', false, false)).toBe('failed-no-comment');
+      });
+      it('no arm said where Comment is not offered names Comment', () => {
+        const slots = [
+          { s: 'loading' }, { s: 'changing' }, { s: 'failed', body: TOO_LARGE_BODY }, { s: 'unreachable' }, { s: 'too-large', size: 99_000_000 },
+          { s: 'stat-pinned', size: 99_000_000 }, { s: 'failed', body: ABSENT_BODY },
+        ];
+        for (const slot of slots) for (const cls of ['markdown', 'text', 'svg', 'pdf', 'html', 'other'] as const) for (const printDrawn of [false, true]) {
+          const note = deskDetailsNoteFor(slot, cls, printDrawn, false);
+          if (note !== null) expect(DESK_DETAILS_TEXT[note], `${slot.s} ${cls} ${printDrawn}`).not.toMatch(/Comment|comment/);
+        }
+      });
+      it('on the real screen, a ledger page (a section that takes no comments) loading says nothing, failed says nothing of Comment', () => {
+        atWidth(1280);
+        const ledgerPin = { ...PIN_A, section: 'programs' } as DocPin;
+        const view = render(<DocsHead page={pageAt('/docs/demo/programs/a.md')} visit={visitWith({ s: 'loading', pin: ledgerPin })} tree={treeOk()} exportBody={null} />);
+        const panel = openPanel();
+        for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words), words).toBeNull();
+        view.rerender(<DocsHead page={pageAt('/docs/demo/programs/a.md')} visit={visitWith({ s: 'unreachable', pin: ledgerPin } as DocsVisit['file'])} tree={treeOk()} exportBody={null} />);
+        expect(within(panel).getByText(DESK_DETAILS_TEXT['failed-no-comment'])).toBeTruthy();
+        expect(within(panel).queryByText(DESK_DETAILS_TEXT.failed)).toBeNull();
+      });
+      it('on the real screen, a text file over the cap with no Print never hears of Comment, and a loading one hears nothing (F3, F8)', () => {
+        atWidth(1280);
+        const page = pageAt('/docs/demo/specs/notes.txt');
+        const view = render(<DocsHead page={page} visit={visitWith({ s: 'stat-pinned', pin: PIN_A, size: 9_000_000 } as DocsVisit['file'])} tree={treeOk()} exportBody={null} />);
+        const panel = openPanel();
+        expect(within(panel).getByText(DESK_DETAILS_TEXT['too-large-no-print'])).toBeTruthy();
+        view.rerender(<DocsHead page={page} visit={visitWith({ s: 'loading', pin: PIN_A })} tree={treeOk()} exportBody={null} />);
+        for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words), words).toBeNull();
+      });
+      it('on the real screen, a version page failed with a too-large body says the size limit', () => {
+        atWidth(1280);
+        const file = { s: 'failed', pin: PIN_A, body: TOO_LARGE_BODY } as unknown as DocsVisit['file'];
+        render(headWith(file));
+        const panel = openPanel();
+        expect(within(panel).getByText(DESK_DETAILS_TEXT['too-large'])).toBeTruthy();
+        expect(within(panel).queryByText(DESK_DETAILS_TEXT.failed)).toBeNull();
+      });
     });
     it('the sentence leaves when the document arrives, and the focus stays where it was', () => {
       atWidth(1280);

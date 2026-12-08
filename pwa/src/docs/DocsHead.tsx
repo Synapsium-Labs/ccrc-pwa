@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
+  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docSectionTakesComments, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
   type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
   type EntryBadge, type EntryMode, type GithubTarget,
 } from '../../../shared/docs';
@@ -1641,10 +1641,13 @@ function DeskPageDetails(p: {
   const printed = useContext(PrintControlContext) !== null;
   const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
   const { open } = p.toggle;
-  // Until the document is here the panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open.
-  // A document read by range may still print by parts: the sentence then says only that Comment is not offered (review 4775 F1).
-  // Nothing is said where the page shows the document whole, or on a settled page that is not Markdown (review 4798 F1).
-  const note = deskDetailsNoteFor(p.file, contentClass(page.path), printed);
+  // The panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open, chosen from positive evidence
+  // only (reviews 4775 F1, 4798 F1, 4822 F1, F2, F3, F4, F8). A document read by range may still print by parts, so the sentence names
+  // Print only where none is drawn. Comment is named only where the page would offer it: Markdown in a section that takes comments.
+  // That is asked of the page's own section (`page.section`), because a slot that is not yet read carries no pin; the pin the Comment
+  // mount asks (`DocCommentsMount`) is built from that same page section, so the two agree wherever both exist.
+  const cls = contentClass(page.path);
+  const note = deskDetailsNoteFor(p.file, cls, printed, cls === 'markdown' && docSectionTakesComments(page.section));
   // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
   // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
