@@ -1284,10 +1284,10 @@ Build 3 defines the number it uses, in the commit that needs it.
   heading (an `h1` in `ProgrammeListView`) reads the name with a small "Programme" above it, on the page and in the
   drawer. Why: the drawer then says "Programme" once, directly under its bar, and the bar repeats nothing, which is what
   the operator asked of that bar; the page's head is not edited. The design's §4.2 name line carries a dated clause.
-  Amended 2026-12-08 (review 5055, the coordinator's ruling when the drawer's compact header was merged with this wave): in
-  the compact drawer line one is the head's own line, which draws the last crumb (the slug as written), not the name; the
-  name is the list's heading directly below, and `drawerTitle`'s name feeds the dialog's hidden title only. The design's §4.2
-  carries the same dated clause.
+  Amended 2026-12-08 (review 5055, the coordinator's ruling): in the drawer, at every width, line one is the head's own
+  line, which draws the last crumb (the slug as written), not the name; the name is the list's heading below the head, and
+  `drawerTitle`'s name feeds the dialog's hidden title only. The design's §4.2 carries the same dated clause, and its §6.2
+  and §7.1 each one dated line.
 
 Build 4 defines the two numbers issued to it, in the commit that needs them.
 

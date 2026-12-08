@@ -144,7 +144,7 @@ While the composer is open the browser's Back closes it and nothing else: the co
 page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
 what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
 opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
-and the reader can change it). On a later commit of the same branch (D-9281) it comes back only on a section of the new
+and the reader can change it). On another version of the same document place (D-9281: any other commit of it, or a draft pin's changed bytes) it comes back only on a section of the new
 version whose own source text and whose heading path (the headings above it) both match the section chosen, wherever its lines
 now are; when more than one section reads the same, the nearest one takes it and the composer asks the reader to check the
 section. With no such section, no section chosen, or a document whose headings did not load, the box opens empty (a headings

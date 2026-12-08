@@ -459,10 +459,9 @@ never fires for a missing one, so the address stays as it is.
   ledger keeps its directory name. The breadcrumbs are `docsCrumbs`' as today: Docs, the project, "programmes",
   then the slug as written. (2026-12-04, build 3, D-9362: the drawer's bar reads the name alone, and the list's own
   heading reads the name with a small "Programme" above it, on the page and in the drawer, so the drawer says
-  "Programme" once, under its bar.) (2026-12-08, review 5055, D-9362 amended by the coordinator's ruling when the compact
-  header of the drawer's third wave was merged with this wave, a reversible call: on a programme's page in the compact
-  drawer, line one is the head's own line, which draws the last crumb, the slug as written, as on every other listing. The
-  programme's name is the list's heading directly below it, "Programme" above the name. `drawerTitle`'s answer, the name,
+  "Programme" once, under its bar.) (2026-12-08, review 5055, D-9362 amended by the coordinator's ruling, a reversible call: on a programme's page in the drawer, at every
+  width, line one is the head's own line, which draws the last crumb, the slug as written, as on every other listing. The
+  programme's name is the list's heading below the head, "Programme" above the name. `drawerTitle`'s answer, the name,
   feeds the drawer's dialog name only, which is not drawn.)
 
 ### 4.3 What the read answers, first match from the top
@@ -952,6 +951,12 @@ is not on the default branch, so it carries both marks. The ledger leads Notes b
 *Sketch 2. Narrower, the date and the marks wrap under the title, as a tree row already wraps. In the drawer, Previous
 sits under the bar when there is a step back (D-9236). The list scrolls inside the drawer's body.*
 
+*Amended 2026-12-08 (review 5055, D-9362, §4.2).* Both sketches are as drawn on 2026-12-04 and are not redrawn. On `main`
+the drawer's bar row carries no name: line one is the head's own line, Previous first and then the last crumb (the slug as
+written, "programme-a"), and the programme's name, with "Programme" above it, is the list's heading below the head. So
+"Programme a" on the bar's row in both sketches, and "Previous sits under the bar" in the caption, read as the sketches'
+original form.
+
 ### 6.3 Empty, failed and loading
 
 | State | What shows |
@@ -973,6 +978,8 @@ switched-off row is not, and Enter on a row follows it. Group headings are headi
 navigation, not tab stops. In the drawer the order is the bar, Previous, the head, then the list (§6.3 of the drawer
 spec). *Amended 2026-12-05 by wave 93 (D-9286):* the [drawer design's amended order](2026-11-30-docs-session-drawer-design.md#71-the-heads-row)
 holds: line one from Previous to Close, then line two, then the list.
+*Amended 2026-12-08 (review 5055):* a listing has no line two (`DocsHead.tsx` draws one only for a document in the drawer),
+so on a programme's page the order is line one from Previous to Close, then the rest of the head, then the list.
 
 **Returning to the list is new behaviour (N21).**
 - *In the drawer.* When a row is opened, the list records the row's address in the current history entry's state
@@ -1002,7 +1009,8 @@ This section is the card's interface only. The card itself belongs to the deskto
   failure; the reader's own client slots stay the card's, through `programmeWordOf`. Each key entry carries three fields
   beside the four above: `section` and `path`, the entry's own identity (its address is null for `nowhere`), and `date`, as
   `programmeEntryTitle` yields it, each passed through or taken from that one rule and never computed afresh. An ok answer
-  whose `keys` is empty is the card's empty state whatever `keyFrom` says: with `keyFrom` `heading`, a key section whose
+  whose `keys` is empty is the card's empty state whatever `keyFrom` says (drawn in `unmeasured`'s words when `keyFrom` is
+  `unmeasured`, and in `none`'s words otherwise): with `keyFrom` `heading`, a key section whose
   every reference is a note or a refused path leaves no key. The `project` of a `programme-elsewhere` answer is optional in
   the type (`DocsFailureContext.project`); the server always sets it there.
 
