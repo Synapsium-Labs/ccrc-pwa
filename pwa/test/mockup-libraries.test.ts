@@ -103,6 +103,26 @@ describe('LIB.1: the list and its digests', () => {
     ]) expect(listedFileOf(miss), miss).toBeNull();
   });
 
+  // Closeout wave 115 (C1): the only wrong-host case above is the suffix trap, so a third host added to the matcher's host group
+  // left every case green. A real CDN host that is not jsDelivr or unpkg answers null for the same listed paths.
+  it('addresses: the same listed path at another real CDN host answers null', () => {
+    const tails = [
+      'three@0.185.1/build/three.module.js',
+      'three@0.185.1/build/three.module.min.js',
+      'chart.js@4.6.1/dist/chart.umd.min.js',
+      'd3@7.9.2/dist/d3.js',
+      'mermaid@12.1.0/dist/mermaid.esm.min.mjs',
+    ];
+    for (const tail of tails) {
+      // An accepted host answers a row for each path, so a null below is the host's doing alone.
+      expect(listedFileOf(`https://unpkg.com/${tail}`), tail).not.toBeNull();
+      for (const host of ['https://esm.sh/', 'https://cdnjs.cloudflare.com/ajax/libs/', 'https://cdn.skypack.dev/', 'https://esm.run/',
+        'https://cdn.jsdelivr.net/gh/', 'https://fastly.jsdelivr.net/npm/', 'https://unpkg.com.example.org/']) {
+        expect(listedFileOf(`${host}${tail}`), `${host}${tail}`).toBeNull();
+      }
+    }
+  });
+
   it('classic texts: the two classic rows are written inline, so neither can close or comment out its script element', () => {
     const classic = LISTED_FILES.filter((f) => f.kind === 'classic');
     expect(classic.map((f) => f.library)).toEqual(['chart.js', 'd3']);
@@ -230,6 +250,27 @@ describe('LIB.5: the notices', () => {
       expect(own.length).toBeGreaterThan(300);
       expect(holding[0]!.body.includes(`\n${files[0]}:\n\n${own}`), `${name}: its entry holds ${files[0]} as installed`).toBe(true);
     }
+  });
+
+  // Closeout wave 115 (C2): the shipped d3 file is the minified build, which drops the `//` comments the unminified build keeps.
+  // d3-array adapts mourner's quickselect, and the comment that says so (ISC, Copyright 2018 Vladimir Agafonkin) is in no licence
+  // file the entries above hold. The check reads the installed unminified build: each holder and year a `//` comment there names
+  // is in the notices file, so a copyright a bundled package keeps only in a comment is seen when d3 moves to a new version.
+  it('bundled code: every holder and year a comment of the installed d3 build names is in the notices file', () => {
+    const text = readFileSync(NOTICES, 'utf8');
+    const build = readFileSync(path.join(root, 'node_modules', 'd3', 'dist', 'd3.js'), 'utf8');
+    const pairs = new Set<string>();
+    for (const line of build.split('\n')) {
+      if (!/^\s*\/\//.test(line)) continue;
+      const at = line.indexOf('Copyright');
+      if (at < 0) continue;
+      // A line names one or more `<years> <holder>` pairs after the word, joined by commas or semicolons (`2010-2026 Mike Bostock,
+      // 2001 Robert Penner`); a holder is its run of capitalised words, which stops before `,`, `;`, `.` and lower-case words.
+      for (const m of line.slice(at).matchAll(/(\d{4}(?:-\d{4})?) ([A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)*)/g)) pairs.add(`${m[1]} ${m[2]}`);
+    }
+    // A measured floor: the comments name Mike Bostock's years, the other holders of the adapted modules and quickselect's author.
+    expect(pairs.size).toBeGreaterThanOrEqual(10);
+    for (const pair of pairs) expect(text, `Copyright ${pair}`).toContain(`Copyright ${pair}`);
   });
 });
 

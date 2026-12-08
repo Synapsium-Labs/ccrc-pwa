@@ -10,7 +10,9 @@
 //                                 chart: canvas pixels), D3 (an SVG axis: its ticks), Mermaid (a flowchart by its documented
 //                                 module address: an SVG); and the design's own example page, its addon imported through the
 //                                 import map's prefix; and a classic script file whose `import()` names the three.js address
-//                                 (fix round 1, F1). No request leaves for a CDN in any row (the context counts them).
+//                                 (fix round 1, F1). The context counts the CDN requests that got past the frame's policy,
+//                                 and no row has one; a request the policy refuses never reaches that count (the frame
+//                                 lists no CDN origin), so the proof that a row used the console's copy is its drawn output.
 //   Mermaid's defaults            (the coordinator's ruling of 2026-12-05 on the front module) the import alone draws;
 //                                 `initialize({startOnLoad: true})` draws; with `false` nothing is drawn until the page calls
 //                                 `run`, then it draws; the page's theme is kept; a page naming `elk` gets the build's own
@@ -268,7 +270,7 @@ window.__out = { centre: [...px], controls: typeof controls.target, painted: pai
     expect(out.painted).toBeGreaterThan(1000);
   });
 
-  it('a classic script file\'s import() of the three.js address resolves to the console\'s copy, and no request leaves', async () => {
+  it('a classic script file\'s import() of the three.js address resolves to the console\'s copy, whose revision and drawn centre it reads', async () => {
     // LIB-1 fix round 1 (F1): the sibling is a classic script (a relative src, no module type) that takes the module by a
     // literal dynamic import, the usual way a classic script does. The sibling is written as its bytes; the frame's import map
     // names the address.
