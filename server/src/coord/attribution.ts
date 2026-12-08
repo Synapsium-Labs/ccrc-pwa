@@ -2,7 +2,9 @@ import type { CcrcConfig } from '../config.js';
 import type { FleetIO } from '../io.js';
 import { measuredIdentity, readSessionRecord } from '../registry.js';
 import type { AttributionRead } from './openRun.js';
-import type { RegistryUuidRead } from './incarnationRebindPolicy.js';
+import type { IncarnationRead, RegistryUuidRead } from './incarnationRebindPolicy.js';
+import { childReclaimGenerationRead } from './childReclaim.js';
+import { isRegistryId } from '../../../shared/api.js';
 
 /**
  * The box-token lanes' sender check: is `{whoId, whoUuid}` a session the registry knows, with its current uuid?
@@ -104,4 +106,17 @@ export async function registryUuidOf(io: FleetIO, cfg: CcrcConfig, id: string): 
   const identity = measuredIdentity(read.record);
   if (identity === null || identity.uuid === '') return { kind: 'unmeasured', detail: `registry row for ${id}: its uuid could not be measured` };
   return { kind: 'measured', uuid: identity.uuid };
+}
+
+/**
+ * The registry row's incarnation, NOW (D-9495, review A3): `$REG/<id>.generation`, through its one reader
+ * (`childReclaim.ts#childReclaimGenerationRead`), as three words. The tick of a degraded renewal's item compares it with the
+ * incarnation of the generation the item is about, so an item ticked after the id was reused binds nothing. An id the
+ * registry refuses is `unmeasured`, answered before any read.
+ */
+export async function registryIncarnationOf(io: FleetIO, cfg: CcrcConfig, id: string): Promise<IncarnationRead> {
+  if (!isRegistryId(id)) return { kind: 'unmeasured', detail: `${id} is not a registry id` };
+  const read = await childReclaimGenerationRead(io, cfg.registryDir, id);
+  if (read.kind === 'value') return { kind: 'measured', incarnation: read.v };
+  return read.kind === 'absent' ? { kind: 'absent' } : { kind: 'unmeasured', detail: `${id}'s registry incarnation could not be read` };
 }

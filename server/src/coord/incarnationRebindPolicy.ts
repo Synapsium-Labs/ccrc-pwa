@@ -1,21 +1,25 @@
 // L1 policy (pure, no I/O), context Coordination: a renewed coordinator keeps its programme (D-9495).
 // A programme is bound to a session id AND the uuid of the conversation that session holds (programme lifecycle spec
-// 2026-11-24 §2, R11 rule 2): a session id reused by a new incarnation owns nothing. A renewal keeps the session id and starts
-// a new conversation, so without a rebind every renewed coordinator lost its programme (its calls answered
-// `not-your-programme`). This decides when the binding follows the session to its new conversation, and to which uuid; the
-// writer is `programmeLifecycleStore.ts#rebindIncarnationInTx`, through `bindCoordinatorInTx`, and nothing here reads a
-// clock, the store or the registry.
+// 2026-11-24 §2, R11 rule 2): a session id reused by a new incarnation owns nothing. A renewal keeps the session id and the
+// registry row (its incarnation, `$REG/<id>.generation`) and starts a new conversation, so without a rebind every renewed
+// coordinator lost its programme (its calls answered `not-your-programme`). This decides when the binding follows the session
+// to its new conversation, and to which uuid; the writer is `programmeLifecycleStore.ts#rebindIncarnationInTx`, through
+// `bindCoordinatorInTx`, and nothing here reads a clock, the store or the registry.
 //
 // THE RULE. The binding moves only to the uuid the registry reads for that session NOW (`RegistryUuidRead`, measured by the
-// caller), never to a uuid it does not name, and never when that read is unmeasured or finds no row: those refuse, as two
-// words, and nothing moves. Which bindings move depends on what proves the new conversation is the same coordinator:
-//   - `proven-generation` (the continuity lane, at the step that makes a renewed generation `active`: it read its card and
-//     passed a probe round): the registry must name exactly that generation's conversation, and only a binding whose uuid
-//     is the conversation of an EARLIER generation of the same session moves, so a reused session id whose history the
-//     lane never saw is handed nothing;
-//   - `operator` (the operator ticked the server-minted item of a degraded renewal, or handed the programme to the same
-//     session id): the operator's act is the proof, so any binding of that session id under another uuid moves.
+// caller), never to a uuid it does not name, and never when that read is unmeasured or finds no row: those refuse, and nothing
+// moves. A ROW INCARNATION IS THE LINEAGE: a removed and recreated workspace under the same id is a new incarnation, and it is
+// never handed the old one's programme. Which bindings move depends on what proves the new conversation is the same coordinator:
+//   - `proven-generation` (the continuity lane, at the step that makes a generation `active`, and on every later pass while it
+//     stays active and its binding is still stale): only a RENEWAL moves anything (the generation it replaced ended `renewed`;
+//     a wake, crash, swap, /clear or unmeasured start moves nothing), only when the generation recorded a row incarnation (a
+//     null incarnation is no lineage), only when the registry names exactly that generation's conversation, and only a binding
+//     whose uuid is the conversation of an EARLIER generation of the same session AND the same row incarnation;
+//   - `operator` (the operator ticked the server-minted item of a degraded renewal): only the item's own programme's binding,
+//     and only when the registry row's incarnation now is the incarnation of the generation the item is about, so an old item
+//     ticked after the id was reused binds nothing.
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
+// The hand-over door to the same id (B2) is `identityPathUuid` below.
 
 /** The registry's reading of one session's conversation uuid, as the caller measured it: three words, never one null. */
 export type RegistryUuidRead =
@@ -23,21 +27,56 @@ export type RegistryUuidRead =
   | { readonly kind: 'absent' }
   | { readonly kind: 'unmeasured'; readonly detail: string };
 
+/** A row incarnation as one side read it: the registry row's (`$REG/<id>.generation`) or a generation's recorded one. A
+ *  generation that recorded none reads `absent`; never folded into another incarnation. */
+export type IncarnationRead =
+  | { readonly kind: 'measured'; readonly incarnation: string }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'unmeasured'; readonly detail: string };
+
+/** The lineage of the generation that went live, as the store read it: its conversation, whether the generation it replaced
+ *  ended `renewed`, its row incarnation, and the conversations of the earlier generations of the same session AND incarnation. */
+export type GenerationLineage =
+  | { readonly kind: 'read'; readonly conversation: string; readonly renewal: boolean; readonly incarnation: string | null;
+      readonly earlier: readonly string[] }
+  | { readonly kind: 'unreadable'; readonly detail: string };
+
 /** What proves the session's current conversation is the coordinator the programme was bound to. */
 export type RebindProof =
-  | { readonly kind: 'proven-generation'; readonly conversation: string; readonly earlier: readonly string[] }
-  | { readonly kind: 'operator' };
+  | { readonly kind: 'proven-generation'; readonly lineage: GenerationLineage }
+  | { readonly kind: 'operator'; readonly program: string; readonly registryIncarnation: IncarnationRead;
+      readonly itemIncarnation: IncarnationRead };
 
 /** One live programme bound to the session, with the uuid it is bound under. */
 export interface SessionBinding { readonly slug: string; readonly uuid: string | null }
 
-export const REBIND_REFUSALS = ['registry-unmeasurable', 'not-in-registry', 'registry-names-another-conversation'] as const;
+export const REBIND_REFUSALS = [
+  'registry-unmeasurable', 'not-in-registry', 'registry-names-another-conversation', 'lineage-unreadable',
+  'incarnation-unmeasurable', 'incarnation-changed',
+] as const;
 export type RebindRefusal = (typeof REBIND_REFUSALS)[number];
+
+/** Why nothing moved, when nothing needed to or the proof covers nothing. */
+export const REBIND_NONE_WHYS = ['current', 'not-in-lineage', 'not-a-renewal', 'no-lineage', 'not-bound'] as const;
+export type RebindNoneWhy = (typeof REBIND_NONE_WHYS)[number];
+
+/** Every proof kind, keyed by the type so a new kind is a compile error until it is placed here. */
+const REBIND_PROOF_KINDS: Record<RebindProof['kind'], true> = { 'proven-generation': true, operator: true };
+
+/** Whether `tok` is one of this policy's words (a proof kind, a refusal, a reason nothing moved or a writer's refusal): the mail-routes census's
+ *  admission, derived from the lists above, never a hand-kept copy. */
+export function isIncarnationRebindWord(tok: string): boolean {
+  return Object.prototype.hasOwnProperty.call(REBIND_PROOF_KINDS, tok)
+    || (REBIND_REFUSALS as readonly string[]).includes(tok) || (REBIND_NONE_WHYS as readonly string[]).includes(tok)
+    || (REBIND_WRITE_REFUSALS as readonly string[]).includes(tok);
+}
 
 export type RebindDecision =
   | { readonly kind: 'rebind'; readonly toUuid: string; readonly moves: readonly { readonly slug: string; readonly fromUuid: string }[] }
-  /** Nothing to move: no binding of this session under another uuid (`current`), or none the proof covers (`not-in-lineage`). */
-  | { readonly kind: 'none'; readonly why: 'current' | 'not-in-lineage' }
+  /** Nothing to move: every covered binding is on the registry's conversation (`current`), none the generation's lineage
+   *  covers (`not-in-lineage`), the generation is no renewal (`not-a-renewal`) or recorded no incarnation (`no-lineage`), or
+   *  the item's programme is not bound to the session at all (`not-bound`). */
+  | { readonly kind: 'none'; readonly why: RebindNoneWhy }
   | { readonly kind: 'refuse'; readonly why: RebindRefusal; readonly detail: string };
 
 /** Decide which of `bound` (the session's live bindings) move to the registry's uuid, under `proof`. */
@@ -45,18 +84,73 @@ export function decideIncarnationRebind(input: {
   readonly session: string; readonly registry: RegistryUuidRead; readonly bound: readonly SessionBinding[]; readonly proof: RebindProof;
 }): RebindDecision {
   const { session, registry, bound, proof } = input;
+  // The lineage first: a start that is no renewal, or carries no incarnation, moves nothing whatever the registry says.
+  if (proof.kind === 'proven-generation') {
+    const l = proof.lineage;
+    if (l.kind === 'unreadable') return { kind: 'refuse', why: 'lineage-unreadable', detail: l.detail };
+    if (!l.renewal) return { kind: 'none', why: 'not-a-renewal' };
+    if (l.incarnation === null) return { kind: 'none', why: 'no-lineage' };
+    // No binding on an earlier conversation of this lineage: nothing to move, whatever the registry reads (so a pass that asks
+    // again, review A5, is quiet for every generation whose programme is not stuck).
+    if (!bound.some((b) => b.uuid !== null && l.earlier.includes(b.uuid))) return { kind: 'none', why: 'not-in-lineage' };
+  }
+  // The operator's proof covers only the item's own programme (review A2): one not bound to the session has nothing to move,
+  // whatever the registry reads, so its item can still be ticked (after a hand-over to another session, say).
+  if (proof.kind === 'operator' && !bound.some((b) => b.slug === proof.program)) return { kind: 'none', why: 'not-bound' };
   if (registry.kind === 'unmeasured') return { kind: 'refuse', why: 'registry-unmeasurable', detail: registry.detail };
   if (registry.kind === 'absent') return { kind: 'refuse', why: 'not-in-registry', detail: `no registry row names ${session}` };
   const toUuid = registry.uuid;
-  if (proof.kind === 'proven-generation' && proof.conversation !== toUuid) {
+  if (proof.kind === 'proven-generation' && proof.lineage.kind === 'read' && proof.lineage.conversation !== toUuid) {
     return { kind: 'refuse', why: 'registry-names-another-conversation',
       detail: `the registry reads ${session} in another conversation than the generation that went live` };
   }
-  const stale = bound.filter((b): b is { slug: string; uuid: string } => b.uuid !== null && b.uuid !== toUuid);
+  const scope = proof.kind === 'operator' ? bound.filter((b) => b.slug === proof.program) : bound;
+  const stale = scope.filter((b): b is { slug: string; uuid: string } => b.uuid !== null && b.uuid !== toUuid);
   if (stale.length === 0) return { kind: 'none', why: 'current' };
-  const covered = proof.kind === 'operator' ? stale : stale.filter((b) => proof.earlier.includes(b.uuid));
+  // The incarnation checks gate an actual move only (review A3): a binding already on the registry's conversation (after a
+  // same-id Hand over, say) stands whatever the incarnations read.
+  if (proof.kind === 'operator') {
+    const reg = proof.registryIncarnation;
+    const item = proof.itemIncarnation;
+    if (reg.kind === 'unmeasured') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: reg.detail };
+    if (reg.kind === 'absent') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: `${session}'s registry row records no incarnation` };
+    if (item.kind === 'unmeasured') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: item.detail };
+    if (item.kind === 'absent') {
+      return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: `the renewal the item is about recorded no row incarnation` };
+    }
+    if (reg.incarnation !== item.incarnation) {
+      return { kind: 'refuse', why: 'incarnation-changed',
+        detail: `${session} is another registry row than the one whose renewal the item is about: the session id was reused` };
+    }
+  }
+  const covered = proof.kind === 'operator' ? stale
+    : stale.filter((b) => proof.lineage.kind === 'read' && proof.lineage.earlier.includes(b.uuid));
   if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage' };
   return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })) };
+}
+
+/** Why the writer (`programmeLifecycleStore.ts#rebindIncarnationInTx`) wrote nothing for one move. `binding-moved`: the
+ *  programme is no longer bound to `(session, fromUuid)` (a hand-over, an end or another rebind got there first); the other two
+ *  are `bindCoordinatorInTx`'s and the heir rung's. */
+export const REBIND_WRITE_REFUSALS = ['binding-moved', 'owns-another-programme', 'programme-ended'] as const;
+export type RebindWriteRefusal = (typeof REBIND_WRITE_REFUSALS)[number];
+
+/** What a writer answered for one move, as the tick's verdict reads it: written, or refused with the writer's word. */
+export type RebindWrite = { readonly ok: true } | { readonly ok: false; readonly kind: RebindWriteRefusal; readonly by: string };
+
+/** Whether the operator's tick of a degraded renewal's item stands, decided once (review A4): the tick stands only when its
+ *  rebind moved everything it asked, or had nothing to do; any refusal, by the policy or by the writer, refuses the whole tick,
+ *  so the item stays open and the binding is never left stale behind a ticked item. */
+export type TickRebindVerdict =
+  | { readonly kind: 'stand' }
+  | { readonly kind: 'refuse'; readonly why: string; readonly detail: string };
+
+export function tickRebindVerdict(decision: RebindDecision, writes: readonly { readonly slug: string; readonly result: RebindWrite }[]): TickRebindVerdict {
+  if (decision.kind === 'refuse') return { kind: 'refuse', why: decision.why, detail: decision.detail };
+  if (decision.kind === 'none') return { kind: 'stand' };
+  const failed = writes.find((w) => !w.result.ok);
+  if (failed === undefined || failed.result.ok) return { kind: 'stand' };
+  return { kind: 'refuse', why: failed.result.kind, detail: `${failed.slug} was not rebound (${failed.result.kind} ${failed.result.by})` };
 }
 
 /**

@@ -332,7 +332,7 @@ export function ProgrammeScreen({ slug, store = useFleetStore, secrets, readers,
     <DocsDrawerOpenerContext value={docs.opener}>
       <div className="wl pv" data-program={slug} data-hue={hue}>
         <ProgrammeHeader slug={slug} title={title} hue={hue} counters={counters} pickerRows={programmePickerRows(runsView.rows, slug)}
-          lifecycle={lifecycle} coordinator={boundCoordinatorOf(row)} sessions={fleetSessions} onOpenTab={openTab} onRefresh={refresh} onChanged={refresh}
+          lifecycle={lifecycle} coordinator={boundCoordinatorOf(row)} sessions={fleetSessions} project={home} onOpenTab={openTab} onRefresh={refresh} onChanged={refresh}
           back={<Back to={FLEET_PATH} label="Back to Fleet" />}
           {...(state === undefined ? {} : { call: state })}
           {...(secrets?.stepUpDeps === undefined ? {} : { stepUpDeps: secrets.stepUpDeps })}>

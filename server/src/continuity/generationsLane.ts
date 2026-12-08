@@ -135,7 +135,9 @@ export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'li
   | 'designationRead' | 'mailForRecipient' | 'handoverOf' | 'softRenewalsOf' | 'recordSoftRenewal' | 'renewCallsOf' | 'itemsTitledFrom'
   | 'renewRequestsAfter' | 'operatorMarks' | 'advanceMarkQuiet' | 'bindingsOf' | 'renewalModeSetting'
   // renewal readings PR H: the account hold's one write here, and the sandbox check's read of the newest start's report
-  | 'holdAccount' | 'startLoadsOfNewestStart'>;
+  | 'holdAccount' | 'startLoadsOfNewestStart'
+  // D-9495, review A5: the go-live rebind asked again for an active generation whose programme is still stale
+  | 'retryGoLiveRebind'>;
 
 /** What the registry says of one row at the pass: its current conversation (null: unreadable), its account and its child
  *  mark. */
@@ -382,6 +384,19 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       const step = (deps.observe ?? observeTime)(g.observed, clock.mono(), deps.proc, cap);
       if (step.gap !== null) gaps.push({ identity: g.identity, ...step.gap });
       coord.advanceObserved(g.id, genExpectOf(g), step.at);
+      // D-9495, review A5: a live generation that is `active` asks its go-live rebind again on every pass the registry was
+      // listed, so a pass that went live with the registry unread, or a refused rebind, does not leave its coordinator wedged.
+      // The store's compare-and-set makes it idempotent, and the policy answers nothing to do unless a binding is stuck.
+      // Only a renewal moves anything, and a renewal needs a live walk, so a shadow-minted `active` row never moves one here.
+      if (live && input.registry !== null && g.state === 'active') {
+        try {
+          const r = coord.retryGoLiveRebind(g.id, registryUuidAt, now);
+          const line = r === null ? null : reboundLine(g.id, r, 'retry');
+          if (line !== null) deps.log(line);
+        } catch (e) {
+          deps.log(`ccrc-server: generations: generation ${g.id}'s go-live rebind could not be asked again: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     }
   }
   // Each operator mark's `quiet` advances by the same cap (ruling R4, slug operator-mark-observed): a compare-and-set on the
@@ -808,15 +823,21 @@ function softInputsOf(coord: Pick<GenerationsCoord, 'softRenewalsOf' | 'bindings
   };
 }
 
-/** The log line of a go-live rebind (D-9495), or null when there was nothing to move. */
-export function reboundLine(genId: number, r: SessionRebind): string | null {
+/** The log line of a go-live rebind (D-9495): at the step that made the generation `active` (`went-live`), one line whatever
+ *  it decided, nothing to move included; on a later pass that asked again (`retry`, review A5), a line only when it moved or
+ *  refused something, so a generation whose programme is not stuck is quiet every pass. */
+export function reboundLine(genId: number, r: SessionRebind, when: 'went-live' | 'retry' = 'went-live'): string | null {
   const who = r.session ?? `generation ${genId}'s session`;
-  if (r.decision.kind === 'none') return null;
+  const at = when === 'went-live' ? 'went live' : 'is live';
+  if (r.decision.kind === 'none') {
+    return when === 'retry' ? null
+      : `ccrc-server: generations: generation ${genId} went live: nothing of ${who}'s programmes moved (${r.decision.why})`;
+  }
   if (r.decision.kind === 'refuse') {
-    return `ccrc-server: generations: generation ${genId} went live, but ${who}'s programme was not rebound (${r.decision.why}: ${r.decision.detail})`;
+    return `ccrc-server: generations: generation ${genId} ${at}, but ${who}'s programme was not rebound (${r.decision.why}: ${r.decision.detail})`;
   }
   const parts = r.results.map((x) => (x.result.ok ? `${x.slug} rebound` : `${x.slug} not rebound (${x.result.kind} ${x.result.by})`));
-  return `ccrc-server: generations: generation ${genId} went live: ${who}'s ${parts.join(', ')} to its new conversation`;
+  return `ccrc-server: generations: generation ${genId} ${at}: ${who}'s ${parts.join(', ')} to its new conversation`;
 }
 
 /** One event for one generation, and the card it read when the event is a card read. */

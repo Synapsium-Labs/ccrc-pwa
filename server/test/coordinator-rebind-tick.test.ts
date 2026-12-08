@@ -4,6 +4,7 @@
 // coordinator's own call is the box-token items list, answered 403 `not-your-programme` until the binding follows it.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
 import { Bus } from '../src/bus.js';
@@ -12,6 +13,8 @@ import { CoordStore } from '../src/coord/store.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
 import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
+import { genExpectOf } from '../src/continuity/continuityStore.js';
+import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { ID_GATE_TOKEN, recorder, seedRow } from './idGateFixture.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -21,27 +24,67 @@ afterEach(async () => { await app?.close(); app = null; removeTmpFixtures(); });
 
 const OLD = 'u-lane-a';
 const NEW = 'u-lane-a-renewed';
+/** lane-a's registry row incarnation (`$REG/lane-a.generation`), and another one: the id reused by a recreated workspace. */
+const INC = 'aaaaaaaa-0000-4000-8000-000000000001';
+const INC_REUSED = 'bbbbbbbb-0000-4000-8000-000000000002';
 
-interface Rig { app: FastifyInstance; coord: CoordStore; home: string }
+interface Rig { app: FastifyInstance; coord: CoordStore; home: string; cookie: string | null }
+const PASS = 'correct horse battery staple';
+const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
 
-/** prog-a is bound to lane-a under its OLD conversation (its first run opened it); the registry now reads lane-a under NEW. */
-async function rig(registryUuid: string = NEW): Promise<Rig> {
+/** lane-a's generations 1 (conversation OLD) and 2 (the renewal, conversation NEW), both of registry row incarnation `inc`:
+ *  the item the tests raise is about generation 2. */
+function seedGenerations(coord: CoordStore, inc: string | null): void {
+  let n = 0;
+  for (const [uuid, outcome] of [[OLD, 'woken'], [NEW, 'renewed']] as const) {
+    n += 1;
+    const st = coord.insertStart({ sessionId: 'lane-a', reportId: `r-${n}`, uuid, source: 'startup', model: 'claude-opus-5-5',
+      rowIncarnation: inc, reportedAt: n, receivedAt: n });
+    if (!st.ok) throw new Error('start not recorded');
+    const live = coord.liveGenerations();
+    if (!live.ok) throw new Error(live.detail);
+    const old = live.rows.find((g) => g.identity === 'lane-a');
+    const m = coord.mintGeneration({ identity: 'lane-a', sessionId: 'lane-a', role: 'coordinator', term: 1, rowIncarnation: inc,
+      startId: st.id, startReportedAt: n, resumed: false, model: 'claude-opus-5-5', lane: 'lane-a', host: null, outcome,
+      mono: 1_000, proc: 'p1', now: n }, old === undefined ? null : genExpectOf(old), true);
+    if (!m.ok) throw new Error('not minted');
+  }
+}
+
+/** prog-a is bound to lane-a under its OLD conversation (its first run opened it); the registry now reads lane-a under NEW,
+ *  as row incarnation `regInc` (null: no `.generation` file); lane-a's generations recorded `genInc`. */
+async function rig(registryUuid: string = NEW, o: { regInc?: string | null; genInc?: string | null; armed?: boolean } = {}): Promise<Rig> {
   const home = mkTmp('ccrc-rebind-tick-');
-  seedRow(home, 'lane-a', { uuid: registryUuid });
+  const regInc = o.regInc === undefined ? INC : o.regInc;
+  seedRow(home, 'lane-a', { uuid: registryUuid, ...(regInc === null ? {} : { generation: regInc }) });
+  mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+  const armed = o.armed ?? false;
+  if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
-  app = await buildServer({ ...testDeps(home, recorder().run), mailToken: ID_GATE_TOKEN, coord }, new Bus());
+  seedGenerations(coord, o.genInc === undefined ? INC : o.genInc);
+  const base = testDeps(home, recorder().run);
+  app = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed }, mailToken: ID_GATE_TOKEN, coord }, new Bus());
+  let cookie: string | null = null;
+  if (armed) {
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { passphrase: PASS } });
+    expect(login.statusCode, login.body).toBe(204);
+    const set = login.headers['set-cookie'];
+    const line = Array.isArray(set) ? set[0]! : String(set);
+    cookie = line.slice(0, line.indexOf(';'));
+  }
   coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-a', claimedByUuid: OLD });
   expect(coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
-  return { app, coord, home };
+  return { app, coord, home, cookie };
 }
 
 /** The degraded renewal's item exactly as `renewalActs.ts#raiseDegraded` raises it: `ccrc`'s raise in lane-a's name. */
-const raiseDegraded = (r: Rig, actor: 'ccrc' | 'coordinator' = 'ccrc'): number => r.coord.raiseItem({
-  program: 'prog-a', runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', 2, 'probes failed twice'),
+const raiseDegraded = (r: Rig, actor: 'ccrc' | 'coordinator' = 'ccrc', program = 'prog-a'): number => r.coord.raiseItem({
+  program, runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', 2, 'probes failed twice'),
   why: 'The renewal of lane-a did not complete.', how: ['Open the session and check that it is working.'], options: null,
   neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5',
 }, Date.now(), actor);
-const tick = (r: Rig, id: number) => r.app.inject({ method: 'POST', url: `/api/items/${id}/tick`, payload: {} });
+const tick = (r: Rig, id: number) => r.app.inject({ method: 'POST', url: `/api/items/${id}/tick`, payload: {},
+  ...(r.cookie === null ? {} : { headers: { cookie: r.cookie } }) });
 /** The coordinator's own call under its current conversation: the box-token items list (ownership is `claimsProgramme`). */
 const coordinatorItems = (r: Rig, uuid: string) => r.app.inject({ method: 'GET',
   url: `/api/programmes/prog-a/items?byId=lane-a&byUuid=${uuid}`, headers: { [MAIL_TOKEN_HEADER]: ID_GATE_TOKEN } });
@@ -68,6 +111,14 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     expect(r.coord.claimsProgramme('lane-a', 'prog-a', NEW)).toBe(true);
   });
 
+  it('A6: signed in, the move records the operator\'s device, not `unmeasured`', async () => {
+    const r = await rig(NEW, { armed: true });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(coordEvents(r).at(-1)).toMatchObject({ actorKind: 'operator', actor: 'device:lightMyRequest', sessionUuid: NEW });
+  });
+
   it('a look-alike item a session raised (same title, kind, label and raiser; its raise is the coordinator\'s) never rebinds', async () => {
     const r = await rig();
     const id = raiseDegraded(r, 'coordinator');
@@ -78,11 +129,11 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     expect(coordEvents(r).filter((e) => e.why.includes('ticked item'))).toEqual([]);
   });
 
-  it('an unreadable registry uuid refuses the whole tick (502): the item stays open, the binding stays, and a later tick rebinds', async () => {
+  it('an unreadable registry uuid refuses the whole tick (409 rebind-refused): the item stays open, the binding stays, and a later tick rebinds', async () => {
     const r = await rig('');
     const id = raiseDegraded(r);
     const res = await tick(r, id);
-    expect([res.statusCode, res.json().error], res.body).toEqual([502, 'registry-unmeasurable']);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'registry-unmeasurable']);
     expect(res.json().detail).toContain(`item ${id} was not ticked`);
     // Nothing was written: the item is still open (never stranded in `checking`), and the binding is where it was.
     expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
@@ -107,8 +158,84 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
   it('a binding already on the registry\'s conversation is left as it is (nothing to rebind)', async () => {
     const r = await rig(OLD);
     const id = raiseDegraded(r);
-    expect((await tick(r, id)).json()).toMatchObject({ rebind: { outcome: 'nothing' } });
+    expect((await tick(r, id)).json()).toMatchObject({ rebind: { outcome: 'nothing', detail: 'the programme is already bound to its current conversation' } });
     expect(coordEvents(r)).toHaveLength(1);
+  });
+
+  it('A2: only the item\'s own programme moves; another stale binding of the same session is left (and refuses nothing)', async () => {
+    const r = await rig();
+    // lane-a also holds prog-0, bound under an older, dead conversation of the same id: the item is about prog-a only.
+    r.coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, coordinator, coordinatorUuid) VALUES ('prog-0', 'Programme 0', 1, 'active', 'lane-a', 'u-lane-a-dead')").run();
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ rebind: { outcome: 'rebound', programmes: ['prog-a'] } });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: NEW });
+    expect(r.coord.programmeLifecycleRow('prog-0')).toMatchObject({ coordinatorUuid: 'u-lane-a-dead' });
+  });
+
+  it('A2: an item whose programme is not bound to the session stands, and says so (nothing to move)', async () => {
+    const r = await rig();
+    r.coord.db.prepare("UPDATE programs SET coordinator = 'lane-z', coordinatorUuid = 'u-lane-z' WHERE slug = 'prog-a'").run();
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ rebind: { outcome: 'nothing', detail: 'the programme is not bound to this session, so there was no binding to move' } });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-z' });
+  });
+
+  it('A3: an item ticked after the id was reused by another registry row refuses the tick; nothing moves, the item stays open', async () => {
+    const r = await rig(NEW, { regInc: INC_REUSED });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'incarnation-changed']);
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+  });
+
+  it('A2/A4: a programme already handed to another session stands on the tick, though the id was since reused', async () => {
+    const r = await rig(NEW, { regInc: INC_REUSED });
+    r.coord.db.prepare("UPDATE programs SET coordinator = 'lane-z', coordinatorUuid = 'u-lane-z' WHERE slug = 'prog-a'").run();
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ item: { state: 'checking' }, rebind: { outcome: 'nothing' } });
+  });
+
+  it('A4: a binding already on the registry\'s conversation stands on the tick, though the renewal recorded no incarnation', async () => {
+    const r = await rig(OLD, { genInc: null });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ item: { state: 'checking' }, rebind: { outcome: 'nothing', detail: 'the programme is already bound to its current conversation' } });
+  });
+
+  for (const [name, o] of [
+    ['the registry row records no incarnation', { regInc: null }],
+    ['the renewal the item is about recorded none', { genInc: null }],
+  ] as const) {
+    it(`A3: ${name}: the tick is refused (incarnation-unmeasurable), never a guess`, async () => {
+      const r = await rig(NEW, o);
+      const id = raiseDegraded(r);
+      const res = await tick(r, id);
+      expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'incarnation-unmeasurable']);
+      expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+      expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+    });
+  }
+
+  it('A4: a rebind the writer refuses (the new conversation owns another programme) refuses the whole tick; the item stays open', async () => {
+    const r = await rig();
+    // Another live programme is already bound to (lane-a, NEW): one coordinator owns one programme.
+    r.coord.openRun({ program: 'prog-c', title: 'Programme C', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-a', claimedByUuid: NEW });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'owns-another-programme']);
+    expect(res.json().detail).toContain('prog-a was not rebound (owns-another-programme prog-c)');
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+    // No mail rode the refused tick.
+    expect(r.coord.db.prepare("SELECT COUNT(*) AS n FROM mail WHERE fromId = 'operator'").get()).toMatchObject({ n: 0 });
   });
 
   it('THE LIVE STATE: an item already ticked (`checking`) is not reached by a second tick, so the binding stays; the Hand over door is the repair', async () => {

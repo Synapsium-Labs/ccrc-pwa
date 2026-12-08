@@ -165,12 +165,13 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
 /** A programme's hand-over through the lifecycle door; a test passes its own. */
 export type ProgrammeHandOverCall = (slug: string, body: { session: string; why: string }) => Promise<unknown>;
 const callHandOver: ProgrammeHandOverCall = (slug, body) => api.programmeHandOver(slug, body);
-type HandOverSession = Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence'>>;
+type HandOverSession = Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence' | 'project'>>;
 
 /** The hand-over door (D-9495): a sheet listing the sessions `handOverChoices` gives, starting on
  *  the bound coordinator, with the why the door requires, always through the account gate's step-up. */
-function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, onChanged, call, stepUpDeps }: {
+function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, project, onChanged, call, stepUpDeps }: {
   slug: string; title: string; lifecycle: ProgrammeLifecycle | null; coordinator: string | null; sessions: readonly HandOverSession[];
+  project: string | null;
   onChanged: () => void; call: ProgrammeHandOverCall; stepUpDeps: StepUpDeps;
 }): ReactNode {
   const [asking, setAsking] = useState(false);
@@ -184,7 +185,7 @@ function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, onChanged
   const whyId = useId();
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!handOverOffered(lifecycle)) return null;
-  const choices = handOverChoices(sessions, coordinator);
+  const choices = handOverChoices(sessions, coordinator, project);
   const open = (): void => { setRefusal(null); setHeir(choices.initial ?? ''); setAsking(true); };
   const submit = async (): Promise<void> => {
     const text = why.trim();
@@ -230,7 +231,7 @@ function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, onChanged
 }
 
 export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecycle, onOpenTab, onRefresh, onChanged, back, children,
-  coordinator = null, sessions = NO_SESSIONS, call = callState, handOver = callHandOver, stepUpDeps = NO_STEP_UP_DEPS }: {
+  coordinator = null, sessions = NO_SESSIONS, project = null, call = callState, handOver = callHandOver, stepUpDeps = NO_STEP_UP_DEPS }: {
   slug: string; title: string; hue: string;
   counters: readonly Counter[];
   pickerRows: readonly PickerRow[];
@@ -248,6 +249,8 @@ export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecy
   coordinator?: string | null;
   /** The fleet's sessions, which the Hand over sheet lists (`handOverChoices` keeps the ones not dead and not archived). */
   sessions?: readonly HandOverSession[];
+  /** The programme's project, when its runs name one: the Hand over sheet lists only that project's sessions. */
+  project?: string | null;
   call?: ProgrammeStateCall;
   handOver?: ProgrammeHandOverCall;
   stepUpDeps?: StepUpDeps;
@@ -277,7 +280,7 @@ export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecy
         <div className="ph-acts">
           <Button variant="ghost" size="fit" className="ph-refresh" onClick={onRefresh}>{HEADER_TEXT.refresh}</Button>
           <LifecycleDoor slug={slug} title={title} lifecycle={lifecycle} onChanged={onChanged} call={call} stepUpDeps={stepUpDeps} />
-          <HandOverDoor slug={slug} title={title} lifecycle={lifecycle} coordinator={coordinator} sessions={sessions}
+          <HandOverDoor slug={slug} title={title} lifecycle={lifecycle} coordinator={coordinator} sessions={sessions} project={project}
             onChanged={onChanged} call={handOver} stepUpDeps={stepUpDeps} />
         </div>
       </div>

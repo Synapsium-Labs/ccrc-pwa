@@ -102,7 +102,7 @@ import { moveOperatorMessage } from './operatorModel/messageLine.js';
 import { insertReplyResponse, replyResponsesFor } from './coord/responsesStore.js';
 import { readOperatorSecretMeta } from './coord/ledgersSecrets.js';
 import { coordinatorPresenceIn, type WaitingView } from '../../shared/ledgers.js';
-import { attributionVerdict, registryUuidOf } from './coord/attribution.js';
+import { attributionVerdict, registryIncarnationOf, registryUuidOf } from './coord/attribution.js';
 import { queueSystemMail } from './coord/rundefsTx.js';
 import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/questions.js';
 import { heldFor } from './coord/heldFor.js';
@@ -3313,7 +3313,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     ...(deps.coord === undefined ? {} : { lifecycle: { reclaim: { coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux, otherLaneReads },
       serial: coordRoutes.serial, readingOf: (s: string) => coordinatorReadingOf(deps.io, deps.cfg, s),
       attribute: (id: string, uuid: string) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
-      registryUuidOf: (s: string) => registryUuidOf(deps.io, deps.cfg, s) } }),
+      registryUuidOf: (s: string) => registryUuidOf(deps.io, deps.cfg, s),
+      registryIncarnationOf: (s: string) => registryIncarnationOf(deps.io, deps.cfg, s) } }),
   });
 
   /**

@@ -3,11 +3,12 @@
 // `not-your-programme` once the session's conversation uuid moves on (`coordinatesProgramme`). A renewal of a coordinator
 // keeps the session id and starts a new conversation. These cases walk a real coord.db through the generations lane, with
 // the fake time ports and a fake registry; nothing here reaches the fleet.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import type { GenRow } from '../src/continuity/continuityStore.js';
+import { genExpectOf, stepGeneration, type GenRow } from '../src/continuity/continuityStore.js';
+import { GEN_ACTIVE } from '../src/continuity/generationMachine.js';
 import { generationsPass, type EmptyTries, type GenerationsDeps, type RegistryFacts } from '../src/continuity/generationsLane.js';
 import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
 import { snapshotFactsJson } from '../src/continuity/card.js';
@@ -21,6 +22,9 @@ const COORD = 'lane-a-project-a';
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const OPERATOR = { kind: 'operator' as const, id: 'unmeasured' };
+/** The registry row's incarnation every start of the fixture reports, unless a case reuses the id under another. */
+const INC = 'aaaaaaaa-0000-4000-8000-000000000001';
+const INC_REUSED = 'bbbbbbbb-0000-4000-8000-000000000002';
 
 const SNAPSHOT_FACTS: CardFacts = {
   sessionId: COORD, role: 'coordinator', roleWhy: 'it claims a run', at: 0,
@@ -35,7 +39,9 @@ const SNAPSHOT = snapshotFactsJson(SNAPSHOT_FACTS);
 interface Lane {
   s: CoordStore; t: FakeTime; logs: string[]; registry: RegistryFacts[];
   pass(): ReturnType<typeof generationsPass>;
-  start(source: string, uuid: string): void;
+  /** A pass whose registry could not be listed (`registry: null`). */
+  passUnlisted(): ReturnType<typeof generationsPass>;
+  start(source: string, uuid: string, incarnation?: string): void;
   /** Serve the card and record its full read by conversation `uuid`. */
   readCard(uuid: string): void;
   /** Answer the coordinator's open probe round, every question graded `grade`. */
@@ -62,9 +68,10 @@ function lane(): Lane {
   const l: Lane = {
     s, t, logs, registry,
     pass: () => generationsPass(deps(), { registry, readings: new Map(), listedAt: t.ports.clock.wall() + 1 }),
-    start: (source, uuid) => {
+    passUnlisted: () => generationsPass(deps(), { registry: null, readings: new Map(), listedAt: t.ports.clock.wall() + 1 }),
+    start: (source, uuid, incarnation = INC) => {
       n += 1;
-      const r = s.insertStart({ sessionId: COORD, reportId: `r-${n}`, uuid, source, model: 'claude-opus-5-5', rowIncarnation: 'inc-1',
+      const r = s.insertStart({ sessionId: COORD, reportId: `r-${n}`, uuid, source, model: 'claude-opus-5-5', rowIncarnation: incarnation,
         reportedAt: t.ports.clock.wall(), receivedAt: t.ports.clock.wall() });
       if (!r.ok) throw new Error('start not recorded');
     },
@@ -97,12 +104,25 @@ function proveGeneration(l: Lane, uuid: string): void {
   expect(l.gen()).toMatchObject({ state: 'active', proven: true });
 }
 
-/** A renewal of the coordinator: the registry now reads its new conversation, and the new conversation's start is reported. */
-function renew(l: Lane, uuid: string): void {
+/** A renewal of the coordinator: its live generation is `clearing` (the renewal's walk, set here directly), the registry now
+ *  reads its new conversation, and the new conversation's `startup` is reported, so the mint ends the old generation
+ *  `renewed` (`generationStart.ts#startOutcome`). `incarnation` is the start's registry row incarnation. */
+function renew(l: Lane, uuid: string, incarnation = INC): void {
+  l.t.advance(30_000);
+  l.s.db.prepare("UPDATE continuity_generations SET state = 'clearing', walk = 'live', deadlineAt = NULL WHERE id = ?").run(l.gen().id);
+  l.registry[0] = { ...l.registry[0]!, uuid };
+  l.start('startup', uuid, incarnation);
+}
+
+/** A start that is no renewal: the live generation is `active` when a new conversation of the same row starts. */
+function restart(l: Lane, uuid: string, source: 'startup' | 'clear'): void {
   l.t.advance(30_000);
   l.registry[0] = { ...l.registry[0]!, uuid };
-  l.start('clear', uuid);
+  l.start(source, uuid);
 }
+
+const outcomeOf = (l: Lane, n: number): unknown =>
+  (l.s.db.prepare('SELECT outcome FROM continuity_generations WHERE sessionId = ? AND n = ?').get(COORD, n) as { outcome: unknown }).outcome;
 
 describe('the go-live rebind: a renewed generation that proves its conversation keeps its session\'s programme', () => {
   const coordEvents = (l: Lane) => l.s.db.prepare("SELECT actorKind, actor, session, sessionUuid, why, detail FROM programme_events WHERE program = 'prog-a' AND edge = 'coordinator' ORDER BY id")
@@ -122,13 +142,73 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     l.answer('pass');
     l.pass();
     expect(l.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    expect(outcomeOf(l, 1)).toBe('renewed');
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
     expect(l.s.claimsProgramme(COORD, 'prog-a', U2)).toBe(true);
     expect(l.s.claimsProgramme(COORD, 'prog-a', U1)).toBe(false);
     const ev = coordEvents(l).at(-1)!;
     expect(ev).toMatchObject({ actorKind: 'system', actor: 'renewal', session: COORD, sessionUuid: U2 });
     expect(JSON.parse(ev.detail)).toMatchObject({ from: COORD, to: COORD, fromUuid: U1, generation: l.gen().id });
-    expect(l.logs.filter((x) => x.includes('went live'))).toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: ${COORD}'s prog-a rebound to its new conversation`]);
+    expect(l.logs.filter((x) => x.includes(`generation ${l.gen().id} went live`)))
+      .toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: ${COORD}'s prog-a rebound to its new conversation`]);
+  });
+
+  it('the first generation going live says in one line that nothing moved (no renewal)', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    expect(l.logs.filter((x) => x.includes('went live')))
+      .toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-a-renewal)`]);
+  });
+
+  it('a renewal under ANOTHER row incarnation (the id reused by a recreated workspace) moves nothing (review A1)', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2, INC_REUSED);
+    proveGeneration(l, U2);
+    expect(outcomeOf(l, 1)).toBe('renewed');
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
+    expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-in-lineage)`);
+  });
+
+  for (const source of ['startup', 'clear'] as const) {
+    it(`a start that is no renewal (a ${source} while the generation was active) moves nothing (review A1)`, () => {
+      const l = lane();
+      l.start('startup', U1);
+      proveGeneration(l, U1);
+      restart(l, U2, source);
+      proveGeneration(l, U2);
+      expect(outcomeOf(l, 1)).toBe(source === 'clear' ? 'cleared' : 'crashed');
+      expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+      expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-a-renewal)`);
+      // ...and a later pass does not ask again into a rebind either.
+      l.pass();
+      expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    });
+  }
+
+  it('a go-live pass with the registry unlisted leaves the binding, and a later listed pass rebinds it (review A5)', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    l.passUnlisted();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active' });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(l.logs.some((x) => x.includes(`generation ${l.gen().id} went live, but`) && x.includes('(registry-unmeasurable'))).toBe(true);
+    l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
+    expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} is live: ${COORD}'s prog-a rebound to its new conversation`);
+    const ev = coordEvents(l).at(-1)!;
+    expect(ev).toMatchObject({ actorKind: 'system', actor: 'renewal', sessionUuid: U2 });
+    // Idempotent: one more pass moves nothing and says nothing.
+    const lines = l.logs.length;
+    const events = coordEvents(l).length;
+    l.pass();
+    expect(coordEvents(l)).toHaveLength(events);
+    expect(l.logs.slice(lines).filter((x) => x.includes('rebound') || x.includes('is live'))).toEqual([]);
   });
 
   it('a degraded renewal (two failed rounds) moves nothing: only a proven conversation is rebound by the lane', () => {
@@ -182,14 +262,38 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: 'u-foreign' });
   });
 
-  it('in shadow the walk moves on its shadow column and nothing is rebound', () => {
+  it('in shadow a renewal\'s walk moves on its shadow column and nothing is rebound', () => {
     const l = lane();
     l.s.setLaneArm(CONTINUITY_LANE, 'shadow', 2);
     l.start('startup', U1);
     l.pass(); l.readCard(U1); l.pass(); l.answer('pass'); l.pass();
-    renew(l, U2);
+    // A renewal: the generation's own column reads `clearing` when the new conversation's startup arrives.
+    l.t.advance(30_000);
+    l.s.db.prepare("UPDATE continuity_generations SET state = 'clearing' WHERE id = ?").run(l.gen().id);
+    l.registry[0] = { ...l.registry[0]!, uuid: U2 };
+    l.start('startup', U2);
     l.pass(); l.readCard(U2); l.pass(); l.answer('pass'); l.pass();
     expect(l.gen()).toMatchObject({ n: 2, shadowState: 'active' });
+    expect(outcomeOf(l, 1)).toBe('renewed');
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    // ...and a later shadow pass does not ask again either.
+    l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+  });
+
+  it('a throw inside the go-live step rolls the step back and is logged, never swallowed (review nit)', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    const g = l.gen();
+    expect(g).toMatchObject({ n: 2, state: 'probing' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const w = stepGeneration(l.s.db, g.id, genExpectOf(g), GEN_ACTIVE, true, l.t.ports.clock.wall(), null, () => { throw new Error('boom'); });
+    expect(w).toEqual({ changed: false });
+    expect(warn).toHaveBeenCalledWith(`ccrc-server: continuity: generation ${g.id}'s step to active was rolled back: boom`);
+    warn.mockRestore();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'probing' });
   });
 });

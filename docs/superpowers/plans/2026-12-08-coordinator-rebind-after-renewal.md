@@ -1,0 +1,49 @@
+# A renewed coordinator keeps its programme
+
+**Goal:** a programme is bound to its coordinator by session id and conversation uuid. A renewal keeps the session id and
+starts a new conversation, so every renewed coordinator lost its programme: each of its calls was refused
+`not-your-programme`. After this change the binding follows a renewed coordinator to its new conversation, and the
+operator has a repair for any binding left behind. PR #4554 carries the change and its tests.
+
+**Shape:** one policy decides (`server/src/coord/incarnationRebindPolicy.ts`, L1), and one writer moves the binding
+(`programmeLifecycleStore.ts#rebindIncarnationInTx`, through `bindCoordinatorInTx` and the heir rung). No new verb, no new
+lane and no second writer. The registry is read fresh for every move, and an unreadable registry refuses.
+
+## In short
+
+- The uuid a binding moves to is always the one the registry reads for that session now, never one a caller names.
+- A row incarnation is the lineage. A workspace removed and recreated under the same id is a new incarnation, and it is
+  never handed the old one's programme.
+- Three paths move a binding: the continuity lane when a renewal goes live, the operator's tick of a degraded renewal's
+  item, and the operator's Hand over to the same session.
+
+## What was built
+
+1. **The go-live rebind.** When a generation's walk goes from `probing` to `active`, the binding moves in the same
+   transaction, but only when all of these hold:
+   - the generation it replaced ended `renewed`;
+   - the generation recorded a row incarnation;
+   - the registry names this generation's conversation;
+   - the binding sits on an earlier conversation of the same session and the same incarnation.
+
+   A wake, a crash, a swap, a `/clear` or an unmeasured start moves nothing. While the generation stays `active`, each
+   later pass with a registry listing asks again. That pass is idempotent, so a pass with the registry unread, or a
+   refused rebind, does not leave the coordinator stuck.
+2. **The tick.** When the operator ticks the server-minted item of a degraded renewal, the item's own programme moves to
+   the registry's conversation. This happens only while the registry row's incarnation is the incarnation of the
+   generation the item is about. Any refusal refuses the whole tick (`rebind-refused`, 409), and the item stays open.
+   The move records the signed-in operator's device.
+3. **The same-id Hand over.** When the operator hands a programme over to the session it is already bound to, the binding
+   takes that session's current conversation.
+4. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's
+   session (`boundSession`, an additive field of the programmes read), even when the line reads `no-coordinator`. It
+   lists only sessions of the programme's project.
+
+## Deviations found
+
+- **D-9495** (`coordinator-rebind-after-renewal`) — the programme lifecycle bound a programme to a session id and a
+  conversation uuid (R11 rule 2), but no path moved the uuid when a renewal kept the session id and started a new
+  conversation. Every renewed coordinator was refused `not-your-programme` from its next call on, whether the renewal
+  passed its probes or degraded. The fix adds the rebind policy and the three paths above. It also adds one carried
+  constraint: a session id reused by a new registry row incarnation is never handed the old incarnation's programme,
+  by any path.

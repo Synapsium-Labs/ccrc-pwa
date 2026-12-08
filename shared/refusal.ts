@@ -158,6 +158,9 @@ export const LEDGER_ROUTE_REFUSALS = {
   // The secret's own route (plan PL6): an item that is not a secret item (`not-a-secret-item`), and a stored programme or slot
   // name that fails its shape when the route re-checks both before building any path (`bad-slot`).
   notSecretItem: 'not-a-secret-item', badSlot: 'bad-slot',
+  // The tick of a degraded renewal's item whose rebind of the renewed session's programme was refused (D-9495, review A4):
+  // nothing is written and the item stays open; the body's `why` names the policy's or the writer's reason.
+  renewalRebindRefused: 'rebind-refused',
   // …and every failure AFTER the value is in its slot (review 1389 F3): the value is stored, the item is not ticked.
   storedNotTicked: 'stored-not-ticked',
   // The PL6 follow-up: a value carrying a line break (`secret-not-one-line`, programme item 8: one line is enough);
@@ -826,6 +829,9 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // The secret's route (plan PL6): CHOSEN, not measured. 409 for both: the item is of a kind this door does not take, or names a
   // slot this server will not build a path from; neither is a fault in the value the operator sent.
   [LEDGER_ROUTE_REFUSALS.notSecretItem]: 409, [LEDGER_ROUTE_REFUSALS.badSlot]: 409,
+  // CHOSEN, not measured: 409. The programme's binding is not in the state the tick needs (the registry, the incarnation or
+  // another binding refused it); nothing in the operator's request is at fault, and the item stays open to tick again.
+  [LEDGER_ROUTE_REFUSALS.renewalRebindRefused]: 409,
   // CHOSEN, not measured: 503, as `write-failed`. The box failed partway (a write, an fsync, the tick's transaction); the value
   // the operator sent is stored, and saving it again finishes the act.
   [LEDGER_ROUTE_REFUSALS.storedNotTicked]: 503,

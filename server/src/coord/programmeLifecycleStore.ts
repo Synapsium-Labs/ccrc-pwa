@@ -18,6 +18,7 @@ import {
 } from '../../../shared/programmeLifecycle.js';
 import { END_PROGRAMME_VERB, OPEN_ITEM_STATES, isEndProgrammeAction } from '../../../shared/ledgers.js';
 import { itemById, moveItemInTx, type ItemRow } from './ledgersStore.js';
+import type { RebindWriteRefusal } from './incarnationRebindPolicy.js';
 import { PROGRAM_FLOW_PIN_COLUMNS, PROGRAM_FLOW_PIN_VALUES } from '../flows/flowPinSql.js';
 
 const TERMINAL_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
@@ -582,11 +583,10 @@ export function liveBindingsOfSession(db: DatabaseSync, session: string): { read
   ).all(session) as { slug: string; uuid: string | null }[]).map((r) => ({ slug: r.slug, uuid: r.uuid }));
 }
 
-/** What one rebind wrote, or why it wrote nothing. `binding-moved`: the programme is no longer bound to `(session, fromUuid)`
- *  (a hand-over, an end or another rebind got there first); the other two are `bindCoordinatorInTx`'s and the heir rung's. */
+/** What one rebind wrote, or why it wrote nothing (`RebindWriteRefusal`, declared beside the policy that reads it). */
 export type RebindResult =
   | { readonly ok: true; readonly changed: boolean }
-  | { readonly ok: false; readonly kind: 'binding-moved' | 'owns-another-programme' | 'programme-ended'; readonly by: string };
+  | { readonly ok: false; readonly kind: RebindWriteRefusal; readonly by: string };
 
 /**
  * The binding follows its session to a new conversation (D-9495): `program`, bound to

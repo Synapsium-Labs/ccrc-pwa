@@ -23,6 +23,7 @@ import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
 import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
+import type { GenerationLineage, IncarnationRead } from '../coord/incarnationRebindPolicy.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
 import { isBackstopHour, isBackstopZone, type BackstopRead } from '../../../shared/renewal-readings.js';
@@ -465,24 +466,49 @@ export function generationsOf(db: DatabaseSync, identity: string): { ok: true; r
   }
 }
 
-/** One generation's conversation and the conversations of the EARLIER generations of its identity under the same session id
- *  (each generation's start uuid), the lineage the go-live rebind asks (`incarnationRebindPolicy.ts`, proof
- *  `proven-generation`). Read inside the caller's transaction. A row or start that cannot be read is `ok: false`, never an
- *  empty lineage. */
+/** The lineage the go-live rebind asks (`incarnationRebindPolicy.ts`, proof `proven-generation`; D-9495, review A1): the
+ *  generation's conversation (its start's uuid); whether the generation it replaced (same identity and term, `n - 1`) ended
+ *  `renewed`; its row incarnation; and the conversations of the EARLIER generations of the same identity, session id AND row
+ *  incarnation, so a recreated workspace under a reused id (another incarnation) has no lineage here. A null incarnation reads
+ *  an empty `earlier` (it is no lineage). Read inside the caller's transaction. A row or start that cannot be read is
+ *  `unreadable`, never an empty lineage; `sessionId` is null only when the row itself cannot be read. */
 export function generationLineageOf(db: DatabaseSync, id: number):
-  { ok: true; sessionId: string; n: number; conversation: string; earlier: string[] } | { ok: false; detail: string } {
-  const g = stmt(db, 'SELECT g.identity AS identity, g.sessionId AS sessionId, g.n AS n, s.uuid AS uuid FROM continuity_generations g '
-    + 'LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?').get(id) as Record<string, unknown> | undefined;
-  if (g === undefined) return { ok: false, detail: `no generation ${id}` };
-  const { identity, sessionId, n, uuid } = g;
-  if (typeof identity !== 'string' || typeof sessionId !== 'string' || sessionId === '' || typeof n !== 'number'
-    || typeof uuid !== 'string' || uuid === '') {
-    return { ok: false, detail: `continuity_generations row ${id}: its session or conversation cannot be read` };
+  { readonly sessionId: string | null; readonly n: number | null; readonly lineage: GenerationLineage } {
+  const g = stmt(db, 'SELECT g.identity AS identity, g.sessionId AS sessionId, g.term AS term, g.n AS n, g.rowIncarnation AS inc, '
+    + 's.uuid AS uuid FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?')
+    .get(id) as Record<string, unknown> | undefined;
+  if (g === undefined) return { sessionId: null, n: null, lineage: { kind: 'unreadable', detail: `no generation ${id}` } };
+  const { identity, sessionId, term, n, inc, uuid } = g;
+  const session = typeof sessionId === 'string' && sessionId !== '' ? sessionId : null;
+  if (typeof identity !== 'string' || session === null || typeof term !== 'number' || typeof n !== 'number'
+    || typeof uuid !== 'string' || uuid === '' || (inc !== null && typeof inc !== 'string')) {
+    return { sessionId: session, n: typeof n === 'number' ? n : null,
+      lineage: { kind: 'unreadable', detail: `continuity_generations row ${id}: its session, conversation or incarnation cannot be read` } };
   }
-  const earlier = (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId '
-    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.id < ?').all(identity, sessionId, id) as { uuid: unknown }[])
+  const prev = stmt(db, 'SELECT outcome FROM continuity_generations WHERE identity = ? AND term = ? AND n = ?')
+    .get(identity, term, n - 1) as { outcome: unknown } | undefined;
+  const incarnation = typeof inc === 'string' && inc !== '' ? inc : null;
+  const earlier = incarnation === null ? [] : (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g '
+    + 'JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ?')
+    .all(identity, session, incarnation, id) as { uuid: unknown }[])
     .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' && r.uuid !== uuid ? [r.uuid] : []));
-  return { ok: true, sessionId, n, conversation: uuid, earlier };
+  return { sessionId: session, n,
+    lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier } };
+}
+
+/** The row incarnation of a session's generation `n` (D-9495, review A3): the incarnation of the renewal a degraded item is
+ *  about. `absent` when the generation recorded none; `unmeasured` when no generation, or more than one incarnation, answers. */
+export function generationIncarnationOf(db: DatabaseSync, sessionId: string, n: number): IncarnationRead {
+  try {
+    const rows = stmt(db, 'SELECT DISTINCT rowIncarnation AS inc FROM continuity_generations WHERE identity = ? AND sessionId = ? AND n = ?')
+      .all(sessionId, sessionId, n) as { inc: unknown }[];
+    if (rows.length !== 1) return { kind: 'unmeasured', detail: `${rows.length} generations ${n} of ${sessionId} answer` };
+    const inc = rows[0]!.inc;
+    if (inc === null || inc === '') return { kind: 'absent' };
+    return typeof inc === 'string' ? { kind: 'measured', incarnation: inc } : { kind: 'unmeasured', detail: 'its incarnation is not text' };
+  } catch (e) {
+    return { kind: 'unmeasured', detail: `the generations could not be read: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** How many generations of `identity` were minted (started) at or after `sinceMs` whose predecessor in the same term ended with
@@ -656,7 +682,10 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
       return w.changed ? { changed: true } : { changed: false };
     });
   } catch (e) {
-    return e instanceof StampRefused ? { changed: false, why: 'stamp-refused' } : { changed: false };
+    if (e instanceof StampRefused) return { changed: false, why: 'stamp-refused' };
+    // Anything else (a throw from `onProven`'s rebind, or the write itself) rolled the step back: say so, never silently.
+    console.warn(`ccrc-server: continuity: generation ${id}'s step to ${next.state} was rolled back: ${e instanceof Error ? e.message : String(e)}`);
+    return { changed: false };
   }
 }
 

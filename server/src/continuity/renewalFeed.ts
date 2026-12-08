@@ -243,6 +243,20 @@ export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbou
   return `Renewal of ${sessionId} (generation ${n}) ${about === 'kill-failed' ? 'stopped its unit' : 'degraded'}`;
 }
 
+/** The generation a renewal item is about, read back from its title (`renewalItemPrefix`), or null when the title is not one
+ *  of `sessionId`'s renewal items (D-9495, review A3). Read only on an item `isDegradedRenewalItem` holds is the server's
+ *  own, so the title is the server's spelling. */
+export function renewalItemGenerationOf(sessionId: string, title: string): number | null {
+  const head = `Renewal of ${sessionId} (generation `;
+  if (!title.startsWith(head)) return null;
+  const rest = title.slice(head.length);
+  const close = rest.indexOf(')');
+  const digits = close < 0 ? '' : rest.slice(0, close);
+  if (!/^[1-9][0-9]{0,8}$/.test(digits)) return null;
+  const n = Number(digits);
+  return title.startsWith(renewalItemPrefix(sessionId, n)) || title.startsWith(renewalItemPrefix(sessionId, n, 'kill-failed')) ? n : null;
+}
+
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
 

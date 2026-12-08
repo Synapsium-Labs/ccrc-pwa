@@ -9,6 +9,7 @@ import { HEADER_TEXT, ProgrammeHeader, type ProgrammeHandOverCall, type Programm
 import type { Counter, PickerRow } from '../src/ledgers/programmeHeadWords';
 import { HAND_OVER_REFUSAL_TEXT, HAND_OVER_TEXT, PROGRAMME_STATE_REFUSAL_TEXT } from '../src/screens/programmeLifecycleWords';
 import type { ProgrammeLifecycle } from '../../shared/programmeLifecycle';
+import { boundCoordinatorOf } from '../src/screens/programmeLifecycleWords';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); history.replaceState(null, '', '/'); });
 
@@ -31,14 +32,16 @@ const stepUpDeps = {
 };
 
 const SESSIONS = [
-  { id: 'lane-b-project-a', bucket: 'working' as const, presence: 'alive' as const },
-  { id: 'lane-a-project-a', bucket: 'idle' as const, presence: 'asleep' as const },
-  { id: 'lane-c-project-a', bucket: 'dead' as const, presence: 'dead' as const },
-  { id: 'lane-d-project-a', bucket: 'archived' as const, presence: 'alive' as const },
+  { id: 'lane-b-project-a', bucket: 'working' as const, presence: 'alive' as const, project: 'project-a' },
+  { id: 'lane-a-project-a', bucket: 'idle' as const, presence: 'asleep' as const, project: 'project-a' },
+  { id: 'lane-c-project-a', bucket: 'dead' as const, presence: 'dead' as const, project: 'project-a' },
+  { id: 'lane-d-project-a', bucket: 'archived' as const, presence: 'alive' as const, project: 'project-a' },
+  { id: 'lane-e-project-b', bucket: 'idle' as const, presence: 'alive' as const, project: 'project-b' },
 ];
 
 function draw(over: {
   lifecycle?: ProgrammeLifecycle | null; call?: ProgrammeStateCall; handOver?: ProgrammeHandOverCall; coordinator?: string | null; children?: ReactNode;
+  project?: string | null;
 } = {}) {
   const onOpenTab = vi.fn();
   const onRefresh = vi.fn();
@@ -49,6 +52,7 @@ function draw(over: {
     <ProgrammeHeader slug="prog-a" title="Programme A" hue="none" counters={COUNTERS} pickerRows={ROWS}
       lifecycle={over.lifecycle === undefined ? 'active' : over.lifecycle} onOpenTab={onOpenTab} onRefresh={onRefresh} onChanged={onChanged}
       coordinator={over.coordinator === undefined ? 'lane-a-project-a' : over.coordinator} sessions={SESSIONS}
+      project={over.project === undefined ? 'project-a' : over.project}
       back={<span>back</span>} call={call} handOver={handOver} stepUpDeps={stepUpDeps}>{over.children}</ProgrammeHeader>,
   );
   return { view, onOpenTab, onRefresh, onChanged, call, handOver };
@@ -195,6 +199,37 @@ describe('Hand over, through the lifecycle\'s hand-over door (D-9495)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('THE RENEWED CASE: a row the server sends with its line no-coordinator still starts the sheet on its bound session', async () => {
+    // `GET /api/programmes`' row for a programme whose binding is on an earlier conversation of lane-a (D-9495, review A7).
+    const row = { slug: 'prog-a', title: 'Programme A', lifecycle: 'idle', coordinatorLine: 'no-coordinator', coordinator: null,
+      boundSession: 'lane-a-project-a' };
+    const { handOver } = draw({ lifecycle: 'idle', coordinator: boundCoordinatorOf(row) });
+    const { dialog, select } = await openSheet();
+    expect(select.value).toBe('lane-a-project-a');
+    fireEvent.change(within(dialog).getByLabelText(HEADER_TEXT.why), { target: { value: 'renewed' } });
+    await act(async () => { fireEvent.click(submitIn(dialog)); });
+    await waitFor(() => expect(handOver).toHaveBeenCalledWith('prog-a', { session: 'lane-a-project-a', why: 'renewed' }));
+  });
+
+  it('lists only the programme\'s project\'s sessions; with no project known, every live one', async () => {
+    const { view } = draw();
+    const { select } = await openSheet();
+    expect([...select.options].map((o) => o.value)).not.toContain('lane-e-project-b');
+    view.unmount();
+    draw({ project: null });
+    const again = await openSheet();
+    expect([...again.select.options].map((o) => o.value)).toEqual(['', 'lane-a-project-a', 'lane-b-project-a', 'lane-e-project-b']);
+  });
+
+  it('a refusal naming its session (`by`) says it after the sentence', async () => {
+    const handOver = vi.fn<ProgrammeHandOverCall>(async () => { throw new ApiError(409, { ok: false, error: 'owns-another-programme', by: 'prog-b' }); });
+    draw({ handOver });
+    const { dialog } = await openSheet();
+    fireEvent.change(within(dialog).getByLabelText(HEADER_TEXT.why), { target: { value: 'renewed' } });
+    await act(async () => { fireEvent.click(submitIn(dialog)); });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(`${HAND_OVER_REFUSAL_TEXT['owns-another-programme']} — prog-b`);
+  });
+
   it('a coordinator that is not listed (dead, or none) starts on no session, and nothing is sent until one is chosen', async () => {
     const { handOver } = draw({ coordinator: 'lane-c-project-a' });
     const { dialog, select } = await openSheet();
@@ -219,7 +254,7 @@ describe('Hand over, through the lifecycle\'s hand-over door (D-9495)', () => {
   // The door's own words ride `error`; the heir ladder's ride `refused`. Each is said in its own sentence, read back exactly.
   it.each([
     ['error', 'owns-another-programme'], ['error', 'registry-unmeasurable'], ['error', 'unknown-session'], ['error', 'auth-off'],
-    ['refused', 'heir-is-a-worker'], ['refused', 'claimant-alive'], ['refused', 'project-mismatch'],
+    ['refused', 'heir-is-a-worker'], ['refused', 'claimant-alive'], ['refused', 'project-mismatch'], ['error', 'programme-provisional'],
   ] as const)('a refusal under %s %s is said in the sheet in its own sentence, and the screen is not told of a change', async (key, word) => {
     const handOver = vi.fn<ProgrammeHandOverCall>(async () => { throw new ApiError(409, { ok: false, [key]: word }); });
     const { onChanged } = draw({ handOver });

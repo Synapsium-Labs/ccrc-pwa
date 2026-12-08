@@ -72,18 +72,25 @@ const HAND_OVER: Readonly<Record<ProgrammeLifecycle, boolean>> = {
 };
 export const handOverOffered = (l: ProgrammeLifecycle | null): boolean => l !== null && Object.hasOwn(HAND_OVER, l) && HAND_OVER[l];
 
-/** The session a row says the programme is bound to, or null when it names none (no coordinator, or an older server). */
+/** The session a row says the programme is bound to, or null when it names none (no binding, or an older server). The
+ *  stored binding (`boundSession`, D-9495) first, whatever the line reads: a renewed coordinator's line reads
+ *  `no-coordinator`, and that is the programme the Hand over sheet mends; an older server's `coordinator` otherwise. */
 export function boundCoordinatorOf(row: unknown): string | null {
-  return isRecord(row) && typeof row.coordinator === 'string' && row.coordinator !== '' ? row.coordinator : null;
+  if (!isRecord(row)) return null;
+  if (typeof row.boundSession === 'string' && row.boundSession !== '') return row.boundSession;
+  return typeof row.coordinator === 'string' && row.coordinator !== '' ? row.coordinator : null;
 }
 
-/** The sessions the Hand over sheet lists, by id: every session that is not dead (`presenceOf`) and not archived
- *  (`isArchivedRow`); the door's own ladder decides the rest. It starts on the bound coordinator when that session is listed,
- *  and on none otherwise: never a guess. */
+/** The sessions the Hand over sheet lists, by id: every session that is not dead (`presenceOf`), not archived
+ *  (`isArchivedRow`) and, when the programme's project is known, in that project (the door refuses another project's
+ *  session `project-mismatch`); the door's own ladder decides the rest. It starts on the bound coordinator when that session is
+ *  listed, and on none otherwise: never a guess. */
 export function handOverChoices(
-  sessions: readonly (Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence'>>)[], coordinator: string | null,
+  sessions: readonly (Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence' | 'project'>>)[], coordinator: string | null,
+  project: string | null = null,
 ): { readonly ids: readonly string[]; readonly initial: string | null } {
-  const ids = sessions.filter((s) => !isArchivedRow(s) && presenceOf(s) !== 'dead').map((s) => s.id).sort();
+  const ids = sessions.filter((s) => !isArchivedRow(s) && presenceOf(s) !== 'dead' && (project === null || s.project === project))
+    .map((s) => s.id).sort();
   return { ids, initial: coordinator !== null && ids.includes(coordinator) ? coordinator : null };
 }
 
@@ -92,11 +99,12 @@ export function handOverChoices(
  *  `error` or as `refused`), and the account gate's `auth-off`. `step-up-required` is the step-up's to show and
  *  `unauthenticated` the sign-in's, so neither has a sentence here. */
 export const HAND_OVER_REFUSAL_TEXT: Readonly<Record<
-  | 'why-required' | 'programme-ended' | 'unknown-programme' | 'unknown-session' | 'unknown-run' | 'registry-unmeasurable'
+  | 'why-required' | 'programme-ended' | 'programme-provisional' | 'unknown-programme' | 'unknown-session' | 'unknown-run' | 'registry-unmeasurable'
   | 'run-unreadable' | 'owns-another-programme' | 'overlord-not-a-coordinator' | 'unmeasured' | 'bad-session' | 'bad-session-id'
   | 'project-mismatch' | ReclaimRefuseCode | 'auth-off' | 'not-configured' | 'bad-request', string>> = {
   'why-required': 'Say in one line why, then try again.',
   'programme-ended': 'This programme has ended, so it has no coordinator to hand over. Reopen it first.',
+  'programme-provisional': 'This programme is still a placeholder, so it has no coordinator to hand over. File it first.',
   'unknown-programme': 'There is no programme by this name any more. Go back to Fleet and open it again.',
   'unknown-session': 'That session is not in the registry. Refresh and choose a running session.',
   'unknown-run': 'One of this programme\'s runs is gone. Refresh and try again.',
@@ -117,9 +125,12 @@ export const HAND_OVER_REFUSAL_TEXT: Readonly<Record<
 };
 
 /** The sentence for a refused hand-over's answer body, or null for a word without one: the door answers its own words and
- *  the gate's under `error`, and some of the heir ladder's under `refused` (`refuseReclaim`, `refuseRun`), so both are read. */
+ *  the gate's under `error`, and some of the heir ladder's under `refused` (`refuseReclaim`, `refuseRun`), so both are read.
+ *  A refusal that names the session behind it (`by`) says it after the sentence, as the resume sheet does. */
 export function handOverRefusalText(body: unknown): string | null {
   if (!isRecord(body)) return null;
   const word = typeof body.error === 'string' ? body.error : typeof body.refused === 'string' ? body.refused : null;
-  return word !== null && Object.hasOwn(HAND_OVER_REFUSAL_TEXT, word) ? HAND_OVER_REFUSAL_TEXT[word as keyof typeof HAND_OVER_REFUSAL_TEXT] : null;
+  if (word === null || !Object.hasOwn(HAND_OVER_REFUSAL_TEXT, word)) return null;
+  const sentence = HAND_OVER_REFUSAL_TEXT[word as keyof typeof HAND_OVER_REFUSAL_TEXT];
+  return typeof body.by === 'string' && body.by !== '' ? `${sentence} — ${body.by}` : sentence;
 }

@@ -12,8 +12,10 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { designatePending } from '../src/coord/overlordDesignationStore.js';
 import { otherLaneReadsOf } from '../src/coord/otherLaneReads.js';
-import { attributionVerdict, registryUuidOf } from '../src/coord/attribution.js';
+import { attributionVerdict, registryIncarnationOf, registryUuidOf } from '../src/coord/attribution.js';
 import { reclaimRun } from '../src/coord/reclaim.js';
+import { registerLedgerCoordinatorRoutes } from '../src/coord/ledgersRoutes.js';
+import { Bus } from '../src/bus.js';
 import { degradedItemTitle } from '../src/continuity/renewalActs.js';
 import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
 import * as lifecycle from '../src/coord/programmeLifecycleStore.js';
@@ -64,7 +66,8 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
     changed: () => undefined,
     ports: { reclaim: { coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux, otherLaneReads }, serial: (fn) => fn(),
       readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
-      registryUuidOf: (id) => registryUuidOf(deps.io, deps.cfg, id) },
+      registryUuidOf: (id) => registryUuidOf(deps.io, deps.cfg, id),
+      registryIncarnationOf: (id) => registryIncarnationOf(deps.io, deps.cfg, id) },
   });
   app = Fastify({ logger: false });
   app.post('/api/programmes', (req, reply) => doors.start(req, reply));
@@ -72,6 +75,10 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
   app.post('/api/programmes/:slug/coordinator', (req, reply) => doors.handOver(req, reply));
   app.post('/api/items/:id/act', (req, reply) => doors.confirm(req, reply, coord.itemById(Number((req.params as { id: string }).id))!));
   app.post('/api/items/:id/decline', (req, reply) => doors.decline(req, reply, coord.itemById(Number((req.params as { id: string }).id))!));
+  // The coordinator's item doors (the confirm among them), whose ownership check is `claimsProgramme` on the caller's
+  // `byId`/`byUuid`; the box token and the sender's attribution pass here, as their own suites pin them.
+  registerLedgerCoordinatorRoutes(app, { coord, requireMailToken: () => true, requireAttribution: async () => true, bus: new Bus(),
+    now: () => Date.now(), notice: (() => ({})) as never, presenceOf: () => ({ kind: 'live' }) as never, secretOf: () => null });
   // `?via=token` stands for the box-token arm the registration picks when no session passed (`ledgersRoutes.ts`).
   const viaToken = (req: { query: unknown }) => (req.query as { via?: string }).via === 'token';
   app.get('/api/programmes/:slug/history', (req, reply) => doors.history(req, reply, viaToken(req)));
@@ -314,19 +321,31 @@ describe('POST /api/programmes/:slug/coordinator: the hand-over (spec §3 ladder
       why: 'w', how: ['h'], options: null, neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5' }, Date.now(), 'ccrc');
     expect(r.coord.tickWithMail(item, null, Date.now(), () => null)).toMatchObject({ ok: true, item: { state: 'checking' } });
     seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
-    // Today's failure: every ownership check of the renewed conversation refuses.
+    // The programmes read: the line is not `led` (the binding names a conversation the session no longer holds), so
+    // `coordinator` is null, and `boundSession` still names the session the Hand over sheet starts on (review A7).
+    const read = await programmesWithLifecycle(r.coord, { ok: true, programmes: [], closedToday: { operator: 0, sweep: 0, coordinator: 0 } } as ProgrammesAnswer,
+      (s) => coordinatorReadingOf(testDeps(r.home).io, testDeps(r.home).cfg, s));
+    expect(read.programmes.find((p) => p.slug === 'prog-a')).toMatchObject({ coordinatorLine: 'no-coordinator', coordinator: null, boundSession: 'lane-a' });
+    // Today's failure: every ownership check of the renewed conversation refuses, the item's confirm through its route included.
     expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(false);
+    const refused = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a-2' });
+    expect([refused.statusCode, refused.json().error], refused.body).toEqual([403, 'not-your-programme']);
     expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
       .toMatchObject({ refused: 'claimed-by-another' });
     // The operator's one act.
     const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'its renewal degraded; it works' });
     expect(res.statusCode, res.body).toBe(200);
     expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a-2' });
-    // The coordinator's checks pass: the items and goals doors (`claimsProgramme`), a run's open, and the item's confirm.
+    // The coordinator's checks pass: the items and goals doors (`claimsProgramme`), a run's open, and the item's confirm,
+    // through its route under the renewed conversation (the route checks the caller owns the item's programme).
     expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(true);
     expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
       .toMatchObject({ program: 'prog-a' });
-    expect(r.coord.moveItem(item, 'confirm', 'coordinator', {}, Date.now(), { programmeHasOpenRun: true })).toMatchObject({ ok: true, item: { state: 'done' } });
+    const stale = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a' });
+    expect([stale.statusCode, stale.json().error], stale.body).toEqual([403, 'not-your-programme']);
+    const confirmed = await post(r, `/api/items/${item}/confirm`, { byId: 'lane-a', byUuid: 'u-lane-a-2' });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(r.coord.itemById(item)).toMatchObject({ state: 'done' });
   });
 
   it('a same-id hand-over whose registry row cannot be measured refuses, and the binding stays (B2)', async () => {

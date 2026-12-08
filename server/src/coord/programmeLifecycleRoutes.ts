@@ -31,7 +31,7 @@ import {
   doorCredential, edgeDecision, endProposalDecision, endProposalItem, parseEvidence, startDecision, type EdgeRefusal, type EdgeRequest,
 } from './programmeEdgePolicy.js';
 import type { AttributionRead } from './openRun.js';
-import type { RegistryUuidRead } from './incarnationRebindPolicy.js';
+import type { IncarnationRead, RegistryUuidRead } from './incarnationRebindPolicy.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 import { withLifecycleFields } from './programmeLifecycleView.js';
 import { decisionsAnswer, entryPlan, entryRow, parseDecisions, repeatedSlugs } from './programmeDecisionsPolicy.js';
@@ -50,6 +50,9 @@ export interface ProgrammeDoorPorts {
   /** The registry's reading of one session's conversation uuid now (`attribution.ts#registryUuidOf`): the tick of a degraded
    *  renewal's item rebinds the renewed session's programme to it (D-9495). */
   readonly registryUuidOf: (session: string) => Promise<RegistryUuidRead>;
+  /** The registry row's incarnation now (`attribution.ts#registryIncarnationOf`): that tick binds only while it is the
+   *  incarnation of the generation the item is about (D-9495, review A3). */
+  readonly registryIncarnationOf: (session: string) => Promise<IncarnationRead>;
 }
 
 export interface ProgrammeDoorDeps {
