@@ -11544,5 +11544,40 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "forbidden",
     "why": "guards-fix-1 final fix 3 (N2): a pipe continued across a comment line still feeds the shell on the line after it"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Summary\n\nThe terminal finish, ccrc setup, now signs in.\n\n| Check | Result |\n|---|---|\n| unit | green |\n\n## Test plan\n\n```bash\ncd server && npm test\n```\n'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a pipe on a line that begins with a pipe is a Markdown table row, never a pipeline: table, heading, fence tagged bash"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '| Check | Result |\n|---|---|\n| unit | green |\n\n### How to try\n\n```sh\novd doctor\n```\nThen run ccrc setup on the box.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a table row is no pipeline: table, heading, fence tagged sh"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '| Tool | Use |\n|---|---|\n| jq | parse |\n\n## Shell\n\nbash (5.2 or later) runs it. The finish is ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a table row is no pipeline: table, heading, a line that begins with bash and a parenthesis"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "git commit -m 'ccrc setup signs in\n\n| a | b |\n# note\n```bash\nls\n```'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1): a commit message with a table row, a comment-like line and a fence tagged bash"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Summary\n\nThe terminal finish, ccrc setup, now signs in.\n\n| Check | Result |\n|---|---|\n| unit | green |\n\n```bash\ncd server && npm test\n```\n'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (NB1, older shape): table, blank line, fence tagged bash, with no heading between"
   }
 ]
