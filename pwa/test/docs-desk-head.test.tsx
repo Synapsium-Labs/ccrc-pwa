@@ -380,6 +380,103 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
   });
 });
 
+// The desk row's watch, pinned before one hook serves both width probes (x6-fu-head-probe-hook-shared, review 4866 F8). The row's
+// MutationObserver watches the row's childList, subtree and character data, ignores what lands inside `.docs-crumbs`, and ignores a
+// change made only of Open in browser's anchor or `data-stage-move` nodes. Same stand-ins as the stage 4 describe above.
+describe("the desk row's probe watch, pinned before one hook serves both probes (x6-fu-head-probe-hook-shared)", () => {
+  type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
+  let resized: Resized | null = null;
+  class FakeResizeObserver {
+    constructor(cb: Resized) { resized = cb; }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  const rect = (w: number, h: number): DOMRect => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) });
+  /** Crowds the row: the crumbs have a box and the name reads cut for as long as View on GitHub is in the row (a fine pointer keeps it,
+   *  so the probe ends at stage 3). `reads()`: reads of the crumbs' box, one per `rowFits`; a runaway probe ends after 60 reads. */
+  function crowdRow(): { readonly reads: () => number } {
+    let reads = 0;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (!this.classList.contains('docs-crumbs')) return rect(0, 0);
+      reads += 1;
+      return reads > 60 ? rect(0, 0) : rect(500, 40);
+    });
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('docs-crumb-here')
+        && this.closest('.docs-head-bar')?.querySelector(`a[aria-label="${DOCS_HEAD_TEXT.github}"], .docs-action-off`) != null ? 100 : 0;
+    });
+    return { reads: () => reads };
+  }
+  const probe = (width: number): void => { act(() => { resized!([{ contentRect: { width } }]); }); };
+  const tick = (): Promise<unknown> => new Promise((r) => setTimeout(r, 0));
+  const OK = { s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() } as DocsVisit['file'];
+  const page = pageAt('/docs/demo/specs/a.md');
+
+  it('(a) a change inside the crumbs starts no probe: the fold button `…` unfolding them is the fold\'s own', async () => {
+    atWidth(1280);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    probe(800);
+    await tick();
+    const more = within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.crumbsMore });
+    const before = layout.reads();
+    fireEvent.click(more);
+    await tick();
+    expect(within(row()).queryByRole('button', { name: DOCS_HEAD_TEXT.crumbsMore }), 'CONTROL: the crumbs unfolded').toBeNull();
+    expect(layout.reads(), 'no probe').toBe(before);
+    // Any other change landing only inside the crumbs.
+    const nav = row().querySelector('.docs-crumbs')!;
+    nav.append(document.createElement('span'));
+    nav.querySelector('li')!.append(document.createTextNode('x'));
+    await tick();
+    expect(layout.reads(), 'no probe for a node added inside the crumbs').toBe(before);
+  });
+
+  it('(b) a change of the row outside the crumbs starts one probe: an action\'s words changing', async () => {
+    atWidth(1280);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    const visit = visitWith(OK);
+    const view = render(<DocsHead page={page} visit={visit} tree={treeOk()} exportBody={null} />);
+    probe(800);
+    await tick();
+    const before = layout.reads();
+    // Same row, a different tree: the GitHub action becomes its refusal, whose words differ.
+    view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
+    await tick();
+    expect(layout.reads()).toBeGreaterThan(before);
+    // A text change in an action of the row, outside the crumbs, is one too (characterData is watched).
+    const settled = layout.reads();
+    const text = document.createTextNode('a');
+    row().querySelector('.docs-actions')!.append(text);
+    await tick();
+    const afterAdd = layout.reads();
+    expect(afterAdd, 'a node added to the actions').toBeGreaterThan(settled);
+    act(() => { text.data = 'b'; });
+    await tick();
+    expect(layout.reads(), 'character data in the row').toBeGreaterThan(afterAdd);
+  });
+
+  it('(c) Open in browser leaving the row at stage 3 is the stage\'s own move: it starts no other probe (no loop)', async () => {
+    atWidth(1280);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(<DocsHead page={page} visit={visitWith(OK)} tree={treeOk()} exportBody={null} openInBrowserHref="https://example.test/docs/demo/specs/a.md" />);
+    const OPEN_IN_ROW = `a.docs-open-in-browser`;
+    expect(row().querySelector(OPEN_IN_ROW), 'CONTROL: before the probe, Open in browser is in the row').not.toBeNull();
+    probe(800);
+    await tick();
+    const settled = layout.reads();
+    await tick();
+    await tick();
+    expect(layout.reads(), 'no read after the probe settled').toBe(settled);
+    expect(settled, 'one probe: a read for each stage it left').toBeLessThanOrEqual(8);
+    expect(row().querySelector(OPEN_IN_ROW), 'Open in browser has left the row').toBeNull();
+    expect(head().querySelector('a.docs-open-in-browser'), 'and joined the truth line').not.toBeNull();
+  });
+});
+
 describe('which head a desk page draws (desk-nav Part B)', () => {
   it('a leaf without reader commands keeps its width-based head; adoption widens headLayoutFor to three arguments', () => {
     const leaf = pageAt('/docs/demo/specs/a.md');
