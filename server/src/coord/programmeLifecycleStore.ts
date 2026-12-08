@@ -262,11 +262,13 @@ export function ownedLiveProgrammeOf(
  * refused `owns-another-programme`, naming it, and nothing is written; the partial unique index
  * `programs_one_per_coordinator` stands behind this check for any path that forgets it. Its callers are a closed list,
  * pinned by `single-definition/programme-lifecycle.test.ts`: `reclaimProgram`, `mintInTx`, `fileInTx`, `decideInTx`'s end
- * release and the boot re-measure. `quiet` writes no event (the end names the release in its own `ended` event).
+ * release, the boot re-measure and `rebindIncarnationInTx`. `quiet` writes no event (the end names the release in its own
+ * `ended` event); `detail` adds fields to the `coordinator` event's detail beside `from` and `to`.
  */
 export function bindCoordinatorInTx(
   db: DatabaseSync, slug: string, to: { readonly session: string; readonly uuid: string | null } | null,
-  actor: ProgrammeActor, why: string, now: number, opts: { readonly quiet?: boolean } = {},
+  actor: ProgrammeActor, why: string, now: number,
+  opts: { readonly quiet?: boolean; readonly detail?: Readonly<Record<string, unknown>> } = {},
 ): BindResult {
   const row = programmeRowOf(db, slug);
   if (row === null) throw new Error(`bindCoordinatorInTx: no programme ${slug}`);
@@ -283,7 +285,7 @@ export function bindCoordinatorInTx(
   if (opts.quiet !== true) {
     appendEventInTx(db, {
       program: slug, edge: 'coordinator', actor, why, session: to?.session ?? null, sessionUuid: to?.uuid ?? null,
-      detail: { from: row.coordinator, to: to?.session ?? null },
+      detail: { ...opts.detail, from: row.coordinator, to: to?.session ?? null },
     }, now);
   }
   return { ok: true, changed: true };
@@ -558,14 +560,56 @@ export function moveBindingInTx(
   if (row === null || (m.to !== null && isEnded(row.state))) return;
   const actor = m.actor ?? { kind: 'system' as const, id: 'unmeasured' };
   const why = m.why ?? (m.to === null ? `released from ${m.from}` : `handed over from ${m.from}`);
-  if (m.to !== null) {
-    const own = programmeOf(db, m.to, m.toUuid);
-    if (own !== null && own.placeholder === 'unfiled' && own.slug !== m.program) {
-      fileInTx(db, own.slug, { kind: 'withdrawn' }, actor, `its coordinator was given ${m.program}`, at);
-    }
-  }
+  if (m.to !== null) withdrawUnfiledInTx(db, m.to, m.toUuid, m.program, actor, at);
   const bound = bindCoordinatorInTx(db, m.program, m.to === null ? null : { session: m.to, uuid: m.toUuid }, actor, why, at);
   if (!bound.ok) throw new Error(`moveBindingInTx: ${bound.kind} ${bound.by} passed the heir rung`);
+}
+
+/** The heir's unfiled placeholder other than `program` is withdrawn (its binding cleared) before the heir is bound to `program`,
+ *  so the partial unique index `programs_one_per_coordinator` never fires mid-transaction. The binding movers' one step. */
+function withdrawUnfiledInTx(db: DatabaseSync, session: string, uuid: string | null, program: string, actor: ProgrammeActor, at: number): void {
+  const own = programmeOf(db, session, uuid);
+  if (own !== null && own.placeholder === 'unfiled' && own.slug !== program) {
+    fileInTx(db, own.slug, { kind: 'withdrawn' }, actor, `its coordinator was given ${program}`, at);
+  }
+}
+
+/** The live real programmes bound to this session id, under any uuid (the rebind's candidates; `incarnationRebindPolicy.ts`
+ *  decides which move). Ended programmes and placeholders are owned by nobody or are not a programme yet, so they are not read. */
+export function liveBindingsOfSession(db: DatabaseSync, session: string): { readonly slug: string; readonly uuid: string | null }[] {
+  return (db.prepare(
+    `SELECT slug, coordinatorUuid AS uuid FROM programs WHERE coordinator = ? AND state NOT IN ${ENDED_SQL} AND placeholder IS NULL ORDER BY slug`,
+  ).all(session) as { slug: string; uuid: string | null }[]).map((r) => ({ slug: r.slug, uuid: r.uuid }));
+}
+
+/** What one rebind wrote, or why it wrote nothing. `binding-moved`: the programme is no longer bound to `(session, fromUuid)`
+ *  (a hand-over, an end or another rebind got there first); the other two are `bindCoordinatorInTx`'s and the heir rung's. */
+export type RebindResult =
+  | { readonly ok: true; readonly changed: boolean }
+  | { readonly ok: false; readonly kind: 'binding-moved' | 'owns-another-programme' | 'programme-ended'; readonly by: string };
+
+/**
+ * The binding follows its session to a new conversation (D-TBD-coordinator-rebind-after-renewal): `program`, bound to
+ * `(session, fromUuid)`, is bound to `(session, toUuid)` in the caller's transaction. The caller has asked the policy
+ * (`incarnationRebindPolicy.ts#decideIncarnationRebind`), which takes `toUuid` from the registry; this holds the write's own
+ * invariants: the row is still bound as the policy read it (compare-and-set), the new incarnation owns no other live programme
+ * and claims no open run in one it does not own (R11 rule 4, `heirOwnsAnotherOf`, as every heir is asked), its unfiled
+ * placeholder is withdrawn first, and the one writer writes the binding and its `coordinator` event, whose detail names the
+ * old uuid and `cause` (the item or generation that proved the new conversation). A refusal writes nothing.
+ */
+export function rebindIncarnationInTx(
+  db: DatabaseSync,
+  m: { readonly program: string; readonly session: string; readonly fromUuid: string; readonly toUuid: string;
+    readonly actor: ProgrammeActor; readonly why: string; readonly cause: Readonly<Record<string, unknown>> },
+  at: number,
+): RebindResult {
+  const row = programmeRowOf(db, m.program);
+  if (row === null || row.coordinator !== m.session || row.coordinatorUuid !== m.fromUuid) return { ok: false, kind: 'binding-moved', by: m.program };
+  const owned = heirOwnsAnotherOf(db, m.session, m.toUuid, m.program);
+  if (owned !== null) return { ok: false, kind: 'owns-another-programme', by: owned };
+  withdrawUnfiledInTx(db, m.session, m.toUuid, m.program, m.actor, at);
+  return bindCoordinatorInTx(db, m.program, { session: m.session, uuid: m.toUuid }, m.actor, m.why, at,
+    { detail: { ...m.cause, fromUuid: m.fromUuid } });
 }
 
 /** Is `sessionId` (this incarnation) the programme's bound coordinator (D-8985, D-8993)? The uuid is compared as the attribution

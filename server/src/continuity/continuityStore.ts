@@ -21,7 +21,7 @@ import type { Observed } from '../time/observed.js';
 import { isTickMailSubject } from '../coord/ledgersMail.js';
 import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
-import type { GenView } from './generationMachine.js';
+import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
@@ -465,6 +465,26 @@ export function generationsOf(db: DatabaseSync, identity: string): { ok: true; r
   }
 }
 
+/** One generation's conversation and the conversations of the EARLIER generations of its identity under the same session id
+ *  (each generation's start uuid), the lineage the go-live rebind asks (`incarnationRebindPolicy.ts`, proof
+ *  `proven-generation`). Read inside the caller's transaction. A row or start that cannot be read is `ok: false`, never an
+ *  empty lineage. */
+export function generationLineageOf(db: DatabaseSync, id: number):
+  { ok: true; sessionId: string; n: number; conversation: string; earlier: string[] } | { ok: false; detail: string } {
+  const g = stmt(db, 'SELECT g.identity AS identity, g.sessionId AS sessionId, g.n AS n, s.uuid AS uuid FROM continuity_generations g '
+    + 'LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.id = ?').get(id) as Record<string, unknown> | undefined;
+  if (g === undefined) return { ok: false, detail: `no generation ${id}` };
+  const { identity, sessionId, n, uuid } = g;
+  if (typeof identity !== 'string' || typeof sessionId !== 'string' || sessionId === '' || typeof n !== 'number'
+    || typeof uuid !== 'string' || uuid === '') {
+    return { ok: false, detail: `continuity_generations row ${id}: its session or conversation cannot be read` };
+  }
+  const earlier = (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId '
+    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.id < ?').all(identity, sessionId, id) as { uuid: unknown }[])
+    .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' && r.uuid !== uuid ? [r.uuid] : []));
+  return { ok: true, sessionId, n, conversation: uuid, earlier };
+}
+
 /** How many generations of `identity` were minted (started) at or after `sinceMs` whose predecessor in the same term ended with
  *  an outcome `RESTART_OUTCOME_MAP` names `restart` (the readiness plan's question 3). Completed restarts only:
  *  the one in progress is the decider's. A predecessor whose outcome is missing or a word this build does not know is
@@ -604,9 +624,11 @@ export type StepResult = { changed: true } | { changed: false; why?: 'stamp-refu
  *  Entering a state with a deadline sets that column's deadline from `STATE_DEADLINE_S`; staying in a state leaves it
  *  as it was (ruling I2: no function takes a new deadline for a state the row is already in); entering `active` or
  *  `degraded` clears it and ends the walk. A step never ends a generation: only a mint does, so `ended` is refused.
- *  `card`, when given (a `card-read` step), records the card hash and snapshot the generation read, in the same write. */
+ *  `card`, when given (a `card-read` step), records the card hash and snapshot the generation read, in the same write.
+ *  `onProven`, when given, runs inside the step's transaction after a live step `provesConversation` (L1); a throw from it
+ *  rolls the step back, so it answers its refusals as values. */
 export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, next: GenView, live: boolean, now: number,
-  card: { readonly hash: string; readonly snapshotId: string } | null = null): StepResult {
+  card: { readonly hash: string; readonly snapshotId: string } | null = null, onProven: (() => void) | null = null): StepResult {
   if (next.state === 'ended' || !GENERATION_STATES.includes(next.state)) return { changed: false };
   const mode: WalkMode = expect.walk ?? (live ? 'live' : 'shadow');
   const current = mode === 'live' ? expect.state : (expect.shadowState ?? expect.state);
@@ -628,6 +650,9 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
         + `probeRounds = ?, hostEnded = ?, attempts = ?${entering ? ', enteredAt = ?' : ''}${deadlineSet}${cardSet} WHERE ${CAS}`)
         .run(...args, ...casArgs(id, expect)));
       if (w.changed && mode === 'live' && entering) stampGeneration(db, id, next.state, now);
+      // A live step that proves the generation's conversation runs `onProven` LAST, in this transaction (the caller's rebind of
+      // the session's programme, D-TBD-coordinator-rebind-after-renewal), so the binding moves with the go-live or not at all.
+      if (w.changed && mode === 'live' && onProven !== null && provesConversation(current, next.state)) onProven();
       return w.changed ? { changed: true } : { changed: false };
     });
   } catch (e) {

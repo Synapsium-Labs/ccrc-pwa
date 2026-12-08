@@ -40,7 +40,9 @@ import {
 } from '../../../shared/ledgers.js';
 import { ASK_CLASS_LANE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
 import { classMixOf, classToStore, readStatedClass, readStatedEffect } from './askClass.js';
-import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
+import type { CoordStore, ItemEventRow, ItemRow, SessionRebind } from './store.js';
+import type { RegistryUuidRead } from './incarnationRebindPolicy.js';
+import { isDegradedRenewalItem } from '../continuity/renewalFeed.js';
 import { operatorWasShown } from './ledgersStore.js';
 import { laneArmRowViewOf } from './laneArm.js';
 import { sendLaneArmRefusal, writeLaneArm } from './laneArmAnswer.js';
@@ -781,6 +783,24 @@ export interface LedgerOperatorDeps {
   lifecycle?: ProgrammeDoorPorts;
 }
 
+/** The tick's `rebind` field (D-TBD-coordinator-rebind-after-renewal): what the tick of a degraded renewal's item did to the
+ *  renewed session's binding. `rebound` names the programmes moved; `nothing` had none to move; `refused` says why. */
+export type TickRebindAnswer =
+  | { readonly outcome: 'rebound'; readonly programmes: readonly string[]; readonly detail: string }
+  | { readonly outcome: 'nothing'; readonly detail: string }
+  | { readonly outcome: 'refused'; readonly why: string; readonly detail: string };
+
+function rebindAnswer(r: SessionRebind): TickRebindAnswer {
+  const d = r.decision;
+  if (d.kind === 'none') return { outcome: 'nothing', detail: 'the programme is already bound to its current conversation' };
+  if (d.kind === 'refuse') return { outcome: 'refused', why: d.why, detail: d.detail };
+  const moved = r.results.filter((x) => x.result.ok).map((x) => x.slug);
+  const failed = r.results.filter((x) => !x.result.ok);
+  if (failed.length === 0) return { outcome: 'rebound', programmes: moved, detail: `${moved.join(', ')} kept by its renewed conversation` };
+  const first = failed[0]!.result as Extract<SessionRebind['results'][number]['result'], { ok: false }>;
+  return { outcome: 'refused', why: first.kind, detail: `${failed[0]!.slug} was not rebound (${first.kind} ${first.by})` };
+}
+
 /** The tick's words to the operator, and the reasons behind the two programme refusals. Programme lifecycle W2 (D-8992):
  *  a tick is refused `programme-ended` only for a programme that has ENDED (Done or Abandoned, `isEnded`); an Idle one's
  *  tick mails its bound coordinator, and one with no coordinator is `no-coordinator` (hand it to one first). */
@@ -871,10 +891,11 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
    *  1335 F1): the run it would ride is the one the coordinator closes when the wave ends, and `closeRun` parks every
    *  unacknowledged mail of the run it closes. System mail to a literal session id with no run is deliverable whatever the
    *  runs do (the digest's correction is the same shape). */
-  const tickNow = (coord: CoordStore, id: number, answer: string | null, plan: { coordinator: string; mail: { subject: string; body: string } }, now: number) =>
+  const tickNow = (coord: CoordStore, id: number, answer: string | null, plan: { coordinator: string; mail: { subject: string; body: string } }, now: number,
+    renewal?: { readonly registry: RegistryUuidRead }) =>
     coord.tickWithMail(id, answer, now, () => insertSystemMailTx(coord, null, {
       fromId: 'operator', toId: plan.coordinator, runId: null, kind: 'answer', subject: plan.mail.subject, body: plan.mail.body,
-    }));
+    }), renewal);
 
   // NO AWAIT in the two moves below, deliberately: the handlers are synchronous, so the state they read (the item, the
   // programme's runs, the outstanding mail) is the state they write against; `tickWithMail` and `moveItem` re-decide inside
@@ -1114,6 +1135,21 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (id === null) return bad(reply, 'the item id is a positive integer');
     const body = req.body ?? {};
     if (!isObject(body)) return bad(reply, 'the body is an object');
+    // A degraded renewal's server-minted item (D-TBD-coordinator-rebind-after-renewal): its tick is the operator's word that
+    // the renewed session works, so the session's programme binding follows it to the conversation the registry reads NOW.
+    // That read awaits, so this one branch is asynchronous: every check below runs AFTER it, on rows read again, and the
+    // rebind is decided again inside the tick's transaction (`CoordStore#tickWithMail`). Every other tick stays synchronous.
+    const peek = coord.itemById(id);
+    const ports = deps.lifecycle;
+    if (peek !== null && ports !== undefined && isDegradedRenewalItem({ ...peek, origin: coord.raiseOriginOf(peek.id) })) {
+      return ports.registryUuidOf(peek.raisedBy).then((registry) => tickItem(reply, coord, id, body, { registry }));
+    }
+    return tickItem(reply, coord, id, body, undefined);
+  });
+
+  /** The tick door's body, synchronous from its first read to its write (the order below), for one parsed id and body. */
+  const tickItem = (reply: FastifyReply, coord: CoordStore, id: number, body: Record<string, unknown>,
+    renewal: { readonly registry: RegistryUuidRead } | undefined): FastifyReply => {
     // The order of the plan's Interfaces block: the item is there; a secret takes its own route; then the item must be open
     // (Review Focus 3: a double tap is `not-open`, and `tickWithMail` re-decides it inside its transaction); the answer's rules;
     // the coordinator; the duplicate guard; the tick with its mail.
@@ -1145,11 +1181,20 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     const plan = tickPlan(coord, item, answer);
     if (!plan.ok) return refuseRoute(reply, plan.why, { detail: plan.detail });
     const now = deps.now();
-    const res = tickNow(coord, id, answer, plan, now);
+    const res = tickNow(coord, id, answer, plan, now, renewal);
+    if (!res.ok && res.why === 'registry-unmeasurable') {
+      const detail = 'rebound' in res && res.rebound.decision.kind === 'refuse' ? res.rebound.decision.detail : 'the registry could not be read';
+      return refuseRoute(reply, 'registry-unmeasurable', { detail: `item ${id} was not ticked: the renewed session's registry entry could not be read (${detail}); try again` });
+    }
     if (!res.ok) return refuseRoute(reply, res.why, { detail: `item ${id} cannot be ticked from here` });
     deps.bus.emit('waiting');
-    return reply.code(200).send({ ok: true, item: operatorView(coord, res.item, now) });
-  });
+    // An unreadable registry refused the tick above, leaving the item open. Any other refused rebind is the tick's consequence,
+    // not its condition: the tick stands, and the refusal is said in the answer (`rebind`, additive) and in the server log; the
+    // operator's Hand over door is the repair.
+    const rebind = 'rebound' in res && res.rebound !== undefined ? rebindAnswer(res.rebound) : undefined;
+    if (rebind !== undefined && rebind.outcome === 'refused') console.warn(`ccrc-server: tick of item ${id}: the renewed coordinator's programme was not rebound (${rebind.detail})`);
+    return reply.code(200).send({ ok: true, item: operatorView(coord, res.item, now), ...(rebind === undefined ? {} : { rebind }) });
+  };
 
   /**
    * `POST /api/items/:id/act` (D-8076; spec 2026-11-04 §10, "The act"): the operator's Abandon run on an end-request item, and Abandon or Abandon anyway on a refused-close item (Task 27,

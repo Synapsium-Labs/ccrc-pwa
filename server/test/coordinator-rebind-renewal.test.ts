@@ -104,17 +104,92 @@ function renew(l: Lane, uuid: string): void {
   l.start('clear', uuid);
 }
 
-describe('Task 0: what a PASSED renewal does to a uuid-bound coordinator\'s programme', () => {
-  it('characterization: the renewed generation goes live with its probes passed, and the programme is still bound to the old conversation', () => {
+describe('the go-live rebind: a renewed generation that proves its conversation keeps its session\'s programme', () => {
+  const coordEvents = (l: Lane) => l.s.db.prepare("SELECT actorKind, actor, session, sessionUuid, why, detail FROM programme_events WHERE program = 'prog-a' AND edge = 'coordinator' ORDER BY id")
+    .all() as { actorKind: string; actor: string; session: string; sessionUuid: string; why: string; detail: string }[];
+
+  it('a PASSED renewal moves the binding to the new conversation in the step that makes it active (Task 0\'s case, fixed)', () => {
     const l = lane();
     l.start('startup', U1);
     proveGeneration(l, U1);
     expect(l.s.claimsProgramme(COORD, 'prog-a', U1)).toBe(true);
     renew(l, U2);
+    l.pass();
+    l.readCard(U2);
+    l.pass();
+    // Carded and probing prove nothing: the binding has not moved yet.
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    l.answer('pass');
+    l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active', proven: true });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U2 });
+    expect(l.s.claimsProgramme(COORD, 'prog-a', U2)).toBe(true);
+    expect(l.s.claimsProgramme(COORD, 'prog-a', U1)).toBe(false);
+    const ev = coordEvents(l).at(-1)!;
+    expect(ev).toMatchObject({ actorKind: 'system', actor: 'renewal', session: COORD, sessionUuid: U2 });
+    expect(JSON.parse(ev.detail)).toMatchObject({ from: COORD, to: COORD, fromUuid: U1, generation: l.gen().id });
+    expect(l.logs.filter((x) => x.includes('went live'))).toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: ${COORD}'s prog-a rebound to its new conversation`]);
+  });
+
+  it('a degraded renewal (two failed rounds) moves nothing: only a proven conversation is rebound by the lane', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass();
+    l.answer('fail'); l.pass();
+    l.t.advance(5_000);
+    l.readCard(U2); l.pass();
+    l.answer('fail'); l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'degraded' });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+  });
+
+  it('the registry naming another conversation than the generation that went live refuses, logged, and nothing moves', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    l.registry[0] = { ...l.registry[0]!, uuid: '33333333-3333-4333-8333-333333333333' };
+    l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active' });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(l.logs.some((x) => x.includes('was not rebound (registry-names-another-conversation'))).toBe(true);
+  });
+
+  it('a registry row whose uuid could not be read refuses as unmeasured, never a null binding, and nothing moves', () => {
+    const l = lane();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass');
+    l.registry[0] = { ...l.registry[0]!, uuid: null };
+    l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, state: 'active' });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
+    expect(l.logs.some((x) => x.includes('was not rebound (registry-unmeasurable'))).toBe(true);
+  });
+
+  it('a binding whose uuid is no earlier conversation of the session (a reused id the lane never saw) is never moved', () => {
+    const l = lane();
+    // The programme is bound to a conversation no generation of this session ever began.
+    l.s.db.prepare("UPDATE programs SET coordinatorUuid = 'u-foreign' WHERE slug = 'prog-a'").run();
+    l.start('startup', U1);
+    proveGeneration(l, U1);
+    renew(l, U2);
     proveGeneration(l, U2);
-    expect(l.gen()).toMatchObject({ n: 2, sessionId: COORD });
-    // Nothing moved the binding: the coordinator's calls under its new conversation are refused `not-your-programme`.
-    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
-    expect(l.s.claimsProgramme(COORD, 'prog-a', U2)).toBe(false);
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: 'u-foreign' });
+  });
+
+  it('in shadow the walk moves on its shadow column and nothing is rebound', () => {
+    const l = lane();
+    l.s.setLaneArm(CONTINUITY_LANE, 'shadow', 2);
+    l.start('startup', U1);
+    l.pass(); l.readCard(U1); l.pass(); l.answer('pass'); l.pass();
+    renew(l, U2);
+    l.pass(); l.readCard(U2); l.pass(); l.answer('pass'); l.pass();
+    expect(l.gen()).toMatchObject({ n: 2, shadowState: 'active' });
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
   });
 });

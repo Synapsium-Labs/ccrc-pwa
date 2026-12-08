@@ -73,7 +73,8 @@ import { OVERLORD_OPERATOR_MARK } from '../../../shared/operatorMessages.js';
 import { familyClassOf } from '../../../shared/models.js';
 import { orgRelation } from '../../../shared/accountOrg.js';
 import type { ChildMark, RunKind } from '../../../shared/api.js';
-import type { CoordStore } from '../coord/store.js';
+import type { CoordStore, SessionRebind } from '../coord/store.js';
+import type { RegistryUuidRead } from '../coord/incarnationRebindPolicy.js';
 import type { TurnMarkRead } from '../coord/stall.js';
 import { laneArmRowViewOf } from '../coord/laneArm.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
@@ -325,9 +326,20 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   };
   // A step whose line the sequence refused is not written, told apart from a compare-and-set miss: one line each (Overlord
   // §10.4; sequence plan review F11). Every step of this pass goes through it.
-  const stepper: Pick<GenerationsCoord, 'stepGeneration'> = { stepGeneration: (id, ...rest) => {
-    const w = coord.stepGeneration(id, ...rest);
+  // A step that proves a renewed conversation carries the session's programme binding to it (D-TBD-coordinator-rebind-after-
+  // renewal), against the registry this pass listed: a row the listing could not read, or no listing, is unmeasured, never a
+  // uuid to bind. What the rebind did, short of nothing to do, is logged.
+  const registryUuidAt = (sessionId: string): RegistryUuidRead => {
+    if (input.registry === null) return { kind: 'unmeasured', detail: 'the registry could not be listed this pass' };
+    const reg = input.registry.find((r) => r.id === sessionId);
+    if (reg === undefined) return { kind: 'absent' };
+    return reg.uuid === null || reg.uuid === '' ? { kind: 'unmeasured', detail: `${sessionId}'s uuid could not be read this pass` } : { kind: 'measured', uuid: reg.uuid };
+  };
+  const stepper: Pick<GenerationsCoord, 'stepGeneration'> = { stepGeneration: (id, e, next, l, at, card = null) => {
+    const w = coord.stepGeneration(id, e, next, l, at, card, registryUuidAt);
     if (!w.changed && w.why === 'stamp-refused') deps.log(`ccrc-server: generations: generation ${id}'s step was not written: the sequence refused its line`);
+    const line = w.changed && w.rebound !== undefined ? reboundLine(id, w.rebound) : null;
+    if (line !== null) deps.log(line);
     return w;
   } };
   // Every read that failed, each with what it stopped at the point it failed (review 2006 N3); `unread` is the first.
@@ -794,6 +806,17 @@ function softInputsOf(coord: Pick<GenerationsCoord, 'softRenewalsOf' | 'bindings
     ...r?.soft,
     mode, ...softTimesOf(g), softRenewalsInWindow: inWindow, overlordOutsideActive: !overlordFirst(overlord),
   };
+}
+
+/** The log line of a go-live rebind (D-TBD-coordinator-rebind-after-renewal), or null when there was nothing to move. */
+export function reboundLine(genId: number, r: SessionRebind): string | null {
+  const who = r.session ?? `generation ${genId}'s session`;
+  if (r.decision.kind === 'none') return null;
+  if (r.decision.kind === 'refuse') {
+    return `ccrc-server: generations: generation ${genId} went live, but ${who}'s programme was not rebound (${r.decision.why}: ${r.decision.detail})`;
+  }
+  const parts = r.results.map((x) => (x.result.ok ? `${x.slug} rebound` : `${x.slug} not rebound (${x.result.kind} ${x.result.by})`));
+  return `ccrc-server: generations: generation ${genId} went live: ${who}'s ${parts.join(', ')} to its new conversation`;
 }
 
 /** One event for one generation, and the card it read when the event is a card read. */

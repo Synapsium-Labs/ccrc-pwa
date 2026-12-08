@@ -31,6 +31,7 @@ import {
   doorCredential, edgeDecision, endProposalDecision, endProposalItem, parseEvidence, startDecision, type EdgeRefusal, type EdgeRequest,
 } from './programmeEdgePolicy.js';
 import type { AttributionRead } from './openRun.js';
+import type { RegistryUuidRead } from './incarnationRebindPolicy.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 import { withLifecycleFields } from './programmeLifecycleView.js';
 import { decisionsAnswer, entryPlan, entryRow, parseDecisions, repeatedSlugs } from './programmeDecisionsPolicy.js';
@@ -46,6 +47,9 @@ export interface ProgrammeDoorPorts {
   readonly readingOf: (session: string) => Promise<CoordinatorRegistryReading>;
   /** The box-token lanes' sender check (`attributionVerdict`), for the two reads' token arm (spec §14). */
   readonly attribute: (id: string, uuid: string) => Promise<AttributionRead>;
+  /** The registry's reading of one session's conversation uuid now (`attribution.ts#registryUuidOf`): the tick of a degraded
+   *  renewal's item rebinds the renewed session's programme to it (D-TBD-coordinator-rebind-after-renewal). */
+  readonly registryUuidOf: (session: string) => Promise<RegistryUuidRead>;
 }
 
 export interface ProgrammeDoorDeps {

@@ -25,7 +25,8 @@ import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvis
 import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
-import { identityPathUuid } from './incarnationRebindPolicy.js';
+import { decideIncarnationRebind, identityPathUuid, type RebindDecision, type RebindProof, type RegistryUuidRead } from './incarnationRebindPolicy.js';
+import { isDegradedRenewalItem } from '../continuity/renewalFeed.js';
 import * as acts from './programmeLifecycleActs.js';
 import { endRecorded, isEnded, lifecycleOf } from '../../../shared/programmeLifecycle.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -861,6 +862,25 @@ export type ReclaimProgramResult =
 
 /** The move's attribution (programme lifecycle W1 review, S8): who moved the binding, recorded on its `coordinator` event,
  *  and the heir's measured uuid, the incarnation the binding names (D-8985). Absent: `system`/`unmeasured`, a null uuid. */
+/** What one rebind of a session's programme binding decided and wrote (D-TBD-coordinator-rebind-after-renewal): the policy's
+ *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
+ *  read, which refuses as unmeasured. */
+export interface SessionRebind {
+  readonly session: string | null;
+  readonly decision: RebindDecision;
+  readonly results: readonly { readonly slug: string; readonly result: lifecycle.RebindResult }[];
+}
+
+/** Thrown inside the tick's transaction when the registry could not be read for a degraded renewal's item, so the whole tick
+ *  rolls back and the item stays open for the operator to tick again: a tick that stood with its rebind refused would leave the
+ *  item in `checking`, where it can be ticked no more, and the coordinator still refused. Caught by `CoordStore#tickWithMail`. */
+class TickRegistryUnmeasured extends Error {
+  constructor(readonly rebound: SessionRebind) { super('registry-unmeasurable'); }
+}
+
+/** The actor a go-live rebind records: the continuity lane, a system act. */
+const RENEWAL_ACTOR: lifecycle.ProgrammeActor = { kind: 'system', id: 'renewal' };
+
 export interface ReclaimMoveOpts {
   readonly toUuid?: string | null;
   readonly actor?: lifecycle.ProgrammeActor;
@@ -6030,7 +6050,35 @@ export class CoordStore {
   /** Overlord §3.3.11, H12: the generations, written only by the generations lane through `continuityStore.ts`. */
   liveGenerations(): GenerationsRead { return liveGenerations(this.db); }
   mintGeneration(i: MintInput, e: GenExpect | null, live: boolean, c: CursorAdvance | null = null): MintResult { return mintGeneration(this.db, i, e, live, c); }
-  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null): StepResult { return stepGeneration(this.db, id, e, next, live, now, card); }
+  /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
+   *  registry's reading of a session at this pass: with it, a live step that proves a renewed conversation (`probing` to
+   *  `active`) carries the session's programme binding to that conversation in the step's own transaction
+   *  (D-TBD-coordinator-rebind-after-renewal, proof `proven-generation`), and `rebound` says what it decided and wrote. */
+  stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
+    registryOf?: (sessionId: string) => RegistryUuidRead): StepResult & { readonly rebound?: SessionRebind } {
+    let rebound: SessionRebind | undefined;
+    const onProven = registryOf === undefined ? null : (): void => {
+      const l = timers.generationLineageOf(this.db, id);
+      if (!l.ok) {
+        rebound = { session: null, decision: { kind: 'refuse', why: 'registry-unmeasurable', detail: l.detail }, results: [] };
+        return;
+      }
+      rebound = this.rebindSessionInTx(l.sessionId, registryOf(l.sessionId), { kind: 'proven-generation', conversation: l.conversation, earlier: l.earlier },
+        RENEWAL_ACTOR, `its renewed conversation went live (generation ${l.n} read its card and passed its probes)`, { generation: id }, now);
+    };
+    const r = stepGeneration(this.db, id, e, next, live, now, card, onProven);
+    return r.changed && rebound !== undefined ? { ...r, rebound } : r;
+  }
+
+  /** The rebind's one composition (D-TBD-coordinator-rebind-after-renewal), inside the caller's transaction: the session's live
+   *  bindings, the policy's decision over them, and each move through the one writer (`rebindIncarnationInTx`). */
+  private rebindSessionInTx(session: string, registry: RegistryUuidRead, proof: RebindProof, actor: lifecycle.ProgrammeActor, why: string,
+    cause: Readonly<Record<string, unknown>>, now: number): SessionRebind {
+    const decision = decideIncarnationRebind({ session, registry, bound: lifecycle.liveBindingsOfSession(this.db, session), proof });
+    const results = decision.kind !== 'rebind' ? [] : decision.moves.map((m) => ({ slug: m.slug,
+      result: lifecycle.rebindIncarnationInTx(this.db, { program: m.slug, session, fromUuid: m.fromUuid, toUuid: decision.toUuid, actor, why, cause }, now) }));
+    return { session, decision, results };
+  }
   clearShadowWalk(id: number, e: GenExpect, now: number): { changed: boolean } { return clearShadowWalk(this.db, id, e, now); }
   setGenerationDue(id: number, e: GenExpect, due: DueWrite, blind: readonly RenewalTrigger[], c: CursorAdvance | null = null): { changed: boolean } { return setGenerationDue(this.db, id, e, due, blind, c); }
   advanceObserved(id: number, e: GenExpect, o: Observed): { changed: boolean } { return advanceObserved(this.db, id, e, o); }
@@ -12330,7 +12378,34 @@ export class CoordStore {
   /** One move of one item, atomic with its event; the decider is `nextItemState`. */
   moveItem(id: number, act: ItemAct, actor: ItemActor, fields: { answer?: string | null; note?: string | null }, now: number, ctx: { programmeHasOpenRun: boolean }): ItemMoveResult { return ledgers.moveItem(this.db, id, act, actor, fields, now, ctx); }
   /** The operator's tick and its mail in ONE transaction (the pattern of `correctWithMail`): a throw from `queue` rolls the move back, and `queue` must open no transaction (`tx` does not nest). */
-  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T) { return ledgers.tickWithMail(this.db, id, answer, now, queue); }
+  /** The operator's tick with its mail (`ledgersStore.ts#tickWithMail`). `renewal`, given by the tick door after it read the
+   *  registry for a degraded renewal's item: when the ticked item IS the server-minted item of a degraded renewal
+   *  (`isDegradedRenewalItem` over its raise origin, re-read in this transaction), the renewed session's programme binding moves
+   *  to the conversation the registry read (proof `operator`), in the tick's transaction, its event naming the item. A registry
+   *  read `unmeasured` refuses the whole tick (`registry-unmeasurable`, nothing written); any other refusal leaves it standing. */
+  tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
+    renewal?: { readonly registry: RegistryUuidRead }) {
+    let rebound: SessionRebind | undefined;
+    let r: ReturnType<typeof ledgers.tickWithMail<T>>;
+    try {
+      r = ledgers.tickWithMail(this.db, id, answer, now, (item) => {
+        if (renewal !== undefined && isDegradedRenewalItem({ ...item, origin: ledgers.raiseOriginOf(this.db, item.id) })) {
+          rebound = this.rebindSessionInTx(item.raisedBy, renewal.registry, { kind: 'operator' }, lifecycle.OPERATOR_UNMEASURED,
+            `the operator ticked item ${item.id}, the degraded renewal of ${item.raisedBy}: its current conversation keeps the programme`,
+            { item: item.id }, now);
+          // An unreadable registry refuses the tick itself, so the item stays open to be ticked again (never `checking`).
+          if (rebound.decision.kind === 'refuse' && rebound.decision.why === 'registry-unmeasurable') throw new TickRegistryUnmeasured(rebound);
+        }
+        return queue(item);
+      });
+    } catch (e) {
+      if (e instanceof TickRegistryUnmeasured) return { ok: false as const, why: 'registry-unmeasurable' as const, rebound: e.rebound };
+      throw e;
+    }
+    return r.ok && rebound !== undefined ? { ...r, rebound } : r;
+  }
+  /** The actor of an item's `raise` event, its origin (`ledgersStore.ts#raiseOriginOf`). */
+  raiseOriginOf(id: number): ReturnType<typeof ledgers.raiseOriginOf> { return ledgers.raiseOriginOf(this.db, id); }
   /** A raise and its mail in ONE transaction; `queue` gets the new id and inserts the system mail (it opens no transaction). Returns the id. */
   raiseItemWithMail<T>(input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', queue: (id: number) => T, bound?: outbox.BoundOf): number {
     return ledgers.raiseItemWithMail(this.db, input, now, actor, queue, bound && ((itemId) => { outbox.reachInTx(this.db, 'item', itemId, bound(itemId), now); })).id;

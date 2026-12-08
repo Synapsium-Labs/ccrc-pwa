@@ -2,6 +2,7 @@ import type { CcrcConfig } from '../config.js';
 import type { FleetIO } from '../io.js';
 import { measuredIdentity, readSessionRecord } from '../registry.js';
 import type { AttributionRead } from './openRun.js';
+import type { RegistryUuidRead } from './incarnationRebindPolicy.js';
 
 /**
  * The box-token lanes' sender check: is `{whoId, whoUuid}` a session the registry knows, with its current uuid?
@@ -83,4 +84,24 @@ export async function attributionVerdict(
       detail: `${uuidField} does not match the registry — stale sender; re-read your own .uuid` };
   }
   return { ok: true };
+}
+
+/**
+ * The registry's reading of one session's conversation uuid, NOW (D-TBD-coordinator-rebind-after-renewal): the rebind's one
+ * registry read, the same row read as `attributionVerdict`'s (`readSessionRecord`, then `measuredIdentity`), kept as three
+ * words. A row that is listed but cannot be measured, an unlistable registry and an id the registry refuses are
+ * `unmeasured`; no row is `absent`; an empty uuid is `unmeasured`, never a uuid to bind.
+ */
+export async function registryUuidOf(io: FleetIO, cfg: CcrcConfig, id: string): Promise<RegistryUuidRead> {
+  const read = await readSessionRecord(io, cfg, id);
+  switch (read.kind) {
+    case 'absent': return { kind: 'absent' };
+    case 'unlistable': return { kind: 'unmeasured', detail: 'the registry directory could not be listed' };
+    case 'unmeasurable': return { kind: 'unmeasured', detail: `registry row for ${id} is listed but unreadable` };
+    case 'bad-id': return { kind: 'unmeasured', detail: `${id} is not a registry id` };
+    case 'found': break;
+  }
+  const identity = measuredIdentity(read.record);
+  if (identity === null || identity.uuid === '') return { kind: 'unmeasured', detail: `registry row for ${id}: its uuid could not be measured` };
+  return { kind: 'measured', uuid: identity.uuid };
 }

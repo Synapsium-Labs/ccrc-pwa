@@ -12,8 +12,10 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { designatePending } from '../src/coord/overlordDesignationStore.js';
 import { otherLaneReadsOf } from '../src/coord/otherLaneReads.js';
-import { attributionVerdict } from '../src/coord/attribution.js';
+import { attributionVerdict, registryUuidOf } from '../src/coord/attribution.js';
 import { reclaimRun } from '../src/coord/reclaim.js';
+import { degradedItemTitle } from '../src/continuity/renewalActs.js';
+import { RENEWAL_ITEM_SOON_LABEL } from '../src/continuity/renewalFeed.js';
 import * as lifecycle from '../src/coord/programmeLifecycleStore.js';
 import type { CloseOutcome } from '../src/coord/close.js';
 import type { ProgrammesAnswer } from '../../shared/api.js';
@@ -61,7 +63,8 @@ async function rig(opts: { authEnabled?: boolean } = {}): Promise<Rig> {
     sendClose: (reply: FastifyReply, o: CloseOutcome) => reply.code(409).send(o),
     changed: () => undefined,
     ports: { reclaim: { coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux, otherLaneReads }, serial: (fn) => fn(),
-      readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid') },
+      readingOf: (s) => coordinatorReadingOf(deps.io, deps.cfg, s), attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+      registryUuidOf: (id) => registryUuidOf(deps.io, deps.cfg, id) },
   });
   app = Fastify({ logger: false });
   app.post('/api/programmes', (req, reply) => doors.start(req, reply));
@@ -302,6 +305,28 @@ describe('POST /api/programmes/:slug/coordinator: the hand-over (spec §3 ladder
     expect(events(r, 'prog-a').at(-1)).toMatchObject({ edge: 'coordinator', session: 'lane-a', why: 'renewed', actor: 'device:stepped' });
     // Nobody is told the programme moved: it stayed with its coordinator.
     expect(mails(r)).toEqual([]);
+  });
+
+  it('ACCEPTANCE, the live state: binding on the old conversation, the session live under a new one, its degraded renewal\'s item already ticked; one same-id Hand over repairs it', async () => {
+    const r = await rig();
+    // The degraded renewal's server-minted item, ticked by the operator: it sits in `checking`, out of a tick's reach.
+    const item = r.coord.raiseItem({ program: 'prog-a', runId: null, raisedBy: 'lane-a', kind: 'do', title: degradedItemTitle('lane-a', 2, 'probes failed twice'),
+      why: 'w', how: ['h'], options: null, neededBy: 'soon', soonLabel: RENEWAL_ITEM_SOON_LABEL, secretSlot: null, operatorClass: 'O5' }, Date.now(), 'ccrc');
+    expect(r.coord.tickWithMail(item, null, Date.now(), () => null)).toMatchObject({ ok: true, item: { state: 'checking' } });
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    // Today's failure: every ownership check of the renewed conversation refuses.
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(false);
+    expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
+      .toMatchObject({ refused: 'claimed-by-another' });
+    // The operator's one act.
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'its renewal degraded; it works' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a-2' });
+    // The coordinator's checks pass: the items and goals doors (`claimsProgramme`), a run's open, and the item's confirm.
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(true);
+    expect(r.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 2, waveOf: null, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a-2' }))
+      .toMatchObject({ program: 'prog-a' });
+    expect(r.coord.moveItem(item, 'confirm', 'coordinator', {}, Date.now(), { programmeHasOpenRun: true })).toMatchObject({ ok: true, item: { state: 'done' } });
   });
 
   it('a same-id hand-over whose registry row cannot be measured refuses, and the binding stays (B2)', async () => {

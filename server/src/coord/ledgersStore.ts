@@ -195,6 +195,14 @@ export function raiseItemWithMail<T>(
   return tx(db, () => { const id = raiseItemInTx(db, input, now, actor, reach); return { id, mail: queue(id) }; });
 }
 
+/** Who raised an item: the actor of its `raise` event (`coordinator` for a coordinator's own item, `ccrc` for one the server
+ *  wrote), the item's origin, which no caller of a coordinator door can forge. Null when the item has no raise event. */
+export function raiseOriginOf(db: DatabaseSync, id: number): ItemActor | null {
+  const r = db.prepare("SELECT actor FROM operator_item_events WHERE itemId = ? AND act = 'raise' ORDER BY id LIMIT 1").get(id) as
+    { actor: string } | undefined;
+  return r === undefined ? null : r.actor === 'operator' || r.actor === 'coordinator' || r.actor === 'ccrc' ? r.actor : null;
+}
+
 export function itemById(db: DatabaseSync, id: number): ItemRow | null {
   const r = db.prepare(`SELECT ${ITEM_COLS} FROM operator_items WHERE id = ?`).get(id) as ItemRowRaw | undefined;
   return r === undefined ? null : itemRowOf(r);
