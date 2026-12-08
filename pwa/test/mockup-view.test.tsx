@@ -3065,6 +3065,57 @@ describe('memory in the walls view (M2b.3)', () => {
     });
   });
 
+  describe('the Clear sheet answers for the read it was opened on (M2b review 2, carry 3)', () => {
+    const OTHER = { page: { ...PAGE, path: 'n.html' }, context: ctxRef({}, 'n.html') };
+    /** A keep opening over a held row of 2 (handle `h-old`); the second read, for the other page, is `second`. */
+    function rig(second: Promise<MemoryCall> | MemoryCall, clear?: () => MemoryCall | Promise<MemoryCall>) {
+      const two = heldCall({ values: [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 3 }], handle: 'h-old' });
+      const mem = memoryApi({ read: (n) => (n === 1 ? two : second), clear });
+      const setup = (over: Partial<Setup> = {}): Setup => ({ html: SCRIPTED, memory: mem.api, ...over });
+      return { mem, setup };
+    }
+
+    it('a move while the sheet is open closes it; confirming is then impossible, and nothing is cleared, before or after the new read answers', async () => {
+      const gate = pendingRead();
+      const { mem, setup } = rig(gate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      expect(within(await screen.findByRole('dialog')).getByText(clearSheet(2).text)).toBeInTheDocument();
+      // Browser Back, in effect: the view now shows another page, and its read is out.
+      m.again(setup(OTHER));
+      await waitFor(() => expect(mem.reads).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      gate.release(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      await flush();
+      // The sheet does not come back over the new page with the old page's count.
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText(clearSheet(2).text)).toBeNull();
+      expect(mem.clears).toHaveLength(0);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    it('a Clear confirmed before the move: the old page\'s handle is posted, and its refusal says nothing under the page now shown', async () => {
+      const clearGate = pendingRead();
+      const { mem, setup } = rig(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }), () => clearGate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+      m.again(setup(OTHER));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      clearGate.release({ status: 403, body: null });
+      await flush();
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+      expect(opened()).toHaveLength(2);
+      expect(mem.reads).toHaveLength(2);
+      expect(mem.clears).toHaveLength(1);
+    });
+  });
+
   it('a save whose re-read answers no-row takes line 1 away, and the frame is the same element (F12)', async () => {
     const mem = memoryApi({ read: (n) => (n === 1 ? heldCall() : NO_ROW) });
     const m = mount({ html: SCRIPTED, memory: mem.api });

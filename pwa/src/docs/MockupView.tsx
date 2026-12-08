@@ -342,7 +342,9 @@ function MockupLive(p: MockupViewProps & {
   const [kept, setKept] = useState<Kept>(NOTHING_KEPT);
   const [bar, setBar] = useState<MemoryBarState | null>(null);
   const [leftUnsaved, setLeftUnsaved] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  // The Clear sheet, by the answer it was opened on: it shows only while that answer is still the one the view stands on, so a move
+  // of the page under an open sheet closes it, and it never comes back over another page (M2b review 2, carry 3).
+  const [clearing, setClearing] = useState<MemoryAnswer | null>(null);
   // The bar's Clear was not done by the door (F11): its sentence shows until the next Clear, Reload, Run or Stop.
   const [clearFailed, setClearFailed] = useState(false);
   // The focus check (M2b.4; design §5.5). `changedElsewhere` is the sentence's state; `known` is the revision and epoch the console last
@@ -739,11 +741,13 @@ function MockupLive(p: MockupViewProps & {
   /** Clear, once the sheet is confirmed: the page's handle (from the read the opening came from, or read again when that read found
    *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
    *  page reloading empty. The door's answer is read through `pageMemoryClearedOf`, as the card's Clear reads it: a clear that was
-   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). */
+   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). A clear
+   *  whose page moved while it was out says nothing under the page now shown: the move has read that page's memory again (carry 3). */
   const confirmClear = async (): Promise<void> => {
-    setClearing(false);
+    setClearing(null);
     setClearFailed(false);
     const now = latest.current;
+    const id = now.readId;
     let handle = answered !== null && answered.outcome.kind === 'held' ? kept.handle ?? answered.outcome.read.handle : null;
     if (handle === null && opening !== undefined && opening.mode === 'keep') {
       try {
@@ -763,6 +767,7 @@ function MockupLive(p: MockupViewProps & {
         // A post that rejected is not done.
       }
     }
+    if (latest.current.readId !== id) return;
     if (cleared) reloadMemory();
     else setClearFailed(true);
   };
@@ -930,7 +935,7 @@ function MockupLive(p: MockupViewProps & {
       {memoryBar && placed !== null && (
         <MemoryBar
           placed={placed} kept={kept} bar={bar} view={context.tree.ref.name} changed={changedElsewhere && !stateCarriesReload}
-          clearFailed={clearFailed} onClear={() => setClearing(true)} onReload={reloadMemory}
+          clearFailed={clearFailed} onClear={() => setClearing(answered)} onReload={reloadMemory}
         />
       )}
       {!full && leftUnsaved && <p className="docs-note" role="status">{UNSAVED_ON_LEAVE}</p>}
@@ -1001,15 +1006,15 @@ function MockupLive(p: MockupViewProps & {
           </div>
         </Sheet>
       )}
-      {clearing && (
+      {clearing !== null && clearing === answered && (
         <Sheet
           open
-          onClose={() => setClearing(false)}
+          onClose={() => setClearing(null)}
           title={clearSheet(kept.count).text}
           footer={
             <div className={QC_ACTIONS}>
               <Button variant="primary" onClick={() => { void confirmClear(); }}>{clearSheet(kept.count).confirm}</Button>
-              <Button variant="ghost" onClick={() => setClearing(false)}>{clearSheet(kept.count).keep}</Button>
+              <Button variant="ghost" onClick={() => setClearing(null)}>{clearSheet(kept.count).keep}</Button>
             </div>
           }
         >
