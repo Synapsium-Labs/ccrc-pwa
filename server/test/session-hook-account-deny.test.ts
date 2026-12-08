@@ -472,6 +472,7 @@ describe('the account arm denies on every session (D-6202)', () => {
   // Kit W2 PR B review 4464, F4 and A3: the registry directory itself, and the kit package store (`~/.ccrc/kit`), as a DESTINATION. A pin
   // and the ccrc package live directly under `~/.cc-sessions`, so a copy, a move, an archive extraction or a `find` that names the directory
   // reaches them without naming one. Each row below is refused for all six callers and stays red with its hook row deleted.
+  // Same cause as the kit-find case below: many hook calls per caller, measured 19.7-20.8 s alone on this branch against the 20 s default, so it takes the same 60 s budget.
   it.each(CALLERS)('%s: a copy, move, extraction or find that names ~/.cc-sessions or the kit package store itself as its destination is refused (Kit W2 PR B review, F4 and A3)', (_c, id, extra) => {
     for (const command of [
       // the nine the review measured as allowed
@@ -505,7 +506,7 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
     for (const [tool, input] of [['Edit', { file_path: '~/.ccrc/kit/pkg-a/x', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '~/.ccrc/kit/pkg-a/hooks/h.sh', content: 'y' }],
       ['MultiEdit', { file_path: '/srv/home/.ccrc/kit/x', edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
-  });
+  }, scaled(60_000));
 
   // Kit W2 PR B review 4491, F1: a `find` rooted ABOVE the registry (`~`, `$HOME`, `/`, `.`, `~/.ccrc`) with `-delete`, `-fprint*`, a writing
   // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused

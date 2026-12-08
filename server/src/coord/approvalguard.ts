@@ -458,12 +458,12 @@ const realPipes = (a: string): number[] => {
   let q = 0;
   let e = false;
   let f = false;
-  let d = false;
+  let d: boolean = false;
   let h = false;
   let b = true; // a word boundary: the start, or just after an unescaped blank, newline or one of `;&|()` outside quotes
   for (let i = 0; i < a.length; i++) {
     const ch = a.charCodeAt(i);
-    const nb = ((q === 0 && !e) || q === 4) && [9, 10, 32, 38, 40, 41, 59, 124].includes(ch);
+    const nb = ((q === 0 && !e) || q === 4) && (ch === 32 || ch === 10 || ch === 9 || ch === 124 || ch === 59 || ch === 38 || ch === 40 || ch === 41);
     if (ch === 124) {
       all.push(i);
       if (f || q === 0 || q === 4) out.push(i);
@@ -471,7 +471,7 @@ const realPipes = (a: string): number[] => {
     if (h) continue;
     if (e) { e = false; d = false; }
     else if (q === 0) {
-      const was = d;
+      const was: boolean = d;
       d = false;
       if (ch === 92) e = true;
       else if (ch === 39) q = was ? 3 : 1;
