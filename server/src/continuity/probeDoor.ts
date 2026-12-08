@@ -174,14 +174,16 @@ export const BOOK_STATES_RECORDED: readonly BookState[] = BOOK_STATES;
  *  mail gate reads it), is in one of two windows, each decided by the lane's own rule:
  *  - `carded` with a full read of its current card made before its deadline (the read the lane feeds as a matching `card-read`,
  *    `cardReadEventOf`, wave 351 F2; review 5311), and no start round past the failed ones it counts (`probeRounds`);
- *  - `probing` while the lane's next pass would open its start round (`startRoundOpens`, wave 351 A): none failed yet, or the
- *    card was read again after the failed one was answered, and none past the failed ones stands or is open.
+ *  - `probing` when the schedule would open its start round, bar the lane's empty-try memo (`startRoundOpens`, wave 351 A):
+ *    none failed yet, or the card was read again after the failed one was answered, and none past the failed ones stands or
+ *    is open. The lane remembers an empty start round over the snapshot that already failed its reads and skips it until the
+ *    probing deadline; the door does not read that memo, so in that window it still answers `not-yet`.
  *  Anything else is `none`: nothing is open and nothing is about to be. That covers a generation at rest, none at all, a `carded`
  *  one whose session has not read its current card (the card re-nudge is what reaches it, so the client must not sit in a wait),
  *  a `probing` one whose session has not read its card again since its failed round (the round opens only after that re-read,
  *  so a wait would only hold it), and a start round answered that the lane has not fed yet. */
 interface NoRoundCounts {
-  /** The failed start rounds of this `probing` (`GenView.probeRounds`). */
+  /** The failed start rounds of this carded generation (`GenView.probeRounds`). */
   readonly probeRounds: number;
   /** How many start rounds the generation has been asked. */
   readonly startRounds: number;

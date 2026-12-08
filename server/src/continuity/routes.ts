@@ -1408,9 +1408,13 @@ function noRoundFactsOf(coord: Pick<CoordStore, 'liveGenerations' | 'probeRows' 
   if (!rows.ok) return { kind: 'unread', what: 'continuity_probes' };
   const rounds = roundsOf(rows.rows);
   if (g.state === 'probing') {
-    // Before any failed round the rule asks no card read, so none is made (and none can fail).
+    // Before any failed round the rule asks no card read, so none is made (and none can fail). Nor once the start round for
+    // this step stands, answered or not: `startRoundOpens` answers from the rounds alone then (wave 354, A3).
     if (g.probeRounds === 0) {
       return { kind: 'read', value: { state: 'probing', probeRounds: 0, rounds, cardReadAt: { kind: 'unmeasured', why: 'not read: no failed start round to re-read after' } } };
+    }
+    if (rounds.filter((r) => r.kind === 'start')[g.probeRounds] !== undefined) {
+      return { kind: 'read', value: { state: 'probing', probeRounds: g.probeRounds, rounds, cardReadAt: { kind: 'unmeasured', why: 'not read: the start round for this step stands' } } };
     }
     const card = coord.cardReadOfStart(g.startId);
     if (!card.ok) return { kind: 'unread', what: 'continuity_card_reads' };

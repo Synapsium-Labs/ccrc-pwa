@@ -189,6 +189,30 @@ describe('the probe door: who may read and answer', () => {
     expect((await get(app)).json().error).toBe('probe-none-open');
   });
 
+  // Wave 354 (A3): once the start round for the step stands (here the second, answered and not yet fed), `startRoundOpens`
+  // decides without the card read, so the route does not read it, and a card read that would fail answers probe-none-open,
+  // never 502. Measured red with the route reading the card whenever `probeRounds` is above 0.
+  it('after a failed first round, a second start round answered and not yet fed answers probe-none-open without reading the card', async () => {
+    app = await open();
+    const g = mint();
+    const r = round(g);
+    expect((await post(app, answers(r, [['p1', '17'], ['p2', 'none'], ['p3', 'merge wave 2']]))).json().verdict).toBe('failed');
+    const g1 = (c().liveGenerations() as { rows: GenRow[] }).rows[0]!;
+    expect(c().stepGeneration(g1.id, genExpectOf(g1), { state: 'probing', tries: 0, cls: null, renudged: false, probeRounds: 1, hostEnded: false, proven: false }, true, now(), { hash: 'a'.repeat(64), snapshotId: 'snap-1' }).changed).toBe(true);
+    time.advance(1_000);
+    readCard();
+    const r2 = round((c().liveGenerations() as { rows: GenRow[] }).rows[0]!, { roundId: `r-${g.id}-second` });
+    expect((await post(app, answers(r2, RIGHT))).json().verdict).toBe('passed');
+    const store = c();
+    const cardReadOfStart = store.cardReadOfStart.bind(store);
+    let asked = 0;
+    store.cardReadOfStart = () => { asked += 1; return { ok: false, detail: 'continuity_card_reads read failed: stubbed' }; };
+    const none = await get(app);
+    expect([none.statusCode, none.json().error, none.json().detail]).toEqual([409, 'probe-none-open', 'no probe round of yours is open']);
+    expect(asked).toBe(0);
+    store.cardReadOfStart = cardReadOfStart;
+  });
+
   it('decides from the session\'s newest live generation, as `openProbeRound` finds the round: an older one\'s answered round does not count', async () => {
     app = await open();
     // An older live generation of this session under another identity, its start round asked and answered.
@@ -228,7 +252,7 @@ describe('the probe door: who may read and answer', () => {
   });
 
   // Wave 351 (F1): the route hands the decider the carded deadline (`deadlineAt: g.deadlineAt`). A full read of the current card
-  // made at or after it is not fed (the deadline wins, m6), so the round is not about to open: measured red with the field
+  // made after it is not fed (the deadline wins, m6), so the round is not about to open: measured red with the field
   // replaced by null.
   it('a carded generation whose current card was read past its carded deadline answers probe-none-open', async () => {
     app = await open();

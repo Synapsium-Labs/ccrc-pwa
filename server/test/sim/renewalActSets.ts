@@ -1,8 +1,10 @@
 // The renewal act's L1 deciders, their oracles and their mutant sets (Overlord W1a renewal act, Task 4; the floors rule is
-// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep`, `renewalItemStanding` and
-// `renewalHoldsMail` (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict` (`renewalDrain.ts`) and `compactRefusal`
-// (`compactOwner.ts`); and one act's re-check, `raiseDegraded` (`renewalActs.ts`, wave 352's fix round 1), run on a real store. Each decider's cases are written ONCE here: `continuity-renewal-feed.test.ts` runs them against the
-// real modules, and `mutation-floors.test.ts` runs them against each textual mutant.
+// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep`, `renewalItemStanding`,
+// `renewalHoldsMail` and `cardReadEventOf` (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict`
+// (`renewalDrain.ts`) and `compactRefusal` (`compactOwner.ts`); and one act's re-check, `raiseDegraded` (`renewalActs.ts`, wave
+// 352's fix round 1), run on a real store. Each set's cases are written ONCE here: `continuity-renewal-feed.test.ts` runs every
+// one of them against the real modules (the raise cases since wave 354), and `mutation-floors.test.ts` runs them against each
+// textual mutant.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
@@ -354,6 +356,33 @@ export function compactCases(m: CompactModule): Record<string, SuiteCase> {
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------- cardReadEventOf
+
+/** A `carded` generation's card read as the lane feeds it, and as the probe door's `carded` window reads it (wave 351 F2; the
+ *  mutant set is wave 354's, A6). */
+export function cardReadEventCases(m: FeedModule): Record<string, SuiteCase> {
+  return {
+    'no read is no event': () => {
+      expect(m.cardReadEventOf(null, T0)).toBeNull();
+      expect(m.cardReadEventOf(null, null)).toBeNull();
+    },
+    'a read before the deadline is fed, matching only when it was of the current card': () => {
+      expect(m.cardReadEventOf({ at: T0 - 1, current: true }, T0)).toEqual({ kind: 'card-read', hashMatches: true });
+      expect(m.cardReadEventOf({ at: T0 - 1, current: false }, T0)).toEqual({ kind: 'card-read', hashMatches: false });
+    },
+    'a read at or after the deadline is not fed (m6), current or not': () => {
+      for (const at of [T0, T0 + 1]) {
+        expect(m.cardReadEventOf({ at, current: true }, T0), String(at)).toBeNull();
+        expect(m.cardReadEventOf({ at, current: false }, T0), String(at)).toBeNull();
+      }
+    },
+    'a state with no deadline takes every read': () => {
+      expect(m.cardReadEventOf({ at: T0 + 1, current: true }, null)).toEqual({ kind: 'card-read', hashMatches: true });
+      expect(m.cardReadEventOf({ at: T0 + 1, current: false }, null)).toEqual({ kind: 'card-read', hashMatches: false });
+    },
+  };
+}
+
 // ------------------------------------------------------------------------------------------- raiseDegraded's own re-check
 
 const ACT_COORD = 'lane-a-project-a';
@@ -514,6 +543,17 @@ const COMPACT_SET: MutantSet<CompactModule> = {
   suite: compactCases,
 };
 
+const CARD_READ_EVENT_SET: MutantSet<FeedModule> = {
+  modulePath: FEED_TS,
+  mutants: [
+    { id: 'K1 the deadline dropped', old: '  if (read === null || !beforeDeadline(read.at, deadlineAt)) return null;', new: '  if (read === null) return null;' },
+    { id: 'K2 current ignored', old: "return { kind: 'card-read', hashMatches: read.current };", new: "return { kind: 'card-read', hashMatches: true };" },
+    { id: 'K3 current inverted', old: "return { kind: 'card-read', hashMatches: read.current };", new: "return { kind: 'card-read', hashMatches: !read.current };" },
+    { id: 'K4 a read at the deadline fed', old: '  if (read === null || !beforeDeadline(read.at, deadlineAt)) return null;', new: '  if (read === null || !beforeDeadline(read.at - 1, deadlineAt)) return null;' },
+  ],
+  suite: cardReadEventCases,
+};
+
 const RAISE_ACT_SET: MutantSet<ActsModule> = {
   modulePath: path.join(SRC, 'renewalActs.ts'),
   mutants: [
@@ -527,6 +567,7 @@ export const RENEWAL_ACT_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/continuity/renewalFeed.ts#renewalFeed': FEED_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewAnswerEvent': ANSWER_SET as MutantSet<never>,
   'server/src/continuity/renewalFeed.ts#renewalHoldsMail': HOLDS_MAIL_SET as MutantSet<never>,
+  'server/src/continuity/renewalFeed.ts#cardReadEventOf': CARD_READ_EVENT_SET as MutantSet<never>,
   'server/src/continuity/renewalOrder.ts#overlordFirst': ORDER_SET as MutantSet<never>,
   'server/src/continuity/renewalDrain.ts#drainVerdict': DRAIN_SET as MutantSet<never>,
   'server/src/continuity/compactOwner.ts#compactRefusal': COMPACT_SET as MutantSet<never>,

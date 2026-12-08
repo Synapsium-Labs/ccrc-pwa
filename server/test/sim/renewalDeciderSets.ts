@@ -611,7 +611,7 @@ export const GEN_EVENTS: GEvent[] = [
   { kind: 'host-ended' }, { kind: 'host-failed', afterEnd: false }, { kind: 'host-failed', afterEnd: true },
   { kind: 'started', resumed: false }, { kind: 'started', resumed: true }, { kind: 'card-read', hashMatches: true },
   { kind: 'card-read', hashMatches: false }, { kind: 'probes', passed: true }, { kind: 'probes', passed: false },
-  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'renew-now' }, { kind: 'host-gave-up' }, { kind: 'disarmed' },
+  { kind: 'nudge-due' }, { kind: 'deadline' }, { kind: 'host-gave-up' }, { kind: 'disarmed' },
 ];
 
 /** Every view: each state with `cls` and the counters at their edge values. */
@@ -643,10 +643,8 @@ export const GEN_RULES: readonly Rule[] = [
     then: () => ({ state: 'ended', actions: ['end-this', 'mint-next'] }) },
   { why: 'active: a due renewal drains', st: ['active'], ev: (e) => e.kind === 'due',
     then: (g) => ({ state: 'draining', over: { cls: g.cls, tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
-  { why: 'Renew now from active drains, as a hard trigger', st: ['active'], ev: (e) => e.kind === 'renew-now',
-    then: () => ({ state: 'draining', over: { cls: 'hard', tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
-  { why: '"degraded blocks soft triggers only. A hard trigger still renews"; so does Renew now', st: ['degraded'],
-    ev: (e) => (e.kind === 'due' && e.cls === 'hard') || e.kind === 'renew-now',
+  { why: '"degraded blocks soft triggers only. A hard trigger still renews"; so does Renew now, which arrives as a hard due', st: ['degraded'],
+    ev: (e) => e.kind === 'due' && e.cls === 'hard',
     then: () => ({ state: 'draining', over: { cls: 'hard', tries: 0, renudged: false, probeRounds: 0, hostEnded: false }, actions: ['hold-deliveries'] }) },
   { why: 'draining, drained on a hard trigger: checkpointed is skipped', st: ['draining'], ev: (e) => e.kind === 'drained',
     when: (g) => g.cls === 'hard', then: () => ({ state: 'clearing', over: { tries: 1, hostEnded: false }, actions: ['renew'] }) },
@@ -721,7 +719,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     },
     'EXHAUSTIVE: every state x every event x cls x the counters\' edges, against Table 3.3.11a written out': () => {
       const views = genViews();
-      expect(views.length * GEN_EVENTS.length).toBe(1152 * 18);
+      expect(views.length * GEN_EVENTS.length).toBe(1152 * 17);
       for (const g of views) for (const e of GEN_EVENTS) expect(m.generationStep(g, e), JSON.stringify([g, e])).toEqual(expectedStep(g, e));
     },
     'every step into degraded carries raise-item, a carded deadline and an unproven back() included (plan Step 1; review 1912, F1)': () => {
@@ -745,7 +743,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     'proven does not outlive the conversation: a clearing that degrades after the first half leaves it false (review 1912, F5)': () => {
       const r = runChain(m, m.GEN_ACTIVE, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-ended'), ev('deadline')]);
       expect(r.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
-      const again = runChain(m, r.views.at(-1)!, [ev('renew-now'), ev('drained'), ev('host-failed', { afterEnd: false })]);
+      const again = runChain(m, r.views.at(-1)!, [ev('due', { cls: 'hard' }), ev('drained'), ev('host-failed', { afterEnd: false })]);
       expect(again.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
       expect(again.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
     },
@@ -795,7 +793,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
     'MODEL FAILED_RENEWAL_RETURNS=proven, whichever state the renewal began from (A2), on a CONSTRUCTED view: a proven degraded generation, which the machine never produces (review 1920, R4), returns to active with a hold-off': () => {
       const deg: GView = { ...m.GEN_ACTIVE, state: 'degraded', proven: true };
       for (const failure of [[ev('drained'), ev('host-failed', { afterEnd: false })], [ev('drained'), ev('deadline')], [ev('deadline')]]) {
-        const r = runChain(m, deg, [ev('renew-now'), ...failure]);
+        const r = runChain(m, deg, [ev('due', { cls: 'hard' }), ...failure]);
         expect(r.views.at(-1), JSON.stringify(failure)).toEqual(m.GEN_ACTIVE);
         expect(r.actions.at(-1)).toEqual(['release-deliveries', 'set-hold-off']);
       }
@@ -806,7 +804,7 @@ export function generationStepCases(m: GenModule): Record<string, SuiteCase> {
       const r0 = runChain(m, m.GEN_MINTED, [ev('nudge-due'), ev('deadline')]);
       expect(r0.views.at(-1)).toMatchObject({ state: 'degraded', proven: false });
       for (const failure of [[ev('drained'), ev('host-failed', { afterEnd: false })], [ev('drained'), ev('deadline')], [ev('deadline')]]) {
-        const r = runChain(m, r0.views.at(-1)!, [ev('renew-now'), ...failure]);
+        const r = runChain(m, r0.views.at(-1)!, [ev('due', { cls: 'hard' }), ...failure]);
         expect(r.views.at(-1), JSON.stringify(failure)).toMatchObject({ state: 'degraded', proven: false });
         expect(r.actions.at(-1)).toEqual(['release-deliveries', 'raise-item']);
       }

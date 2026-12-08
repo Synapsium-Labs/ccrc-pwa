@@ -18,7 +18,7 @@
 // Every other act is single-shot: the first prompt and the card re-nudge are one `deliver` each (a refusal is logged, and
 // `carded`'s nudge point gives a second chance), the handover ask and the spot-probe notice are system mail that the mail
 // store keeps from being queued twice while one is outstanding (the start round's notice too, which is also sent once a round
-// in this process, its memo), and the degraded item is raised once per generation: the
+// in this process, its memo), and the degraded item is raised once per stay: the
 // lane plans it on every pass while the generation stays degraded and no item stands for this stay (review 2149 F3), and it
 // is raised only while `renewalItemStanding` (L1) still answers none: no item for the generation was raised in this stay, in
 // any state, and none of an earlier stay is still open or was closed during this one. So an item the operator ticked or
@@ -259,7 +259,7 @@ function mailOnce(deps: RenewalActsDeps, t: ActTarget, subject: string, body: st
   else { r.skipped += 1; say(`the ${subject} mail was not queued: one is outstanding`); }
 }
 
-/** One item per degraded generation's stay, on the coordinator's programme (slug degraded-item-on-the-programme): an item
+/** One item of each kind per stay of a degraded generation, on the coordinator's programme (slug degraded-item-on-the-programme): an item
  *  that stands for the stay (`renewalItemStanding`), or one this process raised for it, is not raised again (the header). */
 function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAct, { kind: 'raise-item' }>, r: Counts, say: (l: string) => void): void {
   // The stay is the generation's entry into the state it holds now (a degrade written by this run's `renew` included).

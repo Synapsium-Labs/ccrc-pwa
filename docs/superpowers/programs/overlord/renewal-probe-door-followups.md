@@ -36,7 +36,9 @@ they come here).
    waited out the client's 75 s for a round that opens only after that re-read. The route reads the card read for
    `probing` only after a failed round, as `cardReadOfStart`'s `at` (any full read by the conversation since its start,
    current card or not, exactly as the lane reads it); a failed read of it answers `unmeasured` (502). Table 11.6's
-   `probe-not-yet-open` row is updated to match.
+   `probe-not-yet-open` row is updated to match. So the door answers `probe-not-yet-open` when the schedule would open the
+   start round, bar the lane's empty-try memo: an empty start round over the snapshot that already failed its reads is
+   remembered, and later passes skip it until the probing deadline. The door does not read that memo (wave 354).
 
 ## Pins moved
 

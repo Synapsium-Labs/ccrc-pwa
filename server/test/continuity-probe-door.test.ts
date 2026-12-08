@@ -73,7 +73,16 @@ describe('noRoundAnswer: none open, or a start round about to open', () => {
     expect(probing(1, failed, at(2_000))).toBe('probe-none-open');
     expect(probing(1, failed, at(2_001))).toBe('probe-not-yet-open');
     expect(probing(1, failed, { kind: 'unmeasured', why: 'stubbed' })).toBe('probe-none-open');
-    // A round still open is served by the door before it asks this; were one open, nothing would be about to open.
+    // A start round past the failed ones that stands, here still open, means nothing is about to open (the clause on a start
+    // round that stands decides this one, before the clause on an open round is reached).
     expect(probing(1, [...failed, start(2, null)], at(3_000))).toBe('probe-none-open');
+  });
+
+  // Wave 354 (A2): the clause on an open round, reached on its own. A round of another kind still open, with no start round
+  // standing and none failed, means nothing is about to open: measured red with that clause deleted from `startRoundOpens`.
+  it('probing with a round of another kind still open and no start round standing is not about to open a start round', () => {
+    const spot: RoundSummary = { roundId: 'r-spot', kind: 'spot', askedAt: 500, answeredAt: null, verdict: null, depthTokens: null };
+    expect(probing(0, [spot])).toBe('probe-none-open');
+    expect(probing(0, [{ ...spot, answeredAt: 600, verdict: 'passed' }])).toBe('probe-not-yet-open');
   });
 });
