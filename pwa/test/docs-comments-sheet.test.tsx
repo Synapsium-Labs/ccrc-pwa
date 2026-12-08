@@ -716,6 +716,26 @@ describe('a send, a refusal and a retry', () => {
         expect(sectionSelect().value).toBe('6-6');
         expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'picked: no mark is kept').toBeNull();
       });
+      // Review 4822 F5: once a send was accepted the select is disabled, and neither note stands over it.
+      it('after a send was accepted, neither the check note nor the chosen-then note is shown', async () => {
+        const twin = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(<div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={twin} place={null} open /></div>);
+        await settle();
+        await openNow();
+        fireEvent.change(sectionSelect(), { target: { value: '9-9' } });
+        type('my words');
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={MOVED} source={`one line more\n${twin}`} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(screen.getByText(COMMENT_TEXT.draftTwin), 'the note stands before the send').toBeTruthy();
+        await act(async () => { fireEvent.click(sendButton()); });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(sectionSelect().disabled, 'the select is off after the send').toBe(true);
+        expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'no check note after the send').toBeNull();
+        expect(screen.queryByText(COMMENT_TEXT.draftSection), 'no chosen-then note after the send').toBeNull();
+      });
       it('the same bytes under another heading are another section: a changed original opens empty (review 4775 F2, sequence A)', async () => {
         const parts = '# Doc\n\n## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
         headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);

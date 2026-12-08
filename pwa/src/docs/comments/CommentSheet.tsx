@@ -185,7 +185,7 @@ export function CommentSheet(p: {
   const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key });
   // Which note stands over the kept section is `draftNoteFor`'s choice (review 4798 F2, F10): drawn here, decided there.
   const draftNote = draftNoteFor({
-    savedKey, key, ready: p.headings.s === 'ready', twin: restored?.twin === true,
+    savedKey, key, ready: p.headings.s === 'ready', twin: restored?.twin === true, sent: sent !== null,
     explicitKey: explicit === null ? null : sectionKey(explicit.line, explicit.lineEnd),
   });
   const canSend = heading !== null && !busy && !waiting && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;

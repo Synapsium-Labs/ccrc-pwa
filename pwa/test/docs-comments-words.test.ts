@@ -370,7 +370,7 @@ describe('a draft across versions of the document (D-9281)', () => {
   });
   // Review 4798 F2 with F10: which note stands over a kept section is one pure choice.
   it('the note over a kept section: check when several read the same and no pick since; chosen then when not the page own; else none', () => {
-    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null };
+    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null, sent: false };
     expect(draftNoteFor(base)).toBe('chosen-then');
     expect(draftNoteFor({ ...base, twin: true })).toBe('twin');
     expect(draftNoteFor({ ...base, twin: true, explicitKey: '5-5' }), 'the check note even on the page own section').toBe('twin');
@@ -378,6 +378,14 @@ describe('a draft across versions of the document (D-9281)', () => {
     expect(draftNoteFor({ ...base, key: '9-9', twin: true }), 'another section picked').toBeNull();
     expect(draftNoteFor({ ...base, ready: false, twin: true }), 'headings not ready').toBeNull();
     expect(draftNoteFor({ ...base, savedKey: null, key: '' })).toBeNull();
+  });
+  // Review 4822 F5: once a send was accepted the select is disabled and neither note says anything about a section.
+  it('the note over a kept section: none once a send was accepted', () => {
+    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null, sent: false };
+    expect(draftNoteFor(base)).toBe('chosen-then');
+    expect(draftNoteFor({ ...base, twin: true })).toBe('twin');
+    expect(draftNoteFor({ ...base, sent: true }), 'chosen then, after a send').toBeNull();
+    expect(draftNoteFor({ ...base, twin: true, sent: true }), 'the check note, after a send').toBeNull();
   });
   it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
     const src = SRC.replace('intro words', 'intro words\nand one line more');

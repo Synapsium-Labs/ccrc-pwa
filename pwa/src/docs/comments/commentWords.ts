@@ -325,16 +325,17 @@ export function draftAcrossVersions(
 }
 
 /** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
- *  draws it. None unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
+ *  draws it. None once a send was accepted (`sent`: the select is off and the section is no longer a guess to check; review 4822
+ *  F5), and none unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
  *  one section of this version read the same as the one chosen before and the person has not picked a section since (the mark is
  *  kept with the stored draft until a pick), so the composer asks them to check it and never says it is the one chosen then; else
  *  `chosen-then` when it is not the page's own section; else none. */
 export type DraftNote = 'twin' | 'chosen-then';
 export function draftNoteFor(o: {
   readonly savedKey: string | null; readonly key: string; readonly ready: boolean; readonly twin: boolean;
-  readonly explicitKey: string | null;
+  readonly explicitKey: string | null; readonly sent: boolean;
 }): DraftNote | null {
-  if (o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
+  if (o.sent || o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
   if (o.twin) return 'twin';
   return o.explicitKey !== o.savedKey ? 'chosen-then' : null;
 }
