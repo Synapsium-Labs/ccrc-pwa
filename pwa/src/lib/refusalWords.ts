@@ -762,12 +762,11 @@ export function backgroundTasksClause(bg: { count: number | null; kinds: string[
  * union, so a word that leaves the union is a compile error; a word a route stops sending is not, and the route rows in
  * `run-routes.test.ts` pin what each one sends.
  */
-export const REVIEW_CAP_REFUSAL_TEXT: Readonly<Record<Extract<RouteRefusal, 'bad-request' | 'not-found' | 'run-unreadable' | 'not-configured' | 'review-lift-retired'>, string>> = {
+export const REVIEW_CAP_REFUSAL_TEXT: Readonly<Record<Extract<RouteRefusal, 'bad-request' | 'not-found' | 'run-unreadable' | 'not-configured'>, string>> = {
   'bad-request': 'The server refused the run id.',
   'not-found': 'That run is not a work run, so it has no review cap to lift.',
   'run-unreadable': 'The server could not read that run just now.',
   'not-configured': 'This box has no coordination database, so there is no review cap here.',
-  'review-lift-retired': 'Programme limits are on, so review rounds stop at the hard limit and there is no lift. Change the programme\'s limits instead.',
 };
 
 /**

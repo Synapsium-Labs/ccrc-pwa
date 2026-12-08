@@ -1,7 +1,7 @@
 // D-6911: the review cap's words and its one reader (`fleet/reviewCapWords.ts`). TDD red-first.
 import { describe, expect, it } from 'vitest';
 import type { ReviewCapStatus, RunSummary } from '../../shared/api';
-import { capRoundsWords, capWaiting, coordLiftLine, findingsWords, reviewCapOf } from '../src/fleet/reviewCapWords';
+import { capWaiting, coordLiftLine, findingsWords, reviewCapOf } from '../src/fleet/reviewCapWords';
 import { run } from './rollupFixture';
 
 const lift = { at: 1_500, by: 'coord-a', reason: 'two major findings, converging', rounds: 3, capBefore: 3, capAfter: 6, count: 1 };
@@ -91,15 +91,5 @@ describe('findingsWords', () => {
     expect(findingsWords({ state: 'absent' })).toEqual(['The report file is gone.']);
     expect(findingsWords({ state: 'unreadable' })).toEqual(['The report file could not be read.']);
     expect(findingsWords({ state: 'unnamed' })).toEqual(['No report is on file.']);
-  });
-});
-
-describe('programme limits (2026-12-07 spec §2.2): a cap held to the hard limit', () => {
-  it('reads "round 4 of 5" when the hard limit is present, and today\'s words otherwise', () => {
-    expect(capRoundsWords(cap({ rounds: 4, cap: 4, hard: 5, extensions: 1 }))).toBe('round 4 of 5');
-    expect(capRoundsWords(cap({ rounds: 3, cap: 6 }))).toBe('3 of 6 rounds');
-  });
-  it('a raised ask is never waiting on the operator while the hard limit holds: the lift is retired', () => {
-    expect(capWaiting(run(12, 'coord', 'w-12', { reviewCap: cap({ hard: 5, extensions: 0 }) }))).toBeNull();
   });
 });

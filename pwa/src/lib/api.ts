@@ -18,7 +18,6 @@ import type { LaneArmRequest, LaneArmView } from '../../../shared/lane-arm';
 import type { OverridesView } from '../../../shared/overrides';
 import type { ApprovalCensusWire } from '../../../shared/approval-census';
 import type { RunCloseRequest, RunCloseView } from '../../../shared/run-close';
-import type { LimitsMode, ProgrammeLimits } from '../../../shared/programme-limits';
 import type { ScopeSweepBusyRequest, ScopeSweepView } from '../../../shared/scope-sweep';
 import type { DelegationAdoptRequest, DelegationAdoptView } from '../../../shared/delegation-adopt';
 import type { RotateAnswer } from '../../../shared/box-token';
@@ -1259,17 +1258,6 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `POST /api/coord/run-close`: `{group, choice}`; the reply is the same view, read after the write. `postJsonOr`, for
      *  `setCoordCaps`' reason: an answer that could not be read may still have moved the switch. */
     setRunClose: (body: RunCloseRequest) => postJsonOr<RunCloseView | 'unreadable'>('/api/coord/run-close', 'unreadable', body),
-    /** `GET /api/programmes/:slug/limits` (programme limits, spec 2026-12-07 §2.1): the five numbers, whether they are the defaults,
-     *  the mode and last week's would-refuse counts. The programme's Limits panel reads it through `asLimitsView`, the wire guard. */
-    programmeLimits: (slug: string, opts?: ReadOpts) => getJson<unknown>(`/api/programmes/${encodeURIComponent(slug)}/limits`, opts),
-    /** `POST /api/programmes/:slug/limits`: the five numbers, the operator's only. Every answer is read, a refusal's too, so the panel
-     *  says a 400's detail and a 403's operator line (`limitsSaveWords`); only a request with no answer is status 0. */
-    setProgrammeLimits: (slug: string, limits: ProgrammeLimits) => readAnswer(`/api/programmes/${encodeURIComponent(slug)}/limits`,
-      jsonInit(limits), (status, body) => ({ status, body }), { status: 0, body: null as unknown }),
-    /** `GET /api/coord/programme-limits`: the mode, `{ok, choice}`; Advanced's mode row reads it through `asLimitsMode`. */
-    limitsMode: (opts?: ReadOpts) => getJson<unknown>('/api/coord/programme-limits', opts),
-    /** `POST /api/coord/programme-limits`: `{choice}`, the operator's only. `postJsonOr`, for `setCoordCaps`' reason. */
-    setLimitsMode: (choice: LimitsMode) => postJsonOr<unknown>('/api/coord/programme-limits', 'unreadable', { choice }),
     /** `GET /api/coord/scope-sweep` (D-7994): the sweep's two switches, as the registry reads them. Settings' Automation
      *  card reads it through `useScopeSweepView`, whose `asScopeSweepView` is the wire guard. */
     scopeSweep: (opts?: ReadOpts) => getJson<ScopeSweepView>('/api/coord/scope-sweep', opts),
