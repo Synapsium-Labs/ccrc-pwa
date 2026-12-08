@@ -307,8 +307,9 @@ Wave 232 (run 4950) built and proved its work locally and never committed: its w
 - [ ] Red first: browser and unit cases that a session with a pending timer and a kept work state draws neither above the composer at a phone width and at a desk width, in both skins, and that the card (column, float and phone sheet) draws both as folding sections in the spec's places.
 - [ ] Work state becomes a card section after Programme, its pill the phase, folded by default; Timers a card section after Tasks, its pill the pending count, open by default. Each drawn only when it has something to show; a failed read says so in the section. Both leave the chat strips at every width.
 - [ ] The phone handle names the pending timer count beside "Overview" and in its accessible name while any is pending, and nothing when none is. The handle and the section share one read of the session's timers (one reader, no second poll), including while the sheet is closed.
+- [ ] The desk's Overview button names the pending timer count the same way while the card is closed (a floating card) or folded to its rail, and nothing while the card is open or none is pending, from that same one read (the operator, 2026-12-08, item 1042, goals modification 199; spec section 2.9). Added after the first build, for the fix round, before the pull request lands.
 - [ ] The run page's Work state section is unchanged; Mail, Helpers and Tasks keep their placement.
-- [ ] Mutation proof: removing the strips' removal, a section's mount, or the handle's count turns a named case red.
+- [ ] Mutation proof: removing the strips' removal, a section's mount, the handle's count, or the desk button's count turns a named case red.
 - [ ] One draft PR from the workspace branch, reviewed, then landed; verify on a phone and a desk in both skins after rollout.
 
 ### Task 7: Reconcile and close the programme (`programme-closeout`)
