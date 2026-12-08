@@ -7,7 +7,8 @@ import { DOCS_CLASS_CAP, pdfVerdict, type DocContentClass, type DocsFailureBody,
 import { rangeOfTooLarge } from './range/rangePolicy';
 
 /** Why a desk Page details holds no Print and no Comment (native Docs reader wave 91, review 4676 R2; review 4822 F1, F2, F3, F4,
- *  F8): one sentence each, the coordinator's words. They claim nothing of how the page is shown, only that the document is over
+ *  F8): one sentence each (`opening` and `failed` are the coordinator's words of wave 91; the rest were reworded or added by
+ *  review 4822's carries, x6-f1-fu-desk-note-positive-evidence). They claim nothing of how the page is shown, only that the document is over
  *  the size limit, did not open, or is still opening; Comment is named only in the ones said where it would be offered. They live
  *  here, not in `docsText.ts`, while another wave holds that file. */
 export const DESK_DETAILS_TEXT = {

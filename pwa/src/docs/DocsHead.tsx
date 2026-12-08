@@ -22,8 +22,8 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docSectionTakesComments, docsPageUrl, entryView, githubBlobUrl, isDocsFolderLocation,
-  type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
+  DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docListPinKey, docsApi, docSectionTakesComments, docsPageUrl, entryView, githubBlobUrl,
+  isDocsFolderLocation, type DocContentClass, type DocListPin, type DocPin, type DocsFolderLocation, type DocsPageLocation, type DocsShowOk, type DocsTreeOk,
   type EntryBadge, type EntryMode, type GithubTarget,
 } from '../../../shared/docs';
 import { doorMark } from '../command/door';
