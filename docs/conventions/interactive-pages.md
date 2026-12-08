@@ -16,11 +16,18 @@ The Docs reader shows an HTML page in a frame of its own, with scripts off. Its 
 **Run scripts**, on every opening: the console never remembers that tap. While they run, the page can use:
 
 - scripts, inline or from files beside the page, classic or module, with one import map (each entry of a page's import map
-  must name a file beside the page, a listed address or an `https` address; a map with any other entry, such as a `data:`
-  address, is refused whole and none of its names is mapped). The console also refuses a map whole, and maps none of its
+  must name a script file beside the page, a listed address or an `https` address; a map with any other entry, such as a
+  `data:` address, is refused whole and none of its names is mapped). The console refuses a map whole, and maps none of its
   names, when:
+  - an entry names a file beside the page without a leading `./` or `../`: write `"lib": "./lib.js"`, never
+    `"lib": "lib.js"`;
+  - an entry names a file beside the page that is not a script (`.js` or `.mjs`), such as a `.json` file, a stylesheet or an
+    image, or a file that is not in the page's commit;
+  - an entry starts with `/`, holds a `\` or a space inside it, or climbs with `../` out of the docs sections;
+  - an entry is an address but not an `https` one (`data:`, `blob:`, `http:`, `javascript:`), or is a fragment (`#…`);
   - its text is not JSON, it has no `imports` object, or it has any top-level key but `imports` and `integrity`, a `scopes`
     key included;
+  - its `integrity` is not an object whose values are all strings;
   - its `imports` or its `integrity` has more than 256 entries, or a value there that is not a string;
   - a directory key (one ending in `/`) is mapped to a path rather than an `https` address, or a value starts with `//`;
   - the page has more than one import map (each of them is refused);
