@@ -198,6 +198,18 @@ describe('extractMockupRefs: the element table, in DOM order (base 5.6.3)', () =
     expect(ex.refs).toEqual([]);
   });
 
+  // Closeout wave 115 (LIB-1 review 1, F4): the census strips only the listed addresses the console writes in. An inline module
+  // whose text holds `<!--` is left as written, so its listed import is demoted to `html-comment` and its address stays in the
+  // census text, where Load external still offers its host; a literal dynamic import (no site) keeps its listed row and is stripped.
+  it('an inline module holding <!-- that imports a listed address: the row is html-comment and the census text still holds the address', () => {
+    const three = 'https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js';
+    const html = `<script type="module">/* <!-- */ import * as T from '${three}';</script>`;
+    const { doc, ex } = extract(html);
+    expect(ex.refs.map((r) => [r.raw, r.unread])).toEqual([[three, 'html-comment']]);
+    expect(planMockupPage(doc, PAGE_BASE, ctxOf([])).plan.rows[0]!.verdict).toEqual({ v: 'unsupported', why: 'html-comment' });
+    expect(ex.scriptTexts).toEqual([`/* <!-- */ import * as T from '${three}';`]);
+  });
+
   it('adopts nothing into the live document', () => {
     const adopt = vi.spyOn(document, 'adoptNode');
     const imp = vi.spyOn(document, 'importNode');
@@ -736,7 +748,7 @@ describe('LIB.2: a listed library written in', () => {
   };
 
   /** A listed reader over `texts`: `wrong` files answer a digest their text does not have; `down` files' chunks do not load. */
-  function listedReader(texts: Record<string, string>, o: { wrong?: readonly string[]; down?: readonly string[] } = {}) {
+  function listedReader(texts: Record<string, string>, o: { wrong?: readonly string[]; down?: readonly string[]; upper?: boolean } = {}) {
     const asked: string[] = [];
     const reader: MockupListedReader = {
       text: async (f) => {
@@ -746,7 +758,10 @@ describe('LIB.2: a listed library written in', () => {
         if (t === undefined) throw new Error(`no text for ${f.file}`);
         return t;
       },
-      digest: async (f) => sha256(`${texts[f.file] ?? ''}${o.wrong?.includes(f.file) === true ? 'x' : ''}`),
+      digest: async (f) => {
+        const d = sha256(`${texts[f.file] ?? ''}${o.wrong?.includes(f.file) === true ? 'x' : ''}`);
+        return o.upper === true ? d.toUpperCase() : d;
+      },
     };
     return { reader, asked };
   }
@@ -754,7 +769,10 @@ describe('LIB.2: a listed library written in', () => {
   /** The page through the real pipeline, as the viewer runs it, with `files` as its siblings and `texts` as the listed files. */
   async function listedRun(
     html: string,
-    o: { texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; files?: Record<string, string>; extra?: readonly HttpsOrigin[] } = {},
+    o: {
+      texts?: Record<string, string>; wrong?: readonly string[]; down?: readonly string[]; upper?: boolean;
+      files?: Record<string, string>; extra?: readonly HttpsOrigin[];
+    } = {},
   ) {
     const parsed = parseMockup(html);
     if (!parsed.ok) throw new Error('refused by the pre-scan');
@@ -794,6 +812,26 @@ describe('LIB.2: a listed library written in', () => {
     expect(page).not.toContain('window.Chart');
     const el = [...r.out.querySelectorAll('script[src]')].find((s) => s.getAttribute('src') === CHART);
     expect(el?.getAttribute('integrity')).toBe('sha384-abc');
+  });
+
+  // Closeout wave 115 (LIB-1 review 1, F11): nothing unchecked is answered where this origin cannot hash, and the compare of
+  // the digest is case-insensitive.
+  it('no crypto.subtle on this origin: a listed file reads listed-failed digest and nothing is written for it', async () => {
+    vi.stubGlobal('crypto', { subtle: undefined });
+    try {
+      const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`);
+      expect(r.result.plan.rows[0]!.verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+      expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed-failed', file: file('dist/chart.umd.min.js'), why: 'digest' });
+      expect(r.build.ok && r.build.page).not.toContain('window.Chart');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a digest in upper-case hex still checks: the file is written in', async () => {
+    const r = await listedRun(`<!doctype html><html><head><script src="${CHART}"></script></head><body></body></html>`, { upper: true });
+    expect(builtRow(r, CHART).verdict).toEqual({ v: 'listed', file: file('dist/chart.umd.min.js') });
+    expect(r.build.ok && r.build.page).toContain('window.Chart');
   });
 
   it('a chunk that does not load answers listed-failed load and writes nothing', async () => {
@@ -908,6 +946,8 @@ describe('LIB.2: a listed library written in', () => {
     expect(r.result.plan.rows.find((x) => x.ref.raw === THREE)!.verdict).toMatchObject({ v: 'listed' });
     expect(builtRow(r, CHART).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
     expect(builtRow(r, THREE).verdict).toEqual({ v: 'skipped', why: 'over-budget' });
+    // The sibling's own row: refused with the cut's word too (closeout wave 115, LIB-1 review 3, F1).
+    expect(builtRow(r, './app.js').verdict).toEqual({ v: 'skipped', why: 'over-budget' });
     expect(loaderUnfit(r.result.plan.rows, r.build.plan.rows)).toBe('page');
   });
 
@@ -923,6 +963,19 @@ describe('LIB.2: a listed library written in', () => {
     expect(loaderUnfit(over.result.plan.rows, over.build.plan.rows)).toBe('page');
     expect(over.build.page.length).toBeLessThanOrEqual(MOCKUP_MAX_SRCDOC_CHARS);
     expect(over.map?.imports.three).toBeUndefined();
+  });
+
+  it('a page whose own map gives the library\'s name to something else: the import keeps the address, the map names it, the page\'s entry stands', async () => {
+    // Closeout wave 115 (LIB-1 review 1, F10): the branch of `listedUse` for a name the page's map already holds for another file.
+    const other = 'https://cdn.example/not-listed/three.js';
+    const r = await listedRun(`<!doctype html><html><head><script type="importmap">{"imports":{"three":"${other}"}}</script></head>`
+      + `<body><script type="module">import * as T from '${THREE}';</script></body></html>`);
+    expect(builtRow(r, THREE).verdict).toEqual({ v: 'listed', file: file('build/three.module.min.js') });
+    const script = [...r.out.querySelectorAll('script[type=module]')].map((s) => s.textContent).join('\n');
+    expect(script).toContain(`import * as T from '${THREE}'`);
+    expect(script).not.toContain("from 'three'");
+    expect(r.map!.imports[THREE]?.startsWith(JS)).toBe(true);
+    expect(r.map!.imports.three).toBe(other);
   });
 
   // The Mermaid front module (the coordinator's ruling of 2026-12-05 on Mermaid's defaults).

@@ -268,7 +268,14 @@ function missingWhy(verdict: MockupRefVerdict | undefined): ExportMissing {
     // is external in the export").
     case 'inline':
     case 'skipped': return 'over-size';
-    default: return 'refused';
+    default: {
+      // Closeout wave 115 (LIB-1 review 1, the never-check its notes ask for): the kinds that may reach this arm, named in full. `listed` and `listed-failed`
+      // are in the union for the reason above, though they never arrive; a verdict kind added to `MockupRefVerdict` is a type
+      // error here until it is placed, never a quiet `refused`.
+      const rest: 'kept' | 'refused' | 'missing' | 'unsupported' | 'listed' | 'listed-failed' | undefined = verdict?.v;
+      void rest;
+      return 'refused';
+    }
   }
 }
 

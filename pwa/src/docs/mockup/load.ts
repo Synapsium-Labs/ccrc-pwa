@@ -182,8 +182,6 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
     const scanned = scriptRefs(scanScript(text), {
       module, inline: true, base: page, page, depth: 1, mapKeys, mapValues, key: () => nextKey(),
     });
-    let census = text;
-    for (const r of scanned.refs) if (r.unread === undefined && listedFileOf(r.raw) !== null) census = census.split(r.raw).join('');
     // A script whose text holds `<!--` was parsed through the HTML script escape states, where `<script`, `-->` and the
     // text around them decide where the element ends: a rewrite inside it could move that end when the built page is parsed
     // again, and make markup live that this extraction never saw (review of the P6.2 build, finding 3). Its imports are left
@@ -193,6 +191,11 @@ export function extractMockupRefs(doc: Document, page: MockupBase, opts: { reado
       ? scanned.refs.map((r, i) => (scanned.sites[i] === null ? r : { ...r, unread: 'html-comment' as const }))
       : scanned.refs;
     const sites = escaping ? scanned.sites.map(() => null) : scanned.sites;
+    // The census drops only the listed addresses the console will write in: a `found` row still unread is one, and a static
+    // import demoted to `html-comment` stays as written, so its address stays in the text and Load external still offers its
+    // host (closeout wave 115, LIB-1 review 1, F4). A literal dynamic import in such a script has no site and keeps its row.
+    let census = text;
+    for (const r of found) if (r.unread === undefined && listedFileOf(r.raw) !== null) census = census.split(r.raw).join('');
     refs.push(...found);
     const edits = found.map((r, i) => ({ key: r.key, site: sites[i] ?? null })).filter((x) => x.site !== null);
     if (edits.length === 0) return census;
