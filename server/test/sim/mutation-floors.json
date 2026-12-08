@@ -139,6 +139,7 @@
   "server/src/continuity/renewalFeed.ts#renewalHoldsMail": 1,
   "server/src/continuity/renewalOrder.ts#overlordFirst": 1,
   "server/src/continuity/renewalDrain.ts#drainVerdict": 1,
+  "server/src/continuity/renewalActs.ts#raiseDegraded": 1,
   "server/src/continuity/compactOwner.ts#compactRefusal": 1,
   "server/src/continuity/quiz.ts#quizBaseline": 1,
   "server/src/continuity/quiz.ts#validQuizReport": 1,

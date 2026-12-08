@@ -247,19 +247,24 @@ export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbou
  *  programme it claims, or no programme to raise one on (another role, or none claimed or readable). */
 export type ItemStanding = 'stands' | 'none' | 'no-programme';
 
-/** One renewal item as the store holds it, in any state and held or not: what `renewalItemStanding` reads of it. */
-export interface RenewalItemRead { readonly title: string; readonly state: ItemState; readonly raisedAt: number }
+/** One renewal item as the store holds it, in any state: what `renewalItemStanding` reads of it. `closedAt` is when it was
+ *  closed (done, dismissed or withdrawn), or null while it waits. */
+export interface RenewalItemRead {
+  readonly title: string; readonly state: ItemState; readonly raisedAt: number; readonly closedAt: number | null;
+}
 
 /** Does a renewal item stand for this generation's current stay in its state (wave 352, slug degraded-item-stands-for-its-stay)?
  *  It does when an item with the prefix was raised in the stay (at or after `stay`, the time the generation entered the state
- *  it holds), in ANY state, held or not: an item the operator ticked and the coordinator confirmed, or one dismissed or
- *  withdrawn, is the operator's answer, and the lane never raises it again for the same stay. It also does while an item with
- *  the prefix from an earlier stay is still open or checking (one open item per generation, the renewal act's to keep). A
- *  stay with neither is owed its item, so a raise a crash or a throwing raise lost is raised on a later pass (review 2149 F3),
- *  and a generation that degrades again after a hard retry raises its own new one. The one decider of the fact: the lane's
- *  standing act and the act's own check before it raises both ask it. */
+ *  it holds), in ANY state: an item the operator ticked and the coordinator confirmed, or one the operator dismissed or the
+ *  coordinator withdrew, closes the stay's ask, and the lane never raises it again for the same stay. An item from an earlier
+ *  stay stands for this one while it is still open or checking (one open item per generation, the renewal act's to keep), and
+ *  once it is closed during this stay (closed at or after `stay`): an answer covers the stay that is still degraded when it is
+ *  given (fix round 1 of wave 352, F1). A stay with none of these is owed its item, so a raise a crash or a throwing raise lost
+ *  is raised on a later pass (review 2149 F3), and a generation that degrades again after its item was answered raises its own
+ *  new one. The one decider of the fact: the lane's standing act and the act's own check before it raises both ask it. */
 export function renewalItemStanding(items: readonly RenewalItemRead[], prefix: string, stay: number): boolean {
-  return items.some((i) => i.title.startsWith(prefix) && (i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state)));
+  return items.some((i) => i.title.startsWith(prefix)
+    && (i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state) || (i.closedAt !== null && i.closedAt >= stay)));
 }
 
 /** The acts a live generation's state asks for on every pass, whatever stepped (review 2149 F3): a `degraded` one's item,

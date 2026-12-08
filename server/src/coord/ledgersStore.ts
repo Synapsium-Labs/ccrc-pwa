@@ -349,12 +349,14 @@ export function itemRaisedWithTitle(db: DatabaseSync, program: string, raisedBy:
 }
 
 /** Every item this raiser raised on this programme whose title starts with `prefix`, in ANY state and held or not, oldest first:
- *  its title, state and raise time. The renewal lane (overlord wave 352) reads a generation's renewal items with it, so an item
- *  the operator answered stands for its stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only reads). */
+ *  its title, state, raise time and close time. The renewal lane (overlord wave 352) reads a generation's renewal items with it,
+ *  so an item the operator answered stands for its stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only
+ *  reads). It is not `itemRaisedWithTitle`: a renewal item's title carries its reason after the prefix, which differs between
+ *  stays, and whether an item stands turns on when it was raised and closed, not only on whether it exists. */
 export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: string, prefix: string):
-  { title: string; state: ItemState; raisedAt: number }[] {
-  return db.prepare('SELECT title, state, raisedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
-    .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number }[];
+  { title: string; state: ItemState; raisedAt: number; closedAt: number | null }[] {
+  return db.prepare('SELECT title, state, raisedAt, closedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
+    .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number; closedAt: number | null }[];
 }
 
 /** D-8293: has the operator released this review run's report? True only for a release-review item of it that the operator's
