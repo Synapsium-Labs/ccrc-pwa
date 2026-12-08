@@ -156,6 +156,38 @@ async function expectOneRead(page: Page, state: { reads: number }): Promise<void
 const handleLabel = (page: Page, label: string) =>
   page.waitForFunction(([sel, want]) => document.querySelector(sel!)?.getAttribute('aria-label') === want, [HANDLE, label] as const,
     { timeout: 20_000 });
+/** The header's Overview button: its name, what a reader sees of it (the text of the parts that are drawn), its count span, and
+ *  its measure: inside the header, not clipped, on one line. */
+const door = (page: Page) => page.evaluate((sel) => {
+  const el = document.querySelector<HTMLElement>(sel)!;
+  const head = document.querySelector<HTMLElement>('.chat-head')!;
+  const shown = (e: Element | null): boolean => e !== null && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
+  const word = el.querySelector<HTMLElement>('.keycap-word');
+  const count = el.querySelector<HTMLElement>('.keycap-count');
+  const r = el.getBoundingClientRect();
+  const h = head.getBoundingClientRect();
+  // The text lines of what is drawn: the word and the count, each as a range, so a part wrapped below another stands apart.
+  const rects = [word, count].filter((p): p is HTMLElement => shown(p)).flatMap((p) => {
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    return [...range.getClientRects()].filter((q) => q.height > 0);
+  });
+  const spread = rects.length === 0 ? 0 : Math.max(...rects.map((q) => q.bottom)) - Math.min(...rects.map((q) => q.top));
+  return {
+    label: el.getAttribute('aria-label'), expanded: el.getAttribute('aria-expanded'),
+    countText: count === null ? null : count.textContent, countShown: shown(count), wordShown: shown(word),
+    visible: [word, count].filter((p): p is HTMLElement => shown(p)).map((p) => p.textContent).join('').replace(/\s+/g, ' ').trim(),
+    inHead: r.left >= h.left && r.right <= h.right && r.top >= h.top && r.bottom <= h.bottom,
+    cut: el.scrollWidth > el.clientWidth,
+    oneLine: rects.length === 0 || spread <= 1.5 * Math.max(...rects.map((q) => q.height)),
+    width: Math.round(r.width), height: Math.round(r.height),
+  };
+}, DOOR);
+const headHeight = (page: Page): Promise<number> =>
+  page.evaluate(() => document.querySelector<HTMLElement>('.chat-head')!.getBoundingClientRect().height);
+const doorLabel = (page: Page, label: string) =>
+  page.waitForFunction(([sel, want]) => document.querySelector(sel!)?.getAttribute('aria-label') === want, [DOOR, label] as const,
+    { timeout: 20_000 });
 /** Nothing timer-shaped stands in the chat's strips. */
 const stripsHoldNoTimers = (page: Page): Promise<number> =>
   page.locator('.chat-strips').evaluate((el, words) =>
@@ -310,6 +342,114 @@ describe('the session page\'s timers, in the Overview card (timers PR E, ask 417
           await closeSheet(page);
           await handleLabel(page, 'Overview');
         }
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // The desk's Overview button names the pending timers while the card is not showing (wave 241, spec 2.9). The word hides
+  // below 1280, so the count is a span of its own, which shows wherever the button does.
+  for (const skin of [REFINED, INSTRUMENT]) {
+    const at = (width: number): AppView => ({ skin, theme: PHOSPHOR, width });
+    const TWO_TIMERS = { status: 200, body: { ok: true, timers: [timerRow(7, 'first note'), timerRow(8, 'second note')] } };
+    const ONE_TIMER = { status: 200, body: { ok: true, timers: [timerRow(7, 'first note')] } };
+    const ONE_TIMER_LEFT = { status: 200, body: { ok: true, timers: [timerRow(8, 'second note')] } };
+
+    // 900 to 1039 float closed on arrival; 1280 a float; 1279 and 1000 below the word's breakpoint.
+    for (const width of [900, 1000, 1279, 1280]) {
+      it(`${skin} ${width}px: the closed float's button shows the count${width < 1280 ? ' beside the glyph, with no word' : ' after the word'}, on one line, inside the header, and the header keeps its height`, async () => {
+        const two = await openSession(at(width), TWO_TIMERS);
+        const none = await openSession(at(width));
+        try {
+          await doorLabel(two.page, 'Overview · 2 timers');
+          const d = await door(two.page);
+          expect(d.label).toBe('Overview · 2 timers');
+          expect(d.expanded, 'the float is closed').toBe('false');
+          expect(d.countText).toBe('2 timers');
+          expect(d.countShown, 'the count shows').toBe(true);
+          expect(d.wordShown, 'the word shows from 1280 only').toBe(width >= 1280);
+          expect(d.visible, 'what a reader sees of the button').toBe(width >= 1280 ? 'Overview · 2 timers' : '2 timers');
+          expect(d.inHead, 'the button lies inside the header').toBe(true);
+          expect(d.cut, 'its text is not clipped').toBe(false);
+          expect(d.oneLine, 'its text is on one line').toBe(true);
+          expect(await sideways(two.page), 'no sideways scroll').toBe(0);
+          await doorLabel(none.page, 'Overview');
+          await none.page.waitForTimeout(300);
+          const plain = await door(none.page);
+          expect(plain.label).toBe('Overview');
+          expect(plain.countText, 'none pending: no count span').toBeNull();
+          const heights = [await headHeight(two.page), await headHeight(none.page)];
+          expect(heights[0], `the header is no taller with the count (button ${d.width}x${d.height}, plain ${plain.width}x${plain.height})`).toBe(heights[1]);
+          expect(two.errors).toEqual([]);
+        } finally {
+          await two.ctx.close();
+          await none.ctx.close();
+        }
+      });
+    }
+
+    it(`${skin} 1000px: one pending timer says "1 timer" in the singular`, async () => {
+      const { ctx, page, errors } = await openSession(at(1000), ONE_TIMER);
+      try {
+        await doorLabel(page, 'Overview · 1 timer');
+        const d = await door(page);
+        expect(d.countText).toBe('1 timer');
+        expect(d.visible).toBe('1 timer');
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`${skin} 1440px: an open column's button is plain Overview, folded to its rail it names the count, unfolded it is plain again`, async () => {
+      const { ctx, page, errors, state } = await openSession(at(1440), TWO_TIMERS);
+      try {
+        await page.locator('#overview [data-section="session"]').waitFor({ timeout: 20_000 });
+        let d = await door(page);
+        expect(d.expanded, 'the column is open on arrival').toBe('true');
+        expect(d.label).toBe('Overview');
+        expect(d.countText, 'no count while the card shows').toBeNull();
+        expect(d.visible).toBe('Overview');
+        await page.locator(DOOR).click();
+        await doorLabel(page, 'Overview · 2 timers');
+        d = await door(page);
+        expect(d.expanded, 'folded to its rail').toBe('false');
+        expect(d.countText).toBe('2 timers');
+        expect(d.visible, 'the word, its separator and the count').toBe('Overview · 2 timers');
+        expect(d.inHead).toBe(true);
+        expect(d.cut).toBe(false);
+        expect(d.oneLine).toBe(true);
+        await page.locator(DOOR).click();
+        await doorLabel(page, 'Overview');
+        d = await door(page);
+        expect(d.countText).toBeNull();
+        expect(d.visible).toBe('Overview');
+        await expectOneRead(page, state);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`${skin} 1280px: a cancel from the open float's Timers section, then closing it, leaves the button reading one timer`, async () => {
+      const { ctx, page, errors, state } = await openSession(at(1280), TWO_TIMERS);
+      try {
+        await page.route(`**/api/sessions/${SESSION.id}/timers/7/cancel`, (route) => {
+          state.answer = ONE_TIMER_LEFT;
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+        });
+        await doorLabel(page, 'Overview · 2 timers');
+        await openCard(page, at(1280));
+        await doorLabel(page, 'Overview');
+        await timersSection(page).getByRole('button', { name: 'Cancel timer 7' }).click();
+        await timersSection(page).getByRole('button', { name: 'Timers 1', exact: true }).waitFor({ timeout: 20_000 });
+        await page.locator(DOOR).click();
+        await doorLabel(page, 'Overview · 1 timer');
+        const d = await door(page);
+        expect(d.countText).toBe('1 timer');
+        expect(d.visible).toBe('Overview · 1 timer');
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

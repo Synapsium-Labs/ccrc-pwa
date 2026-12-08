@@ -14,6 +14,8 @@
 //   a second read (the section's own, a re-read on opening the sheet), or the read
 //   living only while the card is mounted ........................................... "(g) ONE read…"
 //   a cancel that does not re-read, or a handle that keeps the old count ........... "(h) a cancel from the card…"
+//   the desk header's Overview button not naming the count while the card is not showing, naming one while it is open or
+//   unmeasured, or reading the timers itself ......................................... "the desk button (i)"
 //   the session page's Work state card (moved from work-state-mounts.test.tsx) ..... see that file's case
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -431,5 +433,114 @@ describe('the handle (f, g, h)', () => {
     expect(c.querySelector('[data-timer]'), 'over an empty list').toBeNull();
     expect(heading(c, /^Timers/), 'no "Timers 0"').toHaveAccessibleName('Timers');
     expect(c.querySelector('[data-section="timers"] .insp-count')).toBeNull();
+  });
+});
+
+// Spec 2.9, "Nor at a desk": while the card is not showing (a float closed, or the column folded to its rail) the header's
+// Overview button carries the pending count beside its name, in its accessible name too, from the page's one read; open, or
+// with none pending or none measured, it is plain "Overview" and draws no count.
+describe('the desk button (i)', () => {
+  const DESK = [['float closed', 1280, 950], ['column folded to its rail', 1920, 1400]] as const;
+  const countSpan = (): Element | null => button()!.querySelector('.keycap-count');
+  /** Fold a column to its rail by the button (an open column's button folds it). */
+  const foldColumn = (): void => { act(() => { fireEvent.click(button()!); }); };
+
+  for (const [skin, theme] of SKINS) {
+    for (const [kind, width, pane] of DESK) {
+      const closed = (): void => { if (kind === 'column folded to its rail') foldColumn(); };
+
+      it(`${skin}, ${kind}: (i) the button names two pending timers, in its accessible name and its visible text`, async () => {
+        act(() => { setSkin(theme); });
+        reads(TWO, 'empty');
+        open(width, pane);
+        await settle();
+        closed();
+        expect(button()!.getAttribute('aria-expanded')).toBe('false');
+        expect(button()).toHaveAccessibleName('Overview · 2 timers');
+        expect(button()!.textContent).toContain('Overview');
+        expect(countSpan()!.textContent).toBe('2 timers');
+        expect(countSpan()!.getAttribute('aria-hidden')).toBe('true');
+      });
+
+      it(`${skin}, ${kind}: (i) the button names one pending timer in the singular`, async () => {
+        act(() => { setSkin(theme); });
+        reads(ONE, 'empty');
+        open(width, pane);
+        await settle();
+        closed();
+        expect(button()).toHaveAccessibleName('Overview · 1 timer');
+        expect(countSpan()!.textContent).toBe('1 timer');
+      });
+
+      for (const [what, stub] of [['none pending', [] as Record<string, unknown>[]], ['a failed read', 'failed'], ['a read in flight', 'loading']] as const) {
+        it(`${skin}, ${kind}: (i) ${what} leaves the button plain Overview with no count span`, async () => {
+          act(() => { setSkin(theme); });
+          reads(stub as TimersStub, 'empty');
+          open(width, pane);
+          await settle();
+          closed();
+          expect(button()).toHaveAccessibleName('Overview');
+          expect(countSpan()).toBeNull();
+          expect(button()!.textContent).toBe('Overview');
+        });
+      }
+    }
+
+    for (const [kind, width, pane] of [['float open', 1280, 950], ['column open', 1920, 1400]] as const) {
+      it(`${skin}, ${kind}: (i) with the card showing the button is plain Overview and the count is the section's alone`, async () => {
+        act(() => { setSkin(theme); });
+        reads(TWO, 'empty');
+        open(width, pane);
+        await settle();
+        if (kind === 'float open') act(() => { fireEvent.click(button()!); });
+        expect(card(), 'the card is showing').not.toBeNull();
+        expect(button()!.getAttribute('aria-expanded')).toBe('true');
+        expect(button()).toHaveAccessibleName('Overview');
+        expect(countSpan(), 'no count span while open').toBeNull();
+        expect(button()!.textContent).toBe('Overview');
+        expect(heading(card()!, /^Timers/)).toHaveAccessibleName('Timers 2');
+      });
+    }
+
+    it(`${skin}: (i) a cancel from the Timers section at a float: the button reads one timer once the card closes again`, async () => {
+      act(() => { setSkin(theme); });
+      const { timers } = reads(TWO, 'empty');
+      timers.mockReset();
+      timers.mockResolvedValueOnce(timersBody(TWO)).mockResolvedValue(timersBody([TWO[1]!]));
+      vi.spyOn(api, 'cancelSessionTimer').mockResolvedValue({ ok: true });
+      open(1280, 950);
+      await settle();
+      expect(button()).toHaveAccessibleName('Overview · 2 timers');
+      act(() => { fireEvent.click(button()!); });
+      const c = card()!;
+      act(() => { fireEvent.click(within(c).getByRole('button', { name: 'Cancel timer 7' })); });
+      await settle();
+      expect(card()!.querySelector('[data-timer="7"]'), 'the row is gone').toBeNull();
+      expect(button(), 'open: plain Overview').toHaveAccessibleName('Overview');
+      act(() => { fireEvent.click(button()!); });
+      await settle();
+      expect(card()).toBeNull();
+      expect(button()).toHaveAccessibleName('Overview · 1 timer');
+      expect(countSpan()!.textContent).toBe('1 timer');
+      expect(timers, 'the cancel read once more, closing read nothing').toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it('(i) ONE read: the button, the card opened and closed, and a column folded and unfolded read the timers once each', async () => {
+    for (const [width, pane] of [[1280, 950], [1920, 1400]] as const) {
+      const { timers } = reads(TWO, 'kept');
+      open(width, pane);
+      await settle();
+      expect(button(), `${width}: the button names the count`).toHaveAccessibleName(width === 1280 ? 'Overview · 2 timers' : 'Overview');
+      for (let i = 0; i < 2; i += 1) {
+        act(() => { fireEvent.click(button()!); });
+        await settle();
+      }
+      expect(button()).toHaveAccessibleName(width === 1280 ? 'Overview · 2 timers' : 'Overview');
+      expect(timers, `${width}`).toHaveBeenCalledTimes(1);
+      expect(timers).toHaveBeenCalledWith(ID);
+      cleanup();
+      vi.restoreAllMocks();
+    }
   });
 });

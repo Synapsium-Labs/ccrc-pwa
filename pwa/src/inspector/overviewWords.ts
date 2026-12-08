@@ -261,12 +261,22 @@ export function programmeSectionShows(view: SessionHeaderView): boolean {
 /** The word of the card's door: the name of the open sheet's handle, and the start of the closed handle's. */
 export const OVERVIEW_WORD = 'Overview';
 
-/** The part of the closed handle's name after the word (wave 241, spec §2.9): empty for none, or a count nobody measured
- *  (`null`: the read in flight, or failed), else ` · 1 timer` or ` · 2 timers`, so the handle never names a count the answer
- *  did not give. The handle draws it in a span of its own. */
-export function overviewHandleCount(pendingTimers: number | null): string {
+/** What stands between the word and the count in a closed door's name and text (wave 241, spec §2.9): a spaced middle dot. */
+export const OVERVIEW_COUNT_SEPARATOR = ' · ';
+
+/** The count a closed door names (wave 241, spec §2.9): empty for none, or a count nobody measured (`null`: the read in flight,
+ *  or failed), else `1 timer` or `2 timers`, so a door never names a count the answer did not give. The header's button draws
+ *  it in a span of its own, apart from the word, which a narrow desk hides. */
+export function overviewTimersPhrase(pendingTimers: number | null): string {
   if (pendingTimers === null || pendingTimers <= 0) return '';
-  return ` · ${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
+  return `${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
+}
+
+/** The part of the closed handle's name after the word (wave 241, spec §2.9): empty for none or an unmeasured count, else
+ *  ` · 1 timer` or ` · 2 timers`. The handle draws it in a span of its own. */
+export function overviewHandleCount(pendingTimers: number | null): string {
+  const phrase = overviewTimersPhrase(pendingTimers);
+  return phrase === '' ? '' : `${OVERVIEW_COUNT_SEPARATOR}${phrase}`;
 }
 
 /** The phone handle's name: the word, and while timers are pending how many, so a reader sees them without opening the

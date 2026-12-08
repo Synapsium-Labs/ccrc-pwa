@@ -13,7 +13,7 @@ import { sessionMenu } from '../src/session/sessionMenu';
 import {
   FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_ACT_IDS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, OVERVIEW_SWITCH_ID, SECTION_FOLDED_BY_DEFAULT,
   SEE_ALL_LABEL, SESSION_ACT_HOMES, TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewActs, overviewDoors, parseSectionFolds,
-  OVERVIEW_WORD, overviewHandleCount, overviewHandleName, sectionFolded, shownRows, taskWindow, tasksByNumber,
+  OVERVIEW_COUNT_SEPARATOR, OVERVIEW_WORD, overviewHandleCount, overviewHandleName, overviewTimersPhrase, sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -236,5 +236,23 @@ describe('overviewHandleName', () => {
     expect(overviewHandleCount(2)).toBe(' · 2 timers');
     expect(overviewHandleCount(12)).toBe(' · 12 timers');
     for (const n of [null, 0, 1, 2, 12]) expect(overviewHandleName(n)).toBe(`${OVERVIEW_WORD}${overviewHandleCount(n)}`);
+  });
+
+  // The desk button (wave 241, spec §2.9) draws the phrase in a span of its own and the separator with the word, so the
+  // handle's count part and the button's two parts are one owner's words.
+  it('the timers phrase is empty for none or an unmeasured count, else "1 timer" or "n timers"', () => {
+    expect(overviewTimersPhrase(null)).toBe('');
+    expect(overviewTimersPhrase(0)).toBe('');
+    expect(overviewTimersPhrase(-1)).toBe('');
+    expect(overviewTimersPhrase(1)).toBe('1 timer');
+    expect(overviewTimersPhrase(2)).toBe('2 timers');
+    expect(overviewTimersPhrase(12)).toBe('12 timers');
+  });
+
+  it('the count part is the separator and the phrase, and the separator is a spaced middle dot', () => {
+    expect(OVERVIEW_COUNT_SEPARATOR).toBe(' · ');
+    for (const n of [null, 0, -1, 1, 2, 12]) {
+      expect(overviewHandleCount(n)).toBe(overviewTimersPhrase(n) === '' ? '' : `${OVERVIEW_COUNT_SEPARATOR}${overviewTimersPhrase(n)}`);
+    }
   });
 });
