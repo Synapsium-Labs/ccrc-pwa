@@ -30,7 +30,7 @@ import { defaultCachePath, inventoryBuildAgreement, inventoryBuilds, persistFlee
 import { readTasks, taskProgress } from './tasks/read.js';
 import { CCD_ARGV, EXPIRE_CHILD_CAP, RECLAIM_PAUSE_CAP, capSupported, ccdCan, sweepDec } from './ccdargv.js';
 import {
-  boundPrCreatedAt, isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, sweepFailureReason, ticketTexts, type CcdPrFailure,
+  boundPrCreatedAt, isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, repoCellOfLine, sweepFailureReason, ticketTexts, type CcdPrFailure,
   type PrLandingLine, type PrQueueRead,
 } from './prstate.js';
 import { liveStateReaderOver, readLiveState, readLiveStateMeasured } from './livestate.js';
@@ -9417,7 +9417,7 @@ export class FleetWatcher {
         // statement. The loop's own `project` is what `ccd pr-state
         // --project` was CALLED with, which is the same argument the failure
         // arm above already uses for the same reason.
-        this.retainRepo(project, repoCellFor({ slug: line.repo }));
+        this.retainRepo(project, repoCellOfLine(line));
       }
       // D-8405: the team link's evidence, from what this read already holds (no call of its own).
       this.ticketTallies.set(project, ticketTally(lines.filter(isFullLine).flatMap(ticketTexts)));

@@ -343,6 +343,21 @@ describe('verifyDone — the mismatch table', () => {
     }
   });
 
+  // A project with ccd's own local origin (`project-add --empty`) has no PR: ccd answers a full line with no rows and
+  // `localOrigin.landed`, true once the origin's base holds the branch. A wave-done claims `none`, and the close re-measures
+  // `none` before the coordinator lands the work and `merged` after it, both accepted, with no PR number.
+  it.each([
+    ['before the work is landed', false, 'none'],
+    ['after the origin\'s base is fast-forwarded to the branch', true, 'merged'],
+  ] as const)('a local-origin project: a none claim is accepted %s', async (_name, landed, phase) => {
+    const run: Runner = async () => ({ ran: true, code: 0, stdout: `${JSON.stringify({
+      id: SESSION, rows: [], repo: '', baseShort: BASE_SHORT, branch: BRANCH, ahead: landed ? 0 : 1, checkedAt: Date.now(),
+      localOrigin: { landed } })}\n`, stderr: '' });
+    const res = await verifyDone(fingerprintDeps(run, project(TIP, null)), RUN,
+      { ...FIXED_CLAIM, prPhase: 'none', prNumber: null });
+    expect(res).toMatchObject({ ok: true, measured: { branchTip: TIP, prNumber: null, prPhase: phase } });
+  });
+
   it('rejects a claim naming the wrong PR number for a really-bound PR (finding 3)', async () => {
     // `FIXED_CLAIM.prNumber` is `null` in every row of the table above — this
     // re-measured fact has no row of its own there. `cmd_pr_state`'s own

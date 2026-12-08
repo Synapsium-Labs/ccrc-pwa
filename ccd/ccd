@@ -6232,6 +6232,62 @@ def is_landed(r, branch, base_short):
     # (`_ws_train_record`), pinned to the train PR's merge commit.
     return r.get('landedInTrain') is True and bound(r, branch, base_short)
 
+# The origin `cmd_pr_state` proved ccd's own (`_pr_local_origin`), or "" for every other project.
+LOCAL_ORIGIN = os.environ.get('PR_LOCAL_ORIGIN', '')
+
+# A reflog subject that records a commit of the branch's own: `commit`, `commit (amend)`, `commit (merge)`, `cherry-pick`.
+OWN_COMMIT = re.compile(r'^(commit( \([a-z]+\))?|cherry-pick):')
+# A rebase's last entry (`rebase`, `rebase -i`, `pull --rebase`): its hash is the rebased tip, and it names the commit it
+# replayed onto. A rebase that replayed nothing (a branch with no commit of its own) finishes AT that commit.
+# A rebase that replays commits the branch took by --ff-only from another unlanded branch counts as own work too: harmless,
+# since the tip must still be on the base.
+REBASE_FINISH = re.compile(r'^.*\(finish\): refs/heads/\S+ onto ([0-9a-f]{40})$')
+
+def own_commit(h, gs):
+    """A reflog entry that proves a commit of the branch's own at `h`."""
+    m = REBASE_FINISH.match(gs)
+    return OWN_COMMIT.match(gs) is not None or (m is not None and m.group(1) != h)
+
+def local_landed(main, branch, base_short, tip):
+    """ccd's own local origin has no pull request: a branch's work LANDED when the origin's base holds its tip and a commit
+    of the branch's own, one its reflog records as committed (`OWN_COMMIT`) or as a rebase that replayed commits
+    (`REBASE_FINISH`), is reachable from that tip. A branch that only synced to the base (a fast-forward, a pull, a hard
+    reset, a rebase that replayed nothing) has none, so it never reads merged. True and False are
+    measurements; None is a read that failed (the origin's base, the reflog), which the caller answers `unknown` and does
+    not persist. A tip the origin does not hold is the ordinary unpushed state: not landed."""
+    if not LOCAL_ORIGIN or tip is None or not base_ok(base_short):
+        return False
+    origin = ['git', '--git-dir=' + LOCAL_ORIGIN]
+    r = subprocess.run(origin + ['cat-file', '--batch-check'], input=tip + '\n', capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.startswith(tip + ' '):
+        return None
+    if r.stdout.strip() == tip + ' missing':
+        return False   # the origin does not hold the tip: unpushed, not landed
+    # A base the origin has no branch for (a row with no recorded base reads `HEAD`) is not landed. `show-ref --verify` exits
+    # 1 for an absent ref AND for one git cannot read or parse, so only `--exists` (git 2.43) tells them apart: 0 present,
+    # 2 absent, else unknown. A git that does not know the option (129) falls back to `--verify`, where 1 is ambiguous.
+    ref = 'refs/heads/' + base_short
+    rc = subprocess.run(origin + ['show-ref', '--exists', ref], capture_output=True).returncode
+    if rc == 129:
+        # shortcut: on git < 2.43 a missing base reads unknown, not not-landed; upgrade git there to clear it.
+        if subprocess.run(origin + ['show-ref', '--verify', '--quiet', ref], capture_output=True).returncode != 0:
+            return None
+    elif rc != 0:
+        return False if rc == 2 else None
+    rc = subprocess.run(origin + ['merge-base', '--is-ancestor', tip, ref],
+                        capture_output=True).returncode
+    if rc != 0:
+        return False if rc == 1 else None
+    r = git(main, 'log', '-g', '--format=%H %gs', 'refs/heads/' + branch, '--')
+    entries = [l.split(' ', 1) for l in r.stdout.splitlines() if ' ' in l]
+    if r.returncode != 0 or r.stderr.strip():
+        return None
+    if not entries and git(main, 'reflog', 'exists', 'refs/heads/' + branch).returncode == 0:
+        return None   # a reflog stands and git read nothing from it: unreadable, not empty
+    own = [h for h, gs in entries if OID.fullmatch(h) and own_commit(h, gs)]
+    # shortcut: asks at most the newest 20 own-commit entries; a branch whose newer ones were all rewritten past them reads not landed.
+    return any(git(main, 'merge-base', '--is-ancestor', h, tip).returncode == 0 for h in own[:20])
+
 def pick(rows, branch, base_short):
     """Highest number AFTER the binding check, never before."""
     cands = [r for r in rows if bound(r, branch, base_short)]
@@ -6280,7 +6336,14 @@ if mode == 'state':
     # `reason` accompanies `phase` and stays None for every phase but one, so
     # that prstate.ts's phaseFor can be pinned equal to this on BOTH fields.
     reason = None
-    if chosen is None:
+    landed = chosen is None and local_landed(main, branch, base_short, tip)
+    if landed is None:
+        # The id-carrying unmeasured shape, before any persist: the stored phase stays, as for an unreadable gh body.
+        sys.stdout.write(json.dumps({'id': id_, 'phase': 'unknown', 'reason': 'error'}) + '\n')
+        sys.exit(0)
+    if landed:
+        phase, number = 'merged', None
+    elif chosen is None:
         # `ahead is None` is UNMEASURED, and `None == 0` is False in python, so an
         # unresolvable ref falls through to `none` — "no PR bound to this
         # workspace", which is what was actually observed — instead of
@@ -6786,6 +6849,8 @@ if mode == 'state':
         # first: "No checks configured", under a fresh timestamp, on a PR whose
         # build may be red.
         **({'checksUnmeasured': True} if os.environ.get('PR_CHECKS_UNMEASURED') == '1' else {}),
+        # Only on a project with ccd's own local origin (additive; absent everywhere else): `phaseFor` reads `landed`.
+        **({'localOrigin': {'landed': landed}} if LOCAL_ORIGIN else {}),
     }) + '\n')
 
 elif mode == 'rollups':
@@ -12337,7 +12402,11 @@ cmd_pr_state() {   # ccd pr-state --session <id> | ccd pr-state --project <proje
   # workspace`) — and it costs the repo's one gh call per sweep to proceed.
   [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad project in registry for ${ids[0]}"
   main="$PROJECTS_ROOT/$project"
-  repo=$(_gh_repo_slug "$main") || { printf '{"phase":"unknown","reason":"no-remote"}\n'; return 0; }
+  if ! repo=$(_gh_repo_slug "$main"); then
+    local origin
+    origin=$(_pr_local_origin "$main" "$project") || { printf '{"phase":"unknown","reason":"no-remote"}\n'; return 0; }
+    _pr_state_local "$origin" "$main" "${ids[@]}"; return 0
+  fi
   # ── `--session` ASKS ABOUT ONE BRANCH, SO IT SAYS SO ───────────────
   # Measured 2026-08-26 against a live fleet repo with several thousand PRs of
   # history — the slug is operator residue and stays out of this tree. The
@@ -12487,6 +12556,24 @@ cmd_pr_state() {   # ccd pr-state --session <id> | ccd pr-state --project <proje
   # rows are the whole repository's, which is what makes the same loop right for
   # both forms.
   { for id in "${ids[@]}"; do _pr_state_one "$id" "$main" "$repo" "$rows" "$answeredAt" "$head"; done; } | _pr_queue_stamp "$mode" "$repo"
+}
+
+# The origin of a project `project-add --empty` made (D-8193): ccd's own local bare repository, `_project_origin_ours` its one
+# proof. Any other origin that is not on GitHub answers rc 1 and keeps `pr-state`'s `no-remote`.
+_pr_local_origin() {   # main project -> the origin's path on stdout; rc 1 when it is not ccd's own for project
+  local url
+  url=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || return 1
+  [[ "$url" == /* ]] && _project_origin_ours "$url" "$2" && printf '%s' "$url"
+}
+
+# A PROJECT WITH CCD'S OWN LOCAL ORIGIN has no pull request: its work lands when the origin's base is fast-forwarded to the
+# branch. Each workspace is answered by `_pr_state_one` over no rows (`[]`, an affirmative "no PR"), with no gh call, and
+# `_pr_py state` reads the origin for the landed proof (`PR_LOCAL_ORIGIN`, `local_landed`). No queue stamp: no queue exists.
+_pr_state_local() {   # origin main id... -> one JSON line per id
+  local -x PR_LOCAL_ORIGIN=$1
+  local main=$2 answeredAt id; shift 2
+  answeredAt=$(_plat_epoch_ms 2>/dev/null); [[ "$answeredAt" =~ ^[0-9]+$ ]] || answeredAt=""
+  for id in "$@"; do _pr_state_one "$id" "$main" "" "[]" "$answeredAt" ""; done
 }
 
 # @ccd-lib:trainprove — the bounded prover, `ccd pr-train-prove` (D-7378, D-7381), lives in ccd/lib/train-proof.sh

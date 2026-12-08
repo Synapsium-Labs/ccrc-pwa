@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccd",
+  "maxDelta": 76,
+  "d": "D-9536",
+  "reason": "Local-origin pr-state (PR #4497): a project-add --empty project, whose origin is ccd's own local bare repository, gets a full pr-state line instead of no-remote, so a run there can advance and close. The bash arm is _pr_local_origin (the ownership proof through _project_origin_ours) and _pr_state_local (one _pr_state_one per id over no rows, no gh call); the python arm in _pr_py state is local_landed with own_commit, OWN_COMMIT and REBASE_FINISH: the origin holds the tip (cat-file), the base branch exists (show-ref --exists with a --verify fallback for git below 2.43), the tip is on it (merge-base --is-ancestor), and an own-commit or replaying-rebase reflog entry reaches the tip; a failed read answers the id-carrying unknown and persists nothing; plus the additive localOrigin field. Measured +76 net code lines against the merge-base at fix round 3's tip; the guard counts the python heredoc's comments as code, and most of the lines are the comments the three review rounds asked for. Kept in ccd/ccd because pr-state and _pr_py are the one owner of a workspace's PR phase",
+  "added": "2026-12-08",
+  "createdAt": "2026-12-08"
+}
