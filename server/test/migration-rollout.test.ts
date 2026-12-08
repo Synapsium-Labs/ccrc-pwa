@@ -397,6 +397,9 @@ describe('owners', () => {
     expect(ownerRows(L)[0]!.why).toBe('The automatic rollout cannot start team TEAMB until its project project-b names a live Linear owner. The other teams go on without it.');
     expect(ownerRows(L)[0]!.why).not.toContain('outside ccrc');
     expect(L.ownerItems('TEAMB')).toBe(1);
+    expect(openOwnerItems(L)).toEqual([
+      expect.objectContaining({ operatorClass: 'O5', action: { verb: 'linear-owner', project: 'project-b' } }),
+    ]);
   });
 
   it('review fix round 1, F3: the same team key in two workspaces is two projects and two open items, each with its own project', async () => {
@@ -622,7 +625,11 @@ describe('the summary and the re-reads', () => {
     L.seedRow({ team: 'TEAMC', project: 'project-c', startedBy: 'rollout', done: true });
     L.r.db.prepare('UPDATE project_linking SET teamWorkspace = ? WHERE project = ?').run(A, 'project-d');   // TEAMD is not in ws-a
     await L.drive(() => L.summaries().length === 1, 12);
-    expect(L.summaries()[0]!.how).toContain('TEAMD: unresolved');
+    const [summary] = L.summaries();
+    expect(summary!.how).toContain('TEAMD: unresolved');
+    expect(L.r.coord.itemById(summary!.id)).toMatchObject({
+      operatorClass: 'O8', classProof: expect.stringContaining('2026-11-30'), action: null, effect: null,
+    });
     expect(L.setting().completedAt).toBeNull();
     L.r.db.prepare('UPDATE project_linking SET teamWorkspace = ? WHERE project = ?').run(B, 'project-d');
     await L.drive(() => L.setting().completedAt !== null, 120);

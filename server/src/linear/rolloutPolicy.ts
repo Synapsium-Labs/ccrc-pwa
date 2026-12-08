@@ -266,6 +266,9 @@ export function rolloutSummaryInput(teams: readonly TeamOutcome[]): RaiseItemInp
     title: `Linear rollout summary: ${counts.length === 0 ? 'no teams' : counts.map((c) => `${c.n} ${OUTCOME_WORDS[c.w]}`).join(', ')}`,
     why: 'The rollout has nothing more in flight. This is how each team stood when it was written: a team that still waits or is unresolved is not counted as migrated, and a later change raises no second summary.',
     how: teams.map(teamLine),
+    // Collaboration spec §4.3 (D-9315): this actionless server raise states the operator's reservation.
+    operatorClass: 'O8',
+    classProof: 'Operator ruling 2026-11-30 (Linear hierarchy decisions): problems the rollout meets are dealt with after rollout.',
     options: null, action: null,
   };
 }
