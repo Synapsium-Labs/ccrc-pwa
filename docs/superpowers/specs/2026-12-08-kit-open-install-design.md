@@ -156,8 +156,8 @@ its own, it still does from its chat, on the operator's command (below), so the 
 | Add a package that carries, or may carry, a hook | On your command | A hook can approve what a guard denies |
 | Change the Overlord's own layer | On your command | The Overlord never equips itself unasked |
 
-*Table 3. What the Overlord may do to a kit. The "On your command" rows are the operator's steer of 2026-12-08; the two
-entrustable rows wait on the operator.*
+*Table 3. What the Overlord may do to a kit. Agreed by the operator on 2026-12-08: the entrustable rows need no passkey
+each time, and the rest are on the operator's command.*
 
 **On your command** is the Overlord design's command (its H8), applied to kit acts:
 - **The Overlord prepares the act in its chat** (for example, "install this plugin and give it to workers") and files it
@@ -171,7 +171,8 @@ entrustable rows wait on the operator.*
   commanded act, and undone like any other change.
 
 The command mechanism is designed for the Overlord's wave W3 and is not on `main` yet (measured 2026-12-08: no
-`/api/overlord/commands` route). Wave 27 either waits for it or builds the command's kit rows itself; §9.
+`/api/overlord/commands` route). Wave 27 builds the command's kit rows itself (the operator, 2026-12-08), to the Overlord
+design's H8 so W3 can take them over unchanged; §9.
 
 A change reaches a session at its next launch, or when the operator presses Apply now: the pin (K8) is unchanged, so a
 running session's tools never change under it.
@@ -208,7 +209,7 @@ This spec amends `2026-11-27-kit-design.md`:
 | K18 | Rebinding after a degraded renewal | operator hand-over only; the tick rebinds; both | Both (B1 to B3) | Proposed |
 | K19 | How a package is installed | a fleet box download; the test box capture | The test box capture, pinned to a commit (K14) | Proposed |
 | K20 | The kit as text | a file sessions can edit; one store with a JSON view | One store, one JSON door, the operator's only | Proposed |
-| K21 | The Overlord and kits | none; propose only; entrusted layer acts; acts on command | Entrusted layer acts, and every other kit act on the operator's passkey-confirmed command (table 3) | Commands agreed 2026-12-08; entrusted rows proposed |
+| K21 | The Overlord and kits | none; propose only; entrusted layer acts; acts on command | Entrusted layer acts, and every other kit act on the operator's passkey-confirmed command (table 3) | Agreed 2026-12-08 |
 
 *Table 5. This spec's decisions.*
 
@@ -221,7 +222,7 @@ Numbers follow the Kit ledger's waves table.
 | B | The binding fix (§2), its own pull request | Nothing |
 | 25 | Install a package: the door, the test box fetch and check, the confirm screen | Wave 24, the package store |
 | 26 | The kit as JSON: the document door, Edit as JSON, `overlord kit show` and `apply` | Wave 25 |
-| 27 | The Overlord's kit acts: the entrust table rows, the commanded acts, the journal, Overturn | Wave 26, and the Overlord's command (W3) unless this wave builds its kit rows |
+| 27 | The Overlord's kit acts: the entrust table rows, the command's kit rows (built here, to H8), the journal, Overturn | Wave 26 |
 
 *Table 6. The new waves. Wave 16 onwards (Flows) runs beside them as before.*
 
@@ -243,12 +244,13 @@ New done-conditions, for the operator to ratify:
   and this programme's coordinator bound again.
 - The operator's steer of 2026-12-08, on §5: installing, trusting a source, a hook-bearing package and the Overlord's own
   layer are done inside the Overlord's session, each confirmed by the operator's passkey on the exact act, never by hand.
+- Table 3 (2026-12-08): the two entrustable rows need no passkey each time. K21 agreed.
+- Wave 27 builds the command's kit rows in this programme (2026-12-08).
+- Fix B is built now, as its own pull request (2026-12-08).
 
 **Waiting on you**
-- Table 3's two entrustable rows: what the Overlord may do to a kit with no confirmation each time.
-- Wave 27: wait for the Overlord's command (W3), or build its kit rows in this programme.
 - Table 4: a kind of work through a flow's `requires`, or a fourth layer.
-- K18 to K21.
+- K18 to K20.
 - The three new done-conditions (§9).
 
 **Later**
