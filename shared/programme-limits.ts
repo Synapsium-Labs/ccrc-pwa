@@ -27,6 +27,10 @@ export interface ProgrammeLimits {
 
 export const LIMIT_KEYS = ['reviewSoft', 'reviewHard', 'parallelEpics', 'idleWarnDays', 'idleCloseDays'] as const;
 
+/** How far back the Limits panel counts the would-refusals (spec §2.1, "last week's counts"): a reporting window of its own,
+ *  unrelated to token rotation (`token-shared.test.ts` rules it a separate seven-day quantity). */
+export const LIMITS_WOULD_WINDOW_MS = 7 * 24 * 3_600_000;
+
 export const DEFAULT_LIMITS: Readonly<ProgrammeLimits> = Object.freeze({
   reviewSoft: 3,
   reviewHard: 5,
@@ -46,7 +50,7 @@ export const LIMIT_REFUSALS = {
 export type LimitRefusal = (typeof LIMIT_REFUSALS)[keyof typeof LIMIT_REFUSALS];
 export const LIMIT_REFUSAL_WORDS: readonly LimitRefusal[] = Object.values(LIMIT_REFUSALS);
 
-export const LIMIT_DOORS = ['review-open', 'review-extend', 'ticket-add', 'plan-put', 'run-open'] as const;
+export const LIMIT_DOORS = ['review-open', 'review-extend', 'ticket-add', 'plan-put', 'work-open'] as const;
 export type LimitDoor = (typeof LIMIT_DOORS)[number];
 
 /** The kebab words of this vocabulary, for the mail-routes census: the doors, the refusals and the cap word the extend door

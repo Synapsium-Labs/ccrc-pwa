@@ -1650,9 +1650,10 @@ export function sessionsOfTicketedRuns(db: DatabaseSync): Set<string> {
  *  id. A ticket put back by a migration is no longer the run's, so its epic does not count. A `started` ticket with no run
  *  in flight does not count either. */
 export function epicsInFlight(db: DatabaseSync, program: string): number[] {
+  // The terminal states from their one home (`TERMINAL_RUN_STATES`, D-2800), bound, never spelled in the SQL.
   return (db.prepare("SELECT DISTINCT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId "
-    + "WHERE r.program = ? AND r.kind = 'work' AND r.state NOT IN ('done', 'failed') AND t.putBackAt IS NULL ORDER BY t.epicId")
-    .all(program) as { epicId: number }[]).map((r) => r.epicId);
+    + `WHERE r.program = ? AND r.kind = 'work' AND r.state NOT IN (${TERMINAL_RUN_STATES.map(() => '?').join(', ')}) AND t.putBackAt IS NULL ORDER BY t.epicId`)
+    .all(program, ...TERMINAL_RUN_STATES) as { epicId: number }[]).map((r) => r.epicId);
 }
 
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────

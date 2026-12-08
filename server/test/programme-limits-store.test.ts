@@ -57,9 +57,9 @@ describe('the shadow journal', () => {
   it('counts are by word, bounded by the since time and the programme', () => {
     const c = store();
     c.recordLimitWould({ program: 'p', door: 'review-open', code: 'review-ceiling', subject: '1', at: 5 });
-    c.recordLimitWould({ program: 'p', door: 'run-open', code: 'epic-parallel-limit', subject: '2', at: 50 });
-    c.recordLimitWould({ program: 'p', door: 'run-open', code: 'epic-parallel-limit', subject: '3', at: 60 });
-    c.recordLimitWould({ program: 'q', door: 'run-open', code: 'epic-parallel-limit', subject: '4', at: 60 });
+    c.recordLimitWould({ program: 'p', door: 'work-open', code: 'epic-parallel-limit', subject: '2', at: 50 });
+    c.recordLimitWould({ program: 'p', door: 'work-open', code: 'epic-parallel-limit', subject: '3', at: 60 });
+    c.recordLimitWould({ program: 'q', door: 'work-open', code: 'epic-parallel-limit', subject: '4', at: 60 });
     const n = c.limitWouldCounts('p', 10);
     expect(n['epic-parallel-limit']).toBe(2);
     expect(n['review-ceiling']).toBe(0);

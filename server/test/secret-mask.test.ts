@@ -1306,6 +1306,8 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/coord/dispatch-abandon': "the dead-dispatch switch's choice and bound (D-7319)",
     '/api/coord/lane-arm': "each shadow lane's choice word, write and import times, and its retired marker's name: no session text (D-8274)",
     '/api/coord/run-close': "the run-close groups' states, run ids with their programme slugs and reasons, and 7-day counts: no session text (D-8077)",
+    '/api/coord/programme-limits': 'the programme limits mode, one of off, shadow or on: no session text (programme limits spec 2026-12-07 §2.6)',
+    '/api/programmes/:slug/limits': "a programme's five limit numbers, the mode, whether they are the defaults, and 7-day counts by refusal word: no session text (programme limits spec 2026-12-07 §2.1)",
     // Flows (spec 2026-11-19 §8): the operator's own flow documents, answered byte for byte, because the editor saves what it
     // read and a masked prompt would be written back masked. No session writes a flow; a prompt reaches a session only from
     // the engine wave, whose send is the egress that masks.

@@ -479,6 +479,13 @@ const REGISTERED_LEAVES: Record<string, string> = {
     + 'label (DOCS_VIEW_TEXT.filterProjects, filterEntries) and its own '
     + 'state. A component taking the label, the value and the setter would '
     + 'be the `<input>` with one more name.',
+  'input.caps-input[disabled,id,inputMode,onChange,type,value]':
+    'DIFFERENT FORMS, one numeric field: the fleet caps sheet (CapsControl) '
+    + 'sets the fleet\'s run caps beside each cap\'s usage, and a programme\'s '
+    + 'Limits sheet (ProgrammeLimitsPanel, programme limits spec 2026-12-07 '
+    + '§2.1) sets its five limits. Both are a labelled whole-number input in '
+    + 'the caps look; a shared component would be the `<input>` with the '
+    + 'label, value and setter passed through.',
 };
 
 describe('markup census', () => {

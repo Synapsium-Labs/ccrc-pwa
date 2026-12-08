@@ -15,12 +15,14 @@ describe('the plan vocabulary (D-8181)', () => {
       'plan-too-large': 400, 'plan-bad-body': 400, 'waves-not-contiguous': 400, 'dropped-needs-reason': 400,
       // programme work map WM0 (D-8715): an absent or dropped reference reads like the other absent objects
       'unknown-ref': 404,
+      // programme limits (spec 2026-12-07 §2.3): a follow-up naming no work run is a bad body; `follow-up-epic` is the epic's state, 409
+      'follow-up-needs-run': 400,
     };
     for (const w of PLAN_REFUSALS) {
       expect(ROUTE_REFUSALS as readonly string[], w).toContain(w);
       expect(REFUSAL_STATUS[w as keyof typeof REFUSAL_STATUS], w).toBe(want[w] ?? 409);
     }
-    expect(PLAN_REFUSALS).toHaveLength(24);
+    expect(PLAN_REFUSALS).toHaveLength(26);
   });
 
   it('isPlanKebab admits the plan words and refuses run-unreadable', () => {

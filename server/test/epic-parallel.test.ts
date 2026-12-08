@@ -67,7 +67,7 @@ describe('mode on, limit 3, runs in flight in e1, e2 and e3', () => {
     const body = r.json() as { refused: string; detail: string };
     expect(body.refused).toBe('epic-parallel-limit');
     expect(body.detail).toMatch(/e1, e2, e3/);
-    expect(would(w)).toEqual([{ program: 'prog-a', door: 'run-open', code: 'epic-parallel-limit', subject: 'e4' }]);
+    expect(would(w)).toEqual([{ program: 'prog-a', door: 'work-open', code: 'epic-parallel-limit', subject: 'e4' }]);
   });
 
   it('a second run in e2 opens', async () => {
@@ -115,7 +115,7 @@ describe('mode shadow', () => {
   it('e4 opens and one would-row is recorded', async () => {
     const w = await world('shadow'); await inThree(w);
     await opens(w, 6);
-    expect(would(w)).toEqual([{ program: 'prog-a', door: 'run-open', code: 'epic-parallel-limit', subject: 'e4' }]);
+    expect(would(w)).toEqual([{ program: 'prog-a', door: 'work-open', code: 'epic-parallel-limit', subject: 'e4' }]);
   });
 });
 

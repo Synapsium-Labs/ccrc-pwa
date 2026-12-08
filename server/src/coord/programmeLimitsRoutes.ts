@@ -18,10 +18,9 @@ import type { NoticeSink } from '../notice.js';
 import { checkMailToken, MAIL_TOKEN_HEADER, type BoxTokenHolder } from './token.js';
 import { deviceActor } from '../ccdargv.js';
 import { isProgramSlug } from '../../../shared/ledgers.js';
-import { LIMITS_MODES, type LimitsMode, type ProgrammeLimitsView } from '../../../shared/programme-limits.js';
+import { LIMITS_MODES, type LimitsMode, type ProgrammeLimitsView, LIMITS_WOULD_WINDOW_MS } from '../../../shared/programme-limits.js';
 import { parseLimits } from './programmeLimits.js';
 
-const DAY_MS = 86_400_000;
 
 export interface ProgrammeLimitsRouteDeps {
   coord: CoordStore | undefined;
@@ -39,14 +38,14 @@ export function registerProgrammeLimitsRoutes(app: FastifyInstance, deps: Progra
     refuseRoute(reply, 'sign-in-unarmed', { detail: 'only the signed-in operator changes programme limits; the box token is not enough' });
     return false;
   };
-  const actorOf = (req: FastifyRequest): string => deviceActor(deps.sessionAuth(req).device);
+  const byWhom = (req: FastifyRequest): string => deviceActor(deps.sessionAuth(req).device);
   const record = (title: string, body: string): void => {
     deps.notice?.({ kind: 'coord', sessionId: '', title, runId: null, body }, 'record-only',
       { degraded: 'programme limits written, feed archive degraded' });
   };
   const viewOf = (coord: CoordStore, slug: string): ProgrammeLimitsView => ({
     ok: true, limits: coord.programmeLimits(slug), mode: coord.limitsMode(), isDefault: coord.programmeLimitsIsDefault(slug),
-    wouldLast7d: coord.limitWouldCounts(slug, deps.now() - 7 * DAY_MS),
+    wouldLast7d: coord.limitWouldCounts(slug, deps.now() - LIMITS_WOULD_WINDOW_MS),
   });
 
   app.get('/api/programmes/:slug/limits', {
@@ -74,11 +73,11 @@ export function registerProgrammeLimitsRoutes(app: FastifyInstance, deps: Progra
     const parsed = parseLimits(req.body);
     if (!parsed.ok) return refuseRoute(reply, 'bad-request', { detail: parsed.detail });
     const before = deps.coord.programmeLimits(slug);
-    deps.coord.setProgrammeLimits(slug, parsed.limits, actorOf(req), deps.now());
+    deps.coord.setProgrammeLimits(slug, parsed.limits, byWhom(req), deps.now());
     const l = parsed.limits;
     record('programme limits changed', `${slug}: review ${before.reviewSoft}/${before.reviewHard} -> ${l.reviewSoft}/${l.reviewHard}, `
       + `parallel epics ${before.parallelEpics} -> ${l.parallelEpics}, idle ${before.idleWarnDays}/${before.idleCloseDays} -> `
-      + `${l.idleWarnDays}/${l.idleCloseDays} days; by ${actorOf(req)}`);
+      + `${l.idleWarnDays}/${l.idleCloseDays} days; by ${byWhom(req)}`);
     return reply.code(200).send(viewOf(deps.coord, slug));
   });
 
@@ -98,7 +97,7 @@ export function registerProgrammeLimitsRoutes(app: FastifyInstance, deps: Progra
     const choice = body.choice as LimitsMode;
     const was = deps.coord.limitsMode();
     deps.coord.setLimitsMode(choice, deps.now());
-    if (was !== choice) record('programme limits mode changed', `programme limits: ${was} -> ${choice}; by ${actorOf(req)}`);
+    if (was !== choice) record('programme limits mode changed', `programme limits: ${was} -> ${choice}; by ${byWhom(req)}`);
     return reply.code(200).send({ ok: true, choice: deps.coord.limitsMode() });
   });
 }

@@ -461,7 +461,7 @@ const GATES = [
       const v = epicParallelVerdict({ epicId, inFlight, limit: p.parallelLimit });
       if (!v.ok) {
         const keyOf = (id: number) => p.epics.find((e) => e.id === id)?.key ?? `#${id}`;
-        c.would.push({ program: slug, door: 'run-open', code: 'epic-parallel-limit', subject: keyOf(epicId) });
+        c.would.push({ program: slug, door: 'work-open', code: 'epic-parallel-limit', subject: keyOf(epicId) });
         if (acts.refuse) {
           return { refused: 'epic-parallel-limit', detail: `epics in flight: ${v.inFlight.map(keyOf).join(', ')} (limit ${p.parallelLimit}); `
             + 'finish or close one first, or open this run in one of them' };
