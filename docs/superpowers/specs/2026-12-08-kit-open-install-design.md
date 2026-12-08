@@ -21,8 +21,9 @@ This spec decides:
   edits it in the console's **Edit as JSON** box or applies a file with `overlord kit apply`, sees what changes, and
   confirms once.
 - **The Overlord (§5).** Tuning a layer becomes a kind of act the operator can entrust to the Overlord, through the
-  delegated-rulings mechanism that already gates its acts. Trusting a new source, a package that carries a hook, and the
-  Overlord's own layer stay with the operator.
+  delegated-rulings mechanism that already gates its acts. Installing, trusting a new source, a package that carries a
+  hook, and the Overlord's own layer are done from the Overlord's chat too, but only on the operator's command: the
+  server shows the exact act, and the operator confirms it with their passkey.
 
 Check §5's boundary, §6's answer to "kinds of work", and the new done-conditions in §9.
 
@@ -102,8 +103,8 @@ flowchart LR
   the step-up.
 - **What it brings.** The confirm screen lists skills, agents, hooks, MCP servers and scripts. A hook gets a warning
   line, because a hook runs in every session that has the package.
-- **Who.** The operator only, from the console or `overlord kit apply` (§4). Neither a session nor the Overlord installs
-  (§5).
+- **Who.** The operator, from the console or `overlord kit apply` (§4), or the Overlord on the operator's command (§5):
+  the operator asks in the Overlord's chat, and confirms the exact install with their passkey. No other session installs.
 
 ## 4. The kit as one JSON
 
@@ -143,19 +144,34 @@ fires.
 ## 5. The Overlord tunes kits
 
 Tuning a layer becomes an act the operator can entrust to the Overlord, through the delegated-rulings mechanism the
-Overlord already acts under: each act is journalled, shown on its card, and can be overturned. The Overlord proposes
-what it may not do itself, as an item for the operator.
+Overlord already acts under: each act is journalled, shown on its card, and can be overturned. What it may not do on
+its own, it still does from its chat, on the operator's command (below), so the operator never has to redo it by hand.
 
 | Act | The Overlord | Why |
 |---|---|---|
 | Add a stored package, from a trusted source and with no hook, to a role or project layer | Entrustable | Undone by setting it back; nothing new enters the fleet |
 | Remove a package from a role or project layer | Entrustable | Narrows; `ccrc` itself cannot be removed (K12) |
-| Install a new package | Proposes | New code enters the fleet: the operator's |
-| Trust a source | Proposes | Widens what can ever be installed |
-| Add a package that carries, or may carry, a hook | Proposes | A hook can approve what a guard denies |
-| Change the Overlord's own layer | Reserved | The Overlord never equips itself |
+| Install a new package | On your command | New code enters the fleet |
+| Trust a source | On your command | Widens what can ever be installed |
+| Add a package that carries, or may carry, a hook | On your command | A hook can approve what a guard denies |
+| Change the Overlord's own layer | On your command | The Overlord never equips itself unasked |
 
-*Table 3. What the Overlord may do to a kit. Proposed: the operator rules on this table.*
+*Table 3. What the Overlord may do to a kit. The "On your command" rows are the operator's steer of 2026-12-08; the two
+entrustable rows wait on the operator.*
+
+**On your command** is the Overlord design's command (its H8), applied to kit acts:
+- **The Overlord prepares the act in its chat** (for example, "install this plugin and give it to workers") and files it
+  as a proposal. It cannot carry the act out yet.
+- **The server renders exactly what will happen** on a card in the Overlord's chat and on Waiting on you: the package, the
+  pinned commit, what it brings (skills, agents, hooks, MCP servers, scripts), the source and whether it is new, and the
+  layers it joins. A hook gets the same warning line as §3. The Overlord's own words on the card are drawn inert.
+- **The operator confirms it with their passkey** (the account gate's step-up). The confirmation binds a hash of what
+  the card showed, so the act cannot differ from what was confirmed. It lasts 15 minutes and is spent once.
+- **Then the Overlord carries it out** through the same door the console uses (§3, §4), journalled as the operator's
+  commanded act, and undone like any other change.
+
+The command mechanism is designed for the Overlord's wave W3 and is not on `main` yet (measured 2026-12-08: no
+`/api/overlord/commands` route). Wave 27 either waits for it or builds the command's kit rows itself; §9.
 
 A change reaches a session at its next launch, or when the operator presses Apply now: the pin (K8) is unchanged, so a
 running session's tools never change under it.
@@ -179,9 +195,10 @@ This spec amends `2026-11-27-kit-design.md`:
 
 - **§9, anti-goals.** "A session can widen its own kit, install a package, trust a source or read a stored credential"
   becomes: "a session can widen its own kit, install a package, trust a source or read a stored credential, except the
-  Overlord's entrusted layer acts in this spec's table 3, which never install, trust or touch its own layer."
+  Overlord's acts in this spec's table 3: the entrusted layer acts, and the rest only on the operator's passkey-confirmed
+  command."
 - **§10, who acts.** Adds the JSON document's door and `overlord kit apply` to the operator's acts, and the Overlord's
-  entrusted layer acts.
+  entrusted layer acts and its commanded acts.
 - **§3, decisions.** Adds K18 to K21 (§8 below).
 
 ## 8. Decisions
@@ -191,7 +208,7 @@ This spec amends `2026-11-27-kit-design.md`:
 | K18 | Rebinding after a degraded renewal | operator hand-over only; the tick rebinds; both | Both (B1 to B3) | Proposed |
 | K19 | How a package is installed | a fleet box download; the test box capture | The test box capture, pinned to a commit (K14) | Proposed |
 | K20 | The kit as text | a file sessions can edit; one store with a JSON view | One store, one JSON door, the operator's only | Proposed |
-| K21 | The Overlord and kits | none; propose only; entrusted layer acts | Entrusted layer acts within table 3 | Proposed |
+| K21 | The Overlord and kits | none; propose only; entrusted layer acts; acts on command | Entrusted layer acts, and every other kit act on the operator's passkey-confirmed command (table 3) | Commands agreed 2026-12-08; entrusted rows proposed |
 
 *Table 5. This spec's decisions.*
 
@@ -204,7 +221,7 @@ Numbers follow the Kit ledger's waves table.
 | B | The binding fix (§2), its own pull request | Nothing |
 | 25 | Install a package: the door, the test box fetch and check, the confirm screen | Wave 24, the package store |
 | 26 | The kit as JSON: the document door, Edit as JSON, `overlord kit show` and `apply` | Wave 25 |
-| 27 | The Overlord's layer acts: the entrust table rows, the journal, Overturn | Wave 26 |
+| 27 | The Overlord's kit acts: the entrust table rows, the commanded acts, the journal, Overturn | Wave 26, and the Overlord's command (W3) unless this wave builds its kit rows |
 
 *Table 6. The new waves. Wave 16 onwards (Flows) runs beside them as before.*
 
@@ -215,17 +232,21 @@ New done-conditions, for the operator to ratify:
 1. The operator can install any skill or plugin from a GitHub repository or a marketplace and give it to any role or
    project, and it reaches those sessions on every project.
 2. The operator can read and replace the whole kit as one JSON, by pasting it in the console or applying a file.
-3. The Overlord changes role and project layers within what the operator entrusts; every change is journalled and can be
-   overturned.
+3. The Overlord changes role and project layers within what the operator entrusts, and installs, trusts or adds a
+   hook-bearing package from its chat once the operator confirms the exact act with their passkey; every change is
+   journalled and can be overturned.
 
 ## 10. Where things stand
 
 **Agreed**
 - The operator's steer of 2026-12-08: install any skill or plugin, kits as copy-and-paste JSON, the Overlord tunes kits,
   and this programme's coordinator bound again.
+- The operator's steer of 2026-12-08, on §5: installing, trusting a source, a hook-bearing package and the Overlord's own
+  layer are done inside the Overlord's session, each confirmed by the operator's passkey on the exact act, never by hand.
 
 **Waiting on you**
-- Table 3: what the Overlord may do to a kit by itself.
+- Table 3's two entrustable rows: what the Overlord may do to a kit with no confirmation each time.
+- Wave 27: wait for the Overlord's command (W3), or build its kit rows in this programme.
 - Table 4: a kind of work through a flow's `requires`, or a fourth layer.
 - K18 to K21.
 - The three new done-conditions (§9).
