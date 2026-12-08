@@ -553,7 +553,7 @@ repository's CLAUDE.md requires (cite `file#symbol`, never a line).
   move the code to the new modules, or add a growth waiver only for `schema.ts`'s migration.
 - [ ] **Step 3:** Re-measure the migration slot against `origin/main` and renumber it if main moved.
 - [ ] **Step 4:** Grep the diff for private names. Run
-  `git diff origin/main... | grep -n -i -E 'tail[0-9a-f]+|/home/|/mnt/|claude-dev|corp'`; expect nothing.
+  `git diff origin/main... | grep -n -i -E 'tail[0-9a-f]+|/home/|/mnt/'`, plus a read for any private project, lane or host name; expect nothing.
 - [ ] **Step 5:** Open the PR with this plan and the spec linked, the mode defaults (`shadow`), and the operator's
   post-merge steps: read the would-counts after 3 days, then switch `programme-limits-choice` and the `idle` run-close
   group to `on` separately.
