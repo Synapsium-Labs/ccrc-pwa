@@ -753,13 +753,17 @@ function MockupLive(p: MockupViewProps & {
   /** Clear, once the sheet is confirmed: the page's handle (from the read the opening came from, or read again when that read found
    *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
    *  page reloading empty. The door's answer is read through `pageMemoryClearedOf`, as the card's Clear reads it: a clear that was
-   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). A clear
-   *  whose page moved while it was out says nothing under the page now shown: the move has read that page's memory again (carry 3). */
+   *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). The guard
+   *  after the post compares the PAGE the clear was opened on, by the answer the sheet stood on (its target and its served ref name,
+   *  as `memoryAnswerStands` compares them), never the read id: a clear whose view moved to another page says nothing under the page
+   *  now shown, because the move has read that page's memory again (carry 3); a clear on the page still shown answers there whatever
+   *  read is current, because Reload or Stop then Run moves the read id on the same page, and their read can answer before the clear
+   *  lands with the values being cleared (review 5426, F2). */
   const confirmClear = async (): Promise<void> => {
     setClearing(null);
     setClearFailed(false);
     const now = latest.current;
-    const id = now.readId;
+    const openedOn = answered;
     let handle = answered !== null && answered.outcome.kind === 'held' ? kept.handle ?? answered.outcome.read.handle : null;
     if (handle === null && opening !== undefined && opening.mode === 'keep') {
       try {
@@ -779,7 +783,8 @@ function MockupLive(p: MockupViewProps & {
         // A post that rejected is not done.
       }
     }
-    if (latest.current.readId !== id) return;
+    const after = latest.current;
+    if (openedOn !== null && !memoryAnswerStands(openedOn, after.page, after.context)) return;
     if (cleared) reloadMemory();
     else setClearFailed(true);
   };

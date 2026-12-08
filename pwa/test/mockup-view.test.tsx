@@ -3210,6 +3210,87 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(mem.reads).toHaveLength(2);
       expect(mem.clears).toHaveLength(1);
     });
+
+    it('a Clear confirmed before the move and done after it reads nothing again under the page now shown (review 5426, F2)', async () => {
+      const clearGate = pendingRead();
+      const { mem, setup } = rig(heldCall({ values: [{ key: 'n', value: '9', rev: 4 }], handle: 'h-new' }), () => clearGate.promise);
+      const m = mount(setup());
+      await runScripts(m);
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+      m.again(setup(OTHER));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      clearGate.release({ status: 200, body: { ok: true } });
+      // A read the clear asked for would need a render and its effect: give it several turns before saying none went out.
+      for (let i = 0; i < 5; i += 1) await act(flush);
+      expect(mem.reads).toHaveLength(2);
+      expect(opened()).toHaveLength(2);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    // Review 5426, F2: a new read on the SAME page (Reload, Stop then Run) moves the read id but not the page. Its read can answer
+    // before the clear lands and seed the frame with what is being cleared, so a done clear must still read the page again, and a
+    // refused one must still say so. Only a move to another page silences the clear's answer (the case above).
+    const TWO = [{ key: 'a', value: '1', rev: 2 }, { key: 'b', value: '2', rev: 3 }];
+    /** Reads 1 and 2 answer the page's row of 2 (the second read answering before the clear lands); every later read, no row. */
+    function samePage(clear: () => Promise<MemoryCall>) {
+      const mem = memoryApi({ read: (n) => (n <= 2 ? heldCall({ values: TWO, handle: 'h-old' }) : NO_ROW), clear });
+      return { mem, m: mount({ html: SCRIPTED, memory: mem.api }) };
+    }
+    const confirmOnce = async (mem: ReturnType<typeof memoryApi>): Promise<void> => {
+      fireEvent.click(button(clearSheet(2).confirm));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear' }));
+      await waitFor(() => expect(mem.clears).toEqual([{ handles: ['h-old'] }]));
+    };
+    const reloadSamePage = async (): Promise<void> => {
+      // A refusal that carries Reload, so the view's own Reload is on the bar while the clear is out.
+      emit(opened()[0]!, { kind: 'refused', why: 'changed-elsewhere' });
+      fireEvent.click(button(MOCKUP_TEXT.reload));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+    };
+    const stopThenRun = async (): Promise<void> => {
+      fireEvent.click(button(MOCKUP_TEXT.stopScripts));
+      fireEvent.click(button(MOCKUP_TEXT.runScripts));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+    };
+    /** The page after a done clear: read again, framed with nothing kept, and no count on the bar. */
+    const clearedPage = async (mem: ReturnType<typeof memoryApi>): Promise<void> => {
+      await waitFor(() => expect(opened()).toHaveLength(3));
+      expect(mem.reads).toHaveLength(3);
+      expect(opened()[2]!.opening.seed).toMatchObject({ values: [] });
+      expect(memoryLine()).toBeNull();
+      expect(screen.queryByRole('button', { name: clearSheet(2).confirm })).toBeNull();
+    };
+
+    it.each([
+      ['Reload', reloadSamePage],
+      ['Stop then Run', stopThenRun],
+    ])('a Clear that is done after %s on the same page reads the page again: it does not keep what was cleared (review 5426, F2)', async (_n, again) => {
+      const clearGate = pendingRead();
+      const { mem, m } = samePage(() => clearGate.promise);
+      await runScripts(m);
+      await confirmOnce(mem);
+      await again();
+      // The second read answered before the clear landed: the frame now holds the two values being cleared.
+      expect(opened()[1]!.opening.seed).toMatchObject({ values: [['a', '1', 2], ['b', '2', 3]] });
+      clearGate.release({ status: 200, body: { ok: true } });
+      await clearedPage(mem);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
+
+    it('a Clear that is refused after Reload on the same page still shows its sentence (review 5426, F2)', async () => {
+      const clearGate = pendingRead();
+      const { mem, m } = samePage(() => clearGate.promise);
+      await runScripts(m);
+      await confirmOnce(mem);
+      await reloadSamePage();
+      clearGate.release({ status: 403, body: null });
+      await waitFor(() => expect(screen.getByText(CARD_CLEAR_FAILED)).toBeInTheDocument());
+      await flush();
+      expect(mem.reads).toHaveLength(2);
+      expect(opened()).toHaveLength(2);
+    });
   });
 
   it('a save whose re-read answers no-row takes line 1 away, and the frame is the same element (F12)', async () => {
