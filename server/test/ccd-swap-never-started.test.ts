@@ -24,6 +24,7 @@ afterEach(() => {
     if (fs.existsSync(p)) fs.chmodSync(p, 0o755);
     if (fs.existsSync(path.join(p, '-x-other'))) fs.chmodSync(path.join(p, '-x-other'), 0o755);
   }
+  if (fs.existsSync(path.join(h.home, 'locked'))) fs.chmodSync(path.join(h.home, 'locked'), 0o755);
   h.cleanup();
 });
 
@@ -123,6 +124,24 @@ describe('_spawn_mode of a claimed row', () => {
     expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
   });
 
+  it('answers resume when a missing account root sits under a parent that cannot be searched', () => {
+    // Only a missing root under a SEARCHABLE parent is measured absent; behind an unsearchable one it is unmeasured.
+    if (process.getuid?.() === 0) return;
+    const id = seed();
+    fs.mkdirSync(path.join(h.home, '.claude', 'projects'), { recursive: true });
+    fs.mkdirSync(path.join(h.home, 'locked'));
+    fs.chmodSync(path.join(h.home, 'locked'), 0o600);
+    const cfg = `_ccrc_cfg_dir() { case "$1" in claude-b) echo "$HOME/locked/.claude-b" ;; *) echo "$HOME/.$1" ;; esac; };`;
+    expect(h.sh(`${cfg} _spawn_mode ${id}`).trim()).toBe('resume');
+  });
+
+  it('answers resume when the row\'s own account is no longer in the roster: its transcript cannot be looked for', () => {
+    const id = seed();
+    fs.mkdirSync(path.join(h.home, '.claude', 'projects'), { recursive: true });
+    h.sh(`_reg_set ${id} wrapper claude-retired`);
+    expect(h.sh(`_spawn_mode ${id}`).trim()).toBe('resume');
+  });
+
   it('still answers new for an unclaimed row', () => {
     const id = seed();
     h.sh(`_reg_set ${id} started 0`);
@@ -187,6 +206,19 @@ describe('a swap of a session that never had a turn', () => {
     expect(h.reg(id, 'swapblocked')).toMatch(/; claude-a cannot be searched$/);
   });
 
+  it('names the failed copy, not a missing transcript, when the first turn lands during the flush and the carry fails', () => {
+    const id = seed();
+    const turn = `tmux() { echo "tmux $*" >> "$HOME/ccd-calls"; ${WIDE_PANE}
+      case "\${1:-}" in
+        kill-session) mkdir -p "$HOME/.claude/projects/-x-projects-demo"; echo '{"type":"message"}' > "$HOME/.claude/projects/-x-projects-demo/${UUID}.jsonl" ;;
+        has-session) echo "can't find session: x" >&2; return 1 ;;
+      esac; return 0; }; _swap_carry_jsonl() { return 1; };`;
+    const r = shFail(`${SWAP_STUBS} ${turn} cmd_swap ${id} claude-a`);
+    expect(r.code).not.toBe(0);
+    expect(h.reg(id, 'wrapper')).toBe('claude');
+    expect(h.reg(id, 'swapblocked')).toMatch(new RegExp(`transcript found for ${UUID} under claude but every copy failed$`));
+  });
+
   it('carries the transcript as before when the first turn lands during the flush', () => {
     const id = seed();
     const turn = `tmux() { echo "tmux $*" >> "$HOME/ccd-calls"; ${WIDE_PANE}
@@ -229,6 +261,14 @@ describe('a spawn that starts a claimed row anew', () => {
     const id = seed();
     h.sh(`_reg_set ${id} started 0; ${TMUX} _spawn_start ${id} new 2>/dev/null`);
     expect(newSessions()).toHaveLength(1);
+    expect(swapLog()).not.toContain('spawn-new');
+  });
+
+  it('logs nothing for a fresh start: the roll minted that uuid, nothing was lost', () => {
+    const id = seed();
+    h.sh(`_reg_set ${id} fresh ${UUID}; ${TMUX} _spawn_start ${id} new 2>/dev/null`);
+    expect(newSessions()[0]).toContain(`--session-id '${UUID}'`);
+    expect(h.reg(id, 'fresh')).toBe(`used ${UUID}`);
     expect(swapLog()).not.toContain('spawn-new');
   });
 

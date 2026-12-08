@@ -11862,9 +11862,9 @@ cmd_ws_restore() {   # ccd ws-restore --session <id> — undo an archive entirel
   # conversation in a pane once it ends. Left as every other failed spawn is
   # left, the row stayed unarchived, paneless and unsupervised, and nothing
   # revived it when the job ended (the re-review's residual (b)). One claim
-  # site for both, as before.
+  # site for both, as before. `_spawn_mode`, not `resume`: archived before its first turn, a claimed row starts anew (#4536).
   local rc=0
-  _spawn_start "$id" resume || rc=$?
+  _spawn_start "$id" "$(_spawn_mode "$id")" || rc=$?
   if (( rc == 0 || rc == _CI_HELD_RC )); then
     _reg_claim "$id"
     _ws_supervise "$id"
@@ -27329,10 +27329,10 @@ _spawn_mode() {   # id -> `new` or `resume`: what a spawn of the row passes Clau
   # its proof (no receipt: exit 7, `roll-fresh-unproven`); it removes a stale one (any other uuid), which this ignores.
   # A claimed uuid with, measured, no transcript under ANY account is `new` too (#4536; `--resume` of it exits after ~10 s,
   # past `SPAWN_RESUME_SETTLE_S`): it never had a turn, or retention removed it, which `_spawn_start` logs.
-  local f u
+  local f u w=''
   [[ "$(_reg_get "$1" started)" == 1 ]] || { echo new; return 0; }
-  f=$(_reg_get "$1" fresh); u=$(_reg_get "$1" uuid)
-  if [[ -n "$f" && "$f" == "$u" ]] || _transcript_absent_all "$u"; then echo new; else echo resume; fi
+  f=$(_reg_get "$1" fresh); u=$(_reg_get "$1" uuid); _reg_get_to w "$1" wrapper
+  if [[ -n "$f" && "$f" == "$u" ]] || _transcript_absent_all "$u" "$w"; then echo new; else echo resume; fi
 }
 # @ccd-lib:aliaslaunch — the launch marker `$REG/<id>.aliaslaunch` and the tick's step that fills it (D-8744) live in ccd/lib/model-aliases.sh
 # @ccd-lib:held — a held Anthropic class's launch environment, `_held_model_env_to` (D24), lives in ccd/lib/model-aliases.sh; `_spawn_start` splices it
@@ -29689,10 +29689,11 @@ _transcript_absent() {   # cfgdir uuid -> 0 measured: no transcript | 1 one exis
   [[ -z "$( shopt -s nullglob; for pd in "$cfg"/projects/*/; do [[ -x "$pd" ]] || { printf x; break; }; done )" ]] || return 2
 }
 _TA_WHY=""   # `_transcript_absent_all`'s out-parameter on 1 or 2: why it is not absent, naming the account
-_transcript_absent_all() {   # uuid -> 0 measured: no transcript under any rostered account | 1 one exists | 2 unmeasured (#4536)
+_transcript_absent_all() {   # uuid [wrapper] -> 0 measured: no transcript under any rostered account | 1 one exists | 2 unmeasured (#4536)
   # ONE RULE for `_spawn_mode` and `cmd_swap`. A root missing under a searchable parent is absent (never signed in here);
-  # one that cannot be reached (a dangling link, EACCES, ENOTDIR) is unmeasured, as is an empty roster.
-  local a c p rc; _TA_WHY="the account roster is empty"; [[ -n "${CCRC_ACCOUNTS[*]-}" ]] || return 2
+  # one that cannot be reached (a dangling link, EACCES, ENOTDIR) is unmeasured, as are an empty roster and a wrapper outside it.
+  local a c p rc; _TA_WHY="${2-} is not in the account roster"; [[ -z "${2-}" || -n "$(_cfg_dir "$2")" ]] || return 2
+  _TA_WHY="the account roster is empty"; [[ -n "${CCRC_ACCOUNTS[*]-}" ]] || return 2
   for a in "${CCRC_ACCOUNTS[@]}"; do
     c=$(_cfg_dir "$a"); p="${c%/*}"
     [[ -n "$c" && ! -e "$c" && ! -L "$c" && -d "${p:-/}" && -x "${p:-/}" ]] && continue
@@ -32839,7 +32840,7 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   # Still nothing after the flush, measured: nothing to carry (a first turn in the flush carried above); else it refuses.
   local reason=""
   if [[ -n "$empty" && carry_rc -eq 1 ]]; then
-    if _transcript_absent_all "$uuid"; then carry_rc=0; else reason="no transcript found for $uuid under $cur after flush; $_TA_WHY"; fi
+    if _transcript_absent_all "$uuid"; then carry_rc=0; elif [[ "$_TA_WHY" != "one is under $cur" ]]; then reason="no transcript found for $uuid under $cur after flush; $_TA_WHY"; fi
   fi
   if (( carry_rc != 0 )); then
     # rc 1 covers two different causes it does not distinguish in its own return code:

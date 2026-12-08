@@ -1563,8 +1563,14 @@ describe('ws-archive records branch drift instead of refusing forever', () => {
 });
 
 describe('ws-restore', () => {
+  /** The row's transcript under its account, so a claimed row's restore resumes it (#4536). */
+  const transcript = (id: string): void => {
+    h.sh(`d="$(_cfg_dir "$(_reg_get ${id} wrapper)")/projects/-x"; mkdir -p "$d"; echo '{}' > "$d/$(_reg_get ${id} uuid).jsonl"`);
+  };
+
   it('undoes an archive completely and re-supervises', () => {
     workspace('demo', 'quiet-basin');
+    transcript('demo-quiet-basin');
     h.sh(`${ARCH} cmd_ws_archive --session demo-quiet-basin`);
     const out = h.sh(`${ARCH} cmd_ws_restore --session demo-quiet-basin`);
     expect(out).toMatch(/^restored demo-quiet-basin/);
@@ -1578,6 +1584,14 @@ describe('ws-restore', () => {
     // and the supervision land BEFORE the blocking settle (F8).
     expect(h.calls()).toContain('spawn_start demo-quiet-basin resume');
     expect(h.calls()).toContain('supervise demo-quiet-basin');
+  });
+
+  it('starts a claimed row archived before its first turn anew: a --resume of it would exit and loop (#4536)', () => {
+    workspace('demo', 'quiet-basin');
+    h.sh('_reg_set demo-quiet-basin started 1');
+    h.sh(`${ARCH} cmd_ws_archive --session demo-quiet-basin`);
+    h.sh(`${ARCH} cmd_ws_restore --session demo-quiet-basin`);
+    expect(h.calls()).toContain('spawn_start demo-quiet-basin new');
   });
 
   it('an archived row with NO generation GAINS one on restore — the third respawn path, and the only one that never minted', () => {
