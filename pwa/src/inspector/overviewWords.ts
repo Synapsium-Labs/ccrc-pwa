@@ -258,10 +258,19 @@ export function programmeSectionShows(view: SessionHeaderView): boolean {
   return view.programme !== null || programmeCoordinationOf(view) !== undefined;
 }
 
-/** The phone handle's name (wave 241, spec §2.9): "Overview", and while timers are pending how many, so a reader sees them
- *  without opening the sheet. `null` is a count nobody measured (the read in flight, or failed) and says no more than none:
- *  the handle never names a count the answer did not give. */
+/** The word of the card's door: the name of the open sheet's handle, and the start of the closed handle's. */
+export const OVERVIEW_WORD = 'Overview';
+
+/** The part of the closed handle's name after the word (wave 241, spec §2.9): empty for none, or a count nobody measured
+ *  (`null`: the read in flight, or failed), else ` · 1 timer` or ` · 2 timers`, so the handle never names a count the answer
+ *  did not give. The handle draws it in a span of its own. */
+export function overviewHandleCount(pendingTimers: number | null): string {
+  if (pendingTimers === null || pendingTimers <= 0) return '';
+  return ` · ${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
+}
+
+/** The phone handle's name: the word, and while timers are pending how many, so a reader sees them without opening the
+ *  sheet. */
 export function overviewHandleName(pendingTimers: number | null): string {
-  if (pendingTimers === null || pendingTimers <= 0) return 'Overview';
-  return `Overview · ${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
+  return `${OVERVIEW_WORD}${overviewHandleCount(pendingTimers)}`;
 }

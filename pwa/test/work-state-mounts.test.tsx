@@ -1,6 +1,7 @@
 // Collaboration section 3, fix round 1 (review 5129, F9): the work-state card is mounted where the plan puts it, and the
-// client asks the one path. The session page draws it quiet; the run page draws it always, for that run only (F3). The
-// harnesses are `hibernate-wake.test.tsx`'s (the session page) and `run-detail.test.tsx`'s (the run page). Neutral names only.
+// client asks the one path. The session page's Overview card draws it, folded from its heading (wave 241, spec 2.9: it no
+// longer sits in the chat's strips); the run page draws it always, for that run only (F3). The harnesses are
+// `hibernate-wake.test.tsx`'s (the session page) and `run-detail.test.tsx`'s (the run page). Neutral names only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';

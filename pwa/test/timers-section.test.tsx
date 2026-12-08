@@ -8,7 +8,7 @@ import { ApiError, api } from '../src/lib/api';
 import { TimersSection } from '../src/session/TimersSection';
 import {
   TIMERS_WORDS as W, TIMER_CANCEL_TEXT, cancelOutcome, pendingTimerCount, readTimers, runTimerSections, timerBinding, timerDueLine,
-  timersHaveSomethingToShow, untilWords,
+  timersHaveSomethingToShow, timersPill, untilWords,
 } from '../src/session/timersWords';
 
 afterEach(() => {
@@ -140,6 +140,15 @@ describe('the words', () => {
     expect(pendingTimerCount(readTimers(answer([])))).toBe(0);
     expect(pendingTimerCount({ kind: 'loading' })).toBeNull();
     expect(pendingTimerCount({ kind: 'unread' })).toBeNull();
+  });
+
+  // The card's pill (wave 241): a count only while one is pending, so a notice over an empty list never reads "Timers 0".
+  it('timersPill is the pending count while it is above zero, and no pill for none, a read in flight or an unread one', () => {
+    expect(timersPill(readTimers(answer([view({ id: 1 }), view({ id: 2 })])))).toBe(2);
+    expect(timersPill(readTimers(answer([view({ id: 1 })])))).toBe(1);
+    expect(timersPill(readTimers(answer([])))).toBeUndefined();
+    expect(timersPill({ kind: 'loading' })).toBeUndefined();
+    expect(timersPill({ kind: 'unread' })).toBeUndefined();
   });
 });
 

@@ -62,6 +62,13 @@ export function pendingTimerCount(read: TimersRead): number | null {
   return read.kind === 'listed' ? read.timers.length : null;
 }
 
+/** The Overview card's Timers pill: the pending count while it is above zero, else no pill (a read in flight or unread has no
+ *  count, and a notice standing over an empty list must not read "Timers 0"), as the phone handle is silent at none. */
+export function timersPill(read: TimersRead): number | undefined {
+  const n = pendingTimerCount(read);
+  return n === null || n <= 0 ? undefined : n;
+}
+
 const intOrNull = (v: unknown): number | null => (Number.isSafeInteger(v) ? (v as number) : null);
 /** A due time a `Date` can hold: beyond its range it is unread, never printed as "NaN:NaN" (review 2060 F5). `Date` itself
  *  decides, so the bound is not spelled a second time (the server's owner is `STALL_EPOCH_MAX`, which the single-definition

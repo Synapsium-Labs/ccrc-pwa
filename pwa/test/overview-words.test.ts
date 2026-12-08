@@ -13,7 +13,7 @@ import { sessionMenu } from '../src/session/sessionMenu';
 import {
   FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_ACT_IDS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, OVERVIEW_SWITCH_ID, SECTION_FOLDED_BY_DEFAULT,
   SEE_ALL_LABEL, SESSION_ACT_HOMES, TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewActs, overviewDoors, parseSectionFolds,
-  overviewHandleName, sectionFolded, shownRows, taskWindow, tasksByNumber,
+  OVERVIEW_WORD, overviewHandleCount, overviewHandleName, sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -225,5 +225,16 @@ describe('overviewHandleName', () => {
     expect(overviewHandleName(2)).toBe('Overview · 2 timers');
     expect(overviewHandleName(12)).toBe('Overview · 12 timers');
     expect(overviewHandleName(2)).toContain(' · ');
+  });
+
+  // The handle (L4) renders the word and the count part from these two exports and never slices or spells the name itself.
+  it('the name is the word plus the count part, and the count part is empty for none or an unmeasured count', () => {
+    expect(OVERVIEW_WORD).toBe('Overview');
+    expect(overviewHandleCount(null)).toBe('');
+    expect(overviewHandleCount(0)).toBe('');
+    expect(overviewHandleCount(1)).toBe(' · 1 timer');
+    expect(overviewHandleCount(2)).toBe(' · 2 timers');
+    expect(overviewHandleCount(12)).toBe(' · 12 timers');
+    for (const n of [null, 0, 1, 2, 12]) expect(overviewHandleName(n)).toBe(`${OVERVIEW_WORD}${overviewHandleCount(n)}`);
   });
 });

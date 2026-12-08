@@ -8,14 +8,14 @@
 import type { ReactNode } from 'react';
 import { TimersBody } from '../session/TimersSection';
 import { useSessionTimers } from '../session/sessionTimers';
-import { TIMERS_WORDS, pendingTimerCount, timersHaveSomethingToShow } from '../session/timersWords';
+import { TIMERS_WORDS, timersHaveSomethingToShow, timersPill } from '../session/timersWords';
 import { InspectorSection } from './InspectorSection';
 
 export function OverviewTimersSection(): ReactNode {
   const timers = useSessionTimers();
   if (timers === null || !timersHaveSomethingToShow(timers.read, timers.notice)) return null;
   return (
-    <InspectorSection id="timers" title={TIMERS_WORDS.title} fold="timers" count={pendingTimerCount(timers.read) ?? undefined}>
+    <InspectorSection id="timers" title={TIMERS_WORDS.title} fold="timers" count={timersPill(timers.read)}>
       <TimersBody timers={timers} />
     </InspectorSection>
   );

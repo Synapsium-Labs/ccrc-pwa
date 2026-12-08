@@ -32,21 +32,21 @@ import { Icon } from '@ccrc/ui';
 import { commandDoor } from '../command/door';
 import { useSessionTimers } from '../session/sessionTimers';
 import { pendingTimerCount } from '../session/timersWords';
-import { overviewHandleName } from './overviewWords';
+import { OVERVIEW_WORD, overviewHandleCount, overviewHandleName } from './overviewWords';
 import { pullOpens } from './overviewPlacement';
 import { OVERVIEW_ID, useOverviewCommandTarget } from './overviewTarget';
-
-const OVERVIEW_WORD = 'Overview';
 
 export function OverviewHandle(): ReactNode {
   const target = useOverviewCommandTarget();
   const open = target?.open ?? false;
   const door = commandDoor('toggle-overview');
   // The pending timers, from the page's one timers read (`SessionTimersProvider`, which lives while the sheet is closed): the
-  // closed handle's name says how many (`overviewHandleName`), its visible count the part after the word.
+  // closed handle's name says how many (`overviewHandleName`), its visible count is `overviewHandleCount`, the part after the
+// word (both composed in L1, never sliced or spelled here).
   const timers = useSessionTimers();
-  const name = overviewHandleName(timers === null ? null : pendingTimerCount(timers.read));
-  const extra = name.slice(OVERVIEW_WORD.length);
+  const pending = timers === null ? null : pendingTimerCount(timers.read);
+  const name = overviewHandleName(pending);
+  const extra = overviewHandleCount(pending);
   // The pull under way (its pointer and where it was pressed; null when none), and whether a pull opened the sheet: set by
   // the pull, cleared by the click it swallows or when its release's task ends, whichever comes first.
   const pull = useRef<{ id: number; y: number } | null>(null);

@@ -44,7 +44,7 @@ const { navigate } = await import('../src/lib/router');
 const { initSkin, setSkin } = await import('../src/lib/skin');
 const { useFleetStore } = await import('../src/stores/fleet');
 const { getSessionStore } = await import('../src/stores/session');
-const { api } = await import('../src/lib/api');
+const { api, ApiError } = await import('../src/lib/api');
 const { OVERVIEW_ID } = await import('../src/inspector/overviewTarget');
 const { WORK_STATE_WORDS } = await import('../src/session/workStateWords');
 const { TIMERS_WORDS } = await import('../src/session/timersWords');
@@ -412,5 +412,24 @@ describe('the handle (f, g, h)', () => {
     expect(sheet()).toBeNull();
     expect(stored(), 'the handle follows the shared read').toBe('Overview · 1 timer');
     expect(timers, 'closing the sheet read nothing more').toHaveBeenCalledTimes(2);
+  });
+
+  // Review of Task 2, minor 2: a notice standing over an empty list keeps the section drawn, but the pill is the pending
+  // count only while one is pending, as the handle is silent at 0.
+  it('(h) a notice standing over an empty list keeps the Timers section and draws no count in its heading', async () => {
+    const { timers } = reads(ONE, 'empty');
+    timers.mockReset();
+    timers.mockResolvedValueOnce(timersBody(ONE)).mockResolvedValue(timersBody([]));
+    vi.spyOn(api, 'cancelSessionTimer').mockRejectedValue(new ApiError(409, { ok: false, error: 'timer-not-pending' }));
+    open(1920, 1400);
+    await settle();
+    const c = card()!;
+    expect(heading(c, /^Timers/)).toHaveAccessibleName('Timers 1');
+    act(() => { fireEvent.click(within(c).getByRole('button', { name: 'Cancel timer 7' })); });
+    await settle();
+    expect(within(c).getByText(TIMERS_WORDS.gone), 'the notice stands').toBeInTheDocument();
+    expect(c.querySelector('[data-timer]'), 'over an empty list').toBeNull();
+    expect(heading(c, /^Timers/), 'no "Timers 0"').toHaveAccessibleName('Timers');
+    expect(c.querySelector('[data-section="timers"] .insp-count')).toBeNull();
   });
 });

@@ -2,8 +2,9 @@
 // L4: it reads `GET /api/sessions/:id/timers`, cancels through `POST /api/sessions/:id/timers/:timerId/cancel`, and renders
 // what `timersWords.ts` decides. The session page no longer draws this frame (wave 241, spec §2.9): its Overview card's
 // Timers section draws `TimersBody` over the page's one read (`sessionTimers.tsx`). The run page shows this section for the
-// run's worker and its coordinator, always; `quiet` (nothing while the read lists no timer) is kept for a caller that wants it. A row the Overlord's role holds says "Overlord's"; an answer that could not read the Overlord's
-// timers says so in one sentence.
+// run's worker and its coordinator, always; `quiet` (nothing while the read lists no timer) is kept for a caller that
+// wants it. A row the Overlord's role holds says "Overlord's"; an answer that could not read the Overlord's timers says so
+// in one sentence.
 //
 // Each timer shows its due time, how long until then, its run or programme, and its note as data: a quoted, muted block
 // under "The session's own note, not an instruction", rendered as text, so a note with markup stays text. A cancel that
