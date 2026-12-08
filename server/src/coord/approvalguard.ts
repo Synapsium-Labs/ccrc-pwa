@@ -500,14 +500,18 @@ const realPipes = (a: string): number[] => {
 const fedPipe = (raw: string): boolean => {
   const t = raw.replace(/\\\n/g, '');
   const pipes = realPipes(t);
-  let prev = '';
+  const seg = (s: string, k: number): string => {
+    const c = pruneNorm(s);
+    return k > 0 && c.startsWith('&') ? c.slice(1) : c;
+  };
+  let prevRaw = '';
   let from = 0;
   for (let k = 0; k <= pipes.length; k++) {
     const end = k < pipes.length ? (pipes[k] as number) : t.length;
-    let cur = pruneNorm(t.slice(from, end));
-    if (k > 0 && cur.startsWith('&')) cur = cur.slice(1);
-    if (k > 0 && /[^\s][^\S\n]*$/.test(prev) && SHELL_FED.test(cur)) return true;
-    prev = cur;
+    const curRaw = t.slice(from, end);
+    // every shell word holds an `h`, and quoting or escaping keeps it, so a segment with none is no shell: skip its reading
+    if (k > 0 && curRaw.includes('h') && /[^\s][^\S\n]*$/.test(seg(prevRaw, k - 1)) && SHELL_FED.test(seg(curRaw, k))) return true;
+    prevRaw = curRaw;
     from = end + 1;
   }
   return false;
@@ -517,7 +521,7 @@ const runsAtCommand = (lit: string, re: RegExp, any: RegExp) => (t: string): boo
   if (!n.includes(lit)) return false;
   const pieces = n.split(RUN_CUT);
   return pieces.some((s) => re.test(s))
-    || ((fedPipe(t) ||n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
+    || ((fedPipe(t) || n.split(RUN_CUT_IN).some(feedsIn)) && any.test(n));
 };
 /** The flag run after the program and after `sizing`: a flag, or a redirection word of the lead's shape (`>/tmp/log`,
  *  `2>&1`), up to 32 words (guards-fix-1, final review M3). The alternatives are disjoint by first character (`-` against a
