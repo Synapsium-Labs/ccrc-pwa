@@ -284,6 +284,7 @@ describe('the closed route table', () => {
     // The plan verbs (D-8181): by programme slug; every one but `show` carries the pane's identity in the query, so runs in a pane.
     [['plan', 'put', 'prog-a'], 'POST', '/api/programmes/prog-a/plan'],
     [['plan', 'show', 'prog-a'], 'GET', '/api/programmes/prog-a/plan'],
+    [['limits', 'show', 'prog-a'], 'GET', '/api/programmes/prog-a/limits'],
     [['plan', 'met', 'prog-a'], 'POST', '/api/programmes/prog-a/plan/met'],
     [['plan', 'ticket-add', 'prog-a'], 'POST', '/api/programmes/prog-a/plan/tickets'],
     [['plan', 'ticket-move', 'prog-a'], 'POST', '/api/programmes/prog-a/plan/tickets/move'],
@@ -420,7 +421,8 @@ describe('the closed route table', () => {
     // (Overlord W2r PR 1, the reader doors, C94).
     // One hundred and twenty-four with `overlord.name-pool-read` and `overlord.name-pool` (delegated rulings PR 13, the name pool).
     // One hundred and twenty-six with `work-state.set` and `work-state.show` (collaboration section 3, Task 7).
-    expect(keys).toHaveLength(126);
+    // One hundred and twenty-seven with `limits.show` (programme limits, spec 2026-12-07).
+    expect(keys).toHaveLength(127);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -438,7 +440,7 @@ describe('the closed route table', () => {
       79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six', 107: 'one-hundred-and-seven', 108: 'one-hundred-and-eight', 109: 'one-hundred-and-nine', 110: 'one-hundred-and-ten', 111: 'one-hundred-and-eleven', 112: 'one-hundred-and-twelve', 113: 'one-hundred-and-thirteen',
       114: 'one-hundred-and-fourteen', 115: 'one-hundred-and-fifteen', 116: 'one-hundred-and-sixteen', 117: 'one-hundred-and-seventeen',
       118: 'one-hundred-and-eighteen', 119: 'one-hundred-and-nineteen', 120: 'one-hundred-and-twenty', 121: 'one-hundred-and-twenty-one',
-      122: 'one-hundred-and-twenty-two', 123: 'one-hundred-and-twenty-three', 124: 'one-hundred-and-twenty-four', 125: 'one-hundred-and-twenty-five', 126: 'one-hundred-and-twenty-six',
+      122: 'one-hundred-and-twenty-two', 123: 'one-hundred-and-twenty-three', 124: 'one-hundred-and-twenty-four', 125: 'one-hundred-and-twenty-five', 126: 'one-hundred-and-twenty-six', 127: 'one-hundred-and-twenty-seven',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -635,7 +637,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['linear', 'projects'], ['linear', 'labels'], ['linear', 'users'], ['linear', 'create', '--json', '-'],
       ['linear', 'update', 'AAA-12', '--json', '-'], ['linear', 'comment', 'AAA-12', '--json', '-'],
       ['linear', 'link', 'AAA-12', '--json', '-'], ['linking', 'show'], ['linking', 'suggest', '--json', '-'], ['linking', 'confirm', '--json', '-'],
-      ['plan', 'put', 'prog-a', '--json', '-'], ['plan', 'show', 'prog-a'], ['plan', 'met', 'prog-a', '--json', '-'],
+      ['plan', 'put', 'prog-a', '--json', '-'], ['plan', 'show', 'prog-a'], ['limits', 'show', 'prog-a'], ['plan', 'met', 'prog-a', '--json', '-'],
       ['plan', 'ticket-add', 'prog-a', '--json', '-'], ['plan', 'ticket-move', 'prog-a', '--json', '-'],
       ['plan', 'epic-drop', 'prog-a', '--json', '-'], ['plan', 'close', 'prog-a', '--json', '-'],
       ['plan', 'phase-ref', 'prog-a', '--json', '-'], ['plan', 'ticket-done', 'prog-a', '--json', '-'],

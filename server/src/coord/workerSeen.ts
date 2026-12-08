@@ -31,20 +31,41 @@ export function workerSeenOf(mark: TurnMarkRead): WorkerSeen | null {
   return { lastSeen: mark.at, turn: { state: mark.state, startedAt: mark.turnAt, endedAt: mark.stopAt } };
 }
 
+/** Programme limits E6 (final review I1): whether a marker read SETTLES the turn. A marker that read says it; no marker at all
+ *  (`absent`) says no turn is running, since the hook writes one on every prompt. Every other failure (`unmeasured`, `malformed`,
+ *  `foreign`, `stale`) says nothing, so E6 reads the turn unmeasured and holds, never idle. */
+export const turnSettles = (mark: TurnMarkRead): boolean => mark.ok || mark.reason === 'absent';
+
 /** The reader the run answers stamp from (`withWorkerSeen`, `runWire.ts`). */
 export interface WorkerSeenReader {
   of(runId: number): WorkerSeen | null;
 }
 
-/** The board the stall sweep writes: `replace` swaps the whole answer, keyed by run id. */
+/** The board the stall sweep writes: `replace` swaps the whole answer, keyed by run id. `measured` is false before the first
+ *  sweep and while the stall watch is disabled (`replace(…, false)`): then a run's absence is no reading at all (programme
+ *  limits E6 reads it as unmeasured, never as an idle turn). */
 export interface WorkerSeenBoard extends WorkerSeenReader {
-  replace(seen: ReadonlyMap<number, WorkerSeen>): void;
+  /** `settled`: the runs whose marker read settled the turn (`turnSettles`); omitted, only the runs in `seen`. A run in
+   *  neither (a failed read, a refused id, a subject whose judging threw) reads unmeasured. */
+  replace(seen: ReadonlyMap<number, WorkerSeen>, measured?: boolean, settled?: ReadonlySet<number>): void;
+  measured(): boolean;
+  /** E6's read of a run's worker turn: the turn, null for a settled read with no marker, or 'unmeasured'. */
+  turnOf(runId: number): RunWorkerTurn | null | 'unmeasured';
 }
 
 export function createWorkerSeen(): WorkerSeenBoard {
   let seen: ReadonlyMap<number, WorkerSeen> = new Map();
+  let settled: ReadonlySet<number> = new Set();
+  let read = false;
   return {
-    replace(next) { seen = new Map(next); },
+    replace(next, measured = true, settledRuns) { seen = new Map(next); settled = new Set(settledRuns ?? next.keys()); read = measured; },
     of(runId) { return seen.get(runId) ?? null; },
+    measured() { return read; },
+    turnOf(runId) {
+      if (!read) return 'unmeasured';
+      const s = seen.get(runId);
+      if (s !== undefined) return s.turn;
+      return settled.has(runId) ? null : 'unmeasured';
+    },
   };
 }

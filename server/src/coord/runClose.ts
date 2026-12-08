@@ -19,12 +19,15 @@ import { RUN_CLOSE_REFUSALS, runCloseGroupArmed, type RunCloseChoice, type RunCl
 import { ABANDONING_DOORS, ITEM_DOORS, type ItemDoor, type ItemDoors } from '../../../shared/ledgers.js';
 import { DEAD_COORDINATOR_BREAKER_WINDOW_MS, DEAD_COORDINATOR_GAP_MS } from '../deadCoordinator.js';
 import { RUN_QUIET_MS } from './drift.js';
+import type { ProgrammeLimits } from '../../../shared/programme-limits.js';
 
 /** The rows the lane carries, by the names the plan gives them: E1, E1r, the kept crash row, and (D-8078) E3 (`claimant-gone`, a
  *  coordinator removed), E3s (`claimant-stopped`, a coordinator stopped by a person) and E5 (`name-reused`, a session name a later
  *  run now holds). */
 export const RUN_CLOSE_ROWS = [
   'never-started', 'review-orphaned', 'claimant-crashed', 'claimant-gone', 'claimant-stopped', 'name-reused',
+  // E6 (programme limits, spec 2026-12-07 §2.5): an open run nobody has moved for the programme's idle days.
+  'idle',
 ] as const;
 export type RunCloseRow = (typeof RUN_CLOSE_ROWS)[number];
 
@@ -33,6 +36,7 @@ export type RunCloseRow = (typeof RUN_CLOSE_ROWS)[number];
 export const RUN_CLOSE_WORDS = [
   'live-session', 'unmeasured', 'coordinator-not-reached', 'warning-undelivered', 'child-marker-unreadable', 'open-pr',
   'unpushed-commits', 'would-warn', 'would-close', 'busy-worker', 'absent-claimant', 'tell-and-hold', 'breaker-held',
+  'turn-running',
 ] as const;
 /** Admitted through this guard by the mail-code scanner (`mail-routes.test.ts`), never NOT_CODES. */
 export const isRunCloseKebab = (tok: string): boolean =>
@@ -42,14 +46,15 @@ export const isRunCloseKebab = (tok: string): boolean =>
 /** A lane row as spec §7's anchor table names it. Later waves add theirs to `RunCloseRow`. */
 export type LaneRowName = RunCloseRow;
 
-/** The marker that arms each row: no row is armed by another group's marker (R8). */
-export const RUN_CLOSE_ROW_SWITCH: Readonly<Record<RunCloseRow, SwitchName>> = {
+/** The marker that arms each row: no row is armed by another group's marker (R8). E6 has none: only its own group's `on` arms it. */
+export const RUN_CLOSE_ROW_SWITCH: Readonly<Record<RunCloseRow, SwitchName | null>> = {
   'never-started': RUNS_EXPIRE_NEVER_STARTED_MARKER,
   'review-orphaned': RUNS_EXPIRE_NEVER_STARTED_MARKER,
   'claimant-crashed': DEAD_COORDINATOR_LANE_LIVE_MARKER,
   'claimant-gone': RUNS_EXPIRE_COORDINATOR_GONE_MARKER,
   'claimant-stopped': RUNS_EXPIRE_COORDINATOR_GONE_MARKER,
   'name-reused': RUNS_EXPIRE_COORDINATOR_GONE_MARKER,
+  idle: null,
 };
 
 /** The control group each row belongs to (§12.3): E1 and E1r arm together, the crash row on its own. */
@@ -60,12 +65,13 @@ export const RUN_CLOSE_ROW_GROUP: Readonly<Record<RunCloseRow, RunCloseGroup>> =
   'claimant-gone': 'claimant-gone',
   'claimant-stopped': 'claimant-gone',
   'name-reused': 'claimant-gone',
+  idle: 'idle',
 };
 
 /** Is this row armed? Its own group's exact `on`, or its group's marker standing in this registry listing (the emergency
  *  override). No other group's marker or choice counts. */
 export const runCloseRowArmed = (row: RunCloseRow, names: readonly string[], choice: RunCloseChoice): boolean =>
-  runCloseGroupArmed(names.includes(RUN_CLOSE_ROW_SWITCH[row]), choice);
+  runCloseGroupArmed(RUN_CLOSE_ROW_SWITCH[row] !== null && names.includes(RUN_CLOSE_ROW_SWITCH[row]), choice);
 
 /** E1's warning goes this long before the close (spec §7: the quiet arm starts at 48 h, the warning's own moment). */
 export const RUN_CLOSE_WARN_LEAD_MS = 24 * 3_600_000;
@@ -78,6 +84,8 @@ export const RUN_CLOSE_GRACE_MS: Readonly<Record<RunCloseRow, number>> = {
   'claimant-gone': 3_600_000,
   'claimant-stopped': 24 * 3_600_000,
   'name-reused': 0,
+  /** E6's days are the programme's limits (`idleVerdict`), so the row has no grace of its own. */
+  idle: 0,
 };
 /** R7: at most this many programmes acted on a pass, and at most this many E1 warnings a pass, lane-wide. */
 export const RUN_CLOSE_PROGRAMMES_PER_PASS = 3;
@@ -321,6 +329,60 @@ export function claimantGoneVerdict(i: ClaimantGoneInput, nowMs: number): RunClo
   if (i.anchor === null) return { kind: 'hold', word: 'unmeasured' };
   if (nowMs - i.anchor < RUN_CLOSE_GRACE_MS[i.row]) return { kind: 'wait' };
   return { kind: i.armed ? 'close' : 'would-close' };
+}
+
+export interface IdleInput {
+  readonly state: string;
+  /** The run's last move (`CoordStore.runLastMoves`), or null for none on record: then its `openedAt`. */
+  readonly lastMoveAt: number | null;
+  readonly openedAt: number;
+  /** Its sessions' turns, read together: one running reads `running`, else one unmeasured reads `unmeasured`. */
+  readonly turn: 'running' | 'idle' | 'unmeasured';
+  /** The warning already sent, or null. One counts only for the quiet stretch it was sent in (`stretchFrom`). */
+  readonly warning: { readonly stretchFrom: number; readonly warnedAt: number } | null;
+  readonly limits: Pick<ProgrammeLimits, 'idleWarnDays' | 'idleCloseDays'>;
+  readonly armed: boolean;
+}
+
+const DAY_MS = 24 * 3_600_000;
+
+/** How long a warned run is given before E6 closes it: the gap between the warning and the close days, at least a day. */
+const idleLeadMs = (l: IdleInput['limits']): number => Math.max(l.idleCloseDays - l.idleWarnDays, 1) * DAY_MS;
+
+/** The warning sent for this run's current quiet stretch, or null (one for an older stretch is none). */
+const stretchWarning = (i: IdleInput): IdleInput['warning'] => {
+  const m = i.lastMoveAt ?? i.openedAt;
+  return i.warning !== null && i.warning.stretchFrom === m ? i.warning : null;
+};
+
+/** E6 (programme limits, spec 2026-12-07 §2.5): a run nobody has moved for `idleWarnDays` warns its claimant once a stretch, and
+ *  at `idleCloseDays` closes. A merging run waits; a turn running holds, and an unmeasured turn holds (R2).
+ *  ARMED, A CLOSE ALWAYS FOLLOWS A WARNING (final review I2): a run past its close day with no warning for this stretch (one
+ *  already long idle when the group is turned on, or one whose warning failed to queue) is warned now, and closes only once
+ *  the lead (`idleLeadMs`) has passed since that warning. In shadow the verdict is what arming from the start would have done. */
+export function idleVerdict(i: IdleInput, nowMs: number): RunCloseVerdict {
+  if (i.state === 'merging') return { kind: 'wait' };
+  if (i.turn === 'running') return { kind: 'hold', word: 'turn-running' };
+  if (i.turn === 'unmeasured') return { kind: 'hold', word: 'unmeasured' };
+  const m = i.lastMoveAt ?? i.openedAt;
+  const quiet = nowMs - m;
+  if (quiet < i.limits.idleWarnDays * DAY_MS) return { kind: 'wait' };
+  const warned = stretchWarning(i);
+  if (!i.armed) {
+    if (quiet >= i.limits.idleCloseDays * DAY_MS) return { kind: 'would-close' };
+    return warned === null ? { kind: 'would-warn' } : { kind: 'wait' };
+  }
+  if (warned === null) return { kind: 'warn' };
+  return nowMs >= idleCloseAt(i, nowMs) ? { kind: 'close' } : { kind: 'wait' };
+}
+
+/** When E6 closes the run: armed, the later of its stretch's close day and the lead after its warning (sent now when there
+ *  is none for this stretch); in shadow, the stretch's close day. The run screen's clock and the warning mail say this. */
+export function idleCloseAt(i: IdleInput, nowMs: number): number {
+  const m = i.lastMoveAt ?? i.openedAt;
+  const day = m + i.limits.idleCloseDays * DAY_MS;
+  if (!i.armed) return day;
+  return Math.max(day, (stretchWarning(i)?.warnedAt ?? nowMs) + idleLeadMs(i.limits));
 }
 
 /** A coordinator is NEWLY measured gone (the ruled W2) for this long after its stored gone time; an older one is a backlog, which is

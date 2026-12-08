@@ -107,6 +107,8 @@ import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '..
 import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
+import * as limitsStore from './programmeLimitsStore.js';
+import type { LimitRefusal, LimitWould, LimitsMode, ProgrammeLimits } from '../../../shared/programme-limits.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
 import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
@@ -154,8 +156,8 @@ import type { LaneArmChoice, LaneArmImport, LaneArmLane } from '../../../shared/
 import { isRunCloseGroup, runCloseChoiceOf, type RunCloseChoice, type RunCloseGroup } from '../../../shared/run-close.js';
 
 /** The `run_close_settings` column each group's choice lives in. */
-const RUN_CLOSE_GROUP_FIELD: Readonly<Record<RunCloseGroup, 'neverStarted' | 'claimantCrashed' | 'claimantGone'>> = {
-  'never-started': 'neverStarted', 'claimant-crashed': 'claimantCrashed', 'claimant-gone': 'claimantGone',
+const RUN_CLOSE_GROUP_FIELD: Readonly<Record<RunCloseGroup, 'neverStarted' | 'claimantCrashed' | 'claimantGone' | 'idle'>> = {
+  'never-started': 'neverStarted', 'claimant-crashed': 'claimantCrashed', 'claimant-gone': 'claimantGone', idle: 'idle',
 };
 // The coordination fence's claim shape is declared by its CONSUMER, the L1
 // sweep file's `childReclaimCoordinated` (the same port rule as above); the
@@ -392,6 +394,8 @@ type HoldReasonRefusal = Extract<HoldReasonVerdict, { ok: false }>;
 export type OpenRunResult =
   | { id: number; program: string; state: RunState; holdReason: string }
   | { refused: 'claimed-by-another' | 'review-in-flight' | 'cap-review-rounds' | 'owns-another-programme'; by: string }
+  // Programme limits (spec 2026-12-07 §2.2), mode `on`: the review round past the hard limit, or past the soft one unextended.
+  | { refused: 'review-ceiling' | 'review-extension-needed'; by: string }
   // Programme lifecycle W1 (D-8983, D-8993): the programme's decision and its owner refuse the open.
   | { refused: 'programme-paused' | 'programme-unknown' | 'programme-provisional' | 'not-your-programme'; by?: string }
   | { refused: 'plan-closed' | 'wave-epic-mismatch' | 'ticket-unavailable'; by?: undefined }
@@ -2257,9 +2261,13 @@ export class CoordStore {
           const inflight = this.reviewInFlightFor(input.reviews ?? -1);
           if (inflight !== null) return { refused: 'review-in-flight' as const, by: String(inflight) };
           // D-6795: the Nth+1 round is refused unless the operator lifted the cap for this work run. `by` is the count.
+          // Programme limits (spec 2026-12-07 §2.2): while the mode reads `on`, the soft and hard limits decide alone, and
+          // the old cap, its grant and the operator's lift are not read; otherwise the old cap stands (shadow records).
           const rounds = this.reviewRounds(input.reviews ?? -1);
           const gate = this.reviewCapGate(input.reviews ?? -1);
-          if (reviewCapRefuses(rounds, gate.liftedAt !== null, gate.granted)) {
+          const limit = limitsStore.reviewOpenLimitInTx(this.db, input.reviews ?? -1, rounds, Date.now());
+          if (limit.refused !== null) return { refused: limit.refused, by: String(rounds) };
+          if (limit.mode !== 'on' && reviewCapRefuses(rounds, gate.liftedAt !== null, gate.granted)) {
             return { refused: 'cap-review-rounds' as const, by: String(rounds) };
           }
         }
@@ -5134,14 +5142,14 @@ export class CoordStore {
   // ── the run-close lanes' arming (D-8077; spec 2026-11-04 §12.3; Task 26) ────────────────────────────────────
   /** `run_close_settings` (migration 49), read: both groups' choices (a lost row, or a token this build does not know, reads
    *  shadow, which arms nothing) and the write time; `unreadable` with the driver's detail when the read failed. Never throws. */
-  runCloseSetting(): { kind: 'row'; neverStarted: RunCloseChoice; claimantCrashed: RunCloseChoice; claimantGone: RunCloseChoice; updatedAt: number | null }
+  runCloseSetting(): { kind: 'row'; neverStarted: RunCloseChoice; claimantCrashed: RunCloseChoice; claimantGone: RunCloseChoice; idle: RunCloseChoice; updatedAt: number | null }
     | { kind: 'unreadable'; detail: string } {
     try {
-      const r = this.db.prepare('SELECT neverStarted, claimantCrashed, claimantGone, CAST(updatedAt AS TEXT) AS updatedText FROM run_close_settings WHERE id = 1')
-        .get() as { neverStarted: unknown; claimantCrashed: unknown; claimantGone: unknown; updatedText: unknown } | undefined;
+      const r = this.db.prepare('SELECT neverStarted, claimantCrashed, claimantGone, idle, CAST(updatedAt AS TEXT) AS updatedText FROM run_close_settings WHERE id = 1')
+        .get() as { neverStarted: unknown; claimantCrashed: unknown; claimantGone: unknown; idle: unknown; updatedText: unknown } | undefined;
       const at = r !== undefined && typeof r.updatedText === 'string' ? Number(r.updatedText) : NaN;
       return { kind: 'row', neverStarted: runCloseChoiceOf(r?.neverStarted), claimantCrashed: runCloseChoiceOf(r?.claimantCrashed),
-        claimantGone: runCloseChoiceOf(r?.claimantGone), updatedAt: Number.isSafeInteger(at) ? at : null };
+        claimantGone: runCloseChoiceOf(r?.claimantGone), idle: runCloseChoiceOf(r?.idle), updatedAt: Number.isSafeInteger(at) ? at : null };
     } catch (err) {
       return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
     }
@@ -5174,7 +5182,7 @@ export class CoordStore {
 
   /** How many (run, reason) refusals each group met at or after `sinceMs`. */
   runCloseRefusalCounts(sinceMs: number): Record<RunCloseGroup, number> {
-    const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 };
+    const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 };
     try {
       const rows = this.db.prepare('SELECT groupName, COUNT(*) AS n FROM run_close_refusals WHERE at >= ? GROUP BY groupName')
         .all(sinceMs) as { groupName: string; n: unknown }[];
@@ -5223,6 +5231,28 @@ export class CoordStore {
         'INSERT INTO run_close_warnings (programme, claimant, warnedAt, deliveryId) VALUES (?, ?, ?, ?) ' +
         'ON CONFLICT(programme) DO UPDATE SET claimant = excluded.claimant, warnedAt = excluded.warnedAt, deliveryId = excluded.deliveryId',
       ).run(programme, claimant, at, deliveryId);
+      return deliveryId;
+    });
+  }
+
+  /** E6's warning of one run (programme limits, spec 2026-12-07 §2.5): the quiet stretch it was sent for (`stretchFrom`, the
+   *  run's last move then), when, and its delivery; null for none. A warning counts only for its own stretch, so a move since
+   *  needs no delete: the next stretch starts from another `stretchFrom`. */
+  runCloseIdleWarning(runId: number): { stretchFrom: number; warnedAt: number; deliveryId: number | null } | null {
+    const r = this.db.prepare('SELECT stretchFrom, warnedAt, deliveryId FROM run_close_idle_warnings WHERE runId = ?').get(runId) as
+      { stretchFrom: number; warnedAt: number; deliveryId: number | null } | undefined;
+    return r === undefined ? null : { stretchFrom: Number(r.stretchFrom), warnedAt: Number(r.warnedAt), deliveryId: r.deliveryId === null ? null : Number(r.deliveryId) };
+  }
+
+  /** Queue E6's warning and record it in ONE transaction, as `queueRunCloseWarning` does: `send` queues the mail and answers
+   *  its delivery id, and the row follows it. One row a run: a new stretch's warning replaces the last. */
+  queueRunCloseIdleWarning(runId: number, stretchFrom: number, at: number, send: () => number): number {
+    return tx(this.db, () => {
+      const deliveryId = send();
+      this.db.prepare(
+        'INSERT INTO run_close_idle_warnings (runId, stretchFrom, warnedAt, deliveryId) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT(runId) DO UPDATE SET stretchFrom = excluded.stretchFrom, warnedAt = excluded.warnedAt, deliveryId = excluded.deliveryId',
+      ).run(runId, stretchFrom, at, deliveryId);
       return deliveryId;
     });
   }
@@ -6156,6 +6186,21 @@ export class CoordStore {
     return liftReviewCapByCoordinator(this.db, i);
   }
 
+  // ── programme limits (spec 2026-12-07; `programmeLimitsStore.ts`) ──
+  programmeLimits(program: string): ProgrammeLimits { return limitsStore.programmeLimits(this.db, program); }
+  programmeLimitsIsDefault(program: string): boolean { return limitsStore.programmeLimitsIsDefault(this.db, program); }
+  setProgrammeLimits(program: string, l: ProgrammeLimits, by: string, now: number): void { limitsStore.setProgrammeLimits(this.db, program, l, by, now); }
+  limitsMode(): LimitsMode { return limitsStore.limitsMode(this.db); }
+  /** A work run's review limits for its cap status, only while the mode reads `on` (spec §2.2); null otherwise. */
+  private reviewCapLimits(kind: string, program: string): { soft: number; hard: number } | null {
+    if (kind !== 'work' || this.limitsMode() !== 'on') return null;
+    const l = this.programmeLimits(program);
+    return { soft: l.reviewSoft, hard: l.reviewHard };
+  }
+  setLimitsMode(mode: LimitsMode, now: number): void { limitsStore.setLimitsMode(this.db, mode, now); }
+  recordLimitWould(w: LimitWould): void { limitsStore.recordLimitWould(this.db, w); }
+  limitWouldCounts(program: string, sinceMs: number): Record<LimitRefusal, number> { return limitsStore.limitWouldCounts(this.db, program, sinceMs); }
+
   /** D-8147: the operator's team key and override for a project (`linkingStore.ts`). */
   setLinking(project: string, w: LinkingWriteBody, by: string, at: number): void {
     setLinking(this.db, project, w, by, at);
@@ -6337,7 +6382,7 @@ export class CoordStore {
       childReclaim: null,
       // D-6909: from the batch's one read, passed in on `health`'s idiom and for its reason. REQUIRED, so no caller
       // ships a row whose cap reads as never asked when it was.
-      reviewCap: reviewCapStatus(kind, caps.get(m.nums.id)?.rounds ?? 0, caps.get(m.nums.id)),
+      reviewCap: reviewCapStatus(kind, caps.get(m.nums.id)?.rounds ?? 0, caps.get(m.nums.id), this.reviewCapLimits(kind, row.program)),
       prLineage: row.prLineage ? (JSON.parse(row.prLineage) as PrLineageEntry[]) : [],
       // Read straight through, on `homeProject`'s idiom: a free-form project
       // name stamped once at open time (migration 12), never re-derived here.

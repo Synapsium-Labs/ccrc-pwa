@@ -95,6 +95,8 @@ export const PLAN_REFUSALS = [
   'dropped-needs-reason', 'unknown-epic', 'unknown-checkpoint', 'unknown-ticket', 'ticket-workspace-mismatch',
   'linear-text-public', 'plan-owned', 'map-rewrites-plan', 'map-incomplete', 'migration-in-flight', 'not-managed',
   'issue-not-inbound', 'item-act-mismatch', 'plan-closed', 'plan-runs-open', 'unknown-ref', 'bad-carry', 'evidence-unverified',
+  // Programme limits (spec 2026-12-07 §2.3): a follow-up names no work run of this programme, or an epic that cannot take it.
+  'follow-up-needs-run', 'follow-up-epic',
 ] as const;
 export type PlanRefusal = (typeof PLAN_REFUSALS)[number];
 
@@ -121,6 +123,8 @@ export interface PlanCheckpointBody {
 }
 export interface PlanTicketBody {
   key: string; kind: TicketKind; title: string; body?: string; project?: string; checkpoint?: string;
+  /** Programme limits (spec 2026-12-07 §2.3): on a `follow-up`, the work run whose review found it. */
+  fromRun?: number;
 }
 /** `waves` is optional (programme work map WM6, D-8780; spec Q5): `[]` is an epic with no wave range, and an absent field
  *  keeps a stored epic's range (a new epic lists none). Read it through `listedWaves` (`server/src/coord/planPolicy.ts`). */
@@ -163,6 +167,8 @@ export interface TicketView {
   key: string; kind: TicketKind; title: string; project: string; checkpoint: string | null; source: TicketSource;
   state: TicketState; runId: number | null; identifier: string | null; url: string | null; sync: SyncWord;
   syncWord: string | null;
+  /** Programme limits (spec 2026-12-07 §2.3): on a follow-up, the work run whose review found it; absent on any other. */
+  fromRun?: number;
 }
 export interface EpicView {
   key: string; title: string; summary: string; project: string; waves: number[]; state: EpicState; url: string | null;

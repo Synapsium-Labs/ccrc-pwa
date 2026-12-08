@@ -3,7 +3,7 @@
 // `workerLastTurn`. No new read: the sweep reads each worker's marker exactly once, as before. The harness idioms are
 // stall-sweep.test.ts's: a fixture HOME, a scripted tmux pid, a primed watcher, and `Date` faked alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Bus } from '../src/bus.js';
 import type { Runner } from '../src/exec.js';
@@ -13,7 +13,7 @@ import type { SessionRecord } from '../src/registry.js';
 import { localIO, type FleetIO } from '../src/io.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { createWorkerSeen, workerSeenOf } from '../src/coord/workerSeen.js';
+import { createWorkerSeen, turnSettles, workerSeenOf } from '../src/coord/workerSeen.js';
 import { withWorkerSeen } from '../src/coord/runWire.js';
 import type { FleetSession, RunSummary } from '../../shared/api.js';
 import { buildServer } from '../src/server.js';
@@ -238,5 +238,47 @@ describe('the run routes carry the heartbeat as the frame does (D-8285)', () => 
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('the board says whether it has been read (programme limits E6)', () => {
+  it('a marker read settles the turn only when it read or found no marker; every failed read leaves it unknown (final review I1)', () => {
+    expect(turnSettles({ ok: false, reason: 'absent' })).toBe(true);
+    for (const reason of ['unmeasured', 'malformed', 'foreign', 'stale'] as const) expect(turnSettles({ ok: false, reason }), reason).toBe(false);
+  });
+
+  it('turnOf: the turn where read, null where settled with no marker, unmeasured where the sweep could not say', () => {
+    const board = createWorkerSeen();
+    expect(board.turnOf(7)).toBe('unmeasured');
+    const turn = { state: 'done' as const, startedAt: TURN_AT, endedAt: STOP_AT };
+    board.replace(new Map([[7, { lastSeen: STOP_AT, turn }]]), true, new Set([7, 8]));
+    expect(board.turnOf(7)).toEqual(turn);
+    expect(board.turnOf(8)).toBeNull();
+    expect(board.turnOf(9)).toBe('unmeasured');
+    // A caller that names no settled set settles only the runs it read.
+    board.replace(new Map([[7, { lastSeen: STOP_AT, turn }]]));
+    expect(board.turnOf(8)).toBe('unmeasured');
+  });
+
+  it('the sweep: a malformed marker reads unmeasured; a worker with no marker at all reads no turn', async () => {
+    const { home, coord, w } = await rig();
+    const runId = seedRun(coord);
+    writeFileSync(path.join(home, '.cc-sessions', `${WORKER}.turn.json`), '{');
+    at(SWEEP_AT);
+    await w.sweepStalls([fleetRow(WORKER)], LIVE, tickOf());
+    expect(w.workerSeen.turnOf(runId)).toBe('unmeasured');
+    rmSync(path.join(home, '.cc-sessions', `${WORKER}.turn.json`));
+    at(SWEEP_AT + 60_000);
+    await w.sweepStalls([fleetRow(WORKER)], LIVE, tickOf());
+    expect(w.workerSeen.turnOf(runId)).toBeNull();
+  });
+
+  it('reads unmeasured before the first sweep and while the stall watch is disabled, measured after a sweep', () => {
+    const board = createWorkerSeen();
+    expect(board.measured()).toBe(false);
+    board.replace(new Map());
+    expect(board.measured()).toBe(true);
+    board.replace(new Map(), false);
+    expect(board.measured()).toBe(false);
   });
 });

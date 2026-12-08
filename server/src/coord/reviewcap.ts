@@ -26,11 +26,16 @@ export const reviewCapRefuses = (rounds: number, lifted: boolean, granted: numbe
  *  `row` is the run's `review_cap` state, absent until the ask is raised or the cap lifted; its D-8125 fields are optional so
  *  a row without them reads as granted 0, no handled ask and no coordinator lift. `cap` is the effective one. */
 export const reviewCapStatus = (kind: RunKind, rounds: number,
-  row: { askedAt: number | null; liftedAt: number | null; granted?: number | null; askHandledAt?: number | null; coordLift?: CoordLiftRecord | null } | undefined): ReviewCapStatus | null => {
+  row: { askedAt: number | null; liftedAt: number | null; granted?: number | null; askHandledAt?: number | null; coordLift?: CoordLiftRecord | null; extensions?: number } | undefined,
+  limits: { soft: number; hard: number } | null = null): ReviewCapStatus | null => {
   if (kind !== 'work') return null;
   const granted = row?.granted ?? 0;
-  return { rounds, cap: effectiveReviewCap(granted), askedAt: row?.askedAt ?? null, liftedAt: row?.liftedAt ?? null,
+  const base = { rounds, cap: effectiveReviewCap(granted), askedAt: row?.askedAt ?? null, liftedAt: row?.liftedAt ?? null,
     granted, askHandledAt: row?.askHandledAt ?? null, coordLift: row?.coordLift ?? null };
+  if (limits === null) return base;
+  // Programme limits `on` (spec 2026-12-07 §2.2): the cap is the soft limit plus the extensions, never past the hard one.
+  const extensions = row?.extensions ?? 0;
+  return { ...base, cap: Math.min(limits.soft + extensions, limits.hard), hard: limits.hard, extensions };
 };
 
 /** `text` cut to at most `max` characters, never inside a token (review 960 F1). The egress mask matches a key only

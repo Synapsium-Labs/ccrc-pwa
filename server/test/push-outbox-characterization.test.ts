@@ -1320,7 +1320,8 @@ describe('record-only writers and notifyEach callers send nothing', () => {
         expect(m[1], `${f}: a notifyEach call names a push service`).not.toMatch(/\bpush\b/);
       }
     }
-    expect(found).toStrictEqual({ 'coord/endDeadCoordinator.ts': 1, 'coord/runCloseLane.ts': 3, 'coord/runCloseRefusals.ts': 1 });
+    // runCloseLane: programme limits E6's idle warning and idle close (spec 2026-12-07 §2.5) are its fourth and fifth, record-only like the rest.
+    expect(found).toStrictEqual({ 'coord/endDeadCoordinator.ts': 1, 'coord/runCloseLane.ts': 5, 'coord/runCloseRefusals.ts': 1 });
   });
 
   it('#2 mail from the role timer, and #3 a `closing` run row and a swept close, are recorded and never pushed', async () => {

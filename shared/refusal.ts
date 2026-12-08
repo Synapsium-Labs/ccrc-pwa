@@ -200,7 +200,7 @@ export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LED
  * object of literals the route and the census read. `run-closed`, `not-found`, `bad-request`, `not-your-programme`,
  * `run-unreadable` and `not-configured` are reused words, declared with their own tables.
  */
-export const REVIEW_ROUNDS_REFUSALS = { capNotReached: 'cap-not-reached' } as const;
+export const REVIEW_ROUNDS_REFUSALS = { capNotReached: 'cap-not-reached', reviewCeiling: 'review-ceiling' } as const;
 export type ReviewRoundsRefusal = (typeof REVIEW_ROUNDS_REFUSALS)[keyof typeof REVIEW_ROUNDS_REFUSALS];
 const REVIEW_ROUNDS_WORDS: ReadonlySet<string> = new Set(Object.values(REVIEW_ROUNDS_REFUSALS));
 /** Whether `word` is one of the review-rounds door's own words (the mail-routes code census admits them through this). */
@@ -493,6 +493,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | ArchiveRefusal
   // The coordinator's route door (D-6735, ARCH-20): `decideRoute` answers a `RunRouteRefuseCode`, sent through `refuseRoute`.
   | RunRouteRefuseCode
+  // Programme limits (spec 2026-12-07 §2.2): the operator's lift, retired while the mode reads `on`.
+  | 'review-lift-retired'
   // The question door family (W3 Q3f, D-7030): its one word of its own, `kind-mismatch`.
   | QuestionDoorRefusal
   // The dead-dispatch switch door (D-7319): its one word of its own, `state-unreadable`.
@@ -906,6 +908,11 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // The coordinator's review-rounds door (D-8125): CHOSEN, not measured. 409: the run is not at its cap, which is not a fault in
   // what the coordinator sent. (The lift is always on, D-8165: there is no refusal for a box that turned it off.)
   [REVIEW_ROUNDS_REFUSALS.capNotReached]: 409,
+  // Programme limits (spec 2026-12-07): CHOSEN. 409 for a state that exists: the run is at the hard limit (`review-ceiling`, on
+  // `runs review-rounds`), or the operator's lift is retired while the mode reads `on` (`review-lift-retired`, on
+  // `POST /api/coord/review-cap`); 400 for a follow-up that names no work run of this programme (`follow-up-needs-run`), 409 for
+  // one placed in an epic that cannot take it (`follow-up-epic`).
+  [REVIEW_ROUNDS_REFUSALS.reviewCeiling]: 409, 'review-lift-retired': 409, 'follow-up-needs-run': 400, 'follow-up-epic': 409,
   ...LANDING_REFUSAL_STATUS,
   // The plan's words (D-8181): CHOSEN, not measured. Who may not 403, an absent plan object 404, a body that cannot be a plan
   // 400, every refusal of a state that exists 409.
@@ -937,6 +944,7 @@ export const ROUTE_REFUSALS = Object.keys(REFUSAL_STATUS) as RouteRefusal[];
 export type OpenRunConflict = Extract<RunRefuseCode,
   'project-mismatch' | 'home-mismatch' | 'claimant-is-a-worker' | 'workspace-spent' | 'spent-unmeasured'
   | 'claimed-by-another' | 'review-in-flight' | 'attribution-required' | 'not-a-child' | 'cap-review-rounds'
+  | 'review-ceiling' | 'review-extension-needed' | 'epic-parallel-limit'
   | 'wave-epic-mismatch' | 'plan-missing' | 'reserved-programme' | 'ticket-unavailable' | 'plan-closed' | 'ticket-required'
   // Programme lifecycle W1 (D-8983, D-8993): the lifecycle's open refusals.
   | 'programme-paused' | 'programme-unknown' | 'programme-provisional' | 'owns-another-programme' | 'not-your-programme'>;
@@ -951,6 +959,8 @@ export const RUN_REFUSAL_STATUS: Readonly<Record<OpenRunConflict, number>> = {
   'attribution-required': 409, 'not-a-child': 409,
   // D-6795: chosen, not measured — a new word, 409 like its family.
   'cap-review-rounds': 409,
+  // Programme limits (spec 2026-12-07): chosen, not measured — the family's 409.
+  'review-ceiling': 409, 'review-extension-needed': 409, 'epic-parallel-limit': 409,
   // D-8181: chosen, not measured — the plan's five words, 409 like the family.
   'wave-epic-mismatch': 409, 'plan-missing': 409, 'reserved-programme': 409, 'ticket-unavailable': 409, 'plan-closed': 409,
   // Programme work map WM1 (D-8727): chosen, not measured — a new word, 409 like the plan's five.

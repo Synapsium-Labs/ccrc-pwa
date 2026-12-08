@@ -120,7 +120,7 @@ export function parsePlanPut(body: unknown, opts: PlanPutOpts = {}):
     for (const t of (e.tickets ?? []) as unknown[]) {
       if (++tickets > PLAN_BOUNDS.ticketsPerBody) return tooLarge(`more than ${PLAN_BOUNDS.ticketsPerBody} tickets`);
       if (!isObj(t)) return bad(`epic ${e.key}: a ticket is not an object`);
-      const tx = closed(t, ['key', 'kind', 'title', 'body', 'project', 'checkpoint'], 'ticket');
+      const tx = closed(t, ['key', 'kind', 'title', 'body', 'project', 'checkpoint', 'fromRun'], 'ticket');
       if (tx) return bad(tx);
       if (!isPlanKey(t.key)) return bad(`epic ${e.key}: a ticket key is not a plan key`);
       if (ticketKeys.has(t.key)) return bad(`ticket key ${t.key} is repeated`);
@@ -130,6 +130,7 @@ export function parsePlanPut(body: unknown, opts: PlanPutOpts = {}):
       if (t.body !== undefined && typeof t.body !== 'string') return bad(`ticket ${t.key}: body is not text`);
       if (t.project !== undefined && !textOk(t.project, PLAN_BOUNDS.titleChars, true)) return bad(`ticket ${t.key}: project is not a project name`);
       if (t.checkpoint !== undefined && (typeof t.checkpoint !== 'string' || !cpKeys.has(t.checkpoint))) return bad(`ticket ${t.key}: checkpoint is not one of its epic's`);
+      if (t.fromRun !== undefined && !isRunId(t.fromRun)) return bad(`ticket ${t.key}: fromRun is not a run id`);
     }
   }
   return { ok: true, put: body as unknown as PlanPutBody };
@@ -227,11 +228,17 @@ export function parsePlanMet(body: unknown):
 }
 
 /** `plan ticket-add`: a ticket's body and the key of the epic it joins. */
-export function parsePlanTicketAdd(body: unknown): { ok: true; add: { epic: string; ticket: PlanTicketBody } } | VerbBad {
+/** A run id: a positive safe integer. */
+const isRunId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+
+export function parsePlanTicketAdd(body: unknown): { ok: true; add: { epic: string | null; ticket: PlanTicketBody } } | VerbBad {
   if (!isObj(body)) return verbBad('the body is not an object');
-  const x = closed(body, ['epic', 'key', 'kind', 'title', 'body', 'project', 'checkpoint'], 'body');
+  const x = closed(body, ['epic', 'key', 'kind', 'title', 'body', 'project', 'checkpoint', 'fromRun'], 'body');
   if (x) return verbBad(x);
-  if (!isPlanKey(body.epic)) return verbBad('epic is not a plan key');
+  if (body.fromRun !== undefined && !isRunId(body.fromRun)) return verbBad('fromRun is not a run id');
+  // Programme limits (spec 2026-12-07 §2.3): a follow-up that names `fromRun` may leave its epic to the run's.
+  const placed = body.kind === 'follow-up' && body.fromRun !== undefined && body.epic === undefined;
+  if (!placed && !isPlanKey(body.epic)) return verbBad('epic is not a plan key');
   if (!isPlanKey(body.key)) return verbBad('a ticket key is not a plan key');
   if (isAutoTicketKey(body.key)) return verbBad(`a ticket key starting ${AUTO_TICKET_PREFIX} is ccrc's own (a run's auto ticket)`);
   if (isFleetTicketKey(body.key)) return verbBad(FLEET_KEY_DETAIL);
@@ -240,8 +247,8 @@ export function parsePlanTicketAdd(body: unknown): { ok: true; add: { epic: stri
   if (body.body !== undefined && (typeof body.body !== 'string' || Buffer.byteLength(body.body, 'utf8') > PLAN_BOUNDS.bodyBytes)) return verbBad('body is not text within bounds');
   if (body.project !== undefined && !textOk(body.project, PLAN_BOUNDS.titleChars, true)) return verbBad('project is not a project name');
   if (body.checkpoint !== undefined && !isPlanKey(body.checkpoint)) return verbBad('checkpoint is not a plan key');
-  const { epic, ...ticket } = body as Record<string, unknown> & { epic: string };
-  return { ok: true, add: { epic, ticket: ticket as unknown as PlanTicketBody } };
+  const { epic, ...ticket } = body as Record<string, unknown> & { epic?: string };
+  return { ok: true, add: { epic: epic ?? null, ticket: ticket as unknown as PlanTicketBody } };
 }
 
 /** `plan ticket-move`: a ticket's key and what changes (its epic, its checkpoint, its project), or its drop with a reason. */
@@ -452,7 +459,7 @@ export function diffPlan(stored: StoredPlan, put: PlanPutBody, ctx: PlanCtx): { 
         if (isFleetTicketKey(t.key)) return refuse('plan-bad-body', `ticket ${t.key}: ${FLEET_KEY_DETAIL}`);
         changes.tickets.insert.push({
           program: stored.program, epicKey: e.key, checkpointKey: t.checkpoint ?? null, key: t.key, kind: t.kind, title: t.title,
-          body: t.body ?? '', project: t.project ?? project, source: 'plan',
+          body: t.body ?? '', project: t.project ?? project, source: 'plan', fromRun: t.fromRun ?? null,
         });
         continue;
       }

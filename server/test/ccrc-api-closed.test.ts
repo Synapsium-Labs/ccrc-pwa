@@ -498,7 +498,9 @@ describe('the client stays closed', () => {
     // appended last).
     // The work state's two (collaboration section 3, Task 7) to one hundred and twenty-six: `work-state.set` takes the note
     // door's rule (a body naming either key refused, the pane's pair appended last) and `work-state.show` the pair in its query.
-    expect(routeKeys().size).toBe(126);
+    // The programme limits' read (spec 2026-12-07) to one hundred and twenty-seven: `limits.show` takes a positional programme
+    // id and no body, no splice and no fill.
+    expect(routeKeys().size).toBe(127);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it

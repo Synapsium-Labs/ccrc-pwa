@@ -156,6 +156,7 @@ import { itemBoundOf, outboxSettledOf } from '../pushSender.js';
 import { registerLedgerCoordinatorRoutes } from './ledgersRoutes.js';
 import { registerTestboxFramesRoute } from '../testboxFramesRoutes.js';
 import { registerReviewRoundsRoute } from './reviewRoundsRoute.js';
+import { registerProgrammeLimitsRoutes } from './programmeLimitsRoutes.js';
 import { endRequestHandler } from './endRequest.js';
 import { registerCoordCallsRoute } from './coordCallsRoute.js';
 import { registerRequestRoutes } from './requestRoutes.js';
@@ -1792,6 +1793,8 @@ export function registerCoordRoutes(
       requestOwner: (id) => { try { return coord.requestOwner(id); } catch { return 'unmeasured'; } },
       openOwnership: (p, by, uuid) => { try { return coord.openRunOwnershipAdmits(p, by, uuid) ? 'admits' : 'refuses'; } catch { return 'unmeasured'; } },
     });
+    // Programme limits (spec 2026-12-07 §2.4): a limit the open breaks is recorded, refused (`on`) or not (`shadow`).
+    for (const w of pre.would ?? []) coord.recordLimitWould({ ...w, at: Date.now() });
     if (!pre.ok) return sendOpenRunRefusal(reply, pre.refusal);
     const { open, home: homeVerdict } = pre;
     const { sessionId, claimedBy } = open;
@@ -2725,6 +2728,11 @@ export function registerCoordRoutes(
     if (!isPositiveDecimalSafeInteger(run)) {
       return refuseRoute(reply, 'bad-request', { detail: 'run must be a positive work run id' });
     }
+    // Programme limits (spec 2026-12-07 §2.2): while the mode reads `on`, nothing lifts the hard limit; the operator changes
+    // the programme's limits instead.
+    if (coord.limitsMode() === 'on') {
+      return refuseRoute(reply, 'review-lift-retired', { detail: 'programme limits are on: change the programme\'s review limits instead' });
+    }
     const lifted = await coordMutex.run(async () => coord.liftReviewCap(run, Date.now()));
     if (!lifted) return refuseRoute(reply, 'not-found', { detail: `run ${run} is not a work run` });
     notice({ kind: 'coord', sessionId: '', title: 'review cap lifted', body: `run ${run}`, runId: run },
@@ -3283,8 +3291,8 @@ export function registerCoordRoutes(
     const view = runCloseViewOf({
       names,
       choices: setting.kind === 'row'
-        ? { 'never-started': setting.neverStarted, 'claimant-crashed': setting.claimantCrashed, 'claimant-gone': setting.claimantGone }
-        : { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow' },
+        ? { 'never-started': setting.neverStarted, 'claimant-crashed': setting.claimantCrashed, 'claimant-gone': setting.claimantGone, idle: setting.idle }
+        : { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow', idle: 'shadow' },
       updatedAt: setting.kind === 'row' ? setting.updatedAt : null,
       reading: watcher?.runVerdicts.reading() ?? null,
       closed7d: closedByGroup(coord.sweepClosesBetween(since, now + 1)),
@@ -3306,7 +3314,7 @@ export function registerCoordRoutes(
     const body = req.body as { group?: unknown; choice?: unknown } | null | undefined;
     if (typeof body !== 'object' || body === null || Array.isArray(body) || Object.keys(body).sort().join() !== 'choice,group'
       || !isRunCloseGroup(body.group) || !isRunCloseChoice(body.choice)) {
-      return refuseRoute(reply, 'bad-request', { detail: "the body is {group:'never-started'|'claimant-crashed'|'claimant-gone', choice:'off'|'shadow'|'on'} and nothing else" });
+      return refuseRoute(reply, 'bad-request', { detail: "the body is {group:'never-started'|'claimant-crashed'|'claimant-gone'|'idle', choice:'off'|'shadow'|'on'} and nothing else" });
     }
     const { group, choice } = body;
     const before = await runCloseNow(coord);
@@ -5358,6 +5366,13 @@ export function registerCoordRoutes(
   // D-8125: the coordinator's review-cap door; its handler lives in `reviewRoundsRoute.ts`.
   registerReviewRoundsRoute(app, {
     coord: deps.coord, requireMailToken, requireAttribution, coordMutex, notice,
+  });
+
+  // Programme limits (spec 2026-12-07): the operator's doors over the limits and the mode; their handlers live in
+  // `programmeLimitsRoutes.ts`.
+  registerProgrammeLimitsRoutes(app, {
+    coord: deps.coord, authEnabled: deps.cfg.authEnabled, sessionAuth, mailToken: () => deps.mailToken ?? null,
+    notice: deps.notifyLog ? notice : null, now: () => Date.now(),
   });
 
   return { withAbandon, withSweepAbandon, serial: (fn) => coordMutex.run(fn) };

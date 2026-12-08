@@ -50,6 +50,8 @@ export interface TicketRow {
   id: number; program: string | null; project: string; epicId: number; checkpointId: number | null; key: string;
   kind: TicketKind; title: string; body: string; source: TicketSource; state: TicketState; runId: number | null;
   droppedWhy: string | null; putBackAt: number | null;
+  /** Programme limits (spec 2026-12-07 §2.3): a follow-up's work run, else null (optional: built rows in tests leave it out). */
+  fromRun?: number | null;
 }
 export interface BindingRow {
   id: number; localKind: BindingKind; localId: number; workspaceId: string; teamKey: string | null;
@@ -86,6 +88,8 @@ export type CheckpointPatch = Partial<{ ordinal: number; title: string; kind: Ch
 export interface NewTicket {
   program: string | null; epicKey: string; checkpointKey: string | null; key: string; kind: TicketKind; title: string;
   body: string; project: string; source: TicketSource;
+  /** Programme limits (spec 2026-12-07 §2.3): a follow-up's work run; absent or null for any other ticket. */
+  fromRun?: number | null;
 }
 export type TicketPatch = Partial<{
   epicId: number; checkpointId: number | null; kind: TicketKind; title: string; body: string; project: string;
@@ -317,9 +321,15 @@ function insertTicketInTx(db: DatabaseSync, t: NewTicket, now: number): number {
   if (epicId === null) throw new Error(`plan store: no epic ${t.epicKey} for a new ticket ${t.key}`);
   const checkpointId = t.checkpointKey === null ? null : checkpointIdByKey(db, epicId, t.checkpointKey);
   if (t.checkpointKey !== null && checkpointId === null) throw new Error(`plan store: no checkpoint ${t.checkpointKey} in epic ${t.epicKey}`);
+  const fromRun = t.fromRun ?? null;
   const res = db.prepare(
-    "INSERT INTO plan_tickets (program, project, epicId, checkpointId, key, kind, title, body, source, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
-  ).run(t.program, t.project, epicId, checkpointId, t.key, t.kind, t.title, t.body, t.source);
+    "INSERT INTO plan_tickets (program, project, epicId, checkpointId, key, kind, title, body, source, state, fromRun) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+  ).run(t.program, t.project, epicId, checkpointId, t.key, t.kind, t.title, t.body, t.source, fromRun);
+  // Programme limits (spec 2026-12-07 §2.3): a review's follow-up into a finished epic makes it live again, as a run's attach
+  // does (`attachTicketInTx`); it settles afresh when the ticket closes.
+  if (t.kind === 'follow-up' && fromRun !== null) {
+    db.prepare("UPDATE plan_epics SET state = 'active', doneAt = NULL WHERE id = ? AND state = 'done'").run(epicId);
+  }
   const e = epicById(db, epicId);
   if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
   return Number(res.lastInsertRowid);
@@ -614,6 +624,22 @@ export function attachTicketInTx(
 }
 
 /** The epic a run's ticket sits in (the follow-up verb's own-epic check, Task 2.4), or null for a run with no ticket. */
+/** Programme limits (spec 2026-12-07 §2.3): what a follow-up's `fromRun` names: the run's programme, its kind and its epic.
+ *  Null when no run has the id. */
+export function runPlanFacts(db: DatabaseSync, runId: number): { program: string; kind: 'work' | 'review'; epicId: number | null } | null {
+  const r = db.prepare('SELECT program, kind FROM runs WHERE id = ?').get(runId) as { program: string; kind: string } | undefined;
+  if (r === undefined) return null;
+  return { program: r.program, kind: r.kind === 'review' ? 'review' : 'work', epicId: epicOfRun(db, runId) };
+}
+
+/** Programme limits (spec 2026-12-07 §2.3): an epic a follow-up names, found by its key OUTSIDE the programme (an Upkeep
+ *  epic, `program` null, or another programme's), so the door can say why it cannot take the follow-up. Null when none. */
+export function foreignEpicByKey(db: DatabaseSync, program: string, key: string): { id: number; program: string | null; state: EpicState } | null {
+  const r = db.prepare('SELECT id, program, state FROM plan_epics WHERE key = ? AND (program IS NULL OR program <> ?) ORDER BY program IS NULL DESC, id LIMIT 1')
+    .get(key, program) as { id: number; program: string | null; state: string } | undefined;
+  return r === undefined ? null : { id: Number(r.id), program: r.program, state: r.state as EpicState };
+}
+
 export function epicOfRun(db: DatabaseSync, runId: number): number | null {
   const r = db.prepare('SELECT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId WHERE r.id = ?').get(runId) as { epicId: number } | undefined;
   return r?.epicId ?? null;
@@ -1620,13 +1646,23 @@ export function sessionsOfTicketedRuns(db: DatabaseSync): Set<string> {
   return new Set(rows.map((r) => r.sessionId));
 }
 
+/** Programme limits (spec 2026-12-07 §2.4): the epics of a programme with a work run in flight (not `done`, not `failed`), by
+ *  id. A ticket put back by a migration is no longer the run's, so its epic does not count. A `started` ticket with no run
+ *  in flight does not count either. */
+export function epicsInFlight(db: DatabaseSync, program: string): number[] {
+  // The terminal states from their one home (`TERMINAL_RUN_STATES`, D-2800), bound, never spelled in the SQL.
+  return (db.prepare("SELECT DISTINCT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId "
+    + `WHERE r.program = ? AND r.kind = 'work' AND r.state NOT IN (${TERMINAL_RUN_STATES.map(() => '?').join(', ')}) AND t.putBackAt IS NULL ORDER BY t.epicId`)
+    .all(program, ...TERMINAL_RUN_STATES) as { epicId: number }[]).map((r) => r.epicId);
+}
+
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
   fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun, sessionsOfTicketedRuns,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
-  ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
+  ticketById, ticketByKey, epicOfRun, runPlanFacts, foreignEpicByKey, epicsInFlight, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
   bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings, autoTicketSetting, setAutoTicketDefault, seedAutoTicketSetting,
   hierarchyProjectsOf, setLinearOwnerForAll, latestProgrammeCoordinator, coordinatorIdsOf, programmeRowId, openOperatorActs,
   managedTeams, issueBound, driftMarkOf, setDriftMark, driftCursorsOf, setDriftCursor, graceBindingsOf, lastDriftEventOf, recordDrift, driftRestoresOf, lastDriftCommentAt, markDriftCommented, driftEventsOf,

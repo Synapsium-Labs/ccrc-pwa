@@ -6804,7 +6804,10 @@ export type RunRefuseCode =
   | 'project-mismatch' | 'home-mismatch' | 'hold-oversize' | 'hold-invalid' | 'review-in-flight'
   | 'claimant-is-a-worker' | 'workspace-spent' | 'spent-unmeasured'
   | 'status-unmeasurable' | 'worker-starting' | 'attribution-required' | 'not-a-child'   // the last two: D-5298
-  | 'cap-review-rounds'   // D-6795: a fourth review run for one work run
+  // D-6795 `cap-review-rounds`: a fourth review run for one work run. Programme limits (spec 2026-12-07), while the mode
+  // reads `on` (on this line because a cap word rides an existing line): a review round past the hard limit, a review round
+  // past the soft limit with no extension, and a work run in a new epic while the programme's parallel-epics limit is in flight.
+  | 'cap-review-rounds' | 'review-ceiling' | 'review-extension-needed' | 'epic-parallel-limit'
   | 'ejection-not-merging'   // D-7619: an ejection body on a run not at merging
   | 'intent-held'   // D-8085: another programme's run holds a landing intent this dispatch names
   // D-8181: the plan's refusals of a run (Linear hierarchy design): the wave names no planned epic, the programme has no
@@ -6825,8 +6828,8 @@ const RUN_REFUSE_CODE_MAP: Record<RunRefuseCode, true> = {
   'review-in-flight': true, 'claimant-is-a-worker': true,
   'workspace-spent': true, 'spent-unmeasured': true,
   'status-unmeasurable': true, 'worker-starting': true, 'attribution-required': true, 'not-a-child': true,
-  'cap-review-rounds': true, 'ejection-not-merging': true, 'intent-held': true,
-  'wave-epic-mismatch': true, 'plan-missing': true, 'reserved-programme': true, 'ticket-unavailable': true, 'plan-closed': true,
+  'cap-review-rounds': true, 'review-ceiling': true, 'review-extension-needed': true, 'epic-parallel-limit': true,
+  'ejection-not-merging': true, 'intent-held': true, 'wave-epic-mismatch': true, 'plan-missing': true, 'reserved-programme': true, 'ticket-unavailable': true, 'plan-closed': true,
   'ticket-required': true, 'self-dispatch': true, ...PROGRAMME_RUN_REFUSAL_MAP,
 };
 export const RUN_REFUSE_CODES: readonly RunRefuseCode[] = Object.keys(RUN_REFUSE_CODE_MAP) as RunRefuseCode[];
@@ -7135,8 +7138,12 @@ export interface ReviewCapStatus {
   granted: number;
   /** D-8125: when a coordinator lift closed the ask, or null (never closed, or no ask). */
   askHandledAt: number | null;
-  /** D-8125: the run's last coordinator lift, or null. */
-  coordLift: CoordLiftRecord | null;
+  /** D-8125: the run's last coordinator lift, or null.
+   *
+   *  Programme limits (spec 2026-12-07 §2.2; on this line because a cap word rides an existing line), present only while the
+   *  mode reads `on`: `hard`, the hard limit no round opens past, and `extensions`, the coordinator's extensions past the soft
+   *  limit. `cap` is then the soft limit plus the extensions. */
+  coordLift: CoordLiftRecord | null; hard?: number; extensions?: number;
 }
 
 /** D-8125: one coordinator lift of a work run's review-round cap, as the journal holds it. `count` is how many coordinator

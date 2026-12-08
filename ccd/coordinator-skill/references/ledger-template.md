@@ -20,6 +20,9 @@ Spec: <link>   Plan: <link>   Workspace: <session id>
 ## Next-wave brief            (what the fresh session needs; nothing else)
 ```
 
+Each Carried constraints entry names its follow-up ticket's key, or says dropped with its one-line reason
+(`references/decision-procedure.md` step 7, the finding rule). A finding is never carried with neither.
+
 The Waves table's `epic` column, added after that spec, names the plan's epic that lists the wave
 (`references/plan.md` in the coordinator skill); a programme with no plan writes `—`.
 

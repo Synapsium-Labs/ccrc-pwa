@@ -92,7 +92,9 @@ describe('the migration (the plan\'s F15)', () => {
     // and row (165, collaboration section 3), the Flows entry columns, partial index and flows-engine row (166, Kit
     // W15), and the produced clock's tip table and its stall-produced row (167, collaboration 6.1 A), undone newest
     // first. The rows are deleted, as cap-adaptive's is, and read back after the reopen, so the replay's INSERT OR
-    // IGNORE cannot hide a missing seed. The reopen replays all forty-two from the version before limit samples.
+    // IGNORE cannot hide a missing seed. The reopen replays all forty-three from the version before limit samples.
+    // Programme limits (168, the newest): its four tables, the would index and its three columns.
+    first.exec('DROP TABLE run_close_idle_warnings; ALTER TABLE run_close_settings DROP COLUMN idle; ALTER TABLE review_cap DROP COLUMN extensions; ALTER TABLE plan_tickets DROP COLUMN fromRun; DROP TABLE programme_limit_would; DROP TABLE programme_limits_settings; DROP TABLE programme_limits;');
     first.exec("DROP TABLE run_tip_seen; DELETE FROM lane_arm_settings WHERE lane = 'stall-produced'");
     first.exec('DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey; '
       + "ALTER TABLE flow_outcomes DROP COLUMN entry; DELETE FROM lane_arm_settings WHERE lane = 'flows-engine'");
@@ -139,7 +141,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 42);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 43);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

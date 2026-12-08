@@ -18,11 +18,12 @@ import { RUN_CLOSE_ROWS, RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, type RunClos
 /** The seven days the rows count closes and refusals over. */
 export const RUN_CLOSE_TALLY_MS = 7 * 24 * 3_600_000;
 
-/** The group's marker, the emergency override. */
-const GROUP_MARKER: Readonly<Record<RunCloseGroup, string>> = {
+/** The group's marker, the emergency override. The idle group has none. */
+const GROUP_MARKER: Readonly<Record<RunCloseGroup, string | null>> = {
   'never-started': RUN_CLOSE_ROW_SWITCH['never-started'],
   'claimant-crashed': RUN_CLOSE_ROW_SWITCH['claimant-crashed'],
   'claimant-gone': RUN_CLOSE_ROW_SWITCH['claimant-gone'],
+  idle: RUN_CLOSE_ROW_SWITCH.idle,
 };
 
 /** Why every row is held, or null. A registry that would not list holds, because a raised pause cannot be ruled out. */
@@ -50,7 +51,8 @@ export function runCloseViewOf(i: RunCloseViewInput): RunCloseView {
   const held = runCloseHeldOf(i.names);
   const groups = RUN_CLOSE_GROUPS.map((group): RunCloseGroupView => {
     const choice = i.choices[group];
-    const marker = i.names === null ? 'unmeasurable' as const : i.names.includes(GROUP_MARKER[group]) ? 'set' as const : 'clear' as const;
+    const gm = GROUP_MARKER[group];
+    const marker = i.names === null ? 'unmeasurable' as const : gm !== null && i.names.includes(gm) ? 'set' as const : 'clear' as const;
     const armed = runCloseGroupArmed(marker === 'set', choice);
     // A marker wins over the row, off included; a held group reads held whatever its row says.
     const state: RunCloseState = held !== null ? 'held' : armed ? 'on' : choice;
@@ -76,7 +78,7 @@ export function runCloseGroupOfDetail(detail: string | null): RunCloseGroup | nu
 
 /** The sweep's closes grouped by detail (`CoordStore.sweepClosesBetween`) folded into the groups' counts. */
 export function closedByGroup(rows: readonly { detail: string | null; n: number }[]): Record<RunCloseGroup, number> {
-  const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 };
+  const out: Record<RunCloseGroup, number> = { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 };
   for (const r of rows) {
     const g = runCloseGroupOfDetail(r.detail);
     if (g !== null) out[g] += r.n;

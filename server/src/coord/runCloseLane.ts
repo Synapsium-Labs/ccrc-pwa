@@ -26,6 +26,12 @@
 // removed (the first pass plus 1 h), E3s one a person stopped (plus 24 h), E5 a session name a later run holds (the next pass,
 // with no ccd call). A run E1 or E1r already fits stays theirs (E1 over E3, o2). A live worker under a gone coordinator is the
 // `busy-worker` refusal, and two coordinators gone within the breaker's window hold their runs for a person (`claimantGoneBreaker`).
+//
+// ROW E6 (`idle`, programme limits, spec 2026-12-07 §2.5; its own group and choice, no marker). Every open run no earlier row took
+// and that is not merging: quiet for the programme's `idleWarnDays` warns its coordinator once a quiet stretch, quiet for
+// `idleCloseDays` closes it through the same abandon arm with detail `expired:idle`. A live session does not hold it and neither
+// do R6's open PR or unpushed commits (the close mail names them); a turn in progress, or one that cannot be read, holds it. It
+// never acts on the fleet (its branch and workspace stay), and it raises no item.
 import type { NotifyLog } from '../notifylog.js';
 import type { DeadCoordinatorStop } from '../deadCoordinator.js';
 import { notifyEach } from '../notice.js';
@@ -40,11 +46,12 @@ import type { ClaimantVerdict } from './reclaim.js';
 import { RUN_CLOSE_WHY, type RunCloseNamed, type RunCloseReading, type RunCloseWhy, type RunCloseWould } from '../../../shared/run-close.js';
 import { runBelongsTo } from '../../../shared/runBelongs.js';
 import { COORDINATOR_PAUSE_MARKER, RECLAIM_PAUSE_MARKER } from './rundefs.js';
-import { insertSystemMailTx } from './rundefsTx.js';
+import { insertSystemMailTx, queueSystemMail } from './rundefsTx.js';
+import type { RunWorkerTurn } from '../../../shared/api.js';
 import type { RunVerdicts } from './runVerdicts.js';
 import {
   RUN_CLOSE_WARNINGS_PER_PASS, branchFactsFor, CLAIMANT_GONE_NEW_MS, claimantGoneBreaker, claimantGoneVerdict, closesOf, fleetActFor, graceAnchorNext, warningUndeliveredPast,
-  RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, neverStartedVerdict, programmeLastActivity, reviewOrphanedVerdict, rowAnchor, runCloseBudget, runCloseRowArmed,
+  RUN_CLOSE_ROW_GROUP, RUN_CLOSE_ROW_SWITCH, idleCloseAt, idleVerdict, neverStartedVerdict, programmeLastActivity, reviewOrphanedVerdict, rowAnchor, runCloseBudget, runCloseRowArmed,
   type BranchFacts, type LaneRun, type RefusalReason, type RunCloseRow, type RunCloseVerdict, type WarningRead,
 } from './runClose.js';
 
@@ -60,6 +67,8 @@ const BRANCH_FACT_REUSE_MS = 3 * 60_000;
 export interface RunCloseLaneMemory {
   readonly outcomes: Map<string, string>;
   readonly facts: Map<number, BranchFacts>;
+  /** E6: when the previous pass read the coordinators' turns; a busy turn since then is a turn in progress. */
+  idlePassAt?: number;
 }
 export const createRunCloseMemory = (): RunCloseLaneMemory => ({ outcomes: new Map(), facts: new Map() });
 
@@ -90,6 +99,9 @@ export interface RunCloseLaneDeps {
   /** E5's R6 read (D-8078): is a pull request open from the RUN'S OWN branch, read by that head and never by `--session` (the
    *  session's branch is the later run's). `null` is unmeasured. Absent, every E5 run is unmeasured and listed. */
   readonly branchOpenPr?: (project: string, branch: string) => Promise<boolean | null>;
+  /** E6: the run's own session's last turn (its worker's or reviewer's, `WorkerSeenBoard`): null when none is on record,
+   *  `'unmeasured'` when the board has not been read (a restart, a disabled stall watch). Absent, every E6 run is unmeasured. */
+  readonly workerTurn?: (runId: number) => RunWorkerTurn | null | 'unmeasured';
   /** The coordination serialiser's sweep handle. Null when none is wired: nothing is ever closed. */
   readonly serial: (<T>(coord: WatcherCoordPort, fn: (
     abandon: (runId: number, claimedBy: string, stillStuck: SweepCloseGuard['stillStuck'],
@@ -109,6 +121,8 @@ export interface RunCloseOutcome {
 
 const E1: RunCloseRow = 'never-started';
 const E1R: RunCloseRow = 'review-orphaned';
+const IDLE: RunCloseRow = 'idle';
+const DAY_MS = 24 * 3_600_000;
 /** The three rows of the claimant-gone group, and the reason each shows in the would-close list. */
 const GONE_ROWS = ['claimant-gone', 'claimant-stopped', 'name-reused'] as const;
 type GoneRow = (typeof GONE_ROWS)[number];
@@ -149,6 +163,10 @@ interface Actionable {
   /** D-8558: false when the registry holds no row for the claimant (`cause: 'absent'`): its item offers no door to it. */
   readonly claimantHeld: boolean;
   readonly anchor: number | null;
+  /** E6: what the mail says of the run's branch (an open PR, unpushed commits), or null. */
+  readonly branchNote?: string | null;
+  /** E6: when the run closes. */
+  readonly closeAt?: number;
 }
 
 /** One pass. Never throws: a failure is warned and leaves the `closes` map as it was. */
@@ -180,14 +198,18 @@ async function pass(deps: RunCloseLaneDeps): Promise<RunCloseOutcome> {
   const armed = runCloseRowArmed(E1, names!, choice);
   const goneChoice = coord.runCloseChoice('claimant-gone');
   const goneArmed = runCloseRowArmed('claimant-gone', names!, goneChoice);
+  const idleChoice = coord.runCloseChoice('idle');
+  const idleArmed = runCloseRowArmed(IDLE, names!, idleChoice);
+  const idleOff = idleChoice === 'off';
   const now = deps.now();
   // OFF (§12.3): a group that is off reads nothing, records nothing and keeps no clock. A standing marker is the emergency override
   // and wins. Each group is off on its own: the other still runs.
-  const neverOff = choice === 'off' && !names!.includes(RUN_CLOSE_ROW_SWITCH[E1]);
-  const goneOff = goneChoice === 'off' && !names!.includes(RUN_CLOSE_ROW_SWITCH['claimant-gone']);
+  const markerStands = (row: RunCloseRow): boolean => { const m = RUN_CLOSE_ROW_SWITCH[row]; return m !== null && names!.includes(m); };
+  const neverOff = choice === 'off' && !markerStands(E1);
+  const goneOff = goneChoice === 'off' && !markerStands('claimant-gone');
   if (neverOff) for (const row of [E1, E1R] as const) for (const key of coord.runCloseAnchors(row).keys()) coord.deleteRunCloseAnchor(row, key);
   if (goneOff) for (const row of [...GONE_ROWS, ...BREAKER_STORES] as const) for (const key of coord.runCloseAnchors(row).keys()) coord.deleteRunCloseAnchor(row, key);
-  if (neverOff && goneOff) {
+  if (neverOff && goneOff && idleOff) {
     deps.verdicts.setCloses(new Map());
     deps.verdicts.setReading({ at: now, groups: {} });
     return { ...NONE, held: 'off' };
@@ -341,18 +363,30 @@ async function pass(deps: RunCloseLaneDeps): Promise<RunCloseOutcome> {
   const goneAbsent: LaneRun[] = [];
   if (!goneOff) await claimantGoneRows(deps, { runs, lanedRuns, armed: goneArmed, now, closes, would: goneWould, named: goneNamed, doubted, acts, measure, measureHeld, absent: goneAbsent });
 
+  // ── E6: idle runs ─────────────────────────────────────────────────────────────────────────────────────────
+  const idleWould: RunCloseWould[] = [];
+  const idleNamed: RunCloseNamed[] = [];
+  if (!idleOff) {
+    // A run an earlier row took, or that the stuck verdict gives a row, stays that row's (spec §2.5).
+    const taken = new Set<number>([...lanedRuns, ...acts.flatMap((a) => a.runs.map((x) => x.run.id))]);
+    for (const [id, v] of deps.verdicts.all()) if (v.closeRow !== undefined) taken.add(id);
+    await idleRows(deps, { runs: runs.filter((r) => !taken.has(r.id)), armed: idleArmed, now, closes, would: idleWould, named: idleNamed, acts });
+  }
+
   deps.verdicts.setCloses(closes);
   const reading: RunCloseReading = { at: now, groups: {
     ...(neverOff ? {} : { 'never-started': { would, named } }),
     ...(goneOff ? {} : { 'claimant-gone': { would: goneWould, named: goneNamed } }),
+    ...(idleOff ? {} : { idle: { would: idleWould, named: idleNamed } }),
   } };
   deps.verdicts.setReading(reading);
-  if (!(armed || goneArmed) || deps.serial === null) return NONE;
+  if (!(armed || goneArmed || idleArmed) || deps.serial === null) return NONE;
   const out = await act(deps, acts, now);
   // A refusal is routed only for a row whose OWN group is armed: a shadow group raises no item (A53) and one group's choice never arms
   // another's rows (R8).
+  // E6 raises no item (spec §2.5): its refusals are only counted.
   const groupArmed = (row: RunCloseRow): boolean => (RUN_CLOSE_ROW_GROUP[row] === 'claimant-gone' ? goneArmed : armed);
-  await routeClosesRefused(deps, runs, acts.filter((a) => groupArmed(a.row)), out, now, measure, doubted, [...(armed ? absent : []), ...(goneArmed ? goneAbsent : [])]);
+  await routeClosesRefused(deps, runs, acts.filter((a) => a.row !== IDLE && groupArmed(a.row)), out, now, measure, doubted, [...(armed ? absent : []), ...(goneArmed ? goneAbsent : [])]);
   // A close the arm refused is remembered per group, so Advanced can say how many it met in 7 days.
   const groupOf = new Map(acts.flatMap((a) => a.runs.map((c) => [c.run.id, RUN_CLOSE_ROW_GROUP[a.row]] as const)));
   for (const r of out.refused) coord.recordRunCloseRefusal(groupOf.get(r.runId) ?? RUN_CLOSE_ROW_GROUP[E1], r.runId, r.why, now);
@@ -490,6 +524,86 @@ async function claimantGoneRows(deps: RunCloseLaneDeps, c: GoneContext): Promise
   for (const row of GONE_ROWS) for (const key of anchors[row].keys()) if (!seen[row].has(key)) coord.deleteRunCloseAnchor(row, key);
 }
 
+/** What `idleRows` shares with the pass that calls it. */
+interface IdleContext {
+  readonly runs: readonly LaneRun[];
+  readonly armed: boolean;
+  readonly now: number;
+  readonly closes: Map<number, NonNullable<RunStuck['closes']>>;
+  readonly would: RunCloseWould[];
+  readonly named: RunCloseNamed[];
+  readonly acts: Actionable[];
+}
+
+/** E6's turn reading (spec §2.5): the run's own session's turn and its coordinator's, together. Either running is running; else
+ *  either unread is unmeasured. A coordinator busy since the previous pass is running. */
+function idleTurnOf(deps: RunCloseLaneDeps, run: LaneRun, sincePass: number): 'running' | 'idle' | 'unmeasured' {
+  let own: 'running' | 'idle' | 'unmeasured' = 'idle';
+  if (run.sessionId !== null) {
+    const t = deps.workerTurn === undefined ? 'unmeasured' : deps.workerTurn(run.id);
+    own = t === 'unmeasured' ? 'unmeasured' : t !== null && t.state === 'working' ? 'running' : 'idle';
+  }
+  let lead: 'running' | 'idle' | 'unmeasured' = 'idle';
+  if (run.claimedBy !== null) {
+    const busy = deps.claimantBusyAt(run.claimedBy);
+    lead = busy === 'unread' ? 'unmeasured' : busy !== null && busy > sincePass ? 'running' : 'idle';
+  }
+  if (own === 'running' || lead === 'running') return 'running';
+  return own === 'unmeasured' || lead === 'unmeasured' ? 'unmeasured' : 'idle';
+}
+
+/** What the warning and the close mail say of the run's branch: R6's reads, which never hold E6 (§3 D9). */
+async function idleBranchNote(deps: RunCloseLaneDeps, run: LaneRun): Promise<string | null> {
+  const branch = run.branch ?? null;
+  let openPr: boolean | null = null;
+  if (branch !== null && run.project !== undefined && deps.branchOpenPr !== undefined) openPr = await deps.branchOpenPr(run.project, branch);
+  let unpushed: boolean | null = null;
+  if (run.sessionId !== null) unpushed = (await deps.branchFacts(run.sessionId)).unpushed;
+  const named = branch === null ? 'Its branch' : `Its branch ${branch}`;
+  const lines: string[] = [];
+  if (openPr === true) lines.push(`${named} has an open pull request. Closing the run leaves it open, for a later run to take up or for you to close.`);
+  else if (openPr === null && branch !== null) lines.push(`Whether ${named.toLowerCase()} has an open pull request could not be read.`);
+  if (unpushed === true) lines.push('Its workspace has commits that are not pushed; the workspace keeps them.');
+  return lines.length === 0 ? null : lines.join('\n');
+}
+
+/** E6 (spec §2.5): read each run past its programme's warning day, decide, and list. A run's last moves are one read for the
+ *  pass; a read that fails holds every run (R2). */
+async function idleRows(deps: RunCloseLaneDeps, c: IdleContext): Promise<void> {
+  const { coord, memory } = deps;
+  const sincePass = memory.idlePassAt ?? c.now - 60_000;
+  memory.idlePassAt = c.now;
+  const runs = c.runs.filter((r) => r.state !== 'merging' && r.state !== 'unknown' && r.claimedBy !== null);
+  if (runs.length === 0) return;
+  const moves = coord.runLastMoves(runs.map((r) => r.id));
+  if (!moves.ok) return;
+  for (const run of runs) {
+    const limits = coord.programmeLimits(run.program);
+    const lastMoveAt = moves.moves.get(run.id) ?? null;
+    const m = lastMoveAt ?? run.openedAt;
+    // Only a run past its warning day is read: a younger one is no candidate yet, and its holds are nobody's business.
+    if (c.now - m < limits.idleWarnDays * DAY_MS) continue;
+    const claimant = run.claimedBy!;
+    const warning = coord.runCloseIdleWarning(run.id);
+    const input = { state: run.state, lastMoveAt, openedAt: run.openedAt, turn: idleTurnOf(deps, run, sincePass), warning, limits, armed: c.armed };
+    const verdict = idleVerdict(input, c.now);
+    const closeAt = idleCloseAt(input, c.now);
+    const subject = `${run.id}`;
+    record(deps, IDLE, subject, claimant, verdict, c.armed, c.now);
+    if (verdict.kind === 'hold' || verdict.kind === 'list') { c.named.push({ runId: run.id, program: run.program, why: verdict.word }); continue; }
+    c.closes.set(run.id, { at: closeAt, armed: c.armed });
+    c.would.push({ runId: run.id, program: run.program, why: RUN_CLOSE_WHY.idle, at: closeAt });
+    if (verdict.kind === 'wait') continue;
+    const branchNote = verdict.kind === 'warn' || verdict.kind === 'close' ? await idleBranchNote(deps, run) : null;
+    c.acts.push({
+      row: IDLE, program: run.program, claimant, activityAt: m, verdict, runs: [{ run, row: IDLE, hold: null, fleetAct: 'none' }],
+      warning: null, detail: 'expired:idle', claimantState: 'alive', claimantHeld: true, anchor: m, branchNote, closeAt,
+    });
+  }
+}
+
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+
 /** D-8558: does the registry still hold the claimant's session: everything but a death the reclaim ladder read as a missing row. */
 const registryHolds = (v: ClaimantVerdict): boolean => !(v.state === 'dead' && v.cause === 'absent');
 
@@ -617,6 +731,15 @@ const GONE_WHAT: Readonly<Record<GoneRow, string>> = {
 };
 
 function outcomeWords(row: RunCloseRow, subject: string, outcome: string, armed: boolean): { title: string; body: string } | null {
+  if (row === IDLE) {
+    switch (outcome) {
+      case 'would-warn': return { title: `Overlord would warn idle run ${subject}`, body: `Run ${subject} has not moved for its programme's warning days. Nothing is sent while the group is in shadow.` };
+      case 'would-close': return { title: `Overlord would close idle run ${subject}`, body: `Run ${subject} has not moved for its programme's idle days and would be closed. Nothing is closed while the group is in shadow.` };
+      case 'warn': return { title: `Overlord warns idle run ${subject}`, body: `Run ${subject} has not moved for its programme's warning days; its coordinator is told.` };
+      case 'close': return { title: `Overlord closes idle run ${subject}`, body: `Run ${subject} has not moved for its programme's idle days and is closed${armed ? '' : ' (shadow)'}.` };
+      default: return null;
+    }
+  }
   if (isGoneRow(row)) {
     const gone = GONE_WHAT[row];
     switch (outcome) {
@@ -664,6 +787,25 @@ async function act(deps: RunCloseLaneDeps, acts: readonly Actionable[], now: num
     }
   }
 
+  // E6's warnings (spec §2.5): one a run a quiet stretch, not limited a pass (they are per run, not per programme).
+  for (const a of acts) {
+    if (a.row !== IDLE || a.verdict.kind !== 'warn') continue;
+    const run = a.runs[0]!.run;
+    try {
+      coord.queueRunCloseIdleWarning(run.id, a.anchor!, now, () => insertSystemMailTx(coord, { program: a.program }, {
+        fromId: 'operator', toId: a.claimant, runId: run.id, kind: 'status',
+        subject: `run idle: ${run.id} ${a.program}`,
+        body: [`Run ${run.id} of ${a.program} has not moved since ${isoDay(a.anchor!)}.`,
+          `ccrc will close it on ${isoDay(a.closeAt!)} unless something moves: a step of the run, or a mail about it from its worker, its reviewer or you.`,
+          ...(a.branchNote ? [a.branchNote] : []), 'This is a notice. It asks nothing of you.'].join('\n'),
+      }).deliveryId);
+      notifyEach({ coord, notifyLog: deps.notifyLog }, [{ kind: 'run', sessionId: a.claimant, runId: run.id, ...(outcomeWords(IDLE, String(run.id), 'warn', true) ?? { title: '', body: '' }) }],
+        'record-only', { degraded: 'run-close idle warning, feed archive degraded' });
+    } catch (err) {
+      console.warn(`ccrc-server: runClose: the idle warning for run ${run.id} could not be queued (${err instanceof Error ? err.message : String(err)}) — asked again next pass`);
+    }
+  }
+
   // A run a close is due for that R1, R6 or a live session holds is LISTED, never closed: it reads "Nothing closes this on its own".
   for (const a of acts) {
     if (a.verdict.kind !== 'close') continue;
@@ -683,6 +825,7 @@ async function act(deps: RunCloseLaneDeps, acts: readonly Actionable[], now: num
         refused.push({ runId: c.run.id, why: out.kind === 'sweep-stopped' ? out.stop.why : out.kind });
         if (out.kind === 'sweep-stopped' || out.kind === 'claimant-changed') break;
       }
+      if (a.row === IDLE && closed.includes(a.runs[0]!.run.id)) { idleClosed(deps, a); continue; }
       if (a.runs.some((c) => closed.includes(c.run.id))) {
         notifyEach({ coord, notifyLog: deps.notifyLog }, [{ kind: 'run', sessionId: a.claimant, runId: null, ...(outcomeWords(a.row, a.program, 'close', true) ?? { title: '', body: '' }) }],
           'record-only', { degraded: 'run-close act, feed archive degraded' });
@@ -690,6 +833,23 @@ async function act(deps: RunCloseLaneDeps, acts: readonly Actionable[], now: num
     }
   });
   return { held: null, warned, closed, refused };
+}
+
+/** E6's close mail and feed row (spec §2.5): one mail to the coordinator naming the run and what its branch still holds. */
+function idleClosed(deps: RunCloseLaneDeps, a: Actionable): void {
+  const run = a.runs[0]!.run;
+  try {
+    queueSystemMail(deps.coord, { program: a.program, wave: run.wave, waveOf: null }, {
+      fromId: 'operator', toId: a.claimant, runId: run.id, kind: 'status', subject: `run closed (idle): ${run.id} ${a.program}`,
+      body: [`Run ${run.id} of ${a.program} had not moved since ${isoDay(a.anchor!)}, so ccrc closed it (abandoned).`,
+        'Its ticket is open again for a later run. Its branch is not deleted.', ...(a.branchNote ? [a.branchNote] : []),
+        'This is a notice. It asks nothing of you.'].join('\n'),
+    });
+  } catch (err) {
+    console.warn(`ccrc-server: runClose: the idle close mail for run ${run.id} could not be queued (${err instanceof Error ? err.message : String(err)})`);
+  }
+  notifyEach({ coord: deps.coord, notifyLog: deps.notifyLog }, [{ kind: 'run', sessionId: a.claimant, runId: run.id, ...(outcomeWords(IDLE, String(run.id), 'close', true) ?? { title: '', body: '' }) }],
+    'record-only', { degraded: 'run-close act, feed archive degraded' });
 }
 
 /** The guard, asked INSIDE the serialiser immediately before the fleet act and again before the commit (the departure
@@ -706,7 +866,9 @@ async function stillStuck(deps: RunCloseLaneDeps, a: Actionable, c: Candidate): 
   const fresh = deps.coord.run(c.run.id);
   if (!fresh.ok || fresh.run === null) return { kind: 'remeasured', why: 'the run could not be read again' };
   const r = fresh.run;
-  if (isGoneRow(a.row) ? r.state !== c.run.state : r.state !== 'planned') return { kind: 'remeasured', why: `the run is ${r.state} now` };
+  if (a.row === IDLE ? (r.state !== c.run.state || r.state === 'merging') : isGoneRow(a.row) ? r.state !== c.run.state : r.state !== 'planned') {
+    return { kind: 'remeasured', why: `the run is ${r.state} now` };
+  }
   if (r.claimedBy !== a.claimant) return { kind: 'successor', why: 'the run has another coordinator now' };
   if (isGoneRow(a.row)) {
     // E3, E3s and E5 re-read the stuck verdict's own answer: the coordinator back, a person's stop undone, or the session name
@@ -729,6 +891,12 @@ async function stillStuck(deps: RunCloseLaneDeps, a: Actionable, c: Candidate): 
   }
   if (r.dispatchStartedAt !== c.run.dispatchStartedAt || r.sessionId !== c.run.sessionId) {
     return { kind: 'remeasured', why: 'a dispatch began since the pass' };
+  }
+  if (a.row === IDLE) {
+    // E6: nothing has moved since the verdict read the run's last move.
+    const moves = deps.coord.runLastMoves([c.run.id]);
+    if (!moves.ok) return { kind: 'remeasured', why: 'the run\'s last move could not be read again' };
+    if ((moves.moves.get(c.run.id) ?? c.run.openedAt) !== a.activityAt) return { kind: 'remeasured', why: 'the run moved since the pass' };
   }
   if (a.row === E1) {
     const open = deps.coord.runCloseRuns().filter((x) => x.program === a.program);

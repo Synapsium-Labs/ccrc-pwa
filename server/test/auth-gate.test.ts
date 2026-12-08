@@ -75,6 +75,8 @@ const EXEMPT_BUT_AUTHENTICATED = new Set(
    'GET /api/programmes/:slug/goals',
    // D-8181: the plan read, `ccrc-api plan show` cookieless from the fleet host, the console with a session.
    'GET /api/programmes/:slug/plan',
+   // Programme limits (spec 2026-12-07): the limits read, `ccrc-api limits show` cookieless, the console with a session.
+   'GET /api/programmes/:slug/limits',
    // D-9048 (landing order wave 5j-a): the landing line's read, `ccrc-api landing show` cookieless, the console with a session.
    'GET /api/landing',
    // Programme lifecycle W2: a programme's history and a session's one programme, cookieless from the fleet host or with a session.
@@ -112,7 +114,9 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** FORTY-EIGHT files register routes since the work state's doors (`server/src/continuity/workStateRoutes.ts`, collaboration
+/** FORTY-NINE files register routes since the programme limits' doors (`server/src/coord/programmeLimitsRoutes.ts`, programme
+ *  limits Task 2: three session-gated routes NOT EXEMPT and one exempt-but-authenticated read IN EXEMPT, registered from
+ *  `registerCoordRoutes`); FORTY-EIGHT since the work state's doors (`server/src/continuity/workStateRoutes.ts`, collaboration
  *  section 3: a box-token lane and an exempt-but-authenticated read, both IN EXEMPT, registered from `server.ts`); FORTY-SEVEN
  *  since the research ask door (`server/src/coord/overlordResearchRoutes.ts`, Overlord W2r PR 3:
  *  one box-token route IN EXEMPT, registered from `server.ts`); FORTY-SIX since page memory's doors (`server/src/coord/pageMemoryRoutes.ts`, Docs interactive pages
@@ -209,6 +213,9 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('coord/overlordResearchRoutes.ts'),
   // The work state's two doors (collaboration section 3): a box-token lane and an exempt-but-authenticated read IN EXEMPT.
   ...scanRoutes('continuity/workStateRoutes.ts'),
+  // The programme limits' doors (spec 2026-12-07): the operator's two writes and the mode read, session-gated and NOT EXEMPT,
+  // no box token; the limits read IN EXEMPT, session or box token. Registered from `registerCoordRoutes`.
+  ...scanRoutes('coord/programmeLimitsRoutes.ts'),
 ];
 
 /** The three websocket upgrades — the same registrations, told apart by their
@@ -1019,7 +1026,11 @@ describe('the scanner is looking at something', () => {
     // own, registered in local mode only: session-gated and NOT EXEMPT, no box token. The HTTP half 406 -> 407, the gated
     // count 264 -> 265 (407 - 142), the exempt-HTTP count stays 142.
     expect(scanRoutes('setup/routes.ts').length).toBe(1);
-    expect(ROUTES.length).toBe(410);
+    // 414 with the programme limits' doors (spec 2026-12-07) in `coord/programmeLimitsRoutes.ts`, a routes file of its own:
+    // three session-gated and NOT EXEMPT, no box token, and the limits read IN EXEMPT. The HTTP half 407 -> 411, the gated
+    // count 265 -> 268 (411 - 143), the exempt-HTTP count 142 -> 143.
+    expect(scanRoutes('coord/programmeLimitsRoutes.ts').length).toBe(4);
+    expect(ROUTES.length).toBe(414);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1222,7 +1233,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 410 scanned + the static wildcard when the bundle is built.
+    // 414 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1363,6 +1374,7 @@ describe('EXEMPT is complete in both directions', () => {
       'GET /api/programmes/:slug/goals',
       'GET /api/programmes/:slug/history',
       'GET /api/programmes/:slug/items',
+      'GET /api/programmes/:slug/limits',
       'GET /api/programmes/:slug/plan',
       'GET /api/reader-lab/probe/:nonce/:name',
       'GET /api/runs',
@@ -2130,7 +2142,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 407 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 411 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2194,7 +2206,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 407 HTTP routes, not the 142 exempt.
+          //    is not itself flag-aware — the assertion that covers all 411 HTTP routes, not the 143 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

@@ -129,8 +129,9 @@ Standing operator preferences:
   defect.
 - **Dependencies go to the latest major,** continuously, not only when a bot proposes it. Type packages follow the
   runtime.
-- **The review-round cutoff.** Fix-and-review loops stop at 2 rounds, or 3 for security work. After the cutoff, fix
-  only issues that are one line and already tested, record the rest as known limits, and land (step 7).
+- **The review-round cutoff.** While `limits show` reads mode `on`, the programme's review limits replace it (step 7);
+  otherwise fix-and-review loops stop at 2 rounds, or 3 for security work. After the cutoff, fix only issues that are
+  one line and already tested, place the rest by step 7's finding rule, and land.
 - **A card is a glance.** A card shows one legible context line in the user's terms, with no truncation and no
   duplicates. The detail view is the superset.
 
@@ -179,14 +180,19 @@ for counting and surfacing. A recorded call is never an operator ruling, and is 
 Carry on in the same turn. A call never ends a turn. If the operator overturns a big call later, apply the overturn as
 you would apply any steer.
 
-### Step 7. The review cap: lift, or land with known limits
+### Step 7. Review rounds: extend, or rule and land
 
 Decide when the last allowed round's report lands, before you open the next review (`wave-lifecycle-4-advance.md`,
-"Extending a reached review cap").
-- **Lift** only when the last review's open findings are regressions, or gaps in what the PR claims to cover, and the
-  Extending rules hold. Lift with `ccrc-api runs review-rounds` and a reason of 16 to 300 characters that names them.
-- **Otherwise apply the cutoff and land.** Fix only issues that are one line and already tested, record the rest as
-  known limits in the PR body and the ledger, and land. Never wait on the cap.
+"Extending a reached review cap"). `ccrc-api limits show <slug>` reads the mode and the programme's numbers.
+- **Extend** only when the last review's open findings are regressions, or gaps in what the PR claims to cover, and the
+  Extending rules hold. Extend with `ccrc-api runs review-rounds` and a reason of 16 to 300 characters that names them.
+  While `limits show` reads mode `on`: each extension allows one round past the soft limit (3 by default), and no round
+  opens past the hard limit (5 by default, `review-ceiling`); otherwise today's rule holds: an extension allows three
+  more rounds.
+- **Otherwise stop reviewing, rule and land.** Fix only issues that are one line and already tested. Never wait on the cap.
+- **The finding rule.** Every finding ends fixed in the PR, dropped with a one-line reason, or as a follow-up ticket naming `fromRun`. A
+  known limit in a PR body or the ledger names that ticket's key or says dropped. Never file a finding as a `work`
+  or `task` ticket, as a Linear or GitHub issue, or into a repository's Upkeep epic.
 - **A known limit that leaves a definition-of-done item unmet is O3.** Raise the item; the PR may still land when the
   limit is reversible and the rest of the programme needs it.
 

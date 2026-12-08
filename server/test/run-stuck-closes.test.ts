@@ -202,6 +202,8 @@ describe('the reader joins two clocks and keeps them apart', () => {
 
   it('a run the lane no longer lists loses closes, and a holding lane clears the map', async () => {
     const s = setup();
+    // E6 would take the quiet working run below as an idle one; this test is about E1's clock.
+    s.coord.setRunCloseChoice('idle', 'off', 1);
     const id = s.open('programme-a', 1, 4 * D);
     await quietFor48h(s);
     await s.stuck(); await s.lane();

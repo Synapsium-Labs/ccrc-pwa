@@ -182,7 +182,7 @@ import type { ProvenancePair } from './coord/store.js';
 import { incarnationsOfSessions, withChildIds, withLastMoves, withVerdicts, withWorkerSeen } from './coord/runWire.js';
 import { createRunVerdicts, type RunVerdicts } from './coord/runVerdicts.js';
 import { producedPass } from './coord/producedLane.js';
-import { createWorkerSeen, workerSeenOf, type WorkerSeen, type WorkerSeenBoard } from './coord/workerSeen.js';
+import { createWorkerSeen, turnSettles, workerSeenOf, type WorkerSeen, type WorkerSeenBoard } from './coord/workerSeen.js';
 import { runStuckPass } from './coord/runStuckPass.js';
 import { isUntoldNotice, untoldPass } from './coord/untold.js';
 import { casesPass } from './coord/casesLane.js';
@@ -6370,6 +6370,8 @@ export class FleetWatcher {
       branchFacts: (sid) => readBranchFacts({ runCcd: this.deps.runCcd, fleetState: this.deps.fleetState, now: () => Date.now() }, sid),
       childMark: (sid) => this.childMarkFor(sid),
       branchOpenPr: (project, branch) => readBranchOpenPr({ runCcd: this.deps.runCcd, fleetState: this.deps.fleetState }, project, branch),
+      // E6 (programme limits): the stall sweep's board; before its first read, or with the stall watch disabled, no turn is measured.
+      workerTurn: (runId) => this.workerSeen.turnOf(runId),
       abandonRefusal: (runId) => abandonRefusal(coord, runId),
       itemReach: this.itemReach,
       serial: this.deadCoordinatorSerial,
@@ -7314,7 +7316,7 @@ export class FleetWatcher {
       const arming: StallArming = { ...r.arming, ...stallBusyClock(r.arming.mailMode, this.lastApplied, this.busySince) };
       // D-8285: a disabled watch reads no marker, so the heartbeat is cleared rather than left to age into a false quiet.
       this.providerRetry.begin(arming, r.levelSource);
-      if (arming.disabled) { this.workerSeen.replace(new Map()); return; }
+      if (arming.disabled) { this.workerSeen.replace(new Map(), false); return; }
       const paused = names.includes(COORDINATOR_PAUSE_MARKER);
       let candidates: ReturnType<WatcherCoordPort['stallCandidates']>;
       try {
@@ -7346,14 +7348,15 @@ export class FleetWatcher {
       const ballOnly = ballOnlySubjects(store, judged, (line) => console.warn(line));
       this.pruneStallMemory(workerIds, judged, new Set([...judged, ...tick.records.map((r) => r.id)]));
       const seen = new Map<number, WorkerSeen>();
+      const settled = new Set<number>();
       for (const subject of workers) {
         try {
-          await this.judgeStall(store, subject, sessions, tick, arming, paused, now, r.quietMs, seen);
+          await this.judgeStall(store, subject, sessions, tick, arming, paused, now, r.quietMs, seen, settled);
         } catch (err) {
           console.warn(`ccrc-server: stall-watch run ${subject.primary.id} (${subject.primary.sessionId}) failed (${err instanceof Error ? err.message : String(err)}) — the next subject still runs`);
         }
       }
-      this.workerSeen.replace(seen);
+      this.workerSeen.replace(seen, true, settled);
       for (const c of [...coordinators, ...ballOnly]) {
         try {
           await this.judgeStallCoordinator(store, c, sessions, tick, arming, paused, now);
@@ -7460,7 +7463,7 @@ export class FleetWatcher {
    *  quiet time (stall watch settings §7), set on the run verdict's input; the session verdicts use fixed constants. */
   private async judgeStall(
     store: WatcherCoordPort, subject: StallSubject, sessions: readonly FleetSession[], tick: StallTick,
-    arming: StallArming, paused: boolean, now: number, quietMs: number, seen: Map<number, WorkerSeen>,
+    arming: StallArming, paused: boolean, now: number, quietMs: number, seen: Map<number, WorkerSeen>, settled: Set<number>,
   ): Promise<void> {
     const primary = subject.primary;
     const id = primary.sessionId;
@@ -7487,6 +7490,8 @@ export class FleetWatcher {
       // D-8285: the same read is the heartbeat of every open run on this worker.
       const ws = workerSeenOf(mark);
       if (ws !== null) for (const run of subject.runs) seen.set(run.id, ws);
+      // Programme limits E6: only a read that settles the turn lets the run read idle; a failed one reads unmeasured.
+      if (turnSettles(mark)) for (const run of subject.runs) settled.add(run.id);
       raw = ident.ok
         ? await readHookStateRawMeasured(this.deps.io, this.deps.cfg.registryDir, id, ident.uuid)
         : STALL_RAW_UNMEASURED;
