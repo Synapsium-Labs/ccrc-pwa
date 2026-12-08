@@ -3291,6 +3291,29 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(mem.reads).toHaveLength(2);
       expect(opened()).toHaveLength(2);
     });
+
+    // Review 5439, F-A: the row a Clear removes is keyed by the target alone (project, view, section, path), never the served ref
+    // name. A branch page served from origin and then from its local ref is the same row, so a clear done after that move must
+    // read the page again, or the move's own read, which answered before the clear landed, keeps the cleared values on screen.
+    it('a Clear that is done after the same page moved only its served ref name reads the page again (review 5439, F-A)', async () => {
+      const clearGate = pendingRead();
+      const f = fakeLoaders({ file: contains });
+      const mem = memoryApi({
+        read: (n) => (n <= 2 ? heldCall({ values: TWO, anchor: COMMIT_ANCHOR, handle: 'h-old' }) : NO_ROW),
+        clear: () => clearGate.promise,
+      });
+      const setup = (context: MockupContext): Setup => ({ html: SCRIPTED, memory: mem.api, loaders: f.loaders, page: branchPage('main'), context });
+      const m = mount(setup(ctxRef({ via: 'origin' })));
+      await runScripts(m);
+      await confirmOnce(mem);
+      m.again(setup(ctxRef({ via: 'local', served: 'refs/heads/main' })));
+      await waitFor(() => expect(opened()).toHaveLength(2));
+      // The move's read answered before the clear landed: the frame now holds the two values being cleared.
+      expect(opened()[1]!.opening.seed).toMatchObject({ values: [['a', '1', 2], ['b', '2', 3]] });
+      clearGate.release({ status: 200, body: { ok: true } });
+      await clearedPage(mem);
+      expect(screen.queryByText(CARD_CLEAR_FAILED)).toBeNull();
+    });
   });
 
   it('a save whose re-read answers no-row takes line 1 away, and the frame is the same element (F12)', async () => {

@@ -61,7 +61,7 @@ import { MockupContextMismatch } from './mockup/plan';
 import { MOCKUP_MAX_SRCDOC_CHARS } from './mockup/frameCap';
 import {
   anchorAnswerOf, anchorReadOf, focusVerdictOf, keptOf, knownAfterAnswer, memoryAnswerStands, memoryOpeningOf, memoryPlaceOf,
-  memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf,
+  memoryReadOutcomeOf, memoryTargetOf, noMemoryHereWhy, pageMemoryClearedOf, sameTarget,
   type AnchorRead, type Known, type MemoryPlaceVerdict, type MemoryReadOutcome, type NoMemoryWhy,
 } from './mockup/memoryPlace';
 import type { MemoryBarState, MemoryPort } from './mockup/memoryPort';
@@ -754,11 +754,13 @@ function MockupLive(p: MockupViewProps & {
    *  no row, so the handle is the one a save has since created), the post, then the memory is read again and the frame remounts, the
    *  page reloading empty. The door's answer is read through `pageMemoryClearedOf`, as the card's Clear reads it: a clear that was
    *  refused, rejected or never posted (no handle could be named) shows the card's own sentence and reloads nothing (F11). The guard
-   *  after the post compares the PAGE the clear was opened on, by the answer the sheet stood on (its target and its served ref name,
-   *  as `memoryAnswerStands` compares them), never the read id: a clear whose view moved to another page says nothing under the page
-   *  now shown, because the move has read that page's memory again (carry 3); a clear on the page still shown answers there whatever
-   *  read is current, because Reload or Stop then Run moves the read id on the same page, and their read can answer before the clear
-   *  lands with the values being cleared (review 5426, F2). */
+   *  after the post compares the ROW the clear removed: the target of the answer the sheet stood on against the target of the page
+   *  now shown (project, view, section and path, as the store keys a row), never the read id and never the served ref name. A clear
+   *  whose view moved to another target says nothing under the page now shown, because the move has read that page's memory again
+   *  (carry 3). A clear on the same target answers there whatever read is current: Reload or Stop then Run moves the read id
+   *  (review 5426, F2), and a branch page served from origin and then from its local ref, or the default view's main then master,
+   *  moves the served name (review 5439, F-A), all on the same row, and the read each makes can answer before the clear lands with
+   *  the values being cleared. The served name stays compared where an answer is shown (`answered`, through `memoryAnswerStands`). */
   const confirmClear = async (): Promise<void> => {
     setClearing(null);
     setClearFailed(false);
@@ -784,7 +786,7 @@ function MockupLive(p: MockupViewProps & {
       }
     }
     const after = latest.current;
-    if (openedOn !== null && !memoryAnswerStands(openedOn, after.page, after.context)) return;
+    if (openedOn !== null && !sameTarget(openedOn.target, memoryTargetOf(after.page, after.context))) return;
     if (cleared) reloadMemory();
     else setClearFailed(true);
   };
