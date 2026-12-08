@@ -15,9 +15,17 @@ disk, or from any web server) it runs as an ordinary page. A page written to the
 The Docs reader shows an HTML page in a frame of its own, with scripts off. Its scripts run only after the reader taps
 **Run scripts**, on every opening: the console never remembers that tap. While they run, the page can use:
 
-- scripts, inline or from files beside the page, classic or module, with import maps (each entry of a page's import map must
-  name a file beside the page, a listed address or an `https` address; a map with any other entry, such as a `data:` address,
-  is refused whole and none of its names is mapped);
+- scripts, inline or from files beside the page, classic or module, with one import map (each entry of a page's import map
+  must name a file beside the page, a listed address or an `https` address; a map with any other entry, such as a `data:`
+  address, is refused whole and none of its names is mapped). The console also refuses a map whole, and maps none of its
+  names, when:
+  - its text is not JSON, it has no `imports` object, or it has any top-level key but `imports` and `integrity`, a `scopes`
+    key included;
+  - its `imports` or its `integrity` has more than 256 entries, or a value there that is not a string;
+  - a directory key (one ending in `/`) is mapped to a path rather than an `https` address, or a value starts with `//`;
+  - the page has more than one import map (each of them is refused);
+  - the map's element has a `src`;
+  - the map sits inside a `noscript`;
 - a 2D canvas, WebGL and WebGL2;
 - workers made from a `data:` address;
 - images, stylesheets, fonts and scripts from the page's own folder, and a `fetch` of a `.json`, `.glb`, `.gltf` or
@@ -79,8 +87,8 @@ What else is recognised:
   Mermaid; inside the console each is answered with the minified file;
 - an import map's directory entry for the three.js addons, `"three/addons/"`, at the listed version.
 
-**The integrity values** are each file's SHA-256 as the package publishes it, for the address in the table (checked against
-the files jsDelivr and unpkg served on 2026-12-08). Put one in a `<script integrity>` attribute, with
+**The integrity values** are each file's SHA-256 as the package publishes it, for the address in the table (checked on 2026-12-08: each of the ten
+files was read once from jsDelivr and once from unpkg, and all twenty answered exactly its value). Put one in a `<script integrity>` attribute, with
 `crossorigin="anonymous"`, or in an import map's `integrity` entry, so that the CDN fetch outside the console is checked.
 Inside the console it is not needed: the console checks its own copy against the same pinned digest and removes the
 attribute it replaced. A value is for the minified address only; the unminified spelling is another file. Mermaid's copy in
