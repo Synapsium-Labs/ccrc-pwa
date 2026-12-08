@@ -222,7 +222,9 @@ export function programmeDoors(deps: ProgrammeDoorDeps) {
 
   /** `POST /api/programmes/:slug/coordinator {session, why}` (spec §5's hand-over row; §3's ladder: rung 1
    *  `unknown-programme`, rung 2 skipped, rung 3 asked, rung 4 skipped as `displacing`, R11 rule 4 asked). Every displaced
-   *  session is mailed and the heir is told it owns the programme, in the move's transaction; an open end proposal stays open. */
+   *  session is mailed and the heir is told it owns the programme, in the move's transaction; an open end proposal stays open.
+   *  Handed to the SAME session id, the binding takes that session's current conversation, measured by the ladder
+   *  (`rebindIncarnation`, D-TBD-coordinator-rebind-after-renewal): the operator's repair for a renewed coordinator. */
   async function handOver(req: FastifyRequest, reply: FastifyReply) {
     const cred = credential(req, reply, 'hand-over');
     if (cred === null) return reply;
@@ -247,7 +249,7 @@ export function programmeDoors(deps: ProgrammeDoorDeps) {
       // the move took is told, the bound coordinator and a migration conflict's party alike (spec §13: the operator's
       // hand-over is the consent a live claimant's displacement needs, as `displacing` is for the bound one).
       const r = await reclaimProgrammeTo({ ...ports.reclaim, coord }, slug, from, heir,
-        { ...(from === null ? {} : { displacing: from }), party: true, actor: cred.actor, why, onMoved: ({ holding }) => {
+        { ...(from === null ? {} : { displacing: from }), party: true, rebindIncarnation: true, actor: cred.actor, why, onMoved: ({ holding }) => {
           if (from !== null && from !== heir) {
             mailTo(coord, from, `${slug} was handed to ${heir}`, `${slug} was handed to ${heir}: its runs are no longer yours. Why: ${why}. ${NO_PROGRAMME_SENTENCE}`);
           }

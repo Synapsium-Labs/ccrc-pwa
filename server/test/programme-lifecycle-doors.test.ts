@@ -13,6 +13,7 @@ import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { designatePending } from '../src/coord/overlordDesignationStore.js';
 import { otherLaneReadsOf } from '../src/coord/otherLaneReads.js';
 import { attributionVerdict } from '../src/coord/attribution.js';
+import { reclaimRun } from '../src/coord/reclaim.js';
 import * as lifecycle from '../src/coord/programmeLifecycleStore.js';
 import type { CloseOutcome } from '../src/coord/close.js';
 import type { ProgrammesAnswer } from '../../shared/api.js';
@@ -289,14 +290,38 @@ describe('POST /api/programmes/:slug/coordinator: the hand-over (spec §3 ladder
     expect(mails(r)).toEqual([]);
   });
 
-  it('characterization: a hand-over to the SAME session id after its conversation moved on keeps the old conversation bound', async () => {
+  it('a hand-over to the SAME session id after its conversation moved on binds the conversation the registry reads now (B2)', async () => {
     const r = await rig();
     // lane-a was renewed: the same session id, a new conversation in the registry.
     seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
     const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'renewed' });
     expect(res.statusCode, res.body).toBe(200);
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a-2' });
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(true);
+    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a')).toBe(false);
+    expect(events(r, 'prog-a').at(-1)).toMatchObject({ edge: 'coordinator', session: 'lane-a', why: 'renewed', actor: 'device:stepped' });
+    // Nobody is told the programme moved: it stayed with its coordinator.
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('a same-id hand-over whose registry row cannot be measured refuses, and the binding stays (B2)', async () => {
+    const r = await rig();
+    // An empty uuid file: the row's identity cannot be measured, which the ladder's heir rung answers `unknown-session`.
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: '' });
+    const res = await post(r, '/api/programmes/prog-a/coordinator', { session: 'lane-a', why: 'renewed' });
+    expect(res.json()).toMatchObject({ ok: false, error: 'unknown-session' });
     expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a' });
-    expect(r.coord.claimsProgramme('lane-a', 'prog-a', 'u-lane-a-2')).toBe(false);
+  });
+
+  it('the ungated reclaim door re-naming the same session id never takes its new conversation (W1 review S3 kept)', async () => {
+    const r = await rig();
+    seedRow(r.home, 'lane-a', { project: 'project-a', uuid: 'u-lane-a-2' });
+    const runId = (r.coord.db.prepare("SELECT id FROM runs WHERE program = 'prog-a'").get() as { id: number }).id;
+    const deps = testDeps(r.home);
+    const out = await reclaimRun({ coord: r.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux,
+      otherLaneReads: otherLaneReadsOf({ coord: r.coord, io: deps.io, cfg: deps.cfg }) }, runId, 'lane-a');
+    expect(out).toMatchObject({ ok: true });
+    expect(row(r, 'prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: 'u-lane-a' });
   });
 
   it('refuses an ended programme, and takes the step-up', async () => {

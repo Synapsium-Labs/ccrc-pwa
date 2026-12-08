@@ -25,6 +25,7 @@ import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvis
 import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
+import { identityPathUuid } from './incarnationRebindPolicy.js';
 import * as acts from './programmeLifecycleActs.js';
 import { endRecorded, isEnded, lifecycleOf } from '../../../shared/programmeLifecycle.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -869,6 +870,10 @@ export interface ReclaimMoveOpts {
   readonly onMoved?: (moved: { readonly holding: readonly string[] }) => void;
   /** Programme lifecycle W3 (spec §13): the hand-over door's, so a conflict's party may be given a programme whose runs it holds. */
   readonly party?: boolean;
+  /** The operator's hand-over door alone (D-TBD-coordinator-rebind-after-renewal, B2): handed to the SAME session id, the
+   *  binding takes `toUuid`, the heir's measured registry uuid, when it differs from the bound one (a renewed coordinator).
+   *  Absent, the identity path keeps the binding's own uuid (W1 review S3; `incarnationRebindPolicy.ts#identityPathUuid`). */
+  readonly rebindIncarnation?: boolean;
 }
 
 /** The three terminal members, ONCE (spec §3.2). The SQL literal in
@@ -2563,9 +2568,13 @@ export class CoordStore {
   ): ReclaimProgramResult {
     const run = { program, claimedBy: from };
     // Re-naming the programme's current coordinator never changes its incarnation (D-1136's identity path, W1 review S3): a
-    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid.
+    // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid. The one
+    // exception is the operator's hand-over door (`rebindIncarnation`, D-TBD-coordinator-rebind-after-renewal): the operator
+    // names the session, so its current conversation, measured by the ladder, takes the binding.
     const current = lifecycle.programmeRowOf(this.db, program);
-    const toUuid = to !== null && current !== null && current.coordinator === to ? current.coordinatorUuid : opts.toUuid ?? null;
+    const toUuid = to !== null && current !== null && current.coordinator === to
+      ? identityPathUuid(current.coordinatorUuid, opts.toUuid ?? null, opts.rebindIncarnation === true)
+      : opts.toUuid ?? null;
     {
       // Programme lifecycle W1 (R11 rule 4, D-8993): an heir that owns another live real programme, or claims an open run
       // in a programme other than this one that it does not own, is refused before anything is written. Its unfiled

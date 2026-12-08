@@ -307,6 +307,9 @@ export interface ReclaimOptions {
   readonly onMoved?: ReclaimMoveOpts['onMoved'];
   /** Programme lifecycle W3 (spec §13): `ReclaimMoveOpts.party`, set by the hand-over door alone. */
   readonly party?: boolean;
+  /** `ReclaimMoveOpts.rebindIncarnation`, set by the operator's hand-over door alone (D-TBD-coordinator-rebind-after-renewal):
+   *  handed to the same session id, the binding takes the heir's measured uuid. The ungated reclaim door never sets it. */
+  readonly rebindIncarnation?: boolean;
 }
 
 /** The reclaim door's own actor: an ungated door (D-282) whose caller carries no attribution, so the event says `unmeasured`
@@ -423,7 +426,8 @@ export async function reclaimProgrammeTo(
   if (!ladder.ok) return ladder.refusal;
   const committed = deps.coord.reclaimProgramme(slug, from, to, now, ladder.coordProject,
     { toUuid: ladder.toUuid, actor: opts.actor ?? RECLAIM_DOOR_ACTOR, why: opts.why ?? reclaimDoorWhy(from ?? 'no coordinator'),
-      ...(opts.onMoved === undefined ? {} : { onMoved: opts.onMoved }), ...(opts.party === true ? { party: true } : {}) });
+      ...(opts.onMoved === undefined ? {} : { onMoved: opts.onMoved }), ...(opts.party === true ? { party: true } : {}),
+      ...(opts.rebindIncarnation === true ? { rebindIncarnation: true } : {}) });
   if (!committed.ok) return committed;
   return { ok: true, program: committed.program, runIds: committed.runIds, from: committed.from, to };
 }
