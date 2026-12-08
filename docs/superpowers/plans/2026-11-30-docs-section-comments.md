@@ -1196,6 +1196,10 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   - Chrome (`docs-compact-head.browser.test.ts`): the coarse sweep asserts that 900 draws the actions on one line with the name at
     or above its floor, and that GitHub is out of the row exactly from 900 to 1120 (instrument) or 1100 (refined) and in it above;
     the mouse case at 900 shows the panel open before it counts.
+  - Amended 2026-12-08 (native Docs reader wave 116; D-9499): the own-move mark of the bullets above is gone, and both residuals
+    are closed. The probe takes its own renders' records back, so under either pointer a change made only of GitHub's nodes
+    starts a probe; View on GitHub's place in the open panel follows the stage the probe settles at; and a link holding the
+    focus is handed on once, when the probe settles, to the Page details button where no link is drawn.
 - **D-9281** (native Docs reader wave 91, item 8; the coordinator's ruling; amends D-9264) — the draft across a commit move. The
   key is the project and the document's place, the pin less its version (`commentWords.ts#draftKey`: a committed pin's served ref,
   section and path; a draft pin's branch, section and path), so a new commit on the branch reads the same key. The value records
@@ -1252,7 +1256,58 @@ The design wave defined none. Each build wave defines the numbers issued for it.
     here takes a new id. This answers the D-9264 Later item `x6-f1-fu-draft-across-commit-move`: the record survives the move.
   - The box decided empty with nothing else standing removes the key; a draft written on the new version is that version's, and
     going back to the old version applies the same rule the other way.
+  - Amended 2026-12-08 (native Docs reader wave 116, review 4822 F5, F6, F11, F13): the pick is the nearest match, and a match
+    at the old lines is the nearest, so it still wins with no arm of its own (the `atOld` arm W91-M26 names is gone; words and
+    sheet answer 166 cases before and after). A draft that comes back marked (`twin`) stays marked across a later commit while
+    its text stands on a guessed section, even when one match is left, until the person picks a section; F3 (a)'s residual
+    above still holds for a draft that was never marked. Once a send is accepted neither note stands (`draftNoteFor` takes
+    `sent`). The heading path's length check has a case of its own (a stored path one heading longer than the new one, which is
+    its prefix): with only that check removed, 1 of 73 is red. Red first: the accepted send 2 of 165 (words and sheet), the
+    later commit's mark 1 of 72.
   Pinned in `docs-comments-words.test.ts` ("a draft across versions of the document") and `docs-comments-sheet.test.tsx` (case
   (c), nine cases through `DocComments` since fix round 1). A draft under the older key, the one that named the commit, is not read. Documents
   the amendment touches: D-9264 above, SC5.4's interface lines, and two sentences of the README's section-comments paragraph
   (what a new commit keeps, and the warning across it), changed with the consent of the run that held the README.
+- **D-9498** (native Docs reader wave 116, `x6-f1-fu-desk-note-positive-evidence`; review 4822 F1, F2, F3, F4 and F8; amends
+  D-9262's item 6) — the desk Page details sentence is chosen from positive evidence only, and is silent where nothing is
+  proved. `docsHeadWords.ts#deskDetailsNoteFor` takes a fourth input, `commentable`: Markdown in a section that takes comments
+  (`docSectionTakesComments`, asked of the page's own section, since a slot not yet read carries no pin). Comment is named only
+  then, so a page in a section that takes no comments (the ledger's) and a class that never takes Comment are never told about
+  it. A settled slot (`ok`, `none`) and a changed listing (`changing`, where the page itself offers Retry) say nothing;
+  `loading` says "Still opening. Print and Comment appear when the document is here." only where commentable. Over the size
+  limit covers a `too-large` or `stat-pinned` slot, and also a `failed` slot whose body is the file route's too-large answer
+  (`rangeOfTooLarge`), which a version page reads by range and draws with Print (F1, which said "did not open" there); the
+  whole test (the class cap, a PDF up to the inline ceiling) is unchanged. The size words claim nothing about how the page is
+  shown, so a Markdown file over the cap whose bytes are not UTF-8, drawn whole as plain text, is no longer told it is not
+  shown whole (F2): commentable, "This document is over the size limit here, so Comment is not offered." with Print, and "...
+  so Print and Comment are not offered." without; not commentable, nothing with Print and "... so Print is not offered."
+  without. Any other failure says "This document did not open, so there is nothing to print or comment on.", or "... nothing
+  to print." where not commentable. Pinned in `docs-desk-head.test.tsx`: the decider's arms, a loop that no arm said where not
+  commentable names Comment, and three cases on the real screen (a version page over the cap, a ledger page, a text file over
+  the cap without Print). Red first: 12 of 94 (eleven new cases and the load-sensitive sub-pixel case, below); green 95.
+  Mutations: the version page's arm dropped, 2 red; `commentable` always true, 2 red (the ledger page and the text file).
+- **D-9499** (native Docs reader wave 116, `x6-f1-fu-desk-github-focus-carry`, `x6-f1-fu-desk-github-coarse-probe`,
+  `x6-f1-fu-desk-listing-coarse-stage`, `x6-fu-head-probe-hook-shared`; review 4798 F5, review 4866 F8; amends D-9282 and the
+  drawer plan's D-9288) — one width probe for the head, and View on GitHub's fifth stage without a mark.
+  - One hook (`DocsHead.tsx#useWidthProbe`) runs both of the head's width probes, the desk row's stages and the drawer's phone
+    give-way: the subpixel width compare, the late-font watch and a mutation watch each caller names (`ROW_WATCH`: the row
+    and its text, less the crumbs; `GIVE_WAY_WATCH`: the row's own children, less the give-way's own icons). Moved after cases
+    pinning both watches were green on the old code (desk head 77 to 80 cases, drawer head 36 to 40), with no behaviour change.
+  - After every probe the hook takes the observer's queued records back: the probe measured the row as it stands after its own
+    renders, so they are accounted for. The stages' own moves then need no mark, and the `data-stage-move` mark is gone, so under
+    a coarse pointer a change made only of GitHub's nodes (the link to its refusal, the may-differ note) starts a probe as it
+    does under a fine one. Red first 2 of 81; with the take-back removed, the two no-loop cases go red (62 reads of the crumbs'
+    box against a limit of 8).
+  - The row's own GitHub link follows the trial stage; the panel's link follows the stage the probe settles at
+    (`useRowStage`'s `settled`). The carry (`useGithubCarried`) keeps a focus a probe's trials took until the probe settles,
+    then gives it once to the link where it now stands, or, with the panel closed, to the Page details button. Focus moves per
+    probe, before and after: a probe settling at 4 again with the panel's link focused, 2 and 0 (the same node); the row's
+    link moved into the closed panel, 0 (the focus fell to the page) and 1 (the button); into the open panel and back, 1 and 1.
+    No session can run a screen reader: these are `focusin` events counted in jsdom. Red first 2 of 85; mutations, the panel
+    following the trial stage, 1 red, and the button fallback dropped, 1 red.
+  - Measured and kept: under a coarse pointer a listing tries stage 4 and draws it as stage 3, one more commit and one more
+    read of the crumbs' box per probe (4 and 4 against a mouse's 3 and 3), with no change to the page (5 mutations of the row
+    either way). The take-back did not remove it, and it costs nothing a person sees.
+  - Unchanged and not this wave's: the case "a row that changes width by less than a pixel is probed again" and other cases
+    that wait for the whole Docs screen fail under load with "Unable to find role button Export" or a 5 s timeout, on `main`'s
+    code as often as here (measured side by side at a load of about 30: 4 of 4 on both).
