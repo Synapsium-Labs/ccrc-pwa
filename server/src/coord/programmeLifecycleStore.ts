@@ -589,7 +589,7 @@ export type RebindResult =
   | { readonly ok: false; readonly kind: 'binding-moved' | 'owns-another-programme' | 'programme-ended'; readonly by: string };
 
 /**
- * The binding follows its session to a new conversation (D-TBD-coordinator-rebind-after-renewal): `program`, bound to
+ * The binding follows its session to a new conversation (D-9495): `program`, bound to
  * `(session, fromUuid)`, is bound to `(session, toUuid)` in the caller's transaction. The caller has asked the policy
  * (`incarnationRebindPolicy.ts#decideIncarnationRebind`), which takes `toUuid` from the registry; this holds the write's own
  * invariants: the row is still bound as the policy read it (compare-and-set), the new incarnation owns no other live programme

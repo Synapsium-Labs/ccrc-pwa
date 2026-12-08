@@ -783,7 +783,7 @@ export interface LedgerOperatorDeps {
   lifecycle?: ProgrammeDoorPorts;
 }
 
-/** The tick's `rebind` field (D-TBD-coordinator-rebind-after-renewal): what the tick of a degraded renewal's item did to the
+/** The tick's `rebind` field (D-9495): what the tick of a degraded renewal's item did to the
  *  renewed session's binding. `rebound` names the programmes moved; `nothing` had none to move; `refused` says why. */
 export type TickRebindAnswer =
   | { readonly outcome: 'rebound'; readonly programmes: readonly string[]; readonly detail: string }
@@ -1135,7 +1135,7 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (id === null) return bad(reply, 'the item id is a positive integer');
     const body = req.body ?? {};
     if (!isObject(body)) return bad(reply, 'the body is an object');
-    // A degraded renewal's server-minted item (D-TBD-coordinator-rebind-after-renewal): its tick is the operator's word that
+    // A degraded renewal's server-minted item (D-9495): its tick is the operator's word that
     // the renewed session works, so the session's programme binding follows it to the conversation the registry reads NOW.
     // That read awaits, so this one branch is asynchronous: every check below runs AFTER it, on rows read again, and the
     // rebind is decided again inside the tick's transaction (`CoordStore#tickWithMail`). Every other tick stays synchronous.

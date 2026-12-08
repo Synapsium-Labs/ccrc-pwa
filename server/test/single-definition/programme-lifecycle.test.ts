@@ -66,7 +66,7 @@ describe('the programme lifecycle has one writer (D-8983)', () => {
     // The lifecycle store's own writers (`mintInTx`, `startOwnedInTx`, `fileInTx`, `decideInTx`'s end release, the boot
     // re-measure) and `moveBindingInTx`, the binding's half of a move between sessions (spec §3, plan W1 item 8). The
     // registry lane's uuid stamp and seeded-binding release join it in W4. `rebindIncarnationInTx` is the binding following its
-    // session to a renewed conversation (D-TBD-coordinator-rebind-after-renewal): not a move between sessions, so not
+    // session to a renewed conversation (D-9495): not a move between sessions, so not
     // `moveBindingInTx`, and still only this file.
     expect(callersOf('bindCoordinatorInTx', SOURCES)).toEqual([
       'server/src/coord/programmeLifecycleStore.ts#decideInTx',

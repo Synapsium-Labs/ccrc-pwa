@@ -1,4 +1,4 @@
-// A renewed coordinator keeps its programme, B1 (D-TBD-coordinator-rebind-after-renewal): the operator's tick of the
+// A renewed coordinator keeps its programme, B1 (D-9495): the operator's tick of the
 // server-minted item of a degraded renewal rebinds the renewed session's programme to the conversation the registry reads
 // now, in the tick's transaction. Real server over a fixture HOME (`buildServer`, a real `CoordStore`), neutral names; the
 // coordinator's own call is the box-token items list, answered 403 `not-your-programme` until the binding follows it.

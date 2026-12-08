@@ -1,4 +1,4 @@
-// A renewed coordinator keeps its programme (D-TBD-coordinator-rebind-after-renewal). A programme is bound to its coordinator
+// A renewed coordinator keeps its programme (D-9495). A programme is bound to its coordinator
 // by session id AND conversation uuid (`programs.coordinator`, `coordinatorUuid`), and every coordinator call is refused
 // `not-your-programme` once the session's conversation uuid moves on (`coordinatesProgramme`). A renewal of a coordinator
 // keeps the session id and starts a new conversation. These cases walk a real coord.db through the generations lane, with

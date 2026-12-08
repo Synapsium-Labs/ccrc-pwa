@@ -246,7 +246,7 @@ export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbou
 /** The `soonLabel` the server writes on a degraded renewal's item (`renewalActs.ts#raiseDegraded`), the one spelling. */
 export const RENEWAL_ITEM_SOON_LABEL = 'renewal';
 
-/** Is this item the server-minted item of a degraded renewal (D-TBD-coordinator-rebind-after-renewal)? Keyed on its ORIGIN, the
+/** Is this item the server-minted item of a degraded renewal (D-9495)? Keyed on its ORIGIN, the
  *  actor of its `raise` event, which only the server writes as `ccrc` (a coordinator's raise is `coordinator`), and on the fields
  *  the server's raise sets: a `do` item with no action, labelled `renewal`, raised in the renewed session's name. Never on its
  *  title or text: a session can raise an item that reads the same, and its raise is its own. */

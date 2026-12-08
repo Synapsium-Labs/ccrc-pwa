@@ -326,8 +326,8 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
   };
   // A step whose line the sequence refused is not written, told apart from a compare-and-set miss: one line each (Overlord
   // §10.4; sequence plan review F11). Every step of this pass goes through it.
-  // A step that proves a renewed conversation carries the session's programme binding to it (D-TBD-coordinator-rebind-after-
-  // renewal), against the registry this pass listed: a row the listing could not read, or no listing, is unmeasured, never a
+  // A step that proves a renewed conversation carries the session's programme binding to it (D-9495), against the registry
+  // this pass listed: a row the listing could not read, or no listing, is unmeasured, never a
   // uuid to bind. What the rebind did, short of nothing to do, is logged.
   const registryUuidAt = (sessionId: string): RegistryUuidRead => {
     if (input.registry === null) return { kind: 'unmeasured', detail: 'the registry could not be listed this pass' };
@@ -808,7 +808,7 @@ function softInputsOf(coord: Pick<GenerationsCoord, 'softRenewalsOf' | 'bindings
   };
 }
 
-/** The log line of a go-live rebind (D-TBD-coordinator-rebind-after-renewal), or null when there was nothing to move. */
+/** The log line of a go-live rebind (D-9495), or null when there was nothing to move. */
 export function reboundLine(genId: number, r: SessionRebind): string | null {
   const who = r.session ?? `generation ${genId}'s session`;
   if (r.decision.kind === 'none') return null;

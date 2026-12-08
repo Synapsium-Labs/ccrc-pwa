@@ -87,7 +87,7 @@ export async function attributionVerdict(
 }
 
 /**
- * The registry's reading of one session's conversation uuid, NOW (D-TBD-coordinator-rebind-after-renewal): the rebind's one
+ * The registry's reading of one session's conversation uuid, NOW (D-9495): the rebind's one
  * registry read, the same row read as `attributionVerdict`'s (`readSessionRecord`, then `measuredIdentity`), kept as three
  * words. A row that is listed but cannot be measured, an unlistable registry and an id the registry refuses are
  * `unmeasured`; no row is `absent`; an empty uuid is `unmeasured`, never a uuid to bind.

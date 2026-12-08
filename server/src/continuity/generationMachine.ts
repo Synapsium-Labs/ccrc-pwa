@@ -153,7 +153,7 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
   ended: (g) => same(g),
 };
 
-/** Does this step PROVE a new conversation (D-TBD-coordinator-rebind-after-renewal)? Only `probing` to `active`: the generation
+/** Does this step PROVE a new conversation (D-9495)? Only `probing` to `active`: the generation
  *  read its card and passed a probe round, which is the machine's one way to a proven conversation after a start. `back()` to
  *  `active` keeps the conversation it had, and a degrade proves nothing. The store asks it to know when a live step may carry
  *  the session's programme binding to the generation's conversation. */

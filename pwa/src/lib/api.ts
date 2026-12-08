@@ -1463,7 +1463,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         `/api/programmes/${encodeURIComponent(slug)}/state`, body),
     /** `POST /api/programmes/:slug/coordinator` (programme lifecycle W2, the hand-over): the operator hands one programme to a
      *  session, with the why the door requires, behind the account gate's step-up. Naming the session already bound binds its
-     *  current conversation (D-TBD-coordinator-rebind-after-renewal). A refusal rejects with an `ApiError` like every non-2xx;
+     *  current conversation (D-9495). A refusal rejects with an `ApiError` like every non-2xx;
      *  the heir ladder's words ride `refused`, the rest `error` (`handOverRefusalText` reads both). */
     programmeHandOver: (slug: string, body: { readonly session: string; readonly why: string }) =>
       postJson<{ readonly ok: true; readonly slug: string; readonly from: string | null; readonly to: string; readonly runIds: readonly number[] }>(

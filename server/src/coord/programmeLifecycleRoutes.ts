@@ -48,7 +48,7 @@ export interface ProgrammeDoorPorts {
   /** The box-token lanes' sender check (`attributionVerdict`), for the two reads' token arm (spec §14). */
   readonly attribute: (id: string, uuid: string) => Promise<AttributionRead>;
   /** The registry's reading of one session's conversation uuid now (`attribution.ts#registryUuidOf`): the tick of a degraded
-   *  renewal's item rebinds the renewed session's programme to it (D-TBD-coordinator-rebind-after-renewal). */
+   *  renewal's item rebinds the renewed session's programme to it (D-9495). */
   readonly registryUuidOf: (session: string) => Promise<RegistryUuidRead>;
 }
 
@@ -228,7 +228,7 @@ export function programmeDoors(deps: ProgrammeDoorDeps) {
    *  `unknown-programme`, rung 2 skipped, rung 3 asked, rung 4 skipped as `displacing`, R11 rule 4 asked). Every displaced
    *  session is mailed and the heir is told it owns the programme, in the move's transaction; an open end proposal stays open.
    *  Handed to the SAME session id, the binding takes that session's current conversation, measured by the ladder
-   *  (`rebindIncarnation`, D-TBD-coordinator-rebind-after-renewal): the operator's repair for a renewed coordinator. */
+   *  (`rebindIncarnation`, D-9495): the operator's repair for a renewed coordinator. */
   async function handOver(req: FastifyRequest, reply: FastifyReply) {
     const cred = credential(req, reply, 'hand-over');
     if (cred === null) return reply;

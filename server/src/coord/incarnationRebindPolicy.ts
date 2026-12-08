@@ -1,4 +1,4 @@
-// L1 policy (pure, no I/O), context Coordination: a renewed coordinator keeps its programme (D-TBD-coordinator-rebind-after-renewal).
+// L1 policy (pure, no I/O), context Coordination: a renewed coordinator keeps its programme (D-9495).
 // A programme is bound to a session id AND the uuid of the conversation that session holds (programme lifecycle spec
 // 2026-11-24 §2, R11 rule 2): a session id reused by a new incarnation owns nothing. A renewal keeps the session id and starts
 // a new conversation, so without a rebind every renewed coordinator lost its programme (its calls answered

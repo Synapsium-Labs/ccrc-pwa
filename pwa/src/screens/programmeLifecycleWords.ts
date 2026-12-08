@@ -50,7 +50,7 @@ const WORD: Readonly<Record<ProgrammeLifecycle, string>> = {
 };
 export const lifecycleWord = (l: ProgrammeLifecycle): string => (Object.hasOwn(WORD, l) ? WORD[l] : l);
 
-// HAND OVER (D-TBD-coordinator-rebind-after-renewal): the header's door to `POST /api/programmes/:slug/coordinator`, the
+// HAND OVER (D-9495): the header's door to `POST /api/programmes/:slug/coordinator`, the
 // operator's hand-over, behind the account gate's step-up. Handing a programme to the session it is already bound to is the
 // repair after a renewal moved that session to a new conversation: the door binds the session's current one.
 

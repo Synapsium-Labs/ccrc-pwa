@@ -651,7 +651,7 @@ export function stepGeneration(db: DatabaseSync, id: number, expect: GenExpect, 
         .run(...args, ...casArgs(id, expect)));
       if (w.changed && mode === 'live' && entering) stampGeneration(db, id, next.state, now);
       // A live step that proves the generation's conversation runs `onProven` LAST, in this transaction (the caller's rebind of
-      // the session's programme, D-TBD-coordinator-rebind-after-renewal), so the binding moves with the go-live or not at all.
+      // the session's programme, D-9495), so the binding moves with the go-live or not at all.
       if (w.changed && mode === 'live' && onProven !== null && provesConversation(current, next.state)) onProven();
       return w.changed ? { changed: true } : { changed: false };
     });

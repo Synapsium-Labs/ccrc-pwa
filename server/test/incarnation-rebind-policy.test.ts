@@ -1,4 +1,4 @@
-// A renewed coordinator keeps its programme (D-TBD-coordinator-rebind-after-renewal): the policy (L1), the go-live predicate
+// A renewed coordinator keeps its programme (D-9495): the policy (L1), the go-live predicate
 // (L1) and the one rebind writer's own invariants (`programmeLifecycleStore.ts#rebindIncarnationInTx`), over a real coord.db.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';

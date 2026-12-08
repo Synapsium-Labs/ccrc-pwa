@@ -862,7 +862,7 @@ export type ReclaimProgramResult =
 
 /** The move's attribution (programme lifecycle W1 review, S8): who moved the binding, recorded on its `coordinator` event,
  *  and the heir's measured uuid, the incarnation the binding names (D-8985). Absent: `system`/`unmeasured`, a null uuid. */
-/** What one rebind of a session's programme binding decided and wrote (D-TBD-coordinator-rebind-after-renewal): the policy's
+/** What one rebind of a session's programme binding decided and wrote (D-9495): the policy's
  *  decision and, for each move it asked, the writer's answer. `session` is null only when the generation's own row could not be
  *  read, which refuses as unmeasured. */
 export interface SessionRebind {
@@ -890,7 +890,7 @@ export interface ReclaimMoveOpts {
   readonly onMoved?: (moved: { readonly holding: readonly string[] }) => void;
   /** Programme lifecycle W3 (spec §13): the hand-over door's, so a conflict's party may be given a programme whose runs it holds. */
   readonly party?: boolean;
-  /** The operator's hand-over door alone (D-TBD-coordinator-rebind-after-renewal, B2): handed to the SAME session id, the
+  /** The operator's hand-over door alone (D-9495, B2): handed to the SAME session id, the
    *  binding takes `toUuid`, the heir's measured registry uuid, when it differs from the bound one (a renewed coordinator).
    *  Absent, the identity path keeps the binding's own uuid (W1 review S3; `incarnationRebindPolicy.ts#identityPathUuid`). */
   readonly rebindIncarnation?: boolean;
@@ -2589,7 +2589,7 @@ export class CoordStore {
     const run = { program, claimedBy: from };
     // Re-naming the programme's current coordinator never changes its incarnation (D-1136's identity path, W1 review S3): a
     // new incarnation under a reused id that names itself the heir is handed nothing; the binding keeps its own uuid. The one
-    // exception is the operator's hand-over door (`rebindIncarnation`, D-TBD-coordinator-rebind-after-renewal): the operator
+    // exception is the operator's hand-over door (`rebindIncarnation`, D-9495): the operator
     // names the session, so its current conversation, measured by the ladder, takes the binding.
     const current = lifecycle.programmeRowOf(this.db, program);
     const toUuid = to !== null && current !== null && current.coordinator === to
@@ -6053,7 +6053,7 @@ export class CoordStore {
   /** One step of a generation's walk (`continuityStore.ts#stepGeneration`). `registryOf`, given by the generations lane, is the
    *  registry's reading of a session at this pass: with it, a live step that proves a renewed conversation (`probing` to
    *  `active`) carries the session's programme binding to that conversation in the step's own transaction
-   *  (D-TBD-coordinator-rebind-after-renewal, proof `proven-generation`), and `rebound` says what it decided and wrote. */
+   *  (D-9495, proof `proven-generation`), and `rebound` says what it decided and wrote. */
   stepGeneration(id: number, e: GenExpect, next: GenView, live: boolean, now: number, card: { hash: string; snapshotId: string } | null = null,
     registryOf?: (sessionId: string) => RegistryUuidRead): StepResult & { readonly rebound?: SessionRebind } {
     let rebound: SessionRebind | undefined;
@@ -6070,7 +6070,7 @@ export class CoordStore {
     return r.changed && rebound !== undefined ? { ...r, rebound } : r;
   }
 
-  /** The rebind's one composition (D-TBD-coordinator-rebind-after-renewal), inside the caller's transaction: the session's live
+  /** The rebind's one composition (D-9495), inside the caller's transaction: the session's live
    *  bindings, the policy's decision over them, and each move through the one writer (`rebindIncarnationInTx`). */
   private rebindSessionInTx(session: string, registry: RegistryUuidRead, proof: RebindProof, actor: lifecycle.ProgrammeActor, why: string,
     cause: Readonly<Record<string, unknown>>, now: number): SessionRebind {

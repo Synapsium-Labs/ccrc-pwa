@@ -160,7 +160,7 @@ describe('Pause and Resume, through the lifecycle\'s state door', () => {
   });
 });
 
-describe('Hand over, through the lifecycle\'s hand-over door (D-TBD-coordinator-rebind-after-renewal)', () => {
+describe('Hand over, through the lifecycle\'s hand-over door (D-9495)', () => {
   const HAND_OVER_NAME = `${HAND_OVER_TEXT.button} programme Programme A`;
   const openSheet = async () => {
     fireEvent.click(screen.getByRole('button', { name: HAND_OVER_NAME }));

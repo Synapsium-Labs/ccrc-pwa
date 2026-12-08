@@ -167,7 +167,7 @@ export type ProgrammeHandOverCall = (slug: string, body: { session: string; why:
 const callHandOver: ProgrammeHandOverCall = (slug, body) => api.programmeHandOver(slug, body);
 type HandOverSession = Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence'>>;
 
-/** The hand-over door (D-TBD-coordinator-rebind-after-renewal): a sheet listing the sessions `handOverChoices` gives, starting on
+/** The hand-over door (D-9495): a sheet listing the sessions `handOverChoices` gives, starting on
  *  the bound coordinator, with the why the door requires, always through the account gate's step-up. */
 function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, onChanged, call, stepUpDeps }: {
   slug: string; title: string; lifecycle: ProgrammeLifecycle | null; coordinator: string | null; sessions: readonly HandOverSession[];

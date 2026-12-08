@@ -76,7 +76,7 @@ describe('the state door\'s refusals', () => {
   });
 });
 
-// Hand over (D-TBD-coordinator-rebind-after-renewal): the header's door to the hand-over, offered while the programme has not
+// Hand over (D-9495): the header's door to the hand-over, offered while the programme has not
 // ended, listing the sessions that are there and starting on the bound coordinator only when it is one of them.
 describe('Hand over', () => {
   it('is offered on every lifecycle but an ended one, and never on a row with none', () => {
