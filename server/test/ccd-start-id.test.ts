@@ -38,6 +38,10 @@ const run = (snippet: string): { code: number; stdout: string; stderr: string } 
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 };
 
+/** A transcript for the row's uuid under a rostered account: a claimed uuid with none anywhere spawns `new` (#4536). */
+const TRANSCRIPT = (id: string): string => `__c=$(_cfg_dir "\${CCRC_ACCOUNTS[0]}"); mkdir -p "$__c/projects/-x"; `
+  + `echo '{}' > "$__c/projects/-x/$(_reg_get ${id} uuid).jsonl";`;
+
 /** A registry row exactly as the incident left it: the id says `claude-a`, the
  *  `wrapper` field says `claude-d`, because auto-swap moved it. */
 const seedRow = (id: string, wrapper: string, project: string): void => {
@@ -47,6 +51,7 @@ const seedRow = (id: string, wrapper: string, project: string): void => {
     _reg_set ${id} workdir "$HOME/projects/${project}"
     _reg_set ${id} wrapper ${wrapper}
     _reg_set ${id} started 1`);
+  h.sh(TRANSCRIPT(id));
 };
 
 describe('ccd start — the one-argument id form', () => {
@@ -218,7 +223,7 @@ describe('cmd_start / cmd_ensure: the in-unit branch takes the split form', () =
     // directory already exists (measured on the live orphan). With `started`
     // written at session-creation time it picks `resume`.
     seedMinimal('claude-demo');
-    h.sh(`_reg_claim claude-demo; CCD_IN_UNIT=1; ${HALVES} cmd_ensure claude-demo; :`);
+    h.sh(`_reg_claim claude-demo; ${TRANSCRIPT('claude-demo')} CCD_IN_UNIT=1; ${HALVES} cmd_ensure claude-demo; :`);
     expect(h.calls()[0]).toBe('spawn_start claude-demo resume');
   });
 

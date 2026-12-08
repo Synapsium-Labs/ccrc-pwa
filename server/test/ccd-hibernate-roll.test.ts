@@ -951,6 +951,10 @@ describe('the Overlord W1 ccd arms, PR C2: the fresh start wakes on the account 
 
   it('a concurrent wake between the wrapper write and .fresh resumes the old uuid, leaves no receipt: exit 7, old uuid and wrapper back, no swap row', () => {
     moving();
+    // The old uuid has a conversation: a claimed uuid with no transcript anywhere spawns `new` (#4536).
+    const d = path.join(h.home, '.claude', 'projects', '-x-project-a');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${UUID}.jsonl`), '{"type":"message"}\n');
     const r = fresh(RACE);
     expect(r.rc, r.err).toBe(7);
     expect(r.err).toContain('roll-fresh-unproven');

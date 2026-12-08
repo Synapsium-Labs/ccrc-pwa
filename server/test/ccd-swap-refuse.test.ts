@@ -154,7 +154,7 @@ describe('a swap that cannot carry the conversation', () => {
     plantNotify();
     shFail(`${SWAP_STUBS} cmd_swap ${id} claude-a`);
     expect(h.reg(id, 'swapblocked'))
-      .toMatch(new RegExp(`^\\d{10} no transcript found for ${UUID_A} under claude$`));
+      .toMatch(new RegExp(`^\\d{10} no transcript found for ${UUID_A} under claude; one is under claude-b$`));
     expect(notices()).toContain(`cc swap BLOCKED: ${id} stays on claude`);
     expect(swapLog()).toContain(`swap-refused ${id}: claude -> claude-a`);
   });
