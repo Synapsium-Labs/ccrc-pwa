@@ -401,6 +401,66 @@ describe('the page\'s fallback read, typed literally on a fixture repository wit
     expect(readdirSync(checkout).sort()).toEqual(entriesBefore);
     expect(existsSync(path.join(checkout, 'INJECTED'))).toBe(false);
   });
+
+  // The page's own failure sentences, read from it: what `git show` and `git ls-tree` answer in a checkout without the commit, and
+  // what a fetch that cannot bring the commit leaves, which is the state the page's stop sentence covers.
+  it('a checkout without the commit: the page\'s commands fail as the page quotes, and a commit the fetch cannot bring still fails '
+    + 'after it', () => {
+    const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8').replace(/\s+/g, ' ');
+    const quoted = (re: RegExp): string => {
+      const m = re.exec(page);
+      if (m === null) throw new Error(`the page no longer quotes ${re}`);
+      return m[1]!;
+    };
+    const notIn = quoted(/`(fatal: path '<path>' does not exist in '<version>')`/);
+    const onDisk = quoted(/`(fatal: path '<path>' exists on disk, but not in '<version>')`/);
+    const notTree = quoted(/`(fatal: not a tree object)`/);
+    const { table, list, fetch } = pageFallback();
+    const root = mkTmp('ccrc-doc-comments-stop-');
+    const upstream = path.join(root, 'upstream');
+    const checkout = path.join(root, 'checkout');
+    mkdirSync(upstream);
+    mkdirSync(checkout);
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+      GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
+    const git = (cwd: string, ...args: string[]): string => {
+      const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout;
+    };
+    const section = 'docs/superpowers/specs';
+    git(upstream, 'init', '-q');
+    mkdirSync(path.join(upstream, section), { recursive: true });
+    writeFileSync(path.join(upstream, section, 'x.md'), '# x\n');
+    git(upstream, 'add', '-A');
+    git(upstream, 'commit', '-q', '-m', 'fixture');
+    // A commit on no branch and no tag: a plain fetch does not bring it.
+    const dangling = git(upstream, 'commit-tree', '-p', 'HEAD', '-m', 'on no branch', 'HEAD^{tree}').trim();
+    git(checkout, 'init', '-q');
+    git(checkout, 'remote', 'add', 'origin', upstream);
+
+    const envelope = renderDocCommentEnvelope({ ...base, commit: dangling, section: 'specs', path: 'x.md' });
+    const typed = (cmd: string) => spawnSync('bash', ['-c', cmd], { cwd: checkout, env, encoding: 'utf8' });
+    const head = readBack(envelope).header;
+    const value = (key: string): string => head.find((l) => l.startsWith(`${key}: `))!.slice(key.length + 2);
+    const fill = (s: string): string => s.replace('<path>', value('path')).replace('<version>', value('version'));
+    const show = spawnSync('bash', ['-c', pageCommand().replace('<version>', value('version')).replace('<path>', value('path'))],
+      { cwd: checkout, env, encoding: 'utf8' });
+    expect(show.stderr.trim(), 'the file is not on disk').toBe(fill(notIn));
+    mkdirSync(path.join(checkout, section), { recursive: true });
+    writeFileSync(path.join(checkout, section, 'x.md'), '# on disk\n');
+    const showOnDisk = spawnSync('bash', ['-c', pageCommand().replace('<version>', value('version')).replace('<path>', value('path'))],
+      { cwd: checkout, env, encoding: 'utf8' });
+    expect(showOnDisk.stderr.trim(), 'the file is on disk, not in the commit').toBe(fill(onDisk));
+    const listCmd = list.replace('<version>', value('version')).replace('<directory>', table.get('specs')!);
+    expect(typed(listCmd).stderr.trim()).toBe(notTree);
+
+    // The fetch the page says to run does not bring a commit on no branch: the same commands still fail, and the page says to stop.
+    expect(typed(fetch).status).toBe(0);
+    expect(typed(listCmd).status, 'still no commit after the fetch').not.toBe(0);
+    expect(typed(listCmd).stderr.trim()).toBe(notTree);
+    expect(page).toContain('When it still fails after the fetch, stop: build no other command');
+  });
 });
 
 describe('the data note points at the handling rules (review 4591 F3)', () => {
@@ -422,5 +482,21 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const page = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8'));
     expect(page).toContain('No notice of its comments is mailed when a programme is handed over');
+  });
+
+  it('the page says where every command runs and when to stop, right after the paragraph that introduces `git show`', () => {
+    const raw = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8');
+    const paras = raw.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' '));
+    const intro = paras.findIndex((p) => p.includes("`git show '<version>:<path>'`"));
+    expect(intro).toBeGreaterThanOrEqual(0);
+    const next = paras[intro + 1]!;
+    // The checkout sentence: every command, the `project:` line, ahead of any other command the page types.
+    const checkout = 'Every command on this page runs in the checkout of the repository the envelope\'s `project:` line names.';
+    expect(next).toContain(checkout);
+    const lsTree = paras.findIndex((p) => p.includes('`git -c core.quotePath=false ls-tree'));
+    expect(lsTree, 'the list command comes after the checkout sentence').toBeGreaterThan(intro + 1);
+    // The stop sentence.
+    expect(next).toContain('When it still fails after the fetch, stop: build no other command, and answer or decline the comment '
+      + 'saying that version of the document could not be read.');
   });
 });
