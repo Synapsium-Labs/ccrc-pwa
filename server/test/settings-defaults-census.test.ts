@@ -133,6 +133,9 @@ const CCRC: Record<string, Row> = {
   'kit': st('ccd, doctor', 'the server (the package store)'),
   'land-probe.lock': st('ccd-land-probe', 'ccd-land-probe'),
   'ledger-alloc.log': st('the server', 'the server'),
+  // On main since #4040 (the temp-root stop's box half); this branch has not absorbed it, so the scan here cannot find
+  // it, and a pull request's merge ref can. `scanned: false` keeps both green; drop it once the branch holds #4040.
+  'leaf-newclass-stop': { ...st('ccd `_ws_leaf_newclass_check`', 'ccd `_ws_leaf_newclass_check`, its one writer', [], 'the relaxed checkout rule runs (classes D and E)'), scanned: false },
   'linear': secret('the server, doctor', 'the server (Settings)', 'no Linear workspace connected'),
   'linear.key': secret('the server (legacy, read only)', 'nobody now (legacy)', 'no legacy key'),
   'locks': st('ccd-account-health, ccrc', 'ccrc', ['both']),

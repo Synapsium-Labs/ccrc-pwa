@@ -36,7 +36,8 @@ _upd_pick_asset() {
     echo "update: asset: $UPD_TARNAME (the platform-free tarball: $why)"
     return 0
   fi
-  UPD_TARNAME="$want"; UPD_TARSUM="$sum"; UPD_ASSET_PLATFORM="$plat"
+  # shellcheck disable=SC2034  # UPD_TARSUM is read by ccd/ccrc's `_upd_fetch`, which sources this file
+  UPD_TARSUM="$sum"; UPD_TARNAME="$want"; UPD_ASSET_PLATFORM="$plat"
   echo "update: asset: $UPD_TARNAME (the $plat bundle; this box runs the private Node)"
 }
 
@@ -62,6 +63,7 @@ _upd_check_links() {
 # @anchor inst-bundle-prep
 # _inst_bundle_prep <src>: the copy's node_modules exclude. A bundle tree (<src>/bundle.json is a regular file) carries its
 # modules, so the rsync drops `--exclude node_modules`; every other tree keeps it. Sets INST_RSYNC_NM (an array).
+# shellcheck disable=SC2034  # INST_RSYNC_NM is read by ccd/ccrc's `_inst_tree`, which sources this file
 _inst_bundle_prep() {
   INST_RSYNC_NM=(--exclude node_modules)
   if [ -f "$1/bundle.json" ] && [ ! -L "$1/bundle.json" ]; then INST_RSYNC_NM=(); fi
@@ -103,6 +105,7 @@ _inst_bundle_modules() {
     fi
   fi
   if [ -z "$why" ]; then
+    # shellcheck disable=SC2034  # INST_BUNDLE_MODULES is read by ccd/ccrc's `_inst_tree`, which sources this file
     INST_BUNDLE_MODULES=yes
     echo "install: tree: the bundle's modules match the private Node $INST_PN_TARGET (Node $major, N-API $napi needed, $here here) — no npm ci"
     return 0
