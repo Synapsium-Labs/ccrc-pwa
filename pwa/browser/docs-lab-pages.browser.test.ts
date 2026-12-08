@@ -56,12 +56,14 @@ const FILES = new Map<string, Buffer>([...PAGES, 'model.glb'].map((n) => [`${FOL
 
 describe.runIf(MEASURE)('the lab pages (CCRC_MEASURE=1; one LAB-PAGE line each, nothing asserted but done)', () => {
   let browser: Browser;
+  let dist: string;
   let server: DistServer;
   const contexts: BrowserContext[] = [];
 
   beforeAll(async () => {
     const executablePath = resolveChrome(); // throws on a box with no Chrome: red, never skipped
-    server = await serveDist(sharedDist());
+    dist = sharedDist();
+    server = await serveDist(dist);
     // WebGL in a headless Chrome is SwiftShader's, as docs-mockup-libraries.browser.test.ts launches it.
     browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   }, 240_000);
