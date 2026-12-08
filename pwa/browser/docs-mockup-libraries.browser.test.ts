@@ -31,10 +31,10 @@ import { MockupFrame, mockupFrameProps } from '../src/docs/MockupFrame';
 import { buildMockupSrcdoc, extractMockupRefs, loadMockupAssets } from '../src/docs/mockup/load';
 import { parseMockup } from '../src/docs/mockup/parse';
 import { planMockupAssets } from '../src/docs/mockup/plan';
-import { MOCKUP_CSP, metaFor, mockupCspWithThree } from '../src/docs/mockup/policy';
+import { MOCKUP_CSP, MOCKUP_SANDBOX_SCRIPTED, MOCKUP_SANDBOX_STATIC, metaFor, mockupCspWithThree } from '../src/docs/mockup/policy';
 import type { MockupAssetPlan, MockupContext } from '../src/docs/mockup/ports';
 import { BLOB_1, COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
-import { openApp, serveDist, sharedDist, type DistServer } from './app';
+import { PAGE_MEMORY_READ_PATH, holdMemoryRead, openApp, serveDist, sharedDist, type DistServer } from './app';
 import { onePixelPng, resolveChrome, startOrigins, type Origins } from './harness';
 
 const PROJECT = 'demo';
@@ -138,7 +138,7 @@ async function open(
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 /** A hand-built frame (the controls): no `MockupFrame`, so no attribute the caller does not name. */
 const iframeMarkup = (srcdoc: string, csp?: string): string =>
-  `<iframe sandbox="allow-scripts"${csp === undefined ? '' : ` csp="${esc(csp)}"`} srcdoc="${esc(srcdoc)}"></iframe>`;
+  `<iframe sandbox="${MOCKUP_SANDBOX_SCRIPTED}"${csp === undefined ? '' : ` csp="${esc(csp)}"`} srcdoc="${esc(srcdoc)}"></iframe>`;
 
 /** `frame` in a host page on origin A (with the built shell meta unless `shell` is false), opened in a new context. */
 async function host(frame: string, shell = true): Promise<{ readonly page: Page; readonly frame: Frame }> {
@@ -540,12 +540,15 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
   /** Run scripts, then the frame's report once the chart has drawn. The scripted frame is the one with `allow-scripts`: since
    *  M2b the scripted frame opens only once the page's memory read has answered, and until then the static frame stands, so
    *  the first `.docs-mockup-frame` can be the static one that the scripted frame replaces (M2b fix round 2, R3). */
-  const runChart = async (page: Page): Promise<{ painted: number }> => {
-    await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).click();
-    const h = await page.locator('iframe.docs-mockup-frame[sandbox="allow-scripts"]').first().elementHandle({ timeout: 30_000 });
+  const scriptedChart = async (page: Page): Promise<{ painted: number }> => {
+    const h = await page.locator(`iframe.docs-mockup-frame[sandbox="${MOCKUP_SANDBOX_SCRIPTED}"]`).first().elementHandle({ timeout: 30_000 });
     const f = await h?.contentFrame();
     if (f === null || f === undefined) throw new Error('the viewer has no frame');
     return outOf<{ painted: number }>(f, 'the chart in the viewer');
+  };
+  const runChart = async (page: Page): Promise<{ painted: number }> => {
+    await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).click();
+    return scriptedChart(page);
   };
   /** The census's verdict sentences, once at least one is drawn: `allInnerTexts` does not wait, and the census may draw after
    *  the frame does, so a read straight after the frame could find none (measured once on a loaded runner). */
@@ -602,5 +605,37 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
     await framed(page);
     expect(await verdicts(page)).toEqual([fillSentence(MOCKUP_VERDICT_SENTENCE.listed, { library: 'chart.js', version: '4.6.1' })]);
     expect((await runChart(page)).painted).toBeGreaterThan(1000);
+  }, 180_000);
+
+  it('the memory read held: after Run scripts the static frame stands alone, nothing is shown twice, and the scripted frame opens with its chart when the read answers (M2b review 3, carry 8)', async () => {
+    const app = await openApp(browser, { width: 1280, skin: REFINED, theme: 'light' }, { api: {}, fleetFrames: [] });
+    contexts.push(app.ctx);
+    await watchCdn(app.ctx);
+    await docsRoute(app.ctx);
+    const release = holdMemoryRead(app);
+    const { page } = app;
+    await page.goto(leaf());
+    await framed(page);
+    const frames = page.locator('iframe.docs-mockup-frame');
+    /** What a person sees of the walls view: its frames' sandbox values and how many canvases, census folds and bars stand. */
+    const seen = async () => ({
+      sandboxes: await frames.evaluateAll((fs) => fs.map((f) => f.getAttribute('sandbox'))),
+      canvases: await page.locator('.docs-mockup-canvas').count(),
+      census: await page.locator('details.docs-mockup-census').count(),
+      runs: await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).count(),
+      stops: await page.getByRole('button', { name: MOCKUP_TEXT.stopScripts }).count(),
+    });
+    await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).click();
+    await expect.poll(() => app.events.some((e) => e.kind === 'fulfil-start' && e.path === PAGE_MEMORY_READ_PATH), { timeout: 30_000 }).toBe(true);
+    // The chart is asked for while the read is held: a helper that takes the first frame would take the static one here.
+    const chart = scriptedChart(page);
+    const held = { sandboxes: [MOCKUP_SANDBOX_STATIC], canvases: 1, census: 1, runs: 0, stops: 1 };
+    expect(await seen()).toEqual(held);
+    await page.waitForTimeout(1500);
+    expect(await seen(), 'still one static frame while the read is out').toEqual(held);
+    release();
+    expect((await chart).painted).toBeGreaterThan(1000);
+    expect(await seen()).toEqual({ ...held, sandboxes: [MOCKUP_SANDBOX_SCRIPTED] });
+    expect(app.errors).toEqual([]);
   }, 180_000);
 });

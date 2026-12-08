@@ -104,6 +104,19 @@ export const NO_PAGE_MEMORY_ANSWER = {
  *  with no row. */
 export const NO_PAGE_MEMORY_REVISION_ANSWER = { ok: true, revision: 0, epoch: 0 } as const satisfies PageMemoryRevision;
 
+/** The page-memory read's path: the walls view asks it after Run scripts, and draws the scripted frame only once it answers. */
+export const PAGE_MEMORY_READ_PATH = '/api/docs-page-memory';
+
+/** Hold the page-memory read for a case (M2b review 3, carry 8): every read of it from now on waits, in flight, until the returned
+ *  release is called, and is then answered as it would have been. Between Run scripts and the release the static frame stands, so a
+ *  case can check what a person sees while the console waits for the read. Call it before the page is opened or Run scripts is
+ *  tapped; a release called twice does nothing more. */
+export function holdMemoryRead(app: Pick<OpenedApp, 'answerAfter'>): () => void {
+  let release!: () => void;
+  app.answerAfter(PAGE_MEMORY_READ_PATH, new Promise<void>((r) => { release = r; }));
+  return () => release();
+}
+
 /** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, `noWorkStateAnswer`
  *  for a session's work-state read, `NO_PAGE_MEMORY_ANSWER` and `NO_PAGE_MEMORY_REVISION_ANSWER` for a page's memory read
  *  and its revision read, else `{}`. */
@@ -111,7 +124,7 @@ function unroutedAnswer(pathname: string): unknown {
   if (SESSION_TIMERS_PATH.test(pathname)) return NO_TIMERS_ANSWER;
   const workState = SESSION_WORK_STATE_PATH.exec(pathname);
   if (workState !== null) return noWorkStateAnswer(decodeURIComponent(workState[1]!));
-  if (pathname === '/api/docs-page-memory') return NO_PAGE_MEMORY_ANSWER;
+  if (pathname === PAGE_MEMORY_READ_PATH) return NO_PAGE_MEMORY_ANSWER;
   if (pathname === '/api/docs-page-memory/revision') return NO_PAGE_MEMORY_REVISION_ANSWER;
   return {};
 }
