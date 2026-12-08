@@ -124,6 +124,11 @@ export function roomLeft(db: DatabaseSync, key: PageKey): PageMemoryRoom {
   };
 }
 
+/** How many page rows the box holds now: the store's own count, which the policy reads against `PAGE_MEMORY_MAX_PAGES`. */
+export function pageCount(db: DatabaseSync): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM docs_page_memory_pages').get() as { n: number }).n;
+}
+
 /** Insert a page's row at revision 0 and epoch 0 with a fresh handle (design §6.1: the first batch that lands creates it). A
  *  clash on the handle's UNIQUE index, 2^-128 likely, is retried once with another; any other failure is thrown. */
 function insertPage(db: DatabaseSync, key: PageKey): void {

@@ -36,6 +36,11 @@ export const PAGE_MEMORY_MAX_KEYS = 1_000;
 export const PAGE_MEMORY_MAX_PROJECT_BYTES = 4 * 1_048_576;
 /** The whole box holds at most this many bytes (design §4.2, "The whole box"). */
 export const PAGE_MEMORY_MAX_BOX_BYTES = 64 * 1_048_576;
+/** The box keeps at most this many page rows. A batch that would make one more row (a set on a page with no row, with the box
+ *  at the limit) is refused whole, `not-accepted`, the answer that is the same on every retry. A row that exists is never
+ *  refused by it. A Clear keeps its row (that is what refuses a stale tab), so nothing frees a place yet (the coordinator's
+ *  ruling of 2026-12-08). */
+export const PAGE_MEMORY_MAX_PAGES = 4_096;
 /** The helper's flush, and the console's one batch per tick: both every this many milliseconds (design §4.2, "Rate"). */
 export const PAGE_MEMORY_FLUSH_MS = 500;
 /** The port worker counts messages over a sliding window this long (design §4.2, "Rate"). */

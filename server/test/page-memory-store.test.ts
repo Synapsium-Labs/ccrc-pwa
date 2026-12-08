@@ -7,8 +7,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES, PAGE_MEMORY_MAX_VALUE_BYTES,
-  PAGE_MEMORY_RECENT_BATCHES,
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_CHANGES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PAGES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  PAGE_MEMORY_MAX_VALUE_BYTES, PAGE_MEMORY_RECENT_BATCHES,
   type PageMemoryAnswer, type PageMemoryBatch, type PageMemoryChange, type PageMemoryPlace,
 } from '../../shared/pageMemory.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -16,7 +16,7 @@ import {
   PAGE_MEMORY_MAX_KEPT_BYTES, parseBatch, verdictOfBatch, type AppliedVerdict, type PageMemoryRecentBatch,
 } from '../src/coord/pageMemoryPolicy.js';
 import {
-  applyBatch, clearPages, listPages, mintHandle, readPage, readRevision, readStored, readValues, roomLeft,
+  applyBatch, clearPages, listPages, mintHandle, pageCount, readPage, readRevision, readStored, readValues, roomLeft,
   type PageKey,
 } from '../src/coord/pageMemoryStore.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -35,6 +35,10 @@ function fresh(): { db: DatabaseSync; file: string } {
 
 const page = (over: Partial<PageKey> = {}): PageKey =>
   ({ scope: 'project-a', view: ':default', section: 'specs', path: 'a.md', ...over });
+
+/** What the policy decides a batch against: the store's room and its count of rows, as the doors read them. */
+const roomOf = (db: DatabaseSync, key: PageKey): { page: number; project: number; box: number; pages: number } =>
+  ({ ...roomLeft(db, key), pages: pageCount(db) });
 
 type ApplyVerdict = Extract<AppliedVerdict, { kind: 'apply' }>;
 const BATCH: PageMemoryRecentBatch = { id: 'a'.repeat(32), digest: '0123456789abcdef', revision: 1, prev: 0, codes: 's' };
@@ -219,11 +223,11 @@ describe('the reads', () => {
     expect(row.recentBatches).toStrictEqual([{ id: 'c'.repeat(32), digest: null, revision: 1, prev: 0, codes: 's' }]);
     // A retry of that batch, with the same number of changes, is answered from it; nothing is written.
     const retry: PageMemoryBatch = { id: 'c'.repeat(32), epoch: 0, place: { kind: 'folder' }, changes: [{ key: 'old-key-text', value: '1', seenRev: 0 }] };
-    const again = verdictOfBatch(':default', row, readStored(db, page()), retry, roomLeft(db, page()), () => false);
+    const again = verdictOfBatch(':default', row, readStored(db, page()), retry, roomOf(db, page()), () => false);
     expect(again).toStrictEqual({ kind: 'retried', answer: { ok: true, revision: 1, prev: 0, results: [{ key: 'old-key-text', ok: true, rev: 1 }] } });
     // The next batch decided over the row writes the list again, in the new shape, and the old key text is gone.
     const next: PageMemoryBatch = { id: 'd'.repeat(32), epoch: 0, place: { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' }, changes: [{ key: 'j', value: '2', seenRev: 0 }] };
-    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomLeft(db, page()), () => false);
+    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomOf(db, page()), () => false);
     if (v.kind === 'reused') throw new Error('reused');
     applyBatch(db, page(), next, v, 's', 11);
     const text = (db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get() as { recentBatches: string }).recentBatches;
@@ -243,7 +247,7 @@ describe('the reads', () => {
     const row = readPage(db, page())!;
     expect(row.recentBatches).toStrictEqual([{ id: 'e'.repeat(32), digest: null, revision: 1, prev: 0, codes: 's' }]);
     const next: PageMemoryBatch = { id: 'd'.repeat(32), epoch: 0, place: { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' }, changes: [{ key: 'j', value: '2', seenRev: 0 }] };
-    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomLeft(db, page()), () => false);
+    const v = verdictOfBatch(':default', row, readStored(db, page()), next, roomOf(db, page()), () => false);
     if (v.kind === 'reused') throw new Error('reused');
     applyBatch(db, page(), next, v, 's', 11);
     const after = readPage(db, page())!;
@@ -262,7 +266,7 @@ describe('the reads', () => {
     const { db } = fresh();
     const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
     const decideAndApply = (b: PageMemoryBatch): AppliedVerdict => {
-      const v = verdictOfBatch(':default', readPage(db, page()), readStored(db, page()), b, roomLeft(db, page()), () => false);
+      const v = verdictOfBatch(':default', readPage(db, page()), readStored(db, page()), b, roomOf(db, page()), () => false);
       if (v.kind === 'reused') throw new Error('reused');
       applyBatch(db, page(), b, v, 's', 20);
       return v;
@@ -403,7 +407,7 @@ describe('a key that looks secret is never stored, whichever step refused it (br
 
   /** Decide `batch` with the real policy over what the store holds, and apply it with the batch, as the save door does. */
   function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): void {
-    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomLeft(db, key), looksSecret);
+    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomOf(db, key), looksSecret);
     if (verdict.kind === 'reused') throw new Error('a reused id');
     applyBatch(db, key, batch, verdict, 'sess-a', 20);
   }
@@ -432,7 +436,7 @@ describe('a key that looks secret is never stored, whichever step refused it (br
     } else {
       expect(recorded, 'a batch of another epoch was recorded').toBeUndefined();
     }
-    const again = verdictOfBatch(key.view, row, readStored(db, key), batch, roomLeft(db, key), looksSecret);
+    const again = verdictOfBatch(key.view, row, readStored(db, key), batch, roomOf(db, key), looksSecret);
     expect(again.kind).toBe(batch.epoch === row.epoch ? 'retried' : 'apply');
     const result = again.kind === 'reused' ? null : again.answer.results[at]!;
     expect(result).toStrictEqual(KEYLESS);
@@ -487,7 +491,7 @@ describe('the kept answers are bounded (review 5086\'s I1)', () => {
     Buffer.byteLength((db.prepare('SELECT recentBatches FROM docs_page_memory_pages').get() as { recentBatches: string }).recentBatches);
   /** Decide and apply over the real store, as the save door does. */
   function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): void {
-    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomLeft(db, key), () => false);
+    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomOf(db, key), () => false);
     if (verdict.kind === 'reused') throw new Error('a reused id');
     applyBatch(db, key, batch, verdict, 'sess-a', 20);
   }
@@ -528,4 +532,58 @@ describe('the kept answers are bounded (review 5086\'s I1)', () => {
       ok: false, detail: 'the changes are more than one batch may hold',
     });
   });
+});
+
+// The box-wide page row cap (the coordinator's ruling of 2026-12-08): the store counts its rows, the policy decides on the count,
+// and a refused batch writes nothing, so no row is made past the cap.
+describe('the box keeps at most PAGE_MEMORY_MAX_PAGES page rows', () => {
+  const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
+  const bid = (n: number): string => n.toString(16).padStart(32, '0');
+  const one = (n: number, key = 'k'): PageMemoryBatch => ({ id: bid(n), epoch: 0, place: PLACE, changes: [{ key, value: String(n), seenRev: 0 }] });
+  /** Decide with the real policy over the store's own room and count, and apply, as the save door does. */
+  function save(db: DatabaseSync, key: PageKey, batch: PageMemoryBatch): Extract<AppliedVerdict, { kind: 'apply' }> {
+    const verdict = verdictOfBatch(key.view, readPage(db, key), readStored(db, key), batch, roomOf(db, key), () => false);
+    if (verdict.kind !== 'apply') throw new Error(`expected apply, got ${verdict.kind}`);
+    applyBatch(db, key, batch, verdict, 'sess-a', 20);
+    return verdict;
+  }
+  /** A box holding `rows` rows, each made by one real batch (page `n` is the path `p<n>`). 4 096 of them take a few seconds. */
+  function boxOf(rows: number): DatabaseSync {
+    const { db } = fresh();
+    for (let n = 1; n <= rows; n += 1) save(db, page({ path: `p${n}` }), one(n));
+    return db;
+  }
+
+  it('pageCount is the store\'s own count of rows, and a refused batch on an empty box leaves it at zero', () => {
+    const { db } = fresh();
+    expect(pageCount(db)).toBe(0);
+    save(db, page(), one(1));
+    save(db, page({ path: 'b.md' }), one(2));
+    expect(pageCount(db)).toBe(2);
+    // A Clear keeps its row: nothing frees a place.
+    clearPages(db, { scope: 'project-a' });
+    expect(pageCount(db)).toBe(2);
+  });
+
+  it('one row short of the cap a new page lands and takes the last place; at the cap a set on a new page writes nothing and a set on a page that has a row lands', () => {
+    const db = boxOf(PAGE_MEMORY_MAX_PAGES - 1);
+    expect(pageCount(db)).toBe(PAGE_MEMORY_MAX_PAGES - 1);
+    expect(save(db, page({ path: 'last.md' }), one(PAGE_MEMORY_MAX_PAGES)).landed).toBe(true);
+    expect(pageCount(db)).toBe(PAGE_MEMORY_MAX_PAGES);
+    const fresher = page({ path: 'new.md' });
+    const refused = save(db, fresher, one(PAGE_MEMORY_MAX_PAGES + 1));
+    expect(refused.answer.results).toStrictEqual([{ key: 'k', ok: false, why: 'not-accepted' }]);
+    expect(refused.landed).toBe(false);
+    expect(readPage(db, fresher)).toBeNull();
+    expect(pageCount(db)).toBe(PAGE_MEMORY_MAX_PAGES);
+    // The same send again is answered the same: nothing was kept, and the decision is the same.
+    expect(save(db, fresher, one(PAGE_MEMORY_MAX_PAGES + 1)).answer).toStrictEqual(refused.answer);
+    expect(pageCount(db)).toBe(PAGE_MEMORY_MAX_PAGES);
+    // A page that has a row is never refused by the cap.
+    const existing = page({ path: 'p1' });
+    const landed = save(db, existing, { id: bid(9000), epoch: 0, place: PLACE, changes: [{ key: 'more', value: '1', seenRev: 0 }] });
+    expect(landed.answer.results).toStrictEqual([{ key: 'more', ok: true, rev: 2 }]);
+    expect(readStored(db, existing).has('more')).toBe(true);
+    expect(pageCount(db)).toBe(PAGE_MEMORY_MAX_PAGES);
+  }, 60_000);
 });

@@ -8,7 +8,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { pwaStaticOptions } from './pwaStatic.js';
+import { pwaNotFound, pwaStaticOptions } from './pwaStatic.js';
 import { configDirFor, fleetRebootTarget } from './config.js';
 import type { Deps } from './deps.js';
 import { assembleFleet, dropStaleLandings, fleetNow } from './fleet.js';
@@ -108,7 +108,7 @@ import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/
 import { heldFor } from './coord/heldFor.js';
 import { registerUpdateRoutes } from './update/routes.js';
 import {
-  artifactBytes, composeDocs, overlordDocsReadOver, pinnedReadOver, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
+  artifactBytes, composeDocs, overlordDocsReadOver, pinnedReadOver, readPrimaryFolderList, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
   registerDocsReadRoutes, registerDocsRefreshRoute, registerDocsSettingsRoutes,
 } from './docs/routes.js';
 import { registerReviewOpenRoute, registerReviewPageRoutes } from './review/routes.js';
@@ -2748,17 +2748,18 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       maskChanges: (answer) => !isDeepStrictEqual((deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(answer), answer),
     });
     // Pages that remember (Docs interactive pages M1, design §6.2): inside this scope, so the docs wall applies to all eight doors.
-    // The actor is the rank door's dark-allowed form; the folder twins read the folder list on the primary node; the masker's probe
+    // The actor is the rank door's dark-allowed form; the folder twins list folders on the primary's read lane; the masker's probe
     // is the read's own item mask (D-9434) plus the one owner's notice check (`hasSecretMaskNotice`); the store files' functions
     // are bound to the open store's handle here.
     const db = () => commentsDb().db;
     registerPageMemoryRoutes(app, {
       actor: (req) => consoleSubject(identity.console(deps.cfg.authEnabled, deps.cfg.authEnabled ? sessionAuth(req).device : null)),
       signIn: folderSignIn, hasSession: folderSession, now: () => deps.time.clock.wall(),
-      folderList: () => docs.folderReaders.byNode.get(docs.folderReaders.primary)!.list({ node: docs.folderReaders.primary }),
+      folderList: () => readPrimaryFolderList(docs.folderReaders, docs.lanes, new AbortController().signal),
       looksSecret: (text) => itemChangedByMask(deps.masker ?? SHAPE_ONLY_MASKER, text) || hasSecretMaskNotice(text),
       readPage: (k) => pageStore.readPage(db(), k), readValues: (k) => pageStore.readValues(db(), k), readStored: (k) => pageStore.readStored(db(), k),
-      readRevision: (k) => pageStore.readRevision(db(), k), roomLeft: (k) => pageStore.roomLeft(db(), k), listPages: () => pageStore.listPages(db()),
+      readRevision: (k) => pageStore.readRevision(db(), k), roomLeft: (k) => pageStore.roomLeft(db(), k), pageCount: () => pageStore.pageCount(db()),
+      listPages: () => pageStore.listPages(db()),
       applyBatch: (k, b, v, by, now) => pageStore.applyBatch(db(), k, b, v, by, now), clearPages: (f) => pageStore.clearPages(db(), f),
     });
   });
@@ -5065,12 +5066,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // No size/mtime validators: a release's sw.js kept the same weak ETag, so no deploy reached a
     // browser with the worker installed (pwaStatic.ts).
     await app.register(fastifyStatic, pwaStaticOptions(pwaRoot));
-    app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api') && !req.url.startsWith('/ws')) {
-        return reply.type('text/html').sendFile('index.html');
-      }
-      return reply.code(404).send({ ok: false, error: 'not-found' });
-    });
+    app.setNotFoundHandler(pwaNotFound);
   }
 
   // Stop the beat, then let a server-caps write a tick already started land (landing-order wave 3c): it writes under

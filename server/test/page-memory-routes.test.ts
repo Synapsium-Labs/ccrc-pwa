@@ -22,7 +22,7 @@ import { CoordStore } from '../src/coord/store.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
 import { ITEM_MASKED_GET_ROUTES, MASKED_GET_ROUTES, buildServer, type Deps } from '../src/server.js';
-import { line } from './docsRouteHelpers.js';
+import { line, until } from './docsRouteHelpers.js';
 import { sourceOfSymbol } from './scan/symbols.js';
 import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -56,6 +56,8 @@ interface Rig {
   cookie: string | null;
   /** What `docs-folder --list` answers now: rows, or a failure. A case changes it between calls. */
   folders: { now: Folders };
+  /** When `on`, the NEXT `docs-folder` call waits in `waiting` until a case releases it; later calls answer at once. */
+  hold: { on: boolean; waiting: (() => void)[] };
 }
 
 /** The real server over a fresh fixture HOME, sign-in armed (and signed in) or dark; `masker`, when given, is built over the
@@ -63,9 +65,14 @@ interface Rig {
 async function pageServer(opts: { dark?: boolean; folders?: Folders; masker?: (db: CoordStore['db']) => SecretMasker } = {}): Promise<Rig> {
   const calls: string[][] = [];
   const folders: { now: Folders } = { now: opts.folders ?? [] };
+  const hold: Rig['hold'] = { on: false, waiting: [] };
   const run: Runner = async (_cmd, args) => {
     calls.push([...args]);
     if (args[0] === 'docs-folder') {
+      if (hold.on) {
+        hold.on = false;
+        await new Promise<void>((resolve) => hold.waiting.push(resolve));
+      }
       return folders.now === 'fail' ? exitFail() : exitOk(line({ v: 1, verb: 'docs-folder', ok: true, elapsedMs: 1, folders: folders.now }));
     }
     return exitFail();
@@ -89,7 +96,7 @@ async function pageServer(opts: { dark?: boolean; folders?: Folders; masker?: (d
     const first = Array.isArray(set) ? set[0]! : String(set);
     cookie = first.slice(0, first.indexOf(';'));
   }
-  return { app, coord, calls, origin: base.cfg.origin, cookie, folders };
+  return { app, coord, calls, origin: base.cfg.origin, cookie, folders, hold };
 }
 
 /** One request with the marker (and, armed, the session cookie and the origin a write needs). `payload` is sent as JSON text. */
@@ -131,7 +138,7 @@ const listCalls = (r: Rig): number => r.calls.filter((c) => c[0] === 'docs-folde
 function seedFolderPage(r: Rig, label: string, p: string, key: string, value: unknown): void {
   const pageKey = { scope: folderScope(label, digest16(p)), view: FOLDER_VIEW, section: 'specs', path: 'board.html' };
   const b = { id: BID(900), epoch: 0, place: FOLDER_PLACE, changes: [{ key, value: JSON.stringify(value), seenRev: 0 }] };
-  const room = { project: 4_000_000, box: 60_000_000 };
+  const room = { project: 4_000_000, box: 60_000_000, pages: 0 };
   const verdict = verdictOfBatch(FOLDER_VIEW, null, new Map(), b, room, () => false);
   if (verdict.kind === 'reused') throw new Error('a reused id');
   applyBatch(r.coord.db, pageKey, b, verdict, 'seed', 1000);
@@ -166,6 +173,24 @@ describe('page memory doors over the real composition', () => {
         expect(b.failure, `${d.method} ${d.url} was refused by the wall`).not.toBe('foreign-request');
         expect(res.statusCode, `${d.method} ${d.url} did not reach its handler`).not.toBe(404);
       }
+    } finally { await rig.app.close(); }
+  });
+
+  // The folder twins list folders on the Docs read lane, through the folder list door's own flight (review of wave 119): a
+  // door request and a page memory folder read asked while the first listing is in flight cost one `docs-folder` call.
+  it('a page memory folder read asked while the Docs folder list is in flight joins it: one ccd call for both', async () => {
+    const rig = await pageServer({ folders: [held(PATH_ONE)] });
+    try {
+      rig.hold.on = true;
+      const door = go(rig, 'GET', '/api/docs-folders');
+      await until(() => rig.hold.waiting.length === 1, 'the folder list door reached the runner');
+      const memory = go(rig, 'GET', `${PM}/folder?${FQ()}`);
+      for (let turn = 0; turn < 20; turn++) await new Promise<void>((resolve) => setImmediate(resolve));
+      for (const release of rig.hold.waiting.splice(0)) release();
+      const [listed, read] = await Promise.all([door, memory]);
+      expect(listed.status).toBe(200);
+      expect(read.json).toMatchObject({ ok: true, held: false });
+      expect(listCalls(rig), 'the page memory read started a ccd listing of its own beside the door').toBe(1);
     } finally { await rig.app.close(); }
   });
 
@@ -735,7 +760,7 @@ describe('the no-identity branch of every door (review 5086\'s N11)', () => {
     const boom = (): never => { throw new Error('read before the identity check'); };
     const deps: PageMemoryDeps = {
       actor: () => null, signIn: () => 'armed', hasSession: () => true, folderList: boom, looksSecret: () => false, now: () => 1,
-      readPage: boom, readValues: boom, readStored: boom, readRevision: boom, roomLeft: boom, applyBatch: boom, listPages: boom, clearPages: boom,
+      readPage: boom, readValues: boom, readStored: boom, readRevision: boom, roomLeft: boom, pageCount: boom, applyBatch: boom, listPages: boom, clearPages: boom,
     };
     registerPageMemoryRoutes(app, deps);
     await app.ready();

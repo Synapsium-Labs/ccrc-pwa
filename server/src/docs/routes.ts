@@ -928,6 +928,27 @@ function believeFolderShow(label: string, job: DocsJob, got: DocsFolderShowRead)
   return got;
 }
 
+/** One listing of the folder registry: through its own flight (keyed on the registry's generation) and the read lane. The
+ *  Docs folder list doors and `readPrimaryFolderList` both list through it, so a request of either joins the other's flight. */
+function listFolders(folders: DocsFolderReader, at: DocsNodeLanes, node: string, signal: AbortSignal): Promise<DocsLaneRun<DocsFolderListRead>> {
+  const gen = at.gens.current(docsFolderKey(node, ''));
+  return at.flights.join(docsFolderListFlightKey(node, gen), signal,
+    (flight) => at.read.run(LISTING_JOB, flight, () => folders.list({ node })));
+}
+
+/** The folder listing on the primary node, as the composition root hands it to page memory's folder doors: the list through
+ *  the Docs folder list door's own flight and the read lane. A primary node with no folder reader or no lanes, or a lane that
+ *  did not run the listing (`busy`, or `abandoned`), answers null: not measured, never an empty list. A listing that ran and
+ *  failed answers the reader's own failure. */
+export async function readPrimaryFolderList(readers: DocsNodes<DocsFolderReader>, lanes: DocsNodes<DocsNodeLanes>, signal: AbortSignal):
+  Promise<DocsFolderListRead | null> {
+  const folders = readers.byNode.get(readers.primary);
+  const at = lanes.byNode.get(readers.primary);
+  if (folders === undefined || at === undefined) return null;
+  const run = await listFolders(folders, at, readers.primary, signal);
+  return run.kind === 'ran' ? run.value : null;
+}
+
 /**
  * The five outside-folder READ doors (X2 P2.3; spec 4.1 and 7), on the docs plugin's own instance, so the marker header check
  * and the response policy apply. It takes the readers and the lanes and NO registry: no read handler has a write in scope
@@ -943,7 +964,6 @@ export function registerDocsFolderReadRoutes(app: FastifyInstance, readers: Docs
   const node = readers.primary;
   const folders = forNode(readers, node, 'folder reader');
   const at = forNode(lanes, node, 'lanes');
-  const registryKey = docsFolderKey(node, '');
 
   /** The folder read gate, asked first: `null` lets the door go on, otherwise the refusal is already sent. */
   const refusedRead = (req: FastifyRequest, reply: FastifyReply): FastifyReply | null => {
@@ -954,9 +974,7 @@ export function registerDocsFolderReadRoutes(app: FastifyInstance, readers: Docs
 
   /** One listing of the registry, through its own flight and the read lane. */
   const listed = async (reply: FastifyReply): Promise<Exclude<DocsLaneRun<DocsFolderListRead>, { kind: 'abandoned' }> | null> => {
-    const gen = at.gens.current(registryKey);
-    const run = await at.flights.join(docsFolderListFlightKey(node, gen), clientGone(reply),
-      (flight) => at.read.run(LISTING_JOB, flight, () => folders.list({ node })));
+    const run = await listFolders(folders, at, node, clientGone(reply));
     if (run.kind === 'abandoned') {
       abandon(reply);
       return null;
