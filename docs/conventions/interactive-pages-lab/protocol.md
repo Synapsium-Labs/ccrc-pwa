@@ -13,7 +13,7 @@ reaches done.
 ## The pages
 
 - [walls.html](walls.html): the walls table and the peer-connection rows (IP-L1). It contacts one public host, the STUN host
-  `stun.l.google.com` on port 19302, named by that DNS name.
+  `stun.l.google.com` on port 19302, named by that DNS name; its one network fetch asks the same host over `https`.
 - [libraries.html](libraries.html): a three.js scene, a Chart.js bar chart and a Mermaid flowchart (IP-L2).
 - [model.html](model.html), with [model.glb](model.glb): three.js loads the small textured model beside it (IP-L2).
 - [two-devices.html](two-devices.html): five tick boxes kept with the page's memory (IP-L3).
@@ -43,8 +43,9 @@ the name looked up, which the design measured in Chromium (§1.3); the row recor
 Needs the operator's phone: yes (WebKit); Firefox on a desktop.
 
 The act: "On your phone, open the walls lab page in the console (Docs, Conventions, interactive-pages-lab, walls), tap Run scripts, wait
-until its table says done (the page contacts the public STUN host stun.l.google.com on port 19302, which it names), and send a
-screenshot of the table. Then do the same in Firefox on a desktop."
+until its table says done (the page contacts the public STUN host stun.l.google.com on port 19302, which it names, and its one
+fetch asks the same host at https://stun.l.google.com/: the console's walls refuse that fetch, and opened outside the console your
+device makes both contacts), and send a screenshot of the table. Then do the same in Firefox on a desktop."
 
 ### IP-L2: three drawings and a model
 
@@ -66,10 +67,12 @@ What it measures: a save on the desktop, then the phone; a clear on one while th
 Needs the operator's phone: yes, with a desktop.
 
 The act: "On your desktop, open the two-devices lab page, tap Run scripts and tick two boxes. Open it on your phone, tap Run scripts, and
-say whether they are ticked. Then press Clear on the phone, tick one box on the desktop, and say what the desktop's bar says."
+say whether they are ticked. Then, on the phone, press the console's Clear under the page, tick one box on the desktop, and say what
+the desktop's bar says."
 
-Clear here is the console's Clear under the page, which forgets what the page keeps on every device; the page's own Clear all
-button only saves an empty list.
+Clear here is the console's Clear under the page, which forgets what the page keeps on every device; only that clear gives the case
+this row measures, a save from a device that was open across a clear. The page's own button, Untick all, saves `undefined`, which
+removes its one key: a save like any other, not a clear.
 
 ### IP-L4: the worst-case page's time
 
@@ -102,7 +105,8 @@ from what the operator sends.
 
 The Chromium column: measured 2026-12-08 (the run started 08:14 UTC), Chrome 153 (Playwright's `chromium-1243` full desktop build,
 headless, WebGL through SwiftShader), by the browser case above in the built console, on a desktop-class Linux box. Each cell is what
-the page's table showed.
+the page's table showed. The case was run four times that day (08:14, 10:3x, 12:2x and 14:34 UTC), on a box shared with other work:
+every row read the same in all four, except the console's main-thread pauses in IP-L5, which are given as the range over the four.
 
 | Probe group | Desktop Chromium | WebKit on the phone | Firefox on a desktop |
 |---|---|---|---|
@@ -116,9 +120,9 @@ the page's table showed.
 | IP-L2, the three drawings and the model, offline (Stop then Run scripts) | Not run: a phone act | | |
 | IP-L3, a save on one device, a clear on the other | One device only: the page had the console's memory, read nothing at the start, and a tick was saved and answered ok. The two-device acts are the phone's | | |
 | IP-L4, the worst-case page's time | Not run here: its page is AP-R's | | |
-| IP-L5, the busy loop | The page ran its loop for 2 500 ms; the console's 20 ms timer paused at most 94 ms | | |
-| IP-L5, the flood of strings | Ten 200 MiB strings posted on the port, each call 720 to 1 230 ms in the page; the console's timer paused at most 101 ms | | |
-| IP-L5, the flood of objects | Four arrays of 5 000 000 objects posted, each call 6 403 to 8 480 ms in the page; the console's timer paused at most 111 ms | | |
+| IP-L5, the busy loop | The page ran its loop for 2 500 ms; the console's 20 ms timer paused at most 91 to 196 ms over four runs (94, 196, 122, 91 ms), the box's load between about 8 and 20 | | |
+| IP-L5, the flood of strings | Ten 200 MiB strings posted on the port, each call 720 to 1 230 ms in the page in the 08:14 run; the console's timer paused at most 92 to 291 ms over four runs (101, 92, 291, 118 ms), the box's load between about 8 and 20 | | |
+| IP-L5, the flood of objects | Four arrays of 5 000 000 objects posted, each call 6 403 to 8 480 ms in the page in the 08:14 run; the console's timer paused at most 111 to 192 ms over four runs (111, 192, 189, 178 ms), the box's load between about 8 and 20 | | |
 
 **Whose refusal the import map row is.** The walls page's "import map entry to a `data:` module" row is refused by the
 console's build, not by the browser: the console leaves out a page's import map whole when an entry names a `data:` address,

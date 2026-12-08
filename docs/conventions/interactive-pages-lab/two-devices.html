@@ -3,7 +3,8 @@
   Lab row IP-L3 of the interactive-pages lab (protocol.md, next to this file).
   What it shows: a page that remembers, written the way a page author writes one. It begins with the authors' fallback line, keeps a
   list of five tick boxes under one key (ticks), saves on every change without waiting for the answer before it goes on, and shows
-  each save's answer when it settles (ok, or refused: <why>). Clear all saves undefined, which removes the key.
+  each save's answer when it settles (ok, or refused: <why>). Its own Untick all button saves undefined, which removes the key: a
+  save like any other. The row's clear is the console's Clear under the page, which forgets what the page keeps on every device.
   Inside the console the page has the console's pageMemory; opened from disk or any web server it uses this browser's own
   localStorage, with the same two calls. It names no outside address.
 -->
@@ -28,10 +29,10 @@
 <h1>Two devices lab (IP-L3)</h1>
 <p>Five boxes kept under one key, <code>ticks</code>. Every change is saved at once, and the table shows each save's answer.</p>
 <p><strong>With two devices.</strong> On your desktop, open this page in the console, tap Run scripts and tick two boxes. Open it on your
-  phone, tap Run scripts, and say whether the same two are ticked. Then press Clear all on the phone, tick one box on the desktop, and
-  say what the desktop's bar under the page says.</p>
+  phone, tap Run scripts, and say whether the same two are ticked. Then, on the phone, press the console's Clear under the page (not
+  this page's Untick all button), tick one box on the desktop, and say what the desktop's bar under the page says.</p>
 <div class="boxes" id="boxes"></div>
-<p><button id="clear" type="button">Clear all</button></p>
+<p><button id="clear" type="button">Untick all</button> (this page's own button: it removes the key <code>ticks</code>, as any save does)</p>
 <table id="results"><tbody></tbody></table>
 
 <script>
