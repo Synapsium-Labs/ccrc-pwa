@@ -9,8 +9,12 @@
 // do), so a `step-up-required` refusal shows the step and the act is tapped again. Nothing is drawn for a row with no lifecycle
 // (an older server). A refusal is said in the sheet in the state door's own sentences (`PROGRAMME_STATE_REFUSAL_TEXT`, review
 // 4952 F3), never in the item doors' words and never as success.
+//
+// HAND OVER goes through the lifecycle's hand-over door (`api.programmeHandOver`), always behind the step-up, on a sheet that
+// lists the live sessions and starts on the bound coordinator (`handOverChoices`); its refusals are `HAND_OVER_REFUSAL_TEXT`'s.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button, Popover, PopoverContent, PopoverTrigger, RoleBadge, Sheet, TextInput, cn } from '@overlord/ui';
+import { Button, Popover, PopoverContent, PopoverTrigger, RoleBadge, Select, Sheet, TextInput, cn } from '@overlord/ui';
+import type { FleetSession } from '../../../shared/api';
 import type { ProgrammeLifecycle } from '../../../shared/programmeLifecycle';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
@@ -19,7 +23,9 @@ import { ApiError, api } from '../lib/api';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { apiErrorText, refusalText } from '../lib/refusalWords';
 import { programmePath } from '../lib/routes';
-import { PROGRAMME_STATE_REFUSAL_TEXT, lifecycleOffer, lifecycleWord } from '../screens/programmeLifecycleWords';
+import {
+  HAND_OVER_TEXT, PROGRAMME_STATE_REFUSAL_TEXT, handOverChoices, handOverOffered, handOverRefusalText, lifecycleOffer, lifecycleWord,
+} from '../screens/programmeLifecycleWords';
 import type { Counter, CounterTab, PickerRow } from './programmeHeadWords';
 
 export const HEADER_TEXT = {
@@ -54,6 +60,7 @@ export function SheetActions({ onCancel, act, variant, disabled }: {
 export type ProgrammeStateCall = (slug: string, body: { edge: 'pause' | 'resume'; why: string }) => Promise<unknown>;
 const callState: ProgrammeStateCall = (slug, body) => api.programmeState(slug, body);
 const NO_STEP_UP_DEPS: StepUpDeps = {};
+const NO_SESSIONS: readonly never[] = [];
 const ASSUME_FRESH = Infinity;
 
 /** The picker: the current programme's title as the trigger, a list of every programme (title, slug, state word) inside. */
@@ -85,6 +92,14 @@ function Picker({ rows }: { rows: readonly PickerRow[] }): ReactNode {
         </ul>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The header's button that opens one door's sheet: Pause, Resume or Hand over, named for the programme it acts on. */
+function DoorButton({ edge, label, title, onOpen }: { edge: string; label: string; title: string; onOpen: () => void }): ReactNode {
+  return (
+    <Button variant="ghost" size="fit" className="ph-door" data-edge={edge} aria-label={`${label} programme ${title}`}
+      onClick={onOpen}>{label}</Button>
   );
 }
 
@@ -131,8 +146,7 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
   };
   return (
     <>
-      <Button variant="ghost" size="fit" className="ph-door" data-edge={edge} aria-label={`${label} programme ${title}`}
-        onClick={() => { setRefusal(null); setAsking(true); }}>{label}</Button>
+      <DoorButton edge={edge} label={label} title={title} onOpen={() => { setRefusal(null); setAsking(true); }} />
       <Sheet open={asking} onClose={() => setAsking(false)} title={edge === 'pause' ? HEADER_TEXT.pauseTitle(title) : HEADER_TEXT.resumeTitle(title)}>
         <form className="ph-sheet" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
           <p className="ph-consequence">{edge === 'pause' ? HEADER_TEXT.pauseConsequence : HEADER_TEXT.resumeConsequence}</p>
@@ -148,8 +162,75 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
   );
 }
 
+/** A programme's hand-over through the lifecycle door; a test passes its own. */
+export type ProgrammeHandOverCall = (slug: string, body: { session: string; why: string }) => Promise<unknown>;
+const callHandOver: ProgrammeHandOverCall = (slug, body) => api.programmeHandOver(slug, body);
+type HandOverSession = Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence'>>;
+
+/** The hand-over door (D-TBD-coordinator-rebind-after-renewal): a sheet listing the sessions `handOverChoices` gives, starting on
+ *  the bound coordinator, with the why the door requires, always through the account gate's step-up. */
+function HandOverDoor({ slug, title, lifecycle, coordinator, sessions, onChanged, call, stepUpDeps }: {
+  slug: string; title: string; lifecycle: ProgrammeLifecycle | null; coordinator: string | null; sessions: readonly HandOverSession[];
+  onChanged: () => void; call: ProgrammeHandOverCall; stepUpDeps: StepUpDeps;
+}): ReactNode {
+  const [asking, setAsking] = useState(false);
+  const [heir, setHeir] = useState('');
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
+  const mounted = useRef(true);
+  const toId = useId();
+  const whyId = useId();
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  if (!handOverOffered(lifecycle)) return null;
+  const choices = handOverChoices(sessions, coordinator);
+  const open = (): void => { setRefusal(null); setHeir(choices.initial ?? ''); setAsking(true); };
+  const submit = async (): Promise<void> => {
+    const text = why.trim();
+    if (text === '' || heir === '') return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      // The door always asks the step; a `step-up-required` refusal shows it, and every other refusal throws.
+      const outcome = await stepUp.runAct(async () => { await call(slug, { session: heir, why: text }); });
+      if (outcome === 'step-up') return;
+      if (!mounted.current) return;
+      setAsking(false);
+      setWhy('');
+      onChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      if (mounted.current) setRefusal((err instanceof ApiError ? handOverRefusalText(err.body) : null) ?? apiErrorText(err));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return (
+    <>
+      <DoorButton edge="hand-over" label={HAND_OVER_TEXT.button} title={title} onOpen={open} />
+      <Sheet open={asking} onClose={() => setAsking(false)} title={HAND_OVER_TEXT.title(title)}>
+        <form className="ph-sheet" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
+          <p className="ph-consequence">{HAND_OVER_TEXT.consequence}</p>
+          <label htmlFor={toId} className="ph-why-label">{HAND_OVER_TEXT.to}</label>
+          <Select id={toId} value={heir} onChange={(ev) => setHeir(ev.target.value)} required>
+            <option value="" disabled>{HAND_OVER_TEXT.none}</option>
+            {choices.ids.map((id) => <option key={id} value={id}>{id}</option>)}
+          </Select>
+          <label htmlFor={whyId} className="ph-why-label">{HEADER_TEXT.why}</label>
+          <TextInput id={whyId} value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder={HEADER_TEXT.whyHint} required />
+          <ConfirmItsYou stepUp={stepUp} subject={HAND_OVER_TEXT.stepUpSubject} />
+          {refusal !== null && <p className="ph-refusal" role="alert">{refusal}</p>}
+          <SheetActions onCancel={() => setAsking(false)} act={HAND_OVER_TEXT.button} variant="primary"
+            disabled={busy || heir === '' || why.trim() === ''} />
+        </form>
+      </Sheet>
+    </>
+  );
+}
+
 export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecycle, onOpenTab, onRefresh, onChanged, back, children,
-  call = callState, stepUpDeps = NO_STEP_UP_DEPS }: {
+  coordinator = null, sessions = NO_SESSIONS, call = callState, handOver = callHandOver, stepUpDeps = NO_STEP_UP_DEPS }: {
   slug: string; title: string; hue: string;
   counters: readonly Counter[];
   pickerRows: readonly PickerRow[];
@@ -163,7 +244,12 @@ export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecy
   back: ReactNode;
   /** Today's head facts, under the counters. */
   children?: ReactNode;
+  /** The session the programme is bound to (`boundCoordinatorOf`), which the Hand over sheet starts on; null names none. */
+  coordinator?: string | null;
+  /** The fleet's sessions, which the Hand over sheet lists (`handOverChoices` keeps the ones not dead and not archived). */
+  sessions?: readonly HandOverSession[];
   call?: ProgrammeStateCall;
+  handOver?: ProgrammeHandOverCall;
   stepUpDeps?: StepUpDeps;
 }): ReactNode {
   return (
@@ -191,6 +277,8 @@ export function ProgrammeHeader({ slug, title, hue, counters, pickerRows, lifecy
         <div className="ph-acts">
           <Button variant="ghost" size="fit" className="ph-refresh" onClick={onRefresh}>{HEADER_TEXT.refresh}</Button>
           <LifecycleDoor slug={slug} title={title} lifecycle={lifecycle} onChanged={onChanged} call={call} stepUpDeps={stepUpDeps} />
+          <HandOverDoor slug={slug} title={title} lifecycle={lifecycle} coordinator={coordinator} sessions={sessions}
+            onChanged={onChanged} call={handOver} stepUpDeps={stepUpDeps} />
         </div>
       </div>
       {children}

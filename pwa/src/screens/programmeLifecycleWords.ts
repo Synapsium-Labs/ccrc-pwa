@@ -1,11 +1,13 @@
 // The console's ONE reader of a programme's lifecycle (programme lifecycle spec §15: "read by one PWA reader (W6)"; built
 // early by desktop polish wave 234 under the name and home W6 planned, by the coordinator's ruling). Ring L1: pure, no store,
 // no component. It holds only what the programme screen's header needs: the shown state as a word, and whether Pause or
-// Resume is offered. W6 extends this file (End, Reopen, Repair, Hand over, History); nothing else reads `lifecycle`.
+// Resume is offered, and Hand over (below). W6 extends this file (End, Reopen, Repair, History); nothing else reads `lifecycle`.
 //
 // `GET /api/programmes` adds `lifecycle` to a row additively, so an older server sends none: that, and a word this build does
 // not hold, read as null, which offers no door and draws no state word. Never folded into a lifecycle.
+import { isArchivedRow, type FleetSession, type ReclaimRefuseCode } from '../../../shared/api';
 import { PROGRAMME_LIFECYCLES, type ProgrammeDoorRefusal, type ProgrammeLifecycle, type ProgrammeStateEdge } from '../../../shared/programmeLifecycle';
+import { presenceOf } from '../fleet/presence';
 import { isOneOf, isRecord } from '../lib/wire';
 
 /** A row's shown lifecycle, or null when it carries none this build can read (an older server, or a newer word). */
@@ -47,3 +49,77 @@ const WORD: Readonly<Record<ProgrammeLifecycle, string>> = {
   open: 'Open', active: 'Active', idle: 'Idle', paused: 'Paused', done: 'Done', abandoned: 'Abandoned', unknown: 'State unknown',
 };
 export const lifecycleWord = (l: ProgrammeLifecycle): string => (Object.hasOwn(WORD, l) ? WORD[l] : l);
+
+// HAND OVER (D-TBD-coordinator-rebind-after-renewal): the header's door to `POST /api/programmes/:slug/coordinator`, the
+// operator's hand-over, behind the account gate's step-up. Handing a programme to the session it is already bound to is the
+// repair after a renewal moved that session to a new conversation: the door binds the session's current one.
+
+/** The Hand over button and sheet's words. */
+export const HAND_OVER_TEXT = {
+  button: 'Hand over',
+  title: (title: string) => `Hand over ${title}?`,
+  consequence: 'The session you choose becomes this programme\'s coordinator, and its runs are handed to it. Choosing the '
+    + 'current coordinator again binds that session\'s current conversation, which mends the programme after a renewal.',
+  to: 'To session',
+  none: 'Choose a session',
+  stepUpSubject: 'handing over a programme',
+} as const;
+
+/** Whether the header offers Hand over: on every lifecycle but an ended one (the door refuses `programme-ended`: reopen
+ *  first), and never on a row with no lifecycle (an older server). */
+const HAND_OVER: Readonly<Record<ProgrammeLifecycle, boolean>> = {
+  open: true, active: true, idle: true, paused: true, unknown: true, done: false, abandoned: false,
+};
+export const handOverOffered = (l: ProgrammeLifecycle | null): boolean => l !== null && Object.hasOwn(HAND_OVER, l) && HAND_OVER[l];
+
+/** The session a row says the programme is bound to, or null when it names none (no coordinator, or an older server). */
+export function boundCoordinatorOf(row: unknown): string | null {
+  return isRecord(row) && typeof row.coordinator === 'string' && row.coordinator !== '' ? row.coordinator : null;
+}
+
+/** The sessions the Hand over sheet lists, by id: every session that is not dead (`presenceOf`) and not archived
+ *  (`isArchivedRow`); the door's own ladder decides the rest. It starts on the bound coordinator when that session is listed,
+ *  and on none otherwise: never a guess. */
+export function handOverChoices(
+  sessions: readonly (Pick<FleetSession, 'id' | 'bucket'> & Partial<Pick<FleetSession, 'presence'>>)[], coordinator: string | null,
+): { readonly ids: readonly string[]; readonly initial: string | null } {
+  const ids = sessions.filter((s) => !isArchivedRow(s) && presenceOf(s) !== 'dead').map((s) => s.id).sort();
+  return { ids, initial: coordinator !== null && ids.includes(coordinator) ? coordinator : null };
+}
+
+/** The hand-over door's refusals, one sentence per word it answers: its own (`why-required`, the lifecycle's
+ *  `programme-ended`, `unknown-programme`), the heir's ladder (the server's `sendReclaimRefusal`, sent as
+ *  `error` or as `refused`), and the account gate's `auth-off`. `step-up-required` is the step-up's to show and
+ *  `unauthenticated` the sign-in's, so neither has a sentence here. */
+export const HAND_OVER_REFUSAL_TEXT: Readonly<Record<
+  | 'why-required' | 'programme-ended' | 'unknown-programme' | 'unknown-session' | 'unknown-run' | 'registry-unmeasurable'
+  | 'run-unreadable' | 'owns-another-programme' | 'overlord-not-a-coordinator' | 'unmeasured' | 'bad-session' | 'bad-session-id'
+  | 'project-mismatch' | ReclaimRefuseCode | 'auth-off' | 'not-configured' | 'bad-request', string>> = {
+  'why-required': 'Say in one line why, then try again.',
+  'programme-ended': 'This programme has ended, so it has no coordinator to hand over. Reopen it first.',
+  'unknown-programme': 'There is no programme by this name any more. Go back to Fleet and open it again.',
+  'unknown-session': 'That session is not in the registry. Refresh and choose a running session.',
+  'unknown-run': 'One of this programme\'s runs is gone. Refresh and try again.',
+  'registry-unmeasurable': 'The session registry could not be read, so nothing was handed over. Try again.',
+  'run-unreadable': 'This programme\'s runs could not be read, so nothing was handed over. Try again.',
+  'owns-another-programme': 'That session already coordinates another programme, and one coordinator owns one programme.',
+  'overlord-not-a-coordinator': 'The Overlord never coordinates a programme. Choose another session.',
+  'unmeasured': 'This console could not tell whether that session is the Overlord, so nothing was handed over. Try again.',
+  'bad-session': 'The programme\'s current coordinator has a session id the registry cannot hold. Choose a session from the list.',
+  'bad-session-id': 'That is not a session id the registry can hold. Choose a session from the list.',
+  'project-mismatch': 'That session works in another project than this programme\'s runs. Choose a session in the same project.',
+  'claimant-alive': 'Another running session holds this programme\'s runs, so they were not handed over.',
+  'no-claimant': 'Nothing holds this programme\'s runs to hand over. Refresh to see the programme.',
+  'heir-is-a-worker': 'That session is a worker on a run, not a coordinator. Choose another session.',
+  'auth-off': 'Handing over a programme needs sign-in, which is off on this console.',
+  'not-configured': 'This console cannot hand over a programme: its coordination store is not running.',
+  'bad-request': 'This console asked for a change the server does not make here. Refresh and try again.',
+};
+
+/** The sentence for a refused hand-over's answer body, or null for a word without one: the door answers its own words and
+ *  the gate's under `error`, and some of the heir ladder's under `refused` (`refuseReclaim`, `refuseRun`), so both are read. */
+export function handOverRefusalText(body: unknown): string | null {
+  if (!isRecord(body)) return null;
+  const word = typeof body.error === 'string' ? body.error : typeof body.refused === 'string' ? body.refused : null;
+  return word !== null && Object.hasOwn(HAND_OVER_REFUSAL_TEXT, word) ? HAND_OVER_REFUSAL_TEXT[word as keyof typeof HAND_OVER_REFUSAL_TEXT] : null;
+}

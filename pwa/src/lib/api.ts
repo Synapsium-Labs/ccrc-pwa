@@ -1461,6 +1461,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     programmeState: (slug: string, body: { readonly edge: Extract<ProgrammeStateEdge, 'pause' | 'resume'>; readonly why: string }) =>
       postJson<{ readonly ok: true; readonly slug: string; readonly state: string; readonly changed: boolean }>(
         `/api/programmes/${encodeURIComponent(slug)}/state`, body),
+    /** `POST /api/programmes/:slug/coordinator` (programme lifecycle W2, the hand-over): the operator hands one programme to a
+     *  session, with the why the door requires, behind the account gate's step-up. Naming the session already bound binds its
+     *  current conversation (D-TBD-coordinator-rebind-after-renewal). A refusal rejects with an `ApiError` like every non-2xx;
+     *  the heir ladder's words ride `refused`, the rest `error` (`handOverRefusalText` reads both). */
+    programmeHandOver: (slug: string, body: { readonly session: string; readonly why: string }) =>
+      postJson<{ readonly ok: true; readonly slug: string; readonly from: string | null; readonly to: string; readonly runIds: readonly number[] }>(
+        `/api/programmes/${encodeURIComponent(slug)}/coordinator`, body),
     /** `POST /api/items/:id/dismiss` (PL4): refused `programme-live` while the programme has an open run. */
     dismissItem: (id: number) => postJson<{ readonly ok: true; readonly item: ItemView }>(`/api/items/${id}/dismiss`),
     /** `POST /api/answer-marks` (Overlord W1, §9.2.1): one of the operator's two marks on a row, ticked or not; it answers the
