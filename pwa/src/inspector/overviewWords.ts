@@ -9,7 +9,7 @@
 // THE TASKS WINDOW (wave 231, spec §2.8): folded, the Tasks section follows the work, `taskWindow` its one rule.
 //
 // THE SECTION FOLD (wave H, spec §2.7, D8 to D10): every section but Overview folds from its heading. Which ones start
-// folded is `SECTION_FOLDED_BY_DEFAULT` (Worktrees, Mail and Helpers: long or rarely needed), and what this browser
+// folded is `SECTION_FOLDED_BY_DEFAULT` (Worktrees, Work state, Mail and Helpers: long or rarely needed), and what this browser
 // remembers of the operator's folds is read by `parseSectionFolds`, which keeps only a known section's `open` or
 // `folded` word, so a stored value that does not parse falls back to these defaults. The store of the fold, its one
 // storage owner, is `sectionFold.ts` (L4).
@@ -115,16 +115,17 @@ export const SEE_ALL_LABEL = 'See all';
 /** The rows' door while every row is open. */
 export const FEWER_LABEL = 'Show fewer';
 
-/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10; §2.8): Worktrees, Mail and
- *  Helpers, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
- *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`), in the card's order. Routing and Lane left the
- *  card in wave 231 and Pull requests in wave 232 (spec §2.8): a fold this browser stored for any of them is not a key, so
- *  `parseSectionFolds` drops it. */
+/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10; §2.8; §2.9): Worktrees, Work
+ *  state, Mail and Helpers, which are long or rarely needed; the rest open. Work state folds because its body is long (its
+ *  phase stays in the heading's pill); Timers opens because a pending timer is short and has a Cancel. The Overview section
+ *  has no fold, so it is not a key. The keys are the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`),
+ *  in the card's order. Routing and Lane left the card in wave 231 and Pull requests in wave 232 (spec §2.8): a fold this
+ *  browser stored for any of them is not a key, so `parseSectionFolds` drops it. */
 export const SECTION_FOLDED_BY_DEFAULT = {
   // The Landing section's id is its section's own, `landing-line`: an identifier or string `landing` in pwa/src reads as a
   // second reader of the row's landing fact (`rings/pwa-one-owner.test.ts`).
-  session: false, worktrees: true, programme: false, 'landing-line': false, tasks: false,
-  mail: true, helpers: true,
+  session: false, worktrees: true, programme: false, 'work-state': true, 'landing-line': false, tasks: false,
+  timers: false, mail: true, helpers: true,
 } as const satisfies Readonly<Record<string, boolean>>;
 
 /** A section of the card that folds from its heading. */
@@ -255,4 +256,12 @@ export function programmeCoordinationOf(view: SessionHeaderView) {
  *  or one line about the plan read when it would otherwise be empty. A folded section doesn't read the plan. */
 export function programmeSectionShows(view: SessionHeaderView): boolean {
   return view.programme !== null || programmeCoordinationOf(view) !== undefined;
+}
+
+/** The phone handle's name (wave 241, spec §2.9): "Overview", and while timers are pending how many, so a reader sees them
+ *  without opening the sheet. `null` is a count nobody measured (the read in flight, or failed) and says no more than none:
+ *  the handle never names a count the answer did not give. */
+export function overviewHandleName(pendingTimers: number | null): string {
+  if (pendingTimers === null || pendingTimers <= 0) return 'Overview';
+  return `Overview · ${pendingTimers} ${pendingTimers === 1 ? 'timer' : 'timers'}`;
 }

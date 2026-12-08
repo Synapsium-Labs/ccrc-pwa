@@ -1,6 +1,8 @@
 // The operator's view of one session's work state (collaboration section 3, Task 10; D-9398). L4: it reads
-// `GET /api/sessions/:id/work-state` and renders what `workStateWords.ts` decides. The session page shows it quiet (nothing
-// while the read is in flight or the state is empty); the run page shows it always, with the empty line. It shows the state
+// `GET /api/sessions/:id/work-state` and renders what `workStateWords.ts` decides. The session page no longer draws this
+// frame (wave 241, spec §2.9): its Overview card's Work state section draws `WorkStateBody` over `useWorkStateRead`. The run
+// page shows this section always, with the empty line; `quiet` (nothing while the read is in flight or the state is empty)
+// is kept for a caller that wants it. It shows the state
 // in shadow too: it is the operator's read, not a session's context. Every session text is a muted quoted block rendered as
 // text, so markup in a goal stays text. A failed read says so, never "No work state kept yet."
 import { useEffect, useState } from 'react';
@@ -91,6 +93,12 @@ export function WorkStateBody({ view }: { view: WorkStateView }): ReactNode {
   );
 }
 
+/** The failed read's one line, the same in the run page's section and the Overview card's (the design system's status-line
+ *  class stays beside its `Section`, so the card takes this component rather than the class). */
+export function WorkStateFailedLine(): ReactNode {
+  return <p className={STATUS} role="status">{W.failed}</p>;
+}
+
 export function WorkStateSection({ sessionId, mode, runId, className }: {
   sessionId: string;
   /** `quiet`: the session page, nothing while empty or loading. `always`: the run page, with the empty line. */
@@ -106,7 +114,7 @@ export function WorkStateSection({ sessionId, mode, runId, className }: {
     return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.loading}</p></Section>;
   }
   if (read.kind === 'failed') {
-    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.failed}</p></Section>;
+    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><WorkStateFailedLine /></Section>;
   }
   const other = runId === undefined ? null : otherRunLine(read.view.run, runId);
   if (other !== null) {

@@ -1,8 +1,8 @@
 // The operator's view of one session's timers (Overlord W1a, timers PR E, Task 13; spec §3.3.12 C61 to C65, Table 11.1e).
 // L4: it reads `GET /api/sessions/:id/timers`, cancels through `POST /api/sessions/:id/timers/:timerId/cancel`, and renders
-// what `timersWords.ts` decides. The session page shows it under the transcript, only while it has something to say (quiet:
-// no line for a session with no timers, as the workflow strip); the run page shows it for the run's worker and its
-// coordinator, always. A row the Overlord's role holds says "Overlord's"; an answer that could not read the Overlord's
+// what `timersWords.ts` decides. The session page no longer draws this frame (wave 241, spec §2.9): its Overview card's
+// Timers section draws `TimersBody` over the page's one read (`sessionTimers.tsx`). The run page shows this section for the
+// run's worker and its coordinator, always; `quiet` (nothing while the read lists no timer) is kept for a caller that wants it. A row the Overlord's role holds says "Overlord's"; an answer that could not read the Overlord's
 // timers says so in one sentence.
 //
 // Each timer shows its due time, how long until then, its run or programme, and its note as data: a quoted, muted block

@@ -13,7 +13,7 @@ import { sessionMenu } from '../src/session/sessionMenu';
 import {
   FEWER_LABEL, FOLDABLE_SECTIONS, OVERVIEW_ACT_IDS, OVERVIEW_DOOR_IDS, OVERVIEW_ROWS, OVERVIEW_SWITCH_ID, SECTION_FOLDED_BY_DEFAULT,
   SEE_ALL_LABEL, SESSION_ACT_HOMES, TASK_WINDOW_AFTER, TASK_WINDOW_BEFORE, overviewActs, overviewDoors, parseSectionFolds,
-  sectionFolded, shownRows, taskWindow, tasksByNumber,
+  overviewHandleName, sectionFolded, shownRows, taskWindow, tasksByNumber,
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
@@ -52,15 +52,28 @@ describe('shownRows', () => {
 });
 
 describe('the section fold (wave H, spec §2.7, D10; wave 231, spec §2.8)', () => {
-  it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Mail and Helpers start folded, the rest open, Overview not foldable', () => {
+  it('SECTION_FOLDED_BY_DEFAULT: Worktrees, Work state, Mail and Helpers start folded, the rest open (Timers included), Overview not foldable', () => {
     // Wave 231 (spec §2.8): Routing and Lane are no longer sections, and Worktrees is one, right after Session, folded.
     // Wave 232 (spec §2.8, the operator's ruling of 2026-12-04): Pull requests is no longer a section either.
+    // Wave 241 (spec §2.9): Work state, folded (its body is long), right after Programme; Timers, open (a pending timer is
+    // short and has a Cancel), right after Tasks.
     expect(SECTION_FOLDED_BY_DEFAULT).toEqual({
-      session: false, worktrees: true, programme: false, 'landing-line': false, tasks: false,
-      mail: true, helpers: true,
+      session: false, worktrees: true, programme: false, 'work-state': true, 'landing-line': false, tasks: false,
+      timers: false, mail: true, helpers: true,
     });
-    expect(FOLDABLE_SECTIONS).toEqual(['session', 'worktrees', 'programme', 'landing-line', 'tasks', 'mail', 'helpers']);
+    expect(FOLDABLE_SECTIONS).toEqual([
+      'session', 'worktrees', 'programme', 'work-state', 'landing-line', 'tasks', 'timers', 'mail', 'helpers',
+    ]);
     expect(FOLDABLE_SECTIONS).not.toContain('overview');
+  });
+
+  it('a stored fold for Work state or Timers reads, and a stored word that does not parse falls back to their defaults', () => {
+    expect(parseSectionFolds('{"work-state":"open","timers":"folded"}')).toEqual({ 'work-state': 'open', timers: 'folded' });
+    expect(sectionFolded(parseSectionFolds('{"work-state":"open"}'), 'work-state')).toBe(false);
+    expect(sectionFolded(parseSectionFolds('{"timers":"folded"}'), 'timers')).toBe(true);
+    expect(sectionFolded({}, 'work-state')).toBe(true);
+    expect(sectionFolded({}, 'timers')).toBe(false);
+    expect(sectionFolded(parseSectionFolds('{"work-state":"maybe","timers":1}'), 'timers')).toBe(false);
   });
 
   it('a stored fold for a removed section (Routing, Lane, PR) is ignored, never an error, and the rest still read', () => {
@@ -199,5 +212,18 @@ describe('taskWindow', () => {
   it('tasksByNumber orders by the task number, not the status', () => {
     const t = (id: string, status: S) => ({ id, status });
     expect(tasksByNumber([t('10', 'pending'), t('2', 'in_progress'), t('1', 'completed')]).map((x) => x.id)).toEqual(['1', '2', '10']);
+  });
+});
+
+// Wave 241 (spec §2.9): the closed phone handle names the pending timers, so a reader of the page sees them without opening
+// the sheet. A count nobody measured (`null`, a read in flight or failed) is no count, and says plain "Overview".
+describe('overviewHandleName', () => {
+  it('Overview for none or an unmeasured count, one timer, then n timers, with a middle dot between', () => {
+    expect(overviewHandleName(null)).toBe('Overview');
+    expect(overviewHandleName(0)).toBe('Overview');
+    expect(overviewHandleName(1)).toBe('Overview · 1 timer');
+    expect(overviewHandleName(2)).toBe('Overview · 2 timers');
+    expect(overviewHandleName(12)).toBe('Overview · 12 timers');
+    expect(overviewHandleName(2)).toContain(' · ');
   });
 });
