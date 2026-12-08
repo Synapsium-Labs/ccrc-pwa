@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The interactive-pages lab pages, opened in the real console (interactive pages plan 2026-12-05, Task AP.2; design
 // 2026-12-04 §1.3 and §10, lab rows IP-L1, IP-L2, IP-L3 and IP-L5). The pages are the real files under
-// `docs/conventions/interactive-pages-lab/`, read from disk: each is served through the Docs route (section `conventions`, folder
+// `docs/conventions/interactive-pages-lab/`, read from disk inside the measured block: each is served through the Docs route (section `conventions`, folder
 // path `interactive-pages-lab/<name>`), opened in the built console, run with Run scripts, and read when its own table says done.
 // The case prints what each table showed, one `LAB-PAGE <name> <JSON rows>` line per page (stderr, and `CCRC_MEASURE_OUT` when that
 // names a file, as chat-history's measurement line does); for the three pages that keep a thread busy it also prints
@@ -34,7 +34,12 @@ import { resolveChrome } from './harness';
 const PROJECT = 'demo';
 const SECTION = 'conventions';
 const FOLDER = 'interactive-pages-lab';
-const LAB_DIR = path.join(import.meta.dirname, '..', '..', 'docs', 'conventions', FOLDER);
+// The lab folder is read only inside the measured block, which no CI leg switches on, so the browser leg and the pwa build read
+// nothing under docs/ in CI and docs/ stays foreign to both (`.github/ci/reach.mjs`, FOREIGN). The folder is joined from the
+// repository root, not written as one path leaving this tree, because the reach census (`server/test/ci-reach-census.test.ts`)
+// reads every such path as a read the leg makes, which this one is not: a docs-only change cannot break a CI browser case here.
+const REPO = path.resolve(import.meta.dirname, '..', '..');
+const labFile = (name: string): Buffer => readFileSync(path.join(REPO, 'docs', SECTION, FOLDER, name));
 
 /** One row of a lab table: the probe's name and what the page wrote. */
 type Row = readonly [probe: string, seen: string];
@@ -50,17 +55,19 @@ function report(text: string): void {
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 const blobOf = (p: string): string => Buffer.from(p).toString('hex').padEnd(40, '0').slice(0, 40);
 
-/** The lab folder's files, as the Docs route holds them: the seven pages and the model beside them. */
+/** The lab folder's files: the seven pages and the model beside them. */
 const PAGES = ['walls.html', 'libraries.html', 'model.html', 'two-devices.html', 'busy-loop.html', 'flood-strings.html', 'flood-objects.html'] as const;
-const FILES = new Map<string, Buffer>([...PAGES, 'model.glb'].map((n) => [`${FOLDER}/${n}`, readFileSync(path.join(LAB_DIR, n))]));
 
 describe.runIf(MEASURE)('the lab pages (CCRC_MEASURE=1; one LAB-PAGE line each, nothing asserted but done)', () => {
   let browser: Browser;
   let dist: string;
   let server: DistServer;
   const contexts: BrowserContext[] = [];
+  /** The lab files as the Docs route holds them, read from disk when the measured block starts (never at import). */
+  const FILES = new Map<string, Buffer>();
 
   beforeAll(async () => {
+    for (const n of [...PAGES, 'model.glb']) FILES.set(`${FOLDER}/${n}`, labFile(n));
     const executablePath = resolveChrome(); // throws on a box with no Chrome: red, never skipped
     dist = sharedDist();
     server = await serveDist(dist);

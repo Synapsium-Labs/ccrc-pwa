@@ -127,7 +127,8 @@ The coordinator's six conditions (call 4221), each as held:
    no `turn:` address. Its network `fetch` probe asks the same host over `https`, which the walls refuse. The other lab
    pages name only listed library addresses, which the console writes in from its own copy.
 4. **Only the measure-switched case contacts it.** Without `CCRC_MEASURE=1` the lab case holds one empty case: 1 passed,
-   7 skipped. Its browser starts inside the switched block, so no page opens and no peer connection is made. No other
+   7 skipped. Its browser starts, and the lab files are read, inside the switched block, so no page opens and no peer
+   connection is made. No other
    browser file names a lab page.
 5. **The row is what the run showed.** A reflexive candidate came back in all four attempts. No second host was tried.
 6. **The protocol note names the host.** IP-L1's act names `stun.l.google.com` on port 19302, and so does the list of
@@ -167,9 +168,11 @@ Each file run alone through the fleet test wrapper, two workers, in the foregrou
 | browser: `linear-workspaces.browser.test.ts` | 16 passed |
 | browser: `project-linking-card.browser.test.ts` | 12 passed alone; a first run, the box's load near 20, timed out one case at 120 s (the keyboard walk at 1280px) |
 | browser: `project-linking-card-wide.browser.test.ts` | 10 passed alone; the same first run timed out one case at 135 s (every row opened at 1470px, in both skins and both themes) |
-| browser: `docs-lab-pages.browser.test.ts`, without the switch | 1 passed, 7 skipped (the measured block skips whole; its browser is launched inside that block, so no page and no peer connection is opened) |
-| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, twice: the run at 08:14 UTC the protocol's column records, and a second at 10:3x UTC on the final lab file, whose every row reads as the first (only the blob address's random id differs; the main-thread gaps were 196, 92 and 192 ms) |
+| browser: `docs-lab-pages.browser.test.ts`, without the switch | 1 passed, 7 skipped (the measured block skips whole; its browser is launched and the lab files are read inside that block, so no page, no file under `docs/` and no peer connection is opened) |
+| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, three times: the run at 08:14 UTC the protocol's column records, a second at 10:3x UTC, and a third at 12:2x UTC on the final lab file (its files read inside the measured block). Every row of the later two reads as the first (only the blob address's random id differs); the main-thread gaps were 196, 92 and 192 ms, then 122, 291 and 189 ms, the box's load near 10 to 20 |
 | `server/test/ci-ledger-guard.test.ts` (layout) | 32 passed |
+| after the first run's fixes (below): `server/test/source-bytes.test.ts`, `server/test/ci-reach-census.test.ts`, `server/test/deviation-refs.test.ts`, `pwa/test/docs-screen.test.tsx`, `pwa/test/mockup-view.test.tsx`, `pwa/test/browser-dist.test.ts` | 2, 14, 35, 143, 186 and 21 passed |
+| after those fixes, the browser files that mount the viewer again: `docs-mockup`, `docs-mockup-libraries`, `docs-memory-port`, `docs-mockup-export`, `docs-mockup-worst-case`, `mockup-loader`; and the compile check | 23, 18, 23, 20, 3 (2 skipped) and 6 passed; compile check passed |
 | the whole-tree guards | citations 4, anchors 9, growth check 63 (3 skipped), deviation refs 35, dtbd 1, hibernate census 13, delegation census 41, consolidation census 33, ccd contexts 15; console: browser build 21, theme ids 15, theme catalogue 20, skin catalogue 17 |
 | the console's compile check | passed, no errors (a first run was stopped by the test slice's memory cap, beside other heavy runs; alone it passed) |
 | one production build | passed |
@@ -184,10 +187,31 @@ above comes from a run that did not start. The limit is outside this wave's clai
 `browser-dist` was red once on this branch: the lab case served the shared build in another shape than the guard reads (1
 of 21). It now does (`ebc92e76ac`): 21 passed.
 
+**The pull request's first run was red, on five tests; four were this wave's, fixed together in one commit.** None of the
+four was among the files run alone above.
+- `server/test/source-bytes.test.ts`: `model.glb` is binary and the guard reads every tracked file as text unless its list of
+  binary extensions names it. That list is kept by hand on purpose ("adding a binary asset is a deliberate edit here"), so
+  `glb` is added to it, with the lab model named beside it.
+- `server/test/deviation-refs.test.ts`: this note wrote the wave's unused number, which then stood above the ledger's high
+  water and would have raised the floor's seed. The brief said an unused number is written nowhere; the note no longer
+  names it.
+- `server/test/ci-reach-census.test.ts`: the lab case read the lab folder when its module loaded, so the browser leg read
+  `docs/` in CI even without the switch, and a docs-only change could break it while the queue skips the browser shards.
+  The read now happens inside the measured block, which no CI leg switches on, so the browser leg and the pwa build read
+  nothing under `docs/` in CI and the reach list stays true. The folder is joined from the repository root rather than
+  written as one path leaving `pwa/browser/`, because the census counts such a path as a read the leg makes; the case's
+  comment says so.
+- `pwa/test/docs-screen.test.tsx`, "a view=committed change starts the viewer over": carry 5's wait put a turn between Run
+  scripts and the scripted frame even when no port had ever opened, and this case reads the frame in the same turn as the
+  tap. The view now waits only when a port has opened, so a first Run frames as it did on `main`. Carry 5's mutant (the
+  wait taken out) still fails 2 of 186 view cases, and docs-screen passes 143.
+- `pwa/test/instrument-shell.test.tsx`, "every route says where you are": a 5 s timeout, and the same case fails alone on a
+  clean checkout of `main` at `d2fa8c0ad0` (1 failed, 54 passed). It is `main`'s, reported once and left as it is.
+
 ## Deviation numbers
 
-D-9490 is defined once, in the plan's "Deviations found", after D-9487. D-9491 is unused, written nowhere, and named in
-the hand-off mail. D-9383, D-9152 and D-9487 are cited, not redefined.
+D-9490 is defined once, in the plan's "Deviations found", after D-9487. The wave's second issued number is unused: it is
+written nowhere in the tree, and the hand-off mail names it. D-9383, D-9152 and D-9487 are cited, not redefined.
 
 ## The model file
 

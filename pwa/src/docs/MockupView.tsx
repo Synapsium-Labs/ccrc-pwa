@@ -569,9 +569,13 @@ function MockupLive(p: MockupViewProps & {
       const target = memoryTargetOf(now.page, now.context);
       // A save the last port sent before it closed (a Reload, a rebuilt frame, Stop then Run) is still on its way: the read waits for
       // it, within the write's own deadline, so the new seed holds it and the page's next save of that key is not refused as changed
-      // elsewhere (M2b review 2, carry 5). Until then the static frame shows, as for any read that is out.
-      await lastPort.current?.settled();
-      if (!live) return;
+      // elsewhere (M2b review 2, carry 5). Until then the static frame shows, as for any read that is out. With no port yet opened
+      // nothing is awaited, so a read that needs no request answers in the same turn, as before the wait was added.
+      const port = lastPort.current;
+      if (port !== null) {
+        await port.settled();
+        if (!live) return;
+      }
       let outcome: MemoryReadOutcome = UNREAD;
       if (target !== null) {
         try {
