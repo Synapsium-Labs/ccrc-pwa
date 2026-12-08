@@ -1,0 +1,109 @@
+<!doctype html>
+<!--
+  Lab row IP-L3 of the interactive-pages lab (protocol.md, next to this file).
+  What it shows: a page that remembers, written the way a page author writes one. It begins with the authors' fallback line, keeps a
+  list of five tick boxes under one key (ticks), saves on every change without waiting for the answer before it goes on, and shows
+  each save's answer when it settles (ok, or refused: <why>). Clear all saves undefined, which removes the key.
+  Inside the console the page has the console's pageMemory; opened from disk or any web server it uses this browser's own
+  localStorage, with the same two calls. It names no outside address.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two devices lab (IP-L3)</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1rem auto; max-width: 62rem; padding: 0 1rem; color: #1b1f24; background: #fff; }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+  p { margin: .4rem 0; }
+  .boxes { display: flex; gap: 1rem; margin: .8rem 0; flex-wrap: wrap; }
+  .boxes label { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #c6ccd3; padding: .4rem .6rem; }
+  button { font: inherit; padding: .35rem .8rem; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { border: 1px solid #c6ccd3; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  th { width: 38%; font-weight: 600; background: #f3f5f7; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Two devices lab (IP-L3)</h1>
+<p>Five boxes kept under one key, <code>ticks</code>. Every change is saved at once, and the table shows each save's answer.</p>
+<p><strong>With two devices.</strong> On your desktop, open this page in the console, tap Run scripts and tick two boxes. Open it on your
+  phone, tap Run scripts, and say whether the same two are ticked. Then press Clear all on the phone, tick one box on the desktop, and
+  say what the desktop's bar under the page says.</p>
+<div class="boxes" id="boxes"></div>
+<p><button id="clear" type="button">Clear all</button></p>
+<table id="results"><tbody></tbody></table>
+
+<script>
+// The authors' fallback line (design 4.4), verbatim: outside the console the same two calls use localStorage.
+const memory = window.pageMemory ?? {
+  read: (k) => { const t = localStorage.getItem(k); return t === null ? undefined : JSON.parse(t); },
+  save: async (k, v) => { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return { ok: true }; },
+};
+
+(function () {
+  var tbody = document.querySelector('#results tbody');
+  var addRow = function (name, text) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th');
+    var td = document.createElement('td');
+    th.textContent = name;
+    td.textContent = text;
+    tr.append(th, td);
+    tbody.append(tr);
+    return td;
+  };
+  var N = 5;
+  var ticks = [];
+  for (var i = 0; i < N; i += 1) ticks.push(false);
+  var started = 'nothing kept (read answered undefined)';
+  try {
+    var stored = memory.read('ticks');
+    if (Array.isArray(stored) && stored.length === N && stored.every(function (b) { return typeof b === 'boolean'; })) ticks = stored.slice();
+    started = stored === undefined ? 'nothing kept (read answered undefined)' : JSON.stringify(stored);
+  } catch (e) {
+    started = 'threw: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 100) + ')' : '');
+  }
+
+  var boxes = document.getElementById('boxes');
+  var inputs = ticks.map(function (on, i) {
+    var label = document.createElement('label');
+    var input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = on;
+    label.append(input, document.createTextNode('box ' + (i + 1)));
+    boxes.append(label);
+    return input;
+  });
+
+  var saveCell = null;
+  // A save is never waited on before the page goes on: the answer is written when it settles.
+  var save = function (value) {
+    var p;
+    try { p = Promise.resolve(memory.save('ticks', value)); } catch (e) { p = Promise.reject(e); }
+    p.then(function (a) {
+      if (saveCell) saveCell.textContent = a && a.ok ? 'ok' : 'refused: ' + (a && a.why);
+    }, function (e) {
+      if (saveCell) saveCell.textContent = 'threw: ' + ((e && e.name) || 'error') + (e && e.message ? ' (' + String(e.message).slice(0, 100) + ')' : '');
+    });
+  };
+  inputs.forEach(function (input, i) {
+    input.addEventListener('change', function () {
+      ticks[i] = input.checked;
+      save(ticks.slice());
+    });
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    ticks = ticks.map(function () { return false; });
+    inputs.forEach(function (input) { input.checked = false; });
+    save(undefined);
+  });
+
+  addRow('which memory it has', window.pageMemory ? "the console's pageMemory" : "this browser's localStorage");
+  addRow("read('ticks') at start", started);
+  saveCell = addRow("the last save's answer", 'none yet');
+  addRow('state', 'done');
+})();
+</script>
+</body>
+</html>
