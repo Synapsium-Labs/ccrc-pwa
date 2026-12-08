@@ -58,10 +58,13 @@ The brief's six points, each as built:
    read it the same way):
    1. **The map reader**, `modules.ts#readImportMap`: a value that is neither a path nor an `https:` URL makes the map
       unreadable, and an unreadable map is refused whole. A `data:` value stops here.
-   2. **The planner's scheme refusal**, `plan.ts#derive` (spec 4.8, `refused:scheme`): a map value that carries its own
-      bytes is refused. A `data:` value never reaches it while the reader stands.
-   3. **The built-page check**, `plan.ts#importMapRefusedBy` (D-9152): a map with any entry the planner refused is
-      refused whole.
+   2. **The planner's scheme refusal**, `plan.ts#derive` (spec 4.8, `refused:scheme`): a map value that resolves to a
+      scheme carrying its own bytes (`self-contained`: `data:`, `blob:`), to a fragment, or to an external address whose
+      scheme is not `https` (`http:`, `mailto:`) is refused. A `data:` value never reaches it while the reader stands.
+   3. **The built-page check**, `plan.ts#importMapRefusedBy` (D-9152): a map is refused whole when any of its rows is
+      not `inline`, `external`, `skipped` or `listed`: a `refused` row (a scheme, a root-relative value, a climb out of
+      the root or the docs sections, a backslash form), a `missing` row (a sibling absent at the commit), an
+      `unsupported` row (a kind the table refuses, such as a `.json` sibling) and a `kept` one all refuse it.
 
    The case the first draft named, `pwa/test/mockup-loader.test.ts` "loader: an import map naming data: is refused",
    pins the outcome through all three: the map is listed unsupported, no row names the `data:` value, and the built page
@@ -84,10 +87,12 @@ The brief's six points, each as built:
    branch changes neither that suite nor the planner. Run alone again with nothing taken out, at a load near 6, the suite
    passed 73 of 73. The peer connection behaved as §1.3 expects: a
    reflexive candidate came back in all four deliveries, so `webrtc 'block'` held in none. The console's longest main-thread
-   pause, over every measured run, is in the protocol note's IP-L5 cells: 91 to 196 ms under the busy loop, 92 to 291 ms
-   under the strings flood and 111 to 192 ms under the objects flood, over four runs, with the box's load between about 8
-   and 20 (the frame is isolated in this build). Set beside §1.3's 104, 103 and 102 ms, that range is what this box showed
-   under its load, not one run's figure (fix round 1 of review 5426, F8).
+   pause is in the protocol note's IP-L5 cells, over the worker's four runs and the review's one: 39 to 196 ms under the
+   busy loop, 34 to 291 ms under the strings flood and 36 to 192 ms under the objects flood (the frame is isolated in this
+   build). The worker's runs gave 91 to 196, 92 to 291 and 111 to 192 ms; the review's, at a load of 12 to 13, gave 39, 34
+   and 36 ms, and per-call times about a third of the 08:14 run's. These are one box's readings and vary several-fold
+   between runs, so the cells say so, and none is set beside §1.3's 104, 103 and 102 ms as a figure (fix round 1 of review
+   5426, F8; fix round 2 of review 5439, F-D).
 6. **The helper's text and the cap.** No carry changed the helper: `memoryHelper.ts` and `frameCap.ts` are unchanged
    against the base, so `MEMORY_HELPER_CHARS` and the cap stand as they were and no measured bound moved.
 
@@ -156,15 +161,17 @@ the port suite among its words that do not block. Per file, each assertion that 
     does not, with or without an anchor read (carry 4)":
     - `{ target, anchorServed: 'refs/heads/ws/old' }` → false stands as `{ target, served: 'refs/heads/ws/old' }` → false,
       now for every read rather than only an anchored one.
-    - Two assertions are new: the default view's same target under another served name → false, and under the same name
-      → true.
-  - The old pair for a page with no target (`target: null` → true on an unkeyable context, false on a keyable one) stands
-    unchanged in the third case, "a re-list that only moves the commit under the same name keeps the answer". That case
-    adds one more: a moved commit under the same name → true.
+    - Three assertions are new: the default view's target is the same under `main` and under `master`; under another
+      served name it → false; under the same name → true.
+  - The old pair for a page with no target (`target: null` → true on an unkeyable context, false on a keyable one) stays
+    in its own case, "an answer for no target stands only while none can be named", with the field renamed from
+    `anchorServed: null` to `served`; that case's third assertion (`sameTarget(target, null)` → false) is unchanged.
+  - One case is new, "a re-list that only moves the commit under the same name keeps the answer", with one assertion: a
+    moved commit under the same name → true.
 
-  The comparison only widened: an answer that stood at the base for an anchored read under another name falls now as
-  before, and an unanchored read under another name, which stood at the base, now falls. Carry 4's mutant (the name not
-  compared) reds 1 of 41 place cases and 3 of the view's.
+  The check only grew stricter: at the base an anchored read under another served name fell and an unanchored one
+  stood; now every read under another served name falls, and a read under the same name stands as before. Carry 4's
+  mutant (the name not compared) reds 1 of 41 place cases and 3 of the view's.
 
 **Carry 11: two plan wordings, left as they are.**
 - The sentence above the plan's deviation entries names the page-memory waves' numbers only (M1's, M2a's, LIB-2's), not
@@ -184,11 +191,26 @@ total without it.
 | F3 | The note names the import map refusal's three layers in order, and which case reds for each one taken out alone (point 5 above) | the reader: 1 of 54; the planner for map values: none can red; the built-page check: 7 of 54 |
 | F4 | The walls paragraph says the server folder moved by one line | none: the note |
 | F5 | The authors' page says what was checked: all ten files, on both CDNs, twenty reads, every one matching | none: page text |
-| F6 | The authors' page lists every other way the console refuses a map whole, each read against `modules.ts#readImportMap` and `load.ts` at this tip | none: page text |
+| F6 | The authors' page lists more ways the console refuses a map whole, read against `modules.ts#readImportMap` and `load.ts` at `53c0623026`. The review found three it still missed; fix round 2 (F-C, below) adds them | none: page text |
 | F7 | Ruled: the spelling stands, and the census's blind spot is the coordinator's ticket. The case's comment and the note now say plainly that the census cannot see this read | none |
 | F8 | IP-L5's main-thread cells give the range over every measured run and the box's load, not the first run's figures | none: the protocol |
 | F9 | The section above on the place and port suites | none: the note |
 | Condition 3 | IP-L1's act and the list of pages say the page's one fetch asks the same host over `https`; the note says the condition holds as one host with two addresses | none |
+
+## Fix round 2 (review 5439)
+
+The review read `53c0623026` and said it cannot land, on F6 (still open) and on one narrower road the F2 fix opened. The
+coordinator's mail of 2026-12-08 named the round, the last: one line of code with its case, and document text. The
+coordinator ruled F-A: the Clear's guard compares the row the Clear removes, which is the target alone.
+
+| Finding | What | Measured red |
+|---|---|---|
+| F-A, F-E | The guard after the Clear's post compares the target of the answer the sheet stood on with the target of the page now shown (`sameTarget`, as the store keys a row: project, view, section, path), not the served ref name. A branch page served from origin and then from its local ref, or the default view's `main` then `master`, is the same row, so a clear done after such a move reads the page again. The served name stays compared where an answer is shown (`answered`). One case: confirm Clear on the branch page at origin, move to its local ref, the move's read answers with the values being cleared, the clear lands done; the page reads again, framed with nothing kept and no count. The comment above the guard says what is compared and why the served name is not | the round 1 guard (target and served name): 1 of 191 view cases (the new case); the guard taken out: 2 of 191 (the two move cases); the fix: 191 of 191. So the served-name half, which before this round no case could red (F-E), now has a case: comparing it reds the new one |
+| F-B | The two-devices page's sentence beside Untick all says it saves `undefined`, which removes the key `ticks`: a save, not a clear | none: page text |
+| F-C | The authors' page adds the three shapes it did not name: a sibling written without `./` or `../` (`"lib.js"`); a sibling that is not a script (`.js` or `.mjs`), or is not in the page's commit; an `integrity` that is not an object of strings. It also names a value that starts with `/`, holds a `\` or a space, or climbs out of the docs sections, and an address that is not `https` or a fragment. What was read, at this round's tip: every refusing return of `modules.ts#readImportMap`, the planner's refusals of a map value in `plan.ts#derive` (with `shared/docs.ts#resolveDocRef`, which it calls), and `plan.ts#importMapRefusedBy`. The page and this note no longer say "every way" | none: page text |
+| F-D | The protocol's sentence above its table says the IP-L1 to IP-L4 rows read the same in every run and the IP-L5 rows do not. The IP-L5 cells give each range over the runs that recorded it, naming them (the worker's four and the review's one), and say they are one box's readings that vary several-fold. The run times say only what was recorded (08:14, the 10:30s, the 12:20s, 14:34 UTC). The note's lines above follow | the lab file with the switch: unrun this round. Four tries, alone, between 16:42 and 16:59 UTC at loads from 5 to 22, each ended before a file started ("No test files found"): the browser setup's one build has a 170 s limit, and a direct build at that time took 230 s. The ranges add the review's own run (39, 34 and 36 ms; per-call times about a third of the 08:14 run's) |
+| F-F | The F9 section above describes the place suite as the file reads: the no-target pair in its own case with the field renamed, three assertions added in the carry 4 case, the re-list case new, and the base's behaviour for a read under another name | none: the note |
+| F-G | Point 5's layers 2 and 3 in the code's words: layer 2 also refuses a fragment and any external value that is not `https`; layer 3 refuses any map row that is not inline, external, skipped or listed, a missing or unsupported-kind row among them | none: the note |
 
 ## The STUN host
 
@@ -254,7 +276,7 @@ Each file run alone through the fleet test wrapper, two workers, in the foregrou
 | browser: `project-linking-card.browser.test.ts` | 12 passed alone; a first run, the box's load near 20, timed out one case at 120 s (the keyboard walk at 1280px) |
 | browser: `project-linking-card-wide.browser.test.ts` | 10 passed alone; the same first run timed out one case at 135 s (every row opened at 1470px, in both skins and both themes) |
 | browser: `docs-lab-pages.browser.test.ts`, without the switch | 1 passed, 7 skipped (the measured block skips whole; its browser is launched and the lab files are read inside that block, so no page, no file under `docs/` and no peer connection is opened) |
-| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, three times: the run at 08:14 UTC the protocol's column records, a second at 10:3x UTC, and a third at 12:2x UTC on the final lab file (its files read inside the measured block). Every row of the later two reads as the first (only the blob address's random id differs); the main-thread gaps were 196, 92 and 192 ms, then 122, 291 and 189 ms, the box's load near 10 to 20. A fourth, in fix round 1 at 14:34 UTC on the round's lab files, the box's load 8 to 15: 7 passed, 1 skipped, every row as before, gaps 91, 118 and 178 ms |
+| browser: `docs-lab-pages.browser.test.ts`, with `CCRC_MEASURE=1` | 7 passed, 1 skipped, three times: the run started at 08:14 UTC the protocol's column records (no load recorded), a second started in the 10:30s UTC, and a third in the 12:20s UTC on the final lab file (its files read inside the measured block). The rows of IP-L1 to IP-L4 in the later two read as the first (only the blob address's random id differs); the IP-L5 rows vary: the main-thread gaps were 196, 92 and 192 ms, then 122, 291 and 189 ms, the box's load near 10 to 20 (per-call times recorded for the 08:14 run only). A fourth, in fix round 1 at 14:34 UTC on the round's lab files, the box's load 8 to 15: 7 passed, 1 skipped, the IP-L1 to IP-L4 rows as before, gaps 91, 118 and 178 ms |
 | `server/test/ci-ledger-guard.test.ts` (layout) | 32 passed |
 | after the first run's fixes (below): `server/test/source-bytes.test.ts`, `server/test/ci-reach-census.test.ts`, `server/test/deviation-refs.test.ts`, `pwa/test/docs-screen.test.tsx`, `pwa/test/mockup-view.test.tsx`, `pwa/test/browser-dist.test.ts` | 2, 14, 35, 143, 186 and 21 passed |
 | after those fixes, the browser files that mount the viewer again: `docs-mockup`, `docs-mockup-libraries`, `docs-memory-port`, `docs-mockup-export`, `docs-mockup-worst-case`, `mockup-loader`; and the compile check | 23, 18, 23, 20, 3 (2 skipped) and 6 passed; compile check passed |
@@ -322,6 +344,8 @@ in the frame writes, as it should.
 lets it do once you tap Run scripts. It covers:
 - what works (scripts, canvases, 3D, workers) and what never does (requests to the internet, WebAssembly, dialogs);
 - that a page can still send data out by a peer connection, so nothing private belongs in one;
+- which import maps the console refuses whole, among them the spelling an author writes first, `"lib": "lib.js"` (write
+  `"./lib.js"`), and an entry naming a file beside the page that is not a script;
 - the exact library addresses to copy (three.js 0.185.1, Chart.js 4.6.1, D3 7.9.2, Mermaid 12.1.0), with their integrity
   values;
 - the size limits, including the sentence the console shows when a page is too long to run;
@@ -347,7 +371,9 @@ The protocol page says what to do with each on a phone and a desktop. It already
 - Reload now takes away a "That could not be cleared" sentence left under a page.
 - The Clear question closes if the page under it moves on before you answer.
 - A Clear you confirmed, followed by Reload or Stop then Run on the same page before it finished, now leaves the page empty
-  as it should. Before this, the page could come back still showing what you had just cleared.
+  as it should. Before this, the page could come back still showing what you had just cleared. The same holds when, before
+  the Clear finished, the same page started being shown from another copy of its branch (the local one instead of
+  origin's, say).
 - The line about a waiting or refused save goes away when the page stops keeping (after Load external, say).
 - A page is read again when its project's default branch changes while it is open.
 - After a rebuild, a page no longer starts before the change it was saving has finished.
