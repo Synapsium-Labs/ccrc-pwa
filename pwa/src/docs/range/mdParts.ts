@@ -47,17 +47,20 @@
 // a quote is still cut between its items, each item then read by the same rule. A top-level comment unit is still closed and
 // reopened by `cutComment` where it has room, the text after its closer line in its last part; where it has none (its closer line
 // beside the reopen line, a window too small, or the text after the closer line that no part holds) it is whole too, never P1's,
-// so no part of it starts at dashes. The unread tail (`raw`) is P1's, as it was, but for one that starts at a closed top-level
+// so no part of it starts at dashes. The unread tail (`raw`) is P1's between its comments, which since wave 117 it keeps whole
+// with their context, one part each where they do not fit beside other text (`tailParts`; below); but for one that starts at a closed top-level
 // comment (the blocks read stops at a comment longer than its cap): that comment is a comment unit, the tail after it; where the blocks stop at a block that starts with
 // dashes (no candidate there), the unit that runs into the tail is read by the rule only up to it (`rawFrom`): when that much holds
-// an opener it is cut there, by the rule as any unit is, and the tail is P1's, a blank line before its first part (which starts at
-// dashes: no front matter); P1's later parts may still start at dashes, as the unread tail's do (its own residual); and when it
-// holds none the unit is cut exactly as before. A text with no opener is cut byte for byte as
+// an opener it is cut there, by the rule as any unit is, and the tail is cut as any unread tail is, a blank line before its first
+// part (which starts at dashes: no front matter); P1's later parts may still start at dashes, as the unread tail's do (its own
+// residual); and when neither the unit up to the tail nor the tail holds one (wave 117) the unit is cut exactly as before. A text
+// with no opener is cut byte for byte as
 // before (a case pins a corpus's digest measured on the cutter before the rule). The largest whole part: a unit's two ends are cut
 // candidates one window confirmed, so it is at most a blocks window, `READER_BLOCKS_MAX_BYTES` (measured: a list item of
 // 2 096 966 bytes, four render gates, is one part; one past the window ends the blocks read there, the unread tail), except a run
 // of blocks that each start with three dashes, which joins the unit before it (no part starts at dashes) and can carry it past the
-// window. A part above the render gate gets what any Markdown above the gate gets (`ReaderFrame.tsx`'s G2): `DocMarkdown`'s own
+// window, and a comment of the unread tail (wave 117, the coordinator's ruling of 2026-12-08): kept whole with its context, it is one
+// part as long as itself, past a window when it is (the paragraph larger than a window that stopped the read is one). A part above the render gate gets what any Markdown above the gate gets (`ReaderFrame.tsx`'s G2): `DocMarkdown`'s own
 // question, Format anyway or Show as text, and the console's own view, which shows a comment as text; the render job refuses it
 // `over-limit` (the pre-pass then knows no ids for it), so it never reaches the frame or its caps, and Print prints it as its plain
 // text with the over-gate sentence (`printWords.ts`).
@@ -91,7 +94,8 @@
 //     (the recorded input), and a list item's text is reopened with its marker; it REMAINS for a paragraph, a quote's paragraph, or a
 //     list item's lazy line, larger than a part, with a continuation line indented four columns or more (P1 cuts before it), and a
 //     line indented six columns or more in an item. The fuzz's library judge counts it: 36 lines in 27 of 8 000 documents.
-//   And the unread tail (`tailFrom`): all nine, as P1 has them, for the rest of a text whose blocks were not read.
+//   And the unread tail (`tailFrom`): all nine, as P1 has them, for the rest of a text whose blocks were not read (between its
+//     comments, which since wave 117 it keeps whole: `tailParts`).
 //   10 (a closed comment cut inside, so its text shows: the block cutter's own class, X2 P6.1 review 4116 F3, ruled a residual on
 //     2026-11-27): none on the block cutter for the shapes measured, but one footnote shape (below), since wave 64's conservative
 //     rule (above): no unit that holds an opener is cut inside but a top-level comment, closed and reopened. That holds where a
@@ -129,11 +133,11 @@
 //     hides the region; every part size measured (400, 700, 2 000 bytes and the gate) shows all of it, with the whole text read in
 //     one window too. The render's tree takes a footnote item's block from its inner blocks, so the definition's block starts at
 //     its first drawn line, indented four columns: a cut candidate, and a part that starts there reads it as code; a window's cap
-//     lands there too. It
+//     lands there too. (Since wave 74 the render's tree starts a definition's block at its label line, `renderTree.ts#noteStart`;
+//     since wave 117 a block the library draws out of a definition at the top level, such as the paragraph after a nested
+//     definition, starts there too, `renderTree.ts#detachedStart`, ticket `x2-fu-footnote-nested-definition-leak`.) It
 //     REMAINS on P1's own paths:
-//     the unread tail (but for a tail that starts at a closed top-level comment, which is where the blocks read stops when such a
-//     comment is longer than its cap: since wave 64 that comment is a comment unit, closed and reopened, and the tail starts after
-//     it, `commentAt`), the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
+//     the console with no render job (whose own view shows a comment as text whole or cut, so the cut changes
 //     nothing on screen; its Print renders P1's parts through the library, so there a part may print what the whole would hide),
 //     and the whole-text fallback of a cutter that throws. (The shapes' history: X2 P6.1's fix rounds and wave 62,
 //     in the plan's class 10 notes; a `<!-->` or `<!--->` opener at the start of its line with only white space after it hides
@@ -875,6 +879,87 @@ class BlockCutter {
     }));
   }
 
+  /** The parts of the unread tail `[from, to)`, which the blocks read did not reach (wave 117, ticket `x2-fu-comment-paragraph-shapes`;
+   *  the coordinator's ruling of 2026-12-08 on review 4126 F2). Until wave 117 it was P1's, and P1 cut a comment of the tail at its
+   *  line ends, so a part showed what it held of it: the comment drawn in the paragraph larger than a blocks window that stopped the
+   *  read, and any later comment of the tail, a paragraph's or a block's. Now no part cuts inside a comment of the tail: each one is
+   *  kept, with its context, as one part (`tailSpans`), and the text between them is P1's, as the whole tail was. A kept stretch
+   *  larger than a part is one part, whole, above the part size and above a blocks window if it is (it gets the render gate's own
+   *  answer, as any part above the gate does). A tail with no opener is P1's exactly as before. */
+  tailParts(from: number, to: number, continued: boolean): MdPart[] {
+    const spans = this.tailSpans(from, to);
+    if (spans.length === 0) return this.p1(from, to, continued, true);
+    const units: Unit[] = [];
+    let at = from;
+    for (const s of spans) {
+      if (s.start > at) units.push({ start: at, end: s.start, block: undefined, heading: this.headingAt(at), raw: true });
+      units.push({ start: s.start, end: s.end, block: undefined, heading: this.headingAt(s.start), raw: false });
+      at = s.end;
+    }
+    if (at < to) units.push({ start: at, end: to, block: undefined, heading: false, raw: true });
+    return this.greedy(units, true, continued, (u, c) => (u.raw ? this.p1(u.start, u.end, c, true) : this.whole(u.start, u.end, c)));
+  }
+
+  /** Whether the line at `off` is a heading P1 prefers to cut before (its first few characters are enough). */
+  private headingAt(off: number): boolean {
+    const head = this.text.slice(off, off + 12);
+    return HEADING_RE.test(head.split(/[\r\n]/)[0]!);
+  }
+
+  /** The stretches of the unread tail `[from, to)` that no part cuts inside (`tailParts`), in order, not overlapping. For each comment
+   *  opener `<!--` of the tail (read from the text alone, in code or not, as the conservative rule reads one), the stretch starts at
+   *  the latest line at or before the opener's line where a part reads the text as the whole render does: the tail's start, or a line
+   *  that starts in column 0 after a blank line (so no list item, footnote definition or paragraph continues over it), and is neither
+   *  dashes (front matter) nor a definition-list line (`:`, which a term above it owns). It ends at the end of the paragraph after the
+   *  closer: the first blank line (spaces and tabs only, the library's blank line) after the line holding the first `-->` that starts
+   *  after the opener (`<!-->` closes nothing in a paragraph), or the tail's end when no `-->` follows. So the library draws each
+   *  comment of a kept stretch in that one part exactly as in the whole: a block comment, or one in a paragraph whose lines may be
+   *  indented, which a part starting on its indented line would read as code. An opener with no such line since the last stretch
+   *  ended joins that stretch. One forward pass: each character of the tail is read by the line walk, the opener search and the
+   *  closer search at most once each, so the scan is linear in the tail (the closer search is the one `commentAt` makes); a tail with
+   *  no opener costs one search. */
+  private tailSpans(from: number, to: number): { start: number; end: number }[] {
+    const t = this.text;
+    const find = (s: string, at: number): number => {
+      const i = at < to ? t.indexOf(s, at) : -1;
+      if (this.probe !== undefined) this.probe.chars += (i < 0 ? to : Math.min(i, to)) - Math.min(at, to);
+      return i < 0 || i + s.length > to ? -1 : i;
+    };
+    const out: { start: number; end: number }[] = [];
+    let open = find('<!--', from);
+    if (open < 0) return out;
+    let safe = from; // the latest line a kept stretch may start at, -1 for none since the last stretch ended
+    let blank = false; // whether the line before `off` is blank
+    let off = from;
+    while (off < to && open >= 0) {
+      const { content, next } = this.lineAt(off);
+      const isBlank = BLANK_RE.test(content);
+      if (off > from && blank && !isBlank) {
+        const c = t.charCodeAt(off);
+        if (c !== 32 && c !== 9 && c !== 58 && !t.startsWith('---', off)) safe = off;
+      }
+      if (open < Math.min(next, to)) {
+        const close = find('-->', open + 4);
+        let end = close < 0 ? to : Math.min(this.lineEnd(close), to);
+        while (end < to) {
+          const l = this.lineAt(end);
+          if (BLANK_RE.test(l.content)) break;
+          end = Math.min(l.next, to);
+        }
+        if (safe < 0) out[out.length - 1] = { start: out[out.length - 1]!.start, end };
+        else out.push({ start: safe, end });
+        safe = -1;
+        blank = false;
+        off = end;
+        open = find('<!--', end);
+        continue;
+      }
+      blank = isBlank;
+      off = Math.min(next, to);
+    }
+    return out;
+  }
+
   /** Whether `text.slice(a, b)` holds a comment opener, `<!--` (the conservative rule, wave 64). It reads the text, not the parse: an
    *  opener in code counts too. A slice of the unit, so a unit is read once at each level it is cut at. */
   private holdsOpener(a: number, b: number): boolean {
@@ -941,17 +1026,19 @@ class BlockCutter {
 
   /** The parts of one unit that alone is larger than a part: by its block's own rules (a comment unit as a fence is cut), else P1 on
    *  the unit's slice. A unit whose text holds a comment opener is never cut inside, except a comment unit by `cutComment`: it is one
-   *  part (the conservative rule, wave 64). The unread tail (`raw`) is P1's, as it was. A unit that runs into the unread tail
-   *  (`rawFrom`) is read by the rule only up to the tail: when that much holds an opener it is cut there as a unit of its own and the
-   *  tail is P1's, its first part beginning with a blank line (it starts at dashes, which a part would read as front matter); else the
-   *  unit is cut exactly as before, the rule reading nothing of the tail. */
+   *  part (the conservative rule, wave 64). The unread tail (`raw`) is `tailParts`' (P1's between its comments, wave 117). A unit
+   *  that runs into the unread tail (`rawFrom`) is read by the rule only up to the tail: when that much holds an opener, or the tail
+   *  does (wave 117), it is cut there as a unit of its own and the tail is `tailParts`', its first part beginning with a blank line
+   *  (it starts at dashes, which a part would read as front matter); else the unit is cut exactly as before, the rule reading nothing
+   *  of the tail. */
   cutUnit(u: Unit, continued: boolean): MdPart[] {
     if (u.rawFrom !== undefined) {
-      if (this.holdsOpener(u.start, u.rawFrom)) {
+      // Wave 117: a tail that holds an opener is cut there too, so its comments are kept (`tailParts`).
+      if (this.holdsOpener(u.start, u.rawFrom) || this.text.slice(u.rawFrom, u.end).includes('<!--')) {
         // The known part is a unit of its own, cut by the rule as any is (its block ends at or before the tail: the window that
-        // confirmed it holds both ends); the tail is P1's.
+        // confirmed it holds both ends); the tail is `tailParts`'.
         const known = this.bytes(u.start, u.rawFrom) <= this.max ? this.whole(u.start, u.rawFrom, continued) : this.cutKnown({ ...u, end: u.rawFrom }, continued);
-        const tail = new BlockCutter(this.text, this.max - 1, this.probe).p1(u.rawFrom, u.end, true, true);
+        const tail = new BlockCutter(this.text, this.max - 1, this.probe).tailParts(u.rawFrom, u.end, true);
         tail[0] = { ...tail[0]!, reopen: '\n' + (tail[0]!.reopen ?? '') };
         return [...known, ...tail];
       }
@@ -969,7 +1056,7 @@ class BlockCutter {
   /** `cutUnit` of a unit as its blocks say, `rawFrom` aside. */
   private cutKnown(u: Unit, continued: boolean): MdPart[] {
     if (u.comment === true) return this.cutComment(u.start, u.end, continued) ?? this.whole(u.start, u.end, continued);
-    if (u.block === undefined) return u.raw ? this.p1(u.start, u.end, continued, true) : this.p1OrWhole(u.start, u.end, continued);
+    if (u.block === undefined) return u.raw ? this.tailParts(u.start, u.end, continued) : this.p1OrWhole(u.start, u.end, continued);
     return this.cutBlock(u.block, u.start, u.end, continued, false) ?? this.p1OrWhole(u.start, u.end, continued);
   }
 
@@ -1403,13 +1490,14 @@ export class MarkdownCutter {
   }
 
   /** The end of the blocks: `tailFrom` is the offset from which they are unknown (null: the whole text is covered). Answers the
-   *  parts not yet final, the unread tail cut by `splitMarkdownParts`. */
+   *  parts not yet final, the unread tail cut by `tailParts` (`splitMarkdownParts` between its comments, wave 117). */
   finish(tailFrom: number | null): MdPart[] {
     this.begin([]);
     const text = this.text;
     if (this.emitted === 0) {
       if (utf8Bytes(text) <= this.max) return [{ start: 0, end: text.length, continued: false, reopen: null, close: null }];
-      if (tailFrom === 0 && this.cutter.commentAt(0) === null) return splitMarkdownParts(text, this.max, this.probe).parts;
+      // Wave 117: the whole text is the unread tail, P1's but for its comments (`tailParts`).
+      if (tailFrom === 0 && this.cutter.commentAt(0) === null) return this.cutter.tailParts(0, text.length, false);
     }
     this.gap(tailFrom ?? text.length);
     this.gapFrom = Math.max(this.gapFrom, tailFrom ?? text.length);
@@ -1503,7 +1591,8 @@ export class MarkdownCutter {
  *  When no block start fits, the unit up to the next block start (or `tailFrom`, or the end) is cut by its block: a list or quote
  *  of two or more items between its items; a fence closed and reopened with its container's prefix (the first fence an item or a
  *  quote holds too); anything else, and a window too small for those, by `splitMarkdownParts` on the unit's slice. From `tailFrom`
- *  (the offset from which the blocks are unknown) the rest is `splitMarkdownParts`'s. `probe` is as for `splitMarkdownParts`.
+ *  (the offset from which the blocks are unknown) the rest is `splitMarkdownParts`'s, but for its comments, each kept whole with its
+ *  context (wave 117, `BlockCutter.tailParts`). `probe` is as for `splitMarkdownParts`.
  *  One shot: `MarkdownCutter` fed all the blocks at once. */
 export function splitMarkdownPartsAt(text: string, maxBytes: number, blocks: readonly TextBlock[], tailFrom: number | null, probe?: Probe): { parts: MdPart[] } {
   if (probe !== undefined) probe.chars += text.length;
