@@ -10,6 +10,20 @@
 // alone never moves it: a new incarnation reusing the session id with no recorded generation linking it to the stored uuid is
 // handed nothing (the hand-over door's same-heir rule, `CoordStore#reclaimProgrammeInTx`, keeps the same guard).
 //
+// THE SEAT, NOT THE NAME (fix round 1, F1). For a coordinator the generation's identity IS its session id, and the lane mints
+// the next generation for any start under that id, so a line of generations alone cannot tell a continuing seat from a session
+// id reused by a new registry row (a workspace removed and added again under the same id). Each generation carries the row
+// incarnation it was minted on (`continuity_generations.rowIncarnation`, the row's `CCRC_SESSION_GENERATION`, which ccd mints
+// once when the row is created and keeps across every respawn, swap and wake of it). The carry moves the binding only when
+// `from`, `to` and every generation of the identity between them agree on it: two different values are `row-changed`. A NULL
+// row incarnation never blocks a carry: a start reported without one (a pane spawned without the variable, or a generation
+// recorded before the field existed) is read as "not recorded", not as another row. That is this rule's residual: a re-created
+// row whose starts report no row incarnation is still carried by the line alone.
+//
+// A resume keeps Claude Code's conversation id and still mints a generation (an account swap, a wake), so the stored uuid may
+// begin more than one ended generation of the identity (F2): `from` is the newest of them, and only the stored uuid under two
+// identities, or under two non-null row incarnations, is `ambiguous`.
+//
 // A compaction keeps Claude Code's conversation id, so it keeps the uuid and mints no generation: the binding is already the
 // live incarnation's, and nothing moves.
 
@@ -20,7 +34,8 @@ export interface BindingFact {
 }
 
 /** One recorded generation, text-free: its identity, the session it ran in, its place in the identity's line, whether it is
- *  live (not ended), and the uuid its start was reported under (`continuity_starts.uuid`). */
+ *  live (not ended), the uuid its start was reported under (`continuity_starts.uuid`), and the registry row incarnation it
+ *  was minted on (null: not recorded). */
 export interface GenerationFact {
   readonly identity: string;
   readonly sessionId: string;
@@ -28,6 +43,7 @@ export interface GenerationFact {
   readonly n: number;
   readonly live: boolean;
   readonly uuid: string;
+  readonly rowIncarnation: string | null;
 }
 
 /** Why a binding is left as it is. */
@@ -42,9 +58,12 @@ export type RenewedBindingLeave =
   | 'no-earlier-generation'
   /** The stored uuid's generation has no live successor of the same identity in the bound session. */
   | 'no-live-generation'
-  /** More than one live generation of that identity, or the stored uuid on more than one generation: the record is not
-   *  one line, and nothing is guessed. */
-  | 'ambiguous';
+  /** More than one live generation of that identity, or the stored uuid under more than one identity or more than one
+   *  non-null row incarnation: the record is not one line, and nothing is guessed. */
+  | 'ambiguous'
+  /** The bound generation, the live one or one between them was minted on another registry row of the session id: the id
+   *  was reused by a re-created row, not continued by the bound seat (F1). */
+  | 'row-changed';
 
 export type RenewedBindingVerdict =
   | { readonly kind: 'rebind'; readonly from: string; readonly to: string; readonly identity: string; readonly fromN: number; readonly toN: number }
@@ -53,6 +72,7 @@ export type RenewedBindingVerdict =
 /** Every word `RenewedBindingLeave` holds, derived from a record so a new word is one row. */
 const LEAVE_WORDS: Readonly<Record<RenewedBindingLeave, true>> = {
   'no-uuid': true, unread: true, 'bound-to-live': true, 'no-earlier-generation': true, 'no-live-generation': true, ambiguous: true,
+  'row-changed': true,
 };
 export const RENEWED_BINDING_LEAVES = Object.keys(LEAVE_WORDS) as readonly RenewedBindingLeave[];
 
@@ -63,12 +83,18 @@ export const isRenewedBindingLeave = (word: string): word is RenewedBindingLeave
 
 const leave = (why: RenewedBindingLeave): RenewedBindingVerdict => ({ kind: 'leave', why });
 const before = (a: GenerationFact, b: GenerationFact): boolean => a.term < b.term || (a.term === b.term && a.n < b.n);
+/** How many different non-null row incarnations the rows carry: null is "not recorded", never another row. */
+const rowsOf = (gs: readonly GenerationFact[]): number =>
+  new Set(gs.flatMap((g) => g.rowIncarnation === null ? [] : [g.rowIncarnation])).size;
 
 /**
  * THE decider. `generations` is every recorded generation the caller read for the bound session (any identity, live or
  * ended), or `'unread'`. It answers `rebind` to the live generation's uuid only when:
- * - the stored uuid is the start uuid of exactly one generation, an ended one, run in the bound session;
- * - that generation's identity has exactly one live generation in the bound session, later in the line; and
+ * - the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
+ *   row incarnation, and `from` is the newest of them (a resume keeps the uuid and mints again);
+ * - that identity has exactly one live generation in the bound session, later in the line than `from`;
+ * - `from`, the live generation and every generation of the identity between them agree on the row incarnation (null agrees
+ *   with any); and
  * - the live generation's uuid differs from the stored one.
  * Anything else is `leave` with its reason. A row of another session never counts, whatever its uuid.
  */
@@ -80,12 +106,14 @@ export function renewedBindingOf(binding: BindingFact, generations: readonly Gen
   if (own.some((g) => g.live && g.uuid === stored)) return leave('bound-to-live');
   const earlier = own.filter((g) => g.uuid === stored);
   if (earlier.length === 0) return leave('no-earlier-generation');
-  if (earlier.length > 1) return leave('ambiguous');
-  const from = earlier[0]!;
+  if (new Set(earlier.map((g) => g.identity)).size > 1 || rowsOf(earlier) > 1) return leave('ambiguous');
+  const from = earlier.reduce((a, b) => (before(a, b) ? b : a));
   const live = own.filter((g) => g.live && g.identity === from.identity);
   if (live.length === 0) return leave('no-live-generation');
   if (live.length > 1) return leave('ambiguous');
   const to = live[0]!;
   if (!before(from, to)) return leave('no-live-generation');
+  const span = own.filter((g) => g.identity === from.identity && !before(g, from) && !before(to, g));
+  if (rowsOf(span) > 1) return leave('row-changed');
   return { kind: 'rebind', from: stored, to: to.uuid, identity: from.identity, fromN: from.n, toN: to.n };
 }

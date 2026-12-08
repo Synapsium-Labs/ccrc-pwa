@@ -2167,6 +2167,8 @@ export class FleetWatcher {
   private readonly generationsRetried = new Set<number>(); private readonly generationsEmptyTries: EmptyTries = new Map(); private readonly renewalMemo = new Set<string>();
   /** The Overlord's starts whose account-hold verdict is settled (`GenerationsDeps.holdsSettled`, renewal readings PR H): a memo. */
   private readonly generationsHoldsSettled = new Set<number>();
+  /** The renewal carry's refusals already logged (`GenerationsDeps.renewalRefusals`, #4537): a log throttle, never a decision's memory. */
+  private readonly generationsRenewalRefusals = new Set<string>();
   /** The launch-profile lane's last logged line (`ProfileLaneMemory`): a log throttle, never a decision's memory. */
   private readonly launchProfileMemory: ProfileLaneMemory = { lastLine: null };
   /** The roles the launch-profile lane's last pass decided, with the wall time it finished (Kit W1 A8): null before the first pass. */
@@ -6458,7 +6460,7 @@ export class FleetWatcher {
       this.generationsProc ??= this.deps.time.entropy.uuid();
       const pass = generationsPass({ coord, clock: this.deps.time.clock, entropy: this.deps.time.entropy, proc: this.generationsProc,
         log: (line) => console.warn(line), retried: this.generationsRetried, emptyTries: this.generationsEmptyTries, latch: w1.latch,
-        holdsSettled: this.generationsHoldsSettled }, {
+        holdsSettled: this.generationsHoldsSettled, renewalRefusals: this.generationsRenewalRefusals }, {
         registry: records.map((r) => ({ id: r.id, uuid: r.unmeasured.includes('uuid') ? null : r.uuid,
           lane: r.unmeasured.includes('wrapper') ? null : r.wrapper, child: r.child,
           precompact: r.route === null ? null : r.route.unreadable.includes('precompact') ? 'unread' : r.route.fields.precompact ?? null })),

@@ -1,8 +1,8 @@
 // #4537: `renewedBindingOf`, the L1 decider of the renewal carry. A binding moves only to the live generation of the identity
-// whose earlier generation started under the stored uuid, in the bound session; every other case is left with its reason.
-// Pure: no store, no clock. Neutral names only.
+// whose earlier generation started under the stored uuid, in the bound session, on the same registry row; every other case is
+// left with its reason. Pure: no store, no clock. Neutral names only.
 import { describe, it, expect } from 'vitest';
-import { RENEWED_BINDING_LEAVES, renewedBindingOf, type GenerationFact } from '../src/coord/renewedBinding.js';
+import { RENEWED_BINDING_LEAVES, isRenewedBindingLeave, renewedBindingOf, type GenerationFact } from '../src/coord/renewedBinding.js';
 import { RENEWAL_CARRY_WHY } from '../src/coord/programmeLifecycleStore.js';
 
 const COORD = 'lane-a-project-a';
@@ -10,8 +10,12 @@ const OTHER = 'lane-b-project-b';
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const U3 = '33333333-3333-4333-8333-333333333333';
+/** Two registry row incarnations of the same session id: the row, and the row created again after a remove. */
+const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const R2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-const g = (over: Partial<GenerationFact>): GenerationFact => ({ identity: COORD, sessionId: COORD, term: 1, n: 1, live: false, uuid: U1, ...over });
+const g = (over: Partial<GenerationFact>): GenerationFact =>
+  ({ identity: COORD, sessionId: COORD, term: 1, n: 1, live: false, uuid: U1, rowIncarnation: null, ...over });
 const bound = { coordinator: COORD, coordinatorUuid: U1 };
 const chain = [g({}), g({ n: 2, live: true, uuid: U2 })];
 
@@ -43,14 +47,56 @@ describe('renewedBindingOf', () => {
     expect(renewedBindingOf(bound, [g({ n: 3 }), g({ n: 2, live: true, uuid: U2 })])).toEqual({ kind: 'leave', why: 'no-live-generation' });
   });
 
+  it('a resume keeps the uuid and mints a generation: the stored uuid on two ended generations of one identity carries from the newest (F2)', () => {
+    // An account swap or a wake: generation 2 began under the same uuid as generation 1, and the renewal is generation 3.
+    expect(renewedBindingOf(bound, [g({}), g({ n: 2 }), g({ n: 3, live: true, uuid: U2 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
+    // The order the rows arrive in does not choose `from`.
+    expect(renewedBindingOf(bound, [g({ n: 3, live: true, uuid: U2 }), g({ n: 2 }), g({})]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
+  });
+
   it('a record that is not one line is left ambiguous', () => {
-    expect(renewedBindingOf(bound, [g({}), g({ n: 2 }), g({ n: 3, live: true, uuid: U2 })])).toEqual({ kind: 'leave', why: 'ambiguous' });
+    // Two live generations of the identity.
     expect(renewedBindingOf(bound, [g({}), g({ n: 2, live: true, uuid: U2 }), g({ term: 2, n: 1, live: true, uuid: U3 })]))
+      .toEqual({ kind: 'leave', why: 'ambiguous' });
+    // The stored uuid under two identities in the bound session.
+    expect(renewedBindingOf(bound, [g({}), g({ identity: 'overlord' }), g({ n: 2, live: true, uuid: U2 })]))
+      .toEqual({ kind: 'leave', why: 'ambiguous' });
+    // The stored uuid under two row incarnations.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, rowIncarnation: R2 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R2 })]))
       .toEqual({ kind: 'leave', why: 'ambiguous' });
   });
 
-  it('the leave words are the type\'s, each reachable above', () => {
-    expect([...RENEWED_BINDING_LEAVES].sort()).toEqual(['ambiguous', 'bound-to-live', 'no-earlier-generation', 'no-live-generation', 'no-uuid', 'unread']);
+  it('a seat carries, a reused name does not: from, to and every generation between share one row incarnation (F1)', () => {
+    // The same row: a renewal, a crash respawn under a new uuid, all one seat.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 2 });
+    // The row was created again (a workspace removed and added under the same id): left.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, live: true, uuid: U2, rowIncarnation: R2 })]))
+      .toEqual({ kind: 'leave', why: 'row-changed' });
+    // A generation between them on another row: left too.
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, uuid: U3, rowIncarnation: R2 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'leave', why: 'row-changed' });
+    // A generation outside the span on another row does not block.
+    expect(renewedBindingOf(bound, [g({ n: 1, uuid: U3, rowIncarnation: R2 }), g({ n: 2, rowIncarnation: R1 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 2, toN: 3 });
+  });
+
+  it('a null row incarnation never blocks a carry: an older recorded generation carries none', () => {
+    expect(renewedBindingOf(bound, [g({}), g({ n: 2, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 2 });
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, live: true, uuid: U2 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 2 });
+    expect(renewedBindingOf(bound, [g({ rowIncarnation: R1 }), g({ n: 2, uuid: U3 }), g({ n: 3, live: true, uuid: U2, rowIncarnation: R1 })]))
+      .toEqual({ kind: 'rebind', from: U1, to: U2, identity: COORD, fromN: 1, toN: 3 });
+  });
+
+  it('the leave words are the type\'s, each reachable above, and the scan\'s guard admits each', () => {
+    expect([...RENEWED_BINDING_LEAVES].sort())
+      .toEqual(['ambiguous', 'bound-to-live', 'no-earlier-generation', 'no-live-generation', 'no-uuid', 'row-changed', 'unread']);
+    for (const w of RENEWED_BINDING_LEAVES) expect(isRenewedBindingLeave(w)).toBe(true);
+    expect(isRenewedBindingLeave('rebind')).toBe(false);
   });
 
   it('the carry\'s why is the one `renewed-coordinator-binding.test.ts` spells, so that file can run on main', () => {

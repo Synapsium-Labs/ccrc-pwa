@@ -427,11 +427,20 @@ export type SessionGenerationsRead = (sessionId: string) => readonly GenerationF
 export const RENEWAL_CARRY_WHY = 'renewed: the continuity record shows this incarnation continues the bound one';
 const RENEWAL_ACTOR: ProgrammeActor = { kind: 'system', id: 'unmeasured' };
 
+/** A rebind verdict the binding's writer refused, by programme and the uuid it would have carried to. */
+export interface RenewalRefusal {
+  readonly slug: string;
+  readonly toUuid: string;
+  readonly kind: 'owns-another-programme' | 'programme-ended';
+  readonly by: string;
+}
+
 /** What one carry wrote: bindings moved, and rebind verdicts the binding's writer refused (another live programme of the
- *  new incarnation, R11 rule 4), which are left as they are. */
+ *  new incarnation, R11 rule 4), which are left as they are: the first programme stays bound to the old incarnation until
+ *  the operator acts. The caller logs a refusal once per programme and target uuid (F5). */
 export interface RenewalCarryReport {
   readonly carried: number;
-  readonly refused: number;
+  readonly refused: readonly RenewalRefusal[];
 }
 
 /**
@@ -443,7 +452,7 @@ export interface RenewalCarryReport {
  * call writes nothing. Runs inside the caller's transaction.
  */
 export function carryRenewedBindingsInTx(db: DatabaseSync, read: SessionGenerationsRead, now: number): RenewalCarryReport {
-  let carried = 0; let refused = 0;
+  let carried = 0; const refused: RenewalRefusal[] = [];
   const rows = db.prepare(
     'SELECT slug, coordinator, coordinatorUuid FROM programs WHERE coordinator IS NOT NULL AND coordinatorUuid IS NOT NULL '
     + `AND state NOT IN ${ENDED_SQL} AND (placeholder IS NULL OR placeholder = 'unfiled') AND slug != ? ORDER BY slug`,
@@ -458,7 +467,7 @@ export function carryRenewedBindingsInTx(db: DatabaseSync, read: SessionGenerati
       detail: { renewal: { fromUuid: v.from, toUuid: v.to, identity: v.identity, fromN: v.fromN, toN: v.toN } },
     });
     if (b.ok && b.changed) carried++;
-    else if (!b.ok) refused++;
+    else if (!b.ok) refused.push({ slug: r.slug, toUuid: v.to, kind: b.kind, by: b.by });
   }
   return { carried, refused };
 }

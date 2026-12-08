@@ -8,7 +8,7 @@ import { CoordStore } from '../src/coord/store.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
 import { laneArmRowViewOf, laneArmViewOf } from '../src/coord/laneArm.js';
 import {
-  effectiveGeneration, endOverlordGeneration, genExpectOf, genViewOf, type GenRow, type MintInput,
+  effectiveGeneration, endOverlordGeneration, genExpectOf, generationsOfSession, genViewOf, type GenRow, type MintInput,
 } from '../src/continuity/continuityStore.js';
 import { GEN_ACTIVE, GEN_MINTED, type GenView } from '../src/continuity/generationMachine.js';
 import { HOLD_OFF_MS, STATE_DEADLINE_S } from '../../shared/continuity.js';
@@ -480,5 +480,28 @@ describe('the one sequence (Overlord §10.4): the generation lines', () => {
     expect(() => tx(s.db, () => endOverlordGeneration(s.db, ID, NOW + 7_000))).toThrow();
     expect(only(s)).toEqual(one);
     expect(lines(s)).toEqual(before);
+  });
+});
+
+describe('generationsOfSession: the renewal carry\'s read (#4537)', () => {
+  it('answers only the asked session\'s generations, each with its own start\'s uuid and the row incarnation it was minted on', () => {
+    const s = store();
+    const OTHER_ID = 'lane-b-project-b';
+    const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const startIn = (sessionId: string, uuid: string, rowIncarnation: string | null): number => {
+      reports += 1;
+      const r = s.insertStart({ sessionId, reportId: `r-${reports}`, uuid, source: 'startup', model: 'claude-opus-5-5', rowIncarnation,
+        reportedAt: NOW, receivedAt: NOW });
+      if (!r.ok) throw new Error('start not recorded');
+      return r.id;
+    };
+    // The other session's generation first, so ids and start ids do not line up with the asked session's.
+    s.mintGeneration(mintIn(startIn(OTHER_ID, '33333333-3333-4333-8333-333333333333', null), { identity: OTHER_ID, sessionId: OTHER_ID }), null, false);
+    s.mintGeneration(mintIn(startIn(ID, '11111111-1111-4111-8111-111111111111', R1), { rowIncarnation: R1 }), null, false);
+    const r = generationsOfSession(s.db, ID);
+    expect(r).toEqual({ ok: true, rows: [
+      { identity: ID, sessionId: ID, term: 1, n: 1, live: true, uuid: '11111111-1111-4111-8111-111111111111', rowIncarnation: R1 },
+    ] });
+    expect(generationsOfSession(s.db, 'lane-c-project-c')).toEqual({ ok: true, rows: [] });
   });
 });

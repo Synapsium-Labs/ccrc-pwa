@@ -476,24 +476,30 @@ export interface SessionGeneration {
   readonly live: boolean;
   /** The start's `uuid` (`continuity_starts.uuid` through `startId`): the incarnation this generation began under. */
   readonly uuid: string;
+  /** The registry row incarnation the generation was minted on (`continuity_generations.rowIncarnation`), or null when its
+   *  start reported none. */
+  readonly rowIncarnation: string | null;
 }
 
-/** Every generation run in `sessionId`, of any identity, live or ended, each joined to its start's uuid (#4537): the record a
- *  renewed coordinator's binding is carried on. ALL-OR-FAILURE as `generationsOf` is: a row whose identity, uuid, term, n or
- *  state does not read fails the whole read naming its id, so the rule never decides on a partial line. A throw is `ok: false`. */
+/** Every generation run in `sessionId`, of any identity, live or ended, each joined to its start's uuid, with the row
+ *  incarnation it was minted on (#4537): the record a renewed coordinator's binding is carried on. ALL-OR-FAILURE as
+ *  `generationsOf` is: a row whose identity, uuid, term, n, state or row incarnation does not read fails the whole read naming
+ *  its id, so the rule never decides on a partial line. A throw is `ok: false`. */
 export function generationsOfSession(db: DatabaseSync, sessionId: string): { ok: true; rows: SessionGeneration[] } | { ok: false; detail: string } {
   try {
-    const raws = stmt(db, 'SELECT g.id AS id, g.identity AS identity, g.term AS term, g.n AS n, g.state AS state, s.uuid AS uuid '
+    const raws = stmt(db, 'SELECT g.id AS id, g.identity AS identity, g.term AS term, g.n AS n, g.state AS state, '
+      + 'g.rowIncarnation AS rowIncarnation, s.uuid AS uuid '
       + 'FROM continuity_generations g LEFT JOIN continuity_starts s ON s.id = g.startId WHERE g.sessionId = ? ORDER BY g.id').all(sessionId) as Record<string, unknown>[];
     const rows: SessionGeneration[] = [];
     for (const raw of raws) {
-      const { identity, term, n, state, uuid } = raw;
+      const { identity, term, n, state, uuid, rowIncarnation } = raw;
       const whole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
       const word = (v: unknown): v is string => typeof v === 'string' && v !== '';
-      if (!word(identity) || !whole(term) || !whole(n) || !word(uuid) || !isGenerationState(state)) {
+      if (!word(identity) || !whole(term) || !whole(n) || !word(uuid) || !isGenerationState(state)
+        || !(rowIncarnation === null || word(rowIncarnation))) {
         return { ok: false, detail: `continuity_generations row ${String(raw.id)}: not a generation this build can read` };
       }
-      rows.push({ identity, sessionId, term, n, live: state !== 'ended', uuid });
+      rows.push({ identity, sessionId, term, n, live: state !== 'ended', uuid, rowIncarnation });
     }
     return { ok: true, rows };
   } catch (e) {
