@@ -233,6 +233,9 @@ export function answerCases(m: FeedModule): Record<string, SuiteCase> {
         // Raised in this stay, at its entry or after it: the item stands, whatever its state.
         expect(m.renewalItemStanding([item(s, STAY, STAY + 1)], p, STAY), `${s} at the entry`).toBe(true);
         expect(m.renewalItemStanding([item(s, STAY + 5, STAY + 6)], p, STAY), `${s} after it`).toBe(true);
+        // Raised at the entry and closed by a wall clock that stepped back before the stay (review 5412 F7): its raise time
+        // still makes it this stay's, so the close time is not the only clause that can hold it.
+        expect(m.renewalItemStanding([item(s, STAY, STAY - 1)], p, STAY), `${s} at the entry, closed before it by the clock`).toBe(true);
         // Raised in an earlier stay and closed before this one began: it stands only while it still waits on the operator.
         expect(m.renewalItemStanding([item(s, STAY - 10, STAY - 1)], p, STAY), `${s} earlier`).toBe(waits(s));
         // Raised in an earlier stay and closed during this one, at its entry or after it: the answer covers this stay (fix round 1, F1).

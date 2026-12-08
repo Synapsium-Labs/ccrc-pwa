@@ -21,10 +21,10 @@
 // in this process, its memo), and the degraded item is raised once per generation: the
 // lane plans it on every pass while the generation stays degraded and no item stands for this stay (review 2149 F3), and it
 // is raised only while `renewalItemStanding` (L1) still answers none: no item for the generation was raised in this stay, in
-// any state and held or not, and none of an earlier stay is still open. So an item the operator ticked, dismissed or saw
-// withdrawn is not raised again until the generation degrades anew, across restarts too (wave 352: the memo below is this
-// process's alone, so before it a restart raised the answered item again). A generation the item cannot be raised for (no claimed programme, a
-// role with none) is logged once per generation in this process.
+// any state, and none of an earlier stay is still open or was closed during this one. So an item the operator ticked or
+// dismissed, or the coordinator withdrew, is not raised again until the generation degrades anew, across restarts too
+// (wave 352: the memo below is this process's alone, so before it a restart raised the answered item again). A generation
+// the item cannot be raised for (no claimed programme, a role with none) is logged once per generation in this process.
 import type { CoordStore } from '../coord/store.js';
 import type { ItemReachOf } from '../coord/pushOutboxStore.js';
 import { newestClaimedWorkRuns } from '../coord/bindingReads.js';
