@@ -224,6 +224,10 @@ Each mutant was made, run and undone; the count is the failing cases.
 | F8 | line 1's re-read guard (`latest.current.readId !== id`) dropped | 1, F8 (c), Clear while a re-read after a save is out |
 | F11 | the bar's Clear always reloading after the post (the pre-fix line) | 6 (every F11 case) |
 | F12 | only a `held` re-read moving line 1 (the pre-fix line) | 1 |
+| N1 (M16) | `stateCarriesReload`'s arm for a port's `no-memory-here` taken out (only `REFUSAL_ACTION`) | 1 of 176 view cases, the branch view's: the changed line stood beside the sentence |
+| N1 | that arm answering Reload for every target | 1 of 176, the default view's: the changed line stood aside though the sentence carries Clear |
+| R2 | the browser harness answering the memory read `{}` (the pre-fix answer) | 2 of 23 in the mockup browser file, "second-load teardown" and "no parent messages", measured at `47bc5c14dd` |
+| R3 | LIB.4's `runChart` reading the first frame, with the memory read held 3 s (a temporary route, removed) | 1 of 17 in the libraries browser file, the census after a failed chunk |
 
 ## Measured in the browser
 
@@ -308,6 +312,31 @@ Review 5332 found that the walls view tied a memory read to no page. The fixes, 
   "That could not be cleared. Try again." under the page, and does not reload it as if cleared.
 - **F12.** After a save, a re-read that answers no-row takes line 1 away.
 - **F13.** `memoryWords.ts` takes the branch-view prefix from the shared `branchView('')`, as `memoryPlace.ts` does.
+
+## Fix round 2 (the full run on `47bc5c14dd`)
+
+The pull request's fast run skips the browser tests, so three browser files of this wave first ran in the full run, and
+were red there. Each was made red again locally at `47bc5c14dd` before anything changed.
+
+- **R1, the Integrations page.** The case pinned five cards. It now pins six, ending with "Pages that remember", and its
+  title says six. The fixture answers the card's list with one page kept on a branch, the card's longest row name, and the
+  case measures that card the way it measures the GitHub card: its row, Clear and Clear all, its lines wrapping inside it,
+  nothing cut short or wider than its box, nothing past the viewport.
+- **R2, the mockup viewer: (a), the harness.** The browser harness answers any route a fixture does not name with `{}`
+  and status 200. The memory read reads that body as one it cannot read, which is the could-not-be-checked sentence with
+  Reload, in a `.docs-mockup-away` line, under every scripted page. The view did right. The harness now answers the read
+  and the focus check's revision read as the server does for a page that has never kept anything (no row and the whole
+  room left; revision 0, epoch 0), and the two cases stand as written.
+- **R3, the libraries file: neither (a) nor (b).** The case was green locally at the tip and red when the memory read was
+  held 3 s ("timed out waiting for the chart in the viewer"). Its helper took the first `.docs-mockup-frame` right after
+  Run scripts. Since M2b the scripted frame opens only once the memory read answers, so that first frame can be the static
+  one, which the scripted frame then replaces; on CI the element went between the handle and its frame ("the viewer has no
+  frame"). The helper now waits for the frame with `allow-scripts`. With the read held 3 s the file is green (17 of 17),
+  and the hold was taken out again.
+- **N1 (review 5350).** Two view cases hold `stateCarriesReload`'s arm for a port's `no-memory-here`: a branch view, whose
+  sentence carries Reload, shows one sentence and one Reload and no changed line after a revision moved elsewhere; a default
+  view, whose sentence carries Clear, still shows the changed line with its Reload. The reviewer's M16 and its opposite
+  each red one (rows above). N2 to N7 stay carried on their own ticket.
 
 ## Deviation numbers
 

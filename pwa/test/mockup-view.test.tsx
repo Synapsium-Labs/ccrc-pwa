@@ -2883,6 +2883,38 @@ describe('memory in the walls view (M2b.3)', () => {
       expect(mem.reads).toHaveLength(2);
       expect(screen.queryByText(noMemorySentence('unmeasured', VIEW))).toBeNull();
     });
+
+    // N1 of review 5350 (M2b fix round 2): the arm of `stateCarriesReload` for a port's `no-memory-here`. A branch view's sentence
+    // carries Reload, so a revision moved elsewhere does not add the changed line and a second Reload beside it (mutant M16, the
+    // arm taken out, shows both); a default view's carries Clear, so the changed line, with its Reload, still stands.
+    const movedRevision: MemoryCall = { status: 200, body: { ok: true, revision: 4, epoch: 1 } };
+    const focusWindow = async (): Promise<void> => {
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await flush();
+    };
+    it('a branch view refused no-memory-here, then a revision moved elsewhere: one sentence and one Reload, never the changed line', async () => {
+      const mem = memoryApi({ read: () => heldCall(), revision: () => movedRevision });
+      const m = mount({ html: SCRIPTED, memory: mem.api, page: DRAFT_PAGE, context: viaCtx('origin') });
+      await runScripts(m);
+      emit(opened()[0]!, { kind: 'refused', why: 'no-memory-here' });
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(screen.getByText(noMemorySentence('unmeasured', VIEW))).toBeInTheDocument();
+      expect(screen.queryByText(CHANGED_ELSEWHERE_LINE)).toBeNull();
+      expect(screen.getAllByRole('button', { name: MOCKUP_TEXT.reload })).toHaveLength(1);
+    });
+
+    it('a default view refused no-memory-here, then a revision moved elsewhere: its sentence, and the changed line with its Reload', async () => {
+      const mem = memoryApi({ read: () => heldCall(), revision: () => movedRevision });
+      const m = mount({ html: SCRIPTED, memory: mem.api });
+      await runScripts(m);
+      emit(opened()[0]!, { kind: 'refused', why: 'no-memory-here' });
+      await focusWindow();
+      expect(mem.revisions).toHaveLength(1);
+      expect(screen.getByText(noMemorySentence('default-changed', VIEW))).toBeInTheDocument();
+      expect(screen.getByText(CHANGED_ELSEWHERE_LINE)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: MOCKUP_TEXT.reload })).toHaveLength(1);
+    });
   });
 
   describe('stale answers (F8)', () => {
