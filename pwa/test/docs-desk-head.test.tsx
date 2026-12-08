@@ -247,7 +247,7 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     expect(ROW_OPEN_MOVE_STAGE).toBe(3);
     expect(ROW_GITHUB_MOVE_STAGE).toBe(4);
     expect(rowStagesFor(false).includes(ROW_GITHUB_MOVE_STAGE), 'a fine pointer never reaches the stage that moves GitHub').toBe(false);
-    // The panel's link and the row's own-move mark read one answer (review 4798 F9).
+    // The panel's link reads this one answer (review 4798 F9).
     expect(githubLeavesRowFor(false)).toBe(false);
     expect(githubLeavesRowFor(true)).toBe(true);
     expect(rowStagesFor(true).at(-1), 'a coarse pointer keeps GitHub\'s stage last').toBe(ROW_GITHUB_MOVE_STAGE);
@@ -357,12 +357,12 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     expect(within(head()).getAllByText(off), 'once in the head').toHaveLength(1);
   });
 
-  // Review 4775 F6: the ignore mark is a coarse pointer's alone, where the fifth stage can move GitHub. Under a fine pointer a change
-  // made only of GitHub's own nodes (its link becoming its refusal) starts a probe, as before the fifth stage.
+  // Review 4775 F6, review 4798 F5 (x6-f1-fu-desk-github-coarse-probe): a change made only of GitHub's own nodes (its link becoming its
+  // refusal) starts a probe under either pointer: the hook takes a probe's own renders back (`takeRecords`), so no node is marked.
   it.each([
-    ['a fine pointer', 'starts a probe', false],
-    ['a coarse pointer', 'starts none (CONTROL: the change is GitHub\'s own nodes alone)', true],
-  ])('under %s, a change made only of GitHub\'s own nodes %s', async (_name, _what, coarse) => {
+    ['a fine pointer', false],
+    ['a coarse pointer', true],
+  ])('under %s, a change made only of GitHub\'s own nodes starts a probe', async (_name, coarse) => {
     atWidth(1280, { coarse });
     vi.stubGlobal('ResizeObserver', FakeResizeObserver);
     const layout = crowdRow();
@@ -375,14 +375,39 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     const before = layout.reads();
     view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
     await new Promise((r) => setTimeout(r, 0));
-    if (coarse) expect(layout.reads()).toBe(before);
-    else expect(layout.reads()).toBeGreaterThan(before);
+    expect(layout.reads()).toBeGreaterThan(before);
+  });
+
+  it('under a coarse pointer, at a stage where GitHub is in the row, the may-differ note appearing alone starts a probe', async () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    layout.crowded.now = false;
+    const visit = visitWith(OK);
+    const page = pageAt('/docs/demo/specs/a.md');
+    const view = render(<DocsHead page={page} visit={visit} tree={treeOk()} exportBody={null} />);
+    probe(1400);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(row().querySelector('.docs-action-note'), 'CONTROL: no note yet').toBeNull();
+    const before = layout.reads();
+    const seen: string[] = [];
+    const record = new MutationObserver((rs) => { for (const r of rs) for (const n of [...r.addedNodes, ...r.removedNodes]) seen.push((n as Element).className ?? ''); });
+    record.observe(row(), { childList: true, subtree: true, characterData: true });
+    // Only the relation changes (the served ref and its commit stay), so GitHub's note is the one change in the row.
+    const base = treeOk();
+    const noted = { ...base, ref: { ...base.ref, side: 'local' as const, relation: 'local-ahead' as const, counterpart: aheadTree().ref.counterpart } };
+    view.rerender(<DocsHead page={page} visit={visit} tree={noted} exportBody={null} />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(row().querySelector('.docs-action-note'), 'the note is drawn').not.toBeNull();
+    expect(seen, 'the note is the only node the change added or removed in the row').toEqual(['docs-action-note']);
+    expect(layout.reads()).toBeGreaterThan(before);
   });
 });
 
 // The desk row's watch, pinned before one hook serves both width probes (x6-fu-head-probe-hook-shared, review 4866 F8). The row's
-// MutationObserver watches the row's childList, subtree and character data, ignores what lands inside `.docs-crumbs`, and ignores a
-// change made only of Open in browser's anchor or `data-stage-move` nodes. Same stand-ins as the stage 4 describe above.
+// MutationObserver watches the row's childList, subtree and character data and ignores what lands inside `.docs-crumbs`; a
+// probe's own renders are taken back from the observer (`takeRecords`), so the stages' own moves start no other probe. Same stand-ins
+// as the stage 4 describe above.
 describe("the desk row's probe watch, pinned before one hook serves both probes (x6-fu-head-probe-hook-shared)", () => {
   type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
   let resized: Resized | null = null;

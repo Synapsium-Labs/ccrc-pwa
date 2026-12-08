@@ -105,8 +105,8 @@ export const ROW_OPEN_MOVE_STAGE: RowStage = 3;
  *  pointer's list alone holds it. */
 export const ROW_GITHUB_MOVE_STAGE: RowStage = 4;
 
-/** Whether the pointer's row has the stage that moves View on GitHub out of it: the one answer the panel's link and the row's
- *  own-move mark both read (review 4798 F9), so a later change to the lists moves both together. */
+/** Whether the pointer's row has the stage that moves View on GitHub out of it: the one answer the panel's link reads (review
+ *  4798 F9), so a later change to the lists moves it with them. */
 export function githubLeavesRowFor(coarse: boolean): boolean {
   return rowStagesFor(coarse).includes(ROW_GITHUB_MOVE_STAGE);
 }

@@ -739,11 +739,10 @@ function ReaderModeAction(p: { readonly ctx: ReaderModeContextValue; readonly co
  *  `row`: the full head's form (desk-nav Part B): the icon and "GitHub", named "View on GitHub". There the note is a
  *  marker (`≠`) that takes no room from the crumbs (fix round 1, F1): its words are its `title`, a screen reader's
  *  text inside it, and the link's accessible description. Under a coarse pointer, which has no hover to show a
- *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Where the pointer's row has the stage that
- *  moves GitHub (`githubLeavesRowFor`, the policy's one answer, review 4798 F9: a coarse pointer's), the row's form marks each node
- *  it draws `data-stage-move`: View on GitHub leaving or joining the row is that stage's own move (`useRowStage` ignores it). Under a
- *  fine pointer nothing is marked, so a change of GitHub's own nodes starts a probe as it did before the fifth stage (review 4775
- *  F6). `anchorRef` is the desk's carry (`useFocusCarried`),
+ *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Nothing here is marked for the row's probe:
+ *  View on GitHub leaving or joining the row at stage 4 is the probe's own render, and `useWidthProbe` takes its records back, so a
+ *  change of GitHub's own nodes for another reason (the link its refusal, the note appearing or leaving) starts a probe under either
+ *  pointer (review 4775 F6, review 4798 F5). `anchorRef` is the desk's carry (`useFocusCarried`),
  *  on the link in the row and in the desk Page details alike, so the keyboard's place follows the link across the move. */
 function GithubAction(p: {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
@@ -753,12 +752,10 @@ function GithubAction(p: {
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
   const link = githubBlobUrl(p.tree.github, p.tree.ref, p.target);
   const row = p.row === true;
-  // The mark takes the policy's own answer (review 4798 F9): only a row whose pointer has GitHub's stage marks its move.
-  const move = row && githubLeavesRowFor(coarse) ? '' : undefined;
   if (!link.ok) {
     // The row may cut the refusal to an ellipsis (fix round 1, F5), so there its title carries the whole sentence.
     const off = fillSentence(DOCS_HEAD_TEXT.githubOff, { reason: GITHUB_REFUSAL_TEXT[link.why] });
-    return <span className="docs-action-off" title={row ? off : undefined} data-stage-move={move}>{off}</span>;
+    return <span className="docs-action-off" title={row ? off : undefined}>{off}</span>;
   }
   const noted = link.note === 'may-differ' || p.showsDraft || p.onVersion;
   return (
@@ -767,17 +764,17 @@ function GithubAction(p: {
         ref={p.anchorRef}
         className="docs-action" href={link.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openExternal(e, link.url)}
         aria-label={row ? DOCS_HEAD_TEXT.github : undefined} aria-describedby={row && noted ? noteId : undefined}
-        title={row ? DOCS_HEAD_TEXT.github : undefined} data-stage-move={move}
+        title={row ? DOCS_HEAD_TEXT.github : undefined}
       >
         {row ? <RowFace icon="folder-code" words={DOCS_HEAD_TEXT.githubShort} /> : DOCS_HEAD_TEXT.github}
       </a>
       {noted && (row && !coarse
         ? (
-          <span id={noteId} className="docs-action-note" title={DOCS_HEAD_TEXT.githubMayDiffer} data-stage-move={move}>
+          <span id={noteId} className="docs-action-note" title={DOCS_HEAD_TEXT.githubMayDiffer}>
             <span aria-hidden="true">≠</span><span className="sr-only">{DOCS_HEAD_TEXT.githubMayDiffer}</span>
           </span>
         )
-        : <span id={row ? noteId : undefined} className="docs-action-note" data-stage-move={move}>{DOCS_HEAD_TEXT.githubMayDiffer}</span>)}
+        : <span id={row ? noteId : undefined} className="docs-action-note">{DOCS_HEAD_TEXT.githubMayDiffer}</span>)}
     </>
   );
 }
@@ -1416,21 +1413,13 @@ interface ProbeWatch {
   readonly starts: (records: readonly MutationRecord[], row: HTMLElement) => boolean;
 }
 
-/** A change made only of Open in browser's anchor, or View on GitHub's nodes (`data-stage-move`), leaving or joining the row: a
- *  stage's own move. */
-function stageMoveOnly(r: MutationRecord): boolean {
-  const nodes = [...r.addedNodes, ...r.removedNodes];
-  return r.type === 'childList' && nodes.length > 0
-    && nodes.every((n) => n instanceof Element && (n.classList.contains('docs-open-in-browser') || n.hasAttribute('data-stage-move')));
-}
-
-/** The desk row's watch (`useRowStage`): everything in the row, down to its text, except what lands inside the crumbs (the fold's own)
- *  and the stages' own moves (`stageMoveOnly`), so a probe's own renders never start another. */
+/** The desk row's watch (`useRowStage`): everything in the row, down to its text, except what lands inside the crumbs (the fold's own).
+ *  The stages' own moves (Open in browser, View on GitHub) are not filtered here: `useWidthProbe` takes a probe's records back. */
 const ROW_WATCH: ProbeWatch = {
   init: { childList: true, subtree: true, characterData: true },
   starts: (records, row) => {
     const nav = row.querySelector('.docs-crumbs');
-    return records.some((r) => !stageMoveOnly(r) && (nav === null || !nav.contains(r.target)));
+    return records.some((r) => nav === null || !nav.contains(r.target));
   },
 };
 
@@ -1438,9 +1427,10 @@ const ROW_WATCH: ProbeWatch = {
  *  `rowStagesFor`'s list, and the last is kept whatever it measures), re-measured from 0 (`useWidthProbe` says when) whenever
  *  the row's contents change outside the crumbs (an action's words, a navigation, the tree arriving). Starting from 0 every
  *  time makes the stage a function of the width and the words alone, so a wider row never stands further on than a narrower
- *  one. `rowFits` decides at 0.01 px. Changes inside the crumbs are the fold's own and are not watched; nor is Open in
- *  browser leaving or joining the row, which is stage 3's own move (fix round 2), or View on GitHub's, which is stage 4's
- *  own (wave 91, item 7: a coarse pointer's alone). A change of pointer (`stages`) probes again. With no ResizeObserver
+ *  one. `rowFits` decides at 0.01 px. Changes inside the crumbs are the fold's own and are not watched. The stages' own moves
+ *  (Open in browser leaving or joining the row at stage 3, fix round 2; View on GitHub's at stage 4, wave 91, item 7: a coarse
+ *  pointer's alone) start no further probe because `useWidthProbe` takes the probe's own records back, not because anything is
+ *  marked: a change of those nodes for another reason probes. A change of pointer (`stages`) probes again. With no ResizeObserver
  *  (jsdom) the row stays at 0. */
 function useRowStage(
   ref: { readonly current: HTMLElement | null }, stages: readonly RowStage[],
@@ -1471,12 +1461,20 @@ function useRowStage(
  *  (`watchLateFonts`). `probe` null: inactive, nothing is watched. Each probe renders synchronously (`flushSync`) from the
  *  observer's callback, so a try that does not fit is not painted after any of these. A face that loads between the browser's
  *  paint and its promise settling can still show one frame at the old try. A new `probe` or `watch` watches again. With no
- *  ResizeObserver (jsdom) nothing is watched, and nothing probes. The two jobs differ only in their probe and their watch. */
+ *  ResizeObserver (jsdom) nothing is watched, and nothing probes. The two jobs differ only in their probe and their watch.
+ *  After every probe run (resize, mutation or font) the observer's queue is taken back (`takeRecords`): the probe's own
+ *  synchronous renders queued records, and the probe measured the row as it stands after them, so every queued record is
+ *  accounted for and a probe never starts another. */
 function useWidthProbe(ref: { readonly current: HTMLElement | null }, probe: ((row: HTMLElement) => void) | null, watch: ProbeWatch): void {
   useLayoutEffect(() => {
     const row = ref.current;
     if (probe === null || row === null || typeof ResizeObserver === 'undefined') return;
-    const run = (): void => probe(row);
+    let changed: MutationObserver | null = null;
+    const run = (): void => {
+      probe(row);
+      // The probe's own renders queued records; the probe measured the row after them, so they are all accounted for.
+      changed?.takeRecords();
+    };
     let width = -1;
     const resized = new ResizeObserver((entries) => {
       const w = entries.at(-1)?.contentRect.width;
@@ -1484,7 +1482,7 @@ function useWidthProbe(ref: { readonly current: HTMLElement | null }, probe: ((r
       width = w;
       run();
     });
-    const changed = new MutationObserver((records) => {
+    changed = new MutationObserver((records) => {
       if (watch.starts(records, row)) run();
     });
     resized.observe(row);
