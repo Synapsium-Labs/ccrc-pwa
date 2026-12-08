@@ -15,7 +15,9 @@ disk, or from any web server) it runs as an ordinary page. A page written to the
 The Docs reader shows an HTML page in a frame of its own, with scripts off. Its scripts run only after the reader taps
 **Run scripts**, on every opening: the console never remembers that tap. While they run, the page can use:
 
-- scripts, inline or from files beside the page, classic or module, with import maps;
+- scripts, inline or from files beside the page, classic or module, with import maps (each entry of a page's import map must
+  name a file beside the page, a listed address or an `https` address; a map with any other entry, such as a `data:` address,
+  is refused whole and none of its names is mapped);
 - a 2D canvas, WebGL and WebGL2;
 - workers made from a `data:` address;
 - images, stylesheets, fonts and scripts from the page's own folder, and a `fetch` of a `.json`, `.glb`, `.gltf` or
