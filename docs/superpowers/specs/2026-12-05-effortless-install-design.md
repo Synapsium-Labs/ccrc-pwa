@@ -189,6 +189,7 @@ defaults):
 | All sessions' swap (`CCRC_SESSION_SLICE_SWAP_MAX`) | 6G | Unrelated to the machine's swap |
 | Per-session soft and hard memory (cap-scopes) | 8G / 12G, swap 2G | One session may take most of a small machine |
 | Heavy test runs at once (`CCRC_TEST_HEAVY_SLOTS`) | 2 | Too many on 4 cores, too few on 32 |
+| Test runs' memory (`CCRC_TEST_SLICE_MEMORY_MAX`) | 6G | One slice for every test run and code-map build on the box: on a large machine a typecheck and a build together pass it and are killed; on a 4 GiB machine it is most of the memory (added by the operator, 2026-12-08) |
 | Code-map build workers and per-pass budget (`CCRC_GRAPH_MAX_WORKERS`, `CCRC_GRAPH_BUDGET`) | 4 / 4 | Same |
 | Sweep batch (`CCRC_SWEEP_BATCH`) | 5 | Same |
 
@@ -212,6 +213,10 @@ value, then the built-in default. The install rewrites only the derived file.*
 - **Where it lives.** Derived values go in a file Overlord owns (`~/.ccrc/sized.env`), read below the operator's
   `ccrc.env` and above the built-in default. The install and every update rewrite it. The operator's file is never
   written by the sizing.
+- **Session and test memory together.** The test slice sits beside the session slice, not inside it, so a cap on one
+  leaves no room for the other. The two caps are derived together: their sum never exceeds the machine less its
+  reserve, and the test cap is never derived below its built-in default (the key stays unsized instead, as the pane
+  keys do). The run cap reads the session slice, so it sees what the test cap takes from it.
 - **Shown, not hidden.** `overlord doctor` prints each derived value, its source (derived, pinned, default) and why.
 - **macOS.** There are no cgroups, so the memory limits do not apply. Sizing sets the counts: heavy test slots,
   code-map workers and budget, sweep batch.
@@ -341,7 +346,8 @@ counting the time the person spends answering. Measured on each platform above a
 - The pipe case: the script run as `curl … | bash` and with stdin closed.
 - Platform bundles: each one starts the server and the agent on its own platform without npm or a compiler present.
 - Rightsizing: the decider's table of machines in, values out, including a 4 GiB, a 16 GiB, a 64 GiB and a 128 GiB
-  machine and the large box today's numbers were tuned on; an upgrade test proving an installed box's effective
+  machine and the large box today's numbers were tuned on, and on every Linux row the session and test memory caps
+  summing within the machine less its reserve; an upgrade test proving an installed box's effective
   values do not change until `overlord sizing apply`; and an upgrade test proving an installed box keeps its Node.
 - Doctor: a clean box with no GitHub sign-in exits 0 with a WARN.
 
@@ -376,10 +382,17 @@ none - a design spec that ships no behaviour; the build pull requests of the eff
   operator, 2026-12-05, "the choice is 1").
 - Build this as a programme (the operator, 2026-12-05). My calls D5 to D13 and D15 and the speed target in §5 are
   accepted with it, open to correction.
+- Rightsizing also derives the test runs' memory cap, `CCRC_TEST_SLICE_MEMORY_MAX` (the operator, 2026-12-08: "Yes,
+  add test run mem cap"), after a large fleet box's test runs were measured being killed at a pinned cap. The session
+  and test caps are derived together (§2.6, my call).
 
 ### Waiting on you
 
-- Nothing at the moment.
+- Whether rightsizing also derives the test runs' CPU quota (`CCRC_TEST_SLICE_CPU_QUOTA`, built-in 400%, four
+  cores on any machine). I recommend yes: on the measured large box the test slice was throttled in most of its CPU
+  periods and code-map builds ran at under half a core, so they timed out. The slice's CPU weight (20 against the
+  sessions' 100) already keeps sessions first under contention, so a quota that grows with the cores only lets tests use
+  cores the sessions leave idle. Without it, a large machine keeps four cores for tests whatever its size.
 
 ### Later
 
