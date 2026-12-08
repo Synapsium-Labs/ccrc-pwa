@@ -65,6 +65,10 @@ work, separate from the live-engine integration and its gate reviews. The build 
 | 22 | W5a.0: measure Atlassian's `twg` CLI for the gateway's CLI arm (the operator's steer of 2026-12-04) | #4252 | done (merged 2026-12-06) | gateway |
 | 23 | W5a: the gateway's `twg` arm (K17, §5.1) | — | planned | gateway |
 | 24 | The package store: install creates the store under the ccrc home and stages every package a live layer names; a layer naming a package the store cannot hold is refused at the seed or at arming | — | planned (runs beside the Flows waves) | launch-kit |
+| B | The binding fix (spec `2026-12-08-kit-open-install-design.md` §2): a renewed coordinator keeps its programme, a same-id hand-over takes the current conversation, and a Hand over button | — | building (a plain PR, built by the coordinator's subagent while `kit` refuses its coordinator; the operator's go-ahead of 2026-12-08) | unblock |
+| 25 | Install a package: the door, the test box fetch and check, the confirm screen (that spec §3) | — | planned (waits on 24) | open-install |
+| 26 | The kit as JSON: the document door, Edit as JSON, `overlord kit show` and `apply` (§4) | — | planned (waits on 25) | open-install |
+| 27 | The Overlord's kit acts: the entrusted layer acts, and the command's kit rows built here to the Overlord design's H8, passkey-confirmed (§5) | — | planned (waits on 26) | open-install |
 
 Waves 22 and 23 were added after the operator's steer of 2026-12-04 (Atlassian through its CLI). They run in
 the gateway epic, so the plan has 23 waves. Wave 24 was added on 2026-12-07 after the Kit launch incident, so the plan has 24 waves. Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
