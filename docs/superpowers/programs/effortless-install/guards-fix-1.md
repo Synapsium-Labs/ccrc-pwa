@@ -46,7 +46,41 @@ words anywhere, prose included, in every mode, and `account` mode runs on every 
 
 ## Done in this run
 
-To be filled in as each item lands.
+- **runPty drain (call 3889).** `server/test/ptyRun.ts` holds the pty driver: on the pty's exit it keeps reading until the output
+  has been quiet for 100 ms (at most 2 s) before it resolves, and it never types into an exited terminal. node-pty 1.1.0 already
+  waits for its socket before it reports the exit, and the race did not reproduce on an idle box (0 in 160 runs), so the red case
+  is a fake terminal (`server/test/pty-run-drain.test.ts`): 2 of its 5 cases failed on the old driver, 5 of 5 pass on the new.
+  `server/test/ccrc-setup.test.ts`'s `runPty` is now a wrapper over it with the same signature, applied as the packet the file's
+  claim holder (wave 6) agreed; 67 of 67 pass with the drain test.
+- **F1.** The hook's `fmatch` now has the sizing verb, the sizing script and the setup script, so `class` mode answers what the
+  classifier answers, and the corpus carries setup and sizing rows, refused and allowed, so the parity test sees them. The sizing
+  rows are category `verb` (a dispatched child is refused; a top-level session meets the verb's own in-session refusal); setup
+  stays `account` (every session). `xmatch` has the sizing twin for a `$VAR` program.
+- **M-a.** Both verbs are read after normalisation: a quoted verb, a quoted program, a quoted `apply`, `$X` and `"$X"` in the
+  sizing verb's slot, `$(…)` and a backslash-split word are refused in both copies. A setup verb word held in a variable stays
+  open (named below).
+- **M-b.** Both verbs' rows are anchored to the command position: the text is cut into pieces (newline, `;`, `&` outside a
+  redirection, `|`, `(`, a backtick, `)`, find's `-exec`/`-execdir`/`-ok`/`-okdir`), and a piece matches only when it begins with
+  the lead (keywords incl. `elif`/`until`, assignments, redirections), optional wrappers (`exec`, `env`, `time`, `nohup`,
+  `command`, `sudo`, `doas`, `nice`, `timeout`, `eval`, `coproc`, a shell with flags only) and then the program. A commit message,
+  a `grep -n`, a PR body and a heredoc naming either verb are allowed, and the sizing script's row checks the program like the
+  setup script's.
+- **Kept anchoring, widened instead (automated security reviews).** Anchoring drops forms the old match-anywhere rows refused.
+  The anywhere rows are what M-b removed, so they come back only behind a fed shell: a pipe into a shell outside quotes, a
+  here-string, `<(…)`, `< <(…)`, a descriptor-numbered feed or `>(bash)` tests the whole text with the anywhere row.
+- **Cost (D-5299).** Every new jq piece is linear and pinned: the normalisation (`lnorm`, equal to `norm`), the single cut per
+  `fmatch` call, and the quote-aware pipe scan, each with cost rows naming the four literals in
+  `server/test/session-hook-atcmd-linear.test.ts`; the classifier's rows have 256 KB units in `approvalguard.test.ts`. Against
+  the merge base the hook costs about 10 ms more per call (5%), and no input measured adds super-linear cost.
+- **Two timeouts.** The kit-find case and the copy-move-extraction case of `session-hook-account-deny.test.ts` run about a hundred
+  hook calls per caller; they measured 18.6-19.3 s alone on `main` and up to 21 s here, against the 20 s default, so each has its
+  own 60 s budget.
+- **Review.** A per-task review, a fix round and a re-review, then a whole-branch review on Opus whose findings took four narrow
+  fix rounds, each re-reviewed, and five automated security reviews folded into them. The last re-review found two crafted forms
+  (below) and was ruled done: these rows are an accident guard, and the next shape would be one more.
+- **Hook refusals met.** None on this run's own commands after the anchoring landed; one thread note naming the type-check tools
+  was refused by the slice hook and reworded.
+- **No deviation.** D-9476 is not used.
 
 ## The final review's fix round, and the residual list
 
@@ -133,9 +167,15 @@ never a wrongly forbidden one, except M1 and M5, which refuse more than bash wou
   is normalised twice and refused where bash would run `\<prog>`; the safe direction.
 - **B3 (re-review), still open.** A shell given positional words (`echo '<prog> setup' | bash -s -- x`), and `printf '<verb>\n' |
   bash` (`norm` reads `\n` inside single quotes as `n`, so the text ends `…setupn` and the verb's tail fails).
-- **B2 (re-review), still open, the safe direction.** A Markdown table whose shell word is not the first cell (`| Shell | bash |`)
-  is read as a fed shell and refused. A real fed shell anywhere in a text makes the whole text anywhere-tested, so
+- **B2 (re-review), the safe direction.** A Markdown table inside a quoted argument holds no pipe since final fix 4, so it is
+  allowed; a table in a heredoc body is still read as pipes (heredoc bodies are not tracked), so `--body "$(cat <<'EOF' …)"` with
+  a table or a heading and a fence tagged `bash` is refused when it names the setup verb: write the body to a file and pass
+  `--body-file`. A real fed shell anywhere in a text makes the whole text anywhere-tested, so
   `echo hi | bash; git commit -m 'adds <prog> setup'` is refused.
+- **Final re-review 4, crafted, left open under the stop ruling.** A `#` right after `$(…)`, `$((…))`, `<(…)` or `>(…)` is read as
+  a comment start, though bash reads it as part of the word, and a comment line ending in a backslash is joined to the next line,
+  though bash ends a comment at the newline; each lets a following quote desync the scan, so a crafted command built on either
+  runs a fed shell unrefused. Both are one-line fail-closed fixes for a follow-up.
 - **B4 (re-review), out of scope.** The match-anywhere rows, like the update and account rows before them, have an unbounded flag
   run (`WBA <prog> \s+ (?:-\S+\s+)* verb`): `=` and `/` are word edges and flag characters, so `<prog> -=<prog> -=<prog> …` is
   quadratic (measured on `main` too: the hook at the merge base took 2.3 s and 9.2 s in `class` mode at 16 and 32 KB). It wants its
