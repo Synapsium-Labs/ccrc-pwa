@@ -59,13 +59,14 @@ export function trackerJobValues(values: readonly unknown[]): string[] {
   return out;
 }
 
-export type TrackerRuleWhy = 'pattern-long' | 'pattern-empty-match' | 'pattern-invalid' | 'template-scheme' | 'template-host';
+export type TrackerRuleWhy = 'pattern-long' | 'pattern-empty-match' | 'pattern-invalid' | 'template-scheme' | 'template-host' | 'template-href';
 const TRACKER_RULE_WHY_MAP: Record<TrackerRuleWhy, true> = {
   'pattern-long': true,
   'pattern-empty-match': true,
   'pattern-invalid': true,
   'template-scheme': true,
   'template-host': true,
+  'template-href': true,
 };
 /** Every reason `checkTrackerRule` answers, derived from the map beside its type (a new member is a compile error
  *  until it is listed). */
@@ -117,7 +118,12 @@ function placeholdersStayOffTheHost(template: string): boolean {
 /** One rule, checked without ever running it against a document value. A pattern is at most 200 characters, compiles
  *  as `^(?:pattern)$` with flag `u` (and alone, so it cannot close the anchoring group itself, as `a)|(b` would),
  *  and does not match the empty string. A template is an absolute `https://` URL whose placeholders sit only in the
- *  path after the host, the query or the fragment. A template with no placeholder is allowed: it links one fixed URL. */
+ *  path after the host, the query or the fragment. A template with no placeholder is allowed: it links one fixed URL. And the frame
+ *  must be able to draw its links: the template, each placeholder filled with a letter (what any filled capture is, as
+ *  `encodeURIComponent` leaves it), passes the frame's own href check, `isTrackerHref` (wave 117, ticket
+ *  `x2-fu-tracker-links-residuals`). A template it refuses (white space, a user name before the host, a backslash or `%5c`, a
+ *  hidden or control character) made every link of the rule one the tracker job drops, so the operator saw no link and no reason;
+ *  now Save refuses it, and the tracker job, which checks a rule here before it runs it (`readyRule`), skips it the same way. */
 export function checkTrackerRule(r: TrackerRule): TrackerRuleCheck {
   if (typeof r.pattern !== 'string') return { ok: false, why: 'pattern-invalid' };
   if (r.pattern.length > TRACKER_PATTERN_MAX_CHARS) return { ok: false, why: 'pattern-long' };
@@ -131,6 +137,7 @@ export function checkTrackerRule(r: TrackerRule): TrackerRuleCheck {
   if (anchored.test('')) return { ok: false, why: 'pattern-empty-match' };
   if (typeof r.template !== 'string' || !/^https:\/\//i.test(r.template)) return { ok: false, why: 'template-scheme' };
   if (!placeholdersStayOffTheHost(r.template)) return { ok: false, why: 'template-host' };
+  if (!isTrackerHref(r.template.replace(PLACEHOLDER_RE, 'Z'))) return { ok: false, why: 'template-href' };
   return { ok: true };
 }
 
