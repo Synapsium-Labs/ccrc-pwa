@@ -56,6 +56,11 @@ const LEAVE_WORDS: Readonly<Record<RenewedBindingLeave, true>> = {
 };
 export const RENEWED_BINDING_LEAVES = Object.keys(LEAVE_WORDS) as readonly RenewedBindingLeave[];
 
+/** The words this module quotes, for the coordination kebab scan: a leave word rides the verdict's `why`, never a mail or run
+ *  refusal. Derived from the record, never kept by hand. */
+export const isRenewedBindingLeave = (word: string): word is RenewedBindingLeave =>
+  Object.prototype.hasOwnProperty.call(LEAVE_WORDS, word);
+
 const leave = (why: RenewedBindingLeave): RenewedBindingVerdict => ({ kind: 'leave', why });
 const before = (a: GenerationFact, b: GenerationFact): boolean => a.term < b.term || (a.term === b.term && a.n < b.n);
 
