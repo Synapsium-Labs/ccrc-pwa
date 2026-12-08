@@ -25,8 +25,9 @@ const rebind = (s: CoordStore, program: string, fromUuid: string, toUuid: string
 describe('decideIncarnationRebind (L1)', () => {
   const bound = [{ slug: 'prog-a', uuid: 'u-1' }];
   const INC = { kind: 'measured' as const, incarnation: 'inc-1' };
+  const LINEAGE = { kind: 'measured' as const, incarnation: 'inc-1', conversations: ['u-0', 'u-1'] };
   const op = (o: Partial<Extract<RebindProof, { kind: 'operator' }>> = {}): RebindProof =>
-    ({ kind: 'operator', program: 'prog-a', registryIncarnation: INC, itemIncarnation: INC, ...o });
+    ({ kind: 'operator', program: 'prog-a', registryIncarnation: INC, itemLineage: LINEAGE, ...o });
   const reg = (uuid: string) => ({ kind: 'measured' as const, uuid });
   it('refuses an unmeasured registry and a missing row as two words, and moves nothing', () => {
     expect(decideIncarnationRebind({ session: 'lane-a', registry: { kind: 'unmeasured', detail: 'd' }, bound, proof: op() }))
@@ -46,12 +47,21 @@ describe('decideIncarnationRebind (L1)', () => {
   it('the operator\'s proof refuses unless the registry row is the incarnation the item is about (review A3)', () => {
     expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound,
       proof: op({ registryIncarnation: { kind: 'measured', incarnation: 'inc-2' } }) })).toMatchObject({ kind: 'refuse', why: 'incarnation-changed' });
-    for (const side of ['registryIncarnation', 'itemIncarnation'] as const) {
+    for (const side of ['registryIncarnation', 'itemLineage'] as const) {
       for (const read of [{ kind: 'absent' as const }, { kind: 'unmeasured' as const, detail: 'd' }]) {
         expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: op({ [side]: read }) }))
           .toMatchObject({ kind: 'refuse', why: 'incarnation-unmeasurable' });
       }
     }
+  });
+  it('the operator\'s proof moves only a binding on a conversation of the item\'s generation\'s row, else refuses not-in-lineage (review R1)', () => {
+    // Both incarnations agree (the item is about the first generation of a recreated row), but the binding is the old row's.
+    const recreated = op({ itemLineage: { kind: 'measured', incarnation: 'inc-1', conversations: ['u-2'] } });
+    expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-2'), bound, proof: recreated }))
+      .toMatchObject({ kind: 'refuse', why: 'not-in-lineage' });
+    // Only the item's programme is asked, so another programme's binding on the old row is never the reason.
+    expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-3'), bound, proof: op() }))
+      .toEqual({ kind: 'rebind', toUuid: 'u-3', moves: [{ slug: 'prog-a', fromUuid: 'u-1' }] });
   });
   it('the operator\'s proof answers nothing to do before any refusal that only gates a move (review A2, A3, A4)', () => {
     const unreadable = { kind: 'unmeasured' as const, detail: 'd' };
@@ -61,7 +71,7 @@ describe('decideIncarnationRebind (L1)', () => {
         .toEqual({ kind: 'none', why: 'not-bound' });
     }
     // Already on the registry's conversation: current, whatever the incarnations read.
-    for (const o of [{ itemIncarnation: { kind: 'absent' as const } }, { registryIncarnation: unreadable },
+    for (const o of [{ itemLineage: { kind: 'absent' as const } }, { registryIncarnation: unreadable },
       { registryIncarnation: { kind: 'measured' as const, incarnation: 'inc-2' } }]) {
       expect(decideIncarnationRebind({ session: 'lane-a', registry: reg('u-1'), bound, proof: op(o) })).toEqual({ kind: 'none', why: 'current' });
     }

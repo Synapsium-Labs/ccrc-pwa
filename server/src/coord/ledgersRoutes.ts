@@ -783,15 +783,15 @@ export interface LedgerOperatorDeps {
   lifecycle?: ProgrammeDoorPorts;
 }
 
-/** The tick's `rebind` field (D-9495): what the tick of a degraded renewal's item did to the
- *  renewed session's binding. `rebound` names the programmes moved; `nothing` had none to move; `refused` says why. */
 /** What the tick of a degraded renewal's item carries into the store: the registry's two readings and who ticked. */
 type TickRenewal = { readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead; readonly actor: ProgrammeActor };
 
+/** The tick's `rebind` field (D-9495): what the tick of a degraded renewal's item did to the renewed session's binding.
+ *  `rebound` names the programmes moved; `nothing` had none to move. A refusal is never a 200: it refused the whole tick
+ *  (`tickRebindVerdict`, review A4), so the answer is the 409 `rebind-refused` (review R3). */
 export type TickRebindAnswer =
   | { readonly outcome: 'rebound'; readonly programmes: readonly string[]; readonly detail: string }
-  | { readonly outcome: 'nothing'; readonly detail: string }
-  | { readonly outcome: 'refused'; readonly why: string; readonly detail: string };
+  | { readonly outcome: 'nothing'; readonly detail: string };
 
 /** What `nothing` says, per the policy's reason (review nit: never "already bound" for a session that is not bound). */
 const NOTHING_DETAIL: Readonly<Record<Extract<SessionRebind['decision'], { kind: 'none' }>['why'], string>> = {
@@ -802,15 +802,11 @@ const NOTHING_DETAIL: Readonly<Record<Extract<SessionRebind['decision'], { kind:
   'no-lineage': 'its renewal recorded no registry row incarnation, so no programme follows it',
 };
 
-function rebindAnswer(r: SessionRebind): TickRebindAnswer {
-  const d = r.decision;
+/** The words of a tick that stood: its decision was `none`, or a `rebind` whose every write the verdict saw succeed. */
+function rebindAnswer(d: Exclude<SessionRebind['decision'], { kind: 'refuse' }>): TickRebindAnswer {
   if (d.kind === 'none') return { outcome: 'nothing', detail: NOTHING_DETAIL[d.why] };
-  if (d.kind === 'refuse') return { outcome: 'refused', why: d.why, detail: d.detail };
-  const moved = r.results.filter((x) => x.result.ok).map((x) => x.slug);
-  const failed = r.results.filter((x) => !x.result.ok);
-  if (failed.length === 0) return { outcome: 'rebound', programmes: moved, detail: `${moved.join(', ')} kept by its renewed conversation` };
-  const first = failed[0]!.result as Extract<SessionRebind['results'][number]['result'], { ok: false }>;
-  return { outcome: 'refused', why: first.kind, detail: `${failed[0]!.slug} was not rebound (${first.kind} ${first.by})` };
+  const moved = d.moves.map((m) => m.slug);
+  return { outcome: 'rebound', programmes: moved, detail: `${moved.join(', ')} kept by its renewed conversation` };
 }
 
 /** The tick's words to the operator, and the reasons behind the two programme refusals. Programme lifecycle W2 (D-8992):
@@ -1208,7 +1204,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     }
     if (!res.ok) return refuseRoute(reply, res.why, { detail: `item ${id} cannot be ticked from here` });
     deps.bus.emit('waiting');
-    const rebind = 'rebound' in res && res.rebound !== undefined ? rebindAnswer(res.rebound) : undefined;
+    const stood = 'rebound' in res && res.rebound !== undefined ? res.rebound.decision : undefined;
+    const rebind = stood === undefined || stood.kind === 'refuse' ? undefined : rebindAnswer(stood);
     return reply.code(200).send({ ok: true, item: operatorView(coord, res.item, now), ...(rebind === undefined ? {} : { rebind }) });
   };
 

@@ -161,15 +161,21 @@ describe('the go-live rebind: a renewed generation that proves its conversation 
       .toEqual([`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-a-renewal)`]);
   });
 
-  it('a renewal under ANOTHER row incarnation (the id reused by a recreated workspace) moves nothing (review A1)', () => {
+  it('a renewal under ANOTHER row incarnation (the id reused by a recreated workspace) moves nothing (review A1, R1)', () => {
     const l = lane();
     l.start('startup', U1);
     proveGeneration(l, U1);
     renew(l, U2, INC_REUSED);
     proveGeneration(l, U2);
+    // `startOutcome` answers `renewed` across the recreate (its clearing test comes before its same-row test), so the lineage's
+    // same-incarnation filter is what keeps the old row's conversation out of it.
     expect(outcomeOf(l, 1)).toBe('renewed');
     expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: COORD, coordinatorUuid: U1 });
     expect(l.logs).toContain(`ccrc-server: generations: generation ${l.gen().id} went live: nothing of ${COORD}'s programmes moved (not-in-lineage)`);
+    // ...and no later pass asks it into a rebind either (review A5's retry reads the same lineage).
+    l.pass();
+    l.pass();
+    expect(l.s.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: U1 });
   });
 
   for (const source of ['startup', 'clear'] as const) {

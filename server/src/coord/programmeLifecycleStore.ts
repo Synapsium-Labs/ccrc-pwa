@@ -575,11 +575,15 @@ function withdrawUnfiledInTx(db: DatabaseSync, session: string, uuid: string | n
   }
 }
 
-/** The live real programmes bound to this session id, under any uuid (the rebind's candidates; `incarnationRebindPolicy.ts`
- *  decides which move). Ended programmes and placeholders are owned by nobody or are not a programme yet, so they are not read. */
+/** The live programmes bound to this session id, under any uuid (the rebind's candidates; `incarnationRebindPolicy.ts`
+ *  decides which move): real programmes and the session's unfiled placeholder (review R2: a renewed coordinator of a programme
+ *  not yet filed keeps it too; `bindCoordinatorInTx` binds an unfiled placeholder, and `withdrawUnfiledInTx` withdraws only a
+ *  placeholder other than the one being moved, so the rebind neither files nor withdraws it). Ended programmes and filed or
+ *  withdrawn placeholders are owned by nobody, so they are not read. */
 export function liveBindingsOfSession(db: DatabaseSync, session: string): { readonly slug: string; readonly uuid: string | null }[] {
   return (db.prepare(
-    `SELECT slug, coordinatorUuid AS uuid FROM programs WHERE coordinator = ? AND state NOT IN ${ENDED_SQL} AND placeholder IS NULL ORDER BY slug`,
+    `SELECT slug, coordinatorUuid AS uuid FROM programs WHERE coordinator = ? AND state NOT IN ${ENDED_SQL} `
+    + "AND (placeholder IS NULL OR placeholder = 'unfiled') ORDER BY slug",
   ).all(session) as { slug: string; uuid: string | null }[]).map((r) => ({ slug: r.slug, uuid: r.uuid }));
 }
 

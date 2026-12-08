@@ -23,7 +23,7 @@ import { isDigestCorrectionSubject } from '../coord/digest.js';
 import { isRulingSource, type Checkpoint, type CheckpointHandover, type CheckpointNote, type Ruling } from './checkpoint.js';
 import { provesConversation, type GenView } from './generationMachine.js';
 import { tx } from '../coord/tx.js';
-import type { GenerationLineage, IncarnationRead } from '../coord/incarnationRebindPolicy.js';
+import type { GenerationLineage, IncarnationLineage } from '../coord/incarnationRebindPolicy.js';
 import { stampSequenceInTx } from '../coord/overlordSequenceStore.js';
 import type { SpotProbe } from './probes.js';
 import { isBackstopHour, isBackstopZone, type BackstopRead } from '../../../shared/renewal-readings.js';
@@ -488,24 +488,34 @@ export function generationLineageOf(db: DatabaseSync, id: number):
   const prev = stmt(db, 'SELECT outcome FROM continuity_generations WHERE identity = ? AND term = ? AND n = ?')
     .get(identity, term, n - 1) as { outcome: unknown } | undefined;
   const incarnation = typeof inc === 'string' && inc !== '' ? inc : null;
-  const earlier = incarnation === null ? [] : (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g '
-    + 'JOIN continuity_starts s ON s.id = g.startId WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ?')
-    .all(identity, session, incarnation, id) as { uuid: unknown }[])
-    .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' && r.uuid !== uuid ? [r.uuid] : []));
+  const earlier = incarnation === null ? []
+    : conversationsOfIncarnation(db, identity, session, incarnation, id).filter((u) => u !== uuid);
   return { sessionId: session, n,
     lineage: { kind: 'read', conversation: uuid, renewal: prev?.outcome === 'renewed', incarnation, earlier } };
 }
 
-/** The row incarnation of a session's generation `n` (D-9495, review A3): the incarnation of the renewal a degraded item is
- *  about. `absent` when the generation recorded none; `unmeasured` when no generation, or more than one incarnation, answers. */
-export function generationIncarnationOf(db: DatabaseSync, sessionId: string, n: number): IncarnationRead {
+/** THE same-incarnation filter of the rebind (D-9495): the conversations of the generations of one session AND one registry row
+ *  incarnation, those minted before generation `beforeId` when it is given. Go-live's lineage and the tick's both read it, so a
+ *  conversation of another row is never in either. */
+function conversationsOfIncarnation(db: DatabaseSync, identity: string, session: string, incarnation: string, beforeId: number | null): string[] {
+  return (stmt(db, 'SELECT DISTINCT s.uuid AS uuid FROM continuity_generations g JOIN continuity_starts s ON s.id = g.startId '
+    + 'WHERE g.identity = ? AND g.sessionId = ? AND g.rowIncarnation = ? AND g.id < ?')
+    .all(identity, session, incarnation, beforeId ?? Number.MAX_SAFE_INTEGER) as { uuid: unknown }[])
+    .flatMap((r) => (typeof r.uuid === 'string' && r.uuid !== '' ? [r.uuid] : []));
+}
+
+/** The lineage of a session's generation `n` (D-9495, reviews A3 and R1), the generation a degraded renewal's item is about: its
+ *  row incarnation and the conversations of every generation of the same session and incarnation. `absent` when the generation
+ *  recorded no incarnation; `unmeasured` when no generation, or more than one incarnation, answers, or the read fails. */
+export function incarnationLineageOf(db: DatabaseSync, sessionId: string, n: number): IncarnationLineage {
   try {
     const rows = stmt(db, 'SELECT DISTINCT rowIncarnation AS inc FROM continuity_generations WHERE identity = ? AND sessionId = ? AND n = ?')
       .all(sessionId, sessionId, n) as { inc: unknown }[];
     if (rows.length !== 1) return { kind: 'unmeasured', detail: `${rows.length} generations ${n} of ${sessionId} answer` };
     const inc = rows[0]!.inc;
     if (inc === null || inc === '') return { kind: 'absent' };
-    return typeof inc === 'string' ? { kind: 'measured', incarnation: inc } : { kind: 'unmeasured', detail: 'its incarnation is not text' };
+    if (typeof inc !== 'string') return { kind: 'unmeasured', detail: 'its incarnation is not text' };
+    return { kind: 'measured', incarnation: inc, conversations: conversationsOfIncarnation(db, sessionId, sessionId, inc, null) };
   } catch (e) {
     return { kind: 'unmeasured', detail: `the generations could not be read: ${e instanceof Error ? e.message : String(e)}` };
   }

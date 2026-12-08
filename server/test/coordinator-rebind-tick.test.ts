@@ -32,11 +32,11 @@ interface Rig { app: FastifyInstance; coord: CoordStore; home: string; cookie: s
 const PASS = 'correct horse battery staple';
 const FAST: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
 
-/** lane-a's generations 1 (conversation OLD) and 2 (the renewal, conversation NEW), both of registry row incarnation `inc`:
- *  the item the tests raise is about generation 2. */
-function seedGenerations(coord: CoordStore, inc: string | null): void {
+/** lane-a's generations 1 (conversation OLD) and 2 (the renewal, conversation NEW), of registry row incarnation `inc` (generation
+ *  1 of `inc1` when given: a row recreated between them): the item the tests raise is about generation 2. */
+function seedGenerations(coord: CoordStore, inc2: string | null, inc1: string | null = inc2): void {
   let n = 0;
-  for (const [uuid, outcome] of [[OLD, 'woken'], [NEW, 'renewed']] as const) {
+  for (const [uuid, outcome, inc] of [[OLD, 'woken', inc1], [NEW, 'renewed', inc2]] as const) {
     n += 1;
     const st = coord.insertStart({ sessionId: 'lane-a', reportId: `r-${n}`, uuid, source: 'startup', model: 'claude-opus-5-5',
       rowIncarnation: inc, reportedAt: n, receivedAt: n });
@@ -53,7 +53,8 @@ function seedGenerations(coord: CoordStore, inc: string | null): void {
 
 /** prog-a is bound to lane-a under its OLD conversation (its first run opened it); the registry now reads lane-a under NEW,
  *  as row incarnation `regInc` (null: no `.generation` file); lane-a's generations recorded `genInc`. */
-async function rig(registryUuid: string = NEW, o: { regInc?: string | null; genInc?: string | null; armed?: boolean } = {}): Promise<Rig> {
+async function rig(registryUuid: string = NEW,
+  o: { regInc?: string | null; genInc?: string | null; gen1Inc?: string | null; armed?: boolean } = {}): Promise<Rig> {
   const home = mkTmp('ccrc-rebind-tick-');
   const regInc = o.regInc === undefined ? INC : o.regInc;
   seedRow(home, 'lane-a', { uuid: registryUuid, ...(regInc === null ? {} : { generation: regInc }) });
@@ -61,7 +62,8 @@ async function rig(registryUuid: string = NEW, o: { regInc?: string | null; genI
   const armed = o.armed ?? false;
   if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
-  seedGenerations(coord, o.genInc === undefined ? INC : o.genInc);
+  const genInc = o.genInc === undefined ? INC : o.genInc;
+  seedGenerations(coord, genInc, o.gen1Inc === undefined ? genInc : o.gen1Inc);
   const base = testDeps(home, recorder().run);
   app = await buildServer({ ...base, cfg: { ...base.cfg, authEnabled: armed }, mailToken: ID_GATE_TOKEN, coord }, new Bus());
   let cookie: string | null = null;
@@ -191,6 +193,31 @@ describe('B1: the tick of a degraded renewal\'s item rebinds the renewed coordin
     expect([res.statusCode, res.json().error, res.json().why], res.body).toEqual([409, 'rebind-refused', 'incarnation-changed']);
     expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
     expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinatorUuid: OLD });
+  });
+
+  it('R1: the item is about the FIRST generation of a recreated row, so both incarnations agree, but the binding is the old row\'s: the tick refuses not-in-lineage', async () => {
+    // Generation 1 (row INC, conversation OLD) and generation 2 (row INC_REUSED, conversation NEW, its predecessor ended
+    // `renewed`); the registry reads INC_REUSED under NEW; prog-a is bound to OLD, a conversation of the old row.
+    const r = await rig(NEW, { regInc: INC_REUSED, genInc: INC_REUSED, gen1Inc: INC });
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'rebind-refused', why: 'not-in-lineage' });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: OLD });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    expect(coordEvents(r)).toHaveLength(1);
+  });
+
+  it('R2: a renewed coordinator of an unfiled placeholder keeps it: the tick rebinds it, and it stays an unfiled placeholder', async () => {
+    const r = await rig();
+    r.coord.db.prepare("UPDATE programs SET placeholder = 'unfiled' WHERE slug = 'prog-a'").run();
+    const id = raiseDegraded(r);
+    const res = await tick(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ rebind: { outcome: 'rebound', programmes: ['prog-a'] } });
+    expect(r.coord.programmeLifecycleRow('prog-a')).toMatchObject({ coordinator: 'lane-a', coordinatorUuid: NEW });
+    expect(r.coord.db.prepare("SELECT placeholder, state FROM programs WHERE slug = 'prog-a'").get())
+      .toMatchObject({ placeholder: 'unfiled' });
   });
 
   it('A2/A4: a programme already handed to another session stands on the tick, though the id was since reused', async () => {

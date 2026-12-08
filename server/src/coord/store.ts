@@ -26,7 +26,7 @@ import type { CallRow, NewCall } from './coordCalls.js';
 import * as planStore from './planStore.js';
 import * as lifecycle from './programmeLifecycleStore.js';
 import {
-  decideIncarnationRebind, identityPathUuid, tickRebindVerdict, type IncarnationRead, type RebindDecision, type RebindProof, type RegistryUuidRead,
+  decideIncarnationRebind, identityPathUuid, tickRebindVerdict, type IncarnationLineage, type IncarnationRead, type RebindDecision, type RebindProof, type RegistryUuidRead,
   type TickRebindVerdict,
 } from './incarnationRebindPolicy.js';
 import { isDegradedRenewalItem, renewalItemGenerationOf } from '../continuity/renewalFeed.js';
@@ -12406,8 +12406,9 @@ export class CoordStore {
    *  registry for a degraded renewal's item: when the ticked item IS the server-minted item of a degraded renewal
    *  (`isDegradedRenewalItem` over its raise origin, re-read in this transaction), the renewed session's programme binding moves
    *  to the conversation the registry read (proof `operator`), in the tick's transaction, its event naming the item and the
-   *  operator who ticked (`actor`, review A6). Only the item's own programme moves (A2), and only while the registry row is the
-   *  incarnation of the generation the item is about (A3: its `n`, read back from the server's title). Any refusal, by the
+   *  operator who ticked (`actor`, review A6). Only the item's own programme moves (A2), only while the registry row is the
+   *  incarnation of the generation the item is about (A3: its `n`, read back from the server's title), and only from a
+   *  conversation of that same row (R1). Any refusal, by the
    *  policy or by the writer, refuses the whole tick (`tickRebindVerdict`, A4): nothing is written and the item stays open. */
   tickWithMail<T>(id: number, answer: string | null, now: number, queue: (item: ItemRow) => T,
     renewal?: { readonly registry: RegistryUuidRead; readonly registryIncarnation: IncarnationRead; readonly actor: lifecycle.ProgrammeActor }) {
@@ -12417,11 +12418,11 @@ export class CoordStore {
       r = ledgers.tickWithMail(this.db, id, answer, now, (item) => {
         if (renewal !== undefined && isDegradedRenewalItem({ ...item, origin: ledgers.raiseOriginOf(this.db, item.id) })) {
           const n = renewalItemGenerationOf(item.raisedBy, item.title);
-          const itemIncarnation: IncarnationRead = n === null
+          const itemLineage: IncarnationLineage = n === null
             ? { kind: 'unmeasured', detail: `item ${item.id}'s title names no generation of ${item.raisedBy}` }
-            : timers.generationIncarnationOf(this.db, item.raisedBy, n);
+            : timers.incarnationLineageOf(this.db, item.raisedBy, n);
           rebound = this.rebindSessionInTx(item.raisedBy, renewal.registry,
-            { kind: 'operator', program: item.program, registryIncarnation: renewal.registryIncarnation, itemIncarnation }, renewal.actor,
+            { kind: 'operator', program: item.program, registryIncarnation: renewal.registryIncarnation, itemLineage }, renewal.actor,
             `the operator ticked item ${item.id}, the degraded renewal of ${item.raisedBy}: its current conversation keeps the programme`,
             { item: item.id }, now);
           const verdict = tickRebindVerdict(rebound.decision, rebound.results);

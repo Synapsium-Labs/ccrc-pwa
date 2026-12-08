@@ -16,8 +16,10 @@
 //     null incarnation is no lineage), only when the registry names exactly that generation's conversation, and only a binding
 //     whose uuid is the conversation of an EARLIER generation of the same session AND the same row incarnation;
 //   - `operator` (the operator ticked the server-minted item of a degraded renewal): only the item's own programme's binding,
-//     and only when the registry row's incarnation now is the incarnation of the generation the item is about, so an old item
-//     ticked after the id was reused binds nothing.
+//     only when the registry row's incarnation now is the incarnation of the generation the item is about, so an old item
+//     ticked after the id was reused binds nothing, and only a binding whose uuid is the conversation of a generation of that
+//     same session AND incarnation (review R1: the generation the item is about may be the first of a recreated row, so the
+//     two incarnation readings agree while the binding is the old row's; that binding refuses `not-in-lineage`).
 // A binding with a null uuid (seeded by the migration) already matches by the session id alone, so it is never moved here.
 // The hand-over door to the same id (B2) is `identityPathUuid` below.
 
@@ -41,18 +43,25 @@ export type GenerationLineage =
       readonly earlier: readonly string[] }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
+/** The generation a degraded renewal's item is about, as the store read it: its row incarnation and the conversations of every
+ *  generation of the same session AND that incarnation (`continuityStore.ts#incarnationLineageOf`), or why it cannot say. */
+export type IncarnationLineage =
+  | { readonly kind: 'measured'; readonly incarnation: string; readonly conversations: readonly string[] }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'unmeasured'; readonly detail: string };
+
 /** What proves the session's current conversation is the coordinator the programme was bound to. */
 export type RebindProof =
   | { readonly kind: 'proven-generation'; readonly lineage: GenerationLineage }
   | { readonly kind: 'operator'; readonly program: string; readonly registryIncarnation: IncarnationRead;
-      readonly itemIncarnation: IncarnationRead };
+      readonly itemLineage: IncarnationLineage };
 
 /** One live programme bound to the session, with the uuid it is bound under. */
 export interface SessionBinding { readonly slug: string; readonly uuid: string | null }
 
 export const REBIND_REFUSALS = [
   'registry-unmeasurable', 'not-in-registry', 'registry-names-another-conversation', 'lineage-unreadable',
-  'incarnation-unmeasurable', 'incarnation-changed',
+  'incarnation-unmeasurable', 'incarnation-changed', 'not-in-lineage',
 ] as const;
 export type RebindRefusal = (typeof REBIND_REFUSALS)[number];
 
@@ -111,7 +120,7 @@ export function decideIncarnationRebind(input: {
   // same-id Hand over, say) stands whatever the incarnations read.
   if (proof.kind === 'operator') {
     const reg = proof.registryIncarnation;
-    const item = proof.itemIncarnation;
+    const item = proof.itemLineage;
     if (reg.kind === 'unmeasured') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: reg.detail };
     if (reg.kind === 'absent') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: `${session}'s registry row records no incarnation` };
     if (item.kind === 'unmeasured') return { kind: 'refuse', why: 'incarnation-unmeasurable', detail: item.detail };
@@ -122,9 +131,16 @@ export function decideIncarnationRebind(input: {
       return { kind: 'refuse', why: 'incarnation-changed',
         detail: `${session} is another registry row than the one whose renewal the item is about: the session id was reused` };
     }
+    // Review R1: the binding must be a conversation of that same row. The two readings above agree for the first generation of
+    // a recreated row, so without this the old row's binding would move to the new row.
+    const own = stale.filter((b) => item.conversations.includes(b.uuid));
+    if (own.length === 0) {
+      return { kind: 'refuse', why: 'not-in-lineage',
+        detail: `${stale.map((b) => b.slug).join(', ')} is bound to a conversation of another registry row than ${session}'s now` };
+    }
+    return { kind: 'rebind', toUuid, moves: own.map((b) => ({ slug: b.slug, fromUuid: b.uuid })) };
   }
-  const covered = proof.kind === 'operator' ? stale
-    : stale.filter((b) => proof.lineage.kind === 'read' && proof.lineage.earlier.includes(b.uuid));
+  const covered = stale.filter((b) => proof.lineage.kind === 'read' && proof.lineage.earlier.includes(b.uuid));
   if (covered.length === 0) return { kind: 'none', why: 'not-in-lineage' };
   return { kind: 'rebind', toUuid, moves: covered.map((b) => ({ slug: b.slug, fromUuid: b.uuid })) };
 }

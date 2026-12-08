@@ -31,11 +31,16 @@ lane and no second writer. The registry is read fresh for every move, and an unr
    refused rebind, does not leave the coordinator stuck.
 2. **The tick.** When the operator ticks the server-minted item of a degraded renewal, the item's own programme moves to
    the registry's conversation. This happens only while the registry row's incarnation is the incarnation of the
-   generation the item is about. Any refusal refuses the whole tick (`rebind-refused`, 409), and the item stays open.
+   generation the item is about, and only when the binding is on a conversation of a generation of that same session
+   and row. The generation the item is about can be the first of a recreated row, so the incarnation check alone would
+   pass for the old row's binding. Any refusal refuses the whole tick (`rebind-refused`, 409), and the item stays open.
    The move records the signed-in operator's device.
-3. **The same-id Hand over.** When the operator hands a programme over to the session it is already bound to, the binding
+3. **Placeholders.** A session's unfiled placeholder is a rebind candidate under the same rules. The writer binds an
+   unfiled placeholder and withdraws only a placeholder other than the one being moved, so a rebind neither files nor
+   withdraws it.
+4. **The same-id Hand over.** When the operator hands a programme over to the session it is already bound to, the binding
    takes that session's current conversation.
-4. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's
+5. **The Hand over button.** The programme header has a Hand over button. Its sheet starts on the stored binding's
    session (`boundSession`, an additive field of the programmes read), even when the line reads `no-coordinator`. It
    lists only sessions of the programme's project.
 
