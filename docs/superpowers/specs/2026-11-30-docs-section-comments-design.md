@@ -144,12 +144,13 @@ While the composer is open the browser's Back closes it and nothing else: the co
 page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
 what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
 opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
-and the reader can change it). On another version of the same document place (D-9281: any other commit of it, or a draft pin's changed bytes) it comes back only on a section of the new
-version whose own source text and whose heading path (the headings above it) both match the section chosen, wherever its lines
-now are; when more than one section reads the same, the nearest one takes it and the composer asks the reader to check the
-section. With no such section, no section chosen, or a document whose headings did not load, the box opens empty (a headings
-list that failed leaves the stored text for a later opening). An accepted send clears it. When the composer asks the destination again and that ask fails,
-it offers **Check again**, so Send is never left off with no way on.
+and the reader can change it). On another version of the same document place (D-9281: any other commit of it, or for a draft
+pin another head or other bytes) it comes back only on a section of the new version whose own source text and whose heading
+path (the headings above it) both match the section chosen, wherever its lines now are; when more than one section reads the
+same, the nearest one takes it and the composer asks the reader to check the section. With no such section, no section
+chosen, or a document whose headings did not load, the box opens empty (a headings list that failed leaves the stored text
+for a later opening). An accepted send clears it. When the composer asks the destination again and that ask fails, it offers
+**Check again**, so Send is never left off with no way on.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.

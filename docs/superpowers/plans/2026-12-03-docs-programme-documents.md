@@ -1287,7 +1287,7 @@ Build 3 defines the number it uses, in the commit that needs it.
   Amended 2026-12-08 (review 5055, the coordinator's ruling): in the drawer, at every width, line one is the head's own
   line, which draws the last crumb (the slug as written), not the name; the name is the list's heading below the head, and
   `drawerTitle`'s name feeds the dialog's hidden title only. The design's §4.2 carries the same dated clause, and its §6.2
-  and §7.1 each one dated line.
+  and §6.4 each carry one dated line.
 
 Build 4 defines the two numbers issued to it, in the commit that needs them.
 

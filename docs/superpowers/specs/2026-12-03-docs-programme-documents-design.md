@@ -951,7 +951,7 @@ is not on the default branch, so it carries both marks. The ledger leads Notes b
 *Sketch 2. Narrower, the date and the marks wrap under the title, as a tree row already wraps. In the drawer, Previous
 sits under the bar when there is a step back (D-9236). The list scrolls inside the drawer's body.*
 
-*Amended 2026-12-08 (review 5055, D-9362, §4.2).* Both sketches are as drawn on 2026-12-04 and are not redrawn. On `main`
+*Amended 2026-12-08 (review 5055, D-9362, §4.2).* Both sketches are as drawn on 2026-12-03 and are not redrawn. On `main`
 the drawer's bar row carries no name: line one is the head's own line, Previous first and then the last crumb (the slug as
 written, "programme-a"), and the programme's name, with "Programme" above it, is the list's heading below the head. So
 "Programme a" on the bar's row in both sketches, and "Previous sits under the bar" in the caption, read as the sketches'
