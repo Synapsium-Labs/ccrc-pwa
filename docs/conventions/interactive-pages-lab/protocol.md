@@ -105,8 +105,11 @@ from what the operator sends.
 
 The Chromium column: measured 2026-12-08 (the run started 08:14 UTC), Chrome 153 (Playwright's `chromium-1243` full desktop build,
 headless, WebGL through SwiftShader), by the browser case above in the built console, on a desktop-class Linux box. Each cell is what
-the page's table showed. The case was run four times that day (08:14, 10:3x, 12:2x and 14:34 UTC), on a box shared with other work:
-every row read the same in all four, except the console's main-thread pauses in IP-L5, which are given as the range over the four.
+the page's table showed. The case was run four times that day by the worker (started at 08:14 UTC, in the 10:30s, in the 12:20s and
+at 14:34 UTC) and once more by the review (on the same box, the box's load 12 to 13 at its start), on a box shared with other work.
+The rows of IP-L1 to IP-L4 read the same in every run (only a `blob:` address's random id differs). The IP-L5 rows do not: the
+console's longest pause and the page's per-call times are one box's readings, they vary several-fold between runs, and each cell gives
+the range over the runs that recorded it, naming which.
 
 | Probe group | Desktop Chromium | WebKit on the phone | Firefox on a desktop |
 |---|---|---|---|
@@ -120,9 +123,9 @@ every row read the same in all four, except the console's main-thread pauses in 
 | IP-L2, the three drawings and the model, offline (Stop then Run scripts) | Not run: a phone act | | |
 | IP-L3, a save on one device, a clear on the other | One device only: the page had the console's memory, read nothing at the start, and a tick was saved and answered ok. The two-device acts are the phone's | | |
 | IP-L4, the worst-case page's time | Not run here: its page is AP-R's | | |
-| IP-L5, the busy loop | The page ran its loop for 2 500 ms; the console's 20 ms timer paused at most 91 to 196 ms over four runs (94, 196, 122, 91 ms), the box's load between about 8 and 20 | | |
-| IP-L5, the flood of strings | Ten 200 MiB strings posted on the port, each call 720 to 1 230 ms in the page in the 08:14 run; the console's timer paused at most 92 to 291 ms over four runs (101, 92, 291, 118 ms), the box's load between about 8 and 20 | | |
-| IP-L5, the flood of objects | Four arrays of 5 000 000 objects posted, each call 6 403 to 8 480 ms in the page in the 08:14 run; the console's timer paused at most 111 to 192 ms over four runs (111, 192, 189, 178 ms), the box's load between about 8 and 20 | | |
+| IP-L5, the busy loop | The page ran its loop for 2 500 ms; the console's 20 ms timer paused at most 39 to 196 ms over five runs (94, 196, 122, 91 ms in the worker's four, 39 ms in the review's). One box's readings, varying about fivefold between runs | | |
+| IP-L5, the flood of strings | Ten 200 MiB strings posted on the port, each call 212 to 1 230 ms in the page over the two runs that recorded it (720 to 1 230 ms at 08:14, 212 to 371 ms in the review's); the console's timer paused at most 34 to 291 ms over five runs (101, 92, 291, 118 ms in the worker's four, 34 ms in the review's). One box's readings, varying severalfold between runs | | |
+| IP-L5, the flood of objects | Four arrays of 5 000 000 objects posted, each call 1 983 to 8 480 ms in the page over the two runs that recorded it (6 403 to 8 480 ms at 08:14, 1 983 to 2 150 ms in the review's); the console's timer paused at most 36 to 192 ms over five runs (111, 192, 189, 178 ms in the worker's four, 36 ms in the review's). One box's readings, varying severalfold between runs | | |
 
 **Whose refusal the import map row is.** The walls page's "import map entry to a `data:` module" row is refused by the
 console's build, not by the browser: the console leaves out a page's import map whole when an entry names a `data:` address,
