@@ -178,8 +178,8 @@ if (!landingReplay.ok) {
 // the rows as they are, saying so, rather than refusing every boot until a rollback.
 try {
   const rm = coord.remeasureProgrammesAtBoot(time.clock.wall());
-  if (rm.started + rm.states + rm.released + rm.bound > 0) {
-    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound`);
+  if (rm.started + rm.states + rm.released + rm.bound + rm.renewed > 0) {
+    console.warn(`ccrc-server: programme lifecycle re-measure: ${rm.started} started, ${rm.states} states, ${rm.released} released, ${rm.bound} bound, ${rm.renewed} renewed`);
   }
 } catch (err) {
   console.warn(`ccrc-server: programme lifecycle re-measure failed and wrote nothing (${err instanceof Error ? err.message : String(err)}); the rows are served as they are`);
