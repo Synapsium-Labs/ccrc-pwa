@@ -19,7 +19,11 @@
 //   - THE ⋯ MENU'S LAST ACTS ARE THE SECTION'S CLOSING ROWS (`overviewActs`): Move to another account, Renew now (a
 //     coordinator's) and Archive or Restore, each with the gate, the refusal words (`title`) and the confirmation the menu
 //     had (the swap and archive sheets; Renew and Restore asked none). Archive is drawn in the danger tone.
-import { useId } from 'react';
+//
+// Overlord wave 355 (the operator's request): THE SESSION'S GENERATION, after Renew now's label in the switch's muted state-word
+// style, or, where no Renew now row is drawn, a read-only line in its place (never a button). The words and the place are
+// `generationWords.ts`', carried on the header's view (`view.generation`); nothing is drawn when the row has no generation.
+import { Fragment, useId } from 'react';
 import type { ReactNode } from 'react';
 import { Icon, cn } from '@ccrc/ui';
 import { commandDoor } from '../command/door';
@@ -31,6 +35,7 @@ import {
   BROWSER_SWITCH_TEXT, browserBoxOf, browserHeldView, browserMcpView, browserSwitchNote, browserSwitchOn,
 } from '../fleet/browserMcpWords';
 import { useSessionFlowsIfMounted } from '../session/SessionFlows';
+import { generationPlaceOf, type GenerationLine } from '../session/generationWords';
 import type { SessionMenuEntry } from '../session/sessionMenu';
 import type { SessionHeaderView } from '../session/sessionHeaderView';
 import { InspectorSection } from './InspectorSection';
@@ -65,8 +70,14 @@ function DocsRow({ entry, docs }: { entry: SessionMenuEntry; docs: NonNullable<S
   );
 }
 
-/** One row that runs its act's command: a door (History, and Docs) or a closing act (Move, Renew, Archive, Restore). */
-function ActRow({ entry }: { entry: SessionMenuEntry }): ReactNode {
+/** The generation's muted words (wave 355), in the Browser tools switch's state-word style, with their title. */
+function GenerationWord({ line }: { line: GenerationLine }): ReactNode {
+  return <span className="insp-switch-word" data-generation="" title={line.title ?? undefined}>{line.text}</span>;
+}
+
+/** One row that runs its act's command: a door (History, and Docs) or a closing act (Move, Renew, Archive, Restore). Renew now
+ *  carries the session's generation after its label (`word`, wave 355). */
+function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: GenerationLine | null }): ReactNode {
   if (entry.docs !== undefined) return <DocsRow entry={entry} docs={entry.docs} />;
   return (
     <li>
@@ -79,7 +90,20 @@ function ActRow({ entry }: { entry: SessionMenuEntry }): ReactNode {
       >
         <Icon name={OVERVIEW_DOOR_ICONS[entry.id as keyof typeof OVERVIEW_DOOR_ICONS]} />
         <span className="insp-row-label">{entry.label}</span>
+        {word !== null && <GenerationWord line={word} />}
       </button>
+    </li>
+  );
+}
+
+/** The generation where no Renew now row is drawn (wave 355): a read-only line in the row's place, never a button. */
+function GenerationRow({ line }: { line: GenerationLine }): ReactNode {
+  return (
+    <li className="insp-switch-row">
+      <span className="insp-switch-line">
+        <Icon name={OVERVIEW_DOOR_ICONS['session-renew']} />
+        <GenerationWord line={line} />
+      </span>
     </li>
   );
 }
@@ -125,12 +149,20 @@ export function OverviewDoorsSection({ view }: { view: SessionHeaderView }): Rea
   const browser = view.menu.find((e) => e.id === OVERVIEW_SWITCH_ID);
   const acts = overviewActs(view.menu);
   if (doors.length === 0 && browser === undefined && acts.length === 0) return null;
+  // Wave 355: the generation rides the Renew now row, else a read-only line where that row would be (after Move).
+  const generation = view.generation;
+  const place = generation === null ? null : generationPlaceOf(acts);
   return (
     <InspectorSection id="overview" title="Overview">
       <ul className="insp-doors">
         {doors.map((d) => <ActRow key={d.id} entry={d} />)}
         {browser !== undefined && <BrowserSwitchRow entry={browser} view={view} />}
-        {acts.map((a) => <ActRow key={a.id} entry={a} />)}
+        {acts.map((a) => (
+          <Fragment key={a.id}>
+            <ActRow entry={a} word={place === 'renew-row' && a.id === 'session-renew' ? generation : null} />
+            {place === 'line' && generation !== null && a.id === 'session-swap' && <GenerationRow line={generation} />}
+          </Fragment>
+        ))}
       </ul>
     </InspectorSection>
   );

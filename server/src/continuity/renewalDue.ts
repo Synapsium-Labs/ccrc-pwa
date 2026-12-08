@@ -6,9 +6,10 @@
 // unmeasured, stale or missing reading never makes a renewal due, and never moves the answer to an earlier row.
 import type { FleetRole } from '../../../shared/fleetRoles.js';
 import {
-  HARD_CAP_TOKENS, IDLE_FLOOR_FRACTION, IDLE_SOFT_MS, RESUMED_LONG_FRACTION,
+  COMPACTIONS_SOFT, HARD_CAP_TOKENS, IDLE_FLOOR_FRACTION, IDLE_SOFT_MS, RESUMED_LONG_FRACTION,
   SOFT_CEILING_FRACTION, TURNS_SOFT, WAVE_BOUNDARY_FLOOR_FRACTION, type RenewalTrigger, type TriggerClass,
 } from '../../../shared/continuity.js';
+import type { GenerationHeadroom } from '../../../shared/sessionGeneration.js';
 
 /** A reading: measured with its value, or unmeasured with the reason (a stale sample is unmeasured, never "below"). */
 export type Reading<T> = { readonly kind: 'measured'; readonly value: T } | { readonly kind: 'unmeasured'; readonly why: string };
@@ -110,7 +111,7 @@ const num = measuredCount;
 const flag = (r: Reading<boolean>): Verdict => (r.kind === 'measured' ? r.value === true : 'blind');
 
 /** The hard cap for this reading of the window, or null when the window is unmeasured or not a positive size. */
-function capOf(i: RenewalInputs): number | null {
+function capOf(i: Pick<RenewalInputs, 'windowTokens'>): number | null {
   const w = num(i.windowTokens);
   return w === null || w <= 0 ? null : hardCapTokens(w);
 }
@@ -144,7 +145,7 @@ const PREDICATES: Readonly<Record<RenewalTrigger, (i: RenewalInputs) => Verdict>
     return c === null || f === null ? 'blind' : c > f * SOFT_CEILING_FRACTION;
   },
   turns: (i) => gt(i.turns, TURNS_SOFT),
-  'two-compactions': (i) => ge(i.compactions, 2),
+  'two-compactions': (i) => ge(i.compactions, COMPACTIONS_SOFT),
   idle: (i) => all(ge(i.idleMs, IDLE_SOFT_MS), contextPast(i, IDLE_FLOOR_FRACTION, false)),
   'daily-backstop': (i) => flag(i.backstopDue),
   'new-install': (i) => flag(i.installBehind),
@@ -176,4 +177,38 @@ export function renewalDue(i: RenewalInputs): RenewalDue {
     else if (v && why === null) why = t;
   }
   return why === null ? { due: false, blind } : { due: true, cls: TRIGGER_CLASS[why], why, blind };
+}
+
+/** What `renewalHeadroom` reads: the role and the three readings the forecastable rows take. */
+export type HeadroomInputs = Pick<RenewalInputs, 'role' | 'contextTokens' | 'windowTokens' | 'compactions'>;
+
+/** Why a reading the fraction needs is not a measured count: its own reason, or that it is not one. */
+const unmeasuredWhy = (what: string, r: Reading<number>): string => `${what}: ${r.kind === 'unmeasured' ? r.why : 'not a count'}`;
+
+/**
+ * How close a generation is to the renewal rows that can be forecast (Overlord wave 355, the operator's "how close to its
+ * renewal"): the context against the hard cap for its window (`hard-cap`, the row's own `hardCapTokens`), and the compactions in
+ * this generation against `COMPACTIONS_SOFT` (`two-compactions`), each ONLY when `RENEWAL_ROWS[role]` takes that row, through
+ * `measuredCount`; the larger fraction wins, and `row` names it. A fraction of 1 is the row's own threshold (`hard-cap` fires
+ * at the cap, `two-compactions` at the count). Every other row is an event and is never forecast. A role that takes neither row
+ * is `none`; a reading either row needs that is not measured is `unmeasured`, never 0, since the missing fraction could be the
+ * larger one (§11.7's monotonic rule).
+ */
+export function renewalHeadroom(i: HeadroomInputs): GenerationHeadroom {
+  const rows = RENEWAL_ROWS[i.role];
+  const parts: { fraction: number; row: 'context' | 'compactions' }[] = [];
+  if (rows.includes('hard-cap')) {
+    const c = num(i.contextTokens);
+    if (c === null) return { kind: 'unmeasured', why: unmeasuredWhy('context', i.contextTokens) };
+    const cap = capOf(i);
+    if (cap === null) return { kind: 'unmeasured', why: unmeasuredWhy('window', i.windowTokens) };
+    parts.push({ fraction: c / cap, row: 'context' });
+  }
+  if (rows.includes('two-compactions')) {
+    const n = num(i.compactions);
+    if (n === null) return { kind: 'unmeasured', why: unmeasuredWhy('compactions', i.compactions) };
+    parts.push({ fraction: n / COMPACTIONS_SOFT, row: 'compactions' });
+  }
+  const top = parts.reduce<(typeof parts)[number] | null>((a, p) => (a === null || p.fraction > a.fraction ? p : a), null);
+  return top === null ? { kind: 'none' } : { kind: 'measured', fraction: top.fraction, row: top.row };
 }

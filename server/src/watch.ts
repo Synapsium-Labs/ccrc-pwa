@@ -187,7 +187,9 @@ import { runStuckPass } from './coord/runStuckPass.js';
 import { isUntoldNotice, untoldPass } from './coord/untold.js';
 import { casesPass } from './coord/casesLane.js';
 import { overlapsPass } from './coord/overlapsLane.js';
-import { gatherGenerationReadings, generationsPass, type CompactionsMemo, type EmptyTries } from './continuity/generationsLane.js';
+import { gatherGenerationReadings, generationsPass, renewalInputsOf, type CompactionsMemo, type EmptyTries } from './continuity/generationsLane.js';
+import { renewalHeadroom } from './continuity/renewalDue.js';
+import type { GenerationHeadroom } from '../../shared/sessionGeneration.js';
 import { iso } from './continuity/card.js';
 import { renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
@@ -1151,6 +1153,9 @@ export class FleetWatcher {
   private readonly diskAlarm = new DiskAlarmLane(() => this.deps);
   /** The provider-failure ladder, run inside the stall pass on the facts that pass read (`providerRetryLane.ts`). */
   private readonly providerRetry = new ProviderRetryLane(() => this.deps);
+  /** Wave 355: each live generation's headroom (`renewalHeadroom`) over the inputs the generations lane's last pass read,
+   *  keyed by generation id; replaced whole by every pass. Empty before the first pass. */
+  private generationHeadroom: ReadonlyMap<number, GenerationHeadroom> = new Map();
   /** D-8955: a cleanup lane that stops finishing anything while the disk is under pressure raises one item and one push. */
   private readonly diskLaneStall = new DiskLaneStallLane(() => this.deps);
   /** The host-pressure beat (#1170): its last reading classifies a stalled link. */
@@ -2050,6 +2055,9 @@ export class FleetWatcher {
 
   /** What the provider-failure ladder says of each session, for every assembly of the fleet. */
   currentProviderRetries(): ReturnType<ProviderRetryLane['wire']> { return this.providerRetry.wire(); }
+
+  /** Wave 355: each live generation's headroom as the generations lane's last pass judged it, for every assembly of the fleet. */
+  currentGenerationHeadroom(): ReadonlyMap<number, GenerationHeadroom> { return this.generationHeadroom; }
 
   /** The failures the provider ladder's last pass measured, for the adaptive cap's `provider-overload` signal; `null` before its first pass. */
   currentProviderFailures(): ReturnType<ProviderRetryLane['failureSnapshot']> { return this.providerRetry.failureSnapshot(); }
@@ -3142,6 +3150,7 @@ export class FleetWatcher {
         pendingDialogs: pending, statuslines: this.statuslines, taskProgress: this.taskProgress, prStates: this.prStates,
         hookStates: this.hookStates, records, coord: this.deps.coord, usageReadings: this.usage,
         headBranches: this.currentHeadBranches(), landings: this.landings, paneListing, limitsRead: limits, providerRetries: this.currentProviderRetries(),
+        generationHeadroom: this.generationHeadroom,
       }));
       // The frame leaves first (console speed S1): the fleet frame follows assembly directly; pools, "Finished" pushes, claims,
       // the lanes, the state cache and the runs frame all wait behind it.
@@ -6470,6 +6479,12 @@ export class FleetWatcher {
         orgOf: (account) => cfg.roster.byId.get(account)?.org ?? null, attempt,
       });
       if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
+      // Wave 355: the console's renewal headroom, from the inputs this pass judged (`renewalInputsOf`), over the rows as the pass
+      // left them; the wave and probe readings take no part in it. A generation the gather did not read is unmeasured.
+      const listed = coord.liveGenerations();
+      const unjudged = { kind: 'unmeasured', why: 'headroom' } as const;
+      this.generationHeadroom = new Map(!listed.ok ? [] : listed.rows.map((g) =>
+        [g.id, renewalHeadroom(renewalInputsOf(g, readings.get(g.id), unjudged, this.deps.time.clock.wall(), unjudged))] as const));
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
       // The start lane's pass (auto-start PR 2 recorded only; PR 3 acts under the start consent), with the item reach, so the
       // item its stop raises pushes once (review 4992 F3); a throw is logged, never thrown.
