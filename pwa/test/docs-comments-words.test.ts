@@ -405,6 +405,18 @@ describe('a draft across versions of the document (D-9281)', () => {
     // A draft that was never marked stays unmarked with one match left.
     expect(draftAcrossVersions({ ...d2, twin: false }, v3, hs2)).toMatchObject({ text: 'my words', twin: false });
   });
+  // Review 4822 F13: the path's length is part of the comparison: a stored path longer than the new one, the new a prefix of it.
+  it('a stored path longer than the new one, the new a prefix of it, is another section', () => {
+    const old = '# v1\n\n## Risks\n\n### Mitigations\n\nNone.\n';
+    const hsOld = [HL(1, 1, 'v1'), HL(3, 2, 'Risks'), HL(5, 3, 'Mitigations')];
+    const now = '# v1\n\n### Mitigations\n\nNone.\n';
+    const hs = [HL(1, 1, 'v1'), HL(3, 3, 'Mitigations')];
+    const d = saved({ lines: { line: 5, lineEnd: 5 }, digest: sectionDigest(old, hsOld, 5), path: headingPath(hsOld, 5) });
+    expect(headingPath(hsOld, 5)).toEqual(['v1', 'Risks']);
+    expect(headingPath(hs, 3)).toEqual(['v1']);
+    expect(sectionDigest(now, hs, 3), 'the same own bytes').toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: '', lines: null });
+  });
   it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
     const src = SRC.replace('intro words', 'intro words\nand one line more');
     const hs = [HL(1, 1, 'Intro'), HL(6, 2, 'Plan'), HL(10, 2, 'Later')];
