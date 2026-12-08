@@ -263,8 +263,9 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
 describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
   it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
     const { dir, db } = openDb();
-    // Rewind to the face-names version, newest first. The produced clock's tip table (167, collaboration 6.1 A) goes
-    // first; its `stall-produced` row may stay (INSERT OR IGNORE).
+    // Rewind to the face-names version, newest first. Undo 168's rollout tables and starter column.
+    db.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout; ALTER TABLE linear_migrations DROP COLUMN startedBy;');
+    // Undo the produced clock's tip table (167, collaboration 6.1 A); its `stall-produced` row may stay (INSERT OR IGNORE).
     db.exec('DROP TABLE run_tip_seen;');
     // Then undo the flow entry columns, their index and the flows-engine row (166, Kit wave 15).
     db.exec(`DROP INDEX flow_outcomes_key_once; ALTER TABLE flow_outcomes DROP COLUMN clientKey;

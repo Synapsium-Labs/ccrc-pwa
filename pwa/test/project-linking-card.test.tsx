@@ -9,7 +9,7 @@ import { ToastHost } from '@ccrc/ui';
 import { LINKING_REFUSALS, type ProjectLinkingWire } from '../../shared/linking';
 import type { ProjectRow } from '../../shared/api';
 import type { HierarchyAnswer, HierarchyProjectRow } from '../../shared/plan';
-import { AUTO_TICKET_TEXT, HIERARCHY_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
+import { AUTO_TICKET_TEXT, HIERARCHY_TEXT, ROLLOUT_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { api } from '../src/lib/api';
 import { upkeepPath } from '../src/lib/routes';
@@ -1122,7 +1122,7 @@ describe('an Overlord link (D-8809, D-8808)', () => {
 
 // Reshape in Linear (Linear hierarchy design §11.1, D-8186, Task 5.1): the button, its confirm, the re-read and the fixed sentences.
 describe('Reshape in Linear', () => {
-  const STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured'] as const;
+  const STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured', 'failed'] as const;
   const reshape = (n: string): HTMLElement | null => within(rowOf(n)).queryByRole('button', { name: HIERARCHY_TEXT.reshape });
 
   it('the control shows only when not migrated or put back (each of the six states)', async () => {
@@ -1138,6 +1138,15 @@ describe('Reshape in Linear', () => {
   it('a project with no team key has no control', async () => {
     await mount([row('project-a', wire({ teamKey: null }))], hier([hrow('project-a', { teamKey: null })]));
     await within(rowOf('project-a')).findByText('Default: coord-a (live)');
+    expect(reshape('project-a')).toBeNull();
+  });
+
+  it('a failed cutover says so, links its report and offers no Reshape (final review F1)', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], hier([hrow('project-a', { state: 'failed', itemId: 77 })]));
+    const r = within(rowOf('project-a'));
+    expect((await r.findAllByText('Migration failed')).length).toBeGreaterThan(0);
+    expect(r.queryByText('Not migrated')).toBeNull();
+    expect(r.getByRole('link', { name: HIERARCHY_TEXT.failedReport }).getAttribute('href')).toBe(itemPath(77));
     expect(reshape('project-a')).toBeNull();
   });
 
@@ -1819,6 +1828,27 @@ describe('the Behaviour block on the card (D-9205)', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('off'));
     await within(rowOf('project-a')).findByText('Default (Off)');
     expect(api.hierarchy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The rollout switch (D-9223): under the Behaviour block, drawn only when the answer carries `rollout`.
+describe('the rollout switch on the card (D-9223)', () => {
+  const withRollout = (rollout?: HierarchyAnswer['rollout']): HierarchyAnswer =>
+    ({ ...hier([hrow('project-a', { autoTickets: 'default' })]), autoTickets: { value: 'on', updatedAt: 1 }, ...(rollout === undefined ? {} : { rollout }) });
+  const sw = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-linear="rollout"]');
+  const rolloutAnswer = { value: 'off' as const, updatedAt: 1, status: { word: 'off' as const, hold: null, why: null, team: null, next: null, waitingOwner: [], waitingShare: [], unresolved: [], summaryItemId: null, completedAt: null } };
+
+  it('draws after the Behaviour block and before the rows when the answer has a rollout', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withRollout(rolloutAnswer));
+    await screen.findByRole('checkbox', { name: ROLLOUT_TEXT.row });
+    expect(document.querySelector('[data-linear="behaviour"]')!.compareDocumentPosition(sw()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sw()!.compareDocumentPosition(rowOf('project-a')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is absent when the answer has none', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withRollout());
+    await within(rowOf('project-a')).findByRole('checkbox', { name: HIERARCHY_TEXT.initiatives });
+    expect(sw()).toBeNull();
   });
 });
 
