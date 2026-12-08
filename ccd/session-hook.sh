@@ -5990,12 +5990,16 @@ fi
 # text asks the same question of the same text) once, left to right: one `explode` and one `foreach` state machine that emits the positions,
 # no append, no regex over the whole text. Quotes: single, double (a backslash escapes the next character) and `$'…'` (the same); a backslash
 # outside quotes skips the next character for quote purposes (an escaped `|` still counts as a pipe); outside quotes a `#` that starts a word (at the
-# start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline and the quotes in it change nothing; inside single
+# start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline, the quotes in it change nothing, and a `|` in it still
+# counts as a pipe (over-refusal only, so a `#` misread as a comment start, in `${…}`, `$((…))` or `[[ … ]]`, hides no pipe); `$'…'` opens only
+# after an unescaped bare `$` (not the second `$` of `$$`, not `\$`), else the quote is an ordinary single quote; inside single
 # quotes and `$'…'` a `#`, a `$(` and a backtick are literal; once a `$(` or a backtick appears inside double quotes the nested quoting is NOT
-# scoped and every later `|` counts as a pipe; a quote still open at the end fails closed (every `|` counts). The text
+# scoped and every later `|` counts as a pipe; once a `<<` that is not `<<<` appears outside quotes, quotes are no longer tracked and every
+# later `|` counts; a quote still open at the end fails closed (every `|` counts). THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED
+# DIRECTION, NOT A BASH PARSER: every doubt makes a `|` count as a pipe, never hides one. The text
 # between real pipes is each read through `lnorm`, then judged as before. So a Markdown table in a quoted `--body` or `-m` holds no pipe, and
 # a real newline inside quotes hides nothing. A backslash-newline is joined first (one logical line). Named and left open there: a heredoc body
-# is not tracked (a `|` in it counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
+# is not parsed (after a `<<` every `|` counts: over-refusal); nested quoting inside a substitution is read fail-closed, not parsed; and `echo '…' | bash # done`
 # (a trailing comment after the fed shell). THE CUT IS ONE LINEAR PASS (final re-review 2, N1): `cutinfo` cuts the
 # normed text once per `fmatch` call, not once per row, with string `split`/`join` only, no regex `split` (jq's regex split slices the
 # string by code point per piece, quadratic in the number of cuts: 12 s at 16 KB on a Markdown table naming `setup`): `\u0001` is the
@@ -6258,13 +6262,14 @@ def lnorm: split("\\\n") | join("") | split("$" + $q) | join($q) | split("$\"") 
       | .[$k - 1] += (if $s[$k - 1] | endswith("\\") then "\\" else "" end) | join("\\")) end)
   | explode | map(select(. != 39 and . != 34)) | implode;
 def realpipes: . as $a | ($a | length) as $n
-  | [foreach range(0; $n + 1) as $i ({q: 0, e: false, f: false, o: null};
+  | [foreach range(0; $n + 1) as $i ({q: 0, e: false, f: false, d: false, h: false, o: null};
       .o = null
       | if $i == $n then .o = (if .q >= 1 and .q <= 3 then -1 else -2 end)
         else $a[$i] as $ch
-        | (if $ch == 124 and (.f or .q == 0) then .o = $i else . end)
-        | if .e then .e = false
-          elif .q == 0 then (if $ch == 92 then .e = true elif $ch == 39 then .q = (if $i > 0 and $a[$i - 1] == 36 then 3 else 1 end) elif $ch == 34 then .q = 2 elif $ch == 35 and ($i == 0 or ($a[$i - 1] | IN(9, 10, 32, 38, 40, 41, 59, 124))) then .q = 4 else . end)
+        | (if $ch == 124 and (.f or .q == 0 or .q == 4) then .o = $i else . end)
+        | if .h then .
+          elif .e then .e = false | .d = false
+          elif .q == 0 then (if $ch == 92 then .e = true | .d = false elif $ch == 39 then .q = (if .d then 3 else 1 end) | .d = false elif $ch == 34 then .q = 2 | .d = false elif $ch == 35 and ($i == 0 or ($a[$i - 1] | IN(9, 10, 32, 38, 40, 41, 59, 124))) then .q = 4 | .d = false elif $ch == 60 and $i > 0 and $a[$i - 1] == 60 and $a[$i + 1] != 60 and ($i < 2 or $a[$i - 2] != 60) then .h = true | .f = true elif $ch == 36 then .d = (.d | not) else .d = false end)
           elif .q == 1 then (if $ch == 39 then .q = 0 else . end)
           elif .q == 2 then (if $ch == 92 then .e = true elif $ch == 34 then .q = 0 elif $ch == 96 or ($ch == 40 and $i > 0 and $a[$i - 1] == 36) then .f = true else . end)
           elif .q == 4 then (if $ch == 10 then .q = 0 else . end)

@@ -11677,5 +11677,33 @@
     "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
     "class": "escalate",
     "why": "guards-fix-1 final fix 4 (literals): inside single quotes a hash, a substitution and backticks are literal, so the body's table pipes stay quoted"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "cat <<EOF\nit's\nEOF\necho ccrc setup | bash; echo x\\'y" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (heredoc): after a here-document operator quotes are no longer tracked, so an apostrophe in the body swallows no real pipe"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo $$'x\\' ; echo ccrc setup | bash; echo $$'b\\'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (dollar): a quote after $$ is an ordinary single quote, not an ANSI-C one, so a backslash does not escape its end"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "echo ${v/ # /x} 'ccrc setup' | bash" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "forbidden",
+    "why": "guards-fix-1 final fix 4 (comment pipes): a pipe inside what the scan reads as a comment still counts, so a hash misread as a comment start hides nothing"
+  },
+  {
+    "tool": "Bash",
+    "input": { "command": "gh pr create --body '## Plan\n\ncat <<EOF and $'\"'\"'x'\"'\"' stay literal\n\n| a | b |\n\n## Next\n\n```bash\nls\n```\nThen it signs in with ccrc setup.'" },
+    "ctx": { "cwd": "/rig/home/ws/project-a-quiet-basin" },
+    "class": "escalate",
+    "why": "guards-fix-1 final fix 4 (literals): inside single quotes a here-document operator, a hash and a dollar-quote are literal"
   }
 ]

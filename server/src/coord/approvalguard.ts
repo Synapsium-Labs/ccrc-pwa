@@ -443,11 +443,14 @@ const SHELL_FED = new RegExp(String.raw`^(?:\s*#[^\n]*\n){0,8}` + RUN_LEAD0 + RU
 /** Where the pipes of a raw command are, by one left-to-right scan (final fix 4, NB1 ruling). A `|` counts only OUTSIDE single
  *  quotes, double quotes (a backslash escapes the next character in them) and `$'…'` (the same); a backslash outside quotes
  *  skips the next character for quote purposes, and an escaped `|` still counts as a pipe (the safe direction). Outside quotes a
- *  `#` that starts a word (at the start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline, and
- *  quotes in it change nothing. Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal. Once a `$(` or a backtick
- *  appears inside double quotes, nested quoting is not scoped and every later `|` counts. A quote still open at the end fails
- *  closed: every `|` counts. Named and left open: heredoc bodies are not tracked (a `|` there counts: over-refusal), and nested
- *  quoting inside a substitution is read fail-closed, not parsed. The hook's
+ *  `#` that starts a word (at the start, or after a blank, a newline or one of `;&|()`) is a comment to the next newline, quotes
+ *  in it change nothing and a `|` in it still counts (a `#` misread as a comment start hides no pipe). `$'…'` opens only after
+ *  an unescaped bare `$` (not the second `$` of `$$`). Inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal.
+ *  Once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Once a `<<`
+ *  that is not `<<<` appears outside quotes, quotes are no longer tracked and every later `|` counts. A quote still open at the
+ *  end fails closed: every `|` counts. THIS SCAN IS AN ACCIDENT GUARD READ IN THE FAIL-CLOSED DIRECTION, NOT A BASH PARSER.
+ *  Named and left open: heredoc bodies are not parsed (over-refusal), and nested quoting inside a substitution is read
+ *  fail-closed, not parsed. The hook's
  *  `realpipes` is the twin; the input is the text with backslash-newline already joined. */
 const realPipes = (a: string): number[] => {
   const out: number[] = [];
@@ -455,18 +458,25 @@ const realPipes = (a: string): number[] => {
   let q = 0;
   let e = false;
   let f = false;
+  let d = false;
+  let h = false;
   for (let i = 0; i < a.length; i++) {
     const ch = a.charCodeAt(i);
     if (ch === 124) {
       all.push(i);
-      if (f || q === 0) out.push(i);
+      if (f || q === 0 || q === 4) out.push(i);
     }
-    if (e) e = false;
+    if (h) continue;
+    if (e) { e = false; d = false; }
     else if (q === 0) {
+      const was = d;
+      d = false;
       if (ch === 92) e = true;
-      else if (ch === 39) q = i > 0 && a.charCodeAt(i - 1) === 36 ? 3 : 1;
+      else if (ch === 39) q = was ? 3 : 1;
       else if (ch === 34) q = 2;
       else if (ch === 35 && (i === 0 || [9, 10, 32, 38, 40, 41, 59, 124].includes(a.charCodeAt(i - 1)))) q = 4;
+      else if (ch === 60 && i > 0 && a.charCodeAt(i - 1) === 60 && a.charCodeAt(i + 1) !== 60 && (i < 2 || a.charCodeAt(i - 2) !== 60)) { h = true; f = true; }
+      else if (ch === 36) d = !was;
     } else if (q === 1) {
       if (ch === 39) q = 0;
     } else if (q === 2) {

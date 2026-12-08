@@ -99,7 +99,10 @@ text and of kept escapes behind the four literals.
   tagged `bash`, inside a quoted `--body`, holds no pipe, so it no longer refuses on any mention of the verb. A backslash-newline is
   joined first, so `echo '…' \<newline>| bash` is still fed. An unbalanced quote fails closed (every `|` counts). Outside quotes a `#` that starts a word is a
   comment to the next newline (its quotes change nothing); inside single quotes and `$'…'` a `#`, `$(` and a backtick are literal;
-  once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts. Pinned by five
+  once a `$(` or a backtick appears inside double quotes, nested quoting is not scoped and every later `|` counts; a `|` inside a
+  skipped comment counts too; `$'…'` opens only after an unescaped bare `$` (not `$$'`); and after a `<<` that is not `<<<` outside
+  quotes, quotes are no longer tracked and every later `|` counts. **This scan is an accident guard read in the fail-closed
+  direction, not a bash parser.** Pinned by five
   must-allow rows (the re-review's four and the older shape), two more (a comment with an apostrophe before a quoted body, and a
   body with literal `$(`, backticks and `#`), fourteen forbidden rows (continuations, quoted newlines, an escaped quote, a
   substitution, a nested double quote in a substitution, `$'…'`, an open quote, a comment apostrophe), and cost rows at 16 KB of
