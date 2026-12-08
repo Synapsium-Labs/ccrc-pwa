@@ -19,9 +19,10 @@
 // different values are `row-changed` (fix round 2, R2-F1: the stored uuid's older generations count too, so a null on the
 // newest of them never hides an older recorded row). A NULL row incarnation never blocks a carry: a start reported without one
 // (a pane spawned without the variable, or a generation recorded before the field existed) is read as "not recorded", not as
-// another row. That is this rule's residual, exactly: a chain whose recorded row incarnations are all one value, or all null,
-// carries, so a re-created row is still carried by the line alone when its own starts and the bound ones, between them, record
-// no second value.
+// another row. That is this rule's residual, exactly: the chain compared (every generation under the stored uuid, the live one
+// and every generation of the identity between them) carries when its recorded row incarnations are all one value, or all
+// null, so a re-created row is still carried by the line alone when that chain records no second value. A generation before
+// the stored uuid's first is not in it: a null renewal carried earlier ends the compared chain there (review 5468, L1-2).
 //
 // A resume keeps Claude Code's conversation id and still mints a generation (an account swap, a wake), so the stored uuid may
 // begin more than one ended generation of the identity (F2): `from` is the newest of them, and only the stored uuid under two

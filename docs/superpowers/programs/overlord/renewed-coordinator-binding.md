@@ -32,14 +32,16 @@ newest of them.
 **The registry row incarnation separates a seat from a reused name** (fix round 1, F1). For a coordinator a generation's
 identity is its session id, and the lane mints the next generation for any start under that id, so the line alone cannot
 tell a renewal from a workspace removed and added again under the same id. ccd mints a row's incarnation once, when the row
-is created (`_reg_generation_init`, called by row creation alone), keeps it in `$REG/<id>.generation` across every respawn,
-swap and wake, removes it only when the row is purged, and spawns each session with it as `CCRC_SESSION_GENERATION`. The
+is created (`_reg_generation_init`; ccd also calls it from the supervise path and from a workspace restore, and every call
+mints only when the file is absent), keeps it in `$REG/<id>.generation` across every respawn, swap and wake, removes it only
+when the row is purged, and spawns each session with it as `CCRC_SESSION_GENERATION`. The
 hook reports it with every start (`rowIncarnation`, null when the pane has no such variable), and the lane copies it onto
 the generation it mints (`continuity_generations.rowIncarnation`). Measured on the fleet box at the fix round: 78 of the 79
 registry rows that carry a uuid carry a generation file, and this worker's pane carries the variable. What I could not
 measure: how many recorded starts on the server carry one, because the server's database is on the other box. The code
-says a start reports null only from a pane spawned without the variable (ccd warns when it spawns one that way) or from a
-build older than the field.
+says a start reports null only from a pane spawned without the variable or from a build older than the field. ccd spawns
+without it on a contended lock and when no lock tool is installed, and warns then; the resume retry whose lock cannot be
+taken again drops it without a warning (fix round 2, R2-F5), and a swap or a wake is such a resume.
 
 ## The rule (the coordinator's call)
 
@@ -48,8 +50,10 @@ one:
 - the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
   row incarnation, and the carry starts from the newest of them;
 - the new uuid is that identity's one live generation in the bound session, later in its line; and
-- the bound generation, the live one and every generation of the identity between them agree on the registry row
-  incarnation. A null row incarnation agrees with any: it is "not recorded", never another row.
+- every generation under the stored uuid, the live one and every generation of the identity between them agree on the
+  registry row incarnation. A null row incarnation agrees with any: it is "not recorded", never another row. The stored
+  uuid's older generations count too (fix round 2, R2-F1), so a null on the newest of them never hides an older recorded
+  row.
 
 Anything else is left as it is, with its reason: `no-uuid` (a migration-seeded binding, which compares by id already),
 `unread`, `bound-to-live`, `no-earlier-generation`, `no-live-generation`, `ambiguous` (two live generations, or the stored
@@ -106,6 +110,11 @@ hand-over keeps the stored uuid; a hand-over to another session and back works t
   never blocks a carry, or every generation recorded before the field existed would never carry. So a workspace removed
   and added again under the same id, whose starts arrive with no row incarnation (a pane spawned without the variable),
   is carried as a renewal would be. Where the row incarnation is recorded on both sides, the carry stops (`row-changed`).
+  Exactly: the chain the carry compares is every generation under the stored uuid, the live one and every generation of
+  the identity between them, and it carries when its recorded row incarnations are all one value, or all null. The same
+  residual can be
+  reached in two hops (review 5468's L1-2, refuted and kept): generation 1 on R1 is bound, a null renewal (generation 2)
+  is carried, and a re-created row's generation 3 on R2 is then carried from generation 2, whose own record names no row.
 - **The window, and what the renewed incarnation sees in it.** From the renewed start until the next lane pass mints its
   generation and carries the binding (one or two lane periods, up to about a minute), a run open by the renewed
   incarnation is refused `claimed-by-another` naming its own session id, and the item, call and return doors answer
@@ -144,25 +153,40 @@ hand-over keeps the stored uuid; a hand-over to another session and back works t
     - (h) a pass that mints nothing still carries (F6).
     - (i) a carry refused because the renewed incarnation owns another programme logs one line over three passes and a
       boot (F5).
+  - Fix round 2: (i) also pins the memo's key and its forgetting. A refusal that stops standing (the programme handed to
+    another session) and stands again (handed back) logs again, once. A further renewal whose incarnation owns a third
+    programme logs its own line for the same programme (R2-F2).
 - `server/test/renewed-binding-decider.test.ts`: every verdict of the decider, the resume line, the row-incarnation span,
-  a null row incarnation, the leave words and their guard, and the why the behaviour file spells.
-- `server/test/continuity-generations-store.test.ts`: `generationsOfSession` read directly over two sessions (M13).
+  a null row incarnation, the leave words and their guard, and the why the behaviour file spells. Fix round 2 adds R1,
+  null, then R2 live under the stored uuid (`row-changed`; the same chain on one row carries, R2-F1), and another
+  identity's generation on another row inside the span (`rebind`, R2-F3).
+- `server/test/continuity-generations-store.test.ts`: `generationsOfSession` read directly over two sessions (M13), after
+  a start that mints nothing, so generation ids and start ids differ; and an empty row incarnation fails the whole read
+  (R2-F4).
+- `server/test/continuity-renewal-readings-wiring.test.ts`: the watcher hands every generations pass its refusal memo
+  (R2-F2). The field is optional on the lane's deps, so only this pin sees it dropped.
 
-Mutants, each run against the three files in a scratch clone of the branch. All are killed:
+Mutants, each run at fix round 2's code against the four files above in a scratch clone of the branch. All 20 are killed:
 
 | Mutant | Killed by |
 |---|---|
-| M1: rebind to any one live generation of the session, whatever the stored uuid | 12 cases: (a), (c), (d), (f), (g), 7 decider cases |
-| M2: the lane's pass does not run the carry | (a), (e2), (f), (g) respawn, (h), (i) |
+| M1: rebind to any one live generation of the session, whatever the stored uuid | 14 cases: (a), (c), (d), (f), (g), 9 decider cases |
+| M2: the lane's pass does not run the carry | (a), (e2), (f), (g), (h), both (i) cases |
 | M3: the boot re-measure does not run the carry | (b) |
-| MF2: the stored uuid on two generations is `ambiguous` again | (f), the decider's resume case |
-| MF2b: `from` is the first earlier generation, not the newest | (f), the decider's resume case |
-| MF1: the row-incarnation check dropped | (g) re-created row, the decider's seat case |
+| MF2: the stored uuid on two generations is `ambiguous` again | (f), the decider's resume and R2-F1 cases |
+| MF2b: `from` is the first earlier generation, not the newest | (f), the decider's resume and R2-F1 cases |
+| MF1: the row-incarnation check dropped | (g) re-created row, the decider's seat and R2-F1 cases |
 | MF1b: the span is only `from` and `to` | the decider's seat case (a generation between on another row) |
-| MF1c: a null row incarnation counts as a row | (g) respawn, the decider's null case |
+| MF1c: a null row incarnation counts as a row | (g) respawn, the decider's null and R2-F1 cases |
 | MF1d: the stored uuid under two rows is not `ambiguous` | the decider's ambiguity case |
 | MF3: the live generation of any identity | (d), the decider's identity case |
-| MF4: the read joins a generation to the start of the same id | (a) |
+| MF4: the read joins a generation to the start of the same id | (a), the store's direct read case |
 | M13: the read drops its session filter | the store's direct read case, (d) |
-| MF6: the carry runs only on a pass that minted | (h), (i) |
-| MF5: every refusal logged on every pass | (i) |
+| MF6: the carry runs only on a pass that minted | (h), both (i) cases |
+| MF5: every refusal logged on every pass | both (i) cases |
+| X1r: the R2-F1 fix reverted, the span alone compared | the decider's R2-F1 case |
+| X2: the span without its identity filter | the decider's R2-F3 case |
+| X3: the refusal memo keyed on the programme alone | the second (i) case (a new target uuid) |
+| X4: the refusal memo never forgets | the second (i) case (stands again) |
+| X5: the read's row-incarnation check dropped | the store's empty row incarnation case |
+| X6: the watcher hands the pass no memo | the readings wiring pin |

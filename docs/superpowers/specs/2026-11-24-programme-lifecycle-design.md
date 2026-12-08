@@ -448,8 +448,8 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   uuid (#4537): the renewal carry moves it to the new one when the server's own record proves the new incarnation continues
   the bound one, which is when the stored uuid is the start uuid of an earlier generation of the bound session's identity
   (`continuity_generations` joined to `continuity_starts`; a resume keeps the uuid and mints again, so the newest such
-  generation), the new uuid is that identity's live generation, and the two and every generation between them were minted on
-  one registry row incarnation (`continuity_generations.rowIncarnation`, which ccd mints when the row is created and keeps
+  generation), the new uuid is that identity's live generation, and every generation under the stored uuid, the live one and
+  every generation between them were minted on one registry row incarnation (`continuity_generations.rowIncarnation`, which ccd mints when the row is created and keeps
   across every respawn, swap and wake). A name match alone moves nothing, and neither does a session id reused by a
   re-created row. A null row incarnation (a start that reported none) never blocks a carry, so where it is not recorded the
   line alone decides: that is the rule's residual. A compaction keeps the uuid, so there is nothing to carry. `server/src/coord/renewedBinding.ts`
