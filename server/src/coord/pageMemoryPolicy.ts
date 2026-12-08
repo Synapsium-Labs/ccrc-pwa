@@ -83,7 +83,11 @@ export const PAGE_MEMORY_MAX_KEPT_BYTES = 2 + PAGE_MEMORY_RECENT_BATCHES * PAGE_
 
 /** A batch's digest: its place and its changes, as one canonical text, hashed. The id is left out (it is what is compared
  *  against), and the epoch is too: a clear empties the kept answers, and a batch refused for its epoch is not kept (step 1,
- *  review 5105's F2; D-9457), so every kept answer is of the row's own epoch. */
+ *  review 5105's F2; D-9457), so every kept answer this build writes is of the row's own epoch. A row written before that
+ *  fix can still hold the kept answer of a batch refused for its epoch, until eight newer batches push it out or a clear
+ *  empties the list: the same id and changes sent again at the row's epoch then match it at step 2 and are answered as it
+ *  was, every key refused `cleared-elsewhere` (a key that looks secret keyless), rather than decided afresh (plan wave
+ *  M2b's carried finding 5). */
 export function batchDigest(batch: PageMemoryBatch): string {
   const p = batch.place;
   const place = p.kind === 'default' ? [p.kind, p.servedRef, p.servedVia] : p.kind === 'branch' ? [p.kind, p.servedAt ?? null] : [p.kind];
@@ -346,9 +350,13 @@ export function verdictOfBatch(
   const nothingLands = { removals: [], sets: [], anchor: null, defaultRef: null } as const;
 
   // 1. Epoch: a batch of another epoch is refused whole (a page with no row has epoch 0), and is not recorded: the row's
-  //    kept answers are left as they are, so the same stale send, repeated, changes nothing about the page and is refused the
-  //    same way again, and its id never makes the same body sent at the row's epoch read as a retry (review 5105's F2;
-  //    design §6.3, amended 2026-12-06; D-9457).
+  //    kept answers are left as they are, so the same stale send, repeated, is refused the same way again, and its id never
+  //    makes the same body sent at the row's epoch read as a retry (review 5105's F2; design §6.3, amended 2026-12-06;
+  //    D-9457). Nothing about the page changes in this verdict: no value, no revision, no epoch, no anchor or default ref, no
+  //    kept answer. On a row that exists the store still runs its one update with it (`pageMemoryStore.ts#applyBatch`): it
+  //    writes back the same revision, the totals counted again from the values, and the kept answers serialised again, so a
+  //    first build's kept shape is written back in this build's shape, its keys dropped (design §6.3 step 1, amended
+  //    2026-12-07).
   if (batch.epoch !== (page?.epoch ?? 0)) {
     return { kind: 'apply', answer: refuseAll('cleared-elsewhere'), ...nothingLands, landed: false, recentBatches: page?.recentBatches ?? [] };
   }

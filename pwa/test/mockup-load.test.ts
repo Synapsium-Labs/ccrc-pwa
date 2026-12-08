@@ -1103,6 +1103,9 @@ describe('M2a.3: the memory helper written into the page', () => {
       return html(comment(7 + length - empty.page.length));
     }
 
+    // Carried finding 13 of wave M2b, decided: nothing reserves the helper's room. A page within the helper's characters of the
+    // cap builds with no opening (static, or before Run scripts) and is `too-large` once a scripted build gives it one, which the
+    // walls view shows as its page-cap sentence (`mockup-view`). This case pins both halves.
     it('a page that fits alone, by less than its helper, answers too-large whole when given the opening, its chars counting the helper and the seed', async () => {
       const page = await pageOfLength(CAP - 10);
       const alone = await memoryBuild(page);
@@ -1133,6 +1136,19 @@ describe('M2a.3: the memory helper written into the page', () => {
         const over = await memoryBuild(await pageOfLength(CAP - charge + 1), memory);
         expect(over.build).toMatchObject({ ok: false, why: 'too-large' });
       }
+    }, 120_000);
+
+    // Brief point 4 of wave M2b: a seed that takes a page over the cap is the builder's `too-large`, never cut, and the walls view
+    // shows its page-cap sentence for it.
+    it('a seed that takes a page which fits seedless over the cap is too-large, never cut', async () => {
+      const seedless: KeepOpening = { ...KEEP, seed: { nonce: NONCE, epoch: 0, revision: 0, values: [] } };
+      const room = memoryHelperScript(seedless).length + SCRIPT_WRAP;
+      const page = await pageOfLength(CAP - room);
+      expect((await memoryBuild(page, seedless)).build.ok).toBe(true);
+      const charge = memoryHelperScript(KEEP).length + SCRIPT_WRAP;
+      expect(charge).toBeGreaterThan(room);
+      const seeded = await memoryBuild(page, KEEP);
+      expect(seeded.build).toMatchObject({ ok: false, why: 'too-large', chars: CAP - room + charge, cap: CAP });
     }, 120_000);
   });
 

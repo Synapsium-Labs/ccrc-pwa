@@ -537,10 +537,12 @@ describe('LIB.4: a listed library\'s chunk in the console', () => {
   };
   const leaf = (): string => `${server.origin}/docs/${PROJECT}/${SECTION}/chart.html`;
   const framed = (page: Page): Promise<void> => page.locator('.docs-mockup[data-state="framed"]').waitFor({ timeout: 60_000 });
-  /** Run scripts, then the frame's report once the chart has drawn. */
+  /** Run scripts, then the frame's report once the chart has drawn. The scripted frame is the one with `allow-scripts`: since
+   *  M2b the scripted frame opens only once the page's memory read has answered, and until then the static frame stands, so
+   *  the first `.docs-mockup-frame` can be the static one that the scripted frame replaces (M2b fix round 2, R3). */
   const runChart = async (page: Page): Promise<{ painted: number }> => {
     await page.getByRole('button', { name: MOCKUP_TEXT.runScripts }).click();
-    const h = await page.locator('iframe.docs-mockup-frame').first().elementHandle({ timeout: 30_000 });
+    const h = await page.locator('iframe.docs-mockup-frame[sandbox="allow-scripts"]').first().elementHandle({ timeout: 30_000 });
     const f = await h?.contentFrame();
     if (f === null || f === undefined) throw new Error('the viewer has no frame');
     return outOf<{ painted: number }>(f, 'the chart in the viewer');

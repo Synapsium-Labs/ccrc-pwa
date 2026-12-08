@@ -13,6 +13,10 @@ import { inject } from 'vitest';
 import { SKIN_STORAGE_KEY, THEME_STORAGE_KEY, resolveTheme } from '@ccrc/ui';
 import type { FleetSession } from '../../shared/api';
 import type { WorkStateView } from '../../shared/work-state';
+import {
+  PAGE_MEMORY_MAX_BOX_BYTES, PAGE_MEMORY_MAX_PAGE_BYTES, PAGE_MEMORY_MAX_PROJECT_BYTES,
+  type PageMemoryRead, type PageMemoryRevision,
+} from '../../shared/pageMemory';
 import { fleetSession } from '../test/fleetFixture';
 import { CONSOLE_TAB_MARK } from '../src/lib/tabMark';
 import { DIST_KEY } from './dist';
@@ -86,12 +90,27 @@ export function noWorkStateAnswer(sessionId: string) {
 }
 const SESSION_WORK_STATE_PATH = /^\/api\/sessions\/([^/]+)\/work-state$/;
 
+/** What a page's memory read (`GET /api/docs-page-memory`) answers when the fixture names none: the server's own answer for a
+ *  page that has never kept anything (no row, the whole room left; `server/src/coord/pageMemoryRoutes.ts`'s read). The walls
+ *  view reads `{}` as a body it cannot read, which is the could-not-be-checked sentence with Reload under every scripted page
+ *  (design §5.3), so `{}` would put that line, and its Reload, under every scripted mockup a browser row opens (M2b fix round
+ *  2, R2); this is the answer of a real page that keeps nothing. A row that wants another answer names the path. */
+export const NO_PAGE_MEMORY_ANSWER = {
+  ok: true, held: false,
+  room: { page: PAGE_MEMORY_MAX_PAGE_BYTES, project: PAGE_MEMORY_MAX_PROJECT_BYTES, box: PAGE_MEMORY_MAX_BOX_BYTES },
+} as const satisfies PageMemoryRead;
+/** The focus check's revision read for that page: the server answers revision 0, epoch 0 for a page with no row. */
+export const NO_PAGE_MEMORY_REVISION_ANSWER = { ok: true, revision: 0, epoch: 0 } as const satisfies PageMemoryRevision;
+
 /** The answer for a path the fixture does not name: `NO_TIMERS_ANSWER` for a session's timers read, `noWorkStateAnswer`
- *  for a session's work-state read, else `{}`. */
+ *  for a session's work-state read, `NO_PAGE_MEMORY_ANSWER` and `NO_PAGE_MEMORY_REVISION_ANSWER` for a page's memory read
+ *  and its revision read, else `{}`. */
 function unroutedAnswer(pathname: string): unknown {
   if (SESSION_TIMERS_PATH.test(pathname)) return NO_TIMERS_ANSWER;
   const workState = SESSION_WORK_STATE_PATH.exec(pathname);
   if (workState !== null) return noWorkStateAnswer(decodeURIComponent(workState[1]!));
+  if (pathname === '/api/docs-page-memory') return NO_PAGE_MEMORY_ANSWER;
+  if (pathname === '/api/docs-page-memory/revision') return NO_PAGE_MEMORY_REVISION_ANSWER;
   return {};
 }
 

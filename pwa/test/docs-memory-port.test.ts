@@ -559,6 +559,108 @@ describe('answers reach the frame', () => {
   }
 });
 
+// Task M2b.4 (design §5.5, §6.3 "Back to the page"): the view's focus check must tell the console's own batches from another
+// hand's, so the port reports each answer of verdicts with that answer's `prev` and `revision`, and nothing else.
+describe('the port reports each answer (M2b.4)', () => {
+  type Told = { readonly prev: number; readonly revision: number };
+  /** One saved key, a tick, and the world waited on until its write has been called. */
+  async function sendOne(w: World, n = 0): Promise<void> {
+    send(w, n, `k${n}`, '1');
+    await turns(4);
+    await tick();
+  }
+
+  it('an answer of verdicts is reported once, with its prev and its revision', async () => {
+    const w = openWorld({ responses: [{ status: 200, body: { ok: true, revision: 9, prev: 8, results: [{ key: 'k0', ok: true, rev: 9 }] } }] });
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    await handshake(w);
+    await sendOne(w);
+    await until(() => answered(w, 'saved').length === 1, 'the answer');
+    expect(told).toEqual([{ prev: 8, revision: 9 }]);
+  });
+
+  it('a refusing verdict is still an answer of verdicts: it is reported too', async () => {
+    const w = openWorld({ responses: [{ status: 200, body: { ok: true, revision: 5, prev: 5, results: [{ key: 'k0', ok: false, why: 'page-full' }] } }] });
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    await handshake(w);
+    await sendOne(w);
+    await until(() => answered(w, 'refused').length === 1, 'the answer');
+    expect(told).toEqual([{ prev: 5, revision: 5 }]);
+  });
+
+  it('a failed try is not reported; the answer that settles the retry is, once', async () => {
+    const w = openWorld({ responses: [{ status: 500, body: null }] });
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    await handshake(w);
+    await sendOne(w);
+    expect(w.write).toHaveBeenCalledTimes(1);
+    expect(w.bars.at(-1)).toEqual({ kind: 'waiting', reason: 'server-error' });
+    expect(told).toEqual([]);
+    await tick(1000);
+    await until(() => answered(w, 'saved').length === 1, 'the retry answered');
+    expect(told).toEqual([{ prev: 0, revision: 1 }]);
+  });
+
+  it('a not-accepted answer is not reported', async () => {
+    const w = openWorld({ responses: [{ status: 400, body: { ok: false, error: 'bad-batch' } }] });
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    await handshake(w);
+    await sendOne(w);
+    await until(() => answered(w, 'refused').length === 1, 'the refusal');
+    expect(told).toEqual([]);
+  });
+
+  it('a mismatch (a results array of another length) is not reported', async () => {
+    const w = openWorld({ responses: [{ status: 200, body: { ok: true, revision: 2, prev: 1, results: [] } }] });
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    await handshake(w);
+    await sendOne(w);
+    await until(() => answered(w, 'refused').length === 1, 'the refusal');
+    expect(told).toEqual([]);
+  });
+
+  it('unsubscribing stops it, and another listener still hears', async () => {
+    const w = openWorld();
+    const first: Told[] = [];
+    const second: Told[] = [];
+    const off = w.port.onAnswered((a) => first.push(a));
+    w.port.onAnswered((a) => second.push(a));
+    await handshake(w);
+    await sendOne(w, 0);
+    await until(() => answered(w, 'saved').length === 1, 'the first answer');
+    expect(first).toHaveLength(1);
+    off();
+    await sendOne(w, 1);
+    await until(() => answered(w, 'saved').length === 2, 'the second answer');
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(2);
+  });
+
+  it('an answer that arrives after close is not reported', async () => {
+    const w = openWorld();
+    const told: Told[] = [];
+    w.port.onAnswered((a) => told.push(a));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    w.write.mockImplementation(async (_t: PageMemoryTarget, batch: PageMemoryBatch) => {
+      await gate;
+      return okAnswer(batch);
+    });
+    await handshake(w);
+    await sendOne(w);
+    expect(w.write).toHaveBeenCalledTimes(1);
+    w.port.close();
+    release();
+    await turns(6);
+    expect(told).toEqual([]);
+  });
+});
+
 describe('the worker answers what it refuses itself', () => {
   it('a refused key, a value nested 33 deep and a value over the limit are answered on the port, never written, each word noted once', async () => {
     const w = openWorld();

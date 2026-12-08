@@ -36,7 +36,7 @@ This section says what the inventory rests on, and which boundaries no design he
 |---|---|---|
 | Reader frame sandbox | Exactly `allow-scripts` | rich-docs §4.1 |
 | Shell CSP | `frame-src 'none'` | completion plan, Global Constraints |
-| Frame and console | No parent-DOM access, no extra message channel, no window `message` listener in `pwa/src` | rich-docs §4.4, §5.1 |
+| Frame and console | No parent-DOM access, no extra message channel, no window `message` listener in `pwa/src`. Except the memory port of a scripted walls frame (interactive pages design §7.1, §7.2): one transferred port, still no window listener (amended 2026-12-07; wave M2b) | rich-docs §4.4, §5.1 |
 | Library | `@synapsium-labs/docserver` exactly 1.1.0 in this wave. A library change is designed here and released by you. | brief; completion plan Tech Stack |
 | Phone | Both 2026-11-06 phone blocks byte for byte; the tap, one-bar and desktop-fit budgets stand | completion plan, Global Constraints |
 | Caps | Class caps 2 MiB, ccd ceiling 4 MiB, HTML tap-to-render above 1 MiB, mockup assets 64 and 5 MiB | `shared/docs.ts` (B), `pwa/src/docs/mockup/policy.ts` |
@@ -453,7 +453,7 @@ sequenceDiagram
 
 ### 4.8 HTML pages that load sibling files, within the walls
 
-**The idea.** Evidence pages import sibling modules, use import maps, and fetch a JSON or a 3D model. Within today's walls (`allow-scripts`, no channel, the 64-asset and 5 MiB budget, no CSP change), the mockup loader can supply them: it gathers the page's sibling files, as the asset planner already does, and a small shim injected before the page's scripts answers relative `fetch` and `import` from that set. This ships whatever you answer on C3.
+**The idea.** Evidence pages import sibling modules, use import maps, and fetch a JSON or a 3D model. Within today's walls (`allow-scripts`, no channel (except the memory port of a scripted walls frame, interactive pages design §7.1, §7.2: one transferred port, still no window listener; amended 2026-12-07; wave M2b), the 64-asset and 5 MiB budget, no CSP change), the mockup loader can supply them: it gathers the page's sibling files, as the asset planner already does, and a small shim injected before the page's scripts answers relative `fetch` and `import` from that set. This ships whatever you answer on C3.
 
 - **Imports.** Relative module specifiers are resolved by the planner from a bounded scan of each module and rewritten to inline modules, bottom up; a cycle or a dynamic specifier the scan cannot read is reported as "not loaded".
 - **Import maps.** Today a page with an import map is refused (`mockup/load.ts`). The planner reads the map: an entry naming a sibling is inlined like any module, and an entry naming an `https` origin goes through the existing Load external confirmation for that origin, exactly as a CDN script does today. A map naming anything else is refused as now.

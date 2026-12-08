@@ -23,7 +23,7 @@ import { DOCS_PWA_FETCH_CONCURRENCY, type FetchQueue } from '../fetchQueue';
 import { showBytes } from '../objectUrls';
 import { readRange, type RangeReadFailure } from '../range/readRange';
 import { refsFromTokens, rewriteCss, rewriteCssBytes, scanCss, scanCssBytesRefs } from './css';
-import { MOCKUP_MAX_SRCDOC_CHARS } from './frameCap';
+import { MEMORY_HELPER_TAG_CHARS, MOCKUP_MAX_SRCDOC_CHARS } from './frameCap';
 import { listedFileOf, listedImportOf, type ListedFile } from './libraries';
 import { listedDigest, loadListedFile } from './libraryAssets';
 import { memoryHelperScript } from './memoryHelper';
@@ -902,8 +902,11 @@ export function buildMockupSrcdoc(
 
   // M2a.3 (review 5052's F3): the helper and its seed are charged here, in the base, whole: a page whose base with them passes
   // the cap is `too-large`, and a seed is never cut. The helper is one script element, so its own tags are charged too.
+  // Nothing reserves the helper's room (carried finding 13 of wave M2b): a build with no helper may use the whole cap, so a page
+  // within the helper's characters of the cap builds static and is `too-large` once its scripts run with an opening, which the
+  // walls view shows as its page-cap sentence. Reserving it on every build would shrink the cap LIB-2 measured for every page.
   const helperText = scripted && memory !== undefined ? memoryHelperScript(memory) : null;
-  const helperCharge = helperText === null ? 0 : helperText.length + '<script></script>'.length;
+  const helperCharge = helperText === null ? 0 : helperText.length + MEMORY_HELPER_TAG_CHARS;
 
   // The page alone, every reference as written, against the cap: over it nothing can be built.
   const baseChars = head.length + body.length + pageMapCharge + helperCharge;

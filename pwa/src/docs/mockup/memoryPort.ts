@@ -53,9 +53,16 @@ export type MemoryBarState =
   | { readonly kind: 'unsaved-on-leave' }
   | { readonly kind: 'closed-after-drops' };
 
+/** One answer of verdicts, as the console's focus check needs it (design §5.5, §6.3 "Back to the page"): the revision the page stood
+ *  at before the batch (`prev`) and after it (`revision`). */
+export interface MemoryAnswered { readonly prev: number; readonly revision: number }
+
 export interface MemoryPort {
   close(): void;
   onBar(cb: (bar: MemoryBarState) => void): () => void;
+  /** Called once for each answer of verdicts that settled a batch (a refusing verdict included): never for a retry, a
+   *  not-accepted answer or a mismatch, and never after close. Returns the unsubscribe, as `onBar` does. */
+  onAnswered(cb: (a: MemoryAnswered) => void): () => void;
 }
 
 /** A module worker over `memoryPortWorker.ts`. Throws where there is no `Worker` (jsdom, an old browser). */
@@ -85,6 +92,7 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
   const channel = new MessageChannel();
   const worker = deps.spawn();
   const listeners = new Set<(bar: MemoryBarState) => void>();
+  const answeredListeners = new Set<(a: MemoryAnswered) => void>();
   let seen: ReadonlyMap<string, number> = new Map(seed.values.map(([key, , rev]) => [key, rev]));
   // The pending map is mutable and each save sets its one entry: nothing is copied per save. The hold's three tallies run: a
   // save adds to them through `holdVerdict`, a part leaving takes its entries' tally out (`holdAfterSend`), and nothing walks
@@ -134,6 +142,8 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
     if (rows === 'mismatch') return refuseAll(f.part, 'not-accepted');
     tell(rows);
     seen = seenAfter(seen, f.part, sorted.answer);
+    // The console's own batch moved the revision from `prev` to `revision`: the view's focus check must not read that as another hand.
+    for (const cb of [...answeredListeners]) cb({ prev: sorted.answer.prev, revision: sorted.answer.revision });
     bar(barAfter(rows.map((r) => r.answer)));
   };
 
@@ -213,6 +223,12 @@ export function openMemoryPort(frame: HTMLIFrameElement, opening: KeepOpening, d
       listeners.add(cb);
       return () => {
         listeners.delete(cb);
+      };
+    },
+    onAnswered: (cb) => {
+      answeredListeners.add(cb);
+      return () => {
+        answeredListeners.delete(cb);
       };
     },
   };

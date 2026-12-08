@@ -407,8 +407,9 @@ export type AnswerSort =
 const isWhy = (v: unknown): v is PageMemoryWhy => isOneOf(PAGE_MEMORY_WHY, v);
 
 /** The word an answer's body carries: its `error` when that is a string, else its `failure`, else none. A body that is not a
- *  plain object, or whose property cannot be read, has none. */
-function wordOf(body: unknown): string | null {
+ *  plain object, or whose property cannot be read, has none. Exported because `memoryPlace.ts` (M2b.1) reads the memory read's
+ *  failure word through this one reader too, never a second copy. */
+export function wordOf(body: unknown): string | null {
   try {
     if (!isPlainObject(body)) return null;
     if (typeof body.error === 'string') return body.error;
@@ -493,7 +494,15 @@ export function refusalRows(part: readonly PendingSave[], why: PageMemoryWhy): r
 /** The revision the console has seen of each key after an answer: a landed set takes its row's revision, a landed removal
  *  forgets its key (the key is now absent, and `changesOf` reads an absent key as 0), and a refused key keeps its old value.
  *  So the map holds the keys this visit saw land and has not itself removed: for a console that is the page's only writer,
- *  no more than the keys the server holds; a key another writer removed stays in it (D-9466). A results array of another length leaves it unchanged. Answers a new map. */
+ *  no more than the keys the server holds; a key another writer removed stays in it (D-9466). A results array of another length leaves it unchanged. Answers a new map.
+ *  What it holds, with a second writer (D-9487): from its start the map holds the seed's keys and the keys this visit's landed
+ *  sets named, less any key this visit's own landed removal forgot, so it is bounded by the seed's keys and the distinct keys
+ *  this visit's landed sets named. Another device's removal leaves its entry (this console never learns of it: a later save of
+ *  that key is refused `changed-elsewhere`, which keeps the entry), so the map grows past the keys the server holds, by keys
+ *  removed elsewhere. It is left unbounded on purpose: the
+ *  console cannot tell which entries another writer removed, and an entry dropped for a key the server still holds would send
+ *  a later save of it with seen revision 0, refused `changed-elsewhere`, so a save that should land would not. It is not one
+ *  of D-9466's three tallies, and lives as long as the port. */
 export function seenAfter(seen: ReadonlyMap<string, number>, part: readonly PendingSave[], answer: PageMemoryAnswer): Map<string, number> {
   const next = new Map(seen);
   if (answer.results.length !== part.length) return next;

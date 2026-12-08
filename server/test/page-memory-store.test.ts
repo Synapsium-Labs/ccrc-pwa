@@ -254,8 +254,10 @@ describe('the reads', () => {
     expect(text).not.toContain('old-key-text');
   });
 
-  // Review 5105's F2: a batch refused for its epoch is not recorded, so the same stale send, repeated, changes nothing about
-  // the page, and the same id with the same changes then sent at the page's epoch is a fresh batch that lands.
+  // Review 5105's F2: a batch refused for its epoch is not recorded, so the same stale send, repeated, leaves the page row as
+  // it was (the store still runs its update on the row, writing back the same revision, the recounted totals and the kept
+  // list serialised again: design §6.3 step 1, amended 2026-12-07), and the same id with the same changes then sent at the
+  // page's epoch is a fresh batch that lands.
   it('one stale batch sent three times leaves the kept list as it was; the same send at the current epoch lands', () => {
     const { db } = fresh();
     const PLACE: PageMemoryPlace = { kind: 'default', servedRef: 'refs/remotes/origin/main', servedVia: 'default:origin-main' };
@@ -448,7 +450,9 @@ describe('a key that looks secret is never stored, whichever step refused it (br
       set(SECRET_KEY, 'v')]), 1],
   ];
   for (const [name, batch, at] of CASES) {
-    it(`${name}: the stored answer has the keyless row, and nothing stored holds the key`, () => {
+    // A batch of another epoch stores no answer (D-9457): its title says what is true of it, its retry refused again.
+    const kept = batch.epoch === 0 ? 'the stored answer has the keyless row' : 'no answer is stored and its retry is refused again with the keyless row';
+    it(`${name}: ${kept}, and nothing stored holds the key`, () => {
       const { db, key } = seeded();
       save(db, key, batch);
       expectNoKeyStored(db, key, batch, at);
