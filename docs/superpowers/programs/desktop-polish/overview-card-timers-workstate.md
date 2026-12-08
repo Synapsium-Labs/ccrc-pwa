@@ -36,15 +36,15 @@ unchanged, and the run page is unchanged.
   section; (b) the order in the card at a phone, a desk column and a desk float; (c) Work state folded and Timers open, with
   a timer and its Cancel, and a click opens Work state; (d) the headings' pills; (e) a failed read in each section;
   (f) the closed handle's words for two, one, none, a failed read and a read in flight; (g) one read; (h) a cancel and a
-  standing notice over an empty list. Each case runs in both skins where it draws. `pwa/test/work-state-mounts.test.tsx`
+  standing notice over an empty list. Cases (a) to (e) run in both skins; the handle's cases (f) to (h) run in Refined, and the browser file covers both skins. `pwa/test/work-state-mounts.test.tsx`
   and `pwa/test/overview-handle.test.tsx` carry the page-level mount and the handle's own cases. On the clean tree at the
   head of this task, the three files pass: 3 files, 50 cases.
 - **Browser.** Two browser files are rewritten, both skins at 390 and at 1280: `pwa/browser/session-timers.browser.test.ts`
   (27 cases at the head, after the fix round) and `pwa/browser/session-work-state.browser.test.ts` (13 cases). Run alone
   through the wrapper, the other browser files that draw the card or the chat strips pass too: overview-phone 22,
   overview-card 65, refined-phone 61, session-polish 114, row-fit 133, history-timeline 16 with 1 skipped, one-waiting-page 12
-  and session-header 100 (measured at the wave's third commit; the controller refreshes these totals at the final head).
-- **Typecheck.** `tsc --noEmit` over `pwa/` was clean after the behaviour commit.
+  and session-header 100 (measured at the wave's third commit, whose `pwa/src` is the head's: later commits change only the two browser files above and this note).
+- **Typecheck.** `tsc --noEmit` over `pwa/` was clean after the behaviour commit and again at the final head.
 
 ## 4. The mutants
 
@@ -71,7 +71,7 @@ name in every session render and proved nothing; it was discarded and re-run wit
 1. The run page's `TimersSection quiet` and `WorkStateSection mode="quiet"` options now have no production caller; they stay
    for their own tests, and a cleanup wave can drop them.
 2. Work state is read when the card mounts, so on a phone's sheet or a desk float it pops in after the card opens.
-3. At a desk with the float closed, a pending timer shows nowhere: spec §2.9 scopes the count to the phone handle.
+3. At a desk with the float closed, or the column folded to its rail, a pending timer shows nowhere and the header's Overview button carries no count: spec §2.9 scopes the count to the phone handle.
 4. The failed Work state browser case accepts a section that opens by default, where the brief says "once opened".
 5. The desk `openCard` helper in the browser files decides from a non-retrying count: a latent flake, not seen in 40 runs.
 6. The `[data-timers]` count assertions in the browser file can no longer fail; the `data-section` count carries the proof.

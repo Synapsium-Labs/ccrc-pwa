@@ -1,6 +1,6 @@
 // The ONE owner of a session page's timers read (wave 241). L4: it reads `GET /api/sessions/:id/timers` and cancels through
 // `POST /api/sessions/:id/timers/:timerId/cancel`, and nothing else on the page asks for either. The session page mounts
-// `SessionTimersProvider` once; the Overview card's Timers section and the phone handle's pending count (next task) both read
+// `SessionTimersProvider` once; the Overview card's Timers section and the phone handle's pending count both read
 // it through `useSessionTimers`, so the two share one read and one poll, alive while the phone sheet is closed and the card is
 // not in the document. The run page's `TimersSection` has no provider: it calls `useTimersRead` directly, once per session it
 // shows. What each answer means is `timersWords.ts`'s (L1); this file holds the state, the effects and the two acts.

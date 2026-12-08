@@ -20,12 +20,12 @@
 // expanded, where a tap closes it (the modal sheet covers the one at the foot). Its name is "Overview" in both, except that
 // the CLOSED handle also names the pending timers, "Overview · 2 timers" (wave 241, spec §2.9: `overviewHandleName`, from the
 // session page's one timers read, which lives while the card is not in the document), in its `aria-label` and in the visible
-// word, whose count part is its own span (`overview-handle-count`) for the style; the open sheet's handle is "Overview" and its
-// chevron alone. `aria-expanded` says which, `aria-controls` names the card. While the sheet is closed the card is not in the document, so
-// the name points at nothing; that is tolerated beside `aria-expanded="false"`, as the header's button does for the closed
-// float (wave B), and one rule serves both doors. The key `i` is announced only on the closed handle: under the
-// open sheet the shortcut layer holds every key (D-5457, the coordinator's ruling Q2), so Escape, the scrim, a pull down and
-// this handle close it.
+// word, whose count part is its own span (`overview-handle-count`), which no rule styles yet; the open sheet's handle is
+// "Overview" and its chevron alone. `aria-expanded` says which, `aria-controls` names the card. While the sheet is closed
+// the card is not in the document, so the name points at nothing; that is tolerated beside `aria-expanded="false"`, as the
+// header's button does for the closed float (wave B), and one rule serves both doors. The key `i` is announced only on the
+// closed handle: under the open sheet the shortcut layer holds every key (D-5457, the coordinator's ruling Q2), so Escape,
+// the scrim, a pull down and this handle close it.
 import { useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Icon } from '@ccrc/ui';
