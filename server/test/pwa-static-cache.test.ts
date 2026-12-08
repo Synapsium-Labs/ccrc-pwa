@@ -24,7 +24,9 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PWA_ASSET_CACHE, PWA_SHELL_CACHE, pwaStaticOptions } from '../src/pwaStatic.js';
+import {
+  PWA_ASSET_CACHE, PWA_SHELL_CACHE, pwaNotFound, pwaNotFoundAnswer, pwaStaticOptions,
+} from '../src/pwaStatic.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -58,7 +60,7 @@ beforeAll(async () => {
   }
   app = Fastify();
   await app.register(fastifyStatic, pwaStaticOptions(root));
-  app.setNotFoundHandler((_req, reply) => reply.type('text/html').sendFile('index.html'));
+  app.setNotFoundHandler(pwaNotFound);
   await app.ready();
 });
 
@@ -114,6 +116,88 @@ describe('the server registers the PWA root through pwaStaticOptions', () => {
     const calls = [...src.matchAll(/app\.register\(\s*fastifyStatic\s*,\s*(.+?)\);/g)].map((m) => (m[1] ?? '').trim());
     expect(calls, 'one registration of the PWA root').toHaveLength(1);
     expect(calls[0]).toBe('pwaStaticOptions(pwaRoot)');
+  });
+
+  it('server.ts registers one not-found handler, and it is pwaNotFound', () => {
+    const src = readFileSync(path.join(here, '..', 'src', 'server.ts'), 'utf8');
+    const handlers = [...src.matchAll(/app\.setNotFoundHandler\(\s*(.+?)\s*\);/gs)].map((m) => (m[1] ?? '').trim());
+    expect(handlers, 'one not-found handler').toHaveLength(1);
+    expect(handlers[0]).toBe('pwaNotFound');
+  });
+});
+
+// A content-hashed asset the server does not have is a stale page's request, from a page built for an older release.
+// The shell at 200 gave HTML to a script import and to the service worker's precache; a 404 makes workbox refuse it
+// (`bad-precaching-response`), so the install fails and the worker already installed stays. Only a GET under the
+// top-level /assets folder changes: every other path keeps its answer.
+describe('a missing /assets/* path is a 404, never the app shell', () => {
+  const SHELL = '<!doctype html><title>fixture</title>';
+  const get = (url: string) => app.inject({ method: 'GET', url });
+
+  it.each([
+    '/assets/index-Old00000.js',
+    '/assets/style-Old00000.css',
+    '/assets/index-Old00000.js?__WB_REVISION__=abc',
+    '/assets/',
+    '/assets',
+  ])('GET %s answers 404 with the not-found JSON, not the shell', async (url) => {
+    const res = await get(url);
+    expect(res.statusCode, url).toBe(404);
+    expect(res.json(), url).toEqual({ ok: false, error: 'not-found' });
+    expect(String(res.headers['content-type']), url).not.toMatch(/text\/html/);
+    expect(res.body, url).not.toContain(SHELL);
+  });
+
+  it('a present asset is still served', async () => {
+    const res = await get('/assets/index-AbCd1234.js');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe('console.log(1)');
+  });
+
+  it.each(['/s/project-a', '/docs/project-a/specs/a.md', '/'])('GET %s is still the shell at 200', async (url) => {
+    const res = await get(url);
+    expect(res.statusCode, url).toBe(200);
+    expect(res.body, url).toBe(SHELL);
+  });
+
+  it('a path that only looks like the assets folder is a page route: /assetsx/a.js and /x/assets/a.js get the shell', async () => {
+    for (const url of ['/assetsx/a.js', '/x/assets/a.js']) {
+      const res = await get(url);
+      expect(res.statusCode, url).toBe(200);
+      expect(res.body, url).toBe(SHELL);
+    }
+  });
+
+  it('an /api GET is still the not-found JSON, and so is a POST to a page route', async () => {
+    const api = await get('/api/nothing');
+    expect(api.statusCode).toBe(404);
+    expect(api.json()).toEqual({ ok: false, error: 'not-found' });
+    const post = await app.inject({ method: 'POST', url: '/s/project-a' });
+    expect(post.statusCode).toBe(404);
+    expect(post.json()).toEqual({ ok: false, error: 'not-found' });
+  });
+
+  describe('pwaNotFoundAnswer', () => {
+    it.each<[string, string, 'shell' | 'not-found']>([
+      ['GET', '/', 'shell'],
+      ['GET', '/s/project-a', 'shell'],
+      ['GET', '/docs/project-a/specs/a.md', 'shell'],
+      ['GET', '/s/project-a?x=1', 'shell'],
+      ['GET', '/assetsx/a.js', 'shell'],
+      ['GET', '/x/assets/a.js', 'shell'],
+      ['GET', '/assets', 'not-found'],
+      ['GET', '/assets/', 'not-found'],
+      ['GET', '/assets/index-Old00000.js', 'not-found'],
+      ['GET', '/assets/index-Old00000.js?__WB_REVISION__=abc', 'not-found'],
+      ['GET', '/assets?x=1', 'not-found'],
+      ['GET', '/api/nothing', 'not-found'],
+      ['GET', '/ws/session', 'not-found'],
+      ['POST', '/s/project-a', 'not-found'],
+      ['HEAD', '/s/project-a', 'not-found'],
+      ['POST', '/assets/index-Old00000.js', 'not-found'],
+    ])('%s %s -> %s', (method, url, answer) => {
+      expect(pwaNotFoundAnswer(method, url)).toBe(answer);
+    });
   });
 });
 
