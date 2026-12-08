@@ -109,7 +109,8 @@ A join (§7) whose ladder refuses after `joinDecision` answered `join-picked` dr
    programme. An ended programme is owned by nobody. There are no members: a session either owns the programme or has
    nothing to do with it.
 2. Owning is the binding (`programs.coordinator` with `coordinatorUuid`), and nothing else. A run's `claimedBy` follows
-   the binding; a session id reused by a new incarnation (another uuid) owns nothing.
+   the binding; a session id reused by a new incarnation (another uuid) owns nothing, unless the continuity record proves
+   that incarnation continues the bound one (a renewal or a `/clear`, #4537): then the binding moves to it (§9).
 3. A session becomes a programme's coordinator in exactly these ways: it is started with that programme picked, and the
    programme has no live coordinator (§7); it is given a placeholder at spawn (§7); it files its placeholder into a
    programme with no live coordinator, or as a new programme (§7); it opens the first run of a programme that does not
@@ -183,7 +184,8 @@ stuck rows read correctly the moment their stored state is a decision again (§1
 the registry with the bound uuid, or with any uuid while a migration-seeded binding's uuid is still null, and is not
 archived), `no-coordinator` (no binding; the session id is absent from the
 registry; its row carries another uuid, which is a new incarnation; or it is archived, so it cannot take mail until
-restored), or `unmeasured` (the registry or the row's uuid could not be read, or the row is mid-swap or mid-roll in the
+restored; a renewal the continuity record proves is carried to the binding by the next generations pass, §9, so it
+reads `led` again from then), or `unmeasured` (the registry or the row's uuid could not be read, or the row is mid-swap or mid-roll in the
 registry lane's existing carry reading). `unmeasured` is never folded into `no-coordinator`. Hibernated and held rows
 are present: they take mail when idle, as today.
 
@@ -438,8 +440,13 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   and the same binding is the coordinator's one programme: `programmeOf(session, uuid)` reads it from the other side
   (at most one live row, by the partial unique index). `claimsProgramme(session, slug)` reads the binding and compares
   the caller's attributed uuid as the attribution gate compares `claimedByUuid` today (D-5298), so a reused session id
-  owns nothing; a migration-seeded binding with a null uuid compares the id alone until the registry lane stamps the
-  uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
+  owns nothing. A renewal or a `/clear` keeps the session id and changes the uuid; the binding is not left on the old
+  uuid (#4537): the renewal carry moves it to the new one when the server's own record proves the new incarnation continues
+  the bound one, which is when the stored uuid is the start uuid of an earlier generation of the bound session's identity
+  (`continuity_generations` joined to `continuity_starts`) and the new uuid is that identity's live generation. A name match
+  alone moves nothing. A compaction keeps the uuid, so there is nothing to carry. `server/src/coord/renewedBinding.ts`
+  decides; the carry writes a `coordinator` event whose why says it is a renewal. A migration-seeded binding with a null
+  uuid compares the id alone until the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
   rule 3), and refuses a claimant that is not the coordinator: `claimed-by-another` (the code, and every skill text and
   `nestFleet.ts` word that names it, stay) when the binding names another, `not-your-programme` when there is none.
 - **Moves.** Only `CoordStore#reclaimProgram` moves it between sessions (§3), from the hand-over door, the reclaim
@@ -450,7 +457,11 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   (the spawn mint, the first run and a filing as a new programme), `fileInTx` (clearing a filed or withdrawn
   placeholder's binding: every withdraw path calls it, the re-file door's withdraw, the led-programme refusal, the heir
   and start paths that take a session off its placeholder, and the child found late), `decideInTx`'s end release, the
-  registry lane's uuid stamp and seeded-binding release (§13), and the boot re-measure (§15). A release (`moveClaims`'s release choice) clears the binding with the claims, and an end clears
+  registry lane's uuid stamp and seeded-binding release (§13), the boot re-measure (§15), and the renewal carry
+  (`carryRenewedBindingsInTx`, #4537), which moves a binding to the live incarnation of its own session only, never
+  between sessions, from the generations lane's every pass and from the boot re-measure, so a restart clears a binding a
+  renewal left stuck. The hand-over door's same-heir rule stays: naming the bound session as its own heir keeps the
+  stored uuid, so a new incarnation reusing the name is handed nothing by a door; only the record moves it. A release (`moveClaims`'s release choice) clears the binding with the claims, and an end clears
   the binding (§4); the next coordinator then takes the programme by a pick, a filing or a hand-over, never by opening a
   run. Every move and release that leaves a live session owning nothing tells it by one system mail ("You own no
   programme now", §7), and it is listed as a coordinator with no programme (§6).
