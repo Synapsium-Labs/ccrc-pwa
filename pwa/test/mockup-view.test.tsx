@@ -1951,6 +1951,26 @@ describe('memory in the walls view (M2b.3)', () => {
     expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
   });
 
+  it.each([
+    ['a waiting line', { kind: 'waiting', reason: 'expired' } as MemoryBarState, () => waitingSentence('expired')],
+    ['a refusal', { kind: 'refused', why: 'too-fast' } as MemoryBarState, () => refusedSentence('too-fast')],
+    ['a port\'s no-memory-here', { kind: 'refused', why: 'no-memory-here' } as MemoryBarState, () => noMemorySentence('default-changed', VIEW)],
+  ])('the port\'s state line goes when the opening stops keeping: %s from the keep opening is not shown under the outside host\'s (M2b review 3, carry 6)', async (_n, state, sentence) => {
+    const mem = memoryApi({ read: () => heldCall() });
+    const m = mount({ html: OUTSIDE, memory: mem.api });
+    await runScripts(m);
+    emit(opened()[0]!, state);
+    expect(screen.getByText(sentence())).toBeInTheDocument();
+    fireEvent.click(button(/^Load external/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(m.frame()!.getAttribute('csp')).not.toBe(MOCKUP_CSP));
+    expect(opened()[0]!.closed).toBe(true);
+    expect(screen.getByText(noMemorySentence('outside-host', VIEW))).toBeInTheDocument();
+    expect(screen.queryByText(sentence())).toBeNull();
+    expect(screen.queryByRole('button', { name: MOCKUP_TEXT.reload })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
   it('both lines while scripts run with memory: line 1 once a value is kept, line 2 with a seed or a port, TW\'s sentence then absent', async () => {
     const m = mount({ html: SCRIPTED, memory: memoryApi({ read: () => heldCall() }).api });
     await runScripts(m);

@@ -792,6 +792,16 @@ function MockupLive(p: MockupViewProps & {
   const wallsNote = build !== null && !build.ok ? tooLargeNote : overBudgetNote;
   // The `memory` prop is given for a `keep` opening only, the one that opens a port; read-only and none open none.
   const keepOpening: KeepOpening | undefined = opening !== undefined && opening.mode === 'keep' ? opening : undefined;
+  // The port's state line is the keep opening's: when the opening stops being one (Load external confirmed, a re-list that ends the
+  // keeping, a read awaited again), the line goes in the same render, so a waiting or refused line from before never stands under
+  // another opening's own sentence (M2b review 3, carry 6). Adjusted while rendering, as `framedFor` is; a new keep opening's port
+  // clears it again in `onPort`.
+  const keeping = keepOpening !== undefined;
+  const [barKeeping, setBarKeeping] = useState(keeping);
+  if (barKeeping !== keeping) {
+    setBarKeeping(keeping);
+    if (!keeping) setBar(null);
+  }
   let region: ReactNode;
   if (build === null) {
     region = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
