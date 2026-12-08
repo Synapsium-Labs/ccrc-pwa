@@ -135,16 +135,33 @@ const handle = (page: Page) => page.evaluate((sel) => {
     label: el.getAttribute('aria-label'), text: el.textContent, height: r.height,
     left: r.left, right: r.right, bottom: r.bottom, viewW: window.innerWidth, viewH: window.innerHeight,
     wordCut: word === null ? null : word.scrollWidth > word.clientWidth,
+    // The word span is a flex item that wraps at its spaces rather than overflowing, so a label too long for the row is two
+    // lines, not a cut one: the text's line rects (the count span's too) span at most one and a half of the tallest line.
+    wordOneLine: word === null ? null : (() => {
+      const range = document.createRange();
+      range.selectNodeContents(word);
+      const rects = [...range.getClientRects()].filter((q) => q.height > 0);
+      if (rects.length === 0) return false;
+      const spread = Math.max(...rects.map((q) => q.bottom)) - Math.min(...rects.map((q) => q.top));
+      return spread <= 1.5 * Math.max(...rects.map((q) => q.height));
+    })(),
   };
 }, HANDLE);
+/** The one timers read of the page's load, after the card has settled: the count has held at one for a settle window, so a
+ *  second reader that fetches in an effect after the card mounts is seen. Called before any act that re-reads. */
+async function expectOneRead(page: Page, state: { reads: number }): Promise<void> {
+  await page.waitForTimeout(500);
+  expect(state.reads, 'one read of the timers from load, the card settled').toBe(1);
+}
 const handleLabel = (page: Page, label: string) =>
   page.waitForFunction(([sel, want]) => document.querySelector(sel!)?.getAttribute('aria-label') === want, [HANDLE, label] as const,
     { timeout: 20_000 });
 /** Nothing timer-shaped stands in the chat's strips. */
 const stripsHoldNoTimers = (page: Page): Promise<number> =>
-  page.locator('.chat-strips').evaluate((el, note) =>
+  page.locator('.chat-strips').evaluate((el, words) =>
     el.querySelectorAll('[data-timers], [data-timer], [data-section="timers"], button[aria-label^="Cancel timer"]').length
-    + ((el.textContent ?? '').includes(note) ? 1 : 0), TIMERS_WORDS.noteLabel);
+    + words.filter((w) => (el.textContent ?? '').includes(w)).length,
+  [TIMERS_WORDS.noteLabel, TIMERS_WORDS.unread, TIMERS_WORDS.empty, TIMERS_WORDS.gone]);
 
 describe('the session page\'s timers, in the Overview card (timers PR E, ask 417; wave 241)', () => {
   it('the harness answers a session\'s timers read with the server\'s empty list', () => {
@@ -185,10 +202,15 @@ describe('the session page\'s timers, in the Overview card (timers PR E, ask 417
         const { ctx, page, errors } = await openSession(view, answer);
         try {
           await page.waitForTimeout(300);
-          if (onPhone(view)) expect((await handle(page)).label, 'a failed read names no count on the handle').toBe('Overview');
+          if (onPhone(view)) {
+            const h = await handle(page);
+            expect(h.label, 'a failed read names no count on the handle').toBe('Overview');
+            expect(h.text, 'nor in its visible word').toBe('Overview');
+          }
           await openCard(page, view);
           const section = timersSection(page);
           await section.getByText(TIMERS_WORDS.unread).waitFor({ timeout: 20_000 });
+          expect(await stripsHoldNoTimers(page), 'nothing timer-shaped in the strips, the unread line included').toBe(0);
           expect(await section.getByText(TIMERS_WORDS.empty).count()).toBe(0);
           expect(await section.getByRole('button', { name: TIMERS_WORDS.title, exact: true }).getAttribute('aria-expanded'),
             'open by default').toBe('true');
@@ -215,12 +237,13 @@ describe('the session page\'s timers, in the Overview card (timers PR E, ask 417
           expect(h.right, 'inside the viewport, right').toBeLessThanOrEqual(h.viewW);
           expect(h.bottom, 'inside the viewport, foot').toBeLessThanOrEqual(h.viewH);
           expect(h.wordCut, "the handle's label is not cut").toBe(false);
+          expect(h.wordOneLine, "the handle's label stays on one line").toBe(true);
           expect(await sideways(page), 'no sideways scroll, closed').toBe(0);
         }
         await openCard(page, view);
-        if (onPhone(view)) expect(state.reads, 'one read of the timers from load until the sheet first opens').toBe(1);
         const section = timersSection(page);
         await section.getByRole('listitem').first().waitFor({ timeout: 20_000 });
+        await expectOneRead(page, state); // at every width, before any act that re-reads
         expect(await section.getByRole('button', { name: 'Timers 1', exact: true }).count(), 'the pending count is the heading\'s pill').toBe(1);
         expect(await section.getByRole('button', { name: 'Cancel timer 7' }).count()).toBe(1);
         expect(await section.getByText(TIMERS_WORDS.noteLabel).count()).toBe(1);
@@ -277,6 +300,8 @@ describe('the session page\'s timers, in the Overview card (timers PR E, ask 417
         const section = timersSection(page);
         await section.getByRole('button', { name: 'Cancel timer 7' }).click();
         await section.getByText(TIMERS_WORDS.gone).waitFor({ timeout: 20_000 });
+        // The notice renders before the empty re-read lands: wait for the old row to go, then count.
+        await section.getByRole('listitem').waitFor({ state: 'detached', timeout: 20_000 });
         expect(await section.getByRole('button', { name: TIMERS_WORDS.title, exact: true }).count(),
           'the heading names no count over an empty list').toBe(1);
         expect(await section.locator('.insp-count').count()).toBe(0);
@@ -305,10 +330,11 @@ describe('the session page\'s timers, in the Overview card (timers PR E, ask 417
         expect(h.height).toBeGreaterThanOrEqual(44);
         expect(h.right).toBeLessThanOrEqual(h.viewW);
         expect(h.wordCut, "the handle's label is not cut").toBe(false);
+        expect(h.wordOneLine, "the handle's label stays on one line").toBe(true);
         await openCard(page, view);
-        expect(state.reads, 'one read of the timers from load until the sheet first opens').toBe(1);
         const section = timersSection(page);
         await section.getByRole('listitem').first().waitFor({ timeout: 20_000 });
+        await expectOneRead(page, state);
         expect(await section.getByRole('listitem').count()).toBe(2);
         expect(await section.getByRole('button', { name: 'Timers 2', exact: true }).count()).toBe(1);
         expect(await sideways(page), 'the page has no sideways scroll').toBe(0);

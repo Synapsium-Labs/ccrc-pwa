@@ -87,7 +87,9 @@ async function openSession(view: AppView, answer?: { status: number; body: unkno
   await opened.page.goto(`${server!.origin}/s/${SESSION.id}`);
   await opened.page.locator('.chat-strips').waitFor({ state: 'attached', timeout: 20_000 });
   // The read belongs to the card's section, so it lands once the card is in the document (on arrival in a column, after the
-  // float or the sheet opens): a case awaits `read` after it opens the card, never before.
+  // float or the sheet opens): a case awaits `read` after it opens the card, never before. A case that does not await it must
+  // not leave a rejection nobody handles (a timeout, a closed page), so one is attached here; awaiting `read` still throws.
+  read.catch(() => undefined);
   return { ...opened, read };
 }
 
