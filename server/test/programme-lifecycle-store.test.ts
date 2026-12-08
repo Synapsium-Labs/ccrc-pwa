@@ -225,7 +225,7 @@ describe('the boot re-measure (task 9)', () => {
     expect(row(s, 'programme-b')).toMatchObject({ state: 'done', coordinator: null });
     expect(first.states).toBe(2);
     const n = (s.db.prepare('SELECT count(*) AS c FROM programme_events').get() as { c: number }).c;
-    expect(s.remeasureProgrammesAtBoot(200)).toEqual({ started: 0, states: 0, released: 0, bound: 0 });
+    expect(s.remeasureProgrammesAtBoot(200)).toEqual({ started: 0, states: 0, released: 0, bound: 0, renewed: 0 });
     expect((s.db.prepare('SELECT count(*) AS c FROM programme_events').get() as { c: number }).c).toBe(n);
   });
 

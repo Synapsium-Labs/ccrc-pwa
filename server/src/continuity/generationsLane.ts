@@ -134,7 +134,9 @@ export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'li
   | 'designationRead' | 'mailForRecipient' | 'handoverOf' | 'softRenewalsOf' | 'recordSoftRenewal' | 'renewCallsOf' | 'itemsTitledFrom'
   | 'renewRequestsAfter' | 'operatorMarks' | 'advanceMarkQuiet' | 'bindingsOf' | 'renewalModeSetting'
   // renewal readings PR H: the account hold's one write here, and the sandbox check's read of the newest start's report
-  | 'holdAccount' | 'startLoadsOfNewestStart'>;
+  | 'holdAccount' | 'startLoadsOfNewestStart'
+  // #4537: the renewal carry, once a pass after the mints
+  | 'carryRenewedBindings'>;
 
 /** What the registry says of one row at the pass: its current conversation (null: unreadable), its account and its child
  *  mark. */
@@ -204,6 +206,10 @@ export interface GenerationsDeps {
    *  passes, never a decision's durable state. A restart re-asks, and the hold's write answers `changed: false` for a start it
    *  has seen. Absent: no start is asked and no hold is written. */
   readonly holdsSettled?: Set<number>;
+  /** The renewal carry's refusals already logged, by programme and target uuid (#4537, review 5445 F5): a memo kept by the
+   *  caller across passes, never a decision's durable state. A refusal is logged when it first stands and forgotten when it no
+   *  longer does; a restart logs a standing one once again. Absent: every pass logs every refusal. */
+  readonly renewalRefusals?: Set<string>;
 }
 
 /** The empty-try memo: by generation id, then by round kind, the `emptyTryKey` of the newest try that had no question. */
@@ -510,6 +516,29 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       deps.retried.clear();
       for (const id of heldNow) deps.retried.add(id);
     }
+  }
+
+  // ---- THE RENEWAL CARRY (#4537): a bound coordinator renewed or `/clear`ed under a new uuid keeps its programme. After the
+  // mints, so a renewal minted this pass is carried in the same pass, and every pass, so a carry a throw stopped is tried
+  // again. In shadow too: it acts on no session, it moves only a binding the recorded generations prove
+  // (`coord/renewedBinding.ts` decides). A throw is logged and the pass goes on.
+  // A refused carry (the renewed incarnation owns another programme) stands until the operator acts, so it is logged once per
+  // programme and target uuid while it stands (`renewalRefusals`, the caller's memo), not on every pass (review 5445 F5).
+  try {
+    const c = coord.carryRenewedBindings(now);
+    if (c.carried > 0) deps.log(`ccrc-server: generations: renewal carry: ${c.carried} carried`);
+    const standing = new Set<string>();
+    for (const r of c.refused) {
+      const key = `${r.slug}\n${r.toUuid}`;
+      standing.add(key);
+      if (deps.renewalRefusals?.has(key) === true) continue;
+      deps.renewalRefusals?.add(key);
+      deps.log(`ccrc-server: generations: renewal carry: ${r.slug} stays bound to its old incarnation: the binding's writer refused `
+        + `the carry to ${r.toUuid} (${r.kind}: ${r.by}); it stays so until the operator acts`);
+    }
+    for (const key of [...(deps.renewalRefusals ?? [])]) if (!standing.has(key)) deps.renewalRefusals?.delete(key);
+  } catch (e) {
+    deps.log(`ccrc-server: generations: the renewal carry failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // ---- THE CARD READ: a `carded` generation's read of its card, fed to the machine and written with what it read.
