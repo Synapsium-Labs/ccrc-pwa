@@ -387,6 +387,24 @@ describe('a draft across versions of the document (D-9281)', () => {
     expect(draftNoteFor({ ...base, sent: true }), 'chosen then, after a send').toBeNull();
     expect(draftNoteFor({ ...base, twin: true, sent: true }), 'the check note, after a send').toBeNull();
   });
+  // Review 4822 F6: the mark stays across a second commit while the text is still on a guessed section.
+  it('the check mark stays across a second commit until a section is picked, even when one match is left', () => {
+    const v1 = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+    const hs1 = [HL(1, 1, 'Intro'), HL(3, 2, 'Plan'), HL(5, 3, 'Risks'), HL(9, 3, 'Risks')];
+    const d1 = saved({ lines: { line: 9, lineEnd: 9 }, digest: sectionDigest(v1, hs1, 9), path: headingPath(hs1, 9) });
+    // v2: a line added above, so neither lands on the old lines; the nearest is taken and marked.
+    const v2 = `one line more\n${v1}`;
+    const hs2 = [HL(2, 1, 'Intro'), HL(4, 2, 'Plan'), HL(6, 3, 'Risks'), HL(10, 3, 'Risks')];
+    const a = draftAcrossVersions(d1, v2, hs2);
+    expect(a).toMatchObject({ text: 'my words', lines: { line: 10, lineEnd: 10 }, twin: true });
+    // The composer stores what it kept on v2: the section's lines, digest and path there, and the mark.
+    const d2 = saved({ lines: a.lines, digest: sectionDigest(v2, hs2, 10), path: headingPath(hs2, 10), twin: a.twin });
+    // v3: the other twin's own words are edited, so one match is left. The text stays and the mark is kept.
+    const v3 = v2.replace('None.', 'Some, now.');
+    expect(draftAcrossVersions(d2, v3, hs2)).toMatchObject({ text: 'my words', lines: { line: 10, lineEnd: 10 }, twin: true });
+    // A draft that was never marked stays unmarked with one match left.
+    expect(draftAcrossVersions({ ...d2, twin: false }, v3, hs2)).toMatchObject({ text: 'my words', twin: false });
+  });
   it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
     const src = SRC.replace('intro words', 'intro words\nand one line more');
     const hs = [HL(1, 1, 'Intro'), HL(6, 2, 'Plan'), HL(10, 2, 'Later')];

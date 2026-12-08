@@ -305,7 +305,10 @@ export function sectionDigest(source: string, headings: readonly RenderedHeading
  *    one match elsewhere takes the text, at its new lines. No match (a change inside the section, or a draft with no section, digest
  *    or path): the text does not come back. More than one match left and none at the old lines: the text comes back on the nearest.
  *    Whenever more than one section matches, the old lines' included, `twin` is true (review 4798 F3), so the composer says more
- *    than one section reads the same and asks the person to check the section, never that it is the one chosen then.
+ *    than one section reads the same and asks the person to check the section, never that it is the one chosen then. A draft that
+ *    arrives already marked (`Draft.twin`: its text stands on a section that was guessed on an earlier commit and the person has
+ *    not picked one since) stays marked across this commit even when one match is left, until the person picks a section (review
+ *    4822 F6).
  *  - The attempt never comes back: its request id was for the other version's pin, and is never sent with this one.
  *  - Every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
  *    send here takes a new id. */
@@ -321,7 +324,7 @@ export function draftAcrossVersions(
   if (same.length === 0) return none;
   const atOld = same.find((h) => h.line === old);
   const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
-  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1, unknown };
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1 || saved.twin, unknown };
 }
 
 /** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
