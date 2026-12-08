@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DOCS_PATH_MAX_BYTES } from '../../shared/docs.js';
 import { ledgerScan, type LedgerRawRef, type LedgerScanOptions } from '../src/docs/ledgerScan.js';
 
 /** The six section folders a span may start with: the caller's list, so the programmes folder is not in it. */
@@ -12,7 +13,7 @@ const FOLDERS: readonly string[] = [
   'docs/superpowers/specs', 'docs/superpowers/plans', 'docs/product-design', 'docs/conventions', 'docs/vision',
   'docs/promise',
 ];
-const OPTS: LedgerScanOptions = { maxRefs: 5000, titleMax: 200, folders: FOLDERS };
+const OPTS: LedgerScanOptions = { maxRefs: 5000, titleMax: 200, targetMax: DOCS_PATH_MAX_BYTES, folders: FOLDERS };
 const scan = (text: string, o: Partial<LedgerScanOptions> = {}) => ledgerScan(text.split('\n'), { ...OPTS, ...o });
 const refsOf = (text: string, o: Partial<LedgerScanOptions> = {}): LedgerRawRef[] => scan(text, o).refs;
 
@@ -386,6 +387,44 @@ describe('the reference cap', () => {
     const whole = ledgerScan(lines, { ...OPTS, maxRefs: 5000 });
     const cut = ledgerScan(lines, { ...OPTS, maxRefs: 10 });
     expect(cut.steps).toBeLessThan(whole.steps / 10);
+  });
+});
+
+describe('the link target cap: the path gate\'s own figure, applied early', () => {
+  const T = { targetMax: 8 };
+  it('a target of exactly targetMax characters is a reference, and one character more is not', () => {
+    expect(refsOf('[a](12345678)', T)).toEqual([link('12345678', 'a')]);
+    expect(refsOf('[a](123456789)', T)).toEqual([]);
+    expect(refsOf('[a](' + 'x'.repeat(DOCS_PATH_MAX_BYTES) + ')')).toHaveLength(1);
+    expect(refsOf('[a](' + 'x'.repeat(DOCS_PATH_MAX_BYTES + 1) + ')')).toEqual([]);
+  });
+  it('an overlong link is skipped and its neighbours still count, in order', () => {
+    expect(refsOf('[a](ok) [b](123456789) [c](fine)', T)).toEqual([link('ok', 'a'), link('fine', 'c')]);
+  });
+  it('overlong links do not use up maxRefs', () => {
+    const over = '[x](123456789) ';
+    const s = scan(`${over}${over}${over}[a](one) [b](two)`, { ...T, maxRefs: 2 });
+    expect(s.refs).toEqual([link('one', 'a'), link('two', 'b')]);
+    expect(s.capped).toBe(false);
+    // The cap still stops a third good link.
+    expect(scan(`${over}[a](one) [b](two) [c](three)`, { ...T, maxRefs: 2 }).capped).toBe(true);
+  });
+  it('many overlong links across lines cannot push a real link past the reference cap', () => {
+    const lines = [...Array.from({ length: 5001 }, () => '[x](123456789)'), '[a](ok)'];
+    const s = ledgerScan(lines, { ...OPTS, ...T });
+    expect(s.refs).toEqual([link('ok', 'a')]);
+    expect(s.capped).toBe(false);
+  });
+  it('a span is not a link target: targetMax does not touch it', () => {
+    expect(refsOf(tick(A), T)).toEqual([span(A)]);
+    expect(refsOf(`${tick(A)} [a](123456789)`, T)).toEqual([span(A)]);
+  });
+  it('a line of overlong links reads no more steps than the same line without the cap', () => {
+    const lines = ['[a](123456789) '.repeat(4096)];
+    const all = { ...OPTS, maxRefs: Number.MAX_SAFE_INTEGER };
+    const capped = ledgerScan(lines, { ...all, ...T }).steps;
+    const free = ledgerScan(lines, { ...all, targetMax: Number.MAX_SAFE_INTEGER }).steps;
+    expect(capped).toBeLessThan(free);
   });
 });
 

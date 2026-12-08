@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DOCS_PROGRAMME_LEDGER_MAX_BYTES, DOCS_PROGRAMME_MAX_ENTRIES, DOCS_PROGRAMME_MAX_KEY, DOCS_PROGRAMME_MAX_LOOKUPS,
-  DOCS_PROGRAMME_WHERE_WORDS, DOC_SECTIONS, DOC_SECTION_WORDS,
+  DOCS_PATH_MAX_BYTES, DOCS_PROGRAMME_WHERE_WORDS, DOC_SECTIONS, DOC_SECTION_WORDS,
   type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsProgrammeFactsAnswer, type DocsWhereOk, type DraftsFacts,
   type EntryMode,
 } from '../../shared/docs.js';
@@ -592,6 +592,7 @@ describe('programmeLedgerStep: rows 1 to 5 of §4.3, first match from the top', 
     expect(PROGRAMME_SCAN_OPTIONS.folders).toHaveLength(Object.keys(DOC_SECTIONS).length - 1);
     expect(PROGRAMME_SCAN_OPTIONS.maxRefs).toBe(5000);
     expect(PROGRAMME_SCAN_OPTIONS.titleMax).toBe(200);
+    expect(PROGRAMME_SCAN_OPTIONS.targetMax).toBe(DOCS_PATH_MAX_BYTES);
   });
 });
 
