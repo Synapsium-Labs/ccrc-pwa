@@ -56,9 +56,11 @@ Each section shows a count beside its name and a few rows, then "show N more". A
 | 1 | Overview | doors: Docs, History, Browser tools (Terminal stays in the header only) | today's ⋯ menu entries |
 | 2 | Session | account and its limit, model, effort, branch, repo, Claude Code version, where it runs, context used | today's chip rail and facts line |
 | 3 | Programme | who it works for, the Goals door, its run | today's coordination chip and Goals door |
+| 3b | Work state | the session's goal, phase and its reason, the approaches it set aside, its artifacts and its next step; drawn only while the session keeps one | today's Work state strip in the chat (added 2026-12-08, section 2.9) |
 | 4 | ~~Pull requests~~ | removed 2026-12-04 (2.8): the Landing section shows where the session's PR stands; the PR sheet stays in the command palette | — |
 | 4b | Landing | the session's project's landing line: its status, its entries, where this session's PR stands in it, the pause control | today's `LandingLine` on the project card (the operator, 2026-11-29: "landing line could move over there too") |
 | 5 | Tasks | the session's tasks | today's Tasks section and strip |
+| 5b | Timers | the reminders the session set itself, with Cancel; drawn only while one is pending | today's Timers strip in the chat (added 2026-12-08, section 2.9) |
 | 6 | Mail | its mail | today's Mail section and strip |
 | 7 | Helpers | its subagents and background shells | today's Helpers section |
 | 8 | ~~Routing and lane~~ | removed 2026-12-03 (2.8): the lane's meter moves into Session | — |
@@ -69,7 +71,7 @@ The card is built from the Inspector's shared sections (`pwa/src/inspector/`), w
 
 These came out of a builder's read of the first draft; each is my call.
 
-- **The task and mail strips** leave the chat column at desk widths only (900 px and wider), where the card holds them. Below 900 they stay as today.
+- **The task and mail strips** leave the chat column at desk widths only (900 px and wider), where the card holds them. Below 900 they stay as today. *The Timers and Work state strips leave it at every width (section 2.9).*
 - **The fault beside the status** is the one attention marker the fleet row already chooses (`sessionFacts`' card facts: the limit at its existing threshold, a dead pane, a waiting question and the rest of that list). No new derivation, and the header and the row never disagree.
 - **A click in the chat** closes a floating card and still does what it does (selects, presses, focuses): no scrim, nothing swallowed.
 - **No stored choice.** The column is open wherever there is room, so nothing is kept per device; the old Inspector key is retired. `i` works in both skins.
@@ -125,6 +127,19 @@ The operator went through the card section by section. This amends 2.3 row 8 and
 - **Tasks follow the work** (the operator, same day: in a list of 50 tasks while task 25 runs, show 25 as running, 24, 23 and 22 before it ticked, 26, 27 after it, then an ellipsis, with a counter of the total). Folded to its window, the Tasks section shows the three tasks before the running one, the running one, and the two after it, in the terminal's order, with a "…" row where tasks are left out at either end; with no running task, the first unfinished one stands in its place; with everything done, the last six. The heading's pill reads the running task's place and the total ("25 / 50"). "See all" still opens the whole list. *My calls: the window's sizes and the pill's form; the counter counts this session's task list.*
 - **The header (same day):** the PR door is removed from the header and the ⋯ menu (the card's Pull requests section stays). The ⋯ menu is removed at every width (approved, item 897): its three acts no door or row repeats, Move to another account, Renew now (a coordinator's) and Archive or Restore, become rows at the end of the card's Overview section, Archive in the danger tone behind its existing confirmation, each with the same gate and refusal words. On a phone the header's glyph doors keep their accessible names. See the visual polish design, section 3.1.
 - **The Pull requests section is removed** (the operator, 2026-12-04, with a picture of the section reading "Pull request: ccrc could not finish reading the PRs in time. Retrying now." beside its Retry: "This PR function is useless compared to the Landing section, get rid of it."). This amends 2.3 row 4 and the line above. The card draws no PR section at any width; the Landing section (row 4b) is where a session's PR shows its place on the project's landing line. The PR sheet itself stays, reachable from the command palette's "Open the pull request", which the session screen already answers; the card adds no door for it. *My call: the sheet stays, since it costs the card nothing and its checks and retry have no other home.*
+
+### 2.9 Timers and Work state move into the card (the operator, 2026-12-08)
+
+The operator, 2026-12-08: "Can work state and timers pull into the side card? On mobile they can take up entire usable screen area." Until now both sat in the chat's strips, above the composer, at every width: the card never held them, even at a desk. On a phone the strips stack, and Work state alone can list a goal, a phase and its reason, the approaches set aside, the artifacts and a next step, which fills the screen above the composer. This amends 2.3 (rows 3b and 5b) and 2.5.
+
+- **Both leave the chat strips at every width.** At a desk they are sections of the card; on a phone they are sections of the sheet the handle opens. Nothing of either is drawn above the composer any more.
+- **Where they sit.** Work state follows Programme (row 3b): it is what this session is doing inside its programme's goal. Timers follows Tasks (row 5b): both are what is pending. Each folds from its heading like the others and is drawn only when it has something to show, as the strips are now: Work state when the session keeps one, Timers while a timer is pending. A failed read still says so, in the section, never as an empty one.
+- **Work state's pill** reads the phase; **Timers' pill** reads the count of pending timers. Work state starts folded, since its body is long; Timers starts open, since a pending timer is short and has a Cancel.
+- **A pending timer is never hidden on a phone.** While the sheet is closed, the handle above the composer says how many timers are pending beside its name ("Overview · 2 timers"), in its accessible name too, and nothing when none is. That count and the section come from one read of the session's timers, never two.
+- **Mail, Helpers and Tasks keep their placement** (in the card at a desk, in the strips on a phone, as 2.5 says). Moving them off the phone's chat too was not asked for.
+- The run page keeps its own Work state section as it is.
+
+*My calls, recorded as one design call the operator may overturn: the two sections' places and fold defaults, the pills, and the handle's count.*
 
 ### 2.6 The left panel, next
 
@@ -208,6 +223,7 @@ Ruled by the operator where marked; the rest are my calls, which the operator ma
 ### Later
 
 - New sections such as the session's documents and files, once the card exists.
+- Whether Mail, Helpers and Tasks also leave the chat strips on a phone (not asked for; section 2.9).
 
 ---
 
