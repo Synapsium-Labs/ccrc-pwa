@@ -1410,22 +1410,38 @@ function rowFits(row: HTMLElement): boolean {
   return last === null || last.getBoundingClientRect().top < box.bottom - 0.5;
 }
 
+/** What a width probe's MutationObserver watches: its `init`, and which of its records `starts` a probe. One constant per caller. */
+interface ProbeWatch {
+  readonly init: MutationObserverInit;
+  readonly starts: (records: readonly MutationRecord[], row: HTMLElement) => boolean;
+}
+
+/** A change made only of Open in browser's anchor, or View on GitHub's nodes (`data-stage-move`), leaving or joining the row: a
+ *  stage's own move. */
+function stageMoveOnly(r: MutationRecord): boolean {
+  const nodes = [...r.addedNodes, ...r.removedNodes];
+  return r.type === 'childList' && nodes.length > 0
+    && nodes.every((n) => n instanceof Element && (n.classList.contains('docs-open-in-browser') || n.hasAttribute('data-stage-move')));
+}
+
+/** The desk row's watch (`useRowStage`): everything in the row, down to its text, except what lands inside the crumbs (the fold's own)
+ *  and the stages' own moves (`stageMoveOnly`), so a probe's own renders never start another. */
+const ROW_WATCH: ProbeWatch = {
+  init: { childList: true, subtree: true, characterData: true },
+  starts: (records, row) => {
+    const nav = row.querySelector('.docs-crumbs');
+    return records.some((r) => !stageMoveOnly(r) && (nav === null || !nav.contains(r.target)));
+  },
+};
+
 /** The stage the row at `ref` stands at: the first of `stages` that fits (`rowFits`; 0 to 3, or 0 to 4 under a coarse pointer,
- *  `rowStagesFor`'s list, and the last is kept whatever it measures), re-measured from 0 whenever the
- *  row's width changes (to the subpixel: the observer's `contentRect`, since `rowFits` decides at 0.01 px and an integer
- *  `clientWidth` misses a change under a pixel; review 1704 F9), its contents change outside the crumbs (an action's
- *  words, a navigation, the tree arriving) or a font face finishes loading. Each face is watched on its own (review 1704
- *  F7): the set's `loadingdone` waits for every face, so a UI font that swaps in while the mono font still loads would
- *  change the crumbs' geometry with no probe. At mount every face not yet loaded is watched through its `loaded`
- *  promise, `unloaded` ones too, since a CSS face turns `loading` only at the first layout; each `loading` event scans
- *  the set again, since Chromium's event names no face (its `fontfaces` is empty); and no face is watched twice (review
- *  1722 F1). Each try renders synchronously (`flushSync`) from the observer's callback, so a stage that does not fit is
- *  not painted after any of these, and starting from 0 every time makes the stage a function of the width and the words
- *  alone, so a wider row never stands further on than a narrower one. A face that loads between the browser's paint and
- *  its promise settling can still show one frame at the old stage. Changes inside the crumbs are the fold's own and are
- *  not watched; nor is Open in browser leaving or joining the row, which is stage 3's own move (fix round 2), or View on
- *  GitHub's, which is stage 4's own (wave 91, item 7: a coarse pointer's alone), so a probe's own renders never start
- *  another. A change of pointer (`stages`) probes again. With no ResizeObserver (jsdom) the row stays at 0. */
+ *  `rowStagesFor`'s list, and the last is kept whatever it measures), re-measured from 0 (`useWidthProbe` says when) whenever
+ *  the row's contents change outside the crumbs (an action's words, a navigation, the tree arriving). Starting from 0 every
+ *  time makes the stage a function of the width and the words alone, so a wider row never stands further on than a narrower
+ *  one. `rowFits` decides at 0.01 px. Changes inside the crumbs are the fold's own and are not watched; nor is Open in
+ *  browser leaving or joining the row, which is stage 3's own move (fix round 2), or View on GitHub's, which is stage 4's
+ *  own (wave 91, item 7: a coarse pointer's alone). A change of pointer (`stages`) probes again. With no ResizeObserver
+ *  (jsdom) the row stays at 0. */
 function useRowStage(
   ref: { readonly current: HTMLElement | null }, stages: readonly RowStage[],
 ): { readonly stage: RowStage; readonly readerWord: boolean } {
@@ -1435,51 +1451,59 @@ function useRowStage(
   // (before reader mode was drawn) had hidden its words too. A row with no Reader mode action draws nothing for it, so the
   // extra step costs nothing there.
   const [readerWord, setReaderWord] = useState(true);
+  const probe = useCallback((row: HTMLElement): void => {
+    for (const s of stages) {
+      flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
+      if (s === stages.at(-1) || rowFits(row)) return;
+      if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
+        flushSync(() => setReaderWord(false));
+        if (rowFits(row)) return;
+      }
+    }
+  }, [stages]);
+  useWidthProbe(ref, probe, ROW_WATCH);
+  return { stage, readerWord };
+}
+
+/** The skeleton both of the head's width probes (`useRowStage`, `useDrawerGiveWay`) share: run `probe(row)` for the row at `ref`
+ *  whenever the row's width changes (to the subpixel: the observer's `contentRect`, since an integer `clientWidth` misses a
+ *  change under a pixel; review 1704 F9), a change `watch` names starts one, or a font face finishes loading
+ *  (`watchLateFonts`). `probe` null: inactive, nothing is watched. Each probe renders synchronously (`flushSync`) from the
+ *  observer's callback, so a try that does not fit is not painted after any of these. A face that loads between the browser's
+ *  paint and its promise settling can still show one frame at the old try. A new `probe` or `watch` watches again. With no
+ *  ResizeObserver (jsdom) nothing is watched, and nothing probes. The two jobs differ only in their probe and their watch. */
+function useWidthProbe(ref: { readonly current: HTMLElement | null }, probe: ((row: HTMLElement) => void) | null, watch: ProbeWatch): void {
   useLayoutEffect(() => {
     const row = ref.current;
-    if (row === null || typeof ResizeObserver === 'undefined') return;
-    const probe = (): void => {
-      for (const s of stages) {
-        flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
-        if (s === stages.at(-1) || rowFits(row)) return;
-        if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
-          flushSync(() => setReaderWord(false));
-          if (rowFits(row)) return;
-        }
-      }
-    };
+    if (probe === null || row === null || typeof ResizeObserver === 'undefined') return;
+    const run = (): void => probe(row);
     let width = -1;
     const resized = new ResizeObserver((entries) => {
       const w = entries.at(-1)?.contentRect.width;
       if (w === undefined || w === width) return;
       width = w;
-      probe();
+      run();
     });
-    /** A change made only of Open in browser's anchor, or View on GitHub's nodes (`data-stage-move`), leaving or joining the row: a
-     *  stage's own move. */
-    const moveOnly = (r: MutationRecord): boolean => {
-      const nodes = [...r.addedNodes, ...r.removedNodes];
-      return r.type === 'childList' && nodes.length > 0
-        && nodes.every((n) => n instanceof Element && (n.classList.contains('docs-open-in-browser') || n.hasAttribute('data-stage-move')));
-    };
     const changed = new MutationObserver((records) => {
-      const nav = row.querySelector('.docs-crumbs');
-      if (records.some((r) => !moveOnly(r) && (nav === null || !nav.contains(r.target)))) probe();
+      if (watch.starts(records, row)) run();
     });
     resized.observe(row);
-    changed.observe(row, { childList: true, subtree: true, characterData: true });
-    const stopWatchingFonts = watchLateFonts(probe);
+    changed.observe(row, watch.init);
+    const stopWatchingFonts = watchLateFonts(run);
     return () => {
       resized.disconnect();
       changed.disconnect();
       stopWatchingFonts();
     };
-  }, [ref, stages]);
-  return { stage, readerWord };
+  }, [ref, probe, watch]);
 }
 
 /** The space a label needs can change without resizing its row. Watch faces still loading (including late additions),
- *  not just the set's final event: one outstanding face need not hold up the probe for another. */
+ *  not just the set's final event: one outstanding face need not hold up the probe for another. Each face is watched on its
+ *  own (review 1704 F7): the set's `loadingdone` waits for every face, so a UI font that swaps in while the mono font still
+ *  loads would change the geometry with no probe. At mount every face not yet loaded is watched through its `loaded` promise,
+ *  `unloaded` ones too, since a CSS face turns `loading` only at the first layout; each `loading` event scans the set again,
+ *  since Chromium's event names no face (its `fontfaces` is empty); and no face is watched twice (review 1722 F1). */
 function watchLateFonts(probe: () => void): () => void {
   const fonts = document.fonts;
   let live = true;
@@ -1973,48 +1997,36 @@ function PhoneIcon(p: {
 
 /** The drawer's phone give-way (D-9288): how many of the row's own icons move into Page details so that the title or the label keeps
  *  a whole tap (`--tap-min`, the floor the page's own one-bar check holds the title to). 0 off the drawer, and with no ResizeObserver
- *  (jsdom). Measured as the desk row's stages are (`useRowStage`): from 0 up, each try rendered synchronously, whenever the row's
- *  width changes, a part joins or leaves it (Previous, the swap to the one bar), or a late font loads, never for the give-way's own
- *  moves. A second probe beside `useRowStage` for now (D-9288 says why: its predicate is the name's width against a whole tap and its
- *  state a count, where the desk row's is a stage list against the row's overflow); one hook for both is a follow-up. */
+ *  (jsdom). Measured as the desk row's stages are (`useRowStage`), by the same hook (`useWidthProbe`): from 0 up, each try
+ *  rendered synchronously, whenever the row's width changes, a part joins or leaves it (Previous, the swap to the one bar), or a
+ *  late font loads, never for the give-way's own moves. The two probes differ in their predicate (D-9288: here the name's width
+ *  against a whole tap and the state a count, where the desk row's is a stage list against the row's overflow) and in their
+ *  watch (`GIVE_WAY_WATCH`: the row's own children only). */
 function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean, count: number): number {
   const [moved, setMoved] = useState(0);
-  useLayoutEffect(() => {
-    const row = ref.current;
-    if (!active || row === null || typeof ResizeObserver === 'undefined') return;
+  const probe = useCallback((row: HTMLElement): void => {
     const fits = (): boolean => {
       const name = row.querySelector<HTMLElement>(':scope > .docs-title, :scope > .docs-compact-label');
       const floor = Number.parseFloat(getComputedStyle(row).getPropertyValue('--tap-min')) || 44;
       return name === null || name.getBoundingClientRect().width >= floor - 0.5;
     };
-    const probe = (): void => {
-      for (let k = 0; k <= count; k++) {
-        flushSync(() => setMoved(k));
-        if (k === count || fits()) return;
-      }
-    };
-    let width = -1;
-    const resized = new ResizeObserver((entries) => {
-      const w = entries.at(-1)?.contentRect.width;
-      if (w === undefined || w === width) return;
-      width = w;
-      probe();
-    });
-    const own = (n: Node): boolean => n instanceof Element && n.matches('.docs-share, .docs-export, .docs-reader-mode, .docs-tool');
-    const changed = new MutationObserver((records) => {
-      if (records.some((r) => ![...r.addedNodes, ...r.removedNodes].every(own))) probe();
-    });
-    resized.observe(row);
-    changed.observe(row, { childList: true });
-    const stopWatchingFonts = watchLateFonts(probe);
-    return () => {
-      resized.disconnect();
-      changed.disconnect();
-      stopWatchingFonts();
-    };
-  }, [ref, active, count]);
+    for (let k = 0; k <= count; k++) {
+      flushSync(() => setMoved(k));
+      if (k === count || fits()) return;
+    }
+  }, [count]);
+  useWidthProbe(ref, active ? probe : null, GIVE_WAY_WATCH);
   return active ? moved : 0;
 }
+
+/** The drawer give-way's own icons: its own moves, which start no probe. */
+const giveWayOwn = (n: Node): boolean => n instanceof Element && n.matches('.docs-share, .docs-export, .docs-reader-mode, .docs-tool');
+
+/** The give-way's watch (`useDrawerGiveWay`): the row's own children, joining or leaving, unless every one is the give-way's own icon. */
+const GIVE_WAY_WATCH: ProbeWatch = {
+  init: { childList: true },
+  starts: (records) => records.some((r) => ![...r.addedNodes, ...r.removedNodes].every(giveWayOwn)),
+};
 
 /** The compact panel's tail, after the crumbs and the truth line: the links (GitHub, Open in browser, Open committed version),
  *  and the notes that say why Share or Export waits (the row's icons say nothing). */
