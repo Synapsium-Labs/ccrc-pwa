@@ -166,6 +166,8 @@ describe('Notify refuses, with nothing queued', () => {
     const readAfter = await rig();
     erase(readAfter);
     markReadInTx(readAfter.coord.db, readAfter.id, 'lane-a-one', NOW + 92 * 86_400_000);
+    expect((readAfter.coord.db.prepare('SELECT readAt FROM doc_comments WHERE id = ?').get(readAfter.id) as { readAt: number | null }).readAt,
+      'a read of an erased comment stamps nothing').toBeNull();
     handOver(readAfter);
     await refusedWithNothingMoved(readAfter);
 

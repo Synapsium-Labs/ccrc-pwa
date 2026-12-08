@@ -410,7 +410,7 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
   });
 
   it('the hand-over runbook sends a coordinator who takes a programme over to that page and its list (review 4644 R2)', () => {
-    // Nothing is mailed at a hand-over (spec §7), so the heir learns of waiting comments only from its own reading: the
+    // No notice of a comment is mailed at a hand-over (spec §7), so the heir learns of waiting comments only from its own reading: the
     // resume runbook is the page a coordinator who takes a programme over reads, and it must point at the page and the verb.
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const resume = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'resume.md'), 'utf8'));
@@ -418,7 +418,7 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
     expect(resume).toContain('No notice of its comments is mailed when a programme is handed over');
   });
 
-  it('the page and the runbook say the same sentence of the hand-over (review 4781 R2)', () => {
+  it('the page says the runbook\'s sentence of the hand-over (review 4781 R2; the runbook\'s own is pinned above)', () => {
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const page = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8'));
     expect(page).toContain('No notice of its comments is mailed when a programme is handed over');
