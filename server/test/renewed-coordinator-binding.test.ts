@@ -5,8 +5,9 @@
 // `carryRenewedBindingsInTx` writes): from the generations lane's pass, and from the boot re-measure for a binding already
 // stuck. A name match alone moves nothing. A real coord.db, the fake time ports and a fake registry; neutral names only.
 // This file imports nothing the fix adds, so it runs against `main` too: (a), (b) and the `/clear` case are red there, and
-// (c), (d) and the compaction case are the controls, green on both. The decider's own cases are in
-// `renewed-binding-decider.test.ts`.
+// (c), (d) and the compaction case are the controls, green on both. Review 5445's fix round adds (f) a resume before the
+// renewal, (g) the registry row (a re-created row is not carried, a respawn on the same row is), (h) a pass that mints
+// nothing and (i) a refused carry logged once. The decider's own cases are in `renewed-binding-decider.test.ts`.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';

@@ -110,7 +110,9 @@ A join (§7) whose ladder refuses after `joinDecision` answered `join-picked` dr
    nothing to do with it.
 2. Owning is the binding (`programs.coordinator` with `coordinatorUuid`), and nothing else. A run's `claimedBy` follows
    the binding; a session id reused by a new incarnation (another uuid) owns nothing, unless the continuity record proves
-   that incarnation continues the bound one (a renewal or a `/clear`, #4537): then the binding moves to it (§9).
+   that incarnation continues the bound one on the same registry row (a renewal or a `/clear`, #4537): then the binding
+   moves to it (§9). A re-created row under the same session id is not a continuation where both rows' incarnations are
+   recorded; where a start recorded none, the line of generations alone decides (§9).
 3. A session becomes a programme's coordinator in exactly these ways: it is started with that programme picked, and the
    programme has no live coordinator (§7); it is given a placeholder at spawn (§7); it files its placeholder into a
    programme with no live coordinator, or as a new programme (§7); it opens the first run of a programme that does not
@@ -342,7 +344,9 @@ session stays a coordinator with no programme, told why by mail.
 Keying on "this incarnation has never been joined", not on what it owns now, is what keeps the join once per
 incarnation (R9's one-time semantics): a coordinator that handed its programme over, whose programme ended, or whose
 placeholder was withdrawn is never minted a new one; it owns nothing and is listed as a coordinator with no programme
-(§6) for the operator or the Overlord. A reused session id with a new uuid is a new incarnation and is joined.
+(§6) for the operator or the Overlord. A reused session id with a new uuid is a new incarnation and is joined, unless
+it continues a bound one by §9's renewal carry (#4537): that incarnation's binding is carried, not joined, and the sweep
+mints nothing for it.
 
 **The act** is L4 and has one site, the join sweep. The create routes only record a pick:
 
@@ -443,8 +447,12 @@ actor the coordinator, why "new objective filed from <placeholder>"), which the 
   owns nothing. A renewal or a `/clear` keeps the session id and changes the uuid; the binding is not left on the old
   uuid (#4537): the renewal carry moves it to the new one when the server's own record proves the new incarnation continues
   the bound one, which is when the stored uuid is the start uuid of an earlier generation of the bound session's identity
-  (`continuity_generations` joined to `continuity_starts`) and the new uuid is that identity's live generation. A name match
-  alone moves nothing. A compaction keeps the uuid, so there is nothing to carry. `server/src/coord/renewedBinding.ts`
+  (`continuity_generations` joined to `continuity_starts`; a resume keeps the uuid and mints again, so the newest such
+  generation), the new uuid is that identity's live generation, and the two and every generation between them were minted on
+  one registry row incarnation (`continuity_generations.rowIncarnation`, which ccd mints when the row is created and keeps
+  across every respawn, swap and wake). A name match alone moves nothing, and neither does a session id reused by a
+  re-created row. A null row incarnation (a start that reported none) never blocks a carry, so where it is not recorded the
+  line alone decides: that is the rule's residual. A compaction keeps the uuid, so there is nothing to carry. `server/src/coord/renewedBinding.ts`
   decides; the carry writes a `coordinator` event whose why says it is a renewal. A migration-seeded binding with a null
   uuid compares the id alone until the registry lane stamps the uuid it measures (§13). `openRun` never binds, except the first run of a programme that does not exist yet (R11
   rule 3), and refuses a claimant that is not the coordinator: `claimed-by-another` (the code, and every skill text and

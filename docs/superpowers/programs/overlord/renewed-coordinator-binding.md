@@ -24,13 +24,38 @@ carry one `sessionId` from first line to last, before and after the boundary. Th
 (`generationStart.ts#startReadSkip`). A `/clear` starts a new conversation under a new uuid and mints the next generation,
 outcome `cleared`. So the rule below carries a renewal and a `/clear`, and has nothing to do for a compaction.
 
+**A resume keeps the uuid and still mints a generation** (review fix round 1, F2). Every account swap and every wake from
+hibernation is a resume: the lane mints the next generation under the same uuid (`continuity-generations-lane.test.ts`
+pins `minted: 1` for it). So the stored uuid can begin several ended generations of one identity, and the rule takes the
+newest of them.
+
+**The registry row incarnation separates a seat from a reused name** (fix round 1, F1). For a coordinator a generation's
+identity is its session id, and the lane mints the next generation for any start under that id, so the line alone cannot
+tell a renewal from a workspace removed and added again under the same id. ccd mints a row's incarnation once, when the row
+is created (`_reg_generation_init`, called by row creation alone), keeps it in `$REG/<id>.generation` across every respawn,
+swap and wake, removes it only when the row is purged, and spawns each session with it as `CCRC_SESSION_GENERATION`. The
+hook reports it with every start (`rowIncarnation`, null when the pane has no such variable), and the lane copies it onto
+the generation it mints (`continuity_generations.rowIncarnation`). Measured on the fleet box at the fix round: 78 of the 79
+registry rows that carry a uuid carry a generation file, and this worker's pane carries the variable. What I could not
+measure: how many recorded starts on the server carry one, because the server's database is on the other box. The code
+says a start reports null only from a pane spawned without the variable (ccd warns when it spawns one that way) or from a
+build older than the field.
+
 ## The rule (the coordinator's call)
 
 The binding moves to a new incarnation only when the server's own record proves that incarnation continues the bound
-one: the stored uuid is the start uuid of an earlier (ended) generation run in the bound session, and the new uuid is the
-same identity's one live generation in that session, later in its line. Anything else is left as it is, with its reason:
-`no-uuid` (a migration-seeded binding, which compares by id already), `unread`, `bound-to-live`,
-`no-earlier-generation`, `no-live-generation` and `ambiguous`. A name match alone never moves it.
+one:
+- the stored uuid began one or more ended generations run in the bound session, all of one identity and at most one non-null
+  row incarnation, and the carry starts from the newest of them;
+- the new uuid is that identity's one live generation in the bound session, later in its line; and
+- the bound generation, the live one and every generation of the identity between them agree on the registry row
+  incarnation. A null row incarnation agrees with any: it is "not recorded", never another row.
+
+Anything else is left as it is, with its reason: `no-uuid` (a migration-seeded binding, which compares by id already),
+`unread`, `bound-to-live`, `no-earlier-generation`, `no-live-generation`, `ambiguous` (two live generations, or the stored
+uuid under two identities or two non-null row incarnations) and `row-changed` (the session id was reused by a re-created
+row). A name match alone never moves it. A crash respawn, a swap and a wake of the same coordinator on the same row keep
+their row incarnation, so they carry.
 
 - **Decide in L1:** `server/src/coord/renewedBinding.ts#renewedBindingOf`, pure, imports nothing.
 - **Act through the one writer:** `programmeLifecycleStore.ts#carryRenewedBindingsInTx` walks every live bound programme
@@ -38,9 +63,10 @@ same identity's one live generation in that session, later in its line. Anything
   `bindCoordinatorInTx`, which journals a `coordinator` event: actor `system`, why "renewed: the continuity record shows
   this incarnation continues the bound one", `sessionUuid` the new uuid, detail `{from, to, renewal: {fromUuid, toUuid,
   identity, fromN, toN}}`. It joins `bindCoordinatorInTx`'s closed list and its pin. A rebind the writer refuses (the new
-  incarnation owns another live programme, R11 rule 4) is counted `refused` and left.
-- **The read:** `continuityStore.ts#generationsOfSession`, every generation run in the session with its start's uuid,
-  all-or-failure. The lifecycle store declares the port it needs (`SessionGenerationsRead`) and `CoordStore` hands it this
+  incarnation owns another live programme, R11 rule 4) is reported by programme and target uuid and left; the lane logs it
+  once while it stands (below).
+- **The read:** `continuityStore.ts#generationsOfSession`, every generation run in the session with its start's uuid and
+  the row incarnation it was minted on, all-or-failure. The lifecycle store declares the port it needs (`SessionGenerationsRead`) and `CoordStore` hands it this
   read, so the lifecycle store reads no continuity table.
 
 ## The two triggers
@@ -76,28 +102,67 @@ hand-over keeps the stored uuid; a hand-over to another session and back works t
   read failed throughout, or the binding predates the generations lane) has no generation under the stored uuid. The
   rule leaves it (`no-earlier-generation`), the same answer it gives a reused name. Its way out is the hand-over to another
   session and back, or the W6 control.
-- **The window.** From the renewed start until the next lane pass mints its generation and carries the binding (one or
-  two lane periods), the renewed incarnation is still refused once.
+- **A re-created row whose starts report no row incarnation is still carried by the line alone.** A null row incarnation
+  never blocks a carry, or every generation recorded before the field existed would never carry. So a workspace removed
+  and added again under the same id, whose starts arrive with no row incarnation (a pane spawned without the variable),
+  is carried as a renewal would be. Where the row incarnation is recorded on both sides, the carry stops (`row-changed`).
+- **The window, and what the renewed incarnation sees in it.** From the renewed start until the next lane pass mints its
+  generation and carries the binding (one or two lane periods, up to about a minute), a run open by the renewed
+  incarnation is refused `claimed-by-another` naming its own session id, and the item, call and return doors answer
+  `not-your-programme`. The coordinator skill's clause 8 reads `claimed-by-another` as a stop, and its open-run reference
+  says the refusal does not lapse, with no exception for a refusal naming the caller itself. So a renewed coordinator
+  that opens a run in that window stops and waits to be woken, rather than retrying after the pass. The window is
+  older than this change (the refusal path is unchanged); this change only shortens it from "until an operator acts" to
+  one or two lane periods. The skill and its references are not touched here.
+- **A refused carry stands until the operator acts.** When the renewed incarnation started a second programme before the
+  carry (a start is allowed: the old incarnation's `coordinator` events name the old uuid, so the new one reads as never
+  joined), `bindCoordinatorInTx` refuses the carry `owns-another-programme`, and the first programme stays bound to the old
+  incarnation. The lane logs it once per programme and target uuid while it stands (a memo the watcher keeps, so a server
+  restart logs a standing one once again), and the boot pass logs no refusal line.
 - **The join sweep (W4) is not built.** When it is, it should read a carried binding as joined (it does: the binding
   names the new uuid, and the carry's `coordinator` event names it), and it should not mint a placeholder for a renewed
-  incarnation before the carry: the carry's `bindCoordinatorInTx` would then meet the partial unique index and throw,
-  rolled back and logged each pass.
+  incarnation before the carry: the carry's `bindCoordinatorInTx` would then meet the partial unique index and throw. In
+  the lane that throw is caught and logged each pass; at boot it rolls back the whole re-measure, steps 1 to 3 included.
+  **Deferred** (the coordinator's call in fix round 1): running the boot carry in its own transaction, or counting a
+  collision as refused, is recorded for the W4 join sweep's plan, since no writer in the tree can make that placeholder
+  today.
 
 ## Tests
 
-- `server/test/renewed-coordinator-binding.test.ts` imports nothing this change adds, so it runs on `main` too. Red on
-  main and green after: (a) a renewal carried by the lane, then a run open and the call door's gate accepted, with one
-  renewal event; (b) a stuck binding carried by the boot re-measure; (e2) a `/clear` carried. Green on both, the
-  controls: (c) a reused session id with no recorded generation under the bound uuid is refused and the binding is
-  unchanged, by the lane and the boot; (d) a stored uuid that is another session's generation is not carried; (e1) a
-  compaction mints nothing and moves nothing.
-- `server/test/renewed-binding-decider.test.ts`: every verdict of the decider, the Overlord-identity case, and the why the
-  behaviour file spells.
+- `server/test/renewed-coordinator-binding.test.ts` imports nothing this change adds, so it runs on `main` too. The
+  coordinator's starts report a row incarnation, as a ccd-spawned pane's do.
+  - Red on main and green after: (a) a renewal carried by the lane, then a run open and the call door's gate accepted,
+    with one renewal event; (b) a stuck binding carried by the boot re-measure; (e2) a `/clear` carried.
+  - The controls, green on both: (c) a reused session id with no recorded generation under the bound uuid is refused and
+    the binding is unchanged, by the lane and the boot; (e1) a compaction mints nothing and moves nothing.
+  - Fix round 1:
+    - (a) records another session's compaction first, so generation ids and start ids differ (F4).
+    - (d) puts the stored uuid on an ended Overlord generation inside the bound session, and expects no carry (F3).
+    - (f) a resume under the same uuid mints generation 2, the renewal mints 3, and the binding follows (F2).
+    - (g) a re-created row under the same id is not carried; a respawn on the same row is, and so is a line whose first
+      start reported no row incarnation (F1).
+    - (h) a pass that mints nothing still carries (F6).
+    - (i) a carry refused because the renewed incarnation owns another programme logs one line over three passes and a
+      boot (F5).
+- `server/test/renewed-binding-decider.test.ts`: every verdict of the decider, the resume line, the row-incarnation span,
+  a null row incarnation, the leave words and their guard, and the why the behaviour file spells.
+- `server/test/continuity-generations-store.test.ts`: `generationsOfSession` read directly over two sessions (M13).
 
-Mutants, each run against both files in a scratch clone of the branch:
+Mutants, each run against the three files in a scratch clone of the branch. All are killed:
 
 | Mutant | Killed by |
 |---|---|
-| M1: rebind to any one live generation of the session, whatever the stored uuid | (c), (d), (a), and four decider cases |
-| M2: the lane's pass does not run the carry | (a), (e2) |
+| M1: rebind to any one live generation of the session, whatever the stored uuid | 12 cases: (a), (c), (d), (f), (g), 7 decider cases |
+| M2: the lane's pass does not run the carry | (a), (e2), (f), (g) respawn, (h), (i) |
 | M3: the boot re-measure does not run the carry | (b) |
+| MF2: the stored uuid on two generations is `ambiguous` again | (f), the decider's resume case |
+| MF2b: `from` is the first earlier generation, not the newest | (f), the decider's resume case |
+| MF1: the row-incarnation check dropped | (g) re-created row, the decider's seat case |
+| MF1b: the span is only `from` and `to` | the decider's seat case (a generation between on another row) |
+| MF1c: a null row incarnation counts as a row | (g) respawn, the decider's null case |
+| MF1d: the stored uuid under two rows is not `ambiguous` | the decider's ambiguity case |
+| MF3: the live generation of any identity | (d), the decider's identity case |
+| MF4: the read joins a generation to the start of the same id | (a) |
+| M13: the read drops its session filter | the store's direct read case, (d) |
+| MF6: the carry runs only on a pass that minted | (h), (i) |
+| MF5: every refusal logged on every pass | (i) |
