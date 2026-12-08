@@ -42,7 +42,7 @@ export function OverviewHandle(): ReactNode {
   const door = commandDoor('toggle-overview');
   // The pending timers, from the page's one timers read (`SessionTimersProvider`, which lives while the sheet is closed): the
   // closed handle's name says how many (`overviewHandleName`), its visible count is `overviewHandleCount`, the part after the
-// word (both composed in L1, never sliced or spelled here).
+  // word (both composed in L1, never sliced or spelled here).
   const timers = useSessionTimers();
   const pending = timers === null ? null : pendingTimerCount(timers.read);
   const name = overviewHandleName(pending);
