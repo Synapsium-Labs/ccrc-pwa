@@ -1770,7 +1770,7 @@ Only the fence is the Overlord's alone.
 | `clearing` | The session's host ends the conversation and starts a fresh one | 90, for all tries |
 | `carded` | The anchor is injected, the card is read, and the server sees the served hash come back | 45, with one re-nudge |
 | `probing` | The probes run | 165, two rounds at most |
-| `degraded` | For the Overlord, chat only: no holds and no acts. A coordinator keeps acting (C50). One operator item | none; see below |
+| `degraded` | For the Overlord, chat only: no holds and no acts. A coordinator keeps acting (C50). One operator item for each stay in `degraded`: an item raised in the stay stands in any state, so one the operator ticked or dismissed is not raised again, and a lost raise is retried on a later pass (overlord wave 352) | none; see below |
 | `ended` | A later generation replaced it. Its outcome says how, one word of `GENERATION_OUTCOMES`: `renewed`, `crashed`, `swapped`, `woken`, `woken-elsewhere`, `cleared` (a typed `/clear` on the same row and the same account) or `unmeasured` (what the start was cannot be told: an account could not be read, or the start was not its identity's newest). Terminal | none |
 
 *Table 3.3.11a. The states of a generation. When `probing` passes, generation n+1 is `active`. A hold-off is ten
