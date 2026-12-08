@@ -7,7 +7,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ApiError, api } from '../src/lib/api';
 import { TimersSection } from '../src/session/TimersSection';
 import {
-  TIMERS_WORDS as W, TIMER_CANCEL_TEXT, cancelOutcome, readTimers, runTimerSections, timerBinding, timerDueLine, untilWords,
+  TIMERS_WORDS as W, TIMER_CANCEL_TEXT, cancelOutcome, pendingTimerCount, readTimers, runTimerSections, timerBinding, timerDueLine,
+  timersHaveSomethingToShow, untilWords,
 } from '../src/session/timersWords';
 
 afterEach(() => {
@@ -120,6 +121,25 @@ describe('the words', () => {
     expect(runTimerSections({ sessionId: 'lane-a-project-a', claimedBy: 'lane-a-project-a' })).toHaveLength(1);
     expect(runTimerSections({ sessionId: null, claimedBy: null })).toEqual([]);
     expect(runTimerSections({})).toEqual([]);
+  });
+
+  it('has something to show unless the read is loading or lists nothing, and nothing is pending to say; a notice always shows', () => {
+    const listed = readTimers(answer([view()]));
+    const none = readTimers(answer([]));
+    expect(timersHaveSomethingToShow({ kind: 'loading' }, null)).toBe(false);
+    expect(timersHaveSomethingToShow(none, null)).toBe(false);
+    expect(timersHaveSomethingToShow(listed, null)).toBe(true);
+    expect(timersHaveSomethingToShow({ kind: 'unread' }, null)).toBe(true);
+    for (const read of [{ kind: 'loading' } as const, none, listed, { kind: 'unread' } as const]) {
+      expect(timersHaveSomethingToShow(read, 'a notice')).toBe(true);
+    }
+  });
+
+  it('counts the pending timers of a listed read, and counts nothing for a read in flight or unread', () => {
+    expect(pendingTimerCount(readTimers(answer([view({ id: 1 }), view({ id: 2 })])))).toBe(2);
+    expect(pendingTimerCount(readTimers(answer([])))).toBe(0);
+    expect(pendingTimerCount({ kind: 'loading' })).toBeNull();
+    expect(pendingTimerCount({ kind: 'unread' })).toBeNull();
   });
 });
 

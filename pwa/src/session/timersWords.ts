@@ -49,6 +49,19 @@ export type TimersRead =
   }
   | { readonly kind: 'unread' };
 
+/** Whether a timers section has anything to say: false while the read is in flight or lists no timer and no notice stands, so
+ *  the quiet session surface draws nothing; a failed read and a notice always show. */
+export function timersHaveSomethingToShow(read: TimersRead, notice: string | null): boolean {
+  const silent = read.kind === 'loading' || (read.kind === 'listed' && read.timers.length === 0);
+  return !(silent && notice === null);
+}
+
+/** How many timers are pending, or `null` while the read is in flight or unread: a count the answer did not give is no count,
+ *  never zero. */
+export function pendingTimerCount(read: TimersRead): number | null {
+  return read.kind === 'listed' ? read.timers.length : null;
+}
+
 const intOrNull = (v: unknown): number | null => (Number.isSafeInteger(v) ? (v as number) : null);
 /** A due time a `Date` can hold: beyond its range it is unread, never printed as "NaN:NaN" (review 2060 F5). `Date` itself
  *  decides, so the bound is not spelled a second time (the server's owner is `STALL_EPOCH_MAX`, which the single-definition

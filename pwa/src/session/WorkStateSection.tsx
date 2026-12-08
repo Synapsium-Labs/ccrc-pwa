@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SECTION_PURPOSE, Section } from '@overlord/ui';
+import type { WorkStateView } from '../../../shared/work-state';
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import { QUOTE as NOTE, QUOTE_FACTS as FACT, QUOTE_LABEL as LABEL } from './sectionClasses';
@@ -39,18 +40,11 @@ function QuotedNote({ label, text }: { label: string; text: string }): ReactNode
   );
 }
 
-type Read = WorkStateRead | { readonly kind: 'loading' };
+/** The work-state read: in flight, or the answer narrowed (read or failed). */
+export type WorkStateReadState = WorkStateRead | { readonly kind: 'loading' };
 
-export function WorkStateSection({ sessionId, mode, runId, className }: {
-  sessionId: string;
-  /** `quiet`: the session page, nothing while empty or loading. `always`: the run page, with the empty line. */
-  mode: 'quiet' | 'always';
-  /** The run page's run: the state is shown only when the session's state is that run's; otherwise one line says which run
-   *  the session works now (fix round 1, F3). Absent on the session page, which shows whatever the session keeps. */
-  runId?: number;
-  className?: string;
-}): ReactNode {
-  const [read, setRead] = useState<Read>({ kind: 'loading' });
+export function useWorkStateRead(sessionId: string): WorkStateReadState {
+  const [read, setRead] = useState<WorkStateReadState>({ kind: 'loading' });
   useEffect(() => {
     let live = true;
     setRead({ kind: 'loading' });
@@ -65,24 +59,17 @@ export function WorkStateSection({ sessionId, mode, runId, className }: {
     const stop = onPageVisible(load);
     return () => { live = false; stop(); };
   }, [sessionId]);
+  return read;
+}
 
-  if (read.kind === 'loading') {
-    if (mode === 'quiet') return null;
-    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.loading}</p></Section>;
-  }
-  if (read.kind === 'failed') {
-    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.failed}</p></Section>;
-  }
-  const { state, thread } = read.view;
-  const other = runId === undefined ? null : otherRunLine(read.view.run, runId);
-  if (other !== null) {
-    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{other}</p></Section>;
-  }
+/** The body of a read work state that is the state to show: the empty line when it holds nothing, else the goal, the phase,
+ *  the reason, what was tried, the artifacts, the thread note and the unreadable count. No frame. */
+export function WorkStateBody({ view }: { view: WorkStateView }): ReactNode {
+  const { state, thread } = view;
   const empty = workStateIsEmpty(state);
-  if (empty && mode === 'quiet') return null;
   const phase = phaseLine(state);
   return (
-    <Section title={W.title} level={3} className={className} data-work-state={sessionId}>
+    <>
       {empty && <p className={STATUS} role="status">{W.empty}</p>}
       {state.goal !== null && (
         <div className={GROUP}>
@@ -100,6 +87,35 @@ export function WorkStateSection({ sessionId, mode, runId, className }: {
       )}
       {thread.kind === 'unmeasured' && <p className={STATUS}>{W.threadUnmeasured}</p>}
       {state.unreadable > 0 && <p className={STATUS}>{unreadableLine(state.unreadable)}</p>}
+    </>
+  );
+}
+
+export function WorkStateSection({ sessionId, mode, runId, className }: {
+  sessionId: string;
+  /** `quiet`: the session page, nothing while empty or loading. `always`: the run page, with the empty line. */
+  mode: 'quiet' | 'always';
+  /** The run page's run: the state is shown only when the session's state is that run's; otherwise one line says which run
+   *  the session works now (fix round 1, F3). Absent on the session page, which shows whatever the session keeps. */
+  runId?: number;
+  className?: string;
+}): ReactNode {
+  const read = useWorkStateRead(sessionId);
+  if (read.kind === 'loading') {
+    if (mode === 'quiet') return null;
+    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.loading}</p></Section>;
+  }
+  if (read.kind === 'failed') {
+    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{W.failed}</p></Section>;
+  }
+  const other = runId === undefined ? null : otherRunLine(read.view.run, runId);
+  if (other !== null) {
+    return <Section title={W.title} level={3} className={className} data-work-state={sessionId}><p className={STATUS} role="status">{other}</p></Section>;
+  }
+  if (workStateIsEmpty(read.view.state) && mode === 'quiet') return null;
+  return (
+    <Section title={W.title} level={3} className={className} data-work-state={sessionId}>
+      <WorkStateBody view={read.view} />
     </Section>
   );
 }

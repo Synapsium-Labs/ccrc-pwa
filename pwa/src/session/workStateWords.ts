@@ -110,6 +110,11 @@ export function phaseLine(s: WorkState, now: Date = new Date()): string | null {
   return `Phase: ${s.phase}${at === null ? '' : `, since ${at}`}`;
 }
 
+/** The bare phase word, for a pill: `building`, or `undefined` when the state holds no phase. */
+export function workStatePill(s: WorkState): string | undefined {
+  return s.phase === null ? undefined : s.phase;
+}
+
 /** The one plain line of what a phase means. */
 export const phaseMeaning = (p: WorkStatePhase): string => WORK_STATE_PHASE_MAP[p];
 
