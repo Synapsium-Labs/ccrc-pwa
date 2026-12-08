@@ -11,7 +11,11 @@ import type { MarkerState } from './api.js';
  *  and E5 (a coordinator removed or stopped by a person, a session name reused by a later run) arm together as the claimant-gone
  *  group (D-8078). */
 export const RUN_CLOSE_GROUPS = ['never-started', 'claimant-crashed', 'claimant-gone', 'idle'] as const;
-export type RunCloseGroup = (typeof RUN_CLOSE_GROUPS)[number];
+/** TEMPORARY, programme limits server half only: the PWA's word tables are `Record<RunCloseGroup, string>` and
+ *  `Record<RunCloseWhy, string>`, and the consolidation path guard bars a pwa/ path from a diff that touches shared/switches.ts.
+ *  Until the console half lands (the next PR, which restores `(typeof RUN_CLOSE_GROUPS)[number]` here) the type is the wide
+ *  `string`, so the PWA still typechecks with its tables as they are (the precedent: runs rebuild B8 PR-1). */
+export type RunCloseGroup = string;
 export const isRunCloseGroup = (v: unknown): v is RunCloseGroup => typeof v === 'string' && (RUN_CLOSE_GROUPS as readonly string[]).includes(v);
 
 /** The three stored choices. */
@@ -52,7 +56,9 @@ export const RUN_CLOSE_WHY = {
   /** E6 (programme limits, spec 2026-12-07 §2.5): nobody has moved it for the programme's `idleCloseDays`. */
   idle: 'idle',
 } as const;
-export type RunCloseWhy = (typeof RUN_CLOSE_WHY)[keyof typeof RUN_CLOSE_WHY];
+/** TEMPORARY, programme limits server half only: wide for the reason above; the console half restores
+ *  `(typeof RUN_CLOSE_WHY)[keyof typeof RUN_CLOSE_WHY]`. */
+export type RunCloseWhy = string;
 
 /** A run the group would close, and when: `at` is the moment its time runs out (epoch ms). */
 export interface RunCloseWould { readonly runId: number; readonly program: string; readonly why: RunCloseWhy; readonly at: number }

@@ -335,8 +335,10 @@ describe('the would-close reading', () => {
     expect(g.would.map((w) => [w.runId, w.why]).sort()).toEqual([[a, 'never-started'], [b, 'never-started'], [review, 'review-of-closed']].sort());
     expect(g.named).toEqual([]);
     const view = runCloseViewOf({
-      names: [], choices: { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow' }, updatedAt: 0, reading: r.verdicts.reading(),
-      closed7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 }, refused7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0 }, nowMs: T0,
+      names: [], choices: { 'never-started': 'shadow', 'claimant-crashed': 'shadow', 'claimant-gone': 'shadow', idle: 'shadow' }, updatedAt: 0,
+      reading: r.verdicts.reading(),
+      closed7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 },
+      refused7d: { 'never-started': 0, 'claimant-crashed': 0, 'claimant-gone': 0, idle: 0 }, nowMs: T0,
     });
     const list = view.groups.find((x) => x.group === 'never-started')!.list!;
     expect(list.would).toHaveLength(3);

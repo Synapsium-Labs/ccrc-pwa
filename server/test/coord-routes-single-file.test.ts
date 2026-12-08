@@ -54,7 +54,12 @@ const OWN_FILE_ROUTES = new Set(['coord/coordCallsRoute.ts POST /api/coord/progr
   // which the skill test's EXEMPT list leaves unnamed, no skill names it (a coordinator never runs the pass), and
   // `box-token-census.test.ts`'s `DELEGATION_BACKFILL_DOORS` pins both routes in both directions.
   'coord/delegationBackfillRoutes.ts GET /api/coord/delegation-backfill',
-  'coord/delegationBackfillRoutes.ts POST /api/coord/delegation-backfill']);
+  'coord/delegationBackfillRoutes.ts POST /api/coord/delegation-backfill',
+  // Programme limits (spec 2026-12-07): the operator's read and write of the limits mode, in a routes file of their own
+  // because `coord/routes.ts` is held, registered from `registerCoordRoutes`. A coordinator reads the limits through
+  // `ccrc-api limits show`, the programme-scoped read, and never through these; no skill names them.
+  'coord/programmeLimitsRoutes.ts GET /api/coord/programme-limits',
+  'coord/programmeLimitsRoutes.ts POST /api/coord/programme-limits']);
 
 const isCoord = (p: string): boolean => COORD_PREFIXES.some((pre) => p.startsWith(pre));
 
