@@ -1,12 +1,13 @@
 // The renewal act's L1 deciders, their oracles and their mutant sets (Overlord W1a renewal act, Task 4; the floors rule is
-// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep` and `renewalHoldsMail`
-// (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict` (`renewalDrain.ts`) and `compactRefusal`
+// D-8217's): `renewalPermit`, `renewalFeed`, `renewAnswerEvent`, `renewOwed`, `actsOfStep`, `renewalItemStanding` and
+// `renewalHoldsMail` (`renewalFeed.ts`), `overlordFirst` (`renewalOrder.ts`), `drainVerdict` (`renewalDrain.ts`) and `compactRefusal`
 // (`compactOwner.ts`). Each decider's cases are written ONCE here: `continuity-renewal-feed.test.ts` runs them against the
 // real modules, and `mutation-floors.test.ts` runs them against each textual mutant.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import { GENERATION_STATES, RENEWAL_LANE_PERIOD_MS, STATE_DEADLINE_S, type GenerationState } from '../../../shared/continuity.js';
+import { ITEM_STATES, OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
 import type { HibernateLive, HibernateMark, HibernateRow } from '../../src/coord/hibernate.js';
 import type { RenewKind, RenewResult } from '../../src/continuity/sessionHost.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
@@ -208,14 +209,31 @@ export function answerCases(m: FeedModule): Record<string, SuiteCase> {
         expect(m.answerActs(r), k).toEqual(k === 'kill-failed' ? [{ kind: 'raise-item', why: expect.any(String), about: 'kill-failed' }] : []);
       }
     },
-    'a degraded generation re-plans its item on every pass while none stands open on its programme; no other state does (review 2149 F3)': () => {
+    'a degraded generation re-plans its item on every pass while none stands on its programme; no other state does (review 2149 F3)': () => {
       for (const s of GENERATION_STATES) {
         expect(m.standingActs(s, 'none'), s).toEqual(s === 'degraded' ? [{ kind: 'raise-item', why: expect.any(String) }] : []);
       }
-      expect(m.standingActs('degraded', 'open')).toEqual([]);
+      expect(m.standingActs('degraded', 'stands')).toEqual([]);
       expect(m.standingActs('degraded', 'no-programme')).toEqual([]);
       expect(m.renewalItemPrefix('a', 2)).toBe('Renewal of a (generation 2) degraded');
       expect(m.renewalItemPrefix('a', 2, 'kill-failed')).toBe('Renewal of a (generation 2) stopped its unit');
+    },
+    'an item raised in this stay stands in every state, held or not; one of an earlier stay only while it waits (wave 352)': () => {
+      const p = m.renewalItemPrefix('a', 2);
+      const item = (state: ItemState, raisedAt: number, title = `${p}: why`) => ({ title, state, raisedAt });
+      const STAY = 1_000;
+      for (const s of ITEM_STATES) {
+        // Raised in this stay, at its entry or after it: the operator's answer stands, whatever it was.
+        expect(m.renewalItemStanding([item(s, STAY)], p, STAY), `${s} at the entry`).toBe(true);
+        expect(m.renewalItemStanding([item(s, STAY + 5)], p, STAY), `${s} after it`).toBe(true);
+        // Raised in an earlier stay: it stands only while it still waits on the operator.
+        expect(m.renewalItemStanding([item(s, STAY - 1)], p, STAY), `${s} earlier`).toBe(OPEN_ITEM_STATES.includes(s));
+      }
+      // No item, or only items of another generation, another session or the exit-6 item: none stands (review 2149 F3).
+      expect(m.renewalItemStanding([], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('done', STAY, `${m.renewalItemPrefix('a', 3)}: why`)], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('open', STAY, `${m.renewalItemPrefix('a', 2, 'kill-failed')}: why`)], p, STAY)).toBe(false);
+      expect(m.renewalItemStanding([item('open', STAY, 'Something else')], p, STAY)).toBe(false);
     },
     'the item\'s words are true for each answer (review 2149 F5): asleep on 4, nothing proven on 5, the old conversation on 7': () => {
       expect(m.itemStandsWords('wake-failed')).toMatch(/sleep/);
@@ -377,6 +395,11 @@ const ANSWER_SET: MutantSet<FeedModule> = {
     { id: 'A5 exit 6 raises no item', old: "return answer.kind === 'kill-failed' ? [", new: "return answer.kind === 'never' as string ? [" },
     { id: 'A6 the degraded item not re-planned', old: "return state === 'degraded' && item === 'none' ? [", new: "return state === 'never' as string && item === 'none' ? [" },
     { id: 'A8 re-planned over an open item', old: "return state === 'degraded' && item === 'none' ? [", new: "return state === 'degraded' && item !== 'no-programme' ? [" },
+    // Wave 352: an item the operator answered stands for its stay. A9 is the open-only reading main had.
+    { id: 'A9 only an open item stands', old: '(i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state))', new: 'OPEN_ITEM_STATES.includes(i.state)' },
+    { id: 'A10 an earlier stay\'s open item no longer stands', old: '(i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state))', new: '(i.raisedAt >= stay)' },
+    { id: 'A11 an item of any title stands', old: 'items.some((i) => i.title.startsWith(prefix) && (', new: 'items.some((i) => (' },
+    { id: 'A12 an item raised at the entry is an earlier stay\'s', old: 'i.raisedAt >= stay ||', new: 'i.raisedAt > stay ||' },
     { id: 'A7 every item says the session works on', old: '  switch (about) {\n', new: '  switch (undefined as ItemAbout | undefined) {\n' },
     { id: 'A3 a kill failure read as after', old: "case 'refused': case 'kill-failed': case 'capability-missing':", new: "case 'kill-failed': return { kind: 'host-failed', afterEnd: true };\n    case 'refused': case 'capability-missing':" },
     { id: 'O1 a claimed try owed again', old: 'return claimedTries.includes(attempts) ? null : attempts;', new: 'return attempts;' },

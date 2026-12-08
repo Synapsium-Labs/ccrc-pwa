@@ -348,6 +348,15 @@ export function itemRaisedWithTitle(db: DatabaseSync, program: string, raisedBy:
     .get(program, raisedBy, title) !== undefined;
 }
 
+/** Every item this raiser raised on this programme whose title starts with `prefix`, in ANY state and held or not, oldest first:
+ *  its title, state and raise time. The renewal lane (overlord wave 352) reads a generation's renewal items with it, so an item
+ *  the operator answered stands for its stay (`continuity/renewalFeed.ts#renewalItemStanding` decides; this only reads). */
+export function itemsTitledFrom(db: DatabaseSync, program: string, raisedBy: string, prefix: string):
+  { title: string; state: ItemState; raisedAt: number }[] {
+  return db.prepare('SELECT title, state, raisedAt FROM operator_items WHERE program = ? AND raisedBy = ? AND substr(title, 1, ?) = ? ORDER BY raisedAt, id')
+    .all(program, raisedBy, prefix.length, prefix) as { title: string; state: ItemState; raisedAt: number }[];
+}
+
 /** D-8293: has the operator released this review run's report? True only for a release-review item of it that the operator's
  *  `act` moved to `done` (`moveItemInTx`, the one writer, records the act's event); an item ccrc settled is no release. This is
  *  the one read of the fact: the child reclaim sweep stops keeping the review's workspace for the run it reviewed. */

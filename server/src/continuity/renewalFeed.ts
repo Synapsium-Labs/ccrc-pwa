@@ -25,6 +25,7 @@ import { overlordFirst, type OverlordGenerationReading } from './renewalOrder.js
 import type { SoftAnswer, SoftWait } from './softRenewal.js';
 import type { RenewalPrompt, RenewResult } from './sessionHost.js';
 import type { FleetRole } from '../../../shared/fleetRoles.js';
+import { OPEN_ITEM_STATES, type ItemState } from '../../../shared/ledgers.js';
 
 /** THE FIRST LINE OF A RENEWED GENERATION, BY ROLE (Overlord W1 door process A2, Task 5): the `INJECTED_PROMPTS` row the
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
@@ -242,13 +243,28 @@ export function renewalItemPrefix(sessionId: string, n: number, about?: ItemAbou
   return `Renewal of ${sessionId} (generation ${n}) ${about === 'kill-failed' ? 'stopped its unit' : 'degraded'}`;
 }
 
-/** Where a degraded generation's item stands, as the lane read it: an open one, none on a programme it claims, or no
- *  programme to raise one on (another role, or none claimed or readable). */
-export type ItemStanding = 'open' | 'none' | 'no-programme';
+/** Where a degraded generation's item stands, as the lane read it: one stands (`renewalItemStanding`), none does on a
+ *  programme it claims, or no programme to raise one on (another role, or none claimed or readable). */
+export type ItemStanding = 'stands' | 'none' | 'no-programme';
+
+/** One renewal item as the store holds it, in any state and held or not: what `renewalItemStanding` reads of it. */
+export interface RenewalItemRead { readonly title: string; readonly state: ItemState; readonly raisedAt: number }
+
+/** Does a renewal item stand for this generation's current stay in its state (wave 352, slug degraded-item-stands-for-its-stay)?
+ *  It does when an item with the prefix was raised in the stay (at or after `stay`, the time the generation entered the state
+ *  it holds), in ANY state, held or not: an item the operator ticked and the coordinator confirmed, or one dismissed or
+ *  withdrawn, is the operator's answer, and the lane never raises it again for the same stay. It also does while an item with
+ *  the prefix from an earlier stay is still open or checking (one open item per generation, the renewal act's to keep). A
+ *  stay with neither is owed its item, so a raise a crash or a throwing raise lost is raised on a later pass (review 2149 F3),
+ *  and a generation that degrades again after a hard retry raises its own new one. The one decider of the fact: the lane's
+ *  standing act and the act's own check before it raises both ask it. */
+export function renewalItemStanding(items: readonly RenewalItemRead[], prefix: string, stay: number): boolean {
+  return items.some((i) => i.title.startsWith(prefix) && (i.raisedAt >= stay || OPEN_ITEM_STATES.includes(i.state)));
+}
 
 /** The acts a live generation's state asks for on every pass, whatever stepped (review 2149 F3): a `degraded` one's item,
- *  while it has a programme and no open item stands, so an item a crash or a throwing raise lost is raised on a later pass.
- *  With no programme there is nothing to raise: the step's own item act logged that once. */
+ *  while it has a programme and no item stands for its stay (`renewalItemStanding`), so an item a crash or a throwing raise
+ *  lost is raised on a later pass. With no programme there is nothing to raise: the step's own item act logged that once. */
 export function standingActs(state: GenerationState, item: ItemStanding): readonly RenewalAct[] {
   return state === 'degraded' && item === 'none' ? [{ kind: 'raise-item', why: 'its renewal did not complete' }] : [];
 }

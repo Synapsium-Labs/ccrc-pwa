@@ -112,8 +112,8 @@ import { expectedSurfaceOf, newestStartVerdict } from './sandboxCheck.js';
 import { pendingDeadlineOf } from '../coord/overlordDesignation.js';
 import type { LadderLatchCause } from '../../../shared/overlord-ladder.js';
 import {
-  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalPermit, renewOwed,
-  standingActs, type ItemAbout, type ItemStanding, type PermitWait, type RenewalAct,
+  actsOfStep, beforeDeadline, cardReadEventOf, handoverSince, holdOffStands, itemAboutOf, renewalFeed, renewalItemPrefix, renewalItemStanding, renewalPermit,
+  renewOwed, standingActs, type ItemAbout, type ItemStanding, type PermitWait, type RenewalAct,
 } from './renewalFeed.js';
 
 /** The lane's key in `continuity_cursor`, and its `LANE_SCHEDULE` row's name. */
@@ -131,7 +131,7 @@ export const RENEW_REQUEST_BATCH = 200;
 export type GenerationsCoord = Pick<CoordStore, 'startsSince' | 'startsOf' | 'liveGenerations' | 'mintGeneration' | 'advanceObserved'
   | 'setGenerationDue' | 'clearShadowWalk' | 'generationsCursor' | 'advanceCursor' | 'laneArmSetting' | 'openCoordinatorIds'
   | 'run' | 'bindingRunsOf' | 'cardReadOfStart' | 'stepGeneration' | 'probeRows' | 'openRound' | 'snapshotFacts' | 'liveNotes'
-  | 'designationRead' | 'mailForRecipient' | 'handoverOf' | 'softRenewalsOf' | 'recordSoftRenewal' | 'renewCallsOf' | 'itemsFor'
+  | 'designationRead' | 'mailForRecipient' | 'handoverOf' | 'softRenewalsOf' | 'recordSoftRenewal' | 'renewCallsOf' | 'itemsTitledFrom'
   | 'renewRequestsAfter' | 'operatorMarks' | 'advanceMarkQuiet' | 'bindingsOf' | 'renewalModeSetting'
   // renewal readings PR H: the account hold's one write here, and the sandbox check's read of the newest start's report
   | 'holdAccount' | 'startLoadsOfNewestStart'>;
@@ -700,10 +700,11 @@ export function generationsPass(deps: GenerationsDeps, input: GenerationsInput):
       if (step.next.state !== from) break;
     }
     if (!live) continue;
-    // A degraded generation's item is re-planned on every pass while it stays degraded and none stands open on its programme
-    // (review 2149 F3), so a raise that failed or threw is tried again; the acts check again before they raise.
+    // A degraded generation's item is re-planned on every pass while it stays degraded and no item stands for this stay on its
+    // programme, in any state (review 2149 F3; wave 352: an item the operator answered stands), so a raise that failed or threw
+    // is tried again; the acts check again before they raise.
     if (effectiveGeneration(g, live).state === 'degraded') {
-      for (const act of standingActs('degraded', itemStandingOf(coord, g, now))) planned.push({ target: targetOf(g), act });
+      for (const act of standingActs('degraded', itemStandingOf(coord, g))) planned.push({ target: targetOf(g), act });
     }
     // A renewal's calls are its episode's: the time this generation entered `clearing` (slug renew-calls-keyed-by-episode).
     const calls = effectiveGeneration(g, live).state === 'clearing' ? coord.renewCallsOf(g.id, g.enteredAt) : null;
@@ -732,13 +733,15 @@ function softRenewalsInWindowOf(coord: Pick<GenerationsCoord, 'softRenewalsOf'>,
   return stamps.ok ? stamps.observedMs.filter((at) => g.observed.ms - at < SOFT_BUDGET.windowMs).length : Number.NaN;
 }
 
-/** Where a degraded generation's item stands (`ItemStanding`): only a coordinator has a programme to raise it on. */
-function itemStandingOf(coord: Pick<GenerationsCoord, 'itemsFor' | 'bindingRunsOf' | 'run'>, g: GenRow, now: number): ItemStanding {
+/** Where a degraded generation's item stands (`ItemStanding`): only a coordinator has a programme to raise it on, and whether
+ *  one stands for this stay, in any state, is `renewalItemStanding`'s (wave 352): this only reads the rows. */
+function itemStandingOf(coord: Pick<GenerationsCoord, 'itemsTitledFrom' | 'bindingRunsOf' | 'run'>, g: GenRow): ItemStanding {
   if (g.role !== 'coordinator') return 'no-programme';
   const runs = newestClaimedWorkRuns(coord, g.identity);
   const program = runs.ok ? runs.runs[0]?.program : undefined;
   if (program === undefined) return 'no-programme';
-  return coord.itemsFor(program, now).open.some((i) => i.title.startsWith(renewalItemPrefix(g.sessionId, g.n))) ? 'open' : 'none';
+  const prefix = renewalItemPrefix(g.sessionId, g.n);
+  return renewalItemStanding(coord.itemsTitledFrom(program, g.sessionId, prefix), prefix, g.enteredAt) ? 'stands' : 'none';
 }
 
 /** A generation's state, as `onStep` names the state a step left. */
