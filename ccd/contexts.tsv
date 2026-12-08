@@ -549,6 +549,7 @@ _roster_reread_check	C1
 cmd_supervise	C2
 _sanitize_anthropic	C1
 _transcript_matches	C1
+_transcript_absent	C1
 _sidecar_matches	C1
 _swap_carry_jsonl	C1
 _carry_slot_take	C1
