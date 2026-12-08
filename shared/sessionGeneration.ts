@@ -15,33 +15,40 @@ export function isGenerationPhase(v: unknown): v is GenerationPhase {
   return typeof v === 'string' && (GENERATION_PHASES as readonly string[]).includes(v);
 }
 
+/** A due renewal's class, as the wire spells it: `TriggerClass` (`shared/continuity.ts`). This file imports nothing, so the list
+ *  is spelled here, and a test ties it to `TRIGGER_CLASSES` in both directions. */
+export const GENERATION_DUE_CLASSES = ['hard', 'soft'] as const;
+export type GenerationDueClass = (typeof GENERATION_DUE_CLASSES)[number];
+const isDueClass = (v: unknown): v is GenerationDueClass =>
+  typeof v === 'string' && (GENERATION_DUE_CLASSES as readonly string[]).includes(v);
+
 /** Whether the generation's row says a renewal is due (the lane's stored `dueWhy` and `dueClass`): the trigger's word and its
  *  class, `none` when the row says nothing is due, `unmeasured` when the two columns disagree (one set, the other not). The
  *  word is the server's (`RenewalTrigger`); this file imports nothing, so a reader checks it against the trigger list. */
 export type GenerationDue =
-  | { readonly kind: 'due'; readonly why: string; readonly cls: 'hard' | 'soft' }
+  | { readonly kind: 'due'; readonly why: string; readonly cls: GenerationDueClass }
   | { readonly kind: 'none' }
   | { readonly kind: 'unmeasured' };
 
-/** How close the generation is to the renewal rows that CAN be forecast, decided on the server (`renewalHeadroom`, beside
- *  `renewalDue`): the larger of the context against the hard cap for its window and the compactions in this generation against
- *  the two-compactions row, each only when the session's role takes that row. `row` names which was larger. Every other trigger
- *  is an event (a new install, a wave boundary, model drift) and is never forecast, so no countdown is promised. `none`: the
- *  role takes neither row. `unmeasured`: a reading the fraction needs was not measured; never 0. */
+/** The renewal rows that CAN be forecast: each is a threshold on a measured number (the context against the hard cap, or
+ *  against half of it after a resumed start, or against the soft share of the fitted ceiling; the operator turns; the
+ *  compactions). Their names are `RenewalTrigger`s, and their words are the trigger's own (`renewalTriggerWords`). Every other
+ *  trigger is an event, or an event with a floor (`idle`, `wave-boundary`), and is never forecast. The list is spelled here
+ *  because the wire's reader checks `row` against it and this file imports nothing; `renewalDue.ts` types it as
+ *  `RenewalTrigger[]`, and a test ties it to `RENEWAL_ROWS` in both directions. */
+export const GENERATION_HEADROOM_ROWS = ['hard-cap', 'resumed-long', 'soft-ceiling', 'turns', 'two-compactions'] as const;
+export type GenerationHeadroomRow = (typeof GENERATION_HEADROOM_ROWS)[number];
+const isHeadroomRow = (v: unknown): v is GenerationHeadroomRow =>
+  typeof v === 'string' && (GENERATION_HEADROOM_ROWS as readonly string[]).includes(v);
+
+/** How close the generation is to its renewal, decided on the server (`renewalHeadroom`, beside `renewalDue`): the largest
+ *  fraction over the forecastable rows the session's role takes, 1 being that row's own threshold; `row` names the trigger that
+ *  was largest. No countdown is promised: an event can renew the session sooner. `none`: the role takes no forecastable row.
+ *  `unmeasured`: a reading one of those rows needs was not measured; never 0. */
 export type GenerationHeadroom =
   | { readonly kind: 'measured'; readonly fraction: number; readonly row: GenerationHeadroomRow }
   | { readonly kind: 'none' }
   | { readonly kind: 'unmeasured'; readonly why: string };
-const GENERATION_HEADROOM_ROW_MAP = {
-  context: 'the context in tokens against the hard cap for its window',
-  compactions: 'the compactions in this generation against the two-compactions row',
-} as const;
-export type GenerationHeadroomRow = keyof typeof GENERATION_HEADROOM_ROW_MAP;
-export const GENERATION_HEADROOM_ROWS = Object.keys(GENERATION_HEADROOM_ROW_MAP) as GenerationHeadroomRow[];
-/** A headroom row's own words, as the console's title names it. */
-export const generationHeadroomRowWords = (r: GenerationHeadroomRow): string => GENERATION_HEADROOM_ROW_MAP[r];
-const isHeadroomRow = (v: unknown): v is GenerationHeadroomRow =>
-  typeof v === 'string' && (GENERATION_HEADROOM_ROWS as readonly string[]).includes(v);
 
 /**
  * `FleetSession.generation` (wave 355): the continuity lane's live generation of the session's identity (the identity the lane
@@ -70,13 +77,15 @@ export type SessionGenerationView =
   | { readonly kind: 'unmeasured'; readonly what: string }
   | { readonly kind: 'unknown' };
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
+/** A whole number at least `floor`: a generation's number starts at 1, and its term at 0 (a first designation's row is term 0
+ *  until it goes live, and a generation minted meanwhile carries it). */
+const isWhole = (v: unknown, floor: 0 | 1): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= floor;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function parseDue(v: unknown): GenerationDue | null {
   if (!isObject(v)) return null;
   if (v['kind'] === 'none' || v['kind'] === 'unmeasured') return { kind: v['kind'] };
-  if (v['kind'] !== 'due' || typeof v['why'] !== 'string' || (v['cls'] !== 'hard' && v['cls'] !== 'soft')) return null;
+  if (v['kind'] !== 'due' || typeof v['why'] !== 'string' || !isDueClass(v['cls'])) return null;
   return { kind: 'due', why: v['why'], cls: v['cls'] };
 }
 
@@ -96,7 +105,7 @@ function parseGeneration(v: unknown): SessionGeneration | null {
   if (v['kind'] === 'none') return { kind: 'none' };
   if (v['kind'] === 'unmeasured') return typeof v['what'] === 'string' ? { kind: 'unmeasured', what: v['what'] } : null;
   const { term, n, phase } = v;
-  if (v['kind'] !== 'live' || !isCount(term) || !isCount(n) || (phase !== undefined && !isGenerationPhase(phase))) return null;
+  if (v['kind'] !== 'live' || !isWhole(term, 0) || !isWhole(n, 1) || (phase !== undefined && !isGenerationPhase(phase))) return null;
   const due = parseDue(v['due']);
   const headroom = parseHeadroom(v['headroom']);
   return { kind: 'live', term, n, ...(phase === undefined ? {} : { phase }), ...(due === null ? {} : { due }),

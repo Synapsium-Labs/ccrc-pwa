@@ -9,7 +9,7 @@ import {
   COMPACTIONS_SOFT, HARD_CAP_TOKENS, IDLE_FLOOR_FRACTION, IDLE_SOFT_MS, RESUMED_LONG_FRACTION,
   SOFT_CEILING_FRACTION, TURNS_SOFT, WAVE_BOUNDARY_FLOOR_FRACTION, type RenewalTrigger, type TriggerClass,
 } from '../../../shared/continuity.js';
-import type { GenerationHeadroom } from '../../../shared/sessionGeneration.js';
+import { GENERATION_HEADROOM_ROWS, type GenerationHeadroom, type GenerationHeadroomRow } from '../../../shared/sessionGeneration.js';
 
 /** A reading: measured with its value, or unmeasured with the reason (a stale sample is unmeasured, never "below"). */
 export type Reading<T> = { readonly kind: 'measured'; readonly value: T } | { readonly kind: 'unmeasured'; readonly why: string };
@@ -179,36 +179,84 @@ export function renewalDue(i: RenewalInputs): RenewalDue {
   return why === null ? { due: false, blind } : { due: true, cls: TRIGGER_CLASS[why], why, blind };
 }
 
-/** What `renewalHeadroom` reads: the role and the three readings the forecastable rows take. */
-export type HeadroomInputs = Pick<RenewalInputs, 'role' | 'contextTokens' | 'windowTokens' | 'compactions'>;
+/** THE ONE LIST of the renewal rows that can be forecast: each a threshold on a measured number (`hard-cap`, `resumed-long`,
+ *  `soft-ceiling`, `turns`, `two-compactions`). Every other trigger is an event, or an event with a context floor (`idle`,
+ *  `wave-boundary`), and is never forecast. Spelled in `shared/sessionGeneration.ts`, whose wire reader checks a row against it
+ *  and which imports nothing; typed here, so a name that is not a `RenewalTrigger` is a compile error. */
+export const FORECAST_ROWS: readonly RenewalTrigger[] = GENERATION_HEADROOM_ROWS;
+
+/** What `renewalHeadroom` reads: the role and the readings the forecastable rows take, all gathered for `renewalDue` already. */
+export type HeadroomInputs = Pick<RenewalInputs,
+  'role' | 'contextTokens' | 'windowTokens' | 'compactions' | 'startResumed' | 'fittedCeilingTokens' | 'turns'>;
+
+/** One row's forecast: its fraction of its own threshold, `dropped` when the row cannot fire this generation (a start that was
+ *  measured not resumed has no resumed-long row), or the reason a reading it needs is not measured. */
+type Forecast = { readonly kind: 'fraction'; readonly value: number } | { readonly kind: 'dropped' }
+  | { readonly kind: 'unmeasured'; readonly why: string };
 
 /** Why a reading the fraction needs is not a measured count: its own reason, or that it is not one. */
 const unmeasuredWhy = (what: string, r: Reading<number>): string => `${what}: ${r.kind === 'unmeasured' ? r.why : 'not a count'}`;
+const unmeasuredOf = (what: string, r: Reading<number>): Forecast => ({ kind: 'unmeasured', why: unmeasuredWhy(what, r) });
+
+/** The hard-cap row's share of the cap: the whole of it (its predicate is `contextPast(i, 1, true)`). */
+const HARD_CAP_SHARE = 1;
+
+/** The context's fraction of `share` of the hard cap, or why it cannot be read. */
+function contextShare(i: HeadroomInputs, share: number): Forecast {
+  const c = num(i.contextTokens);
+  if (c === null) return unmeasuredOf('context', i.contextTokens);
+  const cap = capOf(i);
+  return cap === null ? unmeasuredOf('window', i.windowTokens) : { kind: 'fraction', value: c / (cap * share) };
+}
+
+/** The context's fraction of `share` of the fitted ceiling, or why it cannot be read; a fitted ceiling that is not a positive
+ *  size is not a reading (as `capOf` reads the window). */
+function ceilingShare(i: HeadroomInputs, share: number): Forecast {
+  const c = num(i.contextTokens);
+  if (c === null) return unmeasuredOf('context', i.contextTokens);
+  const f = num(i.fittedCeilingTokens);
+  if (f === null) return unmeasuredOf('fitted ceiling', i.fittedCeilingTokens);
+  return f > 0 ? { kind: 'fraction', value: c / (f * share) } : { kind: 'unmeasured', why: 'fitted ceiling: not a positive size' };
+}
+
+/** A count's fraction of its row's threshold, or why it cannot be read. */
+function countShare(what: string, r: Reading<number>, threshold: number): Forecast {
+  const n = num(r);
+  return n === null ? unmeasuredOf(what, r) : { kind: 'fraction', value: n / threshold };
+}
+
+/** One forecastable row's fraction, read from the constants and helpers its predicate in `PREDICATES` reads (`capOf`,
+ *  `measuredCount`, the Table 3.3.11b figures), so 1 is that row's own threshold and no number is restated. */
+function rowForecast(i: HeadroomInputs, row: GenerationHeadroomRow): Forecast {
+  switch (row) {
+    case 'hard-cap': return contextShare(i, HARD_CAP_SHARE);
+    case 'resumed-long': {
+      if (i.startResumed.kind === 'unmeasured') return { kind: 'unmeasured', why: `start report: ${i.startResumed.why}` };
+      return i.startResumed.value.resumed ? contextShare(i, RESUMED_LONG_FRACTION) : { kind: 'dropped' };
+    }
+    case 'soft-ceiling': return ceilingShare(i, SOFT_CEILING_FRACTION);
+    case 'turns': return countShare('turns', i.turns, TURNS_SOFT);
+    case 'two-compactions': return countShare('compactions', i.compactions, COMPACTIONS_SOFT);
+  }
+}
 
 /**
- * How close a generation is to the renewal rows that can be forecast (Overlord wave 355, the operator's "how close to its
- * renewal"): the context against the hard cap for its window (`hard-cap`, the row's own `hardCapTokens`), and the compactions in
- * this generation against `COMPACTIONS_SOFT` (`two-compactions`), each ONLY when `RENEWAL_ROWS[role]` takes that row, through
- * `measuredCount`; the larger fraction wins, and `row` names it. A fraction of 1 is the row's own threshold (`hard-cap` fires
- * at the cap, `two-compactions` at the count). Every other row is an event and is never forecast. A role that takes neither row
- * is `none`; a reading either row needs that is not measured is `unmeasured`, never 0, since the missing fraction could be the
- * larger one (§11.7's monotonic rule).
+ * How close a generation is to its renewal (Overlord wave 355, the operator's "how close to its renewal"; fix round 1, F1): the
+ * largest fraction over every row of `FORECAST_ROWS` that `RENEWAL_ROWS[role]` takes, each against its own threshold
+ * (`rowForecast`), and `row` names that trigger. A tie goes to the row `RENEWAL_ROWS[role]` names first. A fraction of 1 is the
+ * row's threshold: `hard-cap` and `two-compactions` fire at it, `resumed-long`, `soft-ceiling` and `turns` just past it. Events
+ * are never forecast, so no countdown is promised. A role that takes no forecastable row is `none`; a reading one of its rows
+ * needs that is not measured (a start report included, for `resumed-long`) makes the whole gauge `unmeasured`, never 0, since
+ * the missing fraction could be the largest (§11.7's monotonic rule).
  */
 export function renewalHeadroom(i: HeadroomInputs): GenerationHeadroom {
-  const rows = RENEWAL_ROWS[i.role];
-  const parts: { fraction: number; row: 'context' | 'compactions' }[] = [];
-  if (rows.includes('hard-cap')) {
-    const c = num(i.contextTokens);
-    if (c === null) return { kind: 'unmeasured', why: unmeasuredWhy('context', i.contextTokens) };
-    const cap = capOf(i);
-    if (cap === null) return { kind: 'unmeasured', why: unmeasuredWhy('window', i.windowTokens) };
-    parts.push({ fraction: c / cap, row: 'context' });
+  let top: { fraction: number; row: GenerationHeadroomRow } | null = null;
+  for (const t of RENEWAL_ROWS[i.role]) {
+    const row = GENERATION_HEADROOM_ROWS.find((r) => r === t);
+    if (row === undefined) continue;
+    const f = rowForecast(i, row);
+    if (f.kind === 'unmeasured') return { kind: 'unmeasured', why: f.why };
+    if (f.kind === 'fraction' && (top === null || f.value > top.fraction)) top = { fraction: f.value, row };
   }
-  if (rows.includes('two-compactions')) {
-    const n = num(i.compactions);
-    if (n === null) return { kind: 'unmeasured', why: unmeasuredWhy('compactions', i.compactions) };
-    parts.push({ fraction: n / COMPACTIONS_SOFT, row: 'compactions' });
-  }
-  const top = parts.reduce<(typeof parts)[number] | null>((a, p) => (a === null || p.fraction > a.fraction ? p : a), null);
   return top === null ? { kind: 'none' } : { kind: 'measured', fraction: top.fraction, row: top.row };
 }

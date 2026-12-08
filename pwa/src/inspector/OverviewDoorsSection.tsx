@@ -70,14 +70,21 @@ function DocsRow({ entry, docs }: { entry: SessionMenuEntry; docs: NonNullable<S
   );
 }
 
-/** The generation's muted words (wave 355), in the Browser tools switch's state-word style, with their title. */
+/** The generation's muted words (wave 355), in the Browser tools switch's state-word style, with their title. Hidden from a
+ *  screen reader, which hears `GenerationSpoken` instead, so Renew now's accessible name stays "Renew now". */
 function GenerationWord({ line }: { line: GenerationLine }): ReactNode {
-  return <span className="insp-switch-word" data-generation="" title={line.title ?? undefined}>{line.text}</span>;
+  return <span className="insp-switch-word" data-generation="" aria-hidden="true" title={line.title ?? undefined}>{line.text}</span>;
+}
+
+/** The generation's words and the title's reason for a screen reader, visually hidden: the row's description. */
+function GenerationSpoken({ id, line }: { id: string; line: GenerationLine }): ReactNode {
+  return <span id={id} className="sr-only" data-generation-spoken="">{line.spoken}</span>;
 }
 
 /** One row that runs its act's command: a door (History, and Docs) or a closing act (Move, Renew, Archive, Restore). Renew now
- *  carries the session's generation after its label (`word`, wave 355). */
+ *  carries the session's generation after its label (`word`, wave 355), and describes the button with it. */
 function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: GenerationLine | null }): ReactNode {
+  const spokenId = useId();
   if (entry.docs !== undefined) return <DocsRow entry={entry} docs={entry.docs} />;
   return (
     <li>
@@ -86,23 +93,27 @@ function ActRow({ entry, word = null }: { entry: SessionMenuEntry; word?: Genera
         className={cn('insp-link', entry.danger === true && 'insp-link--danger')}
         disabled={!entry.enabled}
         title={entry.title}
+        aria-describedby={word === null ? undefined : spokenId}
         {...commandDoor(entry.id)}
       >
         <Icon name={OVERVIEW_DOOR_ICONS[entry.id as keyof typeof OVERVIEW_DOOR_ICONS]} />
         <span className="insp-row-label">{entry.label}</span>
         {word !== null && <GenerationWord line={word} />}
       </button>
+      {word !== null && <GenerationSpoken id={spokenId} line={word} />}
     </li>
   );
 }
 
 /** The generation where no Renew now row is drawn (wave 355): a read-only line in the row's place, never a button. */
 function GenerationRow({ line }: { line: GenerationLine }): ReactNode {
+  const spokenId = useId();
   return (
     <li className="insp-switch-row">
       <span className="insp-switch-line">
         <Icon name={OVERVIEW_DOOR_ICONS['session-renew']} />
         <GenerationWord line={line} />
+        <GenerationSpoken id={spokenId} line={line} />
       </span>
     </li>
   );

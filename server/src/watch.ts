@@ -2059,6 +2059,13 @@ export class FleetWatcher {
   /** Wave 355: each live generation's headroom as the generations lane's last pass judged it, for every assembly of the fleet. */
   currentGenerationHeadroom(): ReadonlyMap<number, GenerationHeadroom> { return this.generationHeadroom; }
 
+  /** The generations lane's body, with the headroom map emptied when it throws (review 5490 F2): a failing lane never leaves an
+   *  old fraction served as measured; each generation then reads "not judged" until a pass completes. The throw goes on to the
+   *  lane, which logs it as before. */
+  private async headroomClearedOnThrow(body: () => Promise<void>): Promise<void> {
+    try { await body(); } catch (e) { this.generationHeadroom = new Map(); throw e; }
+  }
+
   /** The failures the provider ladder's last pass measured, for the adaptive cap's `provider-overload` signal; `null` before its first pass. */
   currentProviderFailures(): ReturnType<ProviderRetryLane['failureSnapshot']> { return this.providerRetry.failureSnapshot(); }
 
@@ -6445,7 +6452,7 @@ export class FleetWatcher {
   async sweepGenerations(records: readonly SessionRecord[], listedAt: number): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
-    await this.runLane('generations', async () => {
+    await this.runLane('generations', () => this.headroomClearedOnThrow(async () => {
       const { io, cfg } = this.deps;
       const reads = turnReadDeps(this.deps, this);
       const rec = (id: string): SessionRecord | undefined => records.find((r) => r.id === id);
@@ -6478,20 +6485,21 @@ export class FleetWatcher {
         // The roster this server holds now (`reloadRoster` swaps it): an account's organization label, or null.
         orgOf: (account) => cfg.roster.byId.get(account)?.org ?? null, attempt,
       });
-      if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       // Wave 355: the console's renewal headroom, from the inputs this pass judged (`renewalInputsOf`), over the rows as the pass
-      // left them; the wave and probe readings take no part in it. A generation the gather did not read is unmeasured.
+      // left them, built as soon as the pass returns, before any act (review 5490 F2); the wave and probe readings take no part in
+      // it. A generation the gather did not read is unmeasured.
       const listed = coord.liveGenerations();
       const unjudged = { kind: 'unmeasured', why: 'headroom' } as const;
       this.generationHeadroom = new Map(!listed.ok ? [] : listed.rows.map((g) =>
         [g.id, renewalHeadroom(renewalInputsOf(g, readings.get(g.id), unjudged, this.deps.time.clock.wall(), unjudged))] as const));
+      if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
       // The start lane's pass (auto-start PR 2 recorded only; PR 3 acts under the start consent), with the item reach, so the
       // item its stop raises pushes once (review 4992 F3); a throw is logged, never thrown.
       if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line), this.itemReach);
       // The PreCompact field's retraction runs live or shadow (ruling F2 on review 2312): a `refuse` never outlives its reason.
       if (pass.retract.length > 0) await acts.retract(pass.retract);
-    });
+    }));
   }
 
   /** The roles the launch-profile lane's last pass decided (Kit W1 A8), read-only: the kit's drift read takes them from here. */

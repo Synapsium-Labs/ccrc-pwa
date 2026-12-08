@@ -16,7 +16,7 @@ The overview card's Overview section draws the generation in the muted state-wor
 | live, renewing (`draining`, `checkpointed`, `clearing`, `carded`, `probing`) | `Generation 70 · renewing` |
 | live, degraded | `Generation 70 · renewal stopped` |
 | live, due | `Generation 70 · renewal due`; the title gives the trigger's own words (`RENEWAL_TRIGGER_MAP`) |
-| live, headroom measured | `Generation 70 · 62% to renewal`, from the larger fraction; the title names the row |
+| live, headroom measured | `Generation 70 · 62% to renewal`, from the largest fraction; the title names the row in its trigger's own words: `62% to renewal (context at the hard cap).` |
 | live, headroom none or unmeasured, or the due unmeasured | `Generation 70`, with no gauge |
 | none | nothing |
 | unmeasured | `—`; the title gives the reason |
@@ -24,7 +24,13 @@ The overview card's Overview section draws the generation in the muted state-wor
 
 Only one of phase, due and gauge is shown, in that order of priority. A session with a generation but no Renew now row (Renew
 now is drawn for coordinators only) gets a read-only line in the row's place, after Move. That line is never a button. The
-gauge makes no countdown promise: it names only the context row and the compaction row.
+gauge makes no countdown promise: it counts every row that is a threshold on a measured number, and an event can still renew
+the session sooner. The percent is the whole percent the fraction reaches, guarded against float error (0.58 reads 58%), and
+never above 100.
+
+For a screen reader the generation word is hidden (`aria-hidden`), so Renew now keeps "Renew now" as its accessible name. The
+button is described (`aria-describedby`) by a visually hidden line (`sr-only`) with the words and the title's reason, so touch
+and keyboard users get what the hover title gives. The read-only line carries the same hidden description.
 
 ## The field's contract
 
@@ -39,9 +45,13 @@ gauge makes no countdown promise: it names only the context row and the compacti
     - both null: `none`;
     - only one set: `unmeasured`.
   - `headroom` is the generations lane's own judgement (below):
-    - `measured` (a fraction and the row it came from: `context` or `compactions`);
-    - `none` (the role takes neither row);
+    - `measured` (a fraction and the row it came from, a forecastable `RenewalTrigger`: `hard-cap`, `resumed-long`,
+      `soft-ceiling`, `turns` or `two-compactions`);
+    - `none` (the role takes no forecastable row);
     - `unmeasured` (with its reason; never 0).
+  - `term` may be 0: a first designation's row is term 0 until it goes live, and a generation minted meanwhile carries it.
+    `n` is at least 1. The words show the term only above 1.
+  - `due.cls` is `GenerationDueClass`, spelled in the import-free file; a test ties it to `TriggerClass` both ways.
 - `{kind:'none'}`: no live generation for this session's identity.
 - `{kind:'unmeasured', what}`: the generations read or the designation read failed. Every row carries it, and the rest of
   the frame is unchanged.
@@ -55,20 +65,38 @@ an unreadable due or headroom without dropping the generation.
 never once per session, and a test counts the reads. Each session is looked up by `identityOf`, so the Overlord's designated
 body reads the generation the lane minted under `overlord`.
 
-**Headroom** is decided in L1, beside `renewalDue`, by `renewalHeadroom`, which uses `hardCapTokens`, `measuredCount` and
-`COMPACTIONS_SOFT`. `COMPACTIONS_SOFT` is the two-compactions threshold, which the row now reads instead of a literal. The
-headroom applies only to the rows the role takes in `RENEWAL_ROWS`:
+**Headroom** is decided in L1, beside `renewalDue`, by `renewalHeadroom` and its per-row `rowForecast`, which read the
+constants and helpers each row's predicate reads (`capOf`, `measuredCount` and the Table 3.3.11b figures). `COMPACTIONS_SOFT`
+is the two-compactions threshold, which the row now reads instead of a literal. Fix round 1 (review 5490 F1) widened the
+gauge from two rows to every forecastable row the role takes in `RENEWAL_ROWS`:
 
-- `hard-cap` gives context divided by the cap;
-- `two-compactions` gives compactions divided by `COMPACTIONS_SOFT`;
-- the larger fraction wins.
+| Row | Fraction (1 is the row's own threshold) | Roles |
+|---|---|---|
+| `hard-cap` | context ÷ the hard cap; fires at 1 | coordinator, overlord |
+| `resumed-long` | context ÷ (`RESUMED_LONG_FRACTION` × the cap); only when the start report says resumed, dropped when it is measured not resumed; fires just past 1 | coordinator, overlord |
+| `soft-ceiling` | context ÷ (`SOFT_CEILING_FRACTION` × the fitted ceiling); a fitted ceiling that is not a positive size is unmeasured; fires just past 1 | overlord |
+| `turns` | turns ÷ `TURNS_SOFT`; fires just past 1 | overlord |
+| `two-compactions` | compactions ÷ `COMPACTIONS_SOFT`; fires at 1 | coordinator, overlord |
 
-A test reads the function's body and fails on any number in it.
+The largest fraction wins, and a tie goes to the row `RENEWAL_ROWS[role]` names first. `row` is the trigger itself, so the
+title uses the trigger's words (`renewalTriggerWords`) and the old second naming (`context`, `compactions`) is gone. Rows that
+combine an event with a floor (`idle`, `wave-boundary`) and pure events are not forecast. A reading that a forecastable row
+of the role needs and that is not measured makes the whole gauge `unmeasured`, never 0: the start report for `resumed-long`,
+and for the overlord the fitted ceiling and the turns, which stay unmeasured until W1's readings answer them.
 
-The inputs are the generations lane's own. After each pass, the watcher maps every live generation to
+The list of forecastable rows is `FORECAST_ROWS` in L1 (`renewalDue.ts`), typed `RenewalTrigger[]`, so a name that is not a
+trigger is a compile error. It is spelled once, as `GENERATION_HEADROOM_ROWS` in the import-free `shared/sessionGeneration.ts`,
+because the wire's reader checks `row` against it and that file may import nothing; L1 takes it from there. A test ties it in
+both directions: every trigger a role takes is forecastable or an event (the test's own list), and none is both. It replaces
+the old pin that named only the two rows. A second test reads `renewalHeadroom` and `rowForecast` and fails on any number in
+either.
+
+The inputs are the generations lane's own (`HeadroomInputs` adds `startResumed`, `fittedCeilingTokens` and `turns`, which
+`renewalInputsOf` already carries; no new read). After each pass, the watcher maps every live generation to
 `renewalHeadroom(renewalInputsOf(…))`, using the readings that pass gathered, and hands the map to every assembly
-(`currentGenerationHeadroom`). The console never reads usage or compactions a second way. A generation the pass has not yet
-judged reads `unmeasured`.
+(`currentGenerationHeadroom`). It builds the map as soon as `generationsPass` returns, before any act, and empties it when the
+lane body throws (F2), so a failing lane never serves an old fraction as measured. The console never reads usage or
+compactions a second way. A generation the pass has not yet judged reads `unmeasured`.
 
 ## Measured: which sessions have a live generation
 
@@ -93,7 +121,7 @@ Each mutant below was applied by hand, and the named test went red; the code was
 | Mutant | Red in |
 |---|---|
 | read the generations once per session | `session-generation-wire`: the counted read |
-| fold unmeasured into none (server) | `session-generation-wire`: the failed read carries unmeasured |
+| fold unmeasured into none (server, the generations arm) | `session-generation-wire`: the failed read carries unmeasured |
 | fold unmeasured into none (reader) | `session-generation-row`: unmeasured is never folded into none |
 | show the term always | `session-generation-row`: the words; the panel's Renew row |
 | compute the fraction against a literal cap | `renewal-headroom`: just under and at the cap; the larger fraction; no threshold restated |
@@ -101,11 +129,36 @@ Each mutant below was applied by hand, and the named test went red; the code was
 | give a role without the row a gauge | `renewal-headroom`: a role that takes neither row |
 | stop building the watcher's map | `session-generation-watcher` |
 
+Fix round 1 (review 5490) added these, each measured the same way:
+
+| Mutant | Red in |
+|---|---|
+| ignore `resumed-long` (always dropped) | `renewal-headroom`: the resumed coordinator at 0.49 and 0.5 of the cap |
+| measure `soft-ceiling` against the hard cap | `renewal-headroom`: the soft ceiling wins over the hard cap; the tie; never 0 |
+| measure `turns` against a literal 40 | `renewal-headroom`: no threshold restated |
+| a tie goes to the later row (`>=`) | `renewal-headroom`: the tie |
+| replace the unmeasured-designation guard by a cast (F3; a plain deletion is already a type error) | `session-generation-wire`: the designation read that answers unmeasured |
+| build the watcher's map from a constant unmeasured value (F4) | `session-generation-watcher`: the measured fraction from the lane's inputs |
+| keep the old map when the lane throws (F2) | `session-generation-watcher`: the lane that throws after a good pass |
+| term floor back to 1 (F5) | `session-generation-wire`: the revive round trip with term 0 |
+| percent without the float guard (F6) | `session-generation-row`: 0.58 reads 58% |
+| no 100% clamp (F10) | `session-generation-row`: 1.02 reads 100% |
+| a due title without the trigger guard (F10) | `session-generation-row`: an unknown trigger gives no title |
+| the generation word not `aria-hidden` | `session-generation-row`: Renew now keeps its accessible name |
+
+## Size offset in `shared/api.ts`
+
+`shared/api.ts` is capped at net zero growth in code lines. The new field, its import line and its revive spread add three
+code lines (and three comment lines), so this change saves three code lines in two existing revivers, `reviveReleasedFrom`
+and `reviveSessionRun`, to offset them. It folds a one-use local into its destructuring, and joins two pairs of `if` tests that
+each return `null` into one test each. The merges are a behaviour-free offset against the cap and nothing more; review 5490
+(F8) checked that their behaviour is identical.
+
 ## Follow-ups
 
 - `generationsLane.ts` keeps its own usage and compaction readers. A later change could have them share
   `renewalInputsOf`'s helpers, and nothing here duplicates them.
 - The watcher reads `liveGenerations()` a second time after each pass, because the pass does not return its rows. A pass
   that returned them would make the second read unnecessary.
-- The Overlord's soft ceiling (`fittedCeilingTokens`) is a context row too, but its threshold is fitted, not fixed. The
-  gauge leaves it out until a fitted reading can be shown honestly.
+- The overlord's gauge stays unmeasured while its fitted ceiling or its turns are unmeasured (W1's readings). That is the
+  monotonic rule, not a gap in the gauge: once the readings answer, the gauge shows.

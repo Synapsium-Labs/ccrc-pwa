@@ -3,10 +3,12 @@
 // before this change a fleet row carried no generation at all.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { reviveFleetSession, type FleetSession } from '../../shared/api.js';
-import type { GenerationState } from '../../shared/continuity.js';
-import { sessionGenerationOf, type GenerationHeadroom } from '../../shared/sessionGeneration.js';
+import { TRIGGER_CLASSES, type GenerationState, type TriggerClass } from '../../shared/continuity.js';
+import {
+  GENERATION_DUE_CLASSES, sessionGenerationOf, type GenerationDueClass, type GenerationHeadroom,
+} from '../../shared/sessionGeneration.js';
 import { loadConfig } from '../src/config.js';
 import { Tmux } from '../src/exec.js';
 import { assembleFleet } from '../src/fleet.js';
@@ -106,10 +108,10 @@ describe('assembleFleet carries each row\'s generation (wave 355)', () => {
     const judged = generation(coord, { identity: 'demo-a', sessionId: 'demo-a', n: 2 });
     generation(coord, { identity: 'demo-b', sessionId: 'demo-b', n: 3 });
     const h = home('demo-a', 'demo-b');
-    const map = new Map<number, GenerationHeadroom>([[judged, { kind: 'measured', fraction: 0.62, row: 'context' }]]);
+    const map = new Map<number, GenerationHeadroom>([[judged, { kind: 'measured', fraction: 0.62, row: 'hard-cap' }]]);
     const fleet = await assemble(h, coord, map);
     expect(rowOf(fleet, 'demo-a').generation).toEqual({ kind: 'live', term: 1, n: 2, ...NO_DUE,
-      headroom: { kind: 'measured', fraction: 0.62, row: 'context' } });
+      headroom: { kind: 'measured', fraction: 0.62, row: 'hard-cap' } });
     expect(rowOf(fleet, 'demo-b').generation).toEqual({ kind: 'live', term: 1, n: 3, ...NO_DUE,
       headroom: { kind: 'unmeasured', why: 'the generations lane has not judged it' } });
     expect(rowOf(await assemble(h, coord), 'demo-a').generation).not.toHaveProperty('headroom');
@@ -164,6 +166,21 @@ describe('assembleFleet carries each row\'s generation (wave 355)', () => {
       expect(strip(threw)).toEqual(strip(good));
       const noDesignation = await assemble(h, counted(base, { designationRead: () => { throw new Error('locked'); } }).coord);
       for (const id of ['demo-a', 'demo-b']) expect(rowOf(noDesignation, id).generation).toEqual({ kind: 'unmeasured', what: 'the designation' });
+      expect(strip(noDesignation)).toEqual(strip(good));
+    } finally { warn.mockRestore(); }
+  });
+
+  it('a designation read that answers unmeasured (the real store\'s failure, it never throws) marks every row unmeasured (F3)', async () => {
+    const base = mkCoord();
+    generation(base, { identity: 'demo-a', sessionId: 'demo-a', n: 2 });
+    const h = home('demo-a', 'demo-b');
+    const good = await assemble(h, base);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const unread = await assemble(h, counted(base, { designationRead: () => ({ kind: 'unmeasured', why: 'locked' }) }).coord);
+      for (const id of ['demo-a', 'demo-b']) expect(rowOf(unread, id).generation).toEqual({ kind: 'unmeasured', what: 'the designation' });
+      const strip = (f: FleetSession[]) => f.map(({ generation: _g, ...rest }) => rest);
+      expect(strip(unread)).toEqual(strip(good));
     } finally { warn.mockRestore(); }
   });
 
@@ -174,25 +191,47 @@ describe('assembleFleet carries each row\'s generation (wave 355)', () => {
   });
 });
 
+describe('the wire\'s due class is TriggerClass, both ways (review 5490 F7)', () => {
+  it('the two lists hold the same words, each type is the other, and the reader keeps every class and only those', () => {
+    expect([...GENERATION_DUE_CLASSES].sort()).toEqual([...TRIGGER_CLASSES].sort());
+    expectTypeOf<GenerationDueClass>().toEqualTypeOf<TriggerClass>();
+    for (const cls of TRIGGER_CLASSES) {
+      expect(sessionGenerationOf({ generation: { kind: 'live', term: 1, n: 1, due: { kind: 'due', why: 'hard-cap', cls } } }))
+        .toMatchObject({ due: { kind: 'due', why: 'hard-cap', cls } });
+    }
+    expect(sessionGenerationOf({ generation: { kind: 'live', term: 1, n: 1, due: { kind: 'due', why: 'hard-cap', cls: 'firm' } } }))
+      .toMatchObject({ due: null });
+  });
+});
+
 describe('reviveFleetSession carries the generation (wave 355)', () => {
   it('round-trips each condition, leaves an absent key absent, and drops a value it cannot read without rejecting the row', async () => {
     const coord = mkCoord();
     const o = JSON.parse(JSON.stringify(rowOf(await assemble(home('demo-main'), coord), 'demo-main'))) as Record<string, unknown>;
     for (const g of [{ kind: 'live', term: 2, n: 4 }, { kind: 'live', term: 1, n: 9, phase: 'renewing' }, { kind: 'none' },
       { kind: 'unmeasured', what: 'the generations' },
-      { kind: 'live', term: 1, n: 3, due: { kind: 'due', why: 'hard-cap', cls: 'hard' }, headroom: { kind: 'measured', fraction: 1.02, row: 'context' } },
+      // Term 0: a first designation's row before it goes live, carried by a generation minted meanwhile (F5).
+      { kind: 'live', term: 0, n: 1 },
+      { kind: 'live', term: 1, n: 3, due: { kind: 'due', why: 'hard-cap', cls: 'hard' }, headroom: { kind: 'measured', fraction: 1.02, row: 'hard-cap' } },
+      { kind: 'live', term: 1, n: 3, due: { kind: 'none' }, headroom: { kind: 'measured', fraction: 0.4, row: 'resumed-long' } },
+      { kind: 'live', term: 1, n: 3, due: { kind: 'none' }, headroom: { kind: 'measured', fraction: 0.8, row: 'soft-ceiling' } },
+      { kind: 'live', term: 1, n: 3, due: { kind: 'none' }, headroom: { kind: 'measured', fraction: 0.5, row: 'turns' } },
+      { kind: 'live', term: 1, n: 3, due: { kind: 'none' }, headroom: { kind: 'measured', fraction: 0.5, row: 'two-compactions' } },
       { kind: 'live', term: 1, n: 3, due: { kind: 'unmeasured' }, headroom: { kind: 'unmeasured', why: 'context: usage stale' } },
       { kind: 'live', term: 1, n: 3, due: { kind: 'none' }, headroom: { kind: 'none' } }]) {
       expect(reviveFleetSession({ ...o, generation: g })!.generation).toEqual(g);
     }
     // A due or headroom this build cannot read is left out, and the generation is kept.
     expect(reviveFleetSession({ ...o, generation: { kind: 'live', term: 1, n: 3, due: { kind: 'due', why: 'x', cls: 'later' },
-      headroom: { kind: 'measured', fraction: -1, row: 'context' } } })!.generation).toEqual({ kind: 'live', term: 1, n: 3 });
-    expect(reviveFleetSession({ ...o, generation: { kind: 'live', term: 1, n: 3, headroom: { kind: 'measured', fraction: 0.5, row: 'turns' } } })!
-      .generation).toEqual({ kind: 'live', term: 1, n: 3 });
+      headroom: { kind: 'measured', fraction: -1, row: 'hard-cap' } } })!.generation).toEqual({ kind: 'live', term: 1, n: 3 });
+    // An event is never a headroom row, and neither are the old row names.
+    for (const row of ['idle', 'wave-boundary', 'context', 'compactions']) {
+      expect(reviveFleetSession({ ...o, generation: { kind: 'live', term: 1, n: 3, headroom: { kind: 'measured', fraction: 0.5, row } } })!
+        .generation, row).toEqual({ kind: 'live', term: 1, n: 3 });
+    }
     const { generation: _g, ...old } = o;
     expect(reviveFleetSession(old)).not.toHaveProperty('generation');
-    for (const bad of [{ kind: 'live', term: 0, n: 4 }, { kind: 'live', term: 1, n: '4' }, { kind: 'live', term: 1, n: 4, phase: 'soon' },
+    for (const bad of [{ kind: 'live', term: -1, n: 4 }, { kind: 'live', term: 1, n: 0 }, { kind: 'live', term: 1, n: '4' }, { kind: 'live', term: 1, n: 4, phase: 'soon' },
       { kind: 'unmeasured' }, { kind: 'other' }, 'live', []]) {
       const revived = reviveFleetSession({ ...o, generation: bad });
       expect(revived, JSON.stringify(bad)).not.toBeNull();
