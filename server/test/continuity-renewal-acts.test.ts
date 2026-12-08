@@ -641,14 +641,16 @@ describe('the degraded item stands for its stay in any state (wave 352, slug deg
   it('(d2) control: a second stay whose raise was lost raises its item on a later pass (review 2149 F3 for every stay; F3)', async () => {
     const f = await degradedOnce();
     confirmItem(f, f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open[0]!.id);
-    // Every raise throws while the generation degrades again, the step's and the lane's alike.
+    // Every raise throws while the generation degrades again. Only the step's raise reaches `raiseItem` here, so it throws once.
     const raise = f.s.raiseItem.bind(f.s);
     let lost = true;
+    let thrown = 0;
     f.s.raiseItem = ((...a: Parameters<CoordStore['raiseItem']>) => {
-      if (lost) throw new Error('the raise was lost');
+      if (lost) { thrown += 1; throw new Error('the raise was lost'); }
       return raise(...a);
     }) as CoordStore['raiseItem'];
     await degradeAgain(f);
+    expect(thrown).toBe(1);
     expect(f.s.db.prepare(DEGRADED_ITEMS).all()).toEqual([{ state: 'done' }]);
     lost = false;
     f.t.advance(PERIOD);

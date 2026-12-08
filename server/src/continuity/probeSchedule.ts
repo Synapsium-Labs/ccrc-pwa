@@ -138,8 +138,10 @@ export function probeFailedUnfixedOf(rounds: readonly RoundSummary[]): Reading<b
 /** A `probing` generation's start round for this step opens on this pass: no start round stands past the failed ones it counts
  *  (`probeRounds`), none of its rounds is open, and either no start round has failed yet or the card was read again after the
  *  failed one was answered. One rule for the lane (`probeSchedule`'s `probing` branch) and the probe door (`noRoundAnswer`, which
- *  answers `probe-not-yet-open` for `probing` only while it holds; wave 351, A), so the door says a round is about to open exactly
- *  when the lane's next pass would open it. */
+ *  answers `probe-not-yet-open` for `probing` only while it holds; wave 351, A), so the door says a round is about to open when
+ *  the schedule would open it, bar the lane's empty-try memo: an empty start round over the snapshot that already failed its
+ *  reads is remembered (`emptyTryKey`, `generationsLane.ts`), and later passes skip it until the probing deadline. The door does
+ *  not read that memo. */
 export function startRoundOpens(probeRounds: number, rounds: readonly RoundSummary[], cardReadAt: Reading<number | null>): boolean {
   const starts = rounds.filter((r) => r.kind === 'start');
   if (starts[probeRounds] !== undefined || rounds.some((r) => r.answeredAt === null)) return false;

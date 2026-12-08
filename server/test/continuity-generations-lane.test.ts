@@ -787,7 +787,7 @@ describe('the card read (the card piece, PR B, Task 5)', () => {
     readCard(f, 'snap-1', HASH_A);
     expect(f.pass()).toMatchObject({ cardRead: 0 });
     expect(card(f.s)[0]).toMatchObject({ cardHash: null });
-    expect(live(f.s)[0]!.state).not.toBe('probing');
+    expect(live(f.s)[0]!.state).toBe('degraded');
   });
 
   it('a generation at rest is never fed a card read', () => {

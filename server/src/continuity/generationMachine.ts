@@ -8,7 +8,9 @@
 //
 // The same machine for every long-lived role (C49, C50). Any event a state does not name is ignored: the same view, no
 // action. So `active` is reached only through a proven generation: from `probing` after a matching card read and a
-// passed round, or by `back()` for a generation that was proven before its renewal began. `ended` is terminal.
+// passed round, or by `back()` for a generation that was proven before its renewal began. `ended` is terminal. The
+// operator's Renew now reaches the machine as a hard `due` (`renewalDue`'s `operator` row); the machine has no event of its
+// own for it (wave 354 retired the unsent `renew-now`).
 import type { GenerationState, TriggerClass } from '../../../shared/continuity.js';
 
 export type GenEvent =
@@ -23,7 +25,6 @@ export type GenEvent =
   | { readonly kind: 'probes'; readonly passed: boolean }
   | { readonly kind: 'nudge-due' }                              // carded's nudge point passed (set once on entry)
   | { readonly kind: 'deadline' }                               // the state's stored deadline passed (set once on entry)
-  | { readonly kind: 'renew-now' }
   | { readonly kind: 'disarmed' };                              // the row was switched off while this live walk was in flight
 
 export interface GenView {
@@ -92,7 +93,6 @@ const startedHere = (g: GenView): Move => to(g, 'ended', ['end-this', 'mint-next
 const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Move>> = {
   active: (g, e) => {
     if (e.kind === 'due') return drain(g, e.cls);
-    if (e.kind === 'renew-now') return drain(g, 'hard');
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },
@@ -147,7 +147,6 @@ const HANDLERS: Readonly<Record<GenerationState, (g: GenView, e: GenEvent) => Mo
   },
   degraded: (g, e) => {
     if (e.kind === 'due' && e.cls === 'hard') return drain(g, 'hard');
-    if (e.kind === 'renew-now') return drain(g, 'hard');
     if (e.kind === 'started') return startedHere(g);
     return same(g);
   },

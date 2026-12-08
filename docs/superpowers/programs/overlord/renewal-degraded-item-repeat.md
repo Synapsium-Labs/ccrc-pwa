@@ -4,8 +4,8 @@ Task note for the ledger to fold. Ticket: renewal-degraded-item-repeat. No devia
 
 ## 1. What was wrong
 
-A degraded long-lived generation stays `degraded` until a hard due, a `renew-now` or a start (`generationMachine.ts`,
-the `degraded` arm). On every live pass the generations lane plans `standingActs('degraded', itemStandingOf(…))`, so an item
+A degraded long-lived generation stays `degraded` until a hard due or a start (`generationMachine.ts`, the `degraded`
+arm; its unsent `renew-now` event was retired in wave 354). On every live pass the generations lane plans `standingActs('degraded', itemStandingOf(…))`, so an item
 a crash or a throwing raise lost is raised later (review 2149 F3). `itemStandingOf` counted only `itemsFor(…).open`, which
 leaves out `done`, `dismissed` and `withdrawn` items and any item still held. The act's check before it raises read the same
 open list, plus an in-process memo keyed `raised:<genId>:<stay>:<kind>` (`renewalActs.ts#raiseDegraded`).
@@ -23,8 +23,8 @@ was raised, with its raise time, so the fact "an item was raised for this stay" 
 
 - `renewalFeed.ts#renewalItemStanding` (L1, pure): an item with the generation's title prefix stands when it was raised in
   the current stay (`raisedAt >= enteredAt`), in any state. An item with the prefix from an earlier stay stands for this
-  one while it is still `open` or `checking` (the old one-open-item-per-generation rule, kept), and once it was closed during
-  this stay (`closedAt >= enteredAt`): an answer covers the stay that is still degraded when it is given (fix round 1, F1,
+  one while it waits (`open` or `checking`; the old one-open-item-per-generation rule, kept), and once it is closed
+  (answered, dismissed or withdrawn) during this stay (`closedAt >= enteredAt`): an answer covers the stay that is still degraded when it is given (fix round 1, F1,
   ruled yes by the coordinator). `ItemStanding`'s `open` word is now `stands`. A held item is not a separate case: it stands
   by its raise time like any other, since the read does not tell the decider about holds.
 - `ledgersStore.ts#itemsTitledFrom` (L3 read, delegated by `CoordStore.itemsTitledFrom`): a raiser's items on a programme
@@ -39,13 +39,16 @@ answered, that then leaves `degraded` on a hard due, renews, fails and degrades 
 item).
 
 Exit 6 keeps its two items (ruled in fix round 1, F4): a renewal that ends on `kill-failed` raises the "stopped its unit"
-item from the step, and the lane then plans the "degraded" item for the same stay. They ask for different acts (stop the
+item of a generation that is not proven, from the renew answer's own act (`answerActs`), and the lane then plans the
+"degraded" item for the same stay. They ask for different acts (stop the
 unit by hand; check the session works), so neither stands in for the other. Main did the same.
 
 Known edges, unchanged by this wave: `enteredAt` is stamped again, so a new stay begins, when `clearShadowWalk` clears a
 shadow walk's residue on a `degraded` row, and when a shadow walk's step enters a state on the row (`stepGeneration` stamps
 `enteredAt` for a shadow step too). The new stay raises one more item only if the earlier item was answered before the
 re-stamp: an item still open then stands, and one answered after it stands too (F1). The memo key had the same edge.
+And `closedAt` and `enteredAt` are both unclamped wall clocks, so a clock that steps back past an earlier item's close makes
+that item stand, and the new stay raises none (wave 354, B2; no code change).
 
 ## 3. Tests, red on main and green after
 
@@ -90,7 +93,8 @@ programme ledger as a follow-up; F7 (the wall clock stepping back between a step
 
 ## 4. How a degraded long-lived generation ends today (measured, not built)
 
-The `degraded` arm leaves on three events only: `due` with class `hard`, `renew-now`, and `started`.
+The `degraded` arm leaves on two events only: `due` with class `hard`, and `started`. (A third, `renew-now`, which nothing
+sent, was retired in wave 354.)
 
 **A hard `due`.** `renewalFeed` feeds a `degraded` generation a `due` only when its class is `hard`. The due is computed for
 `active` and `degraded` rows (`generationStart.ts#judgedForDue`) by `renewalDue.ts#renewalDue`. A coordinator's hard rows
@@ -110,9 +114,9 @@ holds hard triggers too, review 2149 F1), and a coordinator waits while the Over
 nor absent (`renewalOrder.ts#overlordFirst`). A compaction lowers context, so `hard-cap` stops firing after one; a
 coordinator that compacts below the cap and is local and not resumed has no hard row left but Renew now.
 
-**`renew-now`.** Nothing on main sends the machine's `renew-now` event: the only matches are the event type and its two
-handlers in `generationMachine.ts`. The operator's Renew now reaches the machine another way: as the `operator` row of
-`renewalDue`, which is a hard `due` (above).
+**`renew-now` (retired in wave 354).** Nothing on main sent the machine's `renew-now` event: the only matches were the
+event type and its two handlers in `generationMachine.ts`, and wave 354 removed all three. The operator's Renew now reaches
+the machine another way: as the `operator` row of `renewalDue`, which is a hard `due` (above).
 
 **`started`.** Any start report the lane does not skip ends the generation and mints the next at `carded`
 (`generationStart.ts#startVerdict`). Skipped: `compact`, `fork`, a row the registry does not list or whose uuid it cannot
@@ -125,18 +129,20 @@ operator's 'Renew now' and a rebind (§3.1) leave it"), Figure 2's edge from `de
 and Table 11.1e's row "The operator's Renew now". It was built in W1a, the hand-offs piece (plan
 `docs/superpowers/plans/2026-11-10-overlord/w1a-renewal-handoffs.md`, #2934): `POST /api/sessions/:id/renew`
 (session-gated, `renewDoorVerdict`), and the console's "Renew now" command on a session (`session-renew`). It records a
-request; the lane reads it by cursor as the `operator` hard due, never as the `renew-now` event. So today the operator's
+request; the lane reads it by cursor as the `operator` hard due, never as a machine event of its own. So today the operator's
 way out of a stuck `degraded` coordinator is Renew now, subject to the permit above (it waits out the hold-off's 10 minutes of observed time
 and the Overlord-first rule).
 
 For the coordinator to rule: whether the unused `renew-now` event stays (it is the spec's name for what the `operator`
-due now carries), and whether a degraded generation should get a way out beyond Renew now.
+due now carries), and whether a degraded generation should get a way out beyond Renew now. Ruled on the first: the event
+is retired (wave 354).
 
 ## 5. Spec and plan text
 
 - Spec amended: Table 3.3.11a's `degraded` row in `2026-11-09-overlord-design.md` now says one item for each stay, an
-  answered item stands, an earlier stay's item stands for a later one while open and once answered during it, a lost raise
-  is retried, and exit 6 raises a second item beside it (fix round 1, F4).
+  answered item stands, an earlier stay's item stands for a later one while it waits (open or checking) and once it is
+  closed (answered, dismissed or withdrawn) during it, a lost raise is retried, and exit 6 of a generation that is not proven
+  raises a second item beside it (fix round 1, F4; wording of wave 354).
 - For the ledger to fold (not edited here, by the ledger rule): the W1a renewal act's departure `degraded-item-deduplicated`
   still says the lane reads open items and that a dismissed item is raised once more after a restart. That sentence is
   now false.
