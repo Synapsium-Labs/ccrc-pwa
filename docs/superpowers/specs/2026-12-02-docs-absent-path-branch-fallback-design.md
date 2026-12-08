@@ -87,7 +87,7 @@ flowchart TD
   W --> G{"Server: box lists<br/>docs-where-v1?"}
   G -- "no" --> U["unsupported"]
   G -- "yes" --> F["Flight, lane, 30 s cache"]
-  F --> X["ccd docs-where: one for-each-ref,<br/>one cat-file batch (two when the refs are cut),<br/>at most 8 log -1 reads"]
+  F --> X["ccd docs-where: one for-each-ref,<br/>one cat-file batch (a second only when the refs are cut and a side lies past the cut),<br/>at most 8 log -1 reads"]
   X --> P{"Reader policy"}
   U --> P
   P -- "case 1: a branch carries it" --> O1["Replace the address with ?ref=best<br/>banner: not on the default branch yet,<br/>shown from best; also on: others"]
@@ -110,9 +110,12 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
 1. **Refs.** One `for-each-ref --sort=-committerdate` over `refs/heads/*` and `refs/remotes/origin/*`. `origin/HEAD` and
    any ref that does not peel to a commit are left out, and so is any name outside the bare-ref grammar (`valid_bare_ref`;
    counted as `unaddressable`). The newest `DOCS_WHERE_MAX_REFS` tips are checked. When that cuts the refs, a name
-   with a checked side still takes its other side from every ref. One more batch reads those sides, and, for a name
-   `origin/<rest>` with no local branch of that whole name, origin's branch `<rest>`, which the ref view serves for it.
-   That batch runs after step 4 and before step 5, so never when the default carries the path (§5).
+   with a checked side still takes its other side from every ref. At most one more batch reads those sides, and, for a name
+   `origin/<rest>` with no local branch of that whole name, origin's branch `<rest>`, which the ref view serves for it; when
+   every such side is already among the checked refs the list is empty and no second batch is made (amended 2026-12-08,
+   review 4762 F1).
+   That batch runs after step 4, once the candidates are grouped by name (step 5) and before any row is chosen, so never when
+   the default carries the path (§5).
 2. **The default branch first.** The verb resolves the default view with `resolve_default`, the same chain as a ref-less
    `docs-tree`. When no default resolves, `default` is null and the verb does not fail.
 3. **Carriers.** One `cat-file --batch-check='%(objectmode) %(objecttype)'` reads `<commit>:<section dir>/<path>` for
@@ -253,8 +256,9 @@ address the current note says a fallback reached. So the page a fallback lands o
 disagrees with the lookup because the branch moved in between. A ref view that cannot serve the path shows that view's
 own not-found or failure, and nothing asks again.
 
-**The landed line** (amended by wave 90). The note keeps which fallback wrote it, and the decision reads that back on
-the page it landed on. When that page's listing loaded and lacks the page, the not found gets one line, and never a
+**The landed line** (amended by wave 90). The term names all three lines below, the configured-default one, which carries no
+Retry, among them (amended 2026-12-08, review 4762 F4). The note keeps which fallback wrote it, and the decision reads that
+back on the page it landed on. When that page's listing loaded and lacks the page, the not found gets one line, and never a
 second redirect or a second ask:
 - a branch the lookup chose: "This page was found on branch {branch}, but this read of that branch does not have it.
   The branch may have moved." with Retry;

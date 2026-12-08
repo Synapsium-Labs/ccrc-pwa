@@ -893,9 +893,9 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | W91-M23 | `DocsHead.tsx#HeadRowAndLine` | View on GitHub not drawn in the panel at stage 4 (D-9282) | `docs-desk-head` (2 of 64) |
 | W91-M24 | `DocsHead.tsx#useRowStage` | the probe watches GitHub's own move (D-9282) | `docs-desk-head` (1 of 64); Chrome, the page loops and the case times out (1 of 1) |
 | W91-M25 | `commentWords.ts#draftAcrossVersions` | no heading-path check (review 4775 F2) | `docs-comments-words` (2 of 66), `docs-comments-sheet` (1 of 93) |
-| W91-M26 | `commentWords.ts#draftAcrossVersions` | the match at the old lines does not win (F2) | `docs-comments-words` (1 of 66) |
+| W91-M26 | `commentWords.ts#draftAcrossVersions` | the match at the old lines does not win (F2). Equivalent since fix round 2: the nearest rule (F3 (b)) picks the old lines' match whenever one matches, so dropping the `atOld ??` arm changes no answer, and review 4822 F11 measured it 0 red (words 69, sheet 93); the 1 of 66 was taken before that round | none (the arm is redundant, not guarded) |
 | W91-M27 | `commentWords.ts#draftAcrossVersions` | a tie never marked (F2) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
-| W91-M28 | `CommentSheet.tsx` | the "chosen then" note shown on a tie (F2) | `docs-comments-sheet` (1 of 93) |
+| W91-M28 | `commentWords.ts#draftNoteFor` | the "chosen then" note shown on a tie (F2). The note's one choice lives there since fix round 2 (the sheet only draws it); the count is the sheet's, taken when the choice was still in `CommentSheet.tsx` (amended 2026-12-08, review 4822 F15) | `docs-comments-sheet` (1 of 93) |
 | W91-M29 | `commentWords.ts#readDraft` | the older shape, with no path, read (F2) | `docs-comments-words` (1 of 66) |
 | W91-M30 | `CommentSheet.tsx` | a failed headings job decides the stored draft (F3) | `docs-comments-sheet` (1 of 93) |
 | W91-M31 | `commentWords.ts#sectionSource` | lines split on `\n` alone, not by `sourceLines` (F4) | `docs-comments-words` (2 of 66) |
@@ -912,7 +912,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | W91-M42 | `docsHeadWords.ts#deskDetailsNoteFor` | a settled slot with no read says "Still opening" (review 4798 F1) | `docs-desk-head` (3 of 77: the image, the file with no preview, the decider) |
 | W91-M43 | `docsHeadWords.ts#deskDetailsNoteFor` | the class cap ignored: a range slot within it speaks (F1, F4) | `docs-desk-head` (1 of 77) |
 | W91-M44 | `docsHeadWords.ts#deskDetailsNoteFor` | a PDF drawn whole speaks (F1, F4) | `docs-desk-head` (2 of 77: the PDF on the screen, the decider) |
-| W91-M45 | `DocsHead.tsx#DeskPageDetails` | the print control the screen publishes ignored (F1, its real path) | `docs-desk-head` (4 of 77: the large Markdown file on the screen, the two provided-control cases, the sub-pixel probe case) |
+| W91-M45 | `DocsHead.tsx#DeskPageDetails` | the print control the screen publishes ignored (F1, its real path) | `docs-desk-head` (4 of 77 in the run that measured it: the large Markdown file on the screen, the two provided-control cases, the sub-pixel probe case. The sub-pixel case is flaky as a catcher: it passed 5 of 5 alone unmutated and failed 1 of 2 alone under the mutant, so three are stable; review 4822 F12) |
 | W91-M46 | `CommentSheet.tsx` | the several-match mark not stored with the draft (F2) | `docs-comments-sheet` (1 of 93) |
 | W91-M47 | `CommentSheet.tsx` | a pick leaves the mark standing (F2) | `docs-comments-sheet` (1 of 93) |
 | W91-M48 | `commentWords.ts#draftAcrossVersions` | no mark when the old lines win (F3 (b)) | `docs-comments-words` (1 of 69) |
@@ -996,7 +996,9 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
   and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
   string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
-  programme, project, commit, the repository path when it holds only letters, numbers, `.`, `_`, `-` and `/`, lines, sign-in
+  programme, project, commit, the repository path only for a section and a path the document grammar admits (a line end, a
+  control or format character and `..` are refused) that also holds nothing but Unicode letters and numbers, `.`, `_`, `-` and
+  `/` (`envelope.ts#isCommandSafeDocPath`; any other path prints `(not a document path)` there), lines, sign-in
   hash, state, times) with no sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that
   opens with a server data note,
   then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
@@ -1085,8 +1087,9 @@ The design wave defined none. Each build wave defines the numbers issued for it.
     inline ceiling (`pdfVerdict`) is drawn whole, and a draft pinned by its stat within its cap is shown whole (Markdown, text) or
     is a settled page that is not Markdown: none. The pair by whether Print is drawn stays as ruled, and it changes when Print
     arrives on a large Markdown file (the sentence names Print until the parts publish their print source). Pinned on the real
-    screen in `docs-desk-head.test.tsx`: an image with its image drawn, a file with no preview, a PDF over the file cap drawn
-    whole, and a Markdown file over the cap whose parts publish the Print the sentence sits over; and the decider's answers for
+    screen in `docs-desk-head.test.tsx`: an image with its image drawn, a file with no preview, a PDF over the file cap and under
+    the inline ceiling (its range read held pending, so the case pins the decider's PDF arm on the real screen and not a PDF
+    drawn whole; amended 2026-12-08, review 4822 F10), and a Markdown file over the cap whose parts publish the Print the sentence sits over; and the decider's answers for
     each arm. Residual: a Markdown file over the cap whose bytes are not UTF-8 is drawn whole as plain text, and still says it is
     too large to show whole.
 - **D-9266** (SC5.2, the coordinator's ruling for this wave) — what the desk entry costs at the row's last stage. Ruling 1 (the
@@ -1232,7 +1235,8 @@ The design wave defined none. Each build wave defines the numbers issued for it.
     read. Pinned in `docs-comments-sheet.test.tsx` (the tie, then a close and a reopen with the select untouched, then a pick
     and a pick back) and in the words file (`draftNoteFor`'s answers; the old lines winning while another section reads the
     same). Residual (F3 (a)): when the chosen section is edited while an identical one stands, the identical one is then the only
-    match, so the text moves to it unmarked and the note says "chosen then". The README's sentence on a new commit gains one
+    match, so the text moves to it unmarked, and the note says "chosen then" only when that section is not the page's own place
+    (amended 2026-12-08, review 4822 F9). The README's sentence on a new commit gains one
     clause (review 4798 F8): the text comes back only where the section's own source is unchanged and the headings above it are
     the same.
   - No section chosen, no digest recorded (the headings were not known when it was written), or headings that fail on this

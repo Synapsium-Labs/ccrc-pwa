@@ -1923,3 +1923,11 @@ D-9466, and LIB-2 (wave 110) D-9485 and D-9486.
   page gives, and none for Mermaid. The console's Mermaid copy is the reader library's module build, whose digest the
   table names through that library's manifest, not the CDN's `dist/mermaid.esm.min.mjs`, so no value the console pins
   belongs to that address. AP.1's case "the integrity values" derives each value from the table.
+- **D-9491** (AP, wave 112; issued for this plan and defined at the closeout) — the wave table ("Waves, order and boxes")
+  classes wave AP as documents only, in its product-code column ("None: documents"). Wave AP also carried product code: the
+  eleven findings that wave M2b's reviews carried into it, built on the coordinator's rulings of 2026-12-08, in the reader's
+  view and its memory modules (the Clear confirmation bound to the read it was opened on, the port's state line, a read made
+  under another served ref name read again, a new read waiting for the save still on its way, and the rest of the list)
+  and one line of the Clear confirmation's guard. Instead: the table's row stands as it was approved, and this entry records
+  that wave AP also carried product code, those carried findings; the wave's note, `ap-authors-page.md`, has the
+  list, each finding with its commit and its measured red count.
